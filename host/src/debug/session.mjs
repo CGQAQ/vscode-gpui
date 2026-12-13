@@ -216,6 +216,7 @@ export class Session {
 
   async start() {
     this.#state('starting');
+    this.publish({ kind: 'revealDebugView' });
     await this.api.$startDASession(this.handle, this.dto);
     if (this.#stopping) {
       await this.api.$stopDASession(this.handle);
@@ -419,6 +420,9 @@ export class Session {
       this.#publishThreads();
       return;
     }
+    // A focus change replays the paused state, but only a fresh breakpoint
+    // can automatically reveal Run and Debug.
+    if (reason === 'breakpoint') this.publish({ kind: 'revealDebugView', breakpoint: true });
     await this.#showThread(threadId);
   }
 

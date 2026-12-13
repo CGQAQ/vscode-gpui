@@ -399,6 +399,7 @@ pub(crate) fn run(cx: &mut App) {
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/thread-debug")];
     }
     if std::env::var_os("CODE_GPUI_DEBUG_SOURCE_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_DEBUG_PRESENTATION_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_LOADED_SOURCES_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_EXCEPTION_FILTERS_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_EXCEPTION_INFO_PROBE").is_some()
@@ -3465,6 +3466,11 @@ async fn exercise(
             key(cx, "down");
             key(cx, "down");
             key(cx, "enter");
+            wait_for!(|app: &Workbench, _: &App| app
+                .choices
+                .iter()
+                .any(|c| c.title == "Start Another Instance"));
+            key(cx, "enter");
             wait_for!(|app: &Workbench, _: &App| app.debug.sessions.len() == 3
                 && app.debug.show_stop_group()
                 && paused(app, "Debug Counter", "0")
@@ -4115,6 +4121,91 @@ async fn exercise(
         );
         return;
     }
+    if std::env::var_os("CODE_GPUI_DEBUG_PRESENTATION_PROBE").is_some() {
+        use super::debug::Toolbar;
+        use host::debug::Status;
+        wait_for!(|a: &Workbench, _: &App| !a.extensions.is_empty());
+        fs::create_dir_all(root.join(".vscode")).unwrap();
+        fs::write(root.join(".vscode/launch.json"),
+            json!({"configurations":[{"name":"Server","type":"inline","request":"launch","program":file}]}).to_string()).unwrap();
+        let top = |a: &Workbench, title: &str| {
+            a.picker.is_some() && a.choices.first().is_some_and(|i| i.title == title)
+        };
+        let start = |cx: &mut gpui::AsyncApp, name: &str, options: Value| {
+            view.read_with(cx,|a,_| a.send(json!({"type":"command","id":"inline.startChild","args":[name,false,false,options]})));
+        };
+        let stop = |cx: &mut gpui::AsyncApp| {
+            view.read_with(cx,|a,_| a.send(json!({"type":"command","id":"inline.loaded","args":["stopWithInfo",{"event":{"reason":"breakpoint","threadId":17}}]})));
+        };
+        key(cx, "ctrl-f5");
+        wait_for!(|a: &Workbench, _: &App| top(a, "Server"));
+        key(cx, "enter");
+        wait_for!(|a: &Workbench, _: &App| a.debug.status == Status::Running
+            && a.debug.active_session().is_some_and(|s| s.no_debug));
+        view.read_with(cx, |a, _| {
+            assert_eq!(a.debug_toolbar_location(), Toolbar::Floating);
+            assert!(
+                !a.debug.color_status() && a.debug_status_item() && a.sidebar != Sidebar::Debug
+            );
+        });
+        draw(cx, "debug-run");
+        drag(cx, 561., 51., 355., 110.);
+        view.read_with(cx, |a, _| assert!(a.debug.toolbar_position.is_some()));
+        key(cx, "shift-f5");
+        wait_for!(|a: &Workbench, _: &App| a.debug.status == Status::Idle);
+        start(
+            cx,
+            "Launcher",
+            json!({"suppressDebugView":true,"suppressDebugToolbar":true,"suppressDebugStatusbar":true}),
+        );
+        wait_for!(|a: &Workbench, _: &App| top(a, "Launcher"));
+        key(cx, "enter");
+        wait_for!(|a: &Workbench, _: &App| a.debug.status == Status::Running);
+        stop(cx);
+        wait_for!(|a: &Workbench, _: &App| a.debug.status == Status::Paused);
+        view.read_with(cx, |a, _| {
+            assert_eq!(a.debug_toolbar_location(), Toolbar::Hidden);
+            assert!(!a.debug.color_status() && a.sidebar != Sidebar::Debug);
+        });
+        start(cx, "Worker", json!({"compact":true}));
+        wait_for!(|a: &Workbench, _: &App| top(a, "Worker"));
+        key(cx, "enter");
+        wait_for!(|a: &Workbench, _: &App| a.debug.status == Status::Running
+            && a.debug.sessions.len() == 2
+            && a.debug.name == "Worker");
+        stop(cx);
+        wait_for!(|a: &Workbench, _: &App| a.debug.status == Status::Paused
+            && a.sidebar == Sidebar::Debug
+            && !a.debug.frames.is_empty());
+        view.read_with(cx, |a, _| {
+            assert!(a.debug.color_status());
+            assert_eq!(a.debug_toolbar_location(), Toolbar::Floating);
+            assert_eq!(a.debug.session_rows()[0].members.len(), 2);
+        });
+        draw(cx, "debug-compact");
+        for (mode, expected) in [
+            ("docked", Toolbar::Docked),
+            ("commandCenter", Toolbar::CommandCenter),
+            ("hidden", Toolbar::Hidden),
+        ] {
+            view.update(cx, |a, cx| {
+                a.settings.workspace =
+                    json!({"debug.toolBarLocation":mode,"debug.showInStatusBar":"never"});
+                assert_eq!(a.debug_toolbar_location(), expected);
+                assert!(!a.debug_status_item());
+                cx.notify();
+            });
+            draw(cx, &format!("debug-{mode}"));
+        }
+        view.downgrade()
+            .update_in(cx, |a, w, cx| a.debug_action("stopAll", w, cx))
+            .unwrap();
+        wait_for!(|a: &Workbench, _: &App| a.debug.status == Status::Idle);
+        println!(
+            "Verified Run Without Debugging, toolbar drag and placement, suppressed wrapper, compact child, breakpoint reveal and status color."
+        );
+        return;
+    }
     if std::env::var_os("CODE_GPUI_DEBUG_SOURCE_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
         let target = |name: &str| {
@@ -4475,7 +4566,13 @@ async fn exercise(
             assert!(!first.entry.left && app.status[1].entry.left && !app.status[2].entry.left);
             assert_eq!(first.glyphs.len(), 2);
             let bg = |item: &StatusItem| {
-                theme::status::style(cx, None, item.entry.background.as_deref()).background
+                theme::status::style(
+                    cx,
+                    theme::palette(cx),
+                    None,
+                    item.entry.background.as_deref(),
+                )
+                .background
             };
             (bg(first), bg(&app.status[1]))
         });

@@ -76,6 +76,21 @@ test('workspace-level launch keeps an unscoped session and resolves named roots'
   await h.stop();
 });
 
+test('parallel configurations in different folders do not count as duplicates', async t => {
+  const { h, pick, start } = await setup(t, [[config], [config]]);
+  assert.equal((await start(await pick(), 0)).folder, 'Engine');
+  assert.equal((await start(await pick(), 1)).folder, 'App');
+  // Launch the original folder again. The warning must refer to that
+  // session rather than the similarly named active one.
+  h.result(await pick(), 0);
+  const warning = await h.next('pick');
+  assert.equal(warning.title, 'Launch is already running');
+  h.result(warning, undefined, false);
+  h.command('inline.inspectSessions');
+  assert.deepEqual((await h.message()).map(s => s.active), [false, true]);
+  await h.stop();
+});
+
 test('extension startDebugging with explicit folder limits lookup and still needs a picker', async t => {
   const { h, second, path, start } = await setup(t, [[config], [config]], [config]);
   h.command('inline.startSecond');

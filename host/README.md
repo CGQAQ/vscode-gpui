@@ -177,7 +177,9 @@ Each launch creates a group containing one session or the selected compound. The
 
 `vscode.debug.startDebugging` preserves `parentSession`. For `lifecycleManagedByParent` children, an explicit stop delegates to the parent, and parent shutdown ends managed descendants. `vscode.debug.stopDebugging(session)` targets that session. Omitting the argument cancels pending launches and stops every group. DAP `startDebugging` requests inherit the parent debugger type and require configuration and task approval. Adapter `runInTerminal` requests remain unsupported.
 
-Compact child presentation and per-session toolbar suppression remain unavailable.
+`DebugSessionOptions.compact` groups a lone child and its parent in one native row with individually selectable names. The parent labels the child in the picker. `suppressDebugView` prevents automatic reveals for that session. The toolbar remains visible while any session needs it. Debug colors apply while any active debugger requests them. Use `suppressDebugToolbar` and `suppressDebugStatusbar` for background sessions.
+
+`workbench.action.debug.run` requests `noDebug` for each selected target before configuration resolution. Children inherit their parent’s run mode unless overridden. No-debug sessions skip breakpoint binding. A repeated manual launch compares the target’s name, debugger type, request and folder. The prompt precedes pre-launch tasks and can be suppressed with `suppressMultipleSessionWarning`. The `CODE_GPUI_DEBUG_PRESENTATION_PROBE` desktop check exercises a suppressed wrapper, compact child, breakpoint reveal, toolbar dragging and the Run Without Debugging shortcut.
 
 ### Debug Console
 

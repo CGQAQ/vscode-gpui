@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.197.0
+
+Run without debugging, review duplicate launches and control when debugging opens the sidebar. Support compact child sessions, a movable toolbar, title bar and docked controls, debugger status colors and extension presentation options.
+
 ## 0.196.0
 
 Show packaged PNG images in extension READMEs and turn standalone HTTPS images into clickable captions without automatic external requests.

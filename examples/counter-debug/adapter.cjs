@@ -134,7 +134,7 @@ function handle({ seq: request_seq, command, arguments: args }) {
       }
       case 'configurationDone':
         respond();
-        return config.stopOnEntry ? stop('entry') : run(false);
+        return config.stopOnEntry && !config.noDebug ? stop('entry') : run(false);
       case 'threads': return respond({ threads: [{ id: 1, name: 'Counter' }] });
       case 'stackTrace': return respond({ stackFrames: [
         { id: 7, name: 'main', source: { path: config.program }, line, column: 1 },

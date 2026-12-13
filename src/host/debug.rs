@@ -166,6 +166,14 @@ pub struct Thread {
 
 #[derive(Debug, Deserialize)]
 pub struct Session {
+    #[serde(default)]
+    pub compact: bool,
+    #[serde(default, rename = "noDebug")]
+    pub no_debug: bool,
+    #[serde(default, rename = "suppressDebugToolbar")]
+    pub suppress_toolbar: bool,
+    #[serde(default, rename = "suppressDebugStatusbar")]
+    pub suppress_statusbar: bool,
     pub console: Option<String>,
     pub group: Option<String>,
     #[serde(rename = "groupName")]
@@ -203,6 +211,7 @@ pub enum Update {
     ClearHover,
     FocusConsole,
     RevealConsole,
+    RevealDebugView,
     HideConsole,
     ToggleConsole,
     SelectConsole,

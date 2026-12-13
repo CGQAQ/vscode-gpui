@@ -767,6 +767,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("testing.stopContinuousRun", "Test: Stop Continuous Run", ""),
     ("debug.view", "View: Run and Debug", "cmd-shift-d"),
     ("debug.start", "Debug: Start Debugging / Continue", "f5"),
+    ("debug.run", "Debug: Run Without Debugging", "ctrl-f5"),
     (
         "debug.selectAndStart",
         "Debug: Select and Start Debugging…",
@@ -855,6 +856,10 @@ enum Bottom {
 
 #[derive(Clone, Copy)]
 enum Resize {
+    DebugToolbar {
+        offset_x: f32,
+        offset_y: f32,
+    },
     Terminal {
         left: terminals::Id,
         right: terminals::Id,

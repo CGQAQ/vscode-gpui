@@ -17,9 +17,9 @@ pub struct Style {
     pub hover_foreground: u32,
 }
 
-pub fn style(cx: &App, color: Option<&Color>, background: Option<&str>) -> Style {
+pub fn style(cx: &App, p: Palette, color: Option<&Color>, background: Option<&str>) -> Style {
     let colors = &cx.global::<WebTheme>().0["colors"];
-    resolve(colors, palette(cx), color, background)
+    resolve(colors, p, color, background)
 }
 
 fn resolve(colors: &Value, p: Palette, color: Option<&Color>, background: Option<&str>) -> Style {

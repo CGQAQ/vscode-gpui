@@ -19,7 +19,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
   const sources = debugSources({ docs, send, request, init, sessions });
   const adapters = new Map();
   const contributions = init.extensions.allExtensions.flatMap(item => item.contributes?.debuggers || []);
-  const pick = launchPicker({ workspace, contributions, request, resolveInputs, activate, api, providers });
+  const pick = launchPicker({ workspace, contributions, request, resolveInputs, activate, api, providers, sessions });
   const publish = update => send({ type: 'debug', update });
   const reviews = launchReviews({ pick, runDebugTask, dispatch, report, sessions });
   const groups = new Map();
@@ -49,7 +49,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
   // A slow response to an earlier edit cannot verify a later one.
   async function sync(session, path) {
     const { syncing, results } = session;
-    if (!session.configured) return;
+    if (!session.configured || session.dto.configuration.noDebug) return;
     const token = {};
     syncing.set(path, token);
     const enabled = [];
@@ -177,12 +177,23 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
         const group = groups.get(session);
         return { id, name: label, status, reason, loadedSources: loaded.available(), console: consoleOwner(session),
           group: group.id, groupName: group.name, stopAll: group.stopAll,
-          parent: group.parent, managed: group.managed };
+          parent: sessions.has(group.parent) ? group.parent : undefined, managed: group.managed,
+          ...group.presentation, noDebug: session.dto.configuration.noDebug === true };
       }),
     });
   }
 
   function updateSession(session, update) {
+    if (update.kind === 'revealDebugView') {
+      if (session !== active || session.dto.configuration.noDebug || groups.get(session)?.presentation.suppressDebugView) return;
+      const { defaults, userLocal, workspace } = configuration;
+      const mode = defaults.merge(userLocal, workspace).getValue('debug.openDebug') ?? 'openOnDebugBreak';
+      if (update.breakpoint ? mode === 'openOnDebugBreak' :
+        mode === 'openOnSessionStart' || (firstSession && mode === 'openOnFirstSessionStart')) {
+        publish({ kind: 'revealDebugView' });
+      }
+      return;
+    }
     if (update.kind === 'sourceSupport') return notifySessions();
     if (update.kind === 'sourceRemoved') return publish(update);
     if (update.kind === 'state') notifySessions();
@@ -223,13 +234,19 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
 
   async function selectSession(event) {
     const choice = await reviews.review(undefined, async token => {
-      const available = [...sessions.values()].filter(session => !session.stopping);
+      const running = [...sessions.values()].filter(session => !session.stopping);
+      // A wrapper with compact children labels those children in the picker
+      // instead of taking another row. The wrapper remains a real session
+      // for stop, focus, console ownership and the extension API.
+      const headers = new Set(running.filter(s => groups.get(s).presentation.compact).map(s => s.dto.parent));
+      const available = running.filter(s => !headers.has(s.id));
       const items = available.map((session, handle) => {
         const group = groups.get(session);
+        const parent = sessions.get(group.parent)?.label;
         const state = session.status === 'paused' ? 'Paused' : session.status === 'starting' ? 'Starting' : 'Running';
-        const description = [session === active && 'Active', state, group.name, sessions.get(group.parent)?.label]
+        const description = [session === active && 'Active', state, group.name, !group.presentation.compact && parent]
           .filter(Boolean).join(' · ');
-        return { label: session.label, description, handle };
+        return { label: session.label, description, group: group.presentation.compact ? parent : undefined, handle };
       });
       items.push({ label: 'Start a New Debug Session', handle: available.length });
       const answer = await request({ type: 'pick', title: 'Select Debug Session',
@@ -239,7 +256,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
       // must never inherit the selection of a session that has since closed.
       return answer.value === available.length ? 'start' : available[answer.value]?.id;
     });
-    if (choice === 'start') return start(event);
+    if (choice === 'start') return start({ ...event, startedByUser: true });
     if (choice) return focus(sessions.get(choice));
   }
 
@@ -460,7 +477,8 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
         const { path, ...dto } = existing;
         return change([], [], [{ ...dto, [field]: text }]);
       }
-      case 'start': return start(event);
+      case 'start': return start({ ...event, startedByUser: true });
+      case 'run': return start({ ...event, startedByUser: true, options: { noDebug: true } });
       case 'selectSession': return selectSession(event);
       case 'stopGroup': return active && stop(active.id, true);
       case 'focus': return focus(sessions.get(event.id));
@@ -527,10 +545,11 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
         line: (pos?.line ?? 0) + 1, column: (pos?.character ?? 0) + 1 });
     });
   }
-  const launch = requested => start({ file: docs.activeFile(), requested });
-  commands.set('workbench.action.debug.start', options => launch(options?.config));
-  commands.set('workbench.action.debug.selectandstart', () => launch());
-  commands.set('debug.startFromConfig', config => launch(config));
+  const launch = (requested, noDebug) => start({ file: docs.activeFile(), requested, startedByUser: true, options: { noDebug } });
+  commands.set('workbench.action.debug.start', options => launch(options?.config, options?.noDebug));
+  commands.set('workbench.action.debug.run', () => launch(undefined, true));
+  commands.set('workbench.action.debug.selectandstart', (_, options) => launch(undefined, options?.noDebug));
+  commands.set('debug.startFromConfig', requested => start({ file: docs.activeFile(), requested }));
   commands.set('workbench.action.debug.selectDebugSession', () => selectSession({ file: docs.activeFile() }));
   commands.set('workbench.action.debug.focusProcess', session =>
     focus(sessions.get(typeof session === 'string' ? session : session?.id)));

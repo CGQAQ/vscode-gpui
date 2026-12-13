@@ -51,13 +51,22 @@ export function launchReviews({ pick, runDebugTask, dispatch, report, sessions }
     const result = await review(parent, async token => {
       // Providers can ignore cancellation. A stale preflight must never
       // hold the picker queue or acquire a task after its parent is gone.
-      const plan = await raceCancellation(pick(event, token), token);
+      const noDebug = event.options?.noDebug ?? sessions.get(parent)?.dto.configuration.noDebug;
+      const plan = await raceCancellation(pick({ ...event, noDebug }, token), token);
       if (!plan || !valid(parent, token)) return;
       const group = {
         members: new Set(), cleanups: [], posts: [], starting: true,
         name: plan.name, stopAll: plan.stopAll, parent,
         managed: !!parent && event.options.lifecycleManagedByParent === true,
         mergeConsole: !!parent && event.options.repl === 'mergeWithParent',
+        // DebugSessionOptions describe the workbench, not the adapter's
+        // configuration. Keep them separate even for a compound launch.
+        presentation: {
+          compact: !!parent && event.options.compact === true,
+          suppressDebugStatusbar: event.options?.suppressDebugStatusbar === true,
+          suppressDebugToolbar: event.options?.suppressDebugToolbar === true,
+          suppressDebugView: event.options?.suppressDebugView === true,
+        },
       };
       let committed = false;
       try {

@@ -3,6 +3,8 @@ mod data;
 mod exceptions;
 mod functions;
 mod points;
+mod presentation;
+pub(super) use presentation::Toolbar;
 mod watch;
 use super::*;
 pub(super) use data::{DataEdit, DataField, data_menu};
@@ -39,6 +41,8 @@ impl AssetSource for EditorAssets {
 pub(super) struct Debugger {
     pub status: Status,
     pub sessions: Vec<host::debug::Session>,
+    pub last_launch: Option<String>,
+    pub toolbar_position: Option<(f32, f32)>,
     pub session_id: Option<String>,
     pub threads: Vec<host::debug::Thread>,
     pub thread_id: Option<i64>,
@@ -281,6 +285,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         match event {
+            Update::RevealDebugView => return self.show_side(Sidebar::Debug, window, cx),
             Update::ShowHover => return self.debug_action("showHover", window, cx),
             Update::ClearHover => return self.clear_debug_hover(cx),
             Update::HideConsole => {
@@ -438,8 +443,8 @@ impl Workbench {
                 } else {
                     self.debug.clear_stack();
                 }
-                if status == Status::Starting {
-                    self.show_side(Sidebar::Debug, window, cx);
+                if status != Status::Idle && !name.is_empty() {
+                    self.debug.last_launch = Some(name.clone());
                 }
                 self.debug.exception_stop = exception;
                 self.debug.status = status;
@@ -742,20 +747,16 @@ impl Workbench {
                 }
             }
             "nextSession" => {
-                let sessions = &self.debug.sessions;
-                if sessions.len() > 1
-                    && let Some(index) = sessions
-                        .iter()
-                        .position(|s| self.debug.session_id.as_ref() == Some(&s.id))
-                {
-                    self.focus_debug_session(&sessions[(index + 1) % sessions.len()].id);
+                if let Some(id) = self.debug.next_session() {
+                    self.focus_debug_session(id);
                 }
             }
             _ => {
                 let Some(action) = self.debug.route(action) else {
                     return;
                 };
-                let session_id = if matches!(action, "stopAll" | "start" | "selectSession") {
+                let session_id = if matches!(action, "stopAll" | "start" | "run" | "selectSession")
+                {
                     None
                 } else {
                     self.debug.session_id.as_ref()

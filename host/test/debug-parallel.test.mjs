@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { launch, project } from './helpers.mjs';
 
 const config = (name, options) => ({ name, request: 'launch', type: 'inline', ...options });
@@ -49,7 +49,7 @@ async function setup(t, options = {}) {
     return h.message();
   };
   const idle = () => until('state', u => u.status === 'idle');
-  return { h, action, command, until, running, pick, start, inspect, idle };
+  return { h, action, command, until, running, pick, start, inspect, idle, path: p.path };
 }
 
 test('independent stdio launches restore the selected stack and do not resume the first program', async t => {
@@ -82,13 +82,39 @@ test('independent stdio launches restore the selected stack and do not resume th
   await h.stop();
 });
 
+test('a stdio run ignores stop-on-entry and breakpoint bindings without deleting editor breakpoints', async t => {
+  const { h, action, path, pick, start, idle, until } = await setup(t, { counter: true });
+  const program = join(dirname(path), 'demo.counter');
+  action('toggle', { path: program, line: 2 });
+  action('run');
+  await pick('Debug Counter');
+  const output = [];
+  for (;;) {
+    const { update } = await h.next('debug');
+    if (update.kind === 'output') output.push(update.text);
+    if (update.kind !== 'state') continue;
+    assert.notEqual(update.status, 'paused');
+    if (update.status === 'idle') break;
+  }
+  assert.ok(output.includes('5\n'), JSON.stringify(output));
+  await start('Debug Counter');
+  await until('state', u => u.status === 'paused' && u.reason === 'entry');
+  action('continue');
+  await until('state', u => u.status === 'paused' && u.reason === 'breakpoint');
+  action('stop');
+  await idle();
+  await h.stop();
+});
+
 test('duplicate launch names remain distinct, active IDs and MRU survive focus and targeted stops', async t => {
   const { h, action, command, running, pick, start, inspect, idle } = await setup(t);
   await start('Server');
   const { selected: a } = await running(1);
   await start('Server');
+  assert.match((await pick('Start Another Instance')).title, /Server is already running/);
   const { selected: b } = await running(2, 'Server (2)');
   await start('Server');
+  await pick('Start Another Instance');
   const { selected: c } = await running(3, 'Server (3)');
   assert.deepEqual((await inspect()).map(s => s.name), ['Server', 'Server', 'Server']);
   command('workbench.action.debug.selectDebugSession');
@@ -106,6 +132,151 @@ test('duplicate launch names remain distinct, active IDs and MRU survive focus a
   await idle();
   await h.stop();
 });
+
+test('duplicate warnings precede task review, can be cancelled and honor config and extension starts', async t => {
+  const { h, command, start, running, pick, inspect } = await setup(t, { tasks: [task('Prepare')] });
+  await start('Server');
+  const { selected } = await running(1);
+  command('inline.callDebugCommand', 'workbench.action.debug.start', { config: config('Server', { preLaunchTask: 'Prepare' }) });
+  await pick('Server');
+  await pick('Cancel');
+  assert.deepEqual(await h.message(), { active: selected });
+  assert.deepEqual(await inspect(), [{ id: selected, name: 'Server', active: true }]);
+  command('workbench.action.debug.start', { config: config('Server', { suppressMultipleSessionWarning: true }) });
+  await pick('Server');
+  await running(2, 'Server (2)');
+  command('inline.parallelStart', config('Server'));
+  await pick('Server');
+  assert.deepEqual(await h.message(), [true]);
+  await running(3, 'Server (3)');
+  await h.stop();
+});
+
+test('Stop All dismisses an outstanding duplicate warning and a late answer cannot leak a new session', async t => {
+  const { h, action, running, start, idle, inspect } = await setup(t);
+  await start('Server');
+  await running(1);
+  await start('Server');
+  const duplicate = await h.next('pick');
+  assert.match(duplicate.title, /already running/);
+  action('stopAll');
+  assert.equal((await h.next('dismissPick')).requestId, duplicate.requestId);
+  h.result(duplicate, 0);
+  await idle();
+  assert.deepEqual(await inspect(), []);
+  await start('Server');
+  await running(1, 'Server');
+  assert.equal((await inspect()).length, 1);
+  await h.stop();
+});
+
+test('compact children replace their wrapper in the picker without changing API or stop identity', async t => {
+  const { h, command, running, start, pick, inspect } = await setup(t);
+  await start('Server');
+  const { selected: root } = await running(1);
+  command('inline.startChild', 'Worker', false, true, {
+    compact: true, suppressDebugView: true, suppressDebugToolbar: true, suppressDebugStatusbar: true,
+  });
+  await pick('Worker');
+  assert.deepEqual(await h.message(), { started: true });
+  const { selected, sessions: [parent, child] } = await running(2, 'Worker');
+  assert.equal(child.parent, root);
+  assert.equal(child.console, root);
+  for (const key of ['compact', 'suppressDebugView', 'suppressDebugToolbar', 'suppressDebugStatusbar']) {
+    assert.equal(parent[key], false);
+    assert.equal(child[key], true);
+  }
+  command('inline.launchDetails');
+  const { args } = await h.message();
+  assert.equal(args.compact, undefined);
+  assert.equal(args.suppressDebugView, undefined);
+  command('inline.callDebugCommand', 'workbench.action.debug.focusProcess', { id: root });
+  assert.deepEqual(await h.message(), { active: root });
+  command('workbench.action.debug.selectDebugSession');
+  const menu = await pick('Worker');
+  assert.deepEqual(menu.items.map(i => i.label), ['Worker', 'Start a New Debug Session']);
+  assert.equal(menu.items[0].group, 'Server');
+  assert.doesNotMatch(menu.items[0].description, /Server/);
+  assert.equal((await running(2, 'Worker')).selected, selected);
+  assert.equal((await inspect()).find(s => s.active).parent, root);
+  command('inline.stopSession', root);
+  const survivor = (await running(1, 'Worker')).sessions[0];
+  assert.equal(survivor.parent, undefined);
+  assert.equal(survivor.console, selected);
+  command('workbench.action.debug.selectDebugSession');
+  assert.equal((await pick('Worker')).items[0].group, undefined);
+  await h.stop();
+});
+
+test('Run Without Debugging reaches providers and DAP, skips breakpoints and is inherited unless overridden', async t => {
+  const options = { exceptionCaps: {
+    supportsFunctionBreakpoints: true, exceptionBreakpointFilters: [{ filter: 'error', label: 'Errors', default: true }],
+  } };
+  const { h, command, path, running, pick, action } = await setup(t, { configs: [config('Server', options)] });
+  const check = async (count, noDebug) => {
+    const { sessions } = await running(count);
+    assert.equal(sessions.at(-1).noDebug, noDebug);
+    command('inline.launchDetails');
+    const { args, ...bindings } = await h.message();
+    assert.equal(!!args.noDebug, noDebug);
+    assert.equal(!!args.resolvedNoDebug, noDebug);
+    const expected = noDebug ? 0 : 1;
+    assert.deepEqual(bindings, { sourceBindings: expected, functionBindings: expected, exceptions: expected });
+  };
+  action('toggle', { path, line: 1 });
+  action('function', { field: 'functionName', value: 'main' });
+  action('run');
+  await pick('Server');
+  await check(1, true);
+  for (const [name, count, override] of [['Worker', 2, {}], ['Debug', 3, { noDebug: false }]]) {
+    command('inline.startChild', name, false, false, override, options);
+    await pick(name);
+    assert.deepEqual(await h.message(), { started: true });
+    await check(count, count === 2);
+  }
+  await h.stop();
+});
+
+test('run and debug command variants apply noDebug to every member in a compound', async t => {
+  const { h, command, action, idle, pick, running } = await setup(t);
+  for (const [id, ...args] of [['workbench.action.debug.run'], ['workbench.action.debug.start', { noDebug: true }],
+    ['workbench.action.debug.selectandstart', null, { noDebug: true }]]) {
+    command(id, ...args);
+    await pick('Pair');
+    const { sessions } = await running(2);
+    assert.deepEqual(sessions.map(s => s.noDebug), [true, true]);
+    action('stopAll');
+    await idle();
+  }
+  await h.stop();
+});
+
+for (const mode of [undefined, 'neverOpen', 'openOnSessionStart', 'openOnFirstSessionStart']) {
+  test('debug.openDebug respects launch, breakpoint, suppression and noDebug, mode=' + mode, async t => {
+    const { h, command, pick, action, idle } = await setup(t, { settings: { 'debug.openDebug': mode } });
+    for (const [i, options] of [{}, {}, { suppressDebugView: true }, { noDebug: true }].entries()) {
+      command('inline.startChild', 'Client', false, false, options);
+      await pick('Client');
+      assert.deepEqual(await h.message(), { started: true });
+      command('inline.loaded', 'stopWithInfo', { event: { threadId: 17, reason: 'breakpoint' } });
+      let reveals = 0;
+      for (;;) {
+        const { update } = await h.next('debug');
+        if (update.kind === 'revealDebugView') reveals++;
+        if (update.kind !== 'state') continue;
+        if (update.status === 'running') {
+          assert.equal(reveals, Number(i < 2 && (mode === 'openOnSessionStart' || (!i && mode === 'openOnFirstSessionStart'))));
+          reveals = 0;
+        }
+        if (update.status === 'paused') break;
+      }
+      assert.equal(reveals, Number(i < 2 && mode === undefined));
+      action('stopAll');
+      await idle();
+    }
+    await h.stop();
+  });
+}
 
 test('two simultaneous extension launches each require approval and can await a peer adapter', async t => {
   const { h, command, running, pick, start, inspect, idle } = await setup(t);

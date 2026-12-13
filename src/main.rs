@@ -359,6 +359,7 @@ fn main() -> Result<()> {
                 ]),
                 Menu::new("Run").items([
                     item("Start Debugging / Continue", "debug.start"),
+                    item("Run Without Debugging", "debug.run"),
                     item("Select and Start Debugging…", "debug.selectAndStart"),
                     item("Select Debug Session…", "debug.selectSession"),
                     item("Pause", "debug.pause"),

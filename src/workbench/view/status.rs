@@ -74,7 +74,12 @@ impl Workbench {
 
     fn extension_status_item(&self, item: &StatusItem, cx: &mut Context<Self>) -> Stateful<Div> {
         let entry = &item.entry;
-        let style = theme::status::style(cx, entry.color.as_ref(), entry.background.as_deref());
+        let style = theme::status::style(
+            cx,
+            self.status_palette(cx),
+            entry.color.as_ref(),
+            entry.background.as_deref(),
+        );
         let mut label = row()
             .id(SharedString::from(format!("status-{}", entry.id)))
             .h_full()
@@ -173,7 +178,7 @@ impl Workbench {
                     .child(icon(
                         self.product_icons.get("json", icons::JSON),
                         14.,
-                        theme::palette(cx).status_text,
+                        self.status_palette(cx).status_text,
                     ))
                     .child(lang)
                     .on_click(cx.listener(|this, _, w, cx| this.choose_mode(w, cx)))
@@ -225,7 +230,7 @@ impl Workbench {
                 .child(icon(
                     self.product_icons.get("git-commit", icons::git_commit()),
                     14.,
-                    theme::palette(cx).status_text,
+                    self.status_palette(cx).status_text,
                 ))
                 .child(div().min_w_0().truncate().child(text.clone()))
                 .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))

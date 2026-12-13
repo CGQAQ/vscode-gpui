@@ -12,7 +12,7 @@ impl Workbench {
         };
         let model = &self.scm.entries[&handle].model;
         let version = model.status_version;
-        let colors = theme::palette(cx);
+        let colors = self.status_palette(cx);
         for (index, item) in model.status.iter().enumerate() {
             let tip = item.tooltip.clone().unwrap_or_else(|| model.label.clone());
             bar = bar.child(

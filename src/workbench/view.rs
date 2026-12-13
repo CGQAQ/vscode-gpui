@@ -20,6 +20,7 @@ mod timeline_view;
 mod tree_actions;
 mod tree_drag;
 use super::*;
+use crate::workbench::debug::Toolbar;
 use gpui::{
     Div, FontWeight, MouseButton, MouseMoveEvent, Stateful, WindowControlArea, div, px, relative,
     rgb, uniform_list,
@@ -313,6 +314,10 @@ impl Workbench {
                     ))
                     .child(div().truncate().child(self.workspace.project.name()))
                     .on_click(cx.listener(|this, _, w, cx| this.command(&Cmd("quick"), w, cx))),
+            )
+            .when(
+                self.debug_toolbar_location() == Toolbar::CommandCenter,
+                |s| s.child(self.debug_toolbar(Toolbar::CommandCenter, 0., 0., cx)),
             )
             .child(spacer())
             .child(
@@ -2231,8 +2236,22 @@ impl Workbench {
             ))
     }
 
+    fn status_palette(&self, cx: &gpui::App) -> theme::Palette {
+        let mut p = theme::palette(cx);
+        if self.debug.color_status() && self.settings.get("debug.enableStatusBarColor", "") != false
+        {
+            p.status = theme::named_color(cx, "statusBar.debuggingBackground", p.status)
+                .unwrap_or(0xcc6633);
+            p.status_text = theme::named_color(cx, "statusBar.debuggingForeground", p.status)
+                .unwrap_or(p.status_text);
+            p.border =
+                theme::named_color(cx, "statusBar.debuggingBorder", p.status).unwrap_or(p.border);
+        }
+        p
+    }
+
     fn status_bar(&self, cx: &mut Context<Self>) -> Div {
-        let colors = theme::palette(cx);
+        let colors = self.status_palette(cx);
         let count = |s: &str| {
             self.problems
                 .iter()
@@ -2330,6 +2349,32 @@ impl Workbench {
                         cx.listener(|this, _, w, cx| this.show_bottom(Bottom::Problems, w, cx)),
                     ),
             );
+        if self.debug_status_item() {
+            status = status.child(
+                row()
+                    .id("debug-status")
+                    .cursor_pointer()
+                    .gap(px(4.))
+                    .min_w_0()
+                    .max_w(px(170.))
+                    .child(icon(
+                        self.product_icons.get("debug-alt-small", debug::ICON),
+                        15.,
+                        colors.status_text,
+                    ))
+                    .child(
+                        div()
+                            .truncate()
+                            .child(self.debug.last_launch.clone().unwrap_or_default()),
+                    )
+                    .tooltip(|w, cx| {
+                        Tooltip::new("Select and Start Debug Configuration").build(w, cx)
+                    })
+                    .on_click(cx.listener(|app, _, w, cx| {
+                        app.command(&Cmd("debug.selectAndStart"), w, cx)
+                    })),
+            );
+        }
         for progress in self.progress.values().rev() {
             let id = progress.id;
             let mut label = progress.title.clone();
@@ -2878,6 +2923,12 @@ impl Render for Workbench {
                                 f32::from(e.position.x) - origin,
                             );
                         }
+                        Resize::DebugToolbar { offset_x, offset_y } => {
+                            this.debug.toolbar_position = Some((
+                                f32::from(e.position.x) - offset_x,
+                                f32::from(e.position.y) - offset_y,
+                            ));
+                        }
                         Resize::Primary => {
                             this.sidebar_width = (f32::from(e.position.x) - 48.).max(155.)
                         }
@@ -2931,6 +2982,14 @@ impl Render for Workbench {
                     }),
             )
             .child(self.status_bar(cx))
+            .when(self.debug_toolbar_location() == Toolbar::Floating, |s| {
+                s.child(self.debug_toolbar(
+                    Toolbar::Floating,
+                    f32::from(size.width),
+                    f32::from(size.height),
+                    cx,
+                ))
+            })
             .when_some(self.toast.as_ref(), |s, (level, text)| {
                 s.child(
                     row()

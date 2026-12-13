@@ -17,7 +17,7 @@ function adapter({ configuration }) {
   let exception, heldContinue, delayedConsole;
   let delayedSource, delayedList, listRequests = 0;
   const runtime = { name: 'runtime.js', sourceReference: 51, origin: 'inline', adapterData: { version: 1 } };
-  let seq = 0, launch, delayedWatch, delayedFunctions, value = 'original';
+  let seq = 0, launch, delayedWatch, delayedFunctions, value = 'original', sourceBindings = 0;
   const send = message => emitter.fire({ seq: ++seq, ...message });
   const respond = (request, body) => send({
     type: 'response', request_seq: request.seq, command: request.command, success: true, body,
@@ -46,6 +46,9 @@ function adapter({ configuration }) {
           launch = message;
           if (configuration.failConfiguration) send({ type: 'event', event: 'initialized' });
           return;
+        case 'launchDetails':
+          return respond(message, { args: launch.arguments, sourceBindings,
+            functionBindings: functionRequests.length, exceptions: exceptionRequests.length });
         case 'setExceptionBreakpoints': {
           const { filters, filterOptions } = message.arguments;
           exceptionRequests.push({ ...message.arguments, configured });
@@ -175,6 +178,7 @@ function adapter({ configuration }) {
           } });
           return respond(message, {});
         case 'setBreakpoints':
+          sourceBindings++;
           return respond(message, { breakpoints: message.arguments.breakpoints.map(bp => ({ ...bp, verified: true })) });
         case 'configurationDone':
           configured = true;
@@ -354,11 +358,13 @@ exports.activate = context => {
     commands.registerCommand('inline.consoleOutput', (id, text) =>
       [...sessions].find(s => s.id === id).customRequest('consoleOutput', { text })),
     commands.registerCommand('inline.appendConsole', text => debug.activeDebugConsole.appendLine(text)),
-    commands.registerCommand('inline.startChild', async (name, managed, merge) => {
+    commands.registerCommand('inline.launchDetails', async () => window.showInformationMessage(JSON.stringify(
+      await debug.activeDebugSession.customRequest('launchDetails')))),
+    commands.registerCommand('inline.startChild', async (name, managed, merge, options, config) => {
       const started = await debug.startDebugging(vscode.workspace.workspaceFolders[0],
-        { name, request: 'launch', type: 'inline' },
+        { name, request: 'launch', type: 'inline', ...config },
         { parentSession: debug.activeDebugSession, lifecycleManagedByParent: managed,
-          consoleMode: merge ? vscode.DebugConsoleMode.MergeWithParent : vscode.DebugConsoleMode.Separate });
+          consoleMode: merge ? vscode.DebugConsoleMode.MergeWithParent : vscode.DebugConsoleMode.Separate, ...options });
       return window.showInformationMessage(JSON.stringify({ started }));
     }),
     commands.registerCommand('inline.inspectSessions', () => window.showInformationMessage(JSON.stringify(
@@ -389,7 +395,8 @@ exports.activate = context => {
       (id ? [...sessions].find(s => s.id === id) : debug.activeDebugSession).customRequest('failLaunch')),
     debug.registerDebugConfigurationProvider('inline', {
       resolveDebugConfiguration(folder, config) {
-        return { ...config, rawScope: folder?.name ?? null, unresolved: config.program?.includes('${') };
+        return { ...config, rawScope: folder?.name ?? null, unresolved: config.program?.includes('${'),
+          resolvedNoDebug: config.noDebug };
       },
       resolveDebugConfigurationWithSubstitutedVariables(folder, config) {
         return { ...config, resolvedScope: folder?.name ?? null, after: config.program };

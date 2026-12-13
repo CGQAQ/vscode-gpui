@@ -473,6 +473,7 @@ pub(super) fn alias(id: &str) -> Option<&'static str> {
         }
         "workbench.action.debug.selectDebugSession" => "debug.selectSession",
         "workbench.action.debug.continue" => "debug.continue",
+        "workbench.action.debug.run" => "debug.run",
         "workbench.debug.viewlet.action.addWatchExpression" => "debug.watchAdd",
         "workbench.debug.viewlet.action.removeAllWatchExpressions" => "debug.watchClear",
         "workbench.action.debug.stop" => "debug.stop",

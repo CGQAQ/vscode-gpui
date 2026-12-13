@@ -243,6 +243,10 @@ export function setup(workspace, roots, report) {
   defaults['editor.insertSpaces'] = true;
   defaults['debug.inlineValues'] = 'auto';
   defaults['debug.internalConsoleOptions'] = 'openOnFirstSessionStart';
+  defaults['debug.openDebug'] = 'openOnDebugBreak';
+  defaults['debug.toolBarLocation'] = 'floating';
+  defaults['debug.showInStatusBar'] = 'onFirstSessionStart';
+  defaults['debug.enableStatusBarColor'] = true;
   defaults['debug.console.closeOnEnd'] = false;
   const resourceKeys = new Set(['editor.tabSize', 'editor.insertSpaces', 'editor.comments.insertSpace', 'editor.comments.ignoreEmptyLines']);
   const languages = new Set(['plaintext', 'javascript', 'typescript', 'python', 'rust', 'json', 'markdown',

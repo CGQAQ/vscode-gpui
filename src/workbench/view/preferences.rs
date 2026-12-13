@@ -124,6 +124,35 @@ const SETTINGS: &[Setting] = &[
         values: &["on", "off"],
     },
     Setting {
+        key: "debug.openDebug",
+        title: "Debug · Open Debug",
+        help: "Choose when the Run and Debug view opens automatically.",
+        values: &[
+            "openOnDebugBreak",
+            "openOnSessionStart",
+            "openOnFirstSessionStart",
+            "neverOpen",
+        ],
+    },
+    Setting {
+        key: "debug.toolBarLocation",
+        title: "Debug · Tool Bar Location",
+        help: "Float the controls above the editor, dock them in Run and Debug, put them in the title bar or hide them.",
+        values: &["floating", "docked", "commandCenter", "hidden"],
+    },
+    Setting {
+        key: "debug.showInStatusBar",
+        title: "Debug · Show in Status Bar",
+        help: "Choose when the debug configuration picker appears in the status bar.",
+        values: &["onFirstSessionStart", "always", "never"],
+    },
+    Setting {
+        key: "debug.enableStatusBarColor",
+        title: "Debug · Enable Status Bar Color",
+        help: "Use the theme’s debugging colors during a debug session.",
+        values: &["true", "false"],
+    },
+    Setting {
         key: "debug.internalConsoleOptions",
         title: "Debug · Internal Console Options",
         help: "Choose when to open the Debug Console. A launch configuration can override this setting.",

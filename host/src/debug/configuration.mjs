@@ -111,9 +111,9 @@ function members({ compound, folder }, options, workspace) {
   return [...selected];
 }
 
-export function launchPicker({ workspace, contributions, request, resolveInputs, activate, api, providers }) {
+export function launchPicker({ workspace, contributions, request, resolveInputs, activate, api, providers, sessions }) {
   const types = new Set(contributions.map(item => item.type));
-  return async ({ file, requested, folderUri }, token) => {
+  return async ({ file, requested, folderUri, noDebug, startedByUser }, token) => {
     const uri = URI.revive(folderUri);
     const scoped = uri && workspace.folders.find(f => f.uri.toString() === uri.toString());
     if (uri && !scoped) throw new Error('Debug request is outside the workspace');
@@ -206,10 +206,33 @@ export function launchPicker({ workspace, contributions, request, resolveInputs,
       }
       launches.push(launch);
     }
+    // Resolve provider substitutions before comparing identities, but ask
+    // before any task or adapter in a compound can start. Extension and
+    // adapter requests already have their own explicit launch review.
+    if (startedByUser) {
+      for (const { config, folderUri } of launches) {
+        if (config.suppressMultipleSessionWarning === true) continue;
+        const duplicate = [...sessions.values()].find(session => {
+          const previous = session.dto.configuration;
+          return !session.stopping && session.dto.folderUri?.toString() === folderUri?.toString() &&
+            previous.name === config.name && previous.type === config.type && previous.request === config.request;
+        });
+        if (!duplicate) continue;
+        const answer = await request({
+          type: 'pick', title: duplicate.label + ' is already running',
+          placeholder: 'Do you want to start another instance?',
+          items: [{ label: 'Start Another Instance', handle: 0 }, { label: 'Cancel', handle: 1 }],
+        }, token);
+        if (!answer.ok || answer.value !== 0 || token.isCancellationRequested) return;
+      }
+    }
     return { launches, name: compound?.name, stopAll: compound?.stopAll, preLaunchTask: compound?.preLaunchTask, folderUri: choice.folder?.uri };
 
     async function resolveLaunch({ config, folder, inputs }) {
       const type = config.type;
+      // Configuration providers see Run Without Debugging before they
+      // substitute variables, as does the final DAP launch or attach.
+      if (noDebug === true) config.noDebug = true;
       await activate('onDebug');
       await activate('onDebugResolve');
       await activate('onDebugResolve:' + type);

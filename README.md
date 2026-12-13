@@ -66,6 +66,10 @@ Use **File → Add Folder to Workspace…** or right-click a root in Explorer an
 
 [Tasks](docs/tasks.md) and launch configurations can come from any folder or from a saved workspace. Press **F5** to choose a launch target. To start another program while the first is paused or running, click **+** in the Run and Debug toolbar or choose **Run → Select and Start Debugging…**. Each launch gets its own group. A compound such as **Compare counters** in the [Counter example](examples/counter-debug#run-two-sessions) starts several sessions in one group.
 
+Press **Ctrl+F5** for **Run Without Debugging**. This asks the adapter to launch with `noDebug` and leaves editor breakpoints intact. Starting the same configuration again prompts before launching tasks or adapters. Set `suppressMultipleSessionWarning` on that configuration to skip the prompt.
+
+The debug toolbar floats above the editor. Drag the grip to move it or double-click the grip to reset its position. Set `debug.toolBarLocation` to `docked`, `commandCenter` or `hidden` for other placements. By default, Run and Debug opens on a breakpoint. Use `debug.openDebug` to open it on the first launch, every launch or only by hand. The status bar opens the launch picker. Configure its shortcut and colors with `debug.showInStatusBar` and `debug.enableStatusBarColor`.
+
 Use the session dropdown or **Debug: Select Debug Session…** to switch stacks, variables and console input. **F5** continues the selected paused program. **Shift+F5** stops the selected session and follows its compound’s `stopAll` setting. **Debug: Stop Launch Group** ends all members of that launch. **Debug: Stop All Sessions** ends every launch in the window.
 
 A folder launch starts in its own folder by default. A workspace launch starts next to the workspace file and uses explicit names such as `${workspaceFolder:Web}`. Explorer shows folder names in workspace order. Search, Replace and Quick Open include each nested folder once. Relative paths and local file URIs are supported. Reopen the workspace to apply edits to its folder list. Trust, installed extensions and recovery are separate from each individual folder.
@@ -456,6 +460,7 @@ On Windows, use **Ctrl** for **⌘**, **Shift** for **⇧**, **Alt** for **⌥**
 | Change Language Mode | ⌘K then M, or click the language in the status bar |
 | Run and Debug / Debug Console | ⇧⌘D / ⇧⌘Y |
 | Start or continue / pause / stop | F5 / F6 / ⇧F5 |
+| Run without debugging | Ctrl+F5 |
 | Toggle breakpoint / step over / into / out | F9 / F10 / F11 / ⇧F11 |
 | Toggle word wrap | ⌥Z |
 

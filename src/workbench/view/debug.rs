@@ -1,9 +1,10 @@
 mod exception;
 use super::*;
 use crate::workbench::debug::{
-    DataEdit, DataField, FunctionEdit, FunctionField, data_menu, function_menu,
+    DataEdit, DataField, FunctionEdit, FunctionField, Toolbar, data_menu, function_menu,
 };
 use std::sync::LazyLock;
+static GRIP: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{eb04}').unwrap());
 static DATA: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{eaa9}').unwrap());
 static RESTART_FRAME: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{eb90}').unwrap());
 static STEP_BACK: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{eb8f}').unwrap());
@@ -253,6 +254,177 @@ impl Workbench {
         })
     }
 
+    pub(super) fn debug_toolbar(
+        &self,
+        location: Toolbar,
+        width: f32,
+        height: f32,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let colors = theme::palette(cx);
+        let selected = self.debug.active_session();
+        let can_pause = !selected.is_some_and(|s| s.no_debug);
+        let paused = self.debug.status == Status::Paused && can_pause;
+        let stop_label = match selected {
+            Some(s) if s.managed => "Stop Parent and Managed Sessions (⇧F5)",
+            Some(s) if s.stop_all => "Stop Launch Group (⇧F5)",
+            _ => "Stop (⇧F5)",
+        };
+        let reverse = self.debug.can_reverse() && can_pause;
+        let toolbar = [
+            (paused, "debug.start", RESUME, "Continue (F5)", 0x89d185),
+            (paused, "debug.next", OVER, "Step Over (F10)", colors.link),
+            (paused, "debug.stepIn", INTO, "Step Into (F11)", colors.link),
+            (paused, "debug.stepOut", OUT, "Step Out (⇧F11)", colors.link),
+            (
+                reverse,
+                "debug.stepBack",
+                self.product_icons.get("debug-step-back", &STEP_BACK),
+                "Step Back",
+                colors.link,
+            ),
+            (
+                reverse,
+                "debug.reverseContinue",
+                self.product_icons.get("debug-reverse-continue", &REVERSE),
+                "Reverse Continue",
+                colors.link,
+            ),
+            (
+                paused && self.debug.supports_targets,
+                "debug.stepIntoTarget",
+                &TARGET,
+                "Step Into Target…",
+                colors.link,
+            ),
+            (
+                self.debug.status == Status::Running && can_pause,
+                "debug.pause",
+                PAUSE,
+                "Pause (F6)",
+                colors.link,
+            ),
+            (true, "debug.stop", STOP, stop_label, 0xf48771),
+            (
+                true,
+                "debug.selectAndStart",
+                icons::ADD,
+                "Start a New Debug Session",
+                colors.sidebar_text,
+            ),
+        ];
+        let floating = location == Toolbar::Floating;
+        let switch = location != Toolbar::Docked && self.debug.sessions.len() > 1;
+        let controls = toolbar
+            .into_iter()
+            .filter(|item| item.0)
+            .map(|(_, id, glyph, title, color)| {
+                control(id, icon(glyph, 16., color), title, cx)
+                    .px(px(5.))
+                    .flex_shrink_0()
+            })
+            .collect::<Vec<_>>();
+        let mut bar = row()
+            .flex_shrink_0()
+            .when(location == Toolbar::Docked, |s| {
+                s.flex_wrap().px(px(7.)).my(px(3.))
+            })
+            .when(location == Toolbar::CommandCenter, |s| {
+                s.px(px(3.))
+                    .mx(px(3.))
+                    .rounded(px(4.))
+                    .bg(rgb(colors.command))
+            });
+        if floating {
+            let bar_width = 26. * controls.len() as f32 + 25. + if switch { 120. } else { 0. };
+            let (x, y) = self
+                .debug
+                .toolbar_position
+                .unwrap_or(((width - bar_width) / 2., 36.));
+            let x = x.clamp(0., (width - bar_width).max(0.));
+            let y = y.clamp(0., (height - 55.).max(0.));
+            bar = bar
+                .absolute()
+                .top(px(y))
+                .left(px(x))
+                .h(px(32.))
+                .pr(px(4.))
+                .rounded(px(5.))
+                .bg(rgb(theme::named_color(
+                    cx,
+                    "debugToolBar.background",
+                    colors.editor,
+                )
+                .unwrap_or(colors.picker)))
+                .border_1()
+                .border_color(rgb(theme::named_color(
+                    cx,
+                    "debugToolBar.border",
+                    colors.editor,
+                )
+                .unwrap_or(colors.input_border)))
+                .shadow_md()
+                .occlude()
+                .children(webview_cutout(cx))
+                .child(
+                    row()
+                        .id("debug-drag")
+                        .w(px(19.))
+                        .h_full()
+                        .justify_center()
+                        .cursor_grab()
+                        .text_color(rgb(colors.dim))
+                        .child(icon(
+                            self.product_icons.get("gripper", &GRIP),
+                            16.,
+                            colors.dim,
+                        ))
+                        .tooltip(|w, cx| {
+                            Tooltip::new("Drag to move · Double-click to reset").build(w, cx)
+                        })
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                                cx.stop_propagation();
+                                if e.click_count == 2 {
+                                    this.debug.toolbar_position = None;
+                                    this.resizing = None;
+                                    cx.notify();
+                                } else {
+                                    this.resizing = Some(Resize::DebugToolbar {
+                                        offset_x: f32::from(e.position.x) - x,
+                                        offset_y: f32::from(e.position.y) - y,
+                                    });
+                                }
+                            }),
+                        ),
+                );
+        }
+        bar.children(controls).when(switch, |s| {
+            s.child(
+                control(
+                    "debug.selectSession",
+                    row()
+                        .flex_1()
+                        .min_w_0()
+                        .gap(px(2.))
+                        .child(
+                            div()
+                                .flex_1()
+                                .truncate()
+                                .text_size(px(12.))
+                                .child(self.debug.name.clone()),
+                        )
+                        .child(icon(icons::CHEVRON_DOWN, 12., colors.text)),
+                    "Select Debug Session",
+                    cx,
+                )
+                .w(px(120.))
+                .text_color(rgb(colors.text)),
+            )
+        })
+    }
+
     pub(super) fn debug_view(&self, cx: &mut Context<Self>) -> Div {
         if !self.trust.trusted {
             return self.restricted_panel("Debugging", cx);
@@ -280,59 +452,6 @@ impl Workbench {
             } else {
                 "Running"
             };
-            let selected = self
-                .debug
-                .sessions
-                .iter()
-                .find(|s| self.debug.session_id.as_ref() == Some(&s.id));
-            let stop_label = match selected {
-                Some(s) if s.managed => "Stop Parent and Managed Sessions (⇧F5)",
-                Some(s) if s.stop_all => "Stop Launch Group (⇧F5)",
-                _ => "Stop (⇧F5)",
-            };
-            let reverse = self.debug.can_reverse();
-            let toolbar = [
-                (paused, "debug.start", RESUME, "Continue (F5)", 0x89d185),
-                (paused, "debug.next", OVER, "Step Over (F10)", colors.link),
-                (paused, "debug.stepIn", INTO, "Step Into (F11)", colors.link),
-                (paused, "debug.stepOut", OUT, "Step Out (⇧F11)", colors.link),
-                (
-                    reverse,
-                    "debug.stepBack",
-                    self.product_icons.get("debug-step-back", &STEP_BACK),
-                    "Step Back",
-                    colors.link,
-                ),
-                (
-                    reverse,
-                    "debug.reverseContinue",
-                    self.product_icons.get("debug-reverse-continue", &REVERSE),
-                    "Reverse Continue",
-                    colors.link,
-                ),
-                (
-                    paused && self.debug.supports_targets,
-                    "debug.stepIntoTarget",
-                    &TARGET,
-                    "Step Into Target…",
-                    colors.link,
-                ),
-                (
-                    self.debug.status == Status::Running,
-                    "debug.pause",
-                    PAUSE,
-                    "Pause (F6)",
-                    colors.link,
-                ),
-                (true, "debug.stop", STOP, stop_label, 0xf48771),
-                (
-                    true,
-                    "debug.selectAndStart",
-                    icons::ADD,
-                    "Start a New Debug Session",
-                    colors.sidebar_text,
-                ),
-            ];
             list = list
                 .child(
                     control(
@@ -354,14 +473,9 @@ impl Workbench {
                     )
                     .mx(px(5.)),
                 )
-                .child(row().flex_wrap().px(px(7.)).my(px(3.)).children(
-                    toolbar.into_iter().filter(|item| item.0).map(
-                        |(_, id, glyph, title, color)| {
-                            control(id, icon(glyph, 16., color), title, cx)
-                                .when(reverse, |s| s.px(px(4.)))
-                        },
-                    ),
-                ));
+                .when(self.debug_toolbar_location() == Toolbar::Docked, |s| {
+                    s.child(self.debug_toolbar(Toolbar::Docked, 0., 0., cx))
+                });
         }
         let [
             variables_closed,
@@ -377,10 +491,12 @@ impl Workbench {
                 .sessions
                 .windows(2)
                 .any(|pair| pair[0].group != pair[1].group);
-            for (index, session) in self.debug.sessions.iter().enumerate() {
+            let mut last_group = None;
+            for (index, line) in self.debug.session_rows().into_iter().enumerate() {
+                let first = line.members[0];
                 if multiple_groups
-                    && let Some(name) = &session.group_name
-                    && (index == 0 || self.debug.sessions[index - 1].group != session.group)
+                    && let Some(name) = &first.group_name
+                    && last_group != first.group.as_ref()
                 {
                     body = body.child(
                         div()
@@ -392,8 +508,14 @@ impl Workbench {
                             .child(name.clone()),
                     );
                 }
-                let id = session.id.clone();
-                let selected = self.debug.session_id.as_ref() == Some(&id);
+                last_group = first.group.as_ref();
+                let selected = line
+                    .members
+                    .iter()
+                    .find(|s| self.debug.session_id.as_ref() == Some(&s.id));
+                let session = selected
+                    .copied()
+                    .unwrap_or_else(|| line.members.last().unwrap());
                 let state = match session.status {
                     Status::Starting => "Starting…",
                     Status::Running => "Running",
@@ -405,31 +527,45 @@ impl Workbench {
                 } else {
                     colors.dim
                 };
+                let id = session.id.clone();
+                let mut names = row().flex_1().min_w_0().gap(px(3.));
+                for (part, member) in line.members.iter().enumerate() {
+                    if part > 0 {
+                        names = names.child(icon(icons::CHEVRON_RIGHT, 12., colors.dim));
+                    }
+                    let target = member.id.clone();
+                    let title = member.name.clone();
+                    names = names.child(
+                        div()
+                            .id(SharedString::from(format!("debug-session-{target}")))
+                            .min_w_0()
+                            .truncate()
+                            .child(member.name.clone())
+                            .when(self.debug.session_id.as_ref() == Some(&member.id), |s| {
+                                s.font_weight(FontWeight::SEMIBOLD)
+                            })
+                            .hover(|s| s.underline())
+                            .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
+                            .on_click(cx.listener(move |app, _, _, cx| {
+                                cx.stop_propagation();
+                                app.focus_debug_session(&target);
+                            })),
+                    );
+                }
                 body = body.child(
                     row()
                         .id(("debug-session", index))
                         .w_full()
                         .h(px(23.))
-                        .px(px(12.))
+                        .pl(px(12. + 14. * line.depth.min(5) as f32))
+                        .pr(px(12.))
                         .gap(px(6.))
                         .flex_shrink_0()
                         .cursor_pointer()
-                        .when(
-                            session.parent.as_ref().is_some_and(|parent| {
-                                self.debug.sessions.iter().any(|other| &other.id == parent)
-                            }),
-                            |s| s.pl(px(26.)),
-                        )
-                        .when(selected, |s| s.bg(rgb(colors.selected)))
-                        .when(!selected, |s| s.hover(|s| s.bg(rgb(colors.hover))))
+                        .when(selected.is_some(), |s| s.bg(rgb(colors.selected)))
+                        .when(selected.is_none(), |s| s.hover(|s| s.bg(rgb(colors.hover))))
                         .child(icon(ICON, 15., color))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .child(session.name.clone()),
-                        )
+                        .child(names)
                         .child(
                             div()
                                 .text_size(px(11.))

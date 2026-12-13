@@ -124,8 +124,8 @@ impl Workbench {
             ["bracket", "bracket-dot", "bracket-error"][index],
             &SYMBOLS[index],
         );
-        let tint = theme::palette(cx).status_text;
-        let hover = theme::status::style(cx, None, None).hover;
+        let tint = self.status_palette(cx).status_text;
+        let hover = theme::status::style(cx, self.status_palette(cx), None, None).hover;
         let busy = state
             .items
             .iter()
