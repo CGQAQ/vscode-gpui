@@ -3,6 +3,8 @@ mod actions;
 mod branches;
 mod commit;
 mod folders;
+mod partial;
+pub(super) use repository::partial::PartialReview;
 mod providers;
 mod repository;
 use super::*;
@@ -108,6 +110,9 @@ impl Workbench {
         if !self.require_trust(cx) {
             return;
         }
+        if partial::handles(command) {
+            return self.partial_command(command, None, w, cx);
+        }
         if let Some(action) = repository::actions::Action::parse(command) {
             if self.scm.active.is_some() {
                 self.select_provider(None, cx);
@@ -183,6 +188,16 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.load_comparison(change, None, w, cx);
+    }
+
+    fn load_comparison(
+        &mut self,
+        change: Change,
+        refresh: Option<u64>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if !self.require_trust(cx) {
             return;
         }
@@ -193,20 +208,30 @@ impl Workbench {
         let buffer = self
             .index(&change.path)
             .and_then(|ix| self.tabs[ix].doc())
-            .filter(|_| !change.staged)
+            .filter(|doc| !change.staged && doc.dirty())
             .map(|doc| (doc.text.clone(), doc.format()));
         let source = change.clone();
+        let root = self.git_root().to_owned();
         let model = cx.background_spawn(async move {
+            let saved = buffer.is_none();
             let (before, after, encoding) = source.compare_as(
                 buffer.map(|(text, format)| (text.to_string(), format)),
                 fallback,
             )?;
-            anyhow::Ok((diff::Prepared::new(before, after), encoding))
+            let review = if saved && encoding.encoding == document::Encoding::Utf8 {
+                source.partial_review(&root).ok()
+            } else {
+                None
+            };
+            anyhow::Ok((diff::Prepared::new(before, after), encoding, review))
         });
         self.git_diff = Some(cx.spawn_in(w, async move |this, cx| {
             let result = model.await;
             let _ = this.update_in(cx, |app, w, cx| {
-                let (prepared, encoding) = match result {
+                if !app.require_trust(cx) || refresh.is_some_and(|v| !matches!(app.tabs.get(app.active), Some(Tab::Diff(editor, _)) if editor.version == v)) {
+                    return;
+                }
+                let (prepared, encoding, review) = match result {
                     Ok(ready) => ready,
                     Err(err) => {
                         app.message("error", format!("{} • {err:#}", name(&change.path)), cx);
@@ -235,6 +260,7 @@ impl Workbench {
                 let title = format!("{} ({label})", name(&change.path));
                 let mut editor = diff::DiffEditor::new(title, origin, target, prepared);
                 editor.encoding = encoding;
+                editor.enable_partial(review);
                 editor.git = Some((change.path, change.staged));
                 app.show_diff(editor, Default::default(), w, cx);
             });

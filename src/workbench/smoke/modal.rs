@@ -69,6 +69,22 @@ pub(super) fn install_for(cx: &mut App, port: Option<u16>) {
                     })
                     .unwrap_or(usize::MAX)
             }
+            (None, n) if std::env::var_os("CODE_GPUI_GIT_PARTIAL_PROBE").is_some() => {
+                assert_eq!(
+                    text,
+                    [
+                        "Revert selected line?",
+                        "Revert selected line?",
+                        "Revert current hunk?"
+                    ][n]
+                );
+                let body = detail.unwrap();
+                assert!(body.lines().next().unwrap().ends_with("notes.txt"));
+                assert!(body.contains("Staged changes will be kept."));
+                assert!(buttons[0].is_cancel());
+                assert_eq!(buttons[1], PromptButton::new("Revert"));
+                usize::from(n != 0)
+            }
             (None, n) if std::env::var_os("CODE_GPUI_GIT_ACTIONS_PROBE").is_some() => {
                 let label = ["Fetch", "Fetch", "Pull", "Push", "Stash", "Apply Stash"][n];
                 assert_eq!(text, format!("Git: {label}?"));

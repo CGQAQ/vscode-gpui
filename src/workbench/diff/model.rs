@@ -71,6 +71,10 @@ impl Source {
         }
     }
 
+    pub(super) fn raw(&self, lines: Range<usize>) -> &str {
+        &self.text[self.ends[lines.start]..self.ends[lines.end]]
+    }
+
     pub fn display(&self, i: usize, changed: bool) -> String {
         let (line, terminated) = self.line(i);
         let end = line.floor_char_boundary(DISPLAY_BYTES);
@@ -100,7 +104,38 @@ impl Change {
         }
     }
 
-    fn end(&self, layout: Layout) -> usize {
+    pub(super) fn ranges(&self) -> (Range<usize>, Range<usize>) {
+        (self.old.clone(), self.new.clone())
+    }
+
+    // A split row pairs replacements. In unified order removals come
+    // first, so an insertion on its own follows the old lines.
+    pub(super) fn row_ranges(
+        &self,
+        row: usize,
+        layout: Layout,
+    ) -> Option<(Range<usize>, Range<usize>)> {
+        if !(self.start(layout)..self.end(layout)).contains(&row) {
+            return None;
+        }
+        let offset = row - self.start(layout);
+        let one = |r: &Range<usize>, n: usize| {
+            let i = (r.start + n).min(r.end);
+            i..(i + 1).min(r.end)
+        };
+        Some(match layout {
+            Layout::Split => (one(&self.old, offset), one(&self.new, offset)),
+            Layout::Unified if offset < self.old.len() => {
+                (one(&self.old, offset), self.new.start..self.new.start)
+            }
+            Layout::Unified => (
+                self.old.end..self.old.end,
+                one(&self.new, offset - self.old.len()),
+            ),
+        })
+    }
+
+    pub(super) fn end(&self, layout: Layout) -> usize {
         match layout {
             Layout::Split => self.split + self.old.len().max(self.new.len()),
             Layout::Unified => self.unified + self.old.len() + self.new.len(),
@@ -356,6 +391,22 @@ impl Model {
                 Layout::Split if offset >= h.old.len() => offset + h.old.len(),
                 _ => offset,
             }
+    }
+
+    pub(super) fn actionable(&self) -> bool {
+        !self.changes.is_empty()
+            && !self.limited
+            && !self.simplified
+            && self.old.long_line_lengths.is_empty()
+            && self.new.long_line_lengths.is_empty()
+    }
+
+    pub(super) fn change_at(&self, index: usize, layout: Layout) -> Option<usize> {
+        let i = self
+            .changes
+            .partition_point(|h| h.start(layout) <= index)
+            .checked_sub(1)?;
+        (index < self.changes[i].end(layout)).then_some(i)
     }
 
     pub fn row(&self, index: usize, layout: Layout) -> Row {

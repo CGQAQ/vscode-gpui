@@ -1,0 +1,212 @@
+use super::*;
+use repository::partial::Operation;
+
+fn action(id: &str) -> Option<(Operation, bool)> {
+    Some(match id {
+        "git.stageChange" => (Operation::Stage, false),
+        "git.unstageChange" => (Operation::Unstage, false),
+        "git.revertChange" => (Operation::Revert, false),
+        "git.stageSelectedRanges" => (Operation::Stage, true),
+        "git.unstageSelectedRanges" => (Operation::Unstage, true),
+        "git.revertSelectedRanges" => (Operation::Revert, true),
+        _ => return None,
+    })
+}
+
+pub(super) fn handles(id: &str) -> bool {
+    action(id).is_some()
+        || matches!(
+            id,
+            "git.selectNextChangedLine" | "git.selectPreviousChangedLine"
+        )
+}
+
+struct Request {
+    version: u64,
+    review: PartialReview,
+    selection: diff::Selection,
+    operation: Operation,
+    line: bool,
+}
+
+impl Workbench {
+    pub(in crate::workbench) fn partial_available(&self, id: &str) -> bool {
+        if !handles(id) {
+            return true;
+        }
+        let Some(Tab::Diff(editor, _)) = self.tabs.get(self.active) else {
+            return false;
+        };
+        let Some(review) = &editor.partial else {
+            return false;
+        };
+        self.trust.trusted
+            && review.root == self.git_root()
+            && action(id).is_none_or(|(op, line)| {
+                review.change.staged == (op == Operation::Unstage)
+                    && editor.selection(line).is_some()
+            })
+    }
+
+    fn partial_ready(&mut self, request: &Request, cx: &mut Context<Self>) -> bool {
+        let review = &request.review;
+        let path = &review.change.path;
+        if !self.require_trust(cx)
+            || self.git_commit.running
+            || self.folder_changes.pending
+            || review.root != self.git_root()
+            || !self.git.changes.contains(&review.change)
+            || !matches!(self.tabs.get(self.active), Some(Tab::Diff(editor, _))
+                if editor.version == request.version
+                && editor.selection(request.line).is_some_and(|s| s.same(&request.selection)))
+        {
+            self.message(
+                "warn",
+                "Git comparison changed. Reopen it and select the changes again.",
+                cx,
+            );
+            return false;
+        }
+        if request.operation == Operation::Unstage {
+            return true;
+        }
+        let doc = self.index(path).and_then(|i| self.tabs[i].doc());
+        let clean = self
+            .tabs
+            .iter()
+            .filter(|t| t.path() == Some(path))
+            .all(|tab| {
+                matches!(tab, Tab::Doc(_) | Tab::Linked(_))
+                    && !tab.dirty()
+                    && tab.editor().is_some_and(|editor| {
+                        let state = editor.read(cx);
+                        !state.is_composing()
+                            && doc.is_some_and(|doc| {
+                                let original = doc.saved.original.as_ref();
+                                doc.text == state.value()
+                                    && !doc.disk_warning
+                                    && original.strip_prefix('\u{feff}').unwrap_or(original)
+                                        == request.selection.sides().1
+                            })
+                    })
+            });
+        if !clean
+            || self.notebook_index(path).is_some()
+            || self.explorer.busy()
+            || self.search.applying
+            || self.changing_files()
+        {
+            self.message(
+                "warn",
+                "Finish file operations and save or close editors for this file first.",
+                cx,
+            );
+            return false;
+        }
+        true
+    }
+
+    pub(in crate::workbench) fn partial_command(
+        &mut self,
+        id: &str,
+        version: Option<u64>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.partial_available(id) || self.git_update.is_some() || self.git_commit.running {
+            return;
+        }
+        let Some(Tab::Diff(editor, _)) = self.tabs.get(self.active) else {
+            return;
+        };
+        if version.is_some_and(|v| v != editor.version) {
+            return;
+        }
+        let Some((operation, line)) = action(id) else {
+            editor.select_line(id == "git.selectNextChangedLine");
+            cx.notify();
+            return;
+        };
+        let request = Request {
+            version: editor.version,
+            review: editor.partial.clone().unwrap(),
+            selection: editor.selection(line).unwrap(),
+            operation,
+            line,
+        };
+        if !self.partial_ready(&request, cx) {
+            return;
+        }
+        let path = request.review.change.path.clone();
+        let prompt = (operation == Operation::Revert).then(|| {
+            let detail = format!("{}\n{}\nReplace only this change on disk with the index version. Staged changes will be kept.",
+                path.to_string_lossy().escape_debug(), request.selection.description(false));
+            w.prompt(PromptLevel::Warning, if line { "Revert selected line?" } else { "Revert current hunk?" },
+                Some(&detail), &["Cancel","Revert"], cx)
+        });
+        self.git_update = Some(path.clone());
+        self.git_task = None;
+        cx.spawn_in(w, async move |this, cx| {
+            if let Some(prompt) = prompt {
+                let yes = matches!(prompt.await, Ok(1));
+                let approved = this.update(cx, |app, cx| {
+                    if yes && app.partial_ready(&request, cx) { return true; }
+                    app.git_update = None;
+                    cx.notify();
+                    false
+                });
+                if !matches!(approved, Ok(true)) { return; }
+            }
+            let review = request.review.clone();
+            let selection = request.selection.clone();
+            let result = cx.background_spawn(async move { review.prepare(&selection, operation) }).await;
+            let published = this.update_in(cx, |app, w, cx| {
+                cx.notify();
+                if !app.partial_ready(&request, cx) {
+                    return false;
+                }
+                match result.and_then(|update| update.publish()) {
+                    Err(err) => {
+                        app.message("warn", format!("Git changes not applied. {err}"), cx);
+                        false
+                    }
+                    Ok(saved) => {
+                        if let Some((before, saved)) = saved {
+                            if let Err(err) = app.history_saved(&path, Some(&before), &saved) {
+                                app.log(format!("Could not update local history. {err}"));
+                            }
+                            if let Some(ix) = app.index(&path) {
+                                app.cancel_save(&path);
+                                app.reload_encoded(ix, saved, w, cx);
+                            }
+                            app.workspace.refresh();
+                            app.refresh_timeline(false, cx);
+                        }
+                        true
+                    }
+                }
+            });
+            let root = request.review.root.clone();
+            let git = cx.background_spawn(async move { Repository::load(&root) }).await;
+            let _ = this.update_in(cx, |app, w, cx| {
+                app.git_update = None;
+                cx.notify();
+                if request.review.root != app.git_root() || !app.require_trust(cx) { return; }
+                app.git = git;
+                app.send(json!({"type":"gitUpdated"}));
+                app.refresh_git_gutters(cx);
+                app.sync_blame(true, cx);
+                if !matches!(published, Ok(true)) || app.git.error.is_some() ||
+                    !matches!(app.tabs.get(app.active), Some(Tab::Diff(editor, _)) if editor.version == request.version) {
+                    return;
+                }
+                if let Some(change) = app.git.changes.iter().find(|c| c.path == path && c.staged == request.review.change.staged).cloned() {
+                    app.load_comparison(change, Some(request.version), w, cx);
+                } else {
+                    app.remove(app.active, w, cx);
+                }
+            });
+        }).detach();
+        cx.notify();
+    }
+}

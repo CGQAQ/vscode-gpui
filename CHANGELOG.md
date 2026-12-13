@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.296.0
+
+Stage, unstage or revert individual hunks and changed rows from a Git diff. Revalidate the file, branch and index before applying changes and require confirmation before reverting working content.
+
 ## 0.295.0
 
 Add a native Keyboard Shortcuts editor with chord recording, conflict review and guarded JSONC updates. Keep the JSON editor available for custom conditions and arguments.

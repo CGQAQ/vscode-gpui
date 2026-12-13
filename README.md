@@ -670,6 +670,14 @@ Press **⌃⇧G** to open Source Control. Click an entry under **Staged Changes*
 
 Use **+** to stage the saved file and **−** to unstage it without changing its contents on disk. For conflicts, review your resolution before confirming the staging request. Code GPUI skips submodules, treats renames as an addition and a deletion, and rejects staging through symlinks or with Git filters. Enter a message above the staged changes and press **⌘Enter** or click **Commit**. Confirm the repository and branch before proceeding. Git can run configured hooks and signing tools. Only staged content is committed. A failed commit leaves the message available to correct and retry.
 
+### Stage part of a file
+
+In **Changes**, open a modified file. Press **F7** or **Shift+F7** to move between hunks. Click a changed row or use Up and Down to select a line. Choose **Stage Hunk** or **Stage Line** in the comparison toolbar or Command Palette. Open the file under **Staged Changes** to unstage part of it. Staging and unstaging leave the working file alone.
+
+**Revert Hunk** and **Revert Line** require confirmation. They restore the selected change from the index and keep staged changes. In a side-by-side comparison a replacement row covers both sides. In a unified comparison a line action affects the displayed side only.
+
+Save the file first. These actions require a tracked, modified, regular UTF-8 file with a complete preview and no unresolved conflicts or custom conversion filters. Reopen the comparison after external edits.
+
 ### Sync a branch or save work in a stash
 
 Choose the repository in Source Control. Open the **…** menu or use the Command Palette. Review the exact worktree, branch and remote before confirming. **Git: Fetch** advances the tracking reference for the current branch. **Git: Pull (Fast-Forward Only)** also updates a clean local checkout if the branches have not diverged. **Git: Push** publishes one branch without force or tags. These commands use the configured upstream or the current branch at `origin`.

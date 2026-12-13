@@ -1,6 +1,9 @@
 //! Read-only snapshots. One virtualized list keeps the two panes aligned,
 //! including insertions and deletions that have no row in the other file.
 mod model;
+mod partial;
+pub(super) use partial::Selection;
+use std::sync::Arc;
 
 use super::{Workbench, icons, view::viewport::clip};
 use crate::document::Pos;
@@ -37,6 +40,7 @@ pub(super) struct DiffEditor {
     pub git: Option<(std::path::PathBuf, bool)>,
     pub timeline_path: Option<std::path::PathBuf>,
     pub history: Option<Rc<super::local_history::Review>>,
+    pub partial: Option<super::source_control::PartialReview>,
     state: Rc<State>,
 }
 
@@ -49,7 +53,8 @@ pub(super) struct Viewport {
 
 struct State {
     viewport: Cell<Option<Viewport>>,
-    model: Model,
+    model: Arc<Model>,
+    selected: Cell<Option<usize>>,
     scroll: UniformListScrollHandle,
     width: Cell<Pixels>,
     horizontal: Cell<Pixels>,
@@ -72,6 +77,7 @@ impl State {
         }
         let index = (self.current.get() + if next { 1 } else { count - 1 }) % count;
         self.current.set(index);
+        self.selected.set(None);
         self.horizontal.set(px(0.));
         self.scroll.scroll_to_item_strict(
             self.model.changes[index].start(self.layout()),
@@ -100,14 +106,22 @@ impl DiffEditor {
             git: None,
             timeline_path: None,
             history: None,
+            partial: None,
             state: Rc::new(State {
                 viewport: Cell::new(None),
-                model,
+                model: Arc::new(model),
+                selected: Cell::new(None),
                 scroll,
                 width: Cell::new(px(800.)),
                 horizontal: Cell::new(px(0.)),
                 current: Cell::new(0),
             }),
+        }
+    }
+
+    pub(super) fn enable_partial(&mut self, review: Option<super::source_control::PartialReview>) {
+        if self.state.model.actionable() {
+            self.partial = review;
         }
     }
 
@@ -341,6 +355,10 @@ impl DiffEditor {
             );
         }
         area = area.child(header);
+        let actionable = self.partial.is_some();
+        if actionable {
+            area = area.child(self.partial_bar(colors, key, cx));
+        }
         if model.limited || model.simplified {
             area = area.child(
                 div()
@@ -360,11 +378,39 @@ impl DiffEditor {
         }
         let render = Rc::clone(state);
         let pan = Rc::clone(state);
-        let mut list = uniform_list(
-            ("diff-lines", key),
-            model.rows(layout),
-            move |range, _, _| range.map(|i| style.line(&render.model, i)).collect(),
-        )
+        let mut list = uniform_list(("diff-lines", key), model.rows(layout), {
+            let owner = cx.weak_entity();
+            move |range, _, _| {
+                range
+                    .map(|i| {
+                        let line = style.line(&render.model, i);
+                        if !actionable || render.model.change_at(i, layout).is_none() {
+                            return line.into_any_element();
+                        }
+                        let target = render.clone();
+                        let owner = owner.clone();
+                        line.id(("git-diff-line", i))
+                            .cursor_pointer()
+                            .when(render.selected.get() == Some(i), |line| {
+                                line.child(
+                                    div()
+                                        .absolute()
+                                        .size_full()
+                                        .border_1()
+                                        .border_color(rgb(colors.accent)),
+                                )
+                            })
+                            .on_click(move |_, _, cx| {
+                                if layout == target.layout() {
+                                    target.select(i);
+                                    let _ = owner.update(cx, |_, cx| cx.notify());
+                                }
+                            })
+                            .into_any_element()
+                    })
+                    .collect()
+            }
+        })
         .track_scroll(&state.scroll)
         .flex_1()
         .min_h_0()
@@ -422,6 +468,8 @@ impl DiffEditor {
                 }
                 let changed = resize.layout() != layout;
                 if changed {
+                    // A paired replacement becomes two different actions in unified mode.
+                    resize.selected.set(None);
                     let row = resize
                         .model
                         .translate(top as usize, layout, resize.layout());

@@ -3,6 +3,7 @@ pub(super) mod actions;
 mod blame;
 mod branches;
 mod commit;
+pub(super) mod partial;
 mod timeline;
 use crate::document::{self, Encoding, TextEncoding};
 use anyhow::{Context, Result, bail, ensure};

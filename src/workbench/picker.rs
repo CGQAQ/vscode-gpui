@@ -458,6 +458,9 @@ impl Workbench {
                     if browsers::handles(id) && !self.browser_available(id) {
                         continue;
                     }
+                    if !self.partial_available(id) {
+                        continue;
+                    }
                     if !self.sizing_available(id) {
                         continue;
                     }
@@ -930,6 +933,17 @@ impl Workbench {
                 "up" | "down" if count > 0 => self.move_choice(key == "up", cx),
                 _ => return,
             }
+        } else if matches!(key, "up" | "down")
+            && event.keystroke.modifiers == Default::default()
+            && self.focus.is_focused(window)
+            && self.partial_available("git.selectNextChangedLine")
+        {
+            let id = if key == "down" {
+                "git.selectNextChangedLine"
+            } else {
+                "git.selectPreviousChangedLine"
+            };
+            self.partial_command(id, None, window, cx);
         } else if key == "escape"
             && self.sidebar == Sidebar::Extensions
             && self.sidebar_visible

@@ -570,6 +570,26 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("git.openStaged", "Git: Open Staged Changes", ""),
     ("git.commitStaged", "Git: Commit Staged…", ""),
     ("git.stage", "Git: Stage Changes", ""),
+    ("git.stageChange", "Git: Stage Current Hunk", ""),
+    ("git.unstageChange", "Git: Unstage Current Hunk", ""),
+    ("git.revertChange", "Git: Revert Current Hunk…", ""),
+    ("git.stageSelectedRanges", "Git: Stage Selected Line", ""),
+    (
+        "git.unstageSelectedRanges",
+        "Git: Unstage Selected Line",
+        "",
+    ),
+    ("git.revertSelectedRanges", "Git: Revert Selected Line…", ""),
+    (
+        "git.selectNextChangedLine",
+        "Git: Select Next Changed Line",
+        "",
+    ),
+    (
+        "git.selectPreviousChangedLine",
+        "Git: Select Previous Changed Line",
+        "",
+    ),
     ("git.unstage", "Git: Unstage Changes", ""),
     ("extensions", "View: Show Extensions", "cmd-shift-x"),
     (

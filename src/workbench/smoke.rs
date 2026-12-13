@@ -216,6 +216,10 @@ pub(crate) fn run(cx: &mut App) {
     fs::write(&file, "abc 😀  \n").unwrap();
     fs::write(root.join("src/main.rs"), include_str!("../main.rs")).unwrap();
     fs::write(root.join("Cargo.toml"), include_str!("../../Cargo.toml")).unwrap();
+    if std::env::var_os("CODE_GPUI_GIT_PARTIAL_PROBE").is_some() {
+        let launch = git_partial_probe::launch(&root, &file);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_GIT_ACTIONS_PROBE").is_some() {
         let launch = git_actions_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1062,6 +1066,8 @@ mod excludes_probe;
 mod explorer_selection;
 #[path = "smoke/git_actions.rs"]
 mod git_actions_probe;
+#[path = "smoke/git_partial.rs"]
+mod git_partial_probe;
 #[path = "smoke/guides.rs"]
 mod guides_probe;
 #[path = "smoke/history.rs"]
@@ -1398,6 +1404,10 @@ async fn exercise(
     draw(cx, "");
     if std::env::var_os("CODE_GPUI_SHORTCUTS_PROBE").is_some() {
         menus::shortcuts::probe::exercise(&view, cx, draw, key);
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_GIT_PARTIAL_PROBE").is_some() {
+        git_partial_probe::exercise(&view, &root, &file, cx, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_GIT_ACTIONS_PROBE").is_some() {
