@@ -87,6 +87,8 @@ await vscode.commands.executeCommand('vscode.setEditorLayout', {
 await vscode.commands.executeCommand('vscode.setEditorLayout', previous)
 ```
 
+Use the `workbench.action.` prefix for group sizing commands. `toggleMaximizeEditorGroup` hides other groups while retaining their tabs and sizes. `minimizeOtherEditors` expands the active group, `toggleEditorWidths` switches between expanded and equal sizes, and `evenEditorWidths` resets the grid. `maximizeEditorHideSidebar` and `minimizeOtherEditorsHideSidebar` also hide both sidebars. The paired `increaseViewSize` and `decreaseViewSize` commands target the focused part. Replace `Size` with `Width` or `Height` for editor-only sizing.
+
 Run `workbench.action.toggleCenteredLayout` to center the editor area and focus its active group. Read `workbench.editor.centeredLayoutAutoResize` and `workbench.editor.centeredLayoutFixedWidth` from configuration. User keybindings can test `isCenteredLayout` while the layout is enabled.
 
 Use `workbench.action.toggleZenMode` or `workbench.action.exitZenMode` to switch modes. The commands `workbench.action.zenHideEditorTabs`, `workbench.action.zenShowEditorTab` and `workbench.action.zenShowMultipleEditorTabs` write `zenMode.showTabs`. User keybindings can use `inZenMode`. Hiding line numbers leaves the editor’s reported options intact.

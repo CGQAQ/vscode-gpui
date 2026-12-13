@@ -616,6 +616,7 @@ impl Workbench {
             }
         };
         col()
+            .track_focus(&self.parts.primary)
             .w(px(self.sidebar_width))
             .flex_shrink_0()
             .min_h_0()
@@ -1328,6 +1329,9 @@ impl Workbench {
             );
         }
         let mut tools = row().px(px(7.)).gap(px(3.)).flex_shrink_0();
+        if self.groups.maximized() {
+            tools = tools.child(self.restore_group_button(cx));
+        }
         if focused {
             for (index, action) in self
                 .editor_title_actions(width, focus, cx)
@@ -1385,6 +1389,51 @@ impl Workbench {
                 ),
             )
     }
+    fn restore_group_button(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        static RESTORE: std::sync::LazyLock<Vec<u8>> =
+            std::sync::LazyLock::new(|| icons::codicon('\u{eb4d}').unwrap());
+        tool(
+            group_sizing::MAXIMIZE,
+            self.product_icons.get("screen-normal", &RESTORE),
+            "Unmaximize Editor Group",
+            cx,
+        )
+    }
+
+    pub(super) fn clamp_parts(&mut self, window: &Window) {
+        let size = window.viewport_size();
+        let activity_width = self.activity_width();
+        let status_height = self.status_height();
+        let minimum = 35. + status_height + self.editor_minimum()[1].max(158.);
+        self.bottom_height = self
+            .bottom_height
+            .min((f32::from(size.height) - minimum).max(95.));
+        let available = f32::from(size.width) - activity_width;
+        let right_min = if self.secondary.visible { 260. } else { 0. };
+        self.sidebar_width = self
+            .sidebar_width
+            .min((available - 315. - right_min).max(155.));
+        if self.secondary.visible {
+            let left = if self.sidebar_visible {
+                self.sidebar_width
+            } else {
+                0.
+            };
+            self.secondary.width = self
+                .secondary
+                .width
+                .min((available - left - 315.).max(right_min));
+        }
+    }
+
+    pub(super) fn editor_minimum(&self) -> [f32; 2] {
+        if self.groups.maximized() {
+            groups::Layout::Leaf.minimum()
+        } else {
+            self.groups.layout.minimum()
+        }
+    }
+
     pub(super) fn editor_area(&self, window: &Window) -> (f32, [f32; 2]) {
         let panel = if self.bottom_visible {
             self.bottom_height
@@ -1414,8 +1463,8 @@ impl Workbench {
         let focus = self.binding_focus(window, cx);
         let (left, extent) = self.editor_area(window);
         let content = |x, width, cx: &mut Context<Self>| {
-            if !self.groups.split() {
-                self.group_view(0, width, focus, cx)
+            if self.groups.maximized() || !self.groups.split() {
+                self.group_view(self.groups.focused(), width, focus, cx)
             } else {
                 self.layout_view(
                     &self.groups.layout,
@@ -1574,6 +1623,7 @@ impl Workbench {
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, event: &gpui::MouseDownEvent, _, cx| {
+                            this.groups.cancel_expansion();
                             if event.click_count == 2 {
                                 this.groups.layout.resize(gap, 0.5);
                                 this.resizing = None;
@@ -1620,6 +1670,9 @@ impl Workbench {
                                 .bg(rgb(colors.chrome))
                                 .px(px(5.))
                                 .child(spacer())
+                                .when(self.groups.maximized(), |s| {
+                                    s.child(self.restore_group_button(cx))
+                                })
                                 .child(
                                     tool_button(("empty-new", group), "New Text File", cx)
                                         .child(icon(
@@ -2280,6 +2333,7 @@ impl Workbench {
             .into_any_element(),
         };
         col()
+            .track_focus(&self.parts.panel)
             .h(px(self.bottom_height))
             .flex_shrink_0()
             .relative()
@@ -2913,28 +2967,9 @@ impl Render for Workbench {
         self.sync_timeline_context(window);
         let size = window.viewport_size();
         self.sync_file_decorations(f32::from(size.height));
+        self.clamp_parts(window);
         let activity_width = self.activity_width();
         let status_height = self.status_height();
-        let minimum = 35. + status_height + self.groups.layout.minimum()[1].max(158.);
-        self.bottom_height = self
-            .bottom_height
-            .min((f32::from(size.height) - minimum).max(95.));
-        let available = f32::from(size.width) - activity_width;
-        let right_min = if self.secondary.visible { 260. } else { 0. };
-        self.sidebar_width = self
-            .sidebar_width
-            .min((available - 315. - right_min).max(155.));
-        if self.secondary.visible {
-            let left = if self.sidebar_visible {
-                self.sidebar_width
-            } else {
-                0.
-            };
-            self.secondary.width = self
-                .secondary
-                .width
-                .min((available - left - 315.).max(right_min));
-        }
         col()
             .id("workbench")
             .size_full()
@@ -2998,7 +3033,7 @@ impl Render for Workbench {
                         Resize::Center(mut drag) => {
                             this.centered.state = drag.update(
                                 f32::from(e.position.x),
-                                this.groups.layout.minimum()[0],
+                                this.editor_minimum()[0],
                                 e.modifiers.alt,
                             );
                             this.resizing = Some(Resize::Center(drag));

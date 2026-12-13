@@ -778,6 +778,7 @@ impl Workbench {
     }
 
     pub(super) fn show_commands(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.parts.previous = window.focused(cx).map(|focus| focus.downgrade());
         self.contributions.palette_focus = self.binding_focus(window, cx);
         self.contributions.palette_keys =
             user::Keys::new(self, self.contributions.palette_focus, window, cx);

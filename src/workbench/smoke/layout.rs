@@ -95,3 +95,97 @@ pub(super) async fn run(
         "Verified editor layout extension calls, measured split sizes, invalid input, empty groups, pinned dirty tabs and undo after merging."
     );
 }
+
+pub(super) async fn sizing(
+    view: &Entity<Workbench>,
+    cx: &mut AsyncApp,
+    draw: impl Fn(&mut AsyncApp, &str),
+    key: impl Fn(&mut AsyncApp, &'static str),
+    click: impl Fn(&mut AsyncApp, f32, f32),
+) {
+    use group_sizing::*;
+    wait_until!(view, cx, |a: &Workbench, _: &App| a
+        .is_loaded("test.editor-layout-fixture"));
+    let command = |cx: &mut AsyncApp, id| {
+        view.downgrade()
+            .update_in(cx, |a, w, cx| a.command(&Cmd(id), w, cx))
+            .unwrap()
+    };
+    let width = |cx: &mut AsyncApp, id: &str| {
+        draw(cx, "");
+        draw(cx, id);
+        view.read_with(cx, |a, cx| {
+            f32::from(
+                a.tabs[a.active]
+                    .editor()
+                    .unwrap()
+                    .read(cx)
+                    .input_bounds()
+                    .size
+                    .width,
+            )
+        })
+    };
+    let check = |actual: f32, expected: f32| {
+        assert!(
+            (actual - expected).abs() < 1.5,
+            "{actual} expected {expected}"
+        )
+    };
+    command(cx, "split");
+    let normal = width(cx, "sizing-normal");
+    let max = request(view, cx, json!([MAXIMIZE])).await;
+    assert_eq!(max["groups"], json!([["notes.txt"], ["Untitled-1"]]));
+    view.read_with(cx, |a, _| assert!(a.groups.maximized()));
+    let wide = width(cx, "sizing-maximized");
+    assert!(wide > normal + 400.);
+    key(cx, "cmd-k");
+    key(cx, "cmd-m");
+    check(width(cx, ""), normal);
+    let resized = request(view, cx, json!([WIDER])).await;
+    assert_eq!(resized["layout"]["groups"][1]["size"], 500);
+    check(width(cx, "sizing-wider"), normal + 60.);
+    command(cx, MAXIMIZE);
+    command(cx, "group.first");
+    check(width(cx, ""), normal - 59.);
+    command(cx, EXPAND);
+    let expanded = width(cx, "sizing-expanded");
+    check(expanded, normal + 251.);
+    command(cx, "group.second");
+    check(width(cx, ""), expanded - 1.);
+    key(cx, "cmd-k");
+    key(cx, "=");
+    check(width(cx, "sizing-even"), normal);
+    command(cx, TOGGLE);
+    assert!(width(cx, "") > normal + 200.);
+    command(cx, TOGGLE);
+    check(width(cx, ""), normal);
+    command(cx, "group.join");
+    command(cx, "explorer");
+    draw(cx, "");
+    command(cx, BIGGER);
+    view.read_with(cx, |a, _| assert_eq!(a.sidebar_width, 312.));
+    command(cx, WIDER);
+    view.read_with(cx, |a, _| assert_eq!(a.sidebar_width, 252.));
+    command(cx, "problems");
+    command(cx, TALLER);
+    view.read_with(cx, |a, _| assert_eq!(a.bottom_height, 185.));
+    command(cx, "secondary");
+    draw(cx, "");
+    let secondary = view.read_with(cx, |a, _| a.secondary.width);
+    command(cx, SMALLER);
+    view.read_with(cx, |a, _| assert_eq!(a.secondary.width, secondary - 60.));
+    command(cx, "split");
+    command(cx, MAXIMIZE_HIDE);
+    draw(cx, "sizing-hide-bars");
+    view.read_with(cx, |a, _| {
+        assert!(
+            a.groups.maximized() && !a.sidebar_visible && !a.secondary.visible && a.bottom_visible
+        )
+    });
+    click(cx, 1082., 52.);
+    view.read_with(cx, |a, _| assert!(!a.groups.maximized()));
+    println!(
+        "Verified maximize, restore button, group switching, expand, equal sizes, focused view resizing and extension controls."
+    );
+}

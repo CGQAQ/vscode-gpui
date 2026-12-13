@@ -354,6 +354,56 @@ fn main() -> Result<()> {
                             "workbench.action.editorLayoutTwoColumnsBottom",
                         ),
                     ])),
+                    MenuItem::submenu(Menu::new("Editor Group Sizes").items([
+                        item(
+                            "Toggle Maximize Editor Group",
+                            "workbench.action.toggleMaximizeEditorGroup",
+                        ),
+                        item(
+                            "Maximize Editor Group and Hide Side Bars",
+                            "workbench.action.maximizeEditorHideSidebar",
+                        ),
+                        item(
+                            "Expand Editor Group",
+                            "workbench.action.minimizeOtherEditors",
+                        ),
+                        item(
+                            "Expand Editor Group and Hide Side Bars",
+                            "workbench.action.minimizeOtherEditorsHideSidebar",
+                        ),
+                        item(
+                            "Toggle Editor Group Sizes",
+                            "workbench.action.toggleEditorWidths",
+                        ),
+                        item(
+                            "Reset Editor Group Sizes",
+                            "workbench.action.evenEditorWidths",
+                        ),
+                        item(
+                            "Increase Current View Size",
+                            "workbench.action.increaseViewSize",
+                        ),
+                        item(
+                            "Decrease Current View Size",
+                            "workbench.action.decreaseViewSize",
+                        ),
+                        item(
+                            "Increase Editor Width",
+                            "workbench.action.increaseViewWidth",
+                        ),
+                        item(
+                            "Decrease Editor Width",
+                            "workbench.action.decreaseViewWidth",
+                        ),
+                        item(
+                            "Increase Editor Height",
+                            "workbench.action.increaseViewHeight",
+                        ),
+                        item(
+                            "Decrease Editor Height",
+                            "workbench.action.decreaseViewHeight",
+                        ),
+                    ])),
                     item("Toggle Editor Group Layout", "group.toggleLayout"),
                     item("Move Editor into Other Group", "group.move"),
                     item("Focus First Editor Group", "group.first"),

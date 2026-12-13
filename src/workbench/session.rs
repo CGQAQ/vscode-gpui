@@ -86,6 +86,8 @@ struct Snapshot {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     empty_groups: Vec<usize>,
     #[serde(default)]
+    maximized: bool,
+    #[serde(default)]
     layout: Option<groups::Layout>,
     focused: usize,
     split: f32,
@@ -366,6 +368,7 @@ impl Workbench {
             webviews: self.webview_drafts(),
             panes,
             empty_groups: self.groups.reserved_empty_groups(),
+            maximized: self.groups.maximized(),
             layout: Some(self.groups.layout.clone()),
             focused: self.groups.focused(),
             split: self.groups.layout.root().1,
@@ -519,6 +522,8 @@ impl Workbench {
         {
             self.activate(ix, true, w, cx);
         }
+        self.groups
+            .set_maximized(state.maximized && self.groups.len() == count);
         if conflicts > 0 {
             self.message("warn", format!("Recovered {conflicts} drafts with changed or missing files. Use Save As to keep both versions."), cx);
         } else if recovered > 0 {
@@ -777,6 +782,7 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
             app.changed(ix, w, cx);
         }
         app.change_eol(0, false, w, cx);
+        app.groups.set_maximized(true);
         if zen_test {
             assert_eq!(app.settings.get("zenMode.fullScreen", ""), false);
             app.set_zen(true, w, cx);
@@ -797,8 +803,10 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
             app.set_zen(false, w, cx);
             assert!(app.sidebar_visible && app.centered.enabled);
         }
+        assert!(app.groups.maximized());
         assert_eq!(app.groups.reserved_empty_groups(), [3]);
         assert!(app.groups.close_empty(3));
+        assert!(!app.groups.maximized());
         assert!(app.groups.len() == 3 && app.active == 2);
         assert_eq!(app.tabs[2].doc().unwrap().text.as_ref(), "third draft");
         let groups::Layout::Split { children, .. } = &app.groups.layout else {
@@ -1008,6 +1016,7 @@ mod tests {
             }],
             panes: vec![vec![draft(None)], vec![]],
             empty_groups: vec![],
+            maximized: false,
             layout: None,
             focused: 0,
             split: 0.6,

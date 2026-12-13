@@ -33,13 +33,15 @@ impl Workbench {
             .settings
             .get("workbench.editor.centeredLayoutAutoResize", "")
             != false
-            && (self.groups.layout.has_columns()
-                || (0..self.groups.len()).any(|group| {
-                    matches!(
-                        self.groups.selected(group).and_then(|ix| self.tabs.get(ix)),
-                        Some(Tab::Diff(..))
-                    )
-                }))
+            && ((!self.groups.maximized() && self.groups.layout.has_columns())
+                || (0..self.groups.len())
+                    .filter(|&g| !self.groups.maximized() || g == self.groups.focused())
+                    .any(|group| {
+                        matches!(
+                            self.groups.selected(group).and_then(|ix| self.tabs.get(ix)),
+                            Some(Tab::Diff(..))
+                        )
+                    }))
         {
             return None;
         }
@@ -55,7 +57,7 @@ impl Workbench {
         Some(
             self.centered
                 .state
-                .layout(available, self.groups.layout.minimum()[0], fixed),
+                .layout(available, self.editor_minimum()[0], fixed),
         )
     }
 }

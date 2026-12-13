@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.212.0
+
+Maximize an editor group without losing its grid, expand it to the limits of neighboring panes or restore equal group sizes. Resize focused views and editor dimensions from the workbench or extensions. Preserve maximization across workspace recovery.
+
 ## 0.211.0
 
 Add eight editor layout presets and let extensions set and inspect nested row and column layouts. Report measured group sizes, restore empty slots with the workspace and merge surplus groups without closing editors or losing pinned tabs and undo history.

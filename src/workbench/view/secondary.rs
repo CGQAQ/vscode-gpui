@@ -209,6 +209,7 @@ impl Workbench {
         }
         row()
             .items_stretch()
+            .track_focus(&self.parts.secondary)
             .w(px(bar.width))
             .flex_shrink_0()
             .min_h_0()

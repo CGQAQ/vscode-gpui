@@ -3,6 +3,7 @@
 use super::*;
 use anyhow::{Result, bail, ensure};
 use groups::Layout;
+mod resize;
 
 const PREFIX: &str = "workbench.action.editorLayout";
 const GET: &str = "vscode.getEditorLayout";

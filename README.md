@@ -384,6 +384,14 @@ Right-click an editor tab and choose **Pin** to keep it at the start of the grou
 
 Use **View → Split Editor Down** or **Split Editor Right** in any group to build a grid. **Toggle Editor Group Layout** swaps rows and columns. Press **⌘1** through **⌘9** to focus a group, or cycle with **Focus Next Editor Group**. An extension can open an editor directly in a later column. Use the intervening empty groups to open files, drop tabs or create new documents. Close an empty group with its **×** button. Drag any divider to resize its two sections and double-click it to return to equal sizes. Drag a tab onto either half of a tab to place it before or after that tab, or drop it on blank strip space to append it. The palette also offers **Move Editor Left** and **Move Editor Right**. Use the editor’s **…** menu to move a tab or choose **Join All Editor Groups**. Closing the last tab in either group expands the remaining group.
 
+## Resize the editor groups
+
+Open **View → Editor Group Sizes**. Press **⌘K** then **⌘M** on macOS or **Ctrl+K** then **Ctrl+M** on Windows to maximize the current group. Use the same shortcut or the restore button beside the tabs to return to the previous grid. Switching to a different group also restores the grid.
+
+**Expand Editor Group** keeps neighboring groups visible at their minimum sizes. **Reset Editor Group Sizes** makes rows and columns equal again. Its shortcut is **⌘K** then **=** on macOS or **Ctrl+K** then **=** on Windows. The commands that hide both sidebars leave them closed when you return to the grid.
+
+Use **Increase Current View Size** or **Decrease Current View Size** to resize the focused editor, sidebar or bottom panel by 60 logical pixels where space allows. The width and height commands always target the active editor.
+
 ## Review changes in Git
 
 In a trusted workspace, the editor marks added, modified and deleted lines in the gutter and overview ruler. Press **Alt+F5** or **Shift+Alt+F5** to move to the next or previous change. On macOS use **Option** for **Alt**. In Settings, search for **Diff Decorations** to select both locations, gutter only, overview only or neither.

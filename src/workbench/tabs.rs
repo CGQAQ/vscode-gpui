@@ -330,6 +330,8 @@ impl Workbench {
             "group.pin" | "group.unpin" => self.pin_tab(self.active, command == "group.pin", cx),
             "group.closeSaved" => self.close_saved(self.active, w, cx),
             "group.toggleLayout" if self.groups.split() => {
+                self.groups.set_maximized(false);
+                self.groups.cancel_expansion();
                 self.groups.layout.transpose();
                 cx.notify();
             }

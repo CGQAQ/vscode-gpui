@@ -10,6 +10,11 @@ const alias = 'layoutEditorGroups';
 const presets = [
   'Single', 'TwoColumns', 'ThreeColumns', 'TwoRows', 'ThreeRows', 'TwoByTwoGrid', 'TwoColumnsBottom', 'TwoRowsRight',
 ].map(name => 'workbench.action.editorLayout' + name);
+const sizing = [
+  'toggleMaximizeEditorGroup', 'maximizeEditorHideSidebar', 'minimizeOtherEditors', 'minimizeOtherEditorsHideSidebar',
+  'toggleEditorWidths', 'evenEditorWidths', 'increaseViewSize', 'decreaseViewSize',
+  'increaseViewWidth', 'increaseViewHeight', 'decreaseViewWidth', 'decreaseViewHeight',
+].map(name => 'workbench.action.' + name);
 
 function invoke(h, ...args) {
   h.send({ type: 'command', id: 'test.layout', args });
@@ -38,6 +43,22 @@ test('extensions discover and run the standard layout presets without forwarding
     invoke(h, id, { groups: [{}] });
     h.result(await request(h, id), 'ignored');
     await inspect(h, initial, [[]]);
+  }
+  await h.stop();
+});
+
+test('extensions can discover and await group sizing and view resize commands', async t => {
+  const h = await launch(t, project(t), fixture);
+  h.send({ type: 'command', id: 'test.layoutCommands', args: [sizing] });
+  assert.deepEqual(await h.message(), [...sizing].sort());
+  const tabs = ['A', 'B'].map(id => ({ id, title: id, kind: 'text' }));
+  h.send({ type: 'tabs', tabs, active: 0, groups: [
+    { id: 1, indices: [0], active: 0 }, { id: 2, indices: [1], active: 1 },
+  ] });
+  for (const id of sizing) {
+    invoke(h, id);
+    h.result(await request(h, id), null);
+    await inspect(h, { orientation: 0, groups: [{ size: 600 }, { size: 400 }] }, [['A'], ['B']]);
   }
   await h.stop();
 });
@@ -98,9 +119,9 @@ test('malformed layouts are rejected before dispatch and group limits count all 
   await h.stop();
 });
 
-test('native layout failures reject the extension command for presets, reads and writes', async t => {
+test('native layout failures reject the extension command for presets, sizing, reads and writes', async t => {
   const h = await launch(t, project(t), fixture);
-  for (const id of [get, set, alias, presets[0]]) {
+  for (const id of [get, set, alias, presets[0], sizing[0], sizing.at(-1)]) {
     const layout = id === set || id === alias ? { groups: [{}] } : undefined;
     invoke(h, id, layout);
     h.result(await request(h, id, layout), 'Layout unavailable', false);

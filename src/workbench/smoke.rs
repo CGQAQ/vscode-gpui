@@ -611,7 +611,9 @@ pub(crate) fn run(cx: &mut App) {
         .unwrap();
         launch.extensions.clear();
     }
-    if std::env::var_os("CODE_GPUI_LAYOUT_PROBE").is_some() {
+    if std::env::var_os("CODE_GPUI_LAYOUT_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_SIZING_PROBE").is_some()
+    {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/editor-layout-fixture")];
     }
@@ -990,6 +992,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_LAYOUT_PROBE").is_some() {
         layout_probe::run(&view, cx, draw, key, drag).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_SIZING_PROBE").is_some() {
+        layout_probe::sizing(&view, cx, draw, key, click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_CENTERED_PROBE").is_some() {

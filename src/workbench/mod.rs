@@ -25,6 +25,7 @@ mod file_icons;
 mod files;
 mod folding;
 mod gallery;
+mod group_sizing;
 mod groups;
 mod guides;
 mod hierarchy;
@@ -605,6 +606,38 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "View: Two Columns Bottom Editor Layout",
         "",
     ),
+    (
+        group_sizing::MAXIMIZE,
+        "View: Toggle Maximize Editor Group",
+        "cmd-k cmd-m",
+    ),
+    (
+        group_sizing::MAXIMIZE_HIDE,
+        "View: Maximize Editor Group and Hide Side Bars",
+        "",
+    ),
+    (group_sizing::EXPAND, "View: Expand Editor Group", ""),
+    (
+        group_sizing::EXPAND_HIDE,
+        "View: Expand Editor Group and Hide Side Bars",
+        "",
+    ),
+    (group_sizing::TOGGLE, "View: Toggle Editor Group Sizes", ""),
+    (
+        group_sizing::EVEN,
+        "View: Reset Editor Group Sizes",
+        "cmd-k =",
+    ),
+    (group_sizing::BIGGER, "View: Increase Current View Size", ""),
+    (
+        group_sizing::SMALLER,
+        "View: Decrease Current View Size",
+        "",
+    ),
+    (group_sizing::WIDER, "View: Increase Editor Width", ""),
+    (group_sizing::NARROWER, "View: Decrease Editor Width", ""),
+    (group_sizing::TALLER, "View: Increase Editor Height", ""),
+    (group_sizing::SHORTER, "View: Decrease Editor Height", ""),
     (centered::TOGGLE, "View: Toggle Centered Layout", ""),
     (zen::TOGGLE, "View: Toggle Zen Mode", "cmd-k z"),
     (zen::EXIT, "View: Exit Zen Mode", ""),
@@ -1063,6 +1096,7 @@ struct StatusItem {
 pub struct Workbench {
     activity: activity::Activity,
     focus: FocusHandle,
+    parts: group_sizing::Parts,
     workspace: Workspace,
     tabs: Vec<Tab>,
     last_tabs: Option<Value>,
@@ -1202,6 +1236,7 @@ impl Workbench {
         let mut this = Self {
             activity: Default::default(),
             focus,
+            parts: group_sizing::Parts::new(cx),
             workspace: Workspace::from_project(launch.project),
             tabs: vec![],
             last_tabs: None,
@@ -1678,6 +1713,7 @@ impl Workbench {
                     );
                 }
             }
+            id if group_sizing::handles(id) => self.size_command(id, window, cx),
             id if editor_layout::handles(id) => {
                 if let Err(e) = self.editor_layout_command(id, &Value::Null, window, cx) {
                     self.message(

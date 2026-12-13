@@ -400,6 +400,9 @@ impl Workbench {
             Picker::Commands => {
                 let diff = matches!(self.tabs.get(self.active), Some(Tab::Diff(..)));
                 for (i, (id, title, key)) in COMMANDS.iter().enumerate() {
+                    if !self.sizing_available(id) {
+                        continue;
+                    }
                     if zen::command(id) && *id != zen::TOGGLE && !self.zen_active() {
                         continue;
                     }
@@ -695,6 +698,12 @@ impl Workbench {
             Picker::Commands => {
                 if let Some(i) = item {
                     if let Some((id, _, _)) = COMMANDS.get(i) {
+                        if matches!(*id, group_sizing::BIGGER | group_sizing::SMALLER)
+                            && let Some(focus) =
+                                self.parts.previous.take().and_then(|f| f.upgrade())
+                        {
+                            window.focus(&focus, cx);
+                        }
                         self.command(&Cmd(id), window, cx)
                     } else if let Some((cmd, _)) = self.palette_entries(cx).nth(i - COMMANDS.len())
                     {

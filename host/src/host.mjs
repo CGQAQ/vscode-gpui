@@ -218,6 +218,12 @@ const getLayout = 'vscode.getEditorLayout';
 const layoutCommands = new Set([
   'workbench.action.toggleCenteredLayout', 'workbench.action.toggleZenMode', 'workbench.action.exitZenMode',
   'workbench.action.zenHideEditorTabs', 'workbench.action.zenShowEditorTab', 'workbench.action.zenShowMultipleEditorTabs',
+  'workbench.action.toggleMaximizeEditorGroup', 'workbench.action.maximizeEditorHideSidebar',
+  'workbench.action.minimizeOtherEditors', 'workbench.action.minimizeOtherEditorsHideSidebar',
+  'workbench.action.toggleEditorWidths', 'workbench.action.evenEditorWidths',
+  'workbench.action.increaseViewSize', 'workbench.action.decreaseViewSize',
+  'workbench.action.increaseViewWidth', 'workbench.action.decreaseViewWidth',
+  'workbench.action.increaseViewHeight', 'workbench.action.decreaseViewHeight',
   getLayout, ...setLayoutCommands,
   ...['Single', 'TwoColumns', 'ThreeColumns', 'TwoRows', 'ThreeRows', 'TwoByTwoGrid', 'TwoColumnsBottom', 'TwoRowsRight']
     .map(name => 'workbench.action.editorLayout' + name),

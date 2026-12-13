@@ -133,7 +133,10 @@ impl Workbench {
         sections(
             &state.title,
             mask,
-            slots(width, self.menu_uri().is_some()),
+            slots(
+                width - if self.groups.maximized() { 26. } else { 0. },
+                self.menu_uri().is_some(),
+            ),
             &self.product_icons,
         )
     }

@@ -1,5 +1,7 @@
 //! Tabs live in Workbench.tabs. Each global index occurs in exactly one pane.
 //! Append with sync(), and call removed() once after every Vec::remove.
+mod sizing;
+
 use serde_json::{Value, json};
 
 #[derive(Default)]
@@ -176,6 +178,8 @@ pub(super) struct Groups {
     // one branch also has no divider of its own in the binary split tree.
     single_stacked: bool,
     wrapped_root: bool,
+    maximized: bool,
+    expanded: bool,
     focused: usize,
     recent: Vec<usize>,
 }
@@ -187,6 +191,8 @@ impl Default for Groups {
             layout: Layout::Leaf,
             single_stacked: true,
             wrapped_root: false,
+            maximized: false,
+            expanded: false,
             focused: 0,
             recent: Vec::new(),
         }
@@ -310,6 +316,12 @@ impl Groups {
         pane.selected = pane.indices.iter().position(|&i| i == selected).unwrap();
     }
 
+    fn insert_pane(&mut self, after: usize, stacked: bool, pane: Pane) {
+        self.reset_sizing();
+        self.layout.divide(after, stacked);
+        self.panes.insert(after + 1, pane);
+    }
+
     pub(super) fn split_tab(&mut self, ix: usize, stacked: bool) -> bool {
         let Some((from, pos)) = self.locate(ix) else {
             return false;
@@ -319,16 +331,16 @@ impl Groups {
         }
         let pinned = usize::from(pos < self.panes[from].pinned);
         self.panes[from].remove(pos);
-        self.layout.divide(from, stacked);
-        self.focused = from + 1;
-        self.panes.insert(
-            from + 1,
+        self.insert_pane(
+            from,
+            stacked,
             Pane {
                 indices: vec![ix],
                 pinned,
                 ..Default::default()
             },
         );
+        self.focused = from + 1;
         true
     }
 
@@ -345,13 +357,14 @@ impl Groups {
         }
         self.panes[self.focused].indices.extend(known..len);
         if let Some((group, pos)) = self.locate(active.min(len.saturating_sub(1))) {
-            self.focused = group;
+            self.focus_group(group);
             self.panes[group].selected = pos;
         }
     }
 
     fn collapse_empty(&mut self, group: usize) {
         if self.split() && self.indices(group).is_empty() {
+            self.reset_sizing();
             self.single_stacked = self.root_stacked();
             let old_axis = self.layout.root().0;
             self.layout.remove(group);
@@ -378,10 +391,11 @@ impl Groups {
             self.collapse_empty(self.len() - 1);
         }
         if self.selected(self.focused).is_none() {
-            self.focused = (0..self.len())
+            let next = (0..self.len())
                 .filter(|&group| self.selected(group).is_some())
                 .min_by_key(|group| group.abs_diff(self.focused))
                 .unwrap_or(0);
+            self.focus_group(next);
         }
     }
 
@@ -464,20 +478,18 @@ impl Groups {
             0.. if (column as usize) < self.len().max(9) => {
                 let target = column as usize;
                 while self.len() <= target {
-                    self.layout.divide(self.len() - 1, down);
-                    self.panes.push(Pane::default());
+                    self.insert_pane(self.len() - 1, down, Pane::default());
                 }
                 target
             }
             -2 | 0.. => self.layout.neighbor(self.focused, down).unwrap_or_else(|| {
-                self.layout.divide(self.focused, down);
-                self.panes.insert(self.focused + 1, Pane::default());
+                self.insert_pane(self.focused, down, Pane::default());
                 self.focused + 1
             }),
             _ => return,
         };
         let (from, pos) = self.locate(ix).expect("placing an existing editor");
-        self.focused = target;
+        self.focus_group(target);
         if from == target {
             self.panes[from].selected = pos;
             return;
@@ -497,11 +509,10 @@ impl Groups {
             return false;
         };
         if group == self.len() && self.indices(from).len() > 1 {
-            self.layout.divide(group - 1, false);
-            self.panes.push(Pane::default());
+            self.insert_pane(group - 1, false, Pane::default());
         }
         if from == group {
-            self.focused = group;
+            self.focus_group(group);
             self.panes[group].selected = pos;
             return true;
         }
@@ -521,7 +532,7 @@ impl Groups {
         self.panes[from].remove(pos);
         let target = &mut self.panes[group];
         target.selected = target.insert(ix, destination, pinned);
-        self.focused = group;
+        self.focus_group(group);
         self.collapse_empty(from);
         self.trim_empty_tail();
         true
@@ -544,6 +555,7 @@ impl Groups {
         if self.indices(from).len() < 2 {
             return;
         }
+        self.reset_sizing();
         self.panes[from].remove(pos);
         self.panes.insert(
             group,
@@ -572,6 +584,7 @@ impl Groups {
     // Reuse groups in grid order. Only surplus groups move their editors,
     // and only into the last surviving pane. A move promotes its previews.
     pub(super) fn apply_layout(&mut self, layout: Layout, root_stacked: bool) {
+        self.reset_sizing();
         let count = layout.count();
         if count < self.len() {
             let last = count - 1;
