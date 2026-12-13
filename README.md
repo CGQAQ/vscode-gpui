@@ -44,7 +44,7 @@ The installer selects a package for your platform or a universal package at the 
 
 ![Native clangd extension preview with Open VSX search results](docs/extension-details.png)
 
-Opening a preview does not install or activate the extension. For search results, the app requests metadata, a README and a supported icon for the selected version from Open VSX. The sidebar lists installed packages once, with other loaded extensions under **Loaded for Session**. Local previews use the package’s own files and can show PNG icons up to 1 MiB and 1024 × 1024 pixels. README previews support Markdown up to 512 KiB and common HTML formatting tags. The native renderer blocks embedded image requests and allows external HTTPS links on click.
+Opening a preview does not install or activate the extension. For search results, the app requests metadata, a README and a supported icon for the selected version from Open VSX. The sidebar lists installed packages once, with other loaded extensions under **Loaded for Session**. Local previews use the package’s own files and can show PNG icons up to 1 MiB and 1024 × 1024 pixels. README previews support Markdown up to 512 KiB and common HTML formatting tags. The native renderer displays relative PNG images from the selected extension folder or VSIX. It reads up to 32 sources, with limits of 1 MiB and 1024 × 1024 pixels per image, 4 MiB and 4,194,304 pixels in total. Standalone HTTPS images appear as clickable captions. External links open only on click.
 
 **Local files** Choose **Install VSIX for Workspace…** to install from disk. **Load Extension Directory…**, **Load from VSIX…** and each `--extension` argument load extensions for this session only.
 

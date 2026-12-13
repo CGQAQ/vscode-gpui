@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.196.0
+
+Show packaged PNG images in extension READMEs and turn standalone HTTPS images into clickable captions without automatic external requests.
+
 ## 0.195.0
 
 Bundle the Code OSS Emmet extension for markup and stylesheet suggestions, snippet expansion, wrapping and structural edits. Add Show Emmet Commands and opt-in Tab expansion with native indentation fallback.

@@ -74,7 +74,9 @@ fn sample_archive_version(path: &Path, version: Option<&str>) {
     }
     let readme = r#"# Document Inspector
 
-<img src="https://images.invalid/overview.gif" width="880" alt="Review changes to your active document.">
+<img src="https://example.org/overview.gif" width="880" alt="Review changes to your active document.">
+
+<img src="./art/icon.png" width="20" height="20" alt="Inspector icon"> **Document Inspector**
 
 Select a word and press **⇧⌘P** to see the available commands.
 
@@ -8516,13 +8518,20 @@ async fn exercise(
         };
         let details::PageState::Ready {
             readme: Some(readme),
+            images,
             ..
         } = &page.state
         else {
             unreachable!()
         };
+        assert_eq!(images.len(), 1);
+        assert!(images.contains_key(&gpui::SharedUri::from("./art/icon.png")));
         let rendered = readme.read(cx).rendered_text();
         let text = rendered.as_str();
+        assert!(
+            text.contains("Review changes to your active document. ↗"),
+            "{text}"
+        );
         assert!(
             text.contains("to undo the edit.") && text.contains("span <sub> stays literal."),
             "{text}"
@@ -8532,9 +8541,7 @@ async fn exercise(
             "{text}"
         );
     });
-    println!(
-        "Verified packaged icon and native README formatting with inert HTML and literal code."
-    );
+    println!("Verified packaged icon, README PNG, remote image link, inert HTML and literal code.");
     click(cx, 120., 254.);
     wait_for!(
         |a: &Workbench, _: &App| a.previewing("code-gpui.paper-theme", true)

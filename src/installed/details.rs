@@ -6,14 +6,20 @@ use crate::registry::{
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
 use std::{
+    collections::HashMap,
     fs::{self, File},
     io::Read,
     path::{Path, PathBuf},
 };
-use zip::ZipArchive;
+use zip::{ZipArchive, read::HasZipMetadata};
 
 pub(super) const MANIFEST_LIMIT: u64 = 4 * 1024 * 1024;
 const README_LIMIT: u64 = 512 * 1024;
+pub(crate) const README_IMAGE_SOURCES: usize = 32;
+const README_IMAGE_BYTES: u64 = 4 * ICON_LIMIT;
+const README_IMAGE_PIXELS: u32 = 4 * 1024 * 1024;
+// Windows FILE_ATTRIBUTE_REPARSE_POINT also appears in ZIP DOS attributes.
+const REPARSE_POINT: u32 = 0x400;
 
 // Also bound the actual stream, since a ZIP's declared size is untrusted.
 fn bytes(reader: impl Read, size: u64, limit: u64) -> Result<Vec<u8>> {
@@ -94,22 +100,32 @@ fn open_icon(root: &Path, relative: &str) -> Result<File> {
 
 #[cfg(not(unix))]
 fn open_icon(root: &Path, relative: &str) -> Result<File> {
-    let mut path = root.to_owned();
+    // The Windows reader pins ancestors and rejects reparse points, including
+    // junctions that would not be detected by an is_symlink check.
+    let root = std::path::absolute(root)?;
     for part in relative.split('/') {
-        path.push(part);
-        ensure!(!path.symlink_metadata()?.is_symlink(), "Linked icon path");
+        crate::workspace::operations::validate_name(part)?;
     }
-    ensure!(
-        path.canonicalize()?.starts_with(root.canonicalize()?),
-        "External icon"
-    );
-    Ok(File::open(path)?)
+    crate::workspace::operations::open_config(&root, &root.join(relative))
 }
 
-fn icon(root: &Path, zip: Option<&mut ZipArchive<File>>, value: &str) -> Result<Vec<u8>> {
+fn png(reader: impl Read, size: u64, remaining: &mut u64) -> Result<Vec<u8>> {
+    // Charge before decoding so malformed entries also consume the budget.
+    ensure!(size <= ICON_LIMIT && size <= *remaining, "Oversized PNG");
+    *remaining -= size;
+    let data = bytes(reader, size, ICON_LIMIT)?;
+    ensure!(small_png(&data), "Invalid or oversized PNG");
+    Ok(data)
+}
+
+fn icon(
+    root: &Path,
+    zip: Option<&mut ZipArchive<File>>,
+    value: &str,
+    remaining: &mut u64,
+) -> Result<Vec<u8>> {
     let relative = icon_path(value).context("Invalid icon path")?;
-    ensure!(!root.symlink_metadata()?.is_symlink(), "Linked extension");
-    let data = if let Some(zip) = zip {
+    if let Some(zip) = zip {
         let key = format!("extension/{relative}");
         // ZIPs can omit directories. Explicit ancestors must be real folders,
         // even when a conflicting descendant is also in the archive.
@@ -120,12 +136,18 @@ fn icon(root: &Path, zip: Option<&mut ZipArchive<File>>, value: &str) -> Result<
             );
             if let Some(i) = zip.index_for_name(&key[..=slash]) {
                 let dir = zip.by_index_raw(i)?;
-                ensure!(dir.is_dir() && !dir.is_symlink(), "Linked icon parent");
+                ensure!(
+                    dir.is_dir()
+                        && !dir.is_symlink()
+                        && dir.get_metadata().external_attributes & REPARSE_POINT == 0,
+                    "Linked icon parent"
+                );
             }
         }
         let entry = zip.by_name(&key)?;
         ensure!(
             entry.is_file()
+                && entry.get_metadata().external_attributes & REPARSE_POINT == 0
                 && matches!(
                     entry.unix_mode().unwrap_or_default() & 0o170000,
                     0 | 0o100000
@@ -134,15 +156,79 @@ fn icon(root: &Path, zip: Option<&mut ZipArchive<File>>, value: &str) -> Result<
             "Invalid VSIX icon"
         );
         let size = entry.size();
-        bytes(entry, size, ICON_LIMIT)?
+        png(entry, size, remaining)
     } else {
         let file = open_icon(root, relative)?;
         let meta = file.metadata()?;
         ensure!(meta.is_file(), "Expected a regular icon file");
-        bytes(file, meta.len(), ICON_LIMIT)?
+        png(file, meta.len(), remaining)
+    }
+}
+
+// An unpacked package needs no archive. Reject linked roots before inspecting
+// either form, and open the archive itself without following a replacement.
+fn package_archive(path: &Path) -> Result<Option<ZipArchive<File>>> {
+    let meta = path.symlink_metadata()?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        ensure!(
+            meta.file_attributes() & REPARSE_POINT == 0,
+            "Linked extension"
+        );
+    }
+    if meta.is_dir() {
+        return Ok(None);
+    }
+    ensure!(meta.is_file(), "Expected a regular VSIX");
+    let path = std::path::absolute(path)?;
+    let parent = path.parent().context("Missing VSIX parent")?;
+    let file = crate::workspace::operations::open_config(parent, &path)?;
+    ensure!(
+        file.metadata()?.len() <= crate::vsix::MAX_ARCHIVE,
+        "Invalid VSIX"
+    );
+    Ok(Some(ZipArchive::new(file)?))
+}
+
+/// Read only literal package paths. Keep the original Markdown spelling as
+/// the lookup key, including a leading "./" and the extension's case.
+pub(crate) fn readme_images(
+    root_or_vsix: &Path,
+    sources: impl IntoIterator<Item = String>,
+) -> HashMap<String, Vec<u8>> {
+    let mut images = HashMap::new();
+    let mut sources = sources
+        .into_iter()
+        .take(README_IMAGE_SOURCES)
+        .filter(|source| icon_path(source).is_some())
+        .peekable();
+    if sources.peek().is_none() {
+        return images;
+    }
+    let Ok(mut zip) = package_archive(root_or_vsix) else {
+        return images;
     };
-    ensure!(small_png(&data), "Invalid or oversized icon");
-    Ok(data)
+    let mut remaining = README_IMAGE_BYTES;
+    let mut pixels = README_IMAGE_PIXELS;
+    for source in sources {
+        if let std::collections::hash_map::Entry::Vacant(slot) = images.entry(source)
+            && let Ok(bytes) = icon(root_or_vsix, zip.as_mut(), slot.key(), &mut remaining)
+        {
+            // small_png has validated the IHDR and bounded both dimensions
+            // to 1024. A highly compressible file still costs a full bitmap.
+            let dims = bytes[16..24].as_chunks::<4>().0;
+            let area = u32::from_be_bytes(dims[0]) * u32::from_be_bytes(dims[1]);
+            if area <= pixels {
+                pixels -= area;
+                slot.insert(bytes);
+            }
+        }
+        if remaining == 0 || pixels == 0 {
+            break;
+        }
+    }
+    images
 }
 
 fn readme(path: &Path, zip: Option<ZipArchive<File>>) -> Result<Option<String>> {
@@ -169,19 +255,11 @@ fn readme(path: &Path, zip: Option<ZipArchive<File>>) -> Result<Option<String>> 
 }
 
 fn inspect(id: &str, path: &Path) -> Result<Option<(Listing, Details)>> {
-    let (raw, mut zip) = if path.is_dir() {
-        (local(&path.join("package.json"), MANIFEST_LIMIT)?, None)
+    let mut zip = package_archive(path)?;
+    let raw = if let Some(zip) = zip.as_mut() {
+        archived(zip, "extension/package.json", MANIFEST_LIMIT)?
     } else {
-        let meta = path.metadata()?;
-        ensure!(
-            meta.is_file() && meta.len() <= crate::vsix::MAX_ARCHIVE,
-            "Invalid VSIX"
-        );
-        let mut zip = ZipArchive::new(File::open(path)?)?;
-        (
-            archived(&mut zip, "extension/package.json", MANIFEST_LIMIT)?,
-            Some(zip),
-        )
+        local(&path.join("package.json"), MANIFEST_LIMIT)?
     };
     let manifest: Value = serde_json::from_str(raw.trim_start_matches('\u{feff}'))?;
     let publisher = manifest["publisher"]
@@ -202,7 +280,8 @@ fn inspect(id: &str, path: &Path) -> Result<Option<(Listing, Details)>> {
         version: version.to_owned(),
         downloads: 0,
     };
-    let icon = field("icon").and_then(|name| icon(path, zip.as_mut(), name).ok());
+    let mut icon_budget = ICON_LIMIT;
+    let icon = field("icon").and_then(|name| icon(path, zip.as_mut(), name, &mut icon_budget).ok());
     let (readme, readme_error) = match readme(path, zip) {
         Ok(value) => (
             value.map(|s| s.trim_start_matches('\u{feff}').to_owned()),
@@ -239,12 +318,20 @@ fn inspect(id: &str, path: &Path) -> Result<Option<(Listing, Details)>> {
     Ok(Some((listing, details)))
 }
 
-pub fn fetch(id: &str, paths: &[PathBuf]) -> Result<(Listing, Details)> {
+pub(crate) fn fetch_with_path(id: &str, paths: &[PathBuf]) -> Result<(Listing, Details, PathBuf)> {
     // A stale or corrupt sibling must not prevent opening another extension.
     paths
         .iter()
-        .find_map(|path| inspect(id, path).ok().flatten())
+        .find_map(|path| {
+            let (listing, details) = inspect(id, path).ok()??;
+            Some((listing, details, path.clone()))
+        })
         .with_context(|| format!("Cannot find a readable local package for {id}"))
+}
+
+#[cfg(test)]
+pub fn fetch(id: &str, paths: &[PathBuf]) -> Result<(Listing, Details)> {
+    fetch_with_path(id, paths).map(|(listing, details, _)| (listing, details))
 }
 
 #[cfg(test)]
@@ -302,6 +389,132 @@ mod tests {
         ] {
             assert!(icon_path(invalid).is_none(), "{invalid:?}");
         }
+    }
+
+    #[test]
+    fn readme_images_keep_literal_sources_and_skip_unsafe_files() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().join("extension");
+        let assets = root.join("media");
+        fs::create_dir_all(&assets)?;
+        fs::write(assets.join("demo image.PNG"), TEST_PNG)?;
+        fs::write(assets.join("invalid.png"), b"<svg/>")?;
+        fs::write(dir.path().join("private.png"), TEST_PNG)?;
+        let sources = [
+            "./media/demo image.PNG",
+            "media/demo image.PNG",
+            "./media/demo image.PNG",
+            "media/invalid.png",
+            "missing.png",
+            "../private.png",
+            "media/../../private.png",
+            "https://example.org/private.png",
+            "file:///private.png",
+            "linked.png",
+            "linked/demo image.PNG",
+        ];
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            symlink("../private.png", root.join("linked.png"))?;
+            symlink("media", root.join("linked"))?;
+            let linked_root = dir.path().join("alias");
+            symlink(&root, &linked_root)?;
+            assert!(readme_images(&linked_root, sources.map(String::from)).is_empty());
+        }
+        let images = readme_images(&root, sources.map(String::from));
+        assert_eq!(images.len(), 2);
+        assert_eq!(images[sources[0]], TEST_PNG);
+        assert_eq!(images[sources[1]], TEST_PNG);
+        Ok(())
+    }
+
+    #[test]
+    fn readme_images_bound_attempts_and_charge_malformed_images() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        fs::write(root.join("good.png"), TEST_PNG)?;
+        let misses = (0..README_IMAGE_SOURCES).map(|i| format!("missing{i}.png"));
+        assert!(readme_images(root, misses.chain(["good.png".into()])).is_empty());
+        let mut bad = Vec::new();
+        for i in 0..README_IMAGE_BYTES / ICON_LIMIT {
+            let name = format!("invalid{i}.png");
+            fs::write(root.join(&name), vec![0; ICON_LIMIT as usize])?;
+            bad.push(name);
+        }
+        bad.push("good.png".into());
+        assert!(readme_images(root, bad).is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn readme_images_bound_decoded_pixels_even_for_tiny_files() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let large = root.join("a.png");
+        image::GrayImage::new(1024, 1024).save(&large)?;
+        for name in ["b.png", "c.png", "d.png"] {
+            fs::copy(&large, root.join(name))?;
+        }
+        fs::write(root.join("small.png"), TEST_PNG)?;
+        fs::write(root.join("last.png"), TEST_PNG)?;
+        let sources = ["a.png", "b.png", "c.png", "small.png", "d.png", "last.png"];
+        let images = readme_images(root, sources.map(String::from));
+        assert_eq!(images.len(), 5);
+        assert!(!images.contains_key("d.png"));
+        assert_eq!(images["last.png"], TEST_PNG);
+        Ok(())
+    }
+
+    #[test]
+    fn readme_images_use_only_the_selected_archive_and_regular_entries() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("demo.vsix");
+        let mut zip = ZipWriter::new(File::create(&path)?);
+        let options = SimpleFileOptions::default();
+        zip.start_file("extension/package.json", options)?;
+        zip.write_all(MANIFEST)?;
+        zip.add_symlink("extension/linked", "media", options)?;
+        zip.add_symlink("extension/s.png", "media/demo.png", options)?;
+        for name in [
+            "extension/media/demo.png",
+            "extension/linked/demo.png",
+            "extension/reparse.png",
+            "outside.png",
+        ] {
+            zip.start_file(name, options)?;
+            zip.write_all(TEST_PNG)?;
+        }
+        zip.finish()?;
+        // Simulate a Windows reparse point on any platform. The directory
+        // record stores external attributes at offset 38, the name at 46.
+        let mut data = fs::read(&path)?;
+        let name = b"extension/reparse.png";
+        let offset = data.windows(name.len()).rposition(|w| w == name).unwrap() - 46;
+        assert_eq!(&data[offset..offset + 4], b"PK\x01\x02");
+        data[offset + 39] |= 4;
+        fs::write(&path, data)?;
+
+        let (_, _, selected) =
+            fetch_with_path("test.demo", &[dir.path().join("stale"), path.clone()])?;
+        assert_eq!(selected, path);
+        let sources = [
+            "./media/demo.png",
+            "linked/demo.png",
+            "s.png",
+            "outside.png",
+            "reparse.png",
+        ];
+        let images = readme_images(&selected, sources.map(String::from));
+        assert_eq!(images.len(), 1);
+        assert_eq!(images[sources[0]], TEST_PNG);
+        #[cfg(unix)]
+        {
+            let link = dir.path().join("linked.vsix");
+            std::os::unix::fs::symlink(&path, &link)?;
+            assert!(readme_images(&link, sources.map(String::from)).is_empty());
+        }
+        Ok(())
     }
 
     #[test]

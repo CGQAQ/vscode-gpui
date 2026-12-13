@@ -324,17 +324,25 @@ impl Workbench {
                     .child(retry()),
             ),
             PageState::Ready {
-                metadata, readme, ..
+                metadata,
+                readme,
+                images,
+                ..
             } => {
                 if page.info {
                     content.child(self.extension_info(page, metadata, colors, cx))
                 } else if let Some(readme) = readme {
+                    let images = images.clone();
                     content.child(TextView::new(readme).size_full().scrollable(true).selectable(true)
-                        // GPUI parses formatting tags natively. Block image loads,
-                        // including local files, and filter links before navigation.
-                        .image_source(|_| gpui::ImageSource::from(|_: &mut Window, _: &mut gpui::App| {
-                            Some(Err(gpui::ImageCacheError::Asset("README images disabled".into())))
-                        }))
+                        .image_source(move |url| {
+                            if let Some(image) = images.get(url) {
+                                return gpui::ImageSource::Render(image.clone());
+                            }
+                            // Keep alt text for unavailable or unsupported images.
+                            gpui::ImageSource::from(|_: &mut Window, _: &mut gpui::App| {
+                                Some(Err(gpui::ImageCacheError::Asset("README image unavailable".into())))
+                            })
+                        })
                         .link(|link, _| https_link(&link.url).map(|url| link.clone().url(url)))
                         .link_tooltip(|url, w, cx| Tooltip::new(url.clone()).build(w, cx))
                         .on_link_click(|url, event, _, cx| {

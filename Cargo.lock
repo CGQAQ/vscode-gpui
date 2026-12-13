@@ -1115,7 +1115,7 @@ dependencies = [
 
 [[package]]
 name = "code-gpui"
-version = "0.195.0"
+version = "0.196.0"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -1126,6 +1126,7 @@ dependencies = [
  "gpui-kit",
  "gpui-pre",
  "gpui-pre-apple",
+ "html5ever 0.27.0",
  "ignore",
  "image",
  "jiff 0.2.46",

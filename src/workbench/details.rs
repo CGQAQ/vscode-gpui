@@ -2,7 +2,10 @@
 use super::*;
 use crate::registry::{Listing, details::Details};
 use gpui_kit::component::text::TextViewState;
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
+
+mod readme;
+type Images = Arc<HashMap<gpui::SharedUri, Arc<gpui::RenderImage>>>;
 
 pub(super) struct ExtensionPage {
     pub title: String,
@@ -20,6 +23,7 @@ pub(super) enum PageState {
     Ready {
         metadata: Box<Details>,
         readme: Option<Entity<TextViewState>>,
+        images: Images,
         icon: Option<Arc<gpui::RenderImage>>,
     },
 }
@@ -41,6 +45,7 @@ impl ExtensionPage {
         item: Listing,
         mut metadata: Details,
         icon: Option<Arc<gpui::RenderImage>>,
+        images: Images,
         cx: &mut Context<Workbench>,
     ) {
         self.title = format!("Extension: {}", item.display_name);
@@ -53,6 +58,7 @@ impl ExtensionPage {
         self.state = PageState::Ready {
             metadata: Box::new(metadata),
             readme,
+            images,
             icon,
         };
     }
@@ -124,17 +130,37 @@ impl Workbench {
         });
         let renderer = cx.svg_renderer();
         let load = cx.background_spawn(async move {
-            let (item, mut metadata) = match paths {
-                Some(paths) => crate::installed::details::fetch(&item.id, &paths),
-                None => crate::registry::details::fetch(&item).map(|metadata| (item, metadata)),
-            }?;
-            // Finish decoding in the background before replacing the placeholder.
-            let icon = metadata.icon.take().and_then(|bytes| {
+            let (item, mut metadata, package) = match paths {
+                Some(paths) => {
+                    let (item, metadata, path) =
+                        crate::installed::details::fetch_with_path(&item.id, &paths)?;
+                    (item, metadata, Some(path))
+                }
+                None => {
+                    let metadata = crate::registry::details::fetch(&item)?;
+                    (item, metadata, None)
+                }
+            };
+            // Never let a README URI reach GPUI's network or filesystem loader.
+            let decode = |bytes| {
                 gpui::Image::from_bytes(gpui::ImageFormat::Png, bytes)
-                    .to_image_data(renderer)
+                    .to_image_data(renderer.clone())
                     .ok()
-            });
-            Ok::<_, anyhow::Error>((item, metadata, icon))
+            };
+            let icon = metadata.icon.take().and_then(decode);
+            let mut images = HashMap::new();
+            if let Some(text) = &mut metadata.readme {
+                let sources = readme::prepare(text);
+                if let Some(path) = package {
+                    for (source, bytes) in crate::installed::details::readme_images(&path, sources)
+                    {
+                        if let Some(image) = decode(bytes) {
+                            images.insert(gpui::SharedUri::from(source), image);
+                        }
+                    }
+                }
+            }
+            Ok::<_, anyhow::Error>((item, metadata, icon, Arc::new(images)))
         });
         let task = cx.spawn_in(window, async move |this, cx| {
             let result = load.await;
@@ -147,7 +173,9 @@ impl Workbench {
                     return;
                 };
                 match result {
-                    Ok((listing, metadata, icon)) => page.loaded(listing, metadata, icon, cx),
+                    Ok((listing, metadata, icon, images)) => {
+                        page.loaded(listing, metadata, icon, images, cx)
+                    }
                     Err(error) => page.state = PageState::Failed(format!("{error:#}")),
                 }
                 app.title(w);
@@ -162,7 +190,7 @@ impl Workbench {
             state: PageState::Loading { _task: task },
         }));
         if let Some(preview) = self.tabs.get_mut(index) {
-            preview.release_icon(window, cx);
+            preview.release_preview_images(window, cx);
             *preview = tab;
         } else {
             self.tabs.push(tab);
@@ -172,11 +200,13 @@ impl Workbench {
 }
 
 impl Tab {
-    pub(super) fn release_icon(&self, window: &mut Window, cx: &mut gpui::App) {
+    pub(super) fn release_preview_images(&self, window: &mut Window, cx: &mut gpui::App) {
         if let Tab::Extension(page) = self
-            && let Some(image) = page.icon()
+            && let PageState::Ready { icon, images, .. } = &page.state
         {
-            cx.drop_image(image, Some(window));
+            for image in icon.iter().chain(images.values()) {
+                cx.drop_image(image.clone(), Some(window));
+            }
         }
     }
 }
