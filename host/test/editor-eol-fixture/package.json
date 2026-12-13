@@ -1,0 +1,6 @@
+{
+  "name": "editor-eol", "publisher": "gpui-test", "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "main": "./extension.cjs", "activationEvents": ["onCommand:test.eol"],
+  "contributes": { "commands": [{ "command": "test.eol", "title": "Exercise line endings" }] }
+}

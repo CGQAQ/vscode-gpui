@@ -15,7 +15,7 @@ function validate(text) {
   return text;
 }
 
-export function createVirtualDocuments({ ext, activate, change, send, request, invalidate }) {
+export function createVirtualDocuments({ ext, activate, change, modelChange, send, request, invalidate }) {
   const providers = new Map();
   const fileSystems = new Map();
   const documents = new Map();
@@ -74,7 +74,7 @@ export function createVirtualDocuments({ ext, activate, change, send, request, i
     validate(text);
     if (!documents.has(uri.toString())) {
       const languageId = debug?.languageId || detectMode(uri.path, text) || 'plaintext';
-      documents.set(uri.toString(), { uri, text, languageId, debug, version: 1, managed: diff, pending: 0, revision: 0,
+      documents.set(uri.toString(), { uri, text, crlf: text.includes('\r\n'), languageId, debug, version: 1, managed: diff, pending: 0, revision: 0,
         model: ++model, diffOnly: diff, file, writable: !!file?.writable, dirty: false });
       await ext.ExtHostDocumentsAndEditors.$acceptDocumentsAndEditorsDelta({ addedDocuments: [{
         uri, versionId: 1, lines: text.split(/\r\n|\r|\n/), EOL: text.includes('\r\n') ? '\r\n' : '\n',
@@ -105,6 +105,7 @@ export function createVirtualDocuments({ ext, activate, change, send, request, i
     validate(text);
     const delta = change(doc.text, text);
     doc.text = text;
+    doc.crlf = text.includes('\r\n');
     doc.version++;
     invalidate();
     await ext.ExtHostDocuments.$acceptModelChanged(uri, {
@@ -119,12 +120,12 @@ export function createVirtualDocuments({ ext, activate, change, send, request, i
     return {
       type: 'virtualDocument', uri: uri.toString(), debugSession: doc.debug?.session,
       title: doc.debug?.title || posix.basename(uri.path) || uri.authority || uri.scheme,
-      languageId, version, text, model: doc.model, writable: doc.writable,
+      languageId, version, text, crlf: doc.crlf, model: doc.model, writable: doc.writable,
     };
   }
 
-  function edit(doc, text) {
-    return { uri: doc.uri.toString(), version: doc.version, model: doc.model, text };
+  function edit(doc, text, crlf) {
+    return { uri: doc.uri.toString(), version: doc.version, model: doc.model, text, crlf };
   }
 
   // A reload is proposed to GPUI first. A keystroke racing readFile must
@@ -137,7 +138,10 @@ export function createVirtualDocuments({ ext, activate, change, send, request, i
     validate(file.text);
     if (doc.revision !== revision || doc.saving || doc.version !== version ||
         documents.get(doc.uri.toString()) !== doc) return;
-    if (doc.file.original.equals(file.original) && doc.writable === file.writable && !force) return;
+    if (doc.file.original.equals(file.original)) {
+      if (doc.writable === file.writable && !force) return;
+      file.crlf = doc.file.crlf;
+    }
     if (!doc.displayed && !doc.pending) {
       Object.assign(doc, { file, writable: file.writable });
       await ext.ExtHostDocuments.$acceptEncodingChanged(doc.uri, file.encoding);
@@ -147,33 +151,35 @@ export function createVirtualDocuments({ ext, activate, change, send, request, i
     (doc.reloads ??= new Map()).set(revision, file);
     try {
       await request({ type: 'workspaceEdit', changes: [], virtualChanges: [
-        { ...edit(doc, file.text), reload: revision, writable: file.writable, force },
+        { ...edit(doc, file.text, file.crlf), reload: revision, writable: file.writable, force },
       ] });
     } finally {
       doc.reloads.delete(revision);
     }
   }
 
-  async function changed({ uri, model, version, text, dirty, reload }) {
+  async function changed({ uri, model, version, text, crlf, dirty, reload }) {
     const doc = documents.get(uri);
     if (!doc || doc.model !== model || version !== doc.version + 1) return;
-    const before = doc.text;
+    const before = { text: doc.text, crlf: doc.crlf };
     if (reload != null) {
       if (!doc.reloads?.has(reload)) return;
       doc.file = doc.reloads.get(reload);
       doc.writable = doc.file.writable;
       doc.reloads.delete(reload);
       text = doc.file.text;
+      crlf = doc.file.crlf;
     } else {
       if (!doc.writable) return;
-      if (doc.file.text.includes('\r\n')) text = text.replace(/\r?\n/g, '\r\n');
+      crlf ??= doc.crlf;
+      if (crlf) text = text.replace(/\r?\n/g, '\r\n');
     }
-    Object.assign(doc, { text, version, dirty });
+    Object.assign(doc, { text, crlf, version, dirty });
     invalidate();
     if (reload != null) await ext.ExtHostDocuments.$acceptEncodingChanged(doc.uri, doc.file.encoding);
     if (reload != null) await ext.ExtHostDocuments.$acceptReadonlyStateChanged(doc.uri, !doc.writable);
     await ext.ExtHostDocuments.$acceptModelChanged(doc.uri, {
-      versionId: version, changes: [change(before, text)], eol: text.includes('\r\n') ? '\r\n' : '\n',
+      versionId: version, changes: [modelChange(before, doc)], eol: crlf ? '\r\n' : '\n',
     }, dirty);
     onChange?.(doc.uri);
   }
@@ -188,7 +194,7 @@ export function createVirtualDocuments({ ext, activate, change, send, request, i
       validate(doc.text);
       await files.write(doc, current);
       if (documents.get(uri) === doc) {
-        doc.dirty = doc.text !== doc.file.text;
+        doc.dirty = doc.text !== doc.file.text || doc.crlf !== doc.file.crlf;
         await ext.ExtHostDocuments.$acceptModelSaved(doc.uri);
         if (doc.dirty) await ext.ExtHostDocuments.$acceptDirtyStateChanged(doc.uri, true);
       }

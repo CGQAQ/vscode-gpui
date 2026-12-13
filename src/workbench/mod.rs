@@ -13,6 +13,7 @@ mod diagnostics;
 mod diff;
 mod document_links;
 mod editor_switch;
+mod eol;
 mod explorer;
 mod file_decorations;
 mod file_icons;
@@ -122,6 +123,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     ("workbench.trust.manage", "Manage Workspace Trust", ""),
     ("line", "Go to Line/Column…", "ctrl-g"),
+    (eol::COMMAND, "Change End of Line Sequence", ""),
     ("indentation", "Change Indentation", ""),
     ("editor.action.indentUsingTabs", "Indent Using Tabs", ""),
     ("editor.action.indentUsingSpaces", "Indent Using Spaces", ""),
@@ -970,6 +972,8 @@ pub struct Workbench {
     gutters: scm_gutter::Gutters,
     decorations: decorations::Decorations,
     file_decorations: file_decorations::Files,
+    #[cfg(feature = "smoke")]
+    eol_bounds: Option<gpui::Bounds<gpui::Pixels>>,
     blame: blame::LineBlame,
     timeline: timeline::Timeline,
     contributions: menus::Contributions,
@@ -1098,6 +1102,8 @@ impl Workbench {
             gutters: Default::default(),
             decorations: Default::default(),
             file_decorations: Default::default(),
+            #[cfg(feature = "smoke")]
+            eol_bounds: None,
             blame: Default::default(),
             timeline: timeline::Timeline::new(cx),
             contributions: menus::Contributions::new(window, cx),
@@ -1270,6 +1276,7 @@ impl Workbench {
             id if multi_cursor::is_command(id) => {
                 self.multi_cursor(id, window, cx);
             }
+            eol::COMMAND => self.choose_eol(None, window, cx),
             id if indentation::handles(id) => {
                 self.indent_command(id, window, cx);
             }

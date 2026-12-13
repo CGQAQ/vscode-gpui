@@ -518,12 +518,24 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        self.insert_suggestion_eol(text, position, stops, None, window, cx)
+    }
+
+    pub(super) fn insert_suggestion_eol(
+        &mut self,
+        text: String,
+        position: Option<Pos>,
+        stops: Vec<Tabstop>,
+        crlf: Option<bool>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         if text.len() > 16 * 1024 * 1024 || text.contains('\0') {
             return false;
         }
         let text = text.replace("\r\n", "\n");
         let snippet = Snippet::new(&text, stops);
-        self.apply_snippet_text(text, position, snippet, window, cx)
+        self.apply_snippet_text(text, position, snippet, crlf, window, cx)
     }
 
     fn apply_snippet_text(
@@ -531,6 +543,7 @@ impl Workbench {
         text: String,
         position: Option<Pos>,
         snippet: Option<Snippet>,
+        crlf: Option<bool>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
@@ -585,7 +598,7 @@ impl Workbench {
         }
         // Publish both text and selection before acknowledging the edit.
         if changed {
-            self.changed(self.active, window, cx);
+            self.changed_with_eol(self.active, crlf, window, cx);
         } else {
             doc.capture_selections(cx);
             let event = doc.selection_event();
@@ -714,7 +727,7 @@ impl Workbench {
             snippet.advance(backwards);
             let snippet = doc.snippet.take();
             // One GPUI replacement and one undo step for all affected mirrors.
-            self.apply_snippet_text(text, None, snippet, window, cx);
+            self.apply_snippet_text(text, None, snippet, None, window, cx);
         } else {
             // Keep the user's original text and allow navigation out of a
             // field even when the extension's expression exceeded its limits.

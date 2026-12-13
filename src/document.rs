@@ -24,6 +24,9 @@ pub struct Document {
     pub debug_lines: gpui_kit::component::input::LineDecorationCollection,
     pub version: u64,
     pub saved: FileContents,
+    /// Working line endings are independent of the disk conflict snapshot.
+    pub crlf: bool,
+    pub eol_history: EolHistory,
     pub indent: indentation::Indent,
     pub indent_defaults: indentation::Defaults,
     pub disk_warning: bool,
@@ -35,9 +38,12 @@ pub struct Document {
     pub _subscriptions: Vec<Subscription>,
 }
 
+mod eol;
+pub use eol::EolHistory;
+
 impl Document {
     pub fn dirty(&self) -> bool {
-        self.text != self.saved.text
+        self.text != self.saved.text || self.crlf != self.saved.crlf
     }
     pub fn language(&self) -> &str {
         self.mode
@@ -48,14 +54,14 @@ impl Document {
     pub fn snapshot(&self, active: bool) -> serde_json::Value {
         serde_json::json!({
             "type":"document","path":self.path,"languageId":self.language(),"explicitLanguage":self.mode.is_some(),"version":self.version,
-            "dirty":self.dirty(),"text":self.wire_text(),"active":active,
+            "dirty":self.dirty(),"crlf":self.crlf,"text":self.wire_text(),"active":active,
             "encoding":self.saved.encoding.id(self.saved.bom), "indentation":self.indent,
             "anchor":self.selection.0,"activePosition":self.selection.1, "secondary": self.secondary
         })
     }
 
     fn wire_text(&self) -> std::borrow::Cow<'_, str> {
-        if self.saved.crlf {
+        if self.crlf {
             self.text.replace('\n', "\r\n").into()
         } else {
             self.text.as_ref().into()
@@ -224,10 +230,20 @@ fn encoded(text: &str, bom: bool, crlf: bool) -> String {
 /// Save beside the destination and atomically rename. Check the original bytes
 /// before replacing an existing file, including encoding and line endings.
 pub fn save(path: &Path, text: &str, saved: &FileContents, new_file: bool) -> Result<FileContents> {
-    let raw = if text == saved.text.as_ref() {
+    save_eol(path, text, saved, new_file, saved.crlf)
+}
+
+pub fn save_eol(
+    path: &Path,
+    text: &str,
+    saved: &FileContents,
+    new_file: bool,
+    crlf: bool,
+) -> Result<FileContents> {
+    let raw = if text == saved.text.as_ref() && crlf == saved.crlf {
         saved.original.to_string()
     } else {
-        encoded(text, saved.bom, saved.crlf)
+        encoded(text, saved.bom, crlf)
     };
     let mut file =
         tempfile::NamedTempFile::new_in(path.parent().context("Missing parent directory")?)?;
@@ -246,7 +262,10 @@ pub fn save(path: &Path, text: &str, saved: &FileContents, new_file: bool) -> Re
     } else {
         file.persist_noclobber(path)?;
     }
-    Ok(FileContents::from_disk(raw, saved.encoding, stamp))
+    let mut result = FileContents::from_disk(raw, saved.encoding, stamp);
+    // A file with one line cannot encode which EOL to use for future edits.
+    result.crlf = crlf;
+    Ok(result)
 }
 
 pub fn name(path: &Path) -> String {

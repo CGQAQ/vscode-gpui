@@ -696,51 +696,33 @@ impl Workbench {
                 }
                 self.reply(request_id, ok, Value::Null);
             }
-            Event::Edit {
-                save_session,
-                selection,
-                path,
-                version,
-                text,
-                tabstops,
-                request_id,
-            } => {
-                // Keep background edits in their own buffers without moving
-                // focus. Only the active text editor can start navigation.
-                let ok = if let Some(session) = save_session {
-                    self.save_edit(
-                        session,
-                        host::Change {
-                            tabstops: Vec::new(),
-                            selection,
-                            path,
-                            version: Some(version),
-                            original: None,
-                            encoding: Default::default(),
-                            text,
-                        },
-                        window,
-                        cx,
-                    )
-                } else if !tabstops.is_empty()
-                    && self.active_path() == Some(&path)
-                    && matches!(self.tabs.get(self.active), Some(Tab::Doc(_)))
-                {
-                    let doc = self.tabs[self.active].doc().unwrap();
-                    doc.version == version
-                        && selection.is_none_or(|s| s.before == doc.current_selection(cx))
-                        && self.insert_suggestion(text, None, tabstops, window, cx)
+            Event::ChangeEol { path, uri, model, version, request_id } => {
+                let current = match self.tabs.get(self.active) {
+                    Some(Tab::Doc(doc)) => doc.path.is_some() && doc.path == path && doc.version == version,
+                    Some(Tab::Virtual(doc)) => uri.as_ref() == Some(&doc.uri) && Some(doc.model) == model && doc.version == version,
+                    _ => false,
+                };
+                if current {
+                    self.choose_eol(Some(request_id),window,cx);
                 } else {
-                    let change = host::Change {
-                        tabstops: Vec::new(),
-                        selection,
-                        path,
-                        version: Some(version),
-                        original: None,
-                        encoding: Default::default(),
-                        text,
-                    };
-                    self.workspace_edit(vec![change], window, cx)
+                    self.reply(request_id,false,Value::Null);
+                }
+            }
+            Event::Edit {save_session,selection,path,version,text,crlf,tabstops,request_id} => {
+                let change = host::Change {
+                    tabstops:if save_session.is_some(){Vec::new()}else{tabstops},
+                    selection,
+                    path,
+                    version: Some(version),
+                    original: None,
+                    encoding: Default::default(),
+                    text,
+                    crlf,
+                };
+                let ok=if let Some(session)=save_session {
+                    self.save_edit(session,change,window,cx)
+                } else {
+                    self.workspace_edit(vec![change],window,cx)
                 };
                 self.reply(request_id, ok, Value::Null);
             }

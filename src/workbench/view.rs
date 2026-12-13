@@ -2783,6 +2783,16 @@ impl Render for Workbench {
             )
             .on_action(cx.listener(Self::explorer_action))
             .capture_any_mouse_down(cx.listener(|app, _, _, cx| app.note_activity(cx)))
+            .capture_action(
+                cx.listener(|app, _: &gpui_kit::component::input::Undo, window, cx| {
+                    app.replay_eol(true, window, cx);
+                }),
+            )
+            .capture_action(
+                cx.listener(|app, _: &gpui_kit::component::input::Redo, window, cx| {
+                    app.replay_eol(false, window, cx);
+                }),
+            )
             .capture_key_down(cx.listener(|app, event, window, cx| {
                 app.note_activity(cx);
                 app.capture(event, window, cx);

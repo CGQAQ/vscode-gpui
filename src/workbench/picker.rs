@@ -14,6 +14,7 @@ pub(super) enum Picker {
     Breakpoint(debug::BreakpointEdit),
     Debug(debug::DebugInput),
     Modes(Vec<String>),
+    Eol(eol::Menu),
     Indent(indentation::Menu),
     TerminalFolder,
     OutputChannels(Vec<Option<String>>),
@@ -85,6 +86,7 @@ impl Picker {
         match self {
             Self::Breakpoint(edit) => edit.prompt(),
             Self::Debug(input) => input.prompt(),
+            Self::Eol(_) => "Select End of Line Sequence",
             Self::Indent(menu) => menu.prompt(),
             Self::Modes(_) => "Select Language Mode",
             Self::TerminalFolder => "Select the working directory for the new terminal",
@@ -208,6 +210,7 @@ impl Workbench {
     }
     pub(super) fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.picker.take() {
+            Some(Picker::Eol(menu)) => menu.reply(self, false),
             Some(Picker::Extension {
                 request_id, input, ..
             }) => {
@@ -282,6 +285,7 @@ impl Workbench {
             }
         };
         match picker {
+            Picker::Eol(menu) => menu.choices(add),
             Picker::Indent(menu) => menu.choices(add),
             Picker::Editors(editors) => editors.choices(self, add),
             Picker::Recent => {
@@ -530,6 +534,7 @@ impl Workbench {
         }
         self.choices = list;
         let active = match picker {
+            Picker::Eol(menu) if query.is_empty() => Some(menu.current()),
             Picker::Indent(menu) if query.is_empty() => menu.current(),
             _ => picker.input().and_then(|input| input.options.active),
         };
@@ -649,6 +654,7 @@ impl Workbench {
                     self.open_shell(index, window, cx);
                 }
             }
+            Picker::Eol(menu) => menu.submit(item, self, window, cx),
             Picker::Indent(menu) => {
                 if let Some(item) = item {
                     menu.submit(item, self, window, cx);

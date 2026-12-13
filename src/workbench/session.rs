@@ -13,6 +13,8 @@ const LIMIT: u64 = 256 * 1024 * 1024;
 
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
 struct Draft {
+    #[serde(default)]
+    crlf: Option<bool>,
     original: SharedString,
     #[serde(default)]
     encoding: document::Encoding,
@@ -23,6 +25,9 @@ struct Draft {
 struct Entry {
     path: Option<PathBuf>,
     draft: Option<Draft>,
+    // Only needed when the backing bytes contain no line break.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    saved_crlf: Option<bool>,
     mode: Option<String>,
     selection: (Pos, Pos),
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -258,7 +263,12 @@ impl Entry {
             let mut base =
                 document::FileContents::from_disk(draft.original.to_string(), draft.encoding, None);
             if let Ok(Some(current)) = disk {
-                if current.same_bytes(&base) || current.text == draft.text {
+                if current.same_bytes(&base)
+                    || (current.text == draft.text
+                        && current.encoding == base.encoding
+                        && current.bom == base.bom
+                        && current.crlf == draft.crlf.unwrap_or(base.crlf))
+                {
                     return Ok((current, false));
                 }
                 base.stamp = current.stamp;
@@ -305,7 +315,9 @@ impl Workbench {
                         }
                         Some(Entry {
                             path: doc.path.clone(),
+                            saved_crlf: (!doc.saved.text.contains('\n')).then_some(doc.saved.crlf),
                             draft: (!discard && doc.dirty()).then(|| Draft {
+                                crlf: Some(doc.crlf),
                                 original: doc.saved.original.clone(),
                                 encoding: doc.saved.encoding,
                                 text: doc.text.clone(),
@@ -384,12 +396,29 @@ impl Workbench {
                 {
                     continue;
                 }
-                let Ok((base, conflict)) = entry.contents() else {
+                let Ok((mut base, conflict)) = entry.contents() else {
                     continue;
                 };
                 if entry.path.is_none() {
                     self.untitled += 1;
                 }
+                if !base.text.contains('\n') {
+                    base.crlf = entry.saved_crlf.unwrap_or_else(|| {
+                        self.settings.default_crlf(
+                            entry.path.as_deref(),
+                            entry
+                                .path
+                                .as_deref()
+                                .map(document::language)
+                                .unwrap_or("plaintext"),
+                        )
+                    });
+                }
+                let crlf = entry
+                    .draft
+                    .as_ref()
+                    .and_then(|draft| draft.crlf)
+                    .unwrap_or(base.crlf);
                 let mut initial = base.clone();
                 if let Some(draft) = entry.draft {
                     initial.text = draft.text;
@@ -397,6 +426,7 @@ impl Workbench {
                 }
                 let ix = self.add_doc(entry.path, initial, w, cx);
                 let doc = self.tabs[ix].doc_mut().unwrap();
+                doc.crlf = crlf;
                 doc.saved = base;
                 doc.disk_warning = conflict;
                 conflicts += usize::from(conflict);
@@ -669,6 +699,7 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
             editor.update(cx, |s, cx| s.replace_all(text, w, cx));
             app.changed(ix, w, cx);
         }
+        app.change_eol(0, false, w, cx);
         app.finish_session(false).unwrap();
         app.session.take();
     });
@@ -698,7 +729,8 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
         assert!(app.tabs.iter().all(Tab::dirty));
         assert_eq!(app.tabs[0].doc().unwrap().text.as_ref(), "changed\n");
         assert_eq!(app.tabs[1].doc().unwrap().text.as_ref(), "draft 😀");
-        assert!(app.tabs[0].doc().unwrap().disk_warning);
+        let restored = app.tabs[0].doc().unwrap();
+        assert!(restored.disk_warning && restored.saved.crlf && !restored.crlf);
         assert!(app.save(0, None, w, cx).is_err());
         assert_eq!(fs::read_to_string(file).unwrap(), "external");
         app.reopen_closed(w, cx);
@@ -717,7 +749,9 @@ mod tests {
     fn draft(path: Option<PathBuf>) -> Entry {
         Entry {
             path,
+            saved_crlf: None,
             draft: Some(Draft {
+                crlf: Some(true),
                 original: "\u{feff}a\r\n".into(),
                 encoding: Default::default(),
                 text: "b\n".into(),
@@ -729,6 +763,20 @@ mod tests {
             pinned: true,
             preview: false,
         }
+    }
+
+    #[test]
+    fn eol_drafts_check_the_disk_format_alongside_normalized_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("lines.txt");
+        let entry = draft(Some(path.clone()));
+        fs::write(&path, "\u{feff}b\n").unwrap();
+        let (saved, conflict) = entry.contents().unwrap();
+        assert!(conflict && saved.crlf);
+        fs::write(&path, "\u{feff}b\r\n").unwrap();
+        assert!(!entry.contents().unwrap().1);
+        let old: Draft = serde_json::from_value(json!({"original":"old","text":"draft"})).unwrap();
+        assert_eq!(old.crlf, None);
     }
 
     #[test]

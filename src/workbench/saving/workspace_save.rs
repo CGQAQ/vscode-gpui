@@ -176,7 +176,7 @@ impl Workbench {
                 self.index(&path).is_none() && self.notebook_index(&path).is_none(),
                 "The destination is open in another tab"
             );
-            document::save(&path, &doc.text, &Default::default(), true)?;
+            document::save_eol(&path, &doc.text, &Default::default(), true, doc.crlf)?;
             self.workspace.refresh();
             if self.active == ix {
                 self.open_file(&path, None, w, cx);

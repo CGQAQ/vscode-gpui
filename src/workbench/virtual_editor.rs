@@ -14,6 +14,9 @@ pub(super) struct ProviderTab {
     pub writable: bool,
     pub text: SharedString,
     saved: SharedString,
+    pub crlf: bool,
+    pub eol_history: document::EolHistory,
+    saved_crlf: bool,
     pending: Option<Write>,
     delay: Option<Task<()>>,
     _changes: gpui::Subscription,
@@ -27,12 +30,13 @@ struct Write {
     session: u64,
     version: u64,
     text: SharedString,
+    crlf: bool,
     _timeout: Task<()>,
 }
 
 impl ProviderTab {
     pub(super) fn dirty(&self) -> bool {
-        self.text != self.saved
+        self.text != self.saved || self.crlf != self.saved_crlf
     }
     pub(super) fn saving(&self) -> bool {
         self.pending.is_some()
@@ -95,6 +99,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let host::VirtualDocument {
+            crlf,
             debug_session,
             debug_context,
             request_id,
@@ -120,6 +125,7 @@ impl Workbench {
             }
             return;
         }
+        let crlf = crlf.unwrap_or_else(|| text.contains("\r\n"));
         let text: SharedString = text.replace("\r\n", "\n").into();
         let existing = self
             .tabs
@@ -139,6 +145,9 @@ impl Workbench {
                 let (a, b) = doc.current(cx);
                 doc.version = version;
                 doc.saved = text.clone();
+                doc.crlf = crlf;
+                doc.saved_crlf = crlf;
+                doc.eol_history = Default::default();
                 doc.text = text.clone();
                 doc.editor.update(cx, |state, cx| {
                     let y = state.scroll_y_f64();
@@ -209,6 +218,9 @@ impl Workbench {
                 model,
                 writable,
                 saved: text.clone(),
+                crlf,
+                saved_crlf: crlf,
+                eol_history: Default::default(),
                 text,
                 pending: None,
                 delay: None,
@@ -256,6 +268,7 @@ impl Workbench {
                     doc.model == change.model
                         && doc.version == change.version
                         && doc.editor.read(cx).value() == doc.text
+                        && !doc.editor.read(cx).is_composing()
                         && if change.reload.is_some() {
                             !doc.saving() && (change.force || !doc.dirty())
                         } else {
@@ -285,6 +298,12 @@ impl Workbench {
         let text = edit.text.replace("\r\n", "\n");
         if edit.reload.is_some() {
             doc.writable = edit.writable;
+            doc.crlf = edit.crlf.unwrap_or_else(|| edit.text.contains("\r\n"));
+        } else if let Some(crlf) = edit.crlf
+            && text == doc.text.as_ref()
+        {
+            self.change_eol(ix, crlf, w, cx);
+            return;
         }
         doc.editor.update(cx, |state, cx| {
             if edit.reload.is_some() {
@@ -297,13 +316,24 @@ impl Workbench {
             }
         });
         super::multi_cursor::set(&doc.editor, (a, b), &doc.secondary, cx);
-        self.virtual_changed(ix, edit.reload, w, cx);
+        self.virtual_changed_with_eol(ix, edit.reload, edit.crlf, w, cx);
     }
 
     pub(super) fn virtual_changed(
         &mut self,
         ix: usize,
         reload: Option<u64>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.virtual_changed_with_eol(ix, reload, None, w, cx);
+    }
+
+    fn virtual_changed_with_eol(
+        &mut self,
+        ix: usize,
+        reload: Option<u64>,
+        crlf: Option<bool>,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -314,13 +344,33 @@ impl Workbench {
         if reload.is_none() && (!doc.writable || doc.text == text) {
             return;
         }
+        if reload.is_some() {
+            doc.eol_history = Default::default();
+        } else {
+            let conversion = crlf.is_some_and(|value| value != doc.crlf);
+            doc.crlf ^= doc.eol_history.text_changed(&doc.text, &text, conversion);
+        }
         doc.text = text;
+        self.publish_virtual_change(ix, reload, w, cx);
+    }
+
+    pub(super) fn publish_virtual_change(
+        &mut self,
+        ix: usize,
+        reload: Option<u64>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Tab::Virtual(doc) = &mut self.tabs[ix] else {
+            return;
+        };
         doc.version += 1;
         if reload.is_some() {
             doc.saved = doc.text.clone();
+            doc.saved_crlf = doc.crlf;
         }
         let event = json!({"type":"virtualChanged","uri":doc.uri,"model":doc.model,
-            "version":doc.version,"dirty":doc.dirty(),"text":doc.text,"reload":reload});
+            "version":doc.version,"dirty":doc.dirty(),"crlf":doc.crlf,"text":doc.text,"reload":reload});
         self.send(event);
         self.virtual_selection(ix, cx);
         if reload.is_none() {
@@ -428,6 +478,7 @@ impl Workbench {
             version,
             reason,
             text: doc.text.clone(),
+            crlf: doc.crlf,
             _timeout: timeout,
         });
         let event = json!({"type":"virtualWrite","uri":doc.uri,"model":doc.model,"version":version,"session":session});
@@ -450,6 +501,7 @@ impl Workbench {
         };
         if error.is_none() {
             doc.saved = job.text;
+            doc.saved_crlf = job.crlf;
         }
         let clean = error.is_none() && !doc.dirty() && doc.editor.read(cx).value() == doc.text;
         if let saving::Reason::Extension(id) = job.reason {
@@ -504,15 +556,17 @@ impl Workbench {
         cx.spawn_in(w, async move |this, cx| {
             if let Ok(Ok(Some(path))) = prompt.await {
                 let _ = this.update_in(cx, |app, w, cx| {
-                    if !app.tabs.iter().any(|t| t.editor() == Some(&editor)) {
+                    let Some(Tab::Virtual(doc)) =
+                        app.tabs.iter().find(|t| t.editor() == Some(&editor))
+                    else {
                         return;
-                    }
+                    };
                     let text = editor.read(cx).value();
                     if app.index(&path).is_some() || app.notebook_index(&path).is_some() {
                         app.message("error", "The destination is open in another tab.", cx);
                         return;
                     }
-                    match document::save(&path, &text, &Default::default(), true) {
+                    match document::save_eol(&path, &text, &Default::default(), true, doc.crlf) {
                         Ok(_) => {
                             app.workspace.refresh();
                             app.open_file(&path, None, w, cx);

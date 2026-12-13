@@ -403,6 +403,7 @@ impl Workbench {
                     if self.tabs[ix].doc().is_some_and(|d| {
                         d.version == version
                             && d.editor.read(cx).value() == d.text
+                            && d.editor.read(cx).is_editable()
                             && !d.editor.read(cx).is_composing()
                     }) =>
                 {
@@ -454,6 +455,7 @@ impl Workbench {
             host::Change {
                 path,
                 text,
+                crlf,
                 selection,
                 tabstops,
                 ..
@@ -465,20 +467,30 @@ impl Workbench {
                 Some(file) => self.add_doc(Some(path), file, window, cx),
                 None => self.index(&path).unwrap(),
             };
+            let text = text.replace("\r\n", "\n");
+            if let Some(crlf) = crlf
+                && self.tabs[ix].doc().unwrap().text.as_ref() == text
+            {
+                self.change_eol(ix, crlf, window, cx);
+                if tabstops.is_empty() && selection.is_none() {
+                    continue;
+                }
+            }
             // Every version and disk snapshot has passed preflight. Only
             // the focused text editor should start navigating placeholders.
             if ix == self.active && !tabstops.is_empty() && matches!(self.tabs[ix], Tab::Doc(_)) {
-                self.insert_suggestion(text, None, tabstops, window, cx);
+                self.insert_suggestion_eol(text, None, tabstops, crlf, window, cx);
                 continue;
             }
             let doc = self.tabs[ix].doc_mut().unwrap();
             doc.snippet = None;
             let (a, b) = selection.map_or(doc.selection, |s| s.after);
-            doc.editor.update(cx, |state, cx| {
-                state.replace_all(text.replace("\r\n", "\n"), window, cx)
-            });
+            if doc.text.as_ref() != text {
+                doc.editor
+                    .update(cx, |state, cx| state.replace_all(text, window, cx));
+            }
             self.set_selection(ix, a, b, cx);
-            self.changed(ix, window, cx);
+            self.changed_with_eol(ix, crlf, window, cx);
         }
     }
 }

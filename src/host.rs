@@ -108,6 +108,7 @@ pub struct EditSelection {
 
 #[derive(Debug, Deserialize)]
 pub struct Change {
+    pub crlf: Option<bool>,
     #[serde(default)]
     pub tabstops: Vec<Tabstop>,
     pub path: PathBuf,
@@ -141,6 +142,7 @@ pub struct Placement {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VirtualChange {
+    pub crlf: Option<bool>,
     pub uri: String,
     pub model: u64,
     pub version: u64,
@@ -155,6 +157,7 @@ pub struct VirtualChange {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VirtualDocument {
+    pub crlf: Option<bool>,
     pub debug_session: Option<String>,
     pub debug_context: Option<String>,
     #[serde(default)]
@@ -831,7 +834,15 @@ pub enum Event {
         #[serde(default)]
         virtual_changes: Vec<VirtualChange>,
     },
+    ChangeEol {
+        path: Option<PathBuf>,
+        uri: Option<String>,
+        model: Option<u64>,
+        version: u64,
+        request_id: u64,
+    },
     Edit {
+        crlf: Option<bool>,
         save_session: Option<u64>,
         request_id: u64,
         selection: Option<EditSelection>,

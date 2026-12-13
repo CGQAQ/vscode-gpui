@@ -150,10 +150,6 @@ impl Workbench {
                 doc.saved.encoding.label(doc.saved.bom).into_any_element(),
             ));
             right.push((
-                100.2,
-                (if doc.saved.crlf { "CRLF" } else { "LF" }).into_any_element(),
-            ));
-            right.push((
                 100.1,
                 row()
                     .id("language-mode")
@@ -166,6 +162,30 @@ impl Workbench {
                     ))
                     .child(lang)
                     .on_click(cx.listener(|this, _, w, cx| this.choose_mode(w, cx)))
+                    .into_any_element(),
+            ));
+        }
+        let crlf = match self.tabs.get(self.active) {
+            Some(Tab::Doc(doc)) => Some(doc.crlf),
+            Some(Tab::Virtual(doc)) if doc.writable => Some(doc.crlf),
+            _ => None,
+        };
+        if let Some(crlf) = crlf {
+            let indicator = div();
+            #[cfg(feature = "smoke")]
+            let indicator = indicator.on_children_prepainted(cx.processor(
+                |app, bounds: Vec<gpui::Bounds<gpui::Pixels>>, _, _| {
+                    app.eol_bounds = bounds.last().copied();
+                },
+            ));
+            right.push((
+                100.2,
+                indicator
+                    .id("editor-eol")
+                    .child(if crlf { "CRLF" } else { "LF" })
+                    .cursor_pointer()
+                    .tooltip(|w, cx| Tooltip::new("Select End of Line Sequence").build(w, cx))
+                    .on_click(cx.listener(|app, _, w, cx| app.command(&Cmd(eol::COMMAND), w, cx)))
                     .into_any_element(),
             ));
         }

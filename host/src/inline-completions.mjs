@@ -161,7 +161,7 @@ export function createInlineCompletions({ ext, docs, active, activate, providers
       if (!fresh(state)) return;
       const seen = new Set();
       const bytes = Buffer.byteLength(doc.text);
-      const crlf = doc.text.includes('\r\n');
+      const crlf = doc.crlf ?? doc.text.includes('\r\n');
       for (const list of lists) {
         if (!list || !registry.has(list.handle)) continue;
         for (const item of list.items.slice(0, 256)) {

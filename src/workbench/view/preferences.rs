@@ -22,6 +22,12 @@ const SETTINGS: &[Setting] = &[
         values: &["1000", "500", "2000", "5000"],
     },
     Setting {
+        key: "files.eol",
+        title: "Files · End of Line",
+        help: "Default line ending for new files and files without a line break.",
+        values: &["auto", "\n", "\r\n"],
+    },
+    Setting {
         key: "workbench.editor.enablePreview",
         title: "Workbench · Enable Preview",
         help: "Reuse a preview tab when you single-click a file in Explorer or Search.",
@@ -215,6 +221,9 @@ impl Workbench {
             for (i, &choice) in item.values.iter().enumerate() {
                 let active = current == choice;
                 let title = match choice {
+                    "\n" => "LF",
+                    "\r\n" => "CRLF",
+                    "auto" if key == "files.eol" => "Auto",
                     "true" => "On",
                     "false" => "Off",
                     "afterDelay" => "After Delay",

@@ -431,6 +431,11 @@ pub(crate) fn run(cx: &mut App) {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/input-fixture")];
     }
+    if std::env::var_os("CODE_GPUI_EOL_PROBE").is_some() {
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/editor-eol-fixture")];
+        fs::write(&file, "first 😀\nnext\n").unwrap();
+    }
     if std::env::var_os("CODE_GPUI_LINKS_PROBE").is_some() {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/links-fixture")];
@@ -849,6 +854,94 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    if std::env::var_os("CODE_GPUI_EOL_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        draw(cx, "");
+        let bounds = view.read_with(cx, |app, _| app.eol_bounds.unwrap().center());
+        click(cx, bounds.x.into(), bounds.y.into());
+        wait_for!(
+            |app: &Workbench, _: &App| matches!(app.picker, Some(Picker::Eol(_)))
+                && app.selected == 0
+        );
+        draw(cx, "editor-eol");
+        key(cx, "down");
+        key(cx, "enter");
+        let check = |app: &Workbench, crlf, dirty| {
+            let doc = app.tabs[app.active].doc().unwrap();
+            doc.crlf == crlf && doc.dirty() == dirty && doc.text.as_ref() == "first 😀\nnext\n"
+        };
+        wait_for!(|app: &Workbench, _: &App| check(app, true, true));
+        key(cx, "z");
+        wait_for!(|app: &Workbench, _: &App| app.tabs[app.active]
+            .doc()
+            .unwrap()
+            .text
+            .contains('z'));
+        key(cx, "cmd-z");
+        wait_for!(|app: &Workbench, _: &App| check(app, true, true));
+        key(cx, "cmd-z");
+        wait_for!(|app: &Workbench, _: &App| check(app, false, false));
+        key(cx, "cmd-shift-z");
+        wait_for!(|app: &Workbench, _: &App| check(app, true, true));
+        key(cx, "cmd-s");
+        wait_for!(|app: &Workbench, _: &App| check(app, true, false));
+        assert_eq!(fs::read_to_string(&file).unwrap(), "first 😀\r\nnext\r\n");
+        let ask = |cx: &mut gpui::AsyncApp, args: Value| {
+            view.read_with(cx, |app, _| {
+                app.send(json!({"type":"command","id":"test.eol","args":args}))
+            });
+        };
+        ask(cx, json!(["workspace", 1]));
+        wait_for!(|app: &Workbench, _: &App| check(app, false, true));
+        let copy = root.join("kept-lf.txt");
+        fs::write(&file, "external").unwrap();
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                assert!(app.save(app.active, None, w, cx).is_err());
+                app.save(app.active, Some(copy.clone()), w, cx).unwrap();
+                assert_eq!(fs::read_to_string(&copy).unwrap(), "first 😀\nnext\n");
+                assert_eq!(fs::read_to_string(&file).unwrap(), "external");
+                fs::write(&copy, "first 😀\r\nnext\r\n").unwrap();
+                app.revert(w, cx);
+            })
+            .unwrap();
+        wait_for!(|app: &Workbench, _: &App| check(app, true, false));
+        let single = root.join("one-line.txt");
+        fs::write(&single, "x").unwrap();
+        let target = view
+            .downgrade()
+            .update_in(cx, |app, w, cx| {
+                assert!(app.open_file(&single, None, w, cx));
+                !app.tabs[app.active].doc().unwrap().crlf
+            })
+            .unwrap();
+        ask(cx, json!(["editor", if target { 2 } else { 1 }]));
+        wait_for!(|app: &Workbench, _: &App| app.tabs[app.active]
+            .doc()
+            .is_some_and(|d| d.dirty() && d.crlf == target && d.text.as_ref() == "x"));
+        ask(cx, json!(["insert", "\ny"]));
+        wait_for!(|app: &Workbench, _: &App| app.tabs[app.active]
+            .doc()
+            .is_some_and(|d| d.dirty() && d.crlf == target && d.text.as_ref() == "x\ny"));
+        key(cx, "cmd-s");
+        wait_for!(|app: &Workbench, _: &App| !app.tabs[app.active].dirty());
+        assert_eq!(
+            fs::read_to_string(&single).unwrap(),
+            if target { "x\r\ny" } else { "x\ny" }
+        );
+        ask(cx, json!(["editor", if target { 1 } else { 2 }, "\nz"]));
+        wait_for!(|app: &Workbench, _: &App| app.tabs[app.active]
+            .doc()
+            .is_some_and(|d| d.crlf != target && d.dirty() && d.text.as_ref() == "x\ny\nz"));
+        key(cx, "cmd-z");
+        wait_for!(|app: &Workbench, _: &App| app.tabs[app.active]
+            .doc()
+            .is_some_and(|d| d.crlf == target && !d.dirty() && d.text.as_ref() == "x\ny"));
+        println!(
+            "Verified the EOL indicator, undo, redo, save, external conflict, Save As, reload and single-line extension edits."
+        );
+        return;
+    }
     if std::env::var_os("CODE_GPUI_INDENT_PROBE").is_some() {
         let path = root.join("spaces.txt");
         let original = "sample\n  😀example\n    nested\n  end\n";
@@ -8158,6 +8251,7 @@ async fn exercise(
         .update_in(cx, |app, w, cx| {
             let invalid = vec![
                 host::Change {
+                    crlf: None,
                     tabstops: Vec::new(),
                     selection: None,
                     path: file.clone(),
@@ -8167,6 +8261,7 @@ async fn exercise(
                     encoding: Default::default(),
                 },
                 host::Change {
+                    crlf: None,
                     tabstops: Vec::new(),
                     selection: None,
                     path: target.clone(),

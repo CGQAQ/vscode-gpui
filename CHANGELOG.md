@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.185.0
+
+Make LF and CRLF selectable from the status bar and support extension line-ending edits, undo, saves and recovery.
+
 ## 0.184.0
 
 Enable embedded CSS, JavaScript and TypeScript in HTML. Map completions, diagnostics, hover, navigation, rename, signatures and CSS color tools back to the source page.

@@ -369,6 +369,7 @@ pub fn changes(hits: &[Match], buffers: &Buffers) -> Result<Vec<Change>> {
             "Narrow the search to replace up to 100 files and 64 MiB at a time."
         );
         changes.push(Change {
+            crlf: None,
             tabstops: Vec::new(),
             path: path.clone(),
             version,

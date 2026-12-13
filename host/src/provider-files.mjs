@@ -25,11 +25,11 @@ export function providerFiles(ext) {
     const original = Buffer.from(data.buffer);
     const { text, encoding } = decodeText(original);
     const bom = encoding || original.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf]));
-    return { handle, original, text, encoding: encoding ?? (bom ? 'utf8bom' : 'utf8'), writable: canWrite };
+    return { handle, original, text, crlf: text.includes('\r\n'), encoding: encoding ?? (bom ? 'utf8bom' : 'utf8'), writable: canWrite };
   }
 
   async function write(doc, current) {
-    const { file, uri, text } = doc;
+    const { file, uri, text, crlf } = doc;
     if (!file?.writable || !(await writable(file.handle, uri))) throw new Error('Provider file is read-only.');
     const utf16 = file.encoding.startsWith('utf16');
     const bytes = Buffer.from((file.encoding === 'utf8' ? '' : '\uFEFF') + text, utf16 ? 'utf16le' : 'utf8');
@@ -43,6 +43,7 @@ export function providerFiles(ext) {
     await api.$writeFile(file.handle, uri, VSBuffer.wrap(bytes), { create: false, overwrite: true });
     file.original = bytes;
     file.text = text;
+    file.crlf = crlf;
   }
   return { capabilities, load, write };
 }

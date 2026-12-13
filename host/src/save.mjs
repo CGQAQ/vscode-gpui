@@ -107,9 +107,10 @@ export function createSavePipeline({
         }
         return doc;
       },
-      edited(text) {
+      edited(text, crlf) {
         const doc = docs.get(path);
-        if (!doc || doc.text !== text || doc.version <= version || doc.languageId !== expected.languageId) {
+        if (!doc || doc.text !== text || (crlf !== undefined && doc.crlf !== crlf)
+          || doc.version <= version || doc.languageId !== expected.languageId) {
           throw new Error('Document changed during save');
         }
         expected = doc;

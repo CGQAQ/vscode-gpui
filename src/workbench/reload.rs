@@ -138,7 +138,7 @@ impl Workbench {
         if !probe.current(doc) {
             return;
         }
-        let saved = match result {
+        let mut saved = match result {
             Ok(saved) => saved,
             Err(err) => {
                 if !doc.disk_warning || explicit {
@@ -149,6 +149,14 @@ impl Workbench {
                 return;
             }
         };
+        if !saved.text.contains('\n') {
+            saved.crlf = if doc.saved.same_bytes(&saved) {
+                doc.saved.crlf
+            } else {
+                self.settings
+                    .default_crlf(doc.path.as_deref(), doc.language())
+            };
+        }
         if !explicit && doc.saved.same_bytes(&saved) {
             doc.saved = saved;
             doc.disk_warning = false;
@@ -161,6 +169,8 @@ impl Workbench {
             return;
         }
         let (anchor, position) = doc.selection;
+        doc.eol_history = Default::default();
+        doc.crlf = saved.crlf;
         doc.saved = saved;
         doc.disk_warning = false;
         let text = doc.saved.text.clone();

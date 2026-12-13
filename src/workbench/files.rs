@@ -250,7 +250,7 @@ impl Workbench {
     pub(super) fn add_doc(
         &mut self,
         path: Option<PathBuf>,
-        saved: document::FileContents,
+        mut saved: document::FileContents,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> usize {
@@ -262,6 +262,9 @@ impl Workbench {
             .as_deref()
             .map(name)
             .unwrap_or_else(|| format!("Untitled-{}", self.untitled));
+        if !saved.text.contains('\n') {
+            saved.crlf = self.settings.default_crlf(path.as_deref(), lang);
+        }
         let text = saved.text.clone();
         let indent_defaults = self.settings.indentation(path.as_deref(), lang);
         let indent = indent_defaults.resolve(&text);
@@ -384,6 +387,8 @@ impl Workbench {
             version: self.version,
             indent,
             indent_defaults,
+            crlf: saved.crlf,
+            eol_history: Default::default(),
             saved,
             disk_warning: false,
             mode: None,
@@ -414,7 +419,16 @@ impl Workbench {
     }
 
     pub(super) fn changed(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let text_active = self.active == ix && self.tabs[ix].pane().is_none();
+        self.changed_with_eol(ix, None, window, cx);
+    }
+
+    pub(super) fn changed_with_eol(
+        &mut self,
+        ix: usize,
+        crlf: Option<bool>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(doc) = self.tabs[ix].doc_mut() else {
             return;
         };
@@ -422,12 +436,29 @@ impl Workbench {
         if doc.text == text {
             return;
         }
+        let conversion = crlf.is_some_and(|value| value != doc.crlf);
+        doc.crlf ^= doc.eol_history.text_changed(&doc.text, &text, conversion);
+        doc.text = text;
+        self.publish_change(ix, window, cx);
+    }
+
+    // EOL-only changes use the same versioning, save and invalidation path
+    // without replacing the GPUI buffer or disturbing its cursor state.
+    pub(super) fn publish_change(
+        &mut self,
+        ix: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let text_active = self.active == ix && self.tabs[ix].pane().is_none();
+        let Some(doc) = self.tabs[ix].doc_mut() else {
+            return;
+        };
         doc.preloaded = false;
         if let Some(path) = &doc.path {
             self.layers.cancel(path, self.host.as_ref());
         }
         self.decorations.edited(doc, cx);
-        doc.text = text;
         self.version += 1;
         doc.version = self.version;
         doc.capture_selections(cx);
@@ -492,7 +523,7 @@ impl Workbench {
             !renamed || (self.index(&path).is_none() && self.notebook_index(&path).is_none()),
             "The destination is open in another tab"
         );
-        let saved = document::save(&path, &doc.text, &doc.saved, renamed)?;
+        let saved = document::save_eol(&path, &doc.text, &doc.saved, renamed, doc.crlf)?;
         if let Some(old) = doc.path.clone() {
             self.cancel_save(&old);
         }
