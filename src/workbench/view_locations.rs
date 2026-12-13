@@ -1,11 +1,13 @@
-//! Extension view placement belongs to the workspace, independently of the
+//! Native and extension view placement belongs to the workspace, independently of the
 //! current extension host. Never persist a provider handle, title or content.
 use super::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
+mod builtins;
+use builtins::{Builtin, Builtins};
 mod commands;
-pub(super) use commands::{FOCUSED, MOVE, Menu, RESET};
+pub(super) use commands::{Choice, FOCUSED, MOVE, Menu, RESET};
 #[cfg(feature = "smoke")]
 pub(super) mod probe;
 #[cfg(test)]
@@ -57,6 +59,8 @@ struct Placement {
 
 #[derive(Default, Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(super) struct Snapshot {
+    #[serde(default)]
+    native: Builtins,
     moved: Vec<Placement>,
     primary: Option<Key>,
     secondary: Option<Key>,
@@ -72,6 +76,7 @@ struct Record {
 
 #[derive(Default)]
 pub(super) struct Locations {
+    native: Builtins,
     moved: Vec<Placement>,
     available: Vec<Record>,
     // Remember a declared view when a when-clause hides it. Unlisted tree
@@ -176,9 +181,13 @@ impl Workbench {
         } else {
             self.view_id(self.sidebar)
         };
-        if let Some(key) = self.view_locations.selected(id) {
-            self.view_locations.last = Some(key);
-        }
+        let builtin = if secondary {
+            self.secondary_builtin().and_then(Sidebar::builtin)
+        } else {
+            self.sidebar.builtin()
+        };
+        self.view_locations.last = self.view_locations.selected(id);
+        self.view_locations.native.last = builtin;
     }
 
     pub(super) fn visible_tree(&self, id: &str) -> Option<&host::Tree> {
@@ -194,10 +203,10 @@ impl Workbench {
 
     pub(super) fn snapshot_views(&self) -> Snapshot {
         let locations = &self.view_locations;
-        if let Some(waiting) = &locations.waiting {
-            return waiting.clone();
-        }
-        Snapshot {
+        // Native placement is usable before the host reports its catalog
+        // and in windows launched with extensions disabled.
+        let mut snapshot = Snapshot {
+            native: locations.native.clone(),
             moved: locations.moved.clone(),
             last: locations.last.clone(),
             primary: locations.selected(
@@ -212,16 +221,50 @@ impl Workbench {
                 .zen
                 .before
                 .map_or(self.secondary.visible, |z| z.secondary),
+        };
+        if let Some(waiting) = &locations.waiting {
+            snapshot.primary = waiting.primary.clone();
+            if snapshot.native.secondary.is_none() && waiting.secondary.is_some() {
+                snapshot.secondary = waiting.secondary.clone();
+                snapshot.secondary_open = waiting.secondary_open;
+            }
         }
+        snapshot.native.primary = self
+            .sidebar
+            .builtin()
+            .filter(|_| snapshot.primary.is_none());
+        snapshot
     }
 
-    pub(super) fn restore_views(&mut self, snapshot: Snapshot) {
+    pub(super) fn restore_views(&mut self, mut snapshot: Snapshot) {
+        snapshot.native.normalize();
+        if snapshot.primary.is_some() {
+            snapshot.native.primary = None;
+        }
+        if snapshot.secondary.is_some() {
+            snapshot.native.secondary = None;
+        }
+        let preferred = snapshot
+            .native
+            .primary
+            .map_or(self.sidebar, Builtin::sidebar);
+        self.sidebar = snapshot.native.fallback(preferred);
+        if snapshot.native.secondary.is_some() {
+            self.secondary.selected = None;
+            if let Some(before) = &mut self.zen.before {
+                before.secondary = snapshot.secondary_open;
+            } else {
+                self.secondary.visible = snapshot.secondary_open;
+            }
+        }
         self.view_locations = Locations {
+            native: snapshot.native.clone(),
             moved: snapshot.moved.clone(),
             last: snapshot.last.clone(),
             waiting: Some(snapshot),
             ..Default::default()
         };
+        self.reveal_secondary_tab();
     }
 
     pub(super) fn publish_views(
@@ -275,6 +318,7 @@ impl Workbench {
         }
         if self.secondary.visible
             && self.secondary.selected.is_none()
+            && self.secondary_builtin().is_none()
             && let Some(first) = self.secondary.views.first()
         {
             let id = first.view_id.clone();
@@ -311,7 +355,7 @@ impl Workbench {
             .view_id(self.sidebar)
             .is_some_and(|id| !layout.in_primary(id))
         {
-            self.sidebar = Sidebar::Explorer;
+            self.sidebar = layout.primary_or_fallback(Sidebar::Explorer);
         }
         if self
             .secondary

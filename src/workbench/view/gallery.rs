@@ -237,7 +237,7 @@ impl Workbench {
             .overflow_hidden()
             .hover(|s| s.bg(rgb(colors.hover)))
             .tooltip(move |w, cx| Tooltip::new(details.clone()).build(w, cx))
-            .when(self.sidebar_width >= 230., |s| {
+            .when(self.side_width(Sidebar::Extensions) >= 230., |s| {
                 if let Some(Tab::Extension(page)) = self.tabs.get(self.active)
                     && !page.local
                     && page.listing.id == item.id
@@ -263,7 +263,7 @@ impl Workbench {
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(item.display_name.clone()),
                             )
-                            .when(self.sidebar_width >= 200., |s| {
+                            .when(self.side_width(Sidebar::Extensions) >= 200., |s| {
                                 s.child(
                                     row()
                                         .flex_shrink_0()

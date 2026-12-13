@@ -78,7 +78,7 @@ impl Workbench {
             return;
         };
         if self.sidebar == Sidebar::Hierarchy {
-            self.sidebar = view.previous;
+            self.sidebar = self.view_locations.primary_or_fallback(view.previous);
             self.sidebar_visible &= view.was_visible;
             self.focus_editor(w, cx);
         }

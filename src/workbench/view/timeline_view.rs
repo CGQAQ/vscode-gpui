@@ -63,7 +63,7 @@ impl Workbench {
                     })),
             )
             .when_some(
-                state.actions(None, self.sidebar_width),
+                state.actions(None, self.side_width(Sidebar::Explorer)),
                 |header, actions| header.child(self.timeline_buttons(&actions, None, cx)),
             )
             .child(tool(
@@ -192,16 +192,19 @@ impl Workbench {
                 .when(!clickable, |s| s.cursor_default())
                 .child(icon(glyph, 15., colors.dim))
                 .child(div().min_w_0().flex_1().truncate().child(title.clone()))
-                .when(!detail.is_empty() && self.sidebar_width >= 285., |r| {
-                    r.child(
-                        div()
-                            .max_w(relative(0.28))
-                            .truncate()
-                            .text_size(px(11.))
-                            .text_color(rgb(colors.dim))
-                            .child(detail.clone()),
-                    )
-                })
+                .when(
+                    !detail.is_empty() && self.side_width(Sidebar::Explorer) >= 285.,
+                    |r| {
+                        r.child(
+                            div()
+                                .max_w(relative(0.28))
+                                .truncate()
+                                .text_size(px(11.))
+                                .text_color(rgb(colors.dim))
+                                .child(detail.clone()),
+                        )
+                    },
+                )
                 .child(
                     div()
                         .flex_shrink_0()

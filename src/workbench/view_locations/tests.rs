@@ -72,6 +72,7 @@ fn snapshots_recover_selection_and_last_focus_without_titles_or_provider_handles
     layout.replace(vec![page, files], vec![]);
     layout.assign(key.clone(), Side::Secondary);
     let saved = Snapshot {
+        native: Default::default(),
         primary: layout.selected(Some("page")),
         secondary: layout.selected(Some("files")),
         last: Some(key),
@@ -84,4 +85,79 @@ fn snapshots_recover_selection_and_last_focus_without_titles_or_provider_handles
     let restored: Snapshot = serde_json::from_str(&json).unwrap();
     assert_eq!(saved, restored);
     assert_eq!(restored.last, restored.secondary);
+}
+
+#[test]
+fn a_native_view_has_one_home_and_never_falls_back_to_itself_when_moved() {
+    let mut layout = Locations::default();
+    for view in Builtin::ALL {
+        assert_eq!(view.sidebar().builtin(), Some(view));
+        assert_eq!(layout.native.side(view), Side::Primary);
+        let before = layout.primary_or_fallback(Sidebar::Explorer);
+        assert_eq!(before, view.sidebar());
+        layout.native.moved.insert(view);
+        assert_eq!(layout.native.side(view), Side::Secondary);
+        assert_ne!(layout.primary_or_fallback(before), before);
+    }
+    assert_eq!(
+        layout.primary_or_fallback(Sidebar::Explorer),
+        Sidebar::Empty
+    );
+    assert_eq!(layout.secondary_builtins().count(), 6);
+    for other in [
+        Sidebar::Hierarchy,
+        Sidebar::Tree(1),
+        Sidebar::Contributed(2),
+    ] {
+        assert_eq!(other.builtin(), None);
+        assert_eq!(layout.primary_or_fallback(other), other);
+    }
+    layout.native.moved.remove(&Builtin::Git);
+    assert_eq!(layout.primary_or_fallback(Sidebar::Empty), Sidebar::Git);
+}
+
+#[test]
+fn native_selections_round_trip_and_normalize_old_or_inconsistent_layouts() {
+    let old: Snapshot = serde_json::from_str(r#"{"moved":[],"secondary_open":false}"#).unwrap();
+    assert_eq!(old.native, Builtins::default());
+    let mut native = Builtins {
+        moved: [Builtin::Search, Builtin::Git].into(),
+        primary: Some(Builtin::Search),
+        secondary: Some(Builtin::Explorer),
+        last: Some(Builtin::Git),
+    };
+    native.normalize();
+    assert_eq!(native.primary, None);
+    assert_eq!(native.secondary, None);
+    native.primary = Some(Builtin::Explorer);
+    native.secondary = Some(Builtin::Git);
+    let saved = Snapshot {
+        native,
+        secondary_open: true,
+        ..old
+    };
+    let json = serde_json::to_string(&saved).unwrap();
+    let mut restored: Snapshot = serde_json::from_str(&json).unwrap();
+    restored.native.normalize();
+    assert_eq!(restored, saved);
+}
+
+#[test]
+fn choosing_native_before_provider_discovery_cancels_pending_selection_without_losing_placement() {
+    let tree = contribution("Owner", "Explorer", true);
+    let key = Key::new(&tree);
+    let mut layout = Locations::default();
+    layout.native.moved.insert(Builtin::Explorer);
+    layout.waiting = Some(Snapshot {
+        primary: Some(key.clone()),
+        secondary: Some(Key::new(&contribution("Owner", "page", false))),
+        ..Default::default()
+    });
+    layout.select_primary();
+    layout.select_secondary(Some(Builtin::Explorer));
+    layout.replace(vec![tree], vec![]);
+    assert_eq!(layout.native.secondary, Some(Builtin::Explorer));
+    assert!(layout.matching(&key, Side::Primary));
+    let pending = layout.waiting.unwrap();
+    assert!(pending.primary.is_none() && pending.secondary.is_none());
 }

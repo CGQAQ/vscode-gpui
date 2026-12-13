@@ -1,10 +1,10 @@
 # Code GPUI roadmap
 
-**Current release** [0.323.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.324.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
 
-**Next up** · Move whole side bar containers and restore workbench focus and layout.
+**Next up** · Apply contributed injection rules in built-in languages with no contributed base grammar.
 
 ## Where we stand
 
@@ -19,7 +19,7 @@
 Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
 
 <!-- trace:start -->
-At **0.323.0**, both suites together called **469/469 workbench methods** and 361/428 extension-host methods. That leaves 0 missing handlers and 0 registered workbench methods without a recorded test call.
+At **0.324.0**, both suites together called **469/469 workbench methods** and 361/428 extension-host methods. That leaves 0 missing handlers and 0 registered workbench methods without a recorded test call.
 
 | RPC receiver | Integration suite | Additional methods via direct client | Total methods reached |
 | --- | ---: | ---: | ---: |
@@ -42,12 +42,13 @@ The [direct client](host/test/protocol-client.test.mjs) uses the bundled extensi
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Built-in views** — Move whole side bar containers and restore workbench focus and layout.
-2. **Language injections** — Apply contributed injection rules in built-in languages with no contributed base grammar.
-3. **Git rename conflicts** — Group related paths in a merge, review both destinations and reject stale changes.
+1. **Language injections** — Apply contributed injection rules in built-in languages with no contributed base grammar.
+2. **Git rename conflicts** — Group related paths in a merge, review both destinations and reject stale changes.
+3. **Desktop checks** — Run named workflows with isolated profiles and a platform-specific results report.
 
 ## Recent milestones
 
+- [x] **0.324** · [Move built-in views](README.md#move-a-built-in-view) to either side bar. Keep the current search text, keyboard focus, view state and saved layout alongside extension views.
 - [x] **0.323** · [Route local text files to an existing window](README.md#choose-a-window-from-the-shell) on macOS and Linux. Keep independent wait targets and reject stale workspace trust or profile selections.
 - [x] **0.322** · [Exercise the remaining workbench methods over RPC](host/test/protocol-client.test.mjs). Check blocker state, account removal, individual test updates and the candidate port picker. Report the direct client and ordinary integration suite separately.
 - [x] **0.321** · [Stage a portable Windows build](scripts/README.md#windows) with its own Node runtime and verify its files before replacing an existing bundle. Native Windows testing remains open.
@@ -162,7 +163,7 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 
 | Area | Work remaining | How to verify |
 | --- | --- | --- |
-| [Layout and windows](src/workbench/view.rs) | Move built-in views, detach split editors and restore separate window layouts. Check panel placement and window focus on Windows. | Move a dirty split and an extension view. Check focus, terminal state and restored positions. |
+| [Layout and windows](src/workbench/view.rs) | Detach split editors and restore separate window layouts. Check panel placement, side bar moves and window focus on Windows. | Move a dirty split and an extension view. Check focus, terminal state and restored positions. |
 | [Editor and navigation](src/workbench) | Check Sticky Scroll and the minimap with diagnostics and edits on both desktops. | Edit folded and wrapped code. Jump to a match and apply a fix for the selected diagnostic. |
 | [Explorer and search](src/workbench/explorer.rs) | Verify transfers, excludes and replacement previews on Windows. | Resolve name collisions across roots. Cancel a search and replace only the reviewed matches. |
 | [Git](src/workbench/source_control.rs) | Group related paths in rename conflicts. Verify SSH and HTTPS transfers and conflict resolution on Windows. | Use two local clones. Resolve or abort a merge without losing unrelated edits. |

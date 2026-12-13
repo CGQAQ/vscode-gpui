@@ -5,6 +5,7 @@ use std::collections::HashMap;
 pub(super) struct Secondary {
     pub visible: bool,
     pub width: f32,
+    pub tabs: gpui::ScrollHandle,
     pub views: Vec<host::ViewContribution>,
     pub icons: HashMap<char, Vec<u8>>,
     pub selected: Option<String>,
@@ -15,6 +16,7 @@ impl Default for Secondary {
         Self {
             visible: false,
             width: 390.,
+            tabs: Default::default(),
             views: Vec::new(),
             icons: HashMap::new(),
             selected: None,
@@ -42,6 +44,25 @@ impl Workbench {
             .fold(0, u64::saturating_add)
     }
 
+    pub(super) fn reveal_secondary_tab(&self) {
+        let index = if let Some(id) = self.secondary.selected.as_ref() {
+            self.secondary
+                .views
+                .iter()
+                .position(|v| v.view_id == *id)
+                .map(|ix| ix + self.view_locations.secondary_builtins().count())
+        } else {
+            self.secondary_builtin().and_then(|side| {
+                self.view_locations
+                    .secondary_builtins()
+                    .position(|v| v.sidebar() == side)
+            })
+        };
+        if let Some(ix) = index {
+            self.secondary.tabs.scroll_to_item(ix);
+        }
+    }
+
     pub(super) fn secondary_tree(&self) -> Option<usize> {
         let id = self.secondary.selected.as_deref()?;
         self.trees.iter().position(|(tree, _)| tree.id == id)
@@ -50,6 +71,20 @@ impl Workbench {
     pub(super) fn set_secondary(&mut self, visible: bool, w: &mut Window, cx: &mut Context<Self>) {
         self.secondary.visible = visible;
         if visible {
+            let native = self.secondary_builtin().or_else(|| {
+                (self.secondary.selected.is_none() && self.secondary.views.is_empty())
+                    .then(|| {
+                        self.view_locations
+                            .secondary_builtins()
+                            .next()
+                            .map(|v| v.sidebar())
+                    })
+                    .flatten()
+            });
+            if let Some(side) = native {
+                self.show_side(side, w, cx);
+                return;
+            }
             if let Some(id) = self
                 .secondary
                 .selected
@@ -88,7 +123,9 @@ impl Workbench {
             .is_none();
         if self.view_locations.secondary(id) {
             self.secondary.visible = true;
+            self.view_locations.select_secondary(None);
             self.secondary.selected = Some(id.to_owned());
+            self.reveal_secondary_tab();
         } else {
             self.sidebar_visible = true;
             self.view_locations.deferred_primary = None;
@@ -156,7 +193,9 @@ impl Workbench {
         preserve |= pending.unwrap_or(false);
         if secondary {
             self.secondary.visible = true;
+            self.view_locations.select_secondary(None);
             self.secondary.selected = Some(id);
+            self.reveal_secondary_tab();
             if !preserve {
                 self.note_view_focus(true);
                 self.focus_secondary(w, cx);

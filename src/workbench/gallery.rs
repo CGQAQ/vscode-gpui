@@ -203,7 +203,8 @@ impl Workbench {
     pub(super) fn refresh_recommendations(&mut self, cx: &mut Context<Self>) {
         self.gallery.recommendation_task = None;
         self.gallery.recommendations.clear();
-        if self.disable_extensions || !self.trust.trusted || self.sidebar != Sidebar::Extensions {
+        if self.disable_extensions || !self.trust.trusted || !self.side_visible(Sidebar::Extensions)
+        {
             return;
         }
         let project = self.workspace.project.clone();

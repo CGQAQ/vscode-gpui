@@ -344,7 +344,7 @@ impl Workbench {
             self.bottom = Bottom::Problems;
         }
         self.sync_diagnostics(cx);
-        self.restore_views(self.snapshot_views());
+        let saved_views = self.snapshot_views();
         if matches!(self.picker, Some(Picker::ViewLocation(_))) {
             self.dismiss(window, cx);
         }
@@ -356,6 +356,7 @@ impl Workbench {
         let width = self.secondary.width;
         self.secondary = Default::default();
         self.secondary.width = width;
+        self.restore_views(saved_views);
         self.trees.clear();
         self.status.clear();
         self.language_status.replace(0, vec![]);
@@ -573,7 +574,7 @@ impl Workbench {
                     self.forget_view(&id, window, cx);
                     if let Sidebar::Tree(active) = self.sidebar {
                         if active == ix {
-                            self.sidebar = Sidebar::Extensions;
+                            self.sidebar = self.view_locations.primary_or_fallback(Sidebar::Extensions);
                         } else if active > ix {
                             self.sidebar = Sidebar::Tree(active - 1);
                         }
@@ -759,10 +760,10 @@ impl Workbench {
                 self.modes = languages;
                 self.comment_syntax = comments;
                 self.bracket_pairs = brackets;
-                if self.sidebar_visible && self.sidebar == Sidebar::Git {
+                if self.side_visible(Sidebar::Git) {
                     self.send(json!({"type":"scm", "op":"open"}));
                 }
-                if self.sidebar_visible && self.sidebar == Sidebar::Testing {
+                if self.side_visible(Sidebar::Testing) {
                     self.test_action("open", None, cx);
                 }
                 if !self.debug.points.is_empty() {
@@ -1536,7 +1537,7 @@ impl Workbench {
                     }
                     if let Sidebar::Contributed(active) = self.sidebar {
                         self.sidebar = if active == ix {
-                            Sidebar::Explorer
+                            self.view_locations.primary_or_fallback(Sidebar::Explorer)
                         } else {
                             Sidebar::Contributed(active - usize::from(active > ix))
                         };

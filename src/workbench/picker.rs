@@ -1109,8 +1109,7 @@ impl Workbench {
             };
             self.partial_command(id, None, window, cx);
         } else if key == "escape"
-            && self.sidebar == Sidebar::Extensions
-            && self.sidebar_visible
+            && self.side_visible(Sidebar::Extensions)
             && self.gallery.query.focus_handle(cx).is_focused(window)
             && !self.gallery.query.read(cx).value().is_empty()
         {

@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.324.0
+
+Move the six main built-in side bar views between the primary and secondary bars. Preserve state, focus and layout with extension trees and webviews.
+
 ## 0.323.0
 
 Add --new-window and local --reuse-window routing for macOS and Linux. Recheck workspace trust and extension profiles before opening files, and track each --wait caller through splits and renames.

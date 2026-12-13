@@ -1563,8 +1563,9 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("quit", "File: Close Window", "cmd-q"),
 ];
 
-#[derive(PartialEq, Clone, Copy)]
+#[derive(PartialEq, Clone, Copy, Debug)]
 enum Sidebar {
+    Empty,
     Explorer,
     Hierarchy,
     Search,
@@ -2115,11 +2116,30 @@ impl Workbench {
         {
             return;
         }
-        self.view_locations.opening_primary = None;
-        self.view_locations.deferred_primary = None;
-        self.sidebar = side;
-        self.sidebar_visible = true;
-        self.note_view_focus(false);
+        let secondary = self.moved_builtin(side);
+        if secondary {
+            self.secondary.selected = None;
+            self.secondary.visible = true;
+            self.view_locations.select_secondary(side.builtin());
+            self.reveal_secondary_tab();
+        } else {
+            self.view_locations.select_primary();
+            self.sidebar = side;
+            self.sidebar_visible = true;
+        }
+        self.note_view_focus(secondary);
+        if matches!(side, Sidebar::Git | Sidebar::Debug | Sidebar::Testing)
+            || (side == Sidebar::Extensions && self.disable_extensions)
+        {
+            window.focus(
+                if secondary {
+                    &self.parts.secondary
+                } else {
+                    &self.parts.primary
+                },
+                cx,
+            );
+        }
         if matches!(side, Sidebar::Tree(_)) {
             window.focus(&self.parts.primary, cx);
         }
@@ -2385,7 +2405,7 @@ impl Workbench {
                 self.search.filters = true;
                 self.search.ignore_excludes = !self.search.ignore_excludes;
                 self.run_search(cx);
-                if self.sidebar != Sidebar::Search || !self.sidebar_visible {
+                if !self.side_visible(Sidebar::Search) {
                     self.show_side(Sidebar::Search, window, cx);
                 }
             }
@@ -2415,22 +2435,7 @@ impl Workbench {
             | "timeline.refresh"
             | "timeline.focus"
             | "timeline.toggleFollowActiveEditor") => self.timeline_command(id, None, window, cx),
-            "refresh" => {
-                if let Sidebar::Tree(ix) = self.sidebar {
-                    self.send(
-                        json!({"type":"treeAction","action":"refresh","id":self.trees[ix].0.id}),
-                    );
-                    return;
-                }
-                self.workspace.refresh();
-                if self.sidebar == Sidebar::Explorer {
-                    self.refresh_timeline(false, cx);
-                }
-                self.refresh_git(cx);
-                if self.sidebar == Sidebar::Search {
-                    self.run_search(cx);
-                }
-            }
+            "refresh" => self.refresh_side(self.focused_side(), cx),
             "secondary" => self.set_secondary(!self.secondary.visible, window, cx),
             view_locations::MOVE | view_locations::FOCUSED | view_locations::RESET => {
                 self.view_location_command(cmd.0, window, cx)

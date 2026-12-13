@@ -63,8 +63,7 @@ impl Workbench {
             loop {
                 cx.background_executor().timer(Duration::from_secs(4)).await;
                 let result = this.update(cx, |app, cx| {
-                    if app.sidebar_visible
-                        && app.sidebar == Sidebar::Git
+                    if app.side_visible(Sidebar::Git)
                         && app.git_update.is_none()
                         && !app.git_commit.running
                         && app.git_task.is_none()

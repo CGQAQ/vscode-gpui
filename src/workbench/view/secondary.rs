@@ -12,13 +12,45 @@ impl Workbench {
         let colors = theme::palette(cx);
         let bar = &self.secondary;
         let pane = self.secondary_pane();
+        let native = self.secondary_builtin();
         let mut tabs = row()
             .id("secondary-views")
+            .track_scroll(&bar.tabs)
             .h_full()
             .flex_1()
             .min_w_0()
             .overflow_x_scroll()
             .gap(px(14.));
+        for view in self.view_locations.secondary_builtins() {
+            let side = view.sidebar();
+            let selected = native == Some(side);
+            let title = view.title();
+            tabs = tabs.child(
+                row()
+                    .id(("secondary-native", view as usize))
+                    .h_full()
+                    .max_w(relative(1.))
+                    .gap(px(6.))
+                    .flex_shrink_0()
+                    .cursor_pointer()
+                    .text_size(px(11.))
+                    .text_color(rgb(if selected {
+                        colors.sidebar_text
+                    } else {
+                        colors.dim
+                    }))
+                    .when(selected, |s| {
+                        s.border_b_1().border_color(rgb(colors.accent))
+                    })
+                    .hover(|s| s.text_color(rgb(colors.bright)))
+                    .child(div().min_w_0().truncate().child(title.to_uppercase()))
+                    .when(side == Sidebar::Git && self.scm_count() > 0, |s| {
+                        s.child(count_badge(self.scm_count(), colors))
+                    })
+                    .tooltip(move |w, cx| Tooltip::new(title).build(w, cx))
+                    .on_click(cx.listener(move |app, _, w, cx| app.show_side(side, w, cx))),
+            );
+        }
         for view in &bar.views {
             let id = view.view_id.clone();
             let selected = Some(&id) == bar.selected.as_ref();
@@ -78,11 +110,14 @@ impl Workbench {
                     .on_click(cx.listener(move |app, _, w, cx| app.open_secondary(&id, w, cx))),
             );
         }
-        let actions = bar
-            .selected
-            .as_deref()
-            .map(|id| self.view_header_actions(id, true, cx))
-            .unwrap_or_else(row);
+        let actions = if let Some(side) = native {
+            self.sidebar_actions(side, true, cx)
+        } else {
+            bar.selected
+                .as_deref()
+                .map(|id| self.view_header_actions(id, true, cx))
+                .unwrap_or_else(row)
+        };
         let header = row()
             .id("secondary-view-header")
             .h(px(35.))
@@ -105,7 +140,9 @@ impl Workbench {
                 ),
             );
         let mut body = div().flex_1().min_h_0().min_w_0().overflow_hidden();
-        if let Some(pane) = pane {
+        if let Some(side) = native {
+            body = body.flex().flex_col().child(self.side_body(side, cx).1);
+        } else if let Some(pane) = pane {
             body = body.child(pane.panel.element());
         } else if let Some(ix) = self.secondary_tree() {
             body = body.flex().flex_col().child(self.extension_tree(ix, cx));
@@ -168,6 +205,31 @@ impl Workbench {
             .child(col().flex_1().min_w_0().min_h_0().child(header).child(body))
     }
 
+    pub(super) fn move_view_button(
+        &self,
+        choice: view_locations::Choice,
+        secondary: bool,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let colors = theme::palette(cx);
+        let (label, role, glyph) = if secondary {
+            (
+                "Move View to Primary Side Bar",
+                "arrow-left",
+                icons::ARROW_LEFT,
+            )
+        } else {
+            (
+                "Move View to Secondary Side Bar",
+                "arrow-right",
+                icons::ARROW_RIGHT,
+            )
+        };
+        tool_button(("move-view", usize::from(secondary)), label, cx)
+            .child(icon(self.product_icons.get(role, glyph), 16., colors.text))
+            .on_click(cx.listener(move |app, _, w, cx| choice.relocate(app, w, cx)))
+    }
+
     pub(super) fn view_header_actions(
         &self,
         id: &str,
@@ -178,24 +240,7 @@ impl Workbench {
         let bar = &self.secondary;
         let mut actions = row().gap(px(2.)).flex_shrink_0();
         if let Some(choice) = self.view_move_choice(id) {
-            let (label, role, glyph) = if secondary {
-                (
-                    "Move View to Primary Side Bar",
-                    "arrow-left",
-                    icons::ARROW_LEFT,
-                )
-            } else {
-                (
-                    "Move View to Secondary Side Bar",
-                    "arrow-right",
-                    icons::ARROW_RIGHT,
-                )
-            };
-            actions = actions.child(
-                tool_button(SharedString::from(format!("move-view-{id}")), label, cx)
-                    .child(icon(self.product_icons.get(role, glyph), 16., colors.text))
-                    .on_click(cx.listener(move |app, _, w, cx| choice.relocate(app, w, cx))),
-            );
+            actions = actions.child(self.move_view_button(choice, secondary, cx));
         }
         if secondary && let Some(ix) = self.secondary_tree() {
             let tree = &self.trees[ix].0;

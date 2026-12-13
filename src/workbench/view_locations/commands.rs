@@ -5,8 +5,14 @@ pub(in crate::workbench) const FOCUSED: &str = "workbench.action.moveFocusedView
 pub(in crate::workbench) const RESET: &str = "workbench.action.resetViewLocations";
 
 #[derive(Clone)]
+enum Subject {
+    Builtin(Builtin),
+    Extension(Key),
+}
+
+#[derive(Clone)]
 pub(in crate::workbench) struct Choice {
-    key: Key,
+    subject: Subject,
     side: Side,
     title: String,
 }
@@ -27,16 +33,11 @@ impl Menu {
         match self {
             Self::Sources(items) => {
                 for (i, item) in items.iter().enumerate() {
-                    add(
-                        i,
-                        &item.title,
-                        &format!(
-                            "{} · {} · {}",
-                            item.side.label(),
-                            item.key.owner,
-                            item.key.id
-                        ),
-                    );
+                    let origin = match &item.subject {
+                        Subject::Builtin(_) => "Built-in".to_owned(),
+                        Subject::Extension(key) => format!("{} · {}", key.owner, key.id),
+                    };
+                    add(i, &item.title, &format!("{} · {origin}", item.side.label()));
                 }
             }
             Self::Target(item) => add(0, item.side.other().label(), &item.title),
@@ -63,21 +64,68 @@ impl Menu {
 
 impl Choice {
     pub fn relocate(&self, app: &mut Workbench, w: &mut Window, cx: &mut Context<Workbench>) {
-        if !app.view_locations.matching(&self.key, self.side) || app.folder_changes.pending {
+        let current = match &self.subject {
+            Subject::Builtin(view) => app.view_locations.native.side(*view) == self.side,
+            Subject::Extension(key) => app.view_locations.matching(key, self.side),
+        };
+        if !current || app.folder_changes.pending {
             app.message("info", "This view changed. Select it again.", cx);
             return;
         }
-        if !app.require_trust(cx) {
-            return;
+        match &self.subject {
+            Subject::Builtin(view) => {
+                if self.side == Side::Primary {
+                    app.view_locations.native.moved.insert(*view);
+                    app.sidebar = app.view_locations.primary_or_fallback(app.sidebar);
+                    if app.sidebar == Sidebar::Empty {
+                        app.sidebar_visible = false;
+                    }
+                } else {
+                    app.view_locations.native.moved.remove(view);
+                    if app.secondary_builtin() == Some(view.sidebar()) {
+                        app.view_locations.select_secondary(None);
+                        app.secondary.visible = false;
+                    } else {
+                        app.reveal_secondary_tab();
+                    }
+                }
+                app.show_side(view.sidebar(), w, cx);
+            }
+            Subject::Extension(key) => {
+                if !app.require_trust(cx) {
+                    return;
+                }
+                let leaving_secondary = app.secondary.selected.as_ref() == Some(&key.id);
+                app.view_locations.assign(key.clone(), self.side.other());
+                app.reconcile_sides();
+                if leaving_secondary {
+                    app.secondary.visible = false;
+                }
+                app.present_view(&key.id, false, w, cx);
+            }
         }
-        let leaving_secondary = app.secondary.selected.as_ref() == Some(&self.key.id);
-        app.view_locations
-            .assign(self.key.clone(), self.side.other());
-        app.reconcile_sides();
-        if leaving_secondary {
-            app.secondary.visible = false;
+    }
+
+    fn secondary_after_reset(&self, layout: &Locations) -> bool {
+        matches!(&self.subject, Subject::Extension(key) if layout.secondary(&key.id))
+    }
+
+    fn show(
+        &self,
+        app: &mut Workbench,
+        preserve: bool,
+        w: &mut Window,
+        cx: &mut Context<Workbench>,
+    ) {
+        match &self.subject {
+            Subject::Extension(key) => app.present_view(&key.id, preserve, w, cx),
+            Subject::Builtin(view) if preserve => {
+                app.view_locations.select_primary();
+                app.sidebar = view.sidebar();
+                app.sidebar_visible = true;
+            }
+            Subject::Builtin(view) => app.show_side(view.sidebar(), w, cx),
         }
-        app.present_view(&self.key.id, false, w, cx);
     }
 }
 
@@ -91,27 +139,48 @@ impl Workbench {
             _ => &record.view.title,
         };
         Some(Choice {
-            key: record.key.clone(),
+            subject: Subject::Extension(record.key.clone()),
             side: layout.current(record),
             title: title.clone(),
         })
     }
 
-    fn visible_keys(&self) -> Vec<Key> {
+    pub(in crate::workbench) fn builtin_move_choice(&self, view: Builtin) -> Choice {
+        Choice {
+            subject: Subject::Builtin(view),
+            side: self.view_locations.native.side(view),
+            title: view.title().into(),
+        }
+    }
+
+    fn visible_choices(&self) -> Vec<Choice> {
         let mut result = Vec::new();
-        if self.sidebar_visible
-            && let Some(key) = self.view_locations.selected(self.view_id(self.sidebar))
-        {
-            result.push(key);
+        if self.sidebar_visible {
+            if let Some(view) = self.sidebar.builtin() {
+                result.push(self.builtin_move_choice(view));
+            } else if let Some(choice) = self
+                .view_id(self.sidebar)
+                .and_then(|id| self.view_move_choice(id))
+            {
+                result.push(choice);
+            }
         }
-        if self.secondary.visible
-            && let Some(key) = self
-                .view_locations
-                .selected(self.secondary.selected.as_deref())
-        {
-            result.push(key);
+        if self.secondary.visible {
+            if let Some(view) = self.secondary_builtin().and_then(Sidebar::builtin) {
+                result.push(self.builtin_move_choice(view));
+            } else if let Some(choice) = self
+                .secondary
+                .selected
+                .as_deref()
+                .and_then(|id| self.view_move_choice(id))
+            {
+                result.push(choice);
+            }
         }
-        result.sort_by_key(|key| self.view_locations.last.as_ref() == Some(key));
+        result.sort_by_key(|choice| match &choice.subject {
+            Subject::Builtin(view) => self.view_locations.native.last == Some(*view),
+            Subject::Extension(key) => self.view_locations.last.as_ref() == Some(key),
+        });
         result
     }
 
@@ -119,9 +188,11 @@ impl Workbench {
         if self.folder_changes.pending {
             return;
         }
-        let mut visible = self.visible_keys();
-        let secondary = self.secondary.selected.is_some();
+        let mut visible = self.visible_choices();
+        let secondary = self.secondary.selected.is_some() || self.secondary_builtin().is_some();
+        self.view_locations.native = Builtins::default();
         self.view_locations.moved.clear();
+        self.sidebar = self.view_locations.primary_or_fallback(self.sidebar);
         if let Some(saved) = &mut self.view_locations.waiting {
             *saved = Default::default();
         }
@@ -134,13 +205,13 @@ impl Workbench {
         if let Some(active) = visible.pop() {
             // Send the final set of visible providers once, even after a swap.
             self.view_locations.batching = true;
-            let destination = self.view_locations.secondary(&active.id);
-            for key in visible {
-                if self.view_locations.secondary(&key.id) != destination {
-                    self.present_view(&key.id, true, w, cx);
+            let destination = active.secondary_after_reset(&self.view_locations);
+            for choice in visible {
+                if choice.secondary_after_reset(&self.view_locations) != destination {
+                    choice.show(self, true, w, cx);
                 }
             }
-            self.present_view(&active.id, false, w, cx);
+            active.show(self, false, w, cx);
             self.view_locations.batching = false;
         }
         self.sync_panels();
@@ -162,19 +233,13 @@ impl Workbench {
                     .iter()
                     .filter_map(|record| self.view_move_choice(&record.key.id))
                     .collect();
-                if choices.is_empty() {
-                    return self.message("info", "No extension views are available to move.", cx);
-                }
+                choices.extend(Builtin::ALL.map(|view| self.builtin_move_choice(view)));
                 choices.sort_by_cached_key(|entry| entry.title.to_lowercase());
                 Menu::Sources(choices)
             }
             FOCUSED => {
-                let Some(item) = self
-                    .visible_keys()
-                    .last()
-                    .and_then(|key| self.view_move_choice(&key.id))
-                else {
-                    return self.message("info", "Focus an extension view first.", cx);
+                let Some(item) = self.visible_choices().pop() else {
+                    return self.message("info", "Focus a side bar view first.", cx);
                 };
                 Menu::Target(item)
             }

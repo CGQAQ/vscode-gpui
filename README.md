@@ -171,15 +171,21 @@ Extensions can place an interactive webview below a line in a text editor. The i
 
 Open the folder where you installed the extension. Press **⇧⌘X**, select an extension such as **Claude Code for VS Code** and click **Open in Side Bar**. This action appears when the extension contributes an available webview to the secondary side bar. You can keep Explorer or Extensions open on the left.
 
-Press **⌥⌘B** or choose **View → Toggle Secondary Side Bar** to hide or show the right side. Drag its left edge to resize it. Hiding the bar keeps the view alive for the session. The bar shows only extension views. With no views available it stays empty until an extension contributes one.
+Press **⌥⌘B** or choose **View → Toggle Secondary Side Bar** to hide or show the right side. Drag its left edge to resize it. Hiding the bar keeps the view alive for the session. The bar can show built-in views alongside extension trees and webviews.
 
 Claude Code may ask you to trust the folder and sign in. Review the folder before granting access. Testing with Claude Code 2.1.346 covered startup through the sign-in screen. Authenticated conversations remain unverified.
+
+### Move a built-in view
+
+Choose **View: Move View**, select **Explorer**, **Search**, **Source Control**, **Run and Debug**, **Extensions** or **Testing**, then choose **Primary Side Bar** or **Secondary Side Bar**. To move the current view, use its header arrow or **View: Move Focused View**.
+
+Each built-in view moves as a unit. For example, move Search to the right and leave Explorer on the left. The search field keeps its text and the usual shortcut focuses it on the new side. The workspace remembers the arrangement. Use **View: Reset View Locations** to restore defaults. Temporary call and type hierarchies stay on the left.
 
 ### Move an extension view
 
 Use **View: Move View** to choose an extension tree or webview and its destination. Use the header arrow or **View: Move Focused View** for the active view. A live webview keeps its state when it moves. Both side bars can show trees at the same time.
 
-The workspace remembers placement and the selected views. **View: Reset View Locations** restores the default side. These controls move individual views declared by extensions. Built-in views and whole containers keep their locations.
+The workspace remembers placement and the selected views. **View: Reset View Locations** restores the default side. Views declared by extensions move individually.
 
 ## Run tests
 

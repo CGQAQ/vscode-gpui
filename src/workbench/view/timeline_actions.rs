@@ -9,7 +9,10 @@ impl Workbench {
         selected: bool,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let Some(actions) = self.timeline.actions(Some(key), self.sidebar_width) else {
+        let Some(actions) = self
+            .timeline
+            .actions(Some(key), self.side_width(Sidebar::Explorer))
+        else {
             return row;
         };
         if !actions.context.is_empty() {
@@ -18,7 +21,9 @@ impl Workbench {
                 MouseButton::Right,
                 cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
                     cx.stop_propagation();
-                    if let Some(actions) = app.timeline.actions(Some(key), app.sidebar_width)
+                    if let Some(actions) = app
+                        .timeline
+                        .actions(Some(key), app.side_width(Sidebar::Explorer))
                         && actions.token == token
                     {
                         actions.menu().show(event.position, w, cx);
@@ -79,7 +84,10 @@ impl Workbench {
                     ))
                     .on_click(cx.listener(|app, _, w, cx| {
                         cx.stop_propagation();
-                        if let Some(actions) = app.timeline.actions(None, app.sidebar_width) {
+                        if let Some(actions) = app
+                            .timeline
+                            .actions(None, app.side_width(Sidebar::Explorer))
+                        {
                             actions.menu().show(w.mouse_position(), w, cx);
                         }
                     })),

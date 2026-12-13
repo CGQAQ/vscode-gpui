@@ -139,7 +139,7 @@ impl Timeline {
 
 impl Workbench {
     fn timeline_target(&self) -> Option<Target> {
-        if !self.sidebar_visible || self.sidebar != Sidebar::Explorer || !self.trust.trusted {
+        if !self.side_visible(Sidebar::Explorer) || !self.trust.trusted {
             return None;
         }
         if let Some(target) = &self.timeline.pinned {

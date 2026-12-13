@@ -435,6 +435,9 @@ impl Workbench {
                 Sidebar::Testing,
             ),
         ] {
+            if self.moved_builtin(side) {
+                continue;
+            }
             let role = match side {
                 Sidebar::Explorer => "explorer-view-icon",
                 Sidebar::Search => "search-view-icon",
@@ -646,13 +649,16 @@ impl Workbench {
         )
     }
 
-    fn sidebar(&self, cx: &mut Context<Self>) -> Div {
-        let colors = theme::palette(cx);
-        let description = match self.sidebar {
-            Sidebar::Contributed(ix) => self.views[ix].description.as_ref(),
-            _ => None,
-        };
-        let (title, body) = match self.sidebar {
+    fn side_body(&self, side: Sidebar, cx: &mut Context<Self>) -> (&str, Div) {
+        match side {
+            Sidebar::Empty => (
+                "PRIMARY SIDE BAR",
+                col().flex_1().p(px(12.)).child("No views").child(button(
+                    view_locations::RESET,
+                    "Reset View Locations",
+                    cx,
+                )),
+            ),
             Sidebar::Explorer => ("EXPLORER", self.tree(cx)),
             Sidebar::Hierarchy => self.hierarchy_view(cx),
             Sidebar::Search => ("SEARCH", self.search_results(cx)),
@@ -668,7 +674,162 @@ impl Workbench {
                     div().flex_1().min_h_0().child(view.panel.element()),
                 )
             }
+        }
+    }
+
+    fn sidebar_actions(&self, side: Sidebar, secondary: bool, cx: &mut Context<Self>) -> Div {
+        let colors = theme::palette(cx);
+        row()
+            .gap(px(2.))
+            .flex_shrink_0()
+            .when_some(side.builtin(), |s, kind| {
+                s.child(self.move_view_button(self.builtin_move_choice(kind), secondary, cx))
+            })
+            .when_some(self.view_id(side), |s, id| {
+                s.child(self.view_header_actions(id, false, cx))
+            })
+            .map(|s| match side {
+                Sidebar::Tree(ix) => s.children(self.tree_buttons(&self.trees[ix].0, None, cx)),
+                _ => s,
+            })
+            .when(side == Sidebar::Hierarchy, |s| {
+                let page = &self.hierarchy.as_ref().unwrap().page;
+                let close = if page.calls {
+                    "editor.closeCallHierarchy"
+                } else {
+                    "editor.closeTypeHierarchy"
+                };
+                s.when(page.back, |s| {
+                    s.child(tool(
+                        "hierarchy.back",
+                        self.product_icons.get("arrow-left", icons::ARROW_LEFT),
+                        "Go Back",
+                        cx,
+                    ))
+                })
+                .child(tool(
+                    close,
+                    self.product_icons.get("close", icons::CLOSE),
+                    "Close Hierarchy",
+                    cx,
+                ))
+            })
+            .when(side == Sidebar::Search, |s| {
+                s.child(tool(
+                    search_editor::HANDOFF,
+                    self.product_icons.get("go-to-file", icons::GO_TO_FILE),
+                    "Open Results in Editor",
+                    cx,
+                ))
+            })
+            .when(side == Sidebar::Testing, |s| {
+                let s = s.when(self.testing.history_size > 0, |s| {
+                    s.child(tool(
+                        "testing.showHistory",
+                        self.product_icons.get("history", icons::HISTORY),
+                        "Test Run History",
+                        cx,
+                    ))
+                });
+                let s = s.when(self.testing.watching || self.testing.can_watch, |s| {
+                    s.child(self.continuous_control(cx))
+                });
+                if self.testing.running {
+                    s.child(tool(
+                        "testing.cancelRun",
+                        testing::STOP,
+                        "Cancel Test Run",
+                        cx,
+                    ))
+                } else {
+                    s.child(tool(
+                        "testing.refreshTests",
+                        self.product_icons.get("refresh", icons::REFRESH),
+                        "Refresh Tests",
+                        cx,
+                    ))
+                    .child(tool(
+                        "testing.runAll",
+                        testing::RUN,
+                        "Run All Tests",
+                        cx,
+                    ))
+                }
+            })
+            .when(side == Sidebar::Explorer, |s| {
+                s.child(tool(
+                    "explorer.file",
+                    self.product_icons.get("new-file", icons::NEW_FILE),
+                    "New File…",
+                    cx,
+                ))
+                .child(tool(
+                    "explorer.folder",
+                    self.product_icons.get("new-folder", icons::NEW_FOLDER),
+                    "New Folder…",
+                    cx,
+                ))
+            })
+            .when(
+                side == Sidebar::Git && self.trust.trusted && self.scm.active.is_none(),
+                |s| s.child(self.git_actions_button(cx)),
+            )
+            .when(
+                matches!(
+                    side,
+                    Sidebar::Explorer | Sidebar::Search | Sidebar::Git | Sidebar::Tree(_)
+                ),
+                |s| {
+                    s.child(
+                        tool_button(("refresh", usize::from(secondary)), "Refresh", cx)
+                            .child(icon(
+                                self.product_icons.get("refresh", icons::REFRESH),
+                                16.,
+                                colors.text,
+                            ))
+                            .on_click(cx.listener(move |app, _, _, cx| app.refresh_side(side, cx))),
+                    )
+                },
+            )
+            .when(side == Sidebar::Explorer, |s| {
+                s.child(tool(
+                    "explorer.collapse",
+                    self.product_icons.get("collapse-all", icons::COLLAPSE),
+                    "Collapse Folders",
+                    cx,
+                ))
+            })
+            .when(
+                side == Sidebar::Extensions && !self.disable_extensions,
+                |s| {
+                    s.when(
+                        !self.installed.is_empty() && self.gallery.installing.is_none(),
+                        |s| {
+                            s.child(tool(
+                                installs::UPDATE_ALL,
+                                self.product_icons.get("refresh", icons::REFRESH),
+                                "Update All Extensions",
+                                cx,
+                            ))
+                        },
+                    )
+                    .child(tool(
+                        "load",
+                        self.product_icons.get("add", icons::ADD),
+                        "Load Extension Directory",
+                        cx,
+                    ))
+                },
+            )
+    }
+
+    fn sidebar(&self, cx: &mut Context<Self>) -> Div {
+        let colors = theme::palette(cx);
+        let description = match self.sidebar {
+            Sidebar::Contributed(ix) => self.views[ix].description.as_ref(),
+            _ => None,
         };
+        let (title, body) = self.side_body(self.sidebar, cx);
         col()
             .track_focus(&self.parts.primary)
             .capture_any_mouse_down(cx.listener(|app, _, w, cx| {
@@ -705,143 +866,7 @@ impl Workbench {
                         )
                     })
                     .child(spacer())
-                    .when_some(self.view_id(self.sidebar), |s, id| {
-                        s.child(self.view_header_actions(id, false, cx))
-                    })
-                    .map(|s| match self.sidebar {
-                        Sidebar::Tree(ix) => {
-                            s.children(self.tree_buttons(&self.trees[ix].0, None, cx))
-                        }
-                        _ => s,
-                    })
-                    .when(self.sidebar == Sidebar::Hierarchy, |s| {
-                        let page = &self.hierarchy.as_ref().unwrap().page;
-                        let close = if page.calls {
-                            "editor.closeCallHierarchy"
-                        } else {
-                            "editor.closeTypeHierarchy"
-                        };
-                        s.when(page.back, |s| {
-                            s.child(tool(
-                                "hierarchy.back",
-                                self.product_icons.get("arrow-left", icons::ARROW_LEFT),
-                                "Go Back",
-                                cx,
-                            ))
-                        })
-                        .child(tool(
-                            close,
-                            self.product_icons.get("close", icons::CLOSE),
-                            "Close Hierarchy",
-                            cx,
-                        ))
-                    })
-                    .when(self.sidebar == Sidebar::Search, |s| {
-                        s.child(tool(
-                            search_editor::HANDOFF,
-                            self.product_icons.get("go-to-file", icons::GO_TO_FILE),
-                            "Open Results in Editor",
-                            cx,
-                        ))
-                    })
-                    .when(self.sidebar == Sidebar::Testing, |s| {
-                        let s = s.when(self.testing.history_size > 0, |s| {
-                            s.child(tool(
-                                "testing.showHistory",
-                                self.product_icons.get("history", icons::HISTORY),
-                                "Test Run History",
-                                cx,
-                            ))
-                        });
-                        let s = s.when(self.testing.watching || self.testing.can_watch, |s| {
-                            s.child(self.continuous_control(cx))
-                        });
-                        if self.testing.running {
-                            s.child(tool(
-                                "testing.cancelRun",
-                                testing::STOP,
-                                "Cancel Test Run",
-                                cx,
-                            ))
-                        } else {
-                            s.child(tool(
-                                "testing.refreshTests",
-                                self.product_icons.get("refresh", icons::REFRESH),
-                                "Refresh Tests",
-                                cx,
-                            ))
-                            .child(tool(
-                                "testing.runAll",
-                                testing::RUN,
-                                "Run All Tests",
-                                cx,
-                            ))
-                        }
-                    })
-                    .when(self.sidebar == Sidebar::Explorer, |s| {
-                        s.child(tool(
-                            "explorer.file",
-                            self.product_icons.get("new-file", icons::NEW_FILE),
-                            "New File…",
-                            cx,
-                        ))
-                        .child(tool(
-                            "explorer.folder",
-                            self.product_icons.get("new-folder", icons::NEW_FOLDER),
-                            "New Folder…",
-                            cx,
-                        ))
-                    })
-                    .when(
-                        self.sidebar == Sidebar::Git
-                            && self.trust.trusted
-                            && self.scm.active.is_none(),
-                        |s| s.child(self.git_actions_button(cx)),
-                    )
-                    .when(
-                        matches!(
-                            self.sidebar,
-                            Sidebar::Explorer | Sidebar::Search | Sidebar::Git | Sidebar::Tree(_)
-                        ),
-                        |s| {
-                            s.child(tool(
-                                "refresh",
-                                self.product_icons.get("refresh", icons::REFRESH),
-                                "Refresh",
-                                cx,
-                            ))
-                        },
-                    )
-                    .when(self.sidebar == Sidebar::Explorer, |s| {
-                        s.child(tool(
-                            "explorer.collapse",
-                            self.product_icons.get("collapse-all", icons::COLLAPSE),
-                            "Collapse Folders",
-                            cx,
-                        ))
-                    })
-                    .when(
-                        self.sidebar == Sidebar::Extensions && !self.disable_extensions,
-                        |s| {
-                            s.when(
-                                !self.installed.is_empty() && self.gallery.installing.is_none(),
-                                |s| {
-                                    s.child(tool(
-                                        installs::UPDATE_ALL,
-                                        self.product_icons.get("refresh", icons::REFRESH),
-                                        "Update All Extensions",
-                                        cx,
-                                    ))
-                                },
-                            )
-                            .child(tool(
-                                "load",
-                                self.product_icons.get("add", icons::ADD),
-                                "Load Extension Directory",
-                                cx,
-                            ))
-                        },
-                    ),
+                    .child(self.sidebar_actions(self.sidebar, false, cx)),
             )
             .child(body)
             .child(

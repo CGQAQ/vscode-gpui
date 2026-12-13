@@ -164,6 +164,78 @@ pub(in crate::workbench) async fn exercise(
         assert_eq!(app.view_id(app.sidebar), Some("move.other"));
         assert!(app.view_locations.in_primary("move.tree"));
     });
+    // A built-in view shares the bar with the installed providers. Its
+    // position and tab survive restarting the host that owns the left tree.
+    open(cx, MOVE);
+    select(cx, "Explorer");
+    select(cx, "Secondary Side Bar");
+    draw(cx, "moved-explorer");
+    let saved = view
+        .downgrade()
+        .update_in(cx, |app, w, cx| {
+            assert_eq!(app.view_id(app.sidebar), Some("move.other"));
+            assert!(app.side_visible(Sidebar::Explorer));
+            assert!(app.explorer.focus.is_focused(w));
+            assert_eq!(app.side_width(Sidebar::Explorer), app.secondary.width);
+            let saved = app.snapshot_views();
+            assert_eq!(saved.native.secondary, Some(Builtin::Explorer));
+            assert!(app.start_host(w, cx));
+            saved
+        })
+        .unwrap();
+    wait(view, cx, "restored built-in and tree", |app| {
+        app.view_id(app.sidebar) == Some("move.other") && app.side_visible(Sidebar::Explorer)
+    })
+    .await;
+    view.read_with(cx, |app, _| assert_eq!(app.snapshot_views(), saved));
+
+    key(cx, "cmd-shift-f");
+    key(cx, "q");
+    let query = view.read_with(cx, |app, _| app.search.query.clone());
+    open(cx, FOCUSED);
+    select(cx, "Secondary Side Bar");
+    draw(cx, "moved-search");
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            assert_eq!(app.secondary_builtin(), Some(Sidebar::Search));
+            assert!(!app.side_visible(Sidebar::Explorer));
+            assert!(!app.moved_builtin(app.sidebar));
+            assert!(app.search.query.focus_handle(cx).is_focused(w));
+            assert_eq!(app.search.query, query);
+        })
+        .unwrap();
+    execute(cx, "move.page.focus");
+    wait(view, cx, "webview over built-ins", |app| {
+        app.secondary_pane().is_some() && !app.side_visible(Sidebar::Search)
+    })
+    .await;
+    key(cx, "cmd-shift-e");
+    open(cx, FOCUSED);
+    select(cx, "Primary Side Bar");
+    view.read_with(cx, |app, _| {
+        assert_eq!(app.sidebar, Sidebar::Explorer);
+        assert!(app.side_visible(Sidebar::Explorer));
+        assert!(app.moved_builtin(Sidebar::Search));
+    });
+    key(cx, "cmd-shift-f");
+    draw(cx, "explorer-with-search");
+    view.read_with(cx, |app, _| {
+        assert!(app.side_visible(Sidebar::Explorer));
+        assert!(app.side_visible(Sidebar::Search));
+        assert!(app.secondary_pane().is_none());
+    });
+    open(cx, RESET);
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            assert_eq!(app.sidebar, Sidebar::Search);
+            assert!(app.search.query.focus_handle(cx).is_focused(w));
+            assert_eq!(app.search.query, query);
+            assert_eq!(app.search.query.read(cx).value().as_ref(), "q");
+            assert!(!app.secondary.visible);
+            assert_eq!(app.view_locations.secondary_builtins().count(), 0);
+        })
+        .unwrap();
+
     open(cx, MOVE);
     select(cx, "Files");
     select(cx, "Secondary Side Bar");
@@ -173,6 +245,6 @@ pub(in crate::workbench) async fn exercise(
     })
     .await;
     println!(
-        "Verified keyboard view placement, webview state, simultaneous trees, restart, reset and disposal."
+        "Verified keyboard view placement, webview state, simultaneous trees, built-in Explorer and Search, restart, reset and disposal."
     );
 }

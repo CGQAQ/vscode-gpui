@@ -301,7 +301,7 @@ impl Workbench {
         {
             self.tree_scroll.scroll_to_item(ix, ScrollStrategy::Nearest);
         }
-        if self.sidebar == Sidebar::Explorer && self.sidebar_visible && self.picker.is_none() {
+        if self.side_visible(Sidebar::Explorer) && self.picker.is_none() {
             w.focus(&self.explorer.focus, cx);
         }
         self.quick_files.clear();

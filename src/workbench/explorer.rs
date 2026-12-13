@@ -153,7 +153,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.sidebar != Sidebar::Explorer || !self.sidebar_visible {
+        if !self.side_visible(Sidebar::Explorer) {
             self.show_side(Sidebar::Explorer, w, cx);
         }
         let root = &self.workspace.root;
@@ -293,7 +293,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if !self.sidebar_visible || self.sidebar != Sidebar::Explorer || self.picker.is_some() {
+        if !self.side_visible(Sidebar::Explorer) || self.picker.is_some() {
             return false;
         }
         let key = event.keystroke.key.as_str();
