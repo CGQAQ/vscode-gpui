@@ -46,6 +46,22 @@ exports.activate = context => {
   command('rowAction', inspectRow);
   command('nestedAction', inspectRow);
   command('lock', () => vscode.commands.executeCommand('setContext', 'fixture.locked', true));
+  let finish;
+  command('validate', () => {
+    repo.inputBox.validateInput = async (value, cursor) => {
+      if (!value) return;
+      if (value === 'late') {
+        report('Waiting for validation');
+        await new Promise(resolve => { finish = resolve; });
+      }
+      return { message: new vscode.MarkdownString(value + ' at ' + cursor),
+        type: vscode.SourceControlInputBoxValidationType.Warning };
+    };
+  });
+  command('finishValidation', () => finish?.());
+  command('clearValidation', () => { repo.inputBox.validateInput = undefined; });
+  command('notice', () => repo.inputBox.showValidationMessage(
+    'Check this change', vscode.SourceControlInputBoxValidationType.Information));
   command('splice', () => {
     group.label = 'Updated';
     group.resourceStates = [item('a'), item('b'), item('e'), item('f')];

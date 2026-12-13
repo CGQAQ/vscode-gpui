@@ -14,7 +14,24 @@ pub(in crate::workbench) struct Providers {
 pub(in crate::workbench) struct Entry {
     pub model: Box<Provider>,
     pub input: Entity<TextareaState>,
+    sent: Option<(u64, SharedString, usize)>,
     pub collapsed: BTreeSet<usize>,
+}
+
+impl Entry {
+    pub(in crate::workbench) fn matches_input(
+        &self,
+        text: &str,
+        cursor: Option<usize>,
+        cx: &gpui::App,
+    ) -> bool {
+        let input = self.input.read(cx);
+        input.value().as_ref() == text
+            && cursor.is_none_or(|pos| {
+                text.get(..input.selected_range().start)
+                    .is_some_and(|prefix| prefix.encode_utf16().count() == pos)
+            })
+    }
 }
 
 impl Workbench {
@@ -25,7 +42,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(model) = provider else {
+        let Some(mut model) = provider else {
             self.scm.entries.remove(&handle);
             if self.scm.active == Some(handle) {
                 // Keep the active handle valid even if the workspace root
@@ -51,6 +68,9 @@ impl Workbench {
             entry
                 .collapsed
                 .retain(|id| model.groups.iter().any(|g| g.handle == *id));
+            if !entry.matches_input(&model.input.text, model.input.cursor, cx) {
+                model.input.validation = None;
+            }
             entry.model = model;
             return;
         }
@@ -61,16 +81,14 @@ impl Workbench {
             state.set_value(model.input.text.clone(), window, cx);
             state
         });
-        cx.subscribe(&input, move |app, _, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Change) {
-                app.scm_input(handle, false, cx);
-            }
-        })
-        .detach();
+        // Validators depend on the selection as well as draft changes.
+        cx.observe(&input, move |app, _, cx| app.scm_input(handle, false, cx))
+            .detach();
         self.scm.entries.insert(
             handle,
             Entry {
                 input,
+                sent: None,
                 model,
                 collapsed: Default::default(),
             },
@@ -86,6 +104,9 @@ impl Workbench {
             return;
         }
         self.scm.active = handle;
+        if let Some(id) = handle {
+            self.scm_input(id, false, cx);
+        }
         self.send(json!({"type":"scm", "op":"select", "handle":handle}));
         cx.notify();
     }
@@ -99,8 +120,10 @@ impl Workbench {
         if self.scm.active != Some(handle) || !self.require_trust(cx) {
             return;
         }
-        let entry = &self.scm.entries[&handle];
-        let model = &entry.model;
+        let Some(entry) = self.scm.entries.get_mut(&handle) else {
+            return;
+        };
+        let model = &mut entry.model;
         let input = entry.input.read(cx);
         if !model.input.visible
             || !model.input.enabled
@@ -109,11 +132,27 @@ impl Workbench {
         {
             return;
         }
-        self.send(
-            json!({"type":"scm", "op":if accept { "accept" } else { "input" },
-            "handle":handle, "text":input.value().to_string(), "revision":model.input.revision,
-            "commandVersion":model.command_version}),
-        );
+        let text = input.value();
+        let offset = input.selected_range().start;
+        let revision = model.input.revision;
+        let command_version = model.command_version;
+        let state = (revision, text.clone(), offset);
+        let changed = entry.sent.as_ref() != Some(&state);
+        if changed {
+            if entry.sent.is_some() && model.input.validation.take().is_some() {
+                cx.notify();
+            }
+            entry.sent = Some(state);
+            let Some(prefix) = text.get(..offset) else {
+                return;
+            };
+            self.send(json!({"type":"scm", "op":"input", "handle":handle,
+                "text": text.as_ref(), "revision":revision, "cursor":prefix.encode_utf16().count()}));
+        }
+        if accept {
+            self.send(json!({"type":"scm","op":"accept","handle":handle,
+                "text":text.as_ref(),"revision":revision,"commandVersion":command_version}));
+        }
     }
 
     pub(in crate::workbench) fn scm_resource(

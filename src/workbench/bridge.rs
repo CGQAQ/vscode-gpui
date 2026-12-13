@@ -467,6 +467,14 @@ impl Workbench {
                     self.progress.insert(progress.id, progress);
                 }
             }
+            Event::ScmValidation { handle, revision, text, cursor, validation } => {
+                if let Some(entry) = self.scm.entries.get_mut(&handle)
+                    && entry.model.input.revision == revision
+                    && entry.matches_input(&text, cursor, cx)
+                {
+                    entry.model.input.validation = validation;
+                }
+            }
             Event::ScmMenus { handle, actions } => {
                 if let Some(entry) = self.scm.entries.get_mut(&handle) {
                     entry.model.actions = actions;

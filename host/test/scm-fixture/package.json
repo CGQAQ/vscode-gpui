@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "engines": { "vscode": "^1.90.0" },
   "activationEvents": ["onView:workbench.scm"],
+  "enabledApiProposals": ["scmValidation"],
   "main": "index.js",
   "contributes": {
     "commands": [

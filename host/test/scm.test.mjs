@@ -104,3 +104,35 @@ test('SCM menus forward original objects and revalidate conditions before execut
   assert.equal((await h.next('message')).text, 'SCM group changes');
   await h.stop();
 });
+
+test('SCM validation follows UTF-16 cursor moves, explicit messages and provider lifetime', async t => {
+  const h = await launch(t, project(t), resolve('test/scm-fixture'));
+  h.send({ type: 'scm', op: 'open' });
+  let event;
+  do { event = await h.next('scm'); } while (!event.provider.groups.length);
+  const { handle, provider: { input: { revision } } } = event;
+  const input = (text, cursor) => h.send({ type: 'scm', op: 'input', handle, revision, text, cursor });
+  const next = async () => {
+    const e = await h.next('scmValidation');
+    assert.equal(e.handle, handle);
+    assert.equal(e.revision, revision);
+    return e.validation;
+  };
+  input('late', 4);
+  h.command('fixture.validate');
+  assert.equal((await h.next('message')).text, 'Waiting for validation');
+  input('🐈a', 2);
+  assert.deepEqual(await next(), { message: '🐈a at 2', severity: 2 });
+  h.command('fixture.finishValidation');
+  input('🐈a', 3);
+  assert.equal(await next(), undefined);
+  assert.deepEqual(await next(), { message: '🐈a at 3', severity: 2 });
+  h.command('fixture.notice');
+  assert.deepEqual(await next(), { message: 'Check this change', severity: 1 });
+  h.command('fixture.clearValidation');
+  assert.equal(await next(), undefined);
+  h.command('fixture.dispose');
+  while ((await h.next('scm')).provider) { /* wait for removal */ }
+  assert.ok(!h.pendingTypes().includes('scmValidation'));
+  await h.stop();
+});

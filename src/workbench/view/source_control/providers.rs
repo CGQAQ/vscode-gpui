@@ -173,6 +173,22 @@ impl Workbench {
                         })
                         .child(Textarea::new(&entry.input).h(px(48.)).readonly(!enabled)),
                 );
+            if let Some(validation) = &model.input.validation {
+                let level = match validation.severity {
+                    3 => "error",
+                    2 => "warn",
+                    _ => "info",
+                };
+                controls = controls.child(
+                    row().gap(px(6.)).child(severity(level)).child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(px(12.))
+                            .child(validation.message.clone()),
+                    ),
+                );
+            }
             if let Some(title) = &model.accept {
                 controls =
                     controls.child(

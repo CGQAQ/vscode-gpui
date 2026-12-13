@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.251.0
+
+Show extension validation messages below the source control draft. Revalidate edits and cursor moves using UTF-16 offsets, and discard delayed results after newer input or provider disposal.
+
 ## 0.250.0
 
 Browse source control history and artifacts from extension providers. Navigate refs, pages and merge parents, compare branches, inspect file changes and open nested artifacts. Invalidate stale choices when a provider changes.

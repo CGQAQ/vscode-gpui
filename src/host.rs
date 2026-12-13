@@ -837,6 +837,13 @@ pub enum Event {
         id: u64,
         items: Vec<MenuEntry>,
     },
+    ScmValidation {
+        handle: usize,
+        revision: u64,
+        text: String,
+        cursor: Option<usize>,
+        validation: Option<InputValidation>,
+    },
     ScmMenus {
         handle: usize,
         actions: Vec<Vec<MenuEntry>>,

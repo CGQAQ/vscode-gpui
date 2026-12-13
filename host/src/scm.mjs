@@ -1,6 +1,7 @@
 // Keep command objects (including opaque, converted arguments) in Code - OSS.
 // Only provider/group/resource handles cross the native input boundary.
 import { createScmHistory } from './scm-history.mjs';
+import { createScmValidation } from './scm-validation.mjs';
 import { createScmDiff } from './scm-diff.mjs';
 import { statusLabel } from './ui.mjs';
 import { createScmMenus, scmArgument } from './scm-menus.mjs';
@@ -39,6 +40,7 @@ export function createScm({ ext, activate, execute, send, dispatch, menus, docs,
   const providers = new Map();
   const api = ext.ExtHostSCM;
   const history = createScmHistory({ api, providers, request, execute });
+  const validation = createScmValidation({ providers, api, send });
   const quick = createScmDiff({ ext, docs, request, send, diff, providers, watchEditors, dispatch });
   function update(handle, change) {
     const p = providers.get(handle);
@@ -69,6 +71,7 @@ export function createScm({ ext, activate, execute, send, dispatch, menus, docs,
 
   const service = {
     ...history.service,
+    ...validation.service,
     $registerSourceControl(handle, _parent, id, label, root) {
       providers.set(handle, { id, handle, diffVersion: 0, status: [], statusVersion: 0, label: label || id, root: URI.revive(root), groups: new Map(),
         input: { text: '', placeholder: '', revision: 0, enabled: true, visible: true }, commandVersion: 0 });
@@ -77,6 +80,7 @@ export function createScm({ ext, activate, execute, send, dispatch, menus, docs,
     $unregisterSourceControl(handle) {
       const provider = providers.get(handle);
       if (provider) history.cancel(provider);
+      validation.cancel(provider);
       clearImmediate(provider?.pending);
       providers.delete(handle);
       quick.info.schedule(true);
@@ -104,6 +108,7 @@ export function createScm({ ext, activate, execute, send, dispatch, menus, docs,
           if ((!p.input.text || p.input.text === p.template) && p.input.text !== text) {
             p.input.text = text;
             p.input.revision++;
+            validation.refresh(p);
             dispatch(api.$onInputBoxValueChange(handle, text));
           }
           p.template = text;
@@ -130,11 +135,11 @@ export function createScm({ ext, activate, execute, send, dispatch, menus, docs,
       quick.info.schedule(true);
     },
     $setInputBoxValue(handle, text) {
-      update(handle, p => { p.input.text = text; p.input.revision++; });
+      update(handle, p => { p.input.text = text; p.input.revision++; validation.refresh(p); });
     },
     $setInputBoxPlaceholder(handle, placeholder) { update(handle, p => { p.input.placeholder = placeholder; }); },
-    $setInputBoxVisibility(handle, visible) { update(handle, p => { p.input.visible = visible; }); },
-    $setInputBoxEnablement(handle, enabled) { update(handle, p => { p.input.enabled = enabled; }); },
+    $setInputBoxVisibility(handle, visible) { update(handle, p => { p.input.visible = visible; validation.refresh(p, p.input.cursor); }); },
+    $setInputBoxEnablement(handle, enabled) { update(handle, p => { p.input.enabled = enabled; validation.refresh(p, p.input.cursor); }); },
   };
 
   async function action(event) {
@@ -170,9 +175,14 @@ export function createScm({ ext, activate, execute, send, dispatch, menus, docs,
       return api.$executeResourceCommand(handle, group, resource, false);
     }
     if (!p.input.visible || !p.input.enabled || revision !== p.input.revision) return;
-    if (op === 'input' && typeof text === 'string' && text !== p.input.text) {
+    if (op === 'input' && typeof text === 'string') {
+      const cursor = event.cursor ?? text.length;
+      if (!Number.isSafeInteger(cursor) || cursor < 0 || cursor > text.length) return;
+      const changed = text !== p.input.text;
+      if (!changed && cursor === p.input.cursor) return;
       p.input.text = text;
-      return api.$onInputBoxValueChange(handle, text);
+      validation.refresh(p, cursor);
+      if (changed) return api.$onInputBoxValueChange(handle, text);
     }
     if (op === 'accept' && p.accept && p.commandVersion === commandVersion && p.input.text === text) {
       return execute(p.accept.id, p.accept.arguments);
@@ -192,6 +202,7 @@ export function createScm({ ext, activate, execute, send, dispatch, menus, docs,
   }
   function shutdown() {
     history.cancel();
+    validation.shutdown();
     quick.shutdown();
   }
   return { service, action, refreshMenus, quick, shutdown };

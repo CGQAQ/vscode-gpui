@@ -38,6 +38,8 @@ pub struct Input {
     pub placeholder: String,
     pub revision: u64,
     pub visible: bool,
+    pub cursor: Option<usize>,
+    pub validation: Option<super::InputValidation>,
     pub enabled: bool,
 }
 

@@ -7933,8 +7933,23 @@ async fn exercise(
                 w.focus(&view.read(cx).scm.entries[&id].input.focus_handle(cx), cx);
             })
             .unwrap();
+        view.read_with(cx, |app, _| app.execute("fixture.validate"));
         key(cx, "cmd-a");
         key(cx, "x");
+        wait_for!(|app: &Workbench, _: &App| app.scm.entries[&id]
+            .model
+            .input
+            .validation
+            .as_ref()
+            .is_some_and(|v| v.severity == 2 && v.message == "x at 1"));
+        draw(cx, "scm-validation");
+        key(cx, "left");
+        wait_for!(|app: &Workbench, _: &App| app.scm.entries[&id]
+            .model
+            .input
+            .validation
+            .as_ref()
+            .is_some_and(|v| v.message == "x at 0"));
         key(cx, "cmd-enter");
         wait_for!(
             |app: &Workbench, cx: &App| app.output.iter().any(|s| s.contains("Submitted x"))
