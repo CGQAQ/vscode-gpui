@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.186.0
+
+Add Change File Encoding, Open File with Encoding and files.encoding defaults. Support 37 choices, strict conversion checks, draft recovery and extension-requested local decoding.
+
 ## 0.185.0
 
 Make LF and CRLF selectable from the status bar and support extension line-ending edits, undo, saves and recovery.

@@ -431,6 +431,11 @@ pub(crate) fn run(cx: &mut App) {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/input-fixture")];
     }
+    if std::env::var_os("CODE_GPUI_ENCODING_PROBE").is_some() {
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/editor-eol-fixture")];
+        fs::write(&file, "café\r\n").unwrap();
+    }
     if std::env::var_os("CODE_GPUI_EOL_PROBE").is_some() {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/editor-eol-fixture")];
@@ -854,6 +859,70 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    if std::env::var_os("CODE_GPUI_ENCODING_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        let menu = |cx: &mut gpui::AsyncApp| {
+            draw(cx, "");
+            let bounds = view.read_with(cx, |app, _| app.encoding_bounds.unwrap().center());
+            click(cx, bounds.x.into(), bounds.y.into());
+        };
+        let choose = |cx: &mut gpui::AsyncApp, label: &str| {
+            view.downgrade()
+                .update_in(cx, |app, w, cx| {
+                    assert!(matches!(app.picker, Some(Picker::Encoding(_))));
+                    let ix = app.choices.iter().position(|c| c.title == label).unwrap();
+                    app.choose(ix, w, cx);
+                })
+                .unwrap();
+        };
+        let check = |app: &Workbench, id: &str, text: &str| {
+            let doc = app.tabs[app.active].doc().unwrap();
+            doc.path.as_ref() == Some(&file)
+                && doc.format().id() == id
+                && doc.text.as_ref() == text
+                && doc.crlf
+                && !doc.dirty()
+        };
+        menu(cx);
+        choose(cx, "Reopen with Encoding");
+        draw(cx, "editor-encoding");
+        choose(cx, "Western (Windows 1252)");
+        assert!(view.read_with(cx, |app, _| check(app, "windows1252", "cafÃ©\n")));
+        menu(cx);
+        choose(cx, "Reopen with Encoding");
+        choose(cx, "UTF-8");
+        assert!(view.read_with(cx, |app, _| check(app, "utf8", "café\n")));
+        menu(cx);
+        choose(cx, "Save with Encoding");
+        choose(cx, "UTF-8 with BOM");
+        wait_for!(|app: &Workbench, _: &App| check(app, "utf8bom", "café\n"));
+        assert_eq!(fs::read_to_string(&file).unwrap(), "\u{feff}café\r\n");
+        let legacy = root.join("western.txt");
+        fs::write(&legacy, [0x80]).unwrap();
+        view.read_with(cx, |app, _| {
+            app.send(json!({"type":"command","id":"test.eol","args":["encoded",legacy]}))
+        });
+        wait_for!(|app: &Workbench, _: &App| matches!(app.picker, Some(Picker::Encoding(_))));
+        choose(cx, "Save with Encoding");
+        choose(cx, "Western (Windows 1252)");
+        wait_for!(|app: &Workbench, _: &App| check(app, "windows1252", "café\n"));
+        assert_eq!(fs::read(&file).unwrap(), b"caf\xe9\r\n");
+        key(cx, "z");
+        wait_for!(|app: &Workbench, _: &App| app.tabs[app.active].dirty());
+        menu(cx);
+        choose(cx, "Reopen with Encoding");
+        choose(cx, "UTF-8");
+        view.read_with(cx, |app, _| {
+            let doc = app.tabs[app.active].doc().unwrap();
+            assert!(doc.text.contains('z') && doc.dirty() && doc.format().id() == "windows1252");
+            let background = app.tabs[app.index(&legacy).unwrap()].doc().unwrap();
+            assert!(background.text.as_ref() == "€" && background.format().id() == "windows1252");
+        });
+        println!(
+            "Verified encoding picker, legacy and BOM saves, clean reopen, dirty protection and real extension background decoding."
+        );
+        return;
+    }
     if std::env::var_os("CODE_GPUI_EOL_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
         draw(cx, "");
@@ -6252,7 +6321,8 @@ async fn exercise(
         );
     });
     key(cx, "cmd-shift-p");
-    for ch in ["u", "p", "p", "e", "r", "c", "a", "s", "e"] {
+    // Distinguish the extension from the native Transform to Uppercase.
+    for ch in ["u", "p", "p", "e", "r", "c", "a", "s", "e", "s", "e", "l"] {
         key(cx, ch);
     }
     wait_for!(|a: &Workbench, _: &App| a.choices.len() == 1
@@ -8754,11 +8824,15 @@ async fn exercise_saving(
             w.dispatch_keystroke(Keystroke::parse(";").unwrap(), cx);
         })
         .unwrap();
-    wait_for!(|app: &Workbench, _: &App| app.tabs[app.active]
-        .doc()
-        .unwrap()
-        .text
-        .ends_with("    };"));
+    // linked.js has a two-space indentation step. The on-type extension
+    // must see this editor's detected width, even with a four-space default.
+    wait_for!(
+        |app: &Workbench, _: &App| app.tabs[app.active].doc().is_some_and(|doc| doc
+            .indent
+            .tab_size
+            == 2
+            && doc.text.ends_with("\n  };"))
+    );
     exercise_hierarchies(handle, &view, &root, cx).await;
     handle
         .update(cx, |_, w, cx| {

@@ -196,7 +196,8 @@ impl Workbench {
         let ix = if let Some(ix) = existing {
             ix
         } else {
-            let contents = match document::read(&path) {
+            let fallback = self.settings.default_encoding(Some(&path)).encoding;
+            let contents = match document::read_as(&path, None, fallback) {
                 Ok(content) => content,
                 Err(err) if try_custom => {
                     self.send(json!({"type":"openEditor","path":path,"auto":true,
@@ -244,7 +245,17 @@ impl Workbench {
 
     pub(super) fn new_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.untitled += 1;
-        let ix = self.add_doc(None, Default::default(), window, cx);
+        let format = self.settings.default_encoding(None);
+        let saved = document::FileContents::from_disk(
+            if format.bom {
+                "\u{feff}".into()
+            } else {
+                String::new()
+            },
+            format.encoding,
+            None,
+        );
+        let ix = self.add_doc(None, saved, window, cx);
         self.activate(ix, true, window, cx);
     }
     pub(super) fn add_doc(
@@ -387,6 +398,7 @@ impl Workbench {
             version: self.version,
             indent,
             indent_defaults,
+            output_encoding: None,
             crlf: saved.crlf,
             eol_history: Default::default(),
             saved,
@@ -523,7 +535,14 @@ impl Workbench {
             !renamed || (self.index(&path).is_none() && self.notebook_index(&path).is_none()),
             "The destination is open in another tab"
         );
-        let saved = document::save_eol(&path, &doc.text, &doc.saved, renamed, doc.crlf)?;
+        let saved = document::save_with_format(
+            &path,
+            &doc.text,
+            &doc.saved,
+            renamed,
+            doc.crlf,
+            doc.format(),
+        )?;
         if let Some(old) = doc.path.clone() {
             self.cancel_save(&old);
         }
@@ -556,6 +575,7 @@ impl Workbench {
             }
         }
         doc.saved = saved;
+        doc.output_encoding = None;
         doc.disk_warning = false;
         if let Some(host) = &self.host {
             if renamed {
@@ -656,7 +676,7 @@ impl Workbench {
         }
         let files = matches!(
             kind,
-            "open" | "openWorkspace" | "vsix" | "openNotebook" | "install"
+            "open" | "openEncoding" | "openWorkspace" | "vsix" | "openNotebook" | "install"
         );
         let pick = cx.prompt_for_paths(PathPromptOptions {
             files,
@@ -689,6 +709,7 @@ impl Workbench {
                 }
                 let _=this.update_in(cx,|this,window,cx| match kind {
                     "open"=>{this.open_file(&path,None,window,cx);}
+                    "openEncoding"=>this.pick(Picker::Encoding(encoding::Menu::open(path)),window,cx),
                     "openNotebook"=>this.open_notebook(&path,window,cx),
                     "install"=>this.install_vsix(path,window,cx),
                     _=>{

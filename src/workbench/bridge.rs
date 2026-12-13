@@ -621,11 +621,14 @@ impl Workbench {
                 self.sync_diagnostics(cx);
             }
             Event::Open {
-                path,
+                path, encoding,
                 request_id,
                 placement,
             } => {
-                let ok = self.open_text(&path, placement, window, cx);
+                let ok = match encoding {
+                    Some(id) => document::TextEncoding::parse(&id).is_some_and(|format| self.open_encoded(&path, Some(format.encoding), placement, window, cx)),
+                    None => self.open_text(&path, placement, window, cx),
+                };
                 self.reply(request_id, ok, Value::Null);
             }
             Event::Selection {path, version, anchor, active_position, secondary} => {
@@ -695,6 +698,13 @@ impl Workbench {
                     }
                 }
                 self.reply(request_id, ok, Value::Null);
+            }
+            Event::ChangeEncoding { path, version, request_id } => {
+                if self.tabs.get(self.active).and_then(Tab::doc).is_some_and(|d| d.path.as_ref() == Some(&path) && d.version == version) {
+                    self.choose_encoding(Some(request_id),window,cx);
+                } else {
+                    self.reply(request_id,false,Value::Null);
+                }
             }
             Event::ChangeEol { path, uri, model, version, request_id } => {
                 let current = match self.tabs.get(self.active) {

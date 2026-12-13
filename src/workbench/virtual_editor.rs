@@ -569,7 +569,13 @@ impl Workbench {
                     match document::save_eol(&path, &text, &Default::default(), true, doc.crlf) {
                         Ok(_) => {
                             app.workspace.refresh();
-                            app.open_file(&path, None, w, cx);
+                            app.open_encoded(
+                                &path,
+                                Some(document::Encoding::Utf8),
+                                Default::default(),
+                                w,
+                                cx,
+                            );
                         }
                         Err(e) => app.message("error", e.to_string(), cx),
                     }

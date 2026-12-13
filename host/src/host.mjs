@@ -224,6 +224,11 @@ async function execute(id, args = [], current) {
     return send({ type: 'smartSelect', shrink: false });
   }
   if (id === 'editor.action.smartSelect.shrink') return send({ type: 'smartSelect', shrink: true });
+  if (id === 'workbench.action.editor.changeEncoding') {
+    const doc = docs.activeDocument();
+    if (doc?.path) await request({ type: 'changeEncoding', path: doc.path, version: doc.version });
+    return;
+  }
   if (id === 'workbench.action.editor.changeEOL') {
     const doc = docs.activeDocument();
     if (doc?.path || doc?.writable) await request({
@@ -325,7 +330,7 @@ const services = {
       'editor.action.wordHighlight.next', 'editor.action.wordHighlight.prev', 'editor.action.wordHighlight.trigger',
       'editor.action.smartSelect.expand', 'editor.action.smartSelect.grow', 'editor.action.smartSelect.shrink',
       'workbench.action.terminal.newWithProfile', 'workbench.action.terminal.showQuickFixes', ...terminalFind,
-      'editor.action.formatDocument', 'editor.action.formatSelection', 'workbench.action.editor.changeEOL',
+      'editor.action.formatDocument', 'editor.action.formatSelection', 'workbench.action.editor.changeEOL', 'workbench.action.editor.changeEncoding',
       ...indentationCommands, ...cursorCommands, ...editorPickers, ...foldingCommands, ...hierarchyCommands, 'editor.action.linkedEditing', 'editor.action.openLink',
       'editor.action.pasteAs', 'editor.action.pasteAsText',
       ...lineCommands,

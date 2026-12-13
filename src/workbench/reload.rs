@@ -7,6 +7,7 @@ struct Probe {
     path: PathBuf,
     version: u64,
     saved: FileContents,
+    output_encoding: Option<document::TextEncoding>,
     warning: bool,
     dirty: bool,
 }
@@ -17,6 +18,7 @@ impl Probe {
             path: doc.path.clone()?,
             version: doc.version,
             saved: doc.saved.clone(),
+            output_encoding: doc.output_encoding,
             warning: doc.disk_warning,
             dirty: doc.dirty(),
         })
@@ -25,6 +27,7 @@ impl Probe {
     fn current(&self, doc: &Document) -> bool {
         doc.path.as_ref() == Some(&self.path)
             && doc.version == self.version
+            && doc.output_encoding == self.output_encoding
             && self.saved.stamp == doc.saved.stamp
             && self.saved.same_bytes(&doc.saved)
     }
@@ -36,6 +39,18 @@ impl Probe {
 }
 
 impl Workbench {
+    pub(super) fn reload_encoded(
+        &mut self,
+        ix: usize,
+        saved: FileContents,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(probe) = self.tabs[ix].doc().and_then(Probe::new) {
+            self.finish_reload(probe, Ok(saved), true, w, cx);
+        }
+    }
+
     pub(super) fn watch_files(&self, window: &mut Window, cx: &mut Context<Self>) {
         cx.spawn_in(window, async move |this, cx| {
             loop {
@@ -57,7 +72,8 @@ impl Workbench {
                             .into_iter()
                             .filter(|p| !(p.warning && p.dirty) && p.changed())
                             .map(|p| {
-                                let result = document::read(&p.path);
+                                let result =
+                                    document::read_as(&p.path, None, p.saved.format().fallback());
                                 (p, result)
                             })
                             .collect::<Vec<_>>()
@@ -109,9 +125,10 @@ impl Workbench {
             {
                 return;
             }
+            let fallback = probe.saved.format().fallback();
             let path = probe.path.clone();
             let result = cx
-                .background_spawn(async move { document::read(&path) })
+                .background_spawn(async move { document::read_as(&path, None, fallback) })
                 .await;
             let _ = this.update_in(cx, |app, w, cx| {
                 app.finish_reload(probe, result, true, w, cx)
@@ -135,7 +152,10 @@ impl Workbench {
         let Some(doc) = self.tabs[ix].doc_mut() else {
             return;
         };
-        if !probe.current(doc) {
+        if !probe.current(doc)
+            || doc.editor.read(cx).is_composing()
+            || doc.editor.read(cx).value() != doc.text
+        {
             return;
         }
         let mut saved = match result {
@@ -170,6 +190,7 @@ impl Workbench {
         }
         let (anchor, position) = doc.selection;
         doc.eol_history = Default::default();
+        doc.output_encoding = None;
         doc.crlf = saved.crlf;
         doc.saved = saved;
         doc.disk_warning = false;

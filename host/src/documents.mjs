@@ -10,7 +10,7 @@ import { createLanguage } from './language.mjs';
 import { createVirtualDocuments } from './virtual-documents.mjs';
 import { createDecorations } from './decorations.mjs';
 import { EditPositions } from './text-edits.mjs';
-import { decodeText } from './text-encoding.mjs';
+import { decodeText, matchesEncoding, openEncoding } from './text-encoding.mjs';
 import { createWorkspaceSymbols } from './workspace-symbols.mjs';
 import { createDocumentHighlights } from './document-highlights.mjs';
 import { createDocumentColors } from './document-colors.mjs';
@@ -352,8 +352,15 @@ export function createDocuments({ languageStatus, applyNotebookEdits, workspace,
     const path = filePath(resource);
     const column = targetColumn(options?.position);
     const preview = typeof options?.pinned === 'boolean' ? !options.pinned : undefined;
-    if (!docs.has(path) || (show && (active !== path || preview !== undefined)) || column !== undefined) {
+    const existing = docs.get(path);
+    const encoding = options?.encoding;
+    const decode = encoding !== undefined && existing?.encoding !== encoding;
+    if (decode && existing?.dirty) {
+      throw new Error('Cannot re-open a dirty text document with different encoding. Save it first.');
+    }
+    if (!existing || decode || (show && (active !== path || preview !== undefined)) || column !== undefined) {
       const event = { type: 'open', path };
+      if (decode) event.encoding = encoding;
       if (preview !== undefined) event.preview = preview;
       if (options?.background) {
         event.background = true;
@@ -361,7 +368,13 @@ export function createDocuments({ languageStatus, applyNotebookEdits, workspace,
         event.column = column;
         event.preserveFocus = !!options?.preserveFocus;
       }
-      if (!(await request(event)).ok || !docs.has(path)) throw new Error('Cannot open ' + path);
+      // A successful native reopen publishes its decoded snapshot before
+      // acknowledging. Never resolve the API call with a stale cached model.
+      const reply = await request(event);
+      const opened = docs.get(path);
+      if (!reply.ok || !opened || (decode && (opened === existing || !matchesEncoding(encoding, opened.encoding)))) {
+        throw new Error('Cannot open ' + path + (decode ? ' as ' + encoding : ''));
+      }
     }
     return path;
   }
@@ -605,11 +618,12 @@ export function createDocuments({ languageStatus, applyNotebookEdits, workspace,
         $tokensAtPosition() {},
       },
       MainThreadDocuments: {
-        async $tryOpenDocument(uri) {
+        async $tryOpenDocument(uri, options) {
           if (uri.scheme !== 'file') return virtual.open(uri);
           // showTextDocument(uri) first asks for the model without column
           // information. Keep the current pane selected until the show call.
-          return URI.file(await open(uri, false, { background: !!(layout && active) }));
+          const encoding = openEncoding(options?.encoding);
+          return URI.file(await open(uri, false, { encoding, background: encoding !== undefined || !!(layout && active) }));
         },
         $trySaveDocument: uri => save(uri.scheme === 'file' ? filePath(uri) : 'virtual:' + URI.revive(uri).toString()),
       },

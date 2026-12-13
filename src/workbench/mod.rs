@@ -13,6 +13,7 @@ mod diagnostics;
 mod diff;
 mod document_links;
 mod editor_switch;
+mod encoding;
 mod eol;
 mod explorer;
 mod file_decorations;
@@ -306,6 +307,8 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("showAllSymbols", "Go to Symbol in Workspace…", "cmd-t"),
     ("new", "File: New Untitled Text File", "cmd-n"),
     ("open", "File: Open File…", "cmd-o"),
+    ("openEncoding", "File: Open File with Encoding…", ""),
+    (encoding::COMMAND, "Change File Encoding", ""),
     ("recent", "File: Open Recent…", "ctrl-r"),
     ("clearRecent", "File: Clear Recently Opened", ""),
     ("addFolder", "File: Add Folder to Workspace…", ""),
@@ -973,6 +976,8 @@ pub struct Workbench {
     decorations: decorations::Decorations,
     file_decorations: file_decorations::Files,
     #[cfg(feature = "smoke")]
+    encoding_bounds: Option<gpui::Bounds<gpui::Pixels>>,
+    #[cfg(feature = "smoke")]
     eol_bounds: Option<gpui::Bounds<gpui::Pixels>>,
     blame: blame::LineBlame,
     timeline: timeline::Timeline,
@@ -1102,6 +1107,8 @@ impl Workbench {
             gutters: Default::default(),
             decorations: Default::default(),
             file_decorations: Default::default(),
+            #[cfg(feature = "smoke")]
+            encoding_bounds: None,
             #[cfg(feature = "smoke")]
             eol_bounds: None,
             blame: Default::default(),
@@ -1276,6 +1283,7 @@ impl Workbench {
             id if multi_cursor::is_command(id) => {
                 self.multi_cursor(id, window, cx);
             }
+            encoding::COMMAND => self.choose_encoding(None, window, cx),
             eol::COMMAND => self.choose_eol(None, window, cx),
             id if indentation::handles(id) => {
                 self.indent_command(id, window, cx);
@@ -1313,9 +1321,8 @@ impl Workbench {
             "openNotebook" | "asNotebook" | "runCell" | "addCode" | "addMarkdown"
             | "deleteCell" | "selectAllCells" => self.notebook_command(cmd.0, window, cx),
             "saveWorkspaceAs" => self.save_project_as(self.workspace.project.clone(), cx),
-            "open" | "folder" | "addFolder" | "openWorkspace" | "load" | "vsix" | "install" => {
-                self.prompt(cmd.0, window, cx)
-            }
+            "open" | "openEncoding" | "folder" | "addFolder" | "openWorkspace" | "load"
+            | "vsix" | "install" => self.prompt(cmd.0, window, cx),
             "openWith" => self.choose_editor(cx),
             "save" | "saveAs" => self.save_active(cmd.0 == "saveAs", window, cx),
             "languageMode" => self.choose_mode(window, cx),

@@ -1,6 +1,6 @@
 mod encoding;
 pub mod indentation;
-pub use encoding::{Encoding, decode};
+pub use encoding::{Encoding, TextEncoding, decode};
 pub(crate) mod snippets;
 
 use anyhow::{Context as _, Result, ensure};
@@ -24,6 +24,7 @@ pub struct Document {
     pub debug_lines: gpui_kit::component::input::LineDecorationCollection,
     pub version: u64,
     pub saved: FileContents,
+    pub output_encoding: Option<TextEncoding>,
     /// Working line endings are independent of the disk conflict snapshot.
     pub crlf: bool,
     pub eol_history: EolHistory,
@@ -42,8 +43,14 @@ mod eol;
 pub use eol::EolHistory;
 
 impl Document {
+    pub fn format(&self) -> TextEncoding {
+        self.output_encoding.unwrap_or_else(|| self.saved.format())
+    }
+
     pub fn dirty(&self) -> bool {
-        self.text != self.saved.text || self.crlf != self.saved.crlf
+        self.text != self.saved.text
+            || self.crlf != self.saved.crlf
+            || self.format() != self.saved.format()
     }
     pub fn language(&self) -> &str {
         self.mode
@@ -55,7 +62,7 @@ impl Document {
         serde_json::json!({
             "type":"document","path":self.path,"languageId":self.language(),"explicitLanguage":self.mode.is_some(),"version":self.version,
             "dirty":self.dirty(),"crlf":self.crlf,"text":self.wire_text(),"active":active,
-            "encoding":self.saved.encoding.id(self.saved.bom), "indentation":self.indent,
+            "encoding":self.format().id(), "indentation":self.indent,
             "anchor":self.selection.0,"activePosition":self.selection.1, "secondary": self.secondary
         })
     }
@@ -165,6 +172,10 @@ pub struct FileContents {
 }
 
 impl FileContents {
+    pub fn format(&self) -> TextEncoding {
+        TextEncoding::new(self.encoding, self.bom)
+    }
+
     pub fn matches_original(&self, raw: &str, encoding: Encoding) -> bool {
         self.encoding == encoding && self.original.as_ref() == raw
     }
@@ -174,8 +185,12 @@ impl FileContents {
     }
 
     pub(crate) fn from_disk(raw: String, encoding: Encoding, stamp: Option<Stamp>) -> Self {
-        let bom = raw.starts_with('\u{feff}');
-        let content = raw.strip_prefix('\u{feff}').unwrap_or(&raw);
+        let bom = encoding.unicode() && raw.starts_with('\u{feff}');
+        let content = if bom {
+            &raw['\u{feff}'.len_utf8()..]
+        } else {
+            &raw
+        };
         let crlf = content.contains("\r\n")
             && content.matches('\n').count() == content.matches("\r\n").count();
         let normalized = (bom || content.contains("\r\n"))
@@ -193,6 +208,10 @@ impl FileContents {
 }
 
 pub fn read(path: &Path) -> Result<FileContents> {
+    read_as(path, None, Encoding::Utf8)
+}
+
+pub fn read_as(path: &Path, forced: Option<Encoding>, fallback: Encoding) -> Result<FileContents> {
     let meta = fs::metadata(path)?;
     ensure!(meta.is_file(), "Expected a regular file");
     ensure!(
@@ -207,7 +226,7 @@ pub fn read(path: &Path) -> Result<FileContents> {
         bytes.len() <= 16 * 1024 * 1024,
         "File exceeds the 16 MiB editor limit"
     );
-    let (raw, encoding) = decode(bytes)?;
+    let (raw, encoding) = encoding::decode_as(bytes, forced, fallback)?;
     let stamp = Stamp::new(&meta);
     ensure!(Stamp::read(path) == stamp, "File changed while reading");
     Ok(FileContents::from_disk(raw, encoding, stamp))
@@ -240,14 +259,52 @@ pub fn save_eol(
     new_file: bool,
     crlf: bool,
 ) -> Result<FileContents> {
-    let raw = if text == saved.text.as_ref() && crlf == saved.crlf {
-        saved.original.to_string()
+    save_with_format(path, text, saved, new_file, crlf, saved.format())
+}
+
+pub fn serialized(text: &str, saved: &FileContents, crlf: bool, format: TextEncoding) -> String {
+    if text == saved.text.as_ref() && crlf == saved.crlf {
+        // A codec-only conversion must leave mixed line endings intact.
+        let content = if saved.bom {
+            saved
+                .original
+                .strip_prefix('\u{feff}')
+                .unwrap_or(&saved.original)
+        } else {
+            saved.original.as_ref()
+        };
+        encoded(content, format.bom, false)
     } else {
-        encoded(text, saved.bom, crlf)
-    };
+        encoded(text, format.bom, crlf)
+    }
+}
+
+pub fn save_with_format(
+    path: &Path,
+    text: &str,
+    saved: &FileContents,
+    new_file: bool,
+    crlf: bool,
+    format: TextEncoding,
+) -> Result<FileContents> {
+    ensure!(
+        !format.bom || format.encoding.unicode(),
+        "Invalid byte order mark"
+    );
+    ensure!(
+        format.bom || !format.encoding.unicode() || !text.starts_with('\u{feff}'),
+        "The leading character would become a byte order mark. Save with BOM instead."
+    );
+    let raw = serialized(text, saved, crlf, format);
+    let bytes = format.encoding.encode(&raw)?;
+    ensure!(
+        bytes.len() <= 16 * 1024 * 1024 && raw.len() <= 16 * 1024 * 1024,
+        "File exceeds the 16 MiB editor limit"
+    );
     let mut file =
         tempfile::NamedTempFile::new_in(path.parent().context("Missing parent directory")?)?;
-    file.write_all(&saved.encoding.encode(&raw))?;
+    file.write_all(&bytes)?;
+    drop(bytes);
     file.as_file().sync_all()?;
     let stamp = Stamp::new(&file.as_file().metadata()?);
     if !new_file {
@@ -255,14 +312,14 @@ pub fn save_eol(
         ensure!(!perms.readonly(), "The file is read-only");
         file.as_file().set_permissions(perms)?;
         ensure!(
-            fs::read(path)?.as_slice() == saved.encoding.encode(&saved.original).as_ref(),
+            fs::read(path)?.as_slice() == saved.encoding.encode(&saved.original)?.as_ref(),
             "The file changed on disk. Use Save As to keep both versions."
         );
         file.persist(path)?;
     } else {
         file.persist_noclobber(path)?;
     }
-    let mut result = FileContents::from_disk(raw, saved.encoding, stamp);
+    let mut result = FileContents::from_disk(raw, format.encoding, stamp);
     // A file with one line cannot encode which EOL to use for future edits.
     result.crlf = crlf;
     Ok(result)

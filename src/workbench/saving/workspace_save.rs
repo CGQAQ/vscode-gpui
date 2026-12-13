@@ -179,7 +179,13 @@ impl Workbench {
             document::save_eol(&path, &doc.text, &Default::default(), true, doc.crlf)?;
             self.workspace.refresh();
             if self.active == ix {
-                self.open_file(&path, None, w, cx);
+                self.open_encoded(
+                    &path,
+                    Some(document::Encoding::Utf8),
+                    Default::default(),
+                    w,
+                    cx,
+                );
             }
             return Ok(json!({"path":path}));
         }

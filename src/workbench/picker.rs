@@ -14,6 +14,7 @@ pub(super) enum Picker {
     Breakpoint(debug::BreakpointEdit),
     Debug(debug::DebugInput),
     Modes(Vec<String>),
+    Encoding(encoding::Menu),
     Eol(eol::Menu),
     Indent(indentation::Menu),
     TerminalFolder,
@@ -86,6 +87,7 @@ impl Picker {
         match self {
             Self::Breakpoint(edit) => edit.prompt(),
             Self::Debug(input) => input.prompt(),
+            Self::Encoding(menu) => menu.prompt(),
             Self::Eol(_) => "Select End of Line Sequence",
             Self::Indent(menu) => menu.prompt(),
             Self::Modes(_) => "Select Language Mode",
@@ -210,6 +212,7 @@ impl Workbench {
     }
     pub(super) fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.picker.take() {
+            Some(Picker::Encoding(menu)) => menu.reply(self, false),
             Some(Picker::Eol(menu)) => menu.reply(self, false),
             Some(Picker::Extension {
                 request_id, input, ..
@@ -285,6 +288,7 @@ impl Workbench {
             }
         };
         match picker {
+            Picker::Encoding(menu) => menu.choices(add),
             Picker::Eol(menu) => menu.choices(add),
             Picker::Indent(menu) => menu.choices(add),
             Picker::Editors(editors) => editors.choices(self, add),
@@ -534,6 +538,7 @@ impl Workbench {
         }
         self.choices = list;
         let active = match picker {
+            Picker::Encoding(menu) if query.is_empty() => menu.current(),
             Picker::Eol(menu) if query.is_empty() => Some(menu.current()),
             Picker::Indent(menu) if query.is_empty() => menu.current(),
             _ => picker.input().and_then(|input| input.options.active),
@@ -654,6 +659,7 @@ impl Workbench {
                     self.open_shell(index, window, cx);
                 }
             }
+            Picker::Encoding(menu) => menu.submit(item, self, window, cx),
             Picker::Eol(menu) => menu.submit(item, self, window, cx),
             Picker::Indent(menu) => {
                 if let Some(item) = item {

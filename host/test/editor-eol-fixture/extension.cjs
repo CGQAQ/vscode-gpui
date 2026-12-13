@@ -36,6 +36,13 @@ exports.activate = context => {
         edit.renameFile(doc.uri, next);
         edit.insert(next, new v.Position(0, 0), 'first\n');
         ok = await v.workspace.applyEdit(edit);
+      } else if (op === 'encoded') {
+        const opened = await v.workspace.openTextDocument(v.Uri.file(arg), { encoding: 'windows1252' });
+        if (opened.encoding !== 'windows1252' || opened.getText() !== '€' ||
+            v.window.activeTextEditor !== editor || doc.encoding !== 'utf8bom') {
+          throw new Error('Unexpected encoding, text or focus');
+        }
+        await v.commands.executeCommand('workbench.action.editor.changeEncoding');
       } else if (op === 'picker') {
         await v.commands.executeCommand('workbench.action.editor.changeEOL');
       }

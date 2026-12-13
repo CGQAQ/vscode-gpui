@@ -145,9 +145,24 @@ impl Workbench {
                     .on_click(cx.listener(|app, _, w, cx| app.command(&Cmd("indentation"), w, cx)))
                     .into_any_element(),
             ));
+            let encoding = div();
+            #[cfg(feature = "smoke")]
+            let encoding = encoding.on_children_prepainted(cx.processor(
+                |app, bounds: Vec<gpui::Bounds<gpui::Pixels>>, _, _| {
+                    app.encoding_bounds = bounds.last().copied();
+                },
+            ));
             right.push((
                 100.3,
-                doc.saved.encoding.label(doc.saved.bom).into_any_element(),
+                encoding
+                    .id("editor-encoding")
+                    .child(doc.format().label())
+                    .cursor_pointer()
+                    .tooltip(|w, cx| Tooltip::new("Change File Encoding").build(w, cx))
+                    .on_click(
+                        cx.listener(|app, _, w, cx| app.command(&Cmd(encoding::COMMAND), w, cx)),
+                    )
+                    .into_any_element(),
             ));
             right.push((
                 100.1,

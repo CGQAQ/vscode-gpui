@@ -51,6 +51,8 @@ The [shared provider adapter](builtin/language.cjs) runs a separate worker for e
 
 ## Compatibility
 
+[Local file encodings](../docs/file-encoding.md) support explicit `workspace.openTextDocument` decoding, `TextDocument.encoding` changes and the `workbench.action.editor.changeEncoding` picker. Save dirty documents before requesting a different decoder.
+
 [Line endings](../docs/editor-eol.md) stay in sync between the status bar, TextDocument.eol, editor edits and workspace edits, including on single-line files.
 
 Local text editors expose resolved indentation through TextEditor.options. Changing tabSize, insertSpaces or indentSize updates the document and notifies onDidChangeTextEditorOptions listeners. File-specific settings feed formatters and folding. These indentation options do not change the user or workspace configuration.

@@ -18,6 +18,8 @@ struct Draft {
     original: SharedString,
     #[serde(default)]
     encoding: document::Encoding,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    output_encoding: Option<document::TextEncoding>,
     text: SharedString,
 }
 
@@ -28,6 +30,8 @@ struct Entry {
     // Only needed when the backing bytes contain no line break.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     saved_crlf: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    fallback: Option<document::Encoding>,
     mode: Option<String>,
     selection: (Pos, Pos),
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -258,20 +262,36 @@ impl Store {
 
 impl Entry {
     fn contents(&self) -> Result<(document::FileContents, bool)> {
-        let disk = self.path.as_deref().map(document::read).transpose();
+        let disk = self
+            .path
+            .as_deref()
+            .map(|path| document::read_as(path, None, self.fallback.unwrap_or_default()))
+            .transpose();
         if let Some(draft) = &self.draft {
             let mut base =
                 document::FileContents::from_disk(draft.original.to_string(), draft.encoding, None);
             if let Ok(Some(current)) = disk {
-                if current.same_bytes(&base)
-                    || (current.text == draft.text
-                        && current.encoding == base.encoding
-                        && current.bom == base.bom
-                        && current.crlf == draft.crlf.unwrap_or(base.crlf))
-                {
+                if current.same_bytes(&base) {
                     return Ok((current, false));
                 }
                 base.stamp = current.stamp;
+            }
+            // A save can complete after the last checkpoint. Only treat it
+            // as completed when the serialized draft matches the disk exactly.
+            let format = draft.output_encoding.unwrap_or_else(|| base.format());
+            if let Some(path) = &self.path
+                && let Ok(current) =
+                    document::read_as(path, Some(format.encoding), Default::default())
+                && current.format() == format
+                && current.original.as_ref()
+                    == document::serialized(
+                        &draft.text,
+                        &base,
+                        draft.crlf.unwrap_or(base.crlf),
+                        format,
+                    )
+            {
+                return Ok((current, false));
             }
             return Ok((base, self.path.is_some()));
         }
@@ -315,11 +335,14 @@ impl Workbench {
                         }
                         Some(Entry {
                             path: doc.path.clone(),
+                            fallback: Some(doc.saved.format().fallback())
+                                .filter(|e| *e != document::Encoding::Utf8),
                             saved_crlf: (!doc.saved.text.contains('\n')).then_some(doc.saved.crlf),
                             draft: (!discard && doc.dirty()).then(|| Draft {
                                 crlf: Some(doc.crlf),
                                 original: doc.saved.original.clone(),
                                 encoding: doc.saved.encoding,
+                                output_encoding: doc.output_encoding,
                                 text: doc.text.clone(),
                             }),
                             selected: self.groups.selected(group) == Some(ix),
@@ -419,6 +442,11 @@ impl Workbench {
                     .as_ref()
                     .and_then(|draft| draft.crlf)
                     .unwrap_or(base.crlf);
+                let output_encoding = entry
+                    .draft
+                    .as_ref()
+                    .and_then(|draft| draft.output_encoding)
+                    .filter(|format| *format != base.format());
                 let mut initial = base.clone();
                 if let Some(draft) = entry.draft {
                     initial.text = draft.text;
@@ -427,6 +455,7 @@ impl Workbench {
                 let ix = self.add_doc(entry.path, initial, w, cx);
                 let doc = self.tabs[ix].doc_mut().unwrap();
                 doc.crlf = crlf;
+                doc.output_encoding = output_encoding;
                 doc.saved = base;
                 doc.disk_warning = conflict;
                 conflicts += usize::from(conflict);
@@ -749,11 +778,13 @@ mod tests {
     fn draft(path: Option<PathBuf>) -> Entry {
         Entry {
             path,
+            fallback: None,
             saved_crlf: None,
             draft: Some(Draft {
                 crlf: Some(true),
                 original: "\u{feff}a\r\n".into(),
                 encoding: Default::default(),
+                output_encoding: None,
                 text: "b\n".into(),
             }),
             mode: None,
@@ -790,12 +821,41 @@ mod tests {
         entry.draft.as_mut().unwrap().encoding = Encoding::Utf16Be;
         let raw = "\u{feff}a\r\n";
         let entry: Entry = serde_json::from_value(serde_json::to_value(entry).unwrap()).unwrap();
-        fs::write(&path, Encoding::Utf16Le.encode(raw)).unwrap();
+        fs::write(&path, Encoding::Utf16Le.encode(raw).unwrap()).unwrap();
         assert!(entry.contents().unwrap().1);
-        fs::write(&path, Encoding::Utf16Be.encode(raw)).unwrap();
+        fs::write(&path, Encoding::Utf16Be.encode(raw).unwrap()).unwrap();
         let (base, conflict) = entry.contents().unwrap();
         assert!(!conflict);
         assert_eq!(base.encoding, Encoding::Utf16Be);
+    }
+
+    #[test]
+    fn pending_conversion_keeps_guard_and_recognizes_only_the_exact_output() -> Result<()> {
+        use document::{Encoding, TextEncoding};
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("legacy.txt");
+        let mut entry = draft(Some(path.clone()));
+        entry.fallback = Some(Encoding::Windows1252);
+        let draft = entry.draft.as_mut().unwrap();
+        draft.original = "€\r\n".into();
+        draft.encoding = Encoding::Windows1252;
+        draft.text = "€\nx\n".into();
+        draft.crlf = Some(false);
+        draft.output_encoding = Some(TextEncoding::default());
+        let entry: Entry = serde_json::from_value(serde_json::to_value(entry)?)?;
+        fs::write(&path, b"\x80\r\n")?;
+        let (base, conflict) = entry.contents()?;
+        assert!(!conflict && base.encoding == Encoding::Windows1252);
+        assert_eq!(
+            entry.draft.as_ref().unwrap().output_encoding,
+            Some(TextEncoding::default())
+        );
+        fs::write(&path, "€\r\nx\n")?;
+        assert!(entry.contents()?.1);
+        fs::write(&path, "€\nx\n")?;
+        let (saved, conflict) = entry.contents()?;
+        assert!(!conflict && saved.encoding == Encoding::Utf8);
+        Ok(())
     }
 
     #[test]

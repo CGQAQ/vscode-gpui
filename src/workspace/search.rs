@@ -396,7 +396,7 @@ mod tests {
         let tmp = tempfile::tempdir()?;
         let path = tmp.path().join("words.txt");
         let raw = "\u{feff}🌏 cafe\r\n";
-        fs::write(&path, Encoding::Utf16Be.encode(raw))?;
+        fs::write(&path, Encoding::Utf16Be.encode(raw)?)?;
         let hits = run(
             tmp.path(),
             &Query {
@@ -415,7 +415,7 @@ mod tests {
         document::save(&path, &edit.text, &saved, false)?;
         assert_eq!(
             fs::read(path)?.as_slice(),
-            Encoding::Utf16Be.encode("\u{feff}🌏 茶\r\n").as_ref()
+            Encoding::Utf16Be.encode("\u{feff}🌏 茶\r\n")?.as_ref()
         );
         Ok(())
     }

@@ -22,6 +22,12 @@ const SETTINGS: &[Setting] = &[
         values: &["1000", "500", "2000", "5000"],
     },
     Setting {
+        key: "files.encoding",
+        title: "Files · Encoding",
+        help: "Default encoding for new local text files and files without a Unicode byte order mark.",
+        values: document::TextEncoding::IDS,
+    },
+    Setting {
         key: "files.eol",
         title: "Files · End of Line",
         help: "Default line ending for new files and files without a line break.",
@@ -218,48 +224,74 @@ impl Workbench {
                 })
                 .unwrap_or_else(|| item.values[0].into());
             let mut options = row().gap(px(4.)).flex_wrap();
-            for (i, &choice) in item.values.iter().enumerate() {
-                let active = current == choice;
-                let title = match choice {
-                    "\n" => "LF",
-                    "\r\n" => "CRLF",
-                    "auto" if key == "files.eol" => "Auto",
-                    "true" => "On",
-                    "false" => "Off",
-                    "afterDelay" => "After Delay",
-                    "onFocusChange" => "On Focus Change",
-                    "onWindowChange" => "On Window Change",
-                    "onHover" => "On Hover",
-                    _ => choice,
-                };
+            if key == "files.encoding" {
+                let id = current.clone();
+                let label = document::TextEncoding::parse(&id)
+                    .unwrap_or_default()
+                    .label();
                 options = options.child(
                     row()
-                        .id((key, i))
+                        .id("settings-encoding")
                         .px(px(10.))
                         .h(px(25.))
                         .rounded(px(2.))
                         .cursor_pointer()
                         .text_size(px(12.))
-                        .bg(rgb(if active { colors.button } else { colors.input }))
-                        .text_color(rgb(if active {
-                            colors.button_text
-                        } else {
-                            colors.text
-                        }))
-                        .hover(|s| {
-                            s.bg(rgb(if active {
-                                colors.button_hover
-                            } else {
-                                colors.hover
-                            }))
-                        })
-                        .child(title)
-                        .on_click(cx.listener(move |app, _, _, cx| {
-                            let value =
-                                serde_json::from_str(choice).unwrap_or_else(|_| json!(choice));
-                            app.set_preference(workspace, key, value, cx);
+                        .bg(rgb(colors.input))
+                        .hover(|s| s.bg(rgb(colors.hover)))
+                        .child(format!("{label}  ▾"))
+                        .on_click(cx.listener(move |app, _, w, cx| {
+                            app.pick(
+                                Picker::Encoding(encoding::Menu::setting(workspace, &id)),
+                                w,
+                                cx,
+                            );
                         })),
                 );
+            } else {
+                for (i, &choice) in item.values.iter().enumerate() {
+                    let active = current == choice;
+                    let title = match choice {
+                        "\n" => "LF",
+                        "\r\n" => "CRLF",
+                        "auto" if key == "files.eol" => "Auto",
+                        "true" => "On",
+                        "false" => "Off",
+                        "afterDelay" => "After Delay",
+                        "onFocusChange" => "On Focus Change",
+                        "onWindowChange" => "On Window Change",
+                        "onHover" => "On Hover",
+                        _ => choice,
+                    };
+                    options = options.child(
+                        row()
+                            .id((key, i))
+                            .px(px(10.))
+                            .h(px(25.))
+                            .rounded(px(2.))
+                            .cursor_pointer()
+                            .text_size(px(12.))
+                            .bg(rgb(if active { colors.button } else { colors.input }))
+                            .text_color(rgb(if active {
+                                colors.button_text
+                            } else {
+                                colors.text
+                            }))
+                            .hover(|s| {
+                                s.bg(rgb(if active {
+                                    colors.button_hover
+                                } else {
+                                    colors.hover
+                                }))
+                            })
+                            .child(title)
+                            .on_click(cx.listener(move |app, _, _, cx| {
+                                let value =
+                                    serde_json::from_str(choice).unwrap_or_else(|_| json!(choice));
+                                app.set_preference(workspace, key, value, cx);
+                            })),
+                    );
+                }
             }
             if !item.values.contains(&current.as_str()) {
                 options = options.child(

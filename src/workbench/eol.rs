@@ -188,20 +188,20 @@ mod tests {
             let copy = dir.path().join(format!("copy-{encoding:?}"));
             let before = "\u{feff}😀\r\nline\r\n";
             let after = "\u{feff}😀\nline\n";
-            fs::write(&source, encoding.encode(before))?;
+            fs::write(&source, encoding.encode(before)?)?;
             let disk = document::read(&source)?;
             let saved = document::save_eol(&source, &disk.text, &disk, false, false)?;
             assert!(!saved.crlf && saved.bom && saved.encoding == encoding);
             assert_eq!(
                 fs::read(&source)?.as_slice(),
-                encoding.encode(after).as_ref()
+                encoding.encode(after)?.as_ref()
             );
-            fs::write(&source, encoding.encode(before))?;
+            fs::write(&source, encoding.encode(before)?)?;
             assert!(document::save_eol(&source, &saved.text, &saved, false, true).is_err());
             assert!(document::save_eol(&copy, &saved.text, &saved, true, true)?.crlf);
             assert_eq!(
                 fs::read(&copy)?.as_slice(),
-                encoding.encode(before).as_ref()
+                encoding.encode(before)?.as_ref()
             );
         }
         Ok(())

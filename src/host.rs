@@ -834,6 +834,11 @@ pub enum Event {
         #[serde(default)]
         virtual_changes: Vec<VirtualChange>,
     },
+    ChangeEncoding {
+        path: PathBuf,
+        version: u64,
+        request_id: u64,
+    },
     ChangeEol {
         path: Option<PathBuf>,
         uri: Option<String>,
@@ -853,6 +858,7 @@ pub enum Event {
         text: String,
     },
     Open {
+        encoding: Option<String>,
         #[serde(flatten)]
         placement: Placement,
         request_id: u64,
