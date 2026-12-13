@@ -9,7 +9,7 @@ Project scope excludes built-in Chat, agent comments, code mapping, the GitHub s
 
 | Receiver | Registered / declared | In scope | In scope for review |
 | --- | ---: | ---: | ---: |
-| MainContext | 402/564 | 400/473 | 0 |
+| MainContext | 403/564 | 401/473 | 0 |
 | ExtHostContext | 495/495 | 428/428 | Upstream |
 
 ## Main thread
@@ -24,7 +24,6 @@ The following table lists gaps in project scope. Interfaces without dollar-prefi
 | MainThreadAuthentication | 7/14 | $promptForClientRegistration, $promptForResourceClientSecret, $registerDynamicAuthenticationProvider, $sendDidChangeDynamicProviderInfo, $setSessionsForDynamicAuthProvider, $showContinueNotification, $showDeviceCodeModal |  |
 | MainThreadBrowserTunnelProxy | 0/5 | $closeNetworkConnection, $endNetworkConnection, $openNetworkConnection, $readNetworkConnection, $writeNetworkConnection |  |
 | MainThreadBrowsers | 0/5 | $closeBrowserTab, $closeCDPSession, $openBrowserTab, $sendCDPMessage, $startCDPSession |  |
-| MainThreadDownloadService | 0/1 | $download |  |
 | MainThreadEditorInsets | 0/5 | $createEditorInset, $disposeEditorInset, $postMessage, $setHtml, $setOptions |  |
 | MainThreadEmbeddings | 0/3 | $computeEmbeddings, $registerEmbeddingProvider, $unregisterEmbeddingProvider |  |
 | MainThreadGitExtension | 0/1 | $onDidChangeRepository |  |

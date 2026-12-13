@@ -5,6 +5,12 @@ import { basename, isAbsolute } from 'node:path';
 import { URI } from 'vs/base/common/uri.js';
 import { mnemonicButtonLabel } from 'vs/base/common/labels.js';
 
+// Code - OSS extension progress IDs grow upwards. Native operations share
+// the same progress list and cancellation channel, so allocate downwards
+// from a single counter across tools, profile transfers and downloads.
+let nextProgressId = Number.MAX_SAFE_INTEGER;
+export const localProgressId = () => nextProgressId--;
+
 function local(path) {
   return typeof path === 'string' && isAbsolute(path) && !path.includes('\0');
 }

@@ -3,6 +3,7 @@ import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
 import { profilePlan } from './profile-data.mjs';
 import { commitProfileFiles, IncompleteRollback, profileFile } from './profile-files.mjs';
+import { localProgressId } from './ui-native.mjs';
 
 const importProfile = 'workbench.profiles.actions.importProfile';
 const exportProfile = 'workbench.profiles.actions.exportProfile';
@@ -44,12 +45,11 @@ export function createProfiles({ ext, activate, extensions, ui, request, send, s
   }
   const notify = (text, level = 'info') => send({ type: 'message', level, text });
   let current;
-  let progressId = Number.MAX_SAFE_INTEGER;
 
   async function call(job, title, invoke) {
     const token = job.source.token;
     if (token.isCancellationRequested) return;
-    const id = job.progress = progressId--;
+    const id = job.progress = localProgressId();
     const progress = { type: 'progress', id, title, message: job.handler.extensionId };
     send({ ...progress, done: false, cancellable: true });
     try {

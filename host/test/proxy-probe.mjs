@@ -13,6 +13,8 @@ registerHooks({
     const source = Buffer.from(loaded.source).toString();
     const marker = actor === 'MainThreadLogger'
       ? source.match(/this\._proxy = \w+\.getProxy\(MainContext\.MainThreadLogger\);/)?.[0]
+      : actor === 'MainThreadDownloadService'
+      ? 'extHostRpc.getProxy(MainContext.MainThreadDownloadService);'
       : actor === 'MainThreadExtensionService'
       ? 'this._mainThreadExtensionsProxy = this._extHostContext.getProxy(MainContext.MainThreadExtensionService);'
       : 'this._proxy = extHostRpc.getProxy(MainContext.' + actor + ');';

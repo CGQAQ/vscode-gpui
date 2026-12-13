@@ -167,6 +167,8 @@ The `environmentPower` proposal connects local extensions to a per-host native w
 
 Testing observers receive current discovery state, updates, retirement and removal. Test runs flush pending discovery before matching exclusions. The profile picker remembers workspace overrides by controller and profile, supports several defaults and discards stale picker answers. The four per-test update methods share handlers with the pinned `$applyTestRunUpdates` batch. Debug sessions propagate renames. Removing a terminal profile invalidates its outstanding choices without preventing re-registration.
 
+The pinned `_workbench.downloadResource` command asks for approval before a single HTTPS request or a copy of a trusted regular file. No redirects or URL credentials are accepted. Output is created exclusively in the OS temporary directory. The host limits each transfer to 16 MiB and 30 seconds, with four concurrent transfers and 16 retained or pending files. Native cancellation removes partial files. Normal shutdown removes unchanged outputs. Provider operations, tools and downloads share a local progress ID sequence.
+
 The `workspaceFolderLocations` proposal exposes the primary URI for each root after the first location subscription. Display names for locations come from their paths. Custom names on the workspace folders themselves remain unchanged.
 
 Extensions using `shareProvider` can offer [Share](src/share.mjs) from the command palette. Selection changes cancel pending requests. [External URI openers](src/uri-openers.mjs) can handle HTTP and HTTPS links through a native picker. Browser launches still require HTTPS and approval, and handling a link never executes a command URI.

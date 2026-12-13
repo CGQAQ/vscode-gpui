@@ -31,6 +31,7 @@ import { createThemes } from './themes.mjs';
 import { createTabs } from './tabs.mjs';
 import { createDataChannels } from './data-channels.mjs';
 import { createDiff } from './diff.mjs';
+import { createDownloads } from './download.mjs';
 import { createDocumentDiff } from './structural-diff.mjs';
 import { setup } from './extensions.mjs';
 import { createExtensionRuntime } from './extension-runtime.mjs';
@@ -479,6 +480,7 @@ async function execute(id, args = [], current) {
 const search = createSearch({ workspace: init.workspace, configuration, docs, ext });
 const workspaceReady = Promise.withResolvers();
 const trust = await workspaceTrust({ workspace: init.workspace, ext, modalMessage: ui.modalMessage });
+const downloads = createDownloads({ ui, trusted: uri => trust.service.$isResourceTrusted(uri) });
 const watchers = createWatchers({ folders: init.workspace.folders, ext, log });
 const folderChanges = createWorkspaceFolders({
   workspace: init.workspace, ready: workspaceReady.promise, request, ext, trust,
@@ -499,6 +501,7 @@ const services = {
   MainThreadWindow: { ...ui.services.MainThreadWindow, $openUri: openers.open },
   MainThreadTextEditors: { ...docs.services.MainThreadTextEditors, $getDiffInformation: scm.quick.info.getDiffInformation },
   MainThreadEditorTabs: tabs.service,
+  MainThreadDownloadService: downloads.service,
   MainThreadDocumentDiff: createDocumentDiff(docs, notebooks),
   MainThreadTimeline: timeline.service,
   MainThreadComments: reviews.service,
@@ -515,7 +518,7 @@ const services = {
   MainThreadCommands: {
     $registerCommand(id) { commands.add(id); },
     $unregisterCommand(id) { commands.delete(id); },
-    $getCommands: () => [...new Set([...commands, ...declared, ...runtime.commands.keys(), ...outputCommands.keys(), ...inlineActions.keys(), ...acceptSuggestion.keys(),
+    $getCommands: () => [...new Set([...commands, ...declared, '_workbench.downloadResource', ...runtime.commands.keys(), ...outputCommands.keys(), ...inlineActions.keys(), ...acceptSuggestion.keys(),
       ...timelineCommands, ...providerCommands, ...reviews.commands.keys(), ...notebooks.commands.keys(), 'workbench.action.selectProductIconTheme', '_workbench.pickWorkspaceFolder',
       ...tasks.commands.keys(), ...testing.commands.keys(), 'scm.openChanges', 'workbench.action.editor.nextChange', 'workbench.action.editor.previousChange',
       ...[...views.values()].map(view => 'workbench.view.extension.' + view.container),
@@ -637,7 +640,7 @@ const events = {
   timelineMenuCommand: menuCommand(timeline.menuArguments),
   fileDecorations: fileDecorations.observe,
   cancelProgress(event) {
-    if (!profiles.cancelProgress(event.id)) return ui.events.cancelProgress(event);
+    if (!downloads.cancel(event.id) && !profiles.cancelProgress(event.id)) return ui.events.cancelProgress(event);
   },
   async tabs(event) {
     await tabs.sync(event);
@@ -749,6 +752,7 @@ for await (const line of input) {
 // Commands already dispatched may finish without a client, but outstanding
 // native requests can no longer be answered. Keep teardown bounded.
 disconnected = true;
+downloads.shutdown();
 power.shutdown();
 watchers.shutdown();
 settings.stop();

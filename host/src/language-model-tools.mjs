@@ -5,6 +5,7 @@ import { CancellationError } from 'vs/base/common/errors.js';
 import { ContextKeyExpr } from 'vs/platform/contextkey/common/contextkey.js';
 import { isProposedApiEnabled } from 'vs/workbench/services/extensions/common/extensions.js';
 import { SerializableObjectWithBuffers } from 'vs/workbench/services/extensions/common/proxyIdentifier.js';
+import { localProgressId } from './ui-native.mjs';
 
 const array = value => Array.isArray(value) ? value : [];
 const text = value => typeof value === 'string' ? value : value?.value;
@@ -59,7 +60,6 @@ export function createLanguageModelTools({ ext, activate, extensions, ui, report
   const calls = new Map();
   let context, enabled = false, stopped = false, published = [];
   // Native progress handles are u64. The normal API allocates from zero.
-  let progressId = Number.MAX_SAFE_INTEGER;
 
   for (const extension of extensions) {
     if (extension.isBuiltin) continue;
@@ -113,7 +113,7 @@ export function createLanguageModelTools({ ext, activate, extensions, ui, report
   function reportProgress(call, message, percent) {
     if (call.source.token.isCancellationRequested) return;
     if (call.handle === undefined) {
-      call.handle = progressId--;
+      call.handle = localProgressId();
       progress.$startProgress(call.handle, { title: call.entry.data.displayName }, call.entry.owner);
     }
     const increment = Number.isFinite(percent) ? percent - call.percent : undefined;

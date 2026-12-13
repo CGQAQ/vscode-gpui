@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.264.0
+
+Approve extension resource downloads from HTTPS or trusted local files, stream into bounded temporary files, cancel by progress ID and remove partial or unchanged copies on normal shutdown.
+
 ## 0.263.0
 
 Choose, configure and persist workspace test profiles, run selected defaults together and reconcile observer changes and test retirement. Verify debug session renames and reject stale terminal profiles after disposal.

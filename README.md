@@ -128,6 +128,10 @@ Extension input boxes can select part of an initial value and validate edits as 
 
 When an extension opens a multi-select Quick Pick, click a row or use **Space** to toggle the highlighted item. Type to filter the list. Checked items stay selected while hidden. **Enter** or **OK** submits the checked items, including an empty list. **Escape** cancels.
 
+### Extension downloads
+
+When an extension requests a temporary download, check the HTTPS origin or local file in the prompt. **Allow Once** covers a single transfer of up to 16 MiB. Use **Cancel** in progress notifications to stop it. The workbench leaves the file closed and removes unchanged temporary copies on normal exit. A forced quit can leave a temporary file behind.
+
 ## Workspace identity
 
 With a matching extension installed, use **Workspace: Copy Canonical URI...** to choose the active file or a workspace folder and enter a target scheme. Review the result before approving clipboard access. The workbench leaves the link closed.
