@@ -1,0 +1,37 @@
+{
+  "name": "html-language-features",
+  "publisher": "gpui",
+  "displayName": "HTML Language Features",
+  "description": "Local IntelliSense, paired tag editing and formatting for HTML.",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "main": "./extension.cjs",
+  "activationEvents": ["onLanguage:html"],
+  "contributes": {
+    "languages": [{ "id": "html", "extensions": [".html", ".htm"] }],
+    "configuration": {
+      "scope": "resource",
+      "properties": {
+        "html.autoClosingTags": {"type": "boolean", "default": true},
+        "html.autoCreateQuotes": {"type": "boolean", "default": true},
+        "html.completion.attributeDefaultValue": {"type": "string", "enum": ["doublequotes", "singlequotes", "empty"], "default": "doublequotes"},
+        "html.suggest.html5": {"type": "boolean", "default": true},
+        "html.suggest.hideEndTagSuggestions": {"type": "boolean", "default": false},
+        "html.hover.documentation": {"type": "boolean", "default": true},
+        "html.hover.references": {"type": "boolean", "default": true},
+        "html.format.enable": {"type": "boolean", "default": true},
+        "html.format.indentInnerHtml": {"type": "boolean", "default": false},
+        "html.format.indentEmptyLines": {"type": "boolean", "default": false},
+        "html.format.preserveNewLines": {"type": "boolean", "default": true},
+        "html.format.maxPreserveNewLines": {"type": ["number", "null"], "default": null},
+        "html.format.endWithNewline": {"type": "boolean", "default": false},
+        "html.format.wrapLineLength": {"type": "number", "default": 120},
+        "html.format.unformatted": {"type": "string", "default": "wbr"},
+        "html.format.contentUnformatted": {"type": "string", "default": "pre,code,textarea"},
+        "html.format.extraLiners": {"type": "string", "default": "head, body, /html"},
+        "html.format.wrapAttributesIndentSize": {"type": ["number", "null"], "default": null},
+        "html.format.wrapAttributes": {"type": "string", "default": "auto"}
+      }
+    }
+  }
+}

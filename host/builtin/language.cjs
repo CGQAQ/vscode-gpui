@@ -136,7 +136,7 @@ module.exports = function registerLanguage(v, context, options) {
   const range = ({ start, end }) => new v.Range(start.line, start.character, end.line, end.character);
   const edit = item => v.TextEdit.replace(range(item.range), item.newText);
   const request = client(context, options);
-  validate(v, context, options, request, range);
+  if (options.validate) validate(v, context, options, request, range);
   const query = async (...args) => (await request(...args))?.result;
 
   function completion(data) {
@@ -210,6 +210,8 @@ module.exports = function registerLanguage(v, context, options) {
         return (await query(doc, 'selection', { positions: positions.map(position) }, token))?.map(selection);
       },
     }),
+  );
+  if (options.colors !== false) context.subscriptions.push(
     v.languages.registerColorProvider(selector, {
       async provideDocumentColors(doc, token) {
         const items = await query(doc, 'colors', {}, token);

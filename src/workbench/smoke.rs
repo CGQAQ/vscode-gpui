@@ -210,7 +210,8 @@ pub(crate) fn run(cx: &mut App) {
     }
     let builtin = std::env::var_os("CODE_GPUI_TYPESCRIPT_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_JSON_PROBE").is_some()
-        || std::env::var_os("CODE_GPUI_CSS_PROBE").is_some();
+        || std::env::var_os("CODE_GPUI_CSS_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_HTML_PROBE").is_some();
     if !builtin {
         let vsix = project.path().join("inspector.vsix");
         sample_archive(&vsix);
@@ -5320,6 +5321,79 @@ async fn exercise(
         );
         return;
     }
+    if std::env::var_os("CODE_GPUI_HTML_PROBE").is_some() {
+        let path = root.join("page.html");
+        let source = "<arti";
+        fs::write(&path, source).unwrap();
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                assert!(app.host.is_none());
+                let caret = Pos {
+                    line: 0,
+                    character: source.len(),
+                };
+                assert!(app.open_file(&path, Some(caret), w, cx));
+                assert!(app.host.is_some());
+            })
+            .unwrap();
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|line| line.contains("Extension host started")));
+        key(cx, "ctrl-space");
+        wait_for!(|app: &Workbench, _: &App| app
+            .completion
+            .menu()
+            .is_some_and(|m| m.items.first().is_some_and(|item| item.label == "article")));
+        draw(cx, "html-completion");
+        key(cx, "enter");
+        wait_for!(|app: &Workbench, _: &App| app.tabs[app.active]
+            .doc()
+            .is_some_and(|doc| doc.text == "<article"));
+        key(cx, ">");
+        wait_for!(|app: &Workbench, cx: &App| app.tabs[app.active]
+            .doc()
+            .is_some_and(|doc| doc.text == "<article></article>"
+                && doc.current_selection(cx).1.character == 9));
+        key(cx, "left");
+        key(cx, "left");
+        wait_for!(
+            |app: &Workbench, _: &App| app.tabs[app.active].doc().is_some_and(|doc| doc
+                .selection
+                .1
+                .character
+                == 7)
+        );
+        view.read_with(cx, |app, _| app.execute("editor.action.linkedEditing"));
+        wait_for!(|app: &Workbench, cx: &App| app.tabs[app.active]
+            .doc()
+            .is_some_and(
+                |doc| doc.snippet.is_some() && doc.editor.read(cx).selections().len() == 2
+            ));
+        draw(cx, "html-linked-tags");
+        for letter in ["m", "a", "i", "n"] {
+            key(cx, letter);
+        }
+        wait_for!(|app: &Workbench, _: &App| app.tabs[app.active]
+            .doc()
+            .is_some_and(|doc| doc.text == "<main></main>"));
+        key(cx, "tab");
+        key(cx, "cmd-shift-o");
+        wait_for!(|app: &Workbench, _: &App| matches!(
+            app.picker,
+            Some(Picker::DocumentSymbols { .. })
+        ) && app
+            .choices
+            .iter()
+            .any(|row| row.title == "main"));
+        draw(cx, "html-symbols");
+        assert_eq!(fs::read_to_string(&path).unwrap(), source);
+        eprintln!(
+            "Verified automatic HTML activation, completion, tag closing, linked editing and symbols."
+        );
+        return;
+    }
+
     if std::env::var_os("CODE_GPUI_CSS_PROBE").is_some() {
         let path = root.join("style.scss");
         let source = "$tone: #ff6633;\n.card { color: $tone; display: gri; }";

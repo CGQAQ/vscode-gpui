@@ -1183,6 +1183,7 @@ pub struct BuiltinLanguages {
     pub typescript: bool,
     pub json: bool,
     pub css: bool,
+    pub html: bool,
 }
 
 pub struct Host {
@@ -1241,6 +1242,10 @@ impl Host {
         command.env(
             "CODE_GPUI_BUILTIN_CSS",
             if builtins.css { "1" } else { "0" },
+        );
+        command.env(
+            "CODE_GPUI_BUILTIN_HTML",
+            if builtins.html { "1" } else { "0" },
         );
         let root = &workspace.root;
         command

@@ -39,7 +39,11 @@ Each worker request has a three-second limit and a fresh schema registry. Analys
 
 The workbench sets `CODE_GPUI_BUILTIN_CSS=1` for [CSS, SCSS and Less](builtin/css) in trusted workspaces unless `codeGPUI.css.enabled` is false or extensions are disabled. It uses the pinned Code OSS `vscode-css-languageservice` version 7.0.0-next.4. Local features include property and value completion, hover, diagnostics, quick fixes, formatting, symbols, color presentations, folding, selection ranges, highlights, definitions, references and rename. The service receives the current text and scoped settings. It has no filesystem provider or URL resolver, so it cannot navigate across imports. Each language has its own `validate`, `lint`, `hover`, `completion` and `format` settings.
 
-The [shared provider adapter](builtin/language.cjs) runs a separate worker for each of the JSON and stylesheet extensions. Both use version-checked UTF-16 snapshots and the same three-second and 2,097,152-code-unit limits. Use `CODE_GPUI_CSS_PROBE=1` with the desktop smoke test to check automatic SCSS activation, completion, formatting and symbol navigation.
+The workbench sets `CODE_GPUI_BUILTIN_HTML=1` for [HTML](builtin/html) in trusted workspaces unless `codeGPUI.html.enabled` is false or extensions are disabled. The pinned Code OSS `vscode-html-languageservice` version 6.0.0-next.3 supplies tag and attribute completions, hover, symbols, highlights, folding, selection ranges, links, rename, linked editing and formatting. Definitions jump to matching tags and same-page anchors. Links resolve syntactically and open through normal workbench checks. The worker has no filesystem provider, embedded language server or HTML validator.
+
+Only single-character editor input triggers automatic HTML tags and attribute quotes. Both the host and native editor check the active document, version and selection before applying the result. Use `CODE_GPUI_HTML_PROBE=1` with the desktop smoke test to check activation, completion, automatic tag closing, linked editing and symbols.
+
+The [shared provider adapter](builtin/language.cjs) runs a separate worker for each of the JSON, stylesheet and HTML extensions. All three use version-checked UTF-16 snapshots and the same three-second and 2,097,152-code-unit limits. Use `CODE_GPUI_CSS_PROBE=1` with the desktop smoke test to check automatic SCSS activation, completion, formatting and symbol navigation.
 
 ## Compatibility
 

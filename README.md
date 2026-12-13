@@ -224,6 +224,14 @@ Use **Go to Definition**, **Find All References** and **Rename Symbol** on a loc
 
 **Format Document** and **Format Selection** honor indentation and language settings. For example, set `"scss.format.braceStyle": "expand"` to move opening braces to their own lines. Use `"css.lint.unknownProperties": "error"` to report unknown CSS properties as errors. To turn off the bundled service for all three languages, set `"codeGPUI.css.enabled": false` and reopen the folder.
 
+## HTML
+
+Open a saved `.html` or `.htm` file in a trusted workspace. Type `<arti`, press **Control+Space** and accept `article`. Type `>` to insert `</article>` with the caret between the tags. Typing `=` after an attribute name inserts matching quotes. Adjust `html.autoClosingTags`, `html.autoCreateQuotes` or `html.completion.attributeDefaultValue` to change this behavior.
+
+Use **Go to Definition** on a tag to find its partner or on a local `#id` link to reach the target. Run **Start Linked Editing** on a tag name to type in both places, then press **Tab** to finish. **Rename Symbol** also updates both tags. Hover for HTML documentation, use **Go to Symbol in Editor** to navigate the page and run **Format Document** or **Format Selection** to indent markup.
+
+The service analyzes the current document without fetching links or running scripts. Embedded JavaScript and CSS language features are outside its scope. Set `"codeGPUI.html.enabled": false` and reopen the folder to disable it.
+
 ## Drop files into an editor
 
 Drag files from Explorer or the system file manager into a text editor to open them. To insert content, hold **Shift** while dropping onto a saved document in a trusted workspace. Choose a matching extension action or insert the paths at the pointer. Workspace files also offer a relative path. Press **Escape** to cancel.

@@ -205,7 +205,8 @@ export function createLanguage({
     const doc = docs.get(path);
     // Capture the selection before activation. An extension may take time to
     // start, and the same document version can outlive many caret positions.
-    const before = feature === 'renameSymbol' && doc ? selections(doc) : undefined;
+    const autoInsert = feature === 'htmlAutoInsert';
+    const before = (feature === 'renameSymbol' || autoInsert) && doc ? selections(doc) : undefined;
     const current = () => {
       const next = docs.get(path);
       return active() === path && next && doc && next.version === version &&
@@ -213,7 +214,7 @@ export function createLanguage({
         (!before || sameSelections(before, selections(next)));
     };
     const reply = { type: 'lookup', id, feature, path, version };
-    const lookup = feature !== 'renameSymbol' && feature !== 'codeAction';
+    const lookup = !autoInsert && feature !== 'renameSymbol' && feature !== 'codeAction';
     const source = id != null ? new CancellationTokenSource() : undefined;
     if (source) {
       preview?.source.cancel();
@@ -224,6 +225,19 @@ export function createLanguage({
       if (!doc || !current()) return;
       await Promise.all([activate('onLanguage:' + doc.languageId), activate('onLanguage')]);
       if (!current() || token.isCancellationRequested) return;
+      if (autoInsert) {
+        if (process.env.CODE_GPUI_BUILTIN_HTML !== '1' || doc.languageId !== 'html' ||
+            !['>', '/', '='].includes(character) || !position || before.length !== 1) return;
+        const pos = asPosition(position);
+        const s = before[0];
+        if (s.positionLineNumber !== pos.lineNumber || s.positionColumn !== pos.column ||
+            s.selectionStartLineNumber !== pos.lineNumber || s.selectionStartColumn !== pos.column) return;
+        const result = await execute('_gpui.html.autoInsert', [path, version, position, character], current);
+        if (!result || !current()) return;
+        const after = { line: position.line, character: position.character + result.advance };
+        const selection = { before: [position, position], after: [after, after] };
+        return edit(path, version, [{ range: Range.fromPositions(pos), text: result.text }], { selection });
+      }
       const handles = providers(registries[feature], doc);
       const uri = URI.file(path);
       const pos = asPosition(position);

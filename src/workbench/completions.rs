@@ -178,6 +178,15 @@ impl Workbench {
             return;
         }
         let version = doc.version;
+        if matches!(ch, '>' | '/' | '=')
+            && doc.language() == "html"
+            && self.builtin_languages().html
+        {
+            self.send(
+                json!({"type":"language","feature":"htmlAutoInsert","path":doc.path,
+                "version":version,"position":doc.current_selection(cx).1,"character":ch}),
+            );
+        }
         if self
             .settings
             .at(doc.path.as_deref(), "editor.formatOnType", doc.language())

@@ -1,7 +1,7 @@
 import {
   CompletionItemKind, DocumentHighlightKind, getCSSLanguageService, getLESSLanguageService, getSCSSLanguageService,
 } from 'vscode-css-languageservice';
-import { serve } from '../worker.mjs';
+import { completions, hover, serve } from '../worker.mjs';
 
 const factories = { css: getCSSLanguageService, scss: getSCSSLanguageService, less: getLESSLanguageService };
 const services = new Map();
@@ -19,28 +19,6 @@ function serviceFor(language) {
     } }));
   }
   return services.get(language);
-}
-
-function completions(service, doc, parsed, position, settings) {
-  const list = service.doComplete(doc, position, parsed, settings);
-  // The language service returns all (~900) properties even for a partial
-  // name. Put prefix matches first for manual invocations, which retain the
-  // provider's order. Automatic completions also use the host's fuzzy score.
-  const preferred = [], others = [];
-  const cursor = doc.offsetAt(position);
-  const text = doc.getText();
-  for (const item of list.items.slice(0, 2000)) {
-    const start = item.textEdit?.range?.start;
-    const prefix = start && text.slice(Math.max(cursor - 128, doc.offsetAt(start)), cursor).toLowerCase();
-    const target = prefix && item.label.toLowerCase().startsWith(prefix) ? preferred : others;
-    target.push({
-      label: item.label, kind: kinds[item.kind], textEdit: item.textEdit, insertText: item.insertText,
-      insertTextFormat: item.insertTextFormat, detail: item.detail, sortText: item.sortText,
-      filterText: item.filterText, documentation: item.documentation,
-      suggest: item.command?.command === 'editor.action.triggerSuggest',
-    });
-  }
-  return preferred.concat(others);
 }
 
 function actions(service, doc, parsed, range, settings) {
@@ -64,15 +42,8 @@ serve((doc, { method, params, settings }) => {
   const pos = params?.position;
   switch (method) {
     case 'validate': return service.doValidation(doc, parsed, settings).slice(0, 500);
-    case 'complete': return completions(service, doc, parsed, pos, settings.completion);
-    case 'hover': {
-      const result = service.doHover(doc, pos, parsed, settings.hover);
-      if (result?.contents?.kind === 'markdown') {
-        // The native hover can display the Baseline text but not its embedded SVG.
-        result.contents.value = result.contents.value.replace(/!\[Baseline icon\]\(data:image\/svg\+xml;base64,[\w+/=]+\)\s*/g, '');
-      }
-      return result;
-    }
+    case 'complete': return completions(service.doComplete(doc, pos, parsed, settings.completion), doc, pos, kinds);
+    case 'hover': return hover(service.doHover(doc, pos, parsed, settings.hover));
     case 'selection': return service.getSelectionRanges(doc, params.positions, parsed);
     case 'symbols': return service.findDocumentSymbols2(doc, parsed).slice(0, 5000);
     case 'colors': return service.findDocumentColors(doc, parsed).slice(0, 1000);

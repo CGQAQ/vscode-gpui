@@ -74,7 +74,7 @@ impl Workbench {
         true
     }
 
-    fn builtin_languages(&self) -> host::BuiltinLanguages {
+    pub(super) fn builtin_languages(&self) -> host::BuiltinLanguages {
         // The full smoke suite supplies its own deterministic providers.
         let smoke = cfg!(feature = "smoke")
             && std::env::args_os()
@@ -90,6 +90,7 @@ impl Workbench {
             typescript: enabled("codeGPUI.typescript.enabled", "CODE_GPUI_TYPESCRIPT_PROBE"),
             json: enabled("codeGPUI.json.enabled", "CODE_GPUI_JSON_PROBE"),
             css: enabled("codeGPUI.css.enabled", "CODE_GPUI_CSS_PROBE"),
+            html: enabled("codeGPUI.html.enabled", "CODE_GPUI_HTML_PROBE"),
         }
     }
 
@@ -103,6 +104,7 @@ impl Workbench {
                     }
                     "json" | "jsonc" => builtins.json,
                     "css" | "scss" | "less" => builtins.css,
+                    "html" => builtins.html,
                     _ => false,
                 }
         })

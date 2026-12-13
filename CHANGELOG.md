@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.180.0
+
+Add built-in HTML completion, automatic tag closing and quotes, linked tag editing, rename, local navigation, symbols, hover, folding and formatting.
+
 ## 0.179.0
 
 Show Git blame for the current line in the status bar and optionally in the editor. Open historical diffs through renames, distinguish staged and unsaved changes and support blame templates and whitespace settings.

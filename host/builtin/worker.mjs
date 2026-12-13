@@ -15,3 +15,32 @@ export function serve(execute) {
     }
   });
 }
+
+export function completions(list, doc, position, kinds) {
+  // The services return all tags or properties even for a partial
+  // name. Put prefix matches first for manual invocations, which retain the
+  // provider's order. Automatic completions also use the host's fuzzy score.
+  const preferred = [], others = [];
+  const cursor = doc.offsetAt(position);
+  const text = doc.getText();
+  for (const item of list.items.slice(0, 2000)) {
+    const start = item.textEdit?.range?.start;
+    const prefix = start && text.slice(Math.max(cursor - 128, doc.offsetAt(start)), cursor).toLowerCase();
+    const target = prefix && item.label.toLowerCase().startsWith(prefix) ? preferred : others;
+    target.push({
+      label: item.label, kind: kinds[item.kind], textEdit: item.textEdit, insertText: item.insertText,
+      insertTextFormat: item.insertTextFormat, detail: item.detail, sortText: item.sortText,
+      filterText: item.filterText, documentation: item.documentation,
+      suggest: item.command?.command === 'editor.action.triggerSuggest',
+    });
+  }
+  return preferred.concat(others);
+}
+
+export function hover(result) {
+  if (result?.contents?.kind === 'markdown') {
+    // The native hover can display the Baseline text but not its embedded SVG.
+    result.contents.value = result.contents.value.replace(/!\[Baseline icon\]\(data:image\/svg\+xml;base64,[\w+/=]+\)\s*/g, '');
+  }
+  return result;
+}

@@ -56,7 +56,7 @@ install -m 755 "$node_bin" "$macos/node"
 cp host/dist/host.mjs "$host/dist/"
 mkdir -p "$host/builtin/typescript"
 cp host/builtin/{language.cjs,worker.mjs} "$host/builtin/"
-for language in json css; do
+for language in json css html; do
     mkdir -p "$host/builtin/$language"
     cp host/builtin/"$language"/{extension.cjs,service.mjs,package.json} "$host/builtin/$language/"
 done
