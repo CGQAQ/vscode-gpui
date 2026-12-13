@@ -8,7 +8,7 @@ use selection::Selection;
 mod view;
 
 use super::*;
-use crate::host::notebook::{Action, Cell as CellData, Edit, NotebookEvent};
+use crate::host::notebook::{Action, Cell as CellData, Edit, Kernel, NotebookEvent};
 use gpui::{App, ScrollHandle, Subscription};
 
 struct Cell {
@@ -33,6 +33,7 @@ pub(super) struct Notebook {
     pub(super) dirty: bool,
     pub(super) path: PathBuf,
     pub(super) view_type: String,
+    pub(super) kernel: Kernel,
     language: String,
     cells: Vec<Cell>,
     budget: preview::Budget,
@@ -143,6 +144,7 @@ impl Workbench {
         for tab in &mut self.tabs {
             if let Tab::Notebook(book) = tab {
                 book.disconnected = true;
+                book.kernel = Kernel::default();
                 book.saving_as = None;
                 book.saving = None;
                 for cell in &mut book.cells {
@@ -309,6 +311,21 @@ impl Workbench {
         };
         if book.disconnected {
             self.message("error", "The notebook extension host has stopped.", cx);
+            return;
+        }
+        let operation = match command {
+            "notebook.selectKernel" => Some("selectKernel"),
+            "notebook.openVariablesView" => Some("variables"),
+            "notebook.interruptExecution" => Some("interrupt"),
+            _ => None,
+        };
+        if let Some(op) = operation {
+            let event = json!({"type":"notebook","id":book.id,"op":op});
+            self.send(event);
+            return;
+        }
+        if command == "runCell" && book.kernel.busy {
+            self.message("info", "The notebook is already running.", cx);
             return;
         }
         if command == "runCell" && book.saving_as.is_some() {
@@ -499,7 +516,7 @@ impl Workbench {
             "Notebook extension host disconnected"
         );
         anyhow::ensure!(
-            !book.saving() && !book.cells.iter().any(|cell| cell.running),
+            !book.saving() && !book.kernel.busy && !book.cells.iter().any(|cell| cell.running),
             "Wait for the notebook save or execution to finish."
         );
         book.saving = Some(false);
@@ -649,6 +666,7 @@ impl Workbench {
             cell,
             selections,
             view_type,
+            kernel,
             language,
             cells,
         } = action
@@ -666,6 +684,7 @@ impl Workbench {
                     if source.unchanged
                         && book.revision == source.revision
                         && !collision
+                        && !book.kernel.busy
                         && !book
                             .cells
                             .iter()
@@ -715,6 +734,7 @@ impl Workbench {
                 title: name(&path),
                 path,
                 view_type,
+                kernel,
                 language,
                 cells,
                 budget,
@@ -884,6 +904,7 @@ mod tests {
             title: "notes".into(),
             path: "notes.gpnb".into(),
             view_type: "test".into(),
+            kernel: Kernel::default(),
             language: "plaintext".into(),
             cells: vec![],
             budget: Default::default(),

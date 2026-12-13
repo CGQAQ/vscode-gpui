@@ -87,6 +87,17 @@ pub struct NotebookEvent {
     pub action: Action,
 }
 
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Kernel {
+    pub label: Option<String>,
+    pub detecting: bool,
+    pub busy: bool,
+    pub started: bool,
+    pub interruptible: bool,
+    pub variables: bool,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Action {
@@ -100,6 +111,8 @@ pub enum Action {
         #[serde(default)]
         selections: Vec<std::ops::Range<usize>>,
         view_type: String,
+        #[serde(default)]
+        kernel: Kernel,
         language: String,
         cells: Vec<Cell>,
     },

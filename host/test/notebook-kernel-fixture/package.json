@@ -1,0 +1,9 @@
+{
+  "name": "notebook-kernels",
+  "publisher": "code-gpui",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.90.0" },
+  "main": "./extension.cjs",
+  "activationEvents": ["onNotebook:gpui.text-notebook"],
+  "enabledApiProposals": ["notebookExecution", "notebookVariableProvider", "notebookKernelSource", "notebookControllerAffinityHidden"]
+}

@@ -3,6 +3,7 @@
 import { targetColumn } from './tabs.mjs';
 import { notebookEdits } from './notebook-edits.mjs';
 import { cellTitle } from './notebook-menus.mjs';
+import { createNotebookKernels } from './notebook-kernels.mjs';
 import { createNotebookStatus } from './notebook-status.mjs';
 import { createRenderers } from './notebook-renderers.mjs';
 import { randomUUID } from 'node:crypto';
@@ -144,6 +145,8 @@ export function createNotebooks({ ext, execute, activate, send, request, report,
   const controllers = ext.ExtHostNotebookKernels;
   const notify = (book, op, fields = {}) => send({ type: 'notebook', event: { id: book.id, op, ...fields } });
   const renderers = createRenderers({ extensions, ext, books, notify, activate, kernels });
+  const runtime = createNotebookKernels({ books, kernels, controllers, request, execute, send, report,
+    active: () => active, menusChanged, refreshPreloads });
   function cellPreview(book, cell, budget, changed = true) {
     // A kernel start/end signal does not replace live interactive output.
     if (!changed && [...book.renderers.values()].some(slot => slot.handle === cell.handle)) {
@@ -207,11 +210,11 @@ export function createNotebooks({ ext, execute, activate, send, request, report,
     return { id, uri, cells, cellKeys, cellRevision: active.cellRevision, keys: {
       activeEditor: NOTEBOOK_EDITOR_ID, activeEditorIsDirty: dirty, editorIsOpen: true,
       notebookType: viewType, notebookEditable: true, notebookEditorFocused: true,
-      notebookHasRunningCell: running, notebookHasSomethingRunning: running,
+      notebookHasRunningCell: running, notebookHasSomethingRunning: running || !!active.execution,
       notebookHasOutputs: cells.some(c => c.outputs.length),
       notebookKernel: kernel?.id ?? '', notebookKernelSelected: !!kernel,
-      notebookKernelCount: [...kernels.values()].filter(k => k.notebookType === viewType).length,
-      notebookInterruptibleKernel: !!kernel?.implementsInterrupt, kernelHasVariableProvider: !!kernel?.hasVariableProvider,
+      notebookKernelCount: runtime.matching(active).length,
+      notebookInterruptibleKernel: !!kernel?.supportsInterrupt, kernelHasVariableProvider: !!kernel?.hasVariableProvider,
       ...cellContext(uri, cell, !!cell),
     } };
   }
@@ -219,6 +222,7 @@ export function createNotebooks({ ext, execute, activate, send, request, report,
   async function focus(book, editors = new Set(book ? [book.id] : [])) {
     const change = {};
     if (active !== book) {
+      if (active) runtime.dismiss(active);
       active = book;
       change.newActiveEditor = book?.id ?? null;
     }
@@ -291,7 +295,7 @@ export function createNotebooks({ ext, execute, activate, send, request, report,
         selections: book.selections, visibleRanges: [{ start: 0, end: cells.length }] }],
     });
     books.set(id, book);
-    const matching = [...kernels.entries()].filter(([, k]) => k.notebookType === viewType);
+    const matching = runtime.matching(book);
     const controller = matching[0]?.[1];
     if (matching.length === 1 && controller.preloads?.length) {
       book.kernel = matching[0][0];
@@ -318,7 +322,7 @@ export function createNotebooks({ ext, execute, activate, send, request, report,
     if (book.attached) return { type: 'notebook', event: { id, op: 'reveal', ...options } };
     book.attached = true;
     const budget = { bytes: richBudget };
-    return { type: 'notebook', event: { id, op: 'opened', path, viewType, language, selections: book.selections, ...options,
+    return { type: 'notebook', event: { id, op: 'opened', path, viewType, language, kernel: runtime.snapshot(book), selections: book.selections, ...options,
       cells: cells.map(cell => ({
         handle: cell.handle, language: cell.language, markup: cell.cellKind === CellKind.Markup,
         text: cell.source.replace(/\r\n|\r/g, '\n'), ...cellPreview(book, cell, budget),
@@ -468,30 +472,12 @@ export function createNotebooks({ ext, execute, activate, send, request, report,
     const targets = batch(book, event).filter(({cell}) => cell.cellKind === CellKind.Code);
     if (!targets.length) throw new Error('Select a code cell to run');
     const revision = book.revision;
-    const current = () => !book.closed && !book.pendingEdit && book.revision === revision
+    const current = () => !book.closed && !book.execution && !book.pendingEdit && book.revision === revision
       && targets.every(({ cell, index }) => !cell.running && book.cells[index] === cell);
     if (!current()) return;
     const languages = [...new Set(targets.map(({ cell }) => cell.language))];
-    const choices = [...kernels.entries()].filter(([, k]) => k.notebookType === book.viewType &&
-      (!k.supportedLanguages?.length || languages.every(language => k.supportedLanguages.includes(language))));
-    if (!choices.length) throw new Error('No compatible notebook kernel for ' + languages.join(', '));
-    let selected = choices[0][0];
-    if (choices.length > 1) {
-      const result = await request({ type: 'pick', title: 'Select Kernel',
-        items: choices.map(([handle, k]) => ({ handle, label: k.label, description: k.id })) });
-      if (!result.ok) return;
-      selected = result.value;
-    }
-    if (!current() || !choices.some(([handle, kernel]) => handle === selected && kernels.get(handle) === kernel)) return;
-    if (book.kernel !== selected) {
-      const changed = kernels.get(book.kernel)?.preloads?.length || kernels.get(selected)?.preloads?.length;
-      if (book.kernel != null) await controllers.$acceptNotebookAssociation(book.kernel, book.uri, false);
-      await controllers.$acceptNotebookAssociation(selected, book.uri, true);
-      book.kernel = selected;
-      menusChanged();
-      if (changed) refreshPreloads(book);
-    }
-    if (current() && kernels.has(selected)) {
+    const selected = await runtime.select(book, {}, languages, current, true);
+    if (current() && selected != null && book.kernel === selected && kernels.has(selected)) {
       await controllers.$executeCells(selected, book.uri, targets.map(({ cell }) => cell.handle));
     }
   }
@@ -558,6 +544,7 @@ export function createNotebooks({ ext, execute, activate, send, request, report,
 
   async function close(book) {
     book.closed = true;
+    runtime.close(book);
     status.sync(book);
     const next = new Set(visible);
     next.delete(book.id);
@@ -606,7 +593,8 @@ export function createNotebooks({ ext, execute, activate, send, request, report,
 
   const applyEdits = notebookEdits({ status, byPath, request, selection, single, acceptSelections, documents, clean, toModel, cellPreview, renderers, richBudget });
   return {
-    syncEditors, saveTarget, activeContext, shutdown: status.shutdown,
+    syncEditors, saveTarget, activeContext, commands: runtime.commands,
+    shutdown() { runtime.dismiss(); status.shutdown(); },
     cellDocument, cellText: uri => cellDocument(uri)?.source,
     dirtyTargets: () => [...books.values()].filter(b => b.attached && b.dirty).map(b => saveTarget(b.path)),
     contentProviders() {
@@ -646,6 +634,9 @@ export function createNotebooks({ ext, execute, activate, send, request, report,
           await edit(book, event);
           return status.sync(book);
         case 'text': return edit(book, event);
+        case 'selectKernel': return dispatch(runtime.select(book));
+        case 'variables': return dispatch(runtime.variables(book));
+        case 'interrupt': return dispatch(runtime.interrupt(book));
         case 'run': return dispatch(run(book, event));
         case 'cancel':
           if (book.kernel != null) {
@@ -704,20 +695,8 @@ export function createNotebooks({ ext, execute, activate, send, request, report,
         },
       },
       MainThreadNotebookKernels: {
-        $addKernel(handle, data) { kernels.set(handle, data); menusChanged(); },
-        $updateKernel(handle, data) { Object.assign(kernels.get(handle) ?? {}, data); menusChanged(); },
+        ...runtime.service,
         $postMessage: renderers.postKernelMessage,
-        $removeKernel(handle) {
-          const changed = kernels.get(handle)?.preloads?.length;
-          kernels.delete(handle);
-          for (const book of books.values()) {
-            if (book.closed || book.kernel !== handle) continue;
-            book.kernel = undefined;
-            if (changed) refreshPreloads(book);
-          }
-          menusChanged();
-        },
-        $updateNotebookPriority() {},
         $createExecution(handle, _controllerId, uri, cellHandle) {
           const book = byPath(filePath(uri));
           const cell = book?.cells.find(c => c.handle === cellHandle);

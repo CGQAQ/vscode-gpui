@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.247.0
+
+Use notebook controller affinity and discovery progress when picking a kernel. Run kernel source actions, interrupt execution, and inspect variables and their children from the notebook toolbar.
+
 ## 0.246.0
 
 Track debugger types, descriptor factories and cached sessions. Recheck adapter availability after launch review and use session IDs only after the extension host acknowledges a session.

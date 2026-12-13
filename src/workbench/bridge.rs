@@ -599,6 +599,14 @@ impl Workbench {
                 })
                 .detach();
             }
+            Event::NotebookKernel { id, kernel } => {
+                if let Some(index) = self.notebook_by_id(&id)
+                    && let Tab::Notebook(book) = &mut self.tabs[index]
+                {
+                    book.kernel = kernel;
+                    cx.notify();
+                }
+            }
             Event::NotebookEdits { request_id, edits } => {
                 let selections = self.apply_notebook_edits(edits, window, cx);
                 self.reply(request_id, selections.is_some(), json!(selections));

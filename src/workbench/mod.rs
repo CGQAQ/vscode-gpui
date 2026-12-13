@@ -1097,6 +1097,13 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("openNotebook", "Notebook: Open Notebook…", ""),
     ("asNotebook", "Notebook: Reopen Active File as Notebook", ""),
     ("selectAllCells", "Notebook: Select All Cells", ""),
+    ("notebook.selectKernel", "Notebook: Select Kernel…", ""),
+    (
+        "notebook.interruptExecution",
+        "Notebook: Interrupt Execution",
+        "",
+    ),
+    ("notebook.openVariablesView", "Notebook: Show Variables", ""),
     ("runCell", "Notebook: Run Selected Cells", ""),
     ("addCode", "Notebook: Insert Code Cell Below", ""),
     ("addMarkdown", "Notebook: Insert Markdown Cell Below", ""),
@@ -1767,8 +1774,16 @@ impl Workbench {
             "showAllSymbols" => self.workspace_symbols("#", window, cx),
             "line" => self.pick(Picker::Line, window, cx),
             "new" => self.new_file(window, cx),
-            "openNotebook" | "asNotebook" | "runCell" | "addCode" | "addMarkdown"
-            | "deleteCell" | "selectAllCells" => self.notebook_command(cmd.0, window, cx),
+            "openNotebook"
+            | "asNotebook"
+            | "runCell"
+            | "addCode"
+            | "addMarkdown"
+            | "deleteCell"
+            | "selectAllCells"
+            | "notebook.selectKernel"
+            | "notebook.interruptExecution"
+            | "notebook.openVariablesView" => self.notebook_command(cmd.0, window, cx),
             "saveWorkspaceAs" => self.save_project_as(self.workspace.project.clone(), cx),
             "open" | "openEncoding" | "folder" | "addFolder" | "openWorkspace" | "load"
             | "vsix" | "install" => self.prompt(cmd.0, window, cx),

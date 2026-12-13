@@ -424,6 +424,13 @@ pub(crate) fn run(cx: &mut App) {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/inline-debug")];
     }
+    if std::env::var_os("CODE_GPUI_NOTEBOOK_KERNEL_PROBE").is_some() {
+        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        launch.extensions = vec![
+            base.join("examples/notebook-extension"),
+            base.join("host/test/notebook-kernel-fixture"),
+        ];
+    }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_STATUS_PROBE").is_some() {
         let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         launch.extensions = vec![
@@ -6324,6 +6331,59 @@ async fn exercise(
         draw(cx, "reopen-editor");
         eprintln!(
             "Verified Reopen Closed Editor, pinned groups, UTF-16 selections, batches and already-open guards."
+        );
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_NOTEBOOK_KERNEL_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        let path = root.join("kernel.gpnb");
+        fs::write(
+            &path,
+            br#"{"cells":[{"language":"plaintext","text":"Run me"}]}"#,
+        )
+        .unwrap();
+        view.downgrade()
+            .update_in(cx, |app, w, cx| app.open_notebook(&path, w, cx))
+            .unwrap();
+        wait_for!(
+            |app: &Workbench, _: &App| matches!(app.tabs.get(app.active),
+            Some(Tab::Notebook(book)) if book.kernel.detecting)
+        );
+        draw(cx, "notebook-discovery");
+        view.read_with(cx, |app, _| app.execute("test.discoveryDone"));
+        wait_for!(
+            |app: &Workbench, _: &App| matches!(app.tabs.get(app.active),
+            Some(Tab::Notebook(book)) if !book.kernel.detecting)
+        );
+        let command = |cx: &mut gpui::AsyncApp, command| {
+            view.downgrade()
+                .update_in(cx, |app, w, cx| app.command(&Cmd(command), w, cx))
+                .unwrap();
+        };
+        command(cx, "runCell");
+        wait_for!(
+            |app: &Workbench, _: &App| matches!(app.tabs.get(app.active),
+            Some(Tab::Notebook(book)) if book.kernel.started && book.kernel.interruptible
+            && book.kernel.label.as_deref() == Some("Whole Notebook"))
+        );
+        draw(cx, "notebook-execution");
+        command(cx, "notebook.interruptExecution");
+        wait_for!(
+            |app: &Workbench, _: &App| matches!(app.tabs.get(app.active),
+            Some(Tab::Notebook(book)) if !book.kernel.busy && book.kernel.variables)
+        );
+        command(cx, "notebook.openVariablesView");
+        wait_for!(|app: &Workbench, _: &App| matches!(&app.picker,
+            Some(Picker::Extension{items:Some(items), ..}) if items.iter().any(|r| r.label == "rows")));
+        draw(cx, "notebook-variables");
+        key(cx, "escape");
+        command(cx, "notebook.selectKernel");
+        wait_for!(|app: &Workbench, _: &App| matches!(&app.picker,
+            Some(Picker::Extension{items:Some(items), ..}) if items.iter().any(|r| r.label == "Choose remote 0")));
+        draw(cx, "notebook-kernels");
+        key(cx, "escape");
+        println!(
+            "Verified controller discovery, notebook execution, interrupt, source and variable pickers."
         );
         return;
     }

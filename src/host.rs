@@ -1364,6 +1364,10 @@ pub enum Event {
     AcceptSuggestion {
         alternative: bool,
     },
+    NotebookKernel {
+        id: String,
+        kernel: notebook::Kernel,
+    },
     NotebookEdits {
         request_id: u64,
         edits: Vec<notebook::Edit>,

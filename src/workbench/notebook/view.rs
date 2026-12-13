@@ -21,7 +21,7 @@ fn row() -> Div {
 fn action(
     command: &'static str,
     handle: Option<u64>,
-    label: &'static str,
+    label: impl Into<SharedString>,
     cx: &mut Context<Workbench>,
 ) -> Stateful<Div> {
     let colors = crate::theme::palette(cx);
@@ -32,7 +32,7 @@ fn action(
         .rounded(px(4.))
         .cursor_pointer()
         .hover(|s| s.bg(rgb(colors.hover)).text_color(rgb(colors.bright)))
-        .child(label)
+        .child(label.into())
         .on_click(cx.listener(move |this, _, window, cx| {
             cx.stop_propagation();
             let index = if let Some(handle) = handle {
@@ -69,7 +69,18 @@ impl Notebook {
         } else {
             format!("{}   ·   {} cells", self.view_type, self.cells.len())
         };
-        let (primary, trailing) = app.notebook_buttons(&self.id, width);
+        let kernel = &self.kernel;
+        let show_selector = !self.disconnected && width >= 430.;
+        let show_variables = kernel.variables && !kernel.busy && width >= 575.;
+        let show_stop = kernel.busy && kernel.interruptible;
+        let mut available = width;
+        if show_selector {
+            available -= 156.;
+        }
+        if show_variables || show_stop {
+            available -= 86.;
+        }
+        let (primary, trailing) = app.notebook_buttons(&self.id, available);
         let offset = primary.len();
         let toolbar = row()
             .flex_shrink_0()
@@ -97,6 +108,31 @@ impl Notebook {
                     .text_color(rgb(colors.dim))
                     .child(status),
             )
+            .when(show_stop, |row| {
+                row.child(
+                    action("notebook.interruptExecution", None, "■  Stop", cx)
+                        .text_color(rgb(0xf48771)),
+                )
+            })
+            .when(show_variables, |row| {
+                row.child(action("notebook.openVariablesView", None, "Variables", cx))
+            })
+            .when(show_selector, |row| {
+                let label = if kernel.started {
+                    "Running…"
+                } else if kernel.busy {
+                    "Pending…"
+                } else if kernel.detecting {
+                    "Detecting Kernels…"
+                } else {
+                    kernel.label.as_deref().unwrap_or("Select Kernel")
+                };
+                row.child(
+                    action("notebook.selectKernel", None, label.to_owned(), cx)
+                        .max_w(px(152.))
+                        .truncate(),
+                )
+            })
             .children(
                 trailing
                     .into_iter()
@@ -169,7 +205,7 @@ impl Notebook {
                             })
                             .child(format!("[{}]", ix + 1)),
                     )
-                    .when(!cell.markup, |row| {
+                    .when(!cell.markup && !kernel.busy, |row| {
                         row.child(
                             action(
                                 "runCell",

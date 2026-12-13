@@ -307,6 +307,7 @@ function editorLayout(layout) {
 
 async function execute(id, args = [], current) {
   if (runtime.commands.has(id)) return runtime.commands.get(id)();
+  if (notebooks.commands.has(id)) return notebooks.commands.get(id)(args[0]);
   if (reviews.commands.has(id)) return reviews.commands.get(id)(args[0]);
   if (outputCommands.has(id)) return send({ type: 'outputChannel', op: outputCommands.get(id) });
   if (id === 'workbench.action.editor.nextChange' || id === 'workbench.action.editor.previousChange') {
@@ -460,7 +461,7 @@ const services = {
     $registerCommand(id) { commands.add(id); },
     $unregisterCommand(id) { commands.delete(id); },
     $getCommands: () => [...new Set([...commands, ...declared, ...runtime.commands.keys(), ...outputCommands.keys(), ...inlineActions.keys(), ...acceptSuggestion.keys(),
-      ...timelineCommands, ...providerCommands, ...reviews.commands.keys(), 'workbench.action.selectProductIconTheme', '_workbench.pickWorkspaceFolder',
+      ...timelineCommands, ...providerCommands, ...reviews.commands.keys(), ...notebooks.commands.keys(), 'workbench.action.selectProductIconTheme', '_workbench.pickWorkspaceFolder',
       ...tasks.commands.keys(), ...testing.commands.keys(), 'scm.openChanges', 'workbench.action.editor.nextChange', 'workbench.action.editor.previousChange',
       ...[...views.values()].map(view => 'workbench.view.extension.' + view.container),
       'editor.action.wordHighlight.next', 'editor.action.wordHighlight.prev', 'editor.action.wordHighlight.trigger',
