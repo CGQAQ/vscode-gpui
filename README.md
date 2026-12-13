@@ -687,6 +687,12 @@ Choose **View → Toggle Centered Layout** to give your editor margins. Drag eit
 
 Enable **Centered Layout Fixed Width** to keep a target width as the window changes. It starts at 900 pixels and shrinks to fit smaller windows. **Centered Layout Auto Resize** temporarily removes the margins for side-by-side groups and diff editors. Turn it off to keep the margins there too.
 
+## Move the panel
+
+Use **…** in the panel header or a **View: Move Panel** command to dock Problems, Output, Debug Console, Terminal, Comments and Tasks together on the left, right, top or bottom. Drag the divider to resize. Narrow panels use a selector for switching views.
+
+The workspace remembers the selected panel, visibility, position and separate width and height. Set `workbench.panel.defaultLocation` to `bottom`, `top`, `left` or `right`. **View: Reset Panel Position and Size** uses that default. Moving the panel keeps live sessions running. Restoring its position after a restart leaves processes stopped.
+
 ## Work in editor groups
 
 Choose **View → Editor Layout** to arrange your groups as a single column, two or three columns or rows, a 2×2 grid, two rows on the right, or two columns at the bottom. The layout reuses existing groups in order. Extra slots stay empty until you open or drop a tab there. Reducing the group count moves all remaining tabs into the last group, keeping pinned tabs at the front. The workspace remembers the grid, including intentionally empty slots.
@@ -739,7 +745,7 @@ Open **View → Editor Group Sizes**. Press **⌘K** then **⌘M** on macOS or *
 
 **Expand Editor Group** keeps neighboring groups visible at their minimum sizes. **Reset Editor Group Sizes** makes rows and columns equal again. Its shortcut is **⌘K** then **=** on macOS or **Ctrl+K** then **=** on Windows. The commands that hide both sidebars leave them closed when you return to the grid.
 
-Use **Increase Current View Size** or **Decrease Current View Size** to resize the focused editor, sidebar or bottom panel by 60 logical pixels where space allows. The width and height commands always target the active editor.
+Use **Increase Current View Size** or **Decrease Current View Size** to resize the focused editor, side bar or panel by 60 logical pixels where space allows. The width and height commands always target the active editor.
 
 ## Review changes in Git
 

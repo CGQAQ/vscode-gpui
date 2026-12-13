@@ -54,6 +54,7 @@ mod multi_cursor;
 mod negotiate;
 mod notebook;
 mod output;
+mod panel_position;
 mod paste;
 mod picker;
 mod problems;
@@ -671,6 +672,15 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "cmd-b",
     ),
     ("secondary", "View: Toggle Secondary Side Bar", "cmd-alt-b"),
+    (panel_position::TOP, "View: Move Panel To Top", ""),
+    (panel_position::LEFT, "View: Move Panel Left", ""),
+    (panel_position::RIGHT, "View: Move Panel Right", ""),
+    (panel_position::BOTTOM, "View: Move Panel To Bottom", ""),
+    (
+        panel_position::RESET,
+        "View: Reset Panel Position and Size",
+        "",
+    ),
     (view_locations::MOVE, "View: Move View", ""),
     (view_locations::FOCUSED, "View: Move Focused View", ""),
     (view_locations::RESET, "View: Reset View Locations", ""),
@@ -1549,7 +1559,7 @@ enum Sidebar {
     Contributed(usize),
     Tree(usize),
 }
-#[derive(PartialEq, Clone, Copy)]
+#[derive(PartialEq, Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 enum Bottom {
     Problems,
     Comments,
@@ -1581,7 +1591,7 @@ enum Resize {
         length: f32,
     },
     Secondary,
-    Bottom,
+    Panel(panel_position::Drag),
 }
 
 struct WebPane {
@@ -1710,6 +1720,7 @@ pub struct Workbench {
     bottom: Bottom,
     bottom_visible: bool,
     bottom_height: f32,
+    panel_placement: panel_position::Placement,
     secondary: secondary::Secondary,
     view_locations: view_locations::Locations,
     resizing: Option<Resize>,
@@ -1876,7 +1887,8 @@ impl Workbench {
             expanded: true,
             bottom: Bottom::Terminal,
             bottom_visible: false,
-            bottom_height: 245.,
+            bottom_height: panel_position::DEFAULT_HEIGHT,
+            panel_placement: Default::default(),
             secondary: Default::default(),
             view_locations: Default::default(),
             resizing: None,
@@ -2459,6 +2471,7 @@ impl Workbench {
                 }
             }
             id if group_navigation::handles(id) => self.navigate_group(id, window, cx),
+            id if panel_position::handles(id) => self.position_panel(id, cx),
             id if group_sizing::handles(id) => self.size_command(id, window, cx),
             id if editor_layout::handles(id) => {
                 if let Err(e) = self.editor_layout_command(id, &Value::Null, window, cx) {

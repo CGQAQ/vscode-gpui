@@ -9,6 +9,7 @@ mod hierarchy_view;
 mod hints;
 mod inline_toolbar;
 pub(super) mod language_status;
+mod panel;
 pub(super) mod preferences;
 mod problem_list;
 mod repl;
@@ -350,12 +351,18 @@ impl Workbench {
                         "Toggle Primary Side Bar",
                         cx,
                     ))
-                    .child(tool(
-                        "panel",
-                        self.product_icons.get("layout-panel", icons::LAYOUT_PANEL),
-                        "Toggle Panel",
-                        cx,
-                    ))
+                    .child(
+                        tool(
+                            "panel",
+                            self.product_icons.get("layout-panel", icons::LAYOUT_PANEL),
+                            "Toggle Panel",
+                            cx,
+                        )
+                        .on_mouse_down(
+                            MouseButton::Right,
+                            cx.listener(|app, _, w, cx| app.panel_menu(w, cx)),
+                        ),
+                    )
                     .child(
                         tool(
                             "secondary",
@@ -1567,16 +1574,16 @@ impl Workbench {
     pub(super) fn clamp_parts(&mut self, window: &Window) {
         let size = window.viewport_size();
         let activity_width = self.activity_width();
-        let status_height = self.status_height();
-        let minimum = 35. + status_height + self.editor_minimum()[1].max(158.);
-        self.bottom_height = self
-            .bottom_height
-            .min((f32::from(size.height) - minimum).max(95.));
+        let center_min = if self.bottom_visible && self.panel_position().vertical() {
+            430. // one editor plus the narrow panel toolbar
+        } else {
+            315.
+        };
         let available = f32::from(size.width) - activity_width;
         let right_min = if self.secondary.visible { 260. } else { 0. };
         self.sidebar_width = self
             .sidebar_width
-            .min((available - 315. - right_min).max(155.));
+            .min((available - center_min - right_min).max(155.));
         if self.secondary.visible {
             let left = if self.sidebar_visible {
                 self.sidebar_width
@@ -1586,7 +1593,7 @@ impl Workbench {
             self.secondary.width = self
                 .secondary
                 .width
-                .min((available - left - 315.).max(right_min));
+                .min((available - left - center_min).max(right_min));
         }
     }
 
@@ -1599,33 +1606,19 @@ impl Workbench {
     }
 
     pub(super) fn editor_area(&self, window: &Window) -> (f32, [f32; 2]) {
-        let panel = if self.bottom_visible {
-            self.bottom_height
-        } else {
-            0.
-        };
-        let left = self.activity_width()
-            + if self.sidebar_visible {
-                self.sidebar_width
-            } else {
-                0.
-            };
-        let right = if self.secondary.visible {
-            self.secondary.width
-        } else {
-            0.
-        };
-        let size = window.viewport_size();
-        let extent = [
-            f32::from(size.width) - left - right,
-            f32::from(size.height) - 35. - self.status_height() - panel,
-        ];
-        (left, extent)
+        let layout = self.panel_layout(window);
+        (layout.origin[0], layout.editor)
     }
 
-    fn editor_view(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+    fn editor_view(
+        &self,
+        window: &Window,
+        layout: panel_position::Layout,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let focus = self.binding_focus(window, cx);
-        let (left, extent) = self.editor_area(window);
+        let [left, top] = layout.origin;
+        let extent = layout.editor;
         let content = |x, width, cx: &mut Context<Self>| {
             if self.groups.maximized() || !self.groups.split() {
                 self.group_view(self.groups.focused(), width, focus, cx)
@@ -1633,7 +1626,7 @@ impl Workbench {
                 self.layout_view(
                     &self.groups.layout,
                     0,
-                    [x, 35.],
+                    [x, top],
                     [width, extent[1]],
                     focus,
                     cx,
@@ -2329,67 +2322,15 @@ impl Workbench {
         )
     }
 
-    fn bottom_view(&self, cx: &mut Context<Self>) -> Div {
+    fn bottom_view(&self, layout: panel_position::Layout, cx: &mut Context<Self>) -> Div {
         static CLEAR: std::sync::LazyLock<Vec<u8>> =
             std::sync::LazyLock::new(|| icons::codicon('\u{eabf}').unwrap());
         static COPY: std::sync::LazyLock<Vec<u8>> =
             std::sync::LazyLock::new(|| icons::codicon('\u{ebcc}').unwrap());
         let colors = theme::palette(cx);
-        let mut strip = row().h(px(35.)).px(px(18.)).gap(px(22.)).flex_shrink_0();
-        for (i, (tab, title)) in [
-            (Bottom::Problems, "PROBLEMS"),
-            (Bottom::Output, "OUTPUT"),
-            (Bottom::Debug, "DEBUG CONSOLE"),
-            (Bottom::Terminal, "TERMINAL"),
-            (Bottom::Comments, "COMMENTS"),
-            (
-                Bottom::Tasks,
-                if self.tasks.busy() {
-                    "TASKS ●"
-                } else {
-                    "TASKS"
-                },
-            ),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            if tab == Bottom::Comments
-                && self.comments.data.controllers.is_empty()
-                && self.bottom != tab
-            {
-                continue;
-            }
-            let selected = self.bottom == tab;
-            strip = strip.child(
-                row()
-                    .id(("bottom", i))
-                    .h(px(24.))
-                    .gap(px(6.))
-                    .text_size(px(11.))
-                    .cursor_pointer()
-                    .text_color(rgb(if selected { colors.bright } else { colors.dim }))
-                    .border_b_1()
-                    .border_color(rgb(if selected {
-                        colors.accent
-                    } else {
-                        colors.chrome
-                    }))
-                    .child(title)
-                    .when(tab == Bottom::Problems && !self.problems.is_empty(), |s| {
-                        s.child(
-                            div()
-                                .bg(rgb(colors.accent))
-                                .rounded_full()
-                                .px(px(4.))
-                                .child(self.problem_view.count_label(self.problems.len())),
-                        )
-                    })
-                    .on_click(cx.listener(move |this, _, w, cx| this.show_bottom(tab, w, cx))),
-            );
-        }
-        strip = strip
-            .child(spacer())
+        let actions = row()
+            .gap(px(5.))
+            .min_w_0()
             .when(self.bottom == Bottom::Tasks, |s| {
                 s.when_some(self.tasks.label(), |s, label| {
                     s.child(
@@ -2584,17 +2525,17 @@ impl Workbench {
                                 this.close_terminal(w, cx);
                             })),
                     )
-            })
-            .child(tool(
-                "panel",
-                self.product_icons.get("close", icons::CLOSE),
-                "Close Panel",
-                cx,
-            ));
+            });
+        let strip = self.panel_header(layout.panel[0], actions, cx);
         let body = match self.bottom {
+            Bottom::Terminal if self.active_terminal().is_none() => row()
+                .size_full()
+                .justify_center()
+                .child(button("terminalNew", "Create New Terminal", cx))
+                .into_any_element(),
             Bottom::Terminal => self.terminal_view(cx).into_any_element(),
             Bottom::Tasks => self.tasks_view(cx).into_any_element(),
-            Bottom::Debug => self.debug_console(cx).into_any_element(),
+            Bottom::Debug => self.debug_console(layout.panel[1], cx).into_any_element(),
             Bottom::Comments => self.comments_panel(cx).into_any_element(),
             Bottom::Output => div()
                 .id("output-body")
@@ -2616,31 +2557,7 @@ impl Workbench {
                 .into_any_element(),
             Bottom::Problems => self.problems_panel(cx).into_any_element(),
         };
-        col()
-            .track_focus(&self.parts.panel)
-            .h(px(self.bottom_height))
-            .flex_shrink_0()
-            .relative()
-            .bg(rgb(colors.panel))
-            .border_t_1()
-            .border_color(rgb(colors.border))
-            .child(strip)
-            .child(div().flex_1().min_h_0().overflow_hidden().child(body))
-            .child(
-                div()
-                    .id("bottom-edge")
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .right_0()
-                    .h(px(4.))
-                    .cursor_row_resize()
-                    .hover(|s| s.bg(rgb(colors.accent)))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _, _, _| this.resizing = Some(Resize::Bottom)),
-                    ),
-            )
+        self.panel_frame(layout, strip, body, cx)
     }
 
     fn restricted_panel(&self, feature: &'static str, cx: &mut Context<Self>) -> Div {
@@ -3260,6 +3177,7 @@ impl Render for Workbench {
         let size = window.viewport_size();
         self.sync_file_decorations(f32::from(size.height));
         self.clamp_parts(window);
+        let panel = self.panel_layout(window);
         let activity_width = self.activity_width();
         let status_height = self.status_height();
         col()
@@ -3286,6 +3204,9 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::run_notebook_toolbar))
             .on_action(cx.listener(Self::run_scm_menu))
             .on_action(cx.listener(Self::run_tree_menu))
+            .on_action(
+                cx.listener(|app, tab: &panel::Activate, w, cx| app.show_bottom(tab.0, w, cx)),
+            )
             .on_action(cx.listener(Self::run_timeline_menu))
             .on_action(cx.listener(Self::run_scm_compare))
             .on_action(
@@ -3355,12 +3276,11 @@ impl Render for Workbench {
                             this.sidebar_width =
                                 (f32::from(e.position.x) - this.activity_width()).max(155.)
                         }
-                        Resize::Bottom => {
-                            this.bottom_height =
-                                (f32::from(window.viewport_size().height - e.position.y)
-                                    - this.status_height())
-                                .max(95.)
-                        }
+                        Resize::Panel(drag) => this.drag_panel(
+                            drag,
+                            [f32::from(e.position.x), f32::from(e.position.y)],
+                            window,
+                        ),
                         Resize::Divider {
                             gap,
                             stacked,
@@ -3402,17 +3322,25 @@ impl Render for Workbench {
                     .when(self.sidebar_visible, |s| s.child(self.sidebar(cx)))
                     .child(
                         col()
+                            .map(|s| match panel.position {
+                                panel_position::Position::Left => s.flex_row_reverse(),
+                                panel_position::Position::Right => s.flex_row(),
+                                panel_position::Position::Top => s.flex_col_reverse(),
+                                panel_position::Position::Bottom => s,
+                            })
                             .flex_1()
                             .min_w_0()
                             .min_h_0()
-                            .child(self.editor_view(window, cx))
+                            .child(self.editor_view(window, panel, cx))
                             .on_children_prepainted(cx.processor(
                                 |app, _: Vec<gpui::Bounds<gpui::Pixels>>, window, cx| {
                                     app.observe_sticky(window, cx);
                                     app.sync_editor_viewports(cx);
                                 },
                             ))
-                            .when(self.bottom_visible, |s| s.child(self.bottom_view(cx))),
+                            .when(self.bottom_visible, |s| {
+                                s.child(self.bottom_view(panel, cx))
+                            }),
                     )
                     .when(self.secondary.visible, |s| {
                         s.child(self.secondary_sidebar(cx))

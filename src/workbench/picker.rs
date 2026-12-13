@@ -853,7 +853,8 @@ impl Workbench {
             Picker::Commands => {
                 if let Some(i) = item {
                     if let Some((id, _, _)) = COMMANDS.get(i) {
-                        if matches!(*id, group_sizing::BIGGER | group_sizing::SMALLER)
+                        if (matches!(*id, group_sizing::BIGGER | group_sizing::SMALLER)
+                            || panel_position::handles(id))
                             && let Some(focus) =
                                 self.parts.previous.take().and_then(|f| f.upgrade())
                         {

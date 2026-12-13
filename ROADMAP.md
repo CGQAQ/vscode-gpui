@@ -1,10 +1,10 @@
 # Code GPUI roadmap
 
-**Current release** [0.313.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.314.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
 
-**Next up** · Move the bottom panel, resize it and restore the position on restart.
+**Next up** · Edit shared language groups, reset a single override and check the source for each language.
 
 ## Where we stand
 
@@ -19,7 +19,7 @@
 Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
 
 <!-- trace:start -->
-At **0.313.0**, integration tests called **458/469 workbench methods** and 360/428 extension-host methods. That leaves 0 missing handlers and 11 registered workbench methods without a recorded test call.
+At **0.314.0**, integration tests called **458/469 workbench methods** and 360/428 extension-host methods. That leaves 0 missing handlers and 11 registered workbench methods without a recorded test call.
 <!-- trace:end -->
 
 Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
@@ -37,12 +37,13 @@ The 11 untraced methods have separate service tests. Six use local state, shared
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Panel position** — Move the bottom panel, resize it and restore the position on restart.
-2. **Language settings** — Edit shared language groups, reset a single override and check the source for each language.
-3. **Bulk extension updates** — Review compatible updates and their dependencies together. Roll back a failed replacement.
+1. **Language settings** — Edit shared language groups, reset a single override and check the source for each language.
+2. **Bulk extension updates** — Review compatible updates and their dependencies together. Roll back a failed replacement.
+3. **Profiles** — Select a named extension profile for multiple workspaces and verify installation isolation.
 
 ## Recent milestones
 
+- [x] **0.314** · [Dock the panel on any edge](README.md#move-the-panel) without interrupting a terminal or discarding a console draft. Save the position, height and width with the workspace.
 - [x] **0.313** · [Install another extension version](README.md#install-another-extension-version) from Open VSX, review a downgrade and keep the existing package if verification or registration fails.
 - [x] **0.312** · [Resolve Git deletions and file modes](README.md#resolve-a-deletion-or-file-mode-change) independently of text conflicts. Confirm the result for one path and keep unrelated index entries intact.
 - [x] **0.311** · [Highlight extension languages](README.md#use-a-language-grammar) with TextMate rules, embedded scopes and injections. Apply semantic tokens over the syntax colors and use the active editor palette.
@@ -147,7 +148,7 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 
 | Area | Work remaining | How to verify |
 | --- | --- | --- |
-| [Layout and windows](src/workbench/view.rs) | Move built-in views and panels, detach editors and restore window layouts. | Move a dirty split and an extension view. Check focus, terminal state and restored positions. |
+| [Layout and windows](src/workbench/view.rs) | Move built-in views, detach editors and restore window layouts. Check panel placement on Windows. | Move a dirty split and an extension view. Check focus, terminal state and restored positions. |
 | [Editor and navigation](src/workbench) | Check Sticky Scroll and the minimap with diagnostics and edits on both desktops. | Edit folded and wrapped code. Jump to a match and apply a fix for the selected diagnostic. |
 | [Explorer and search](src/workbench/explorer.rs) | Verify transfers, excludes and replacement previews on Windows. | Resolve name collisions across roots. Cancel a search and replace only the reviewed matches. |
 | [Git](src/workbench/source_control.rs) | Group related paths in rename conflicts. Verify SSH and HTTPS transfers and conflict resolution on Windows. | Use two local clones. Resolve or abort a merge without losing unrelated edits. |

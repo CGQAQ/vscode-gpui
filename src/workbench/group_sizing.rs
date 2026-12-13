@@ -104,7 +104,7 @@ impl Workbench {
                 return;
             }
             if self.bottom_visible && self.parts.panel.contains_focused(w, cx) {
-                self.bottom_height = (self.bottom_height + step).max(95.);
+                self.resize_panel_by(step, w);
                 return;
             }
         }
@@ -124,6 +124,9 @@ impl Workbench {
         // Try the surrounding workbench only on axes the group couldn't resize.
         if !x && delta[0] != 0. {
             let mut remaining = delta[0];
+            if self.bottom_visible && self.panel_position().vertical() {
+                remaining += self.resize_panel_by(-remaining, w);
+            }
             if self.secondary.visible {
                 let width = (self.secondary.width - remaining).max(260.);
                 remaining -= self.secondary.width - width;
@@ -133,8 +136,8 @@ impl Workbench {
                 self.sidebar_width = (self.sidebar_width - remaining).max(155.);
             }
         }
-        if !y && self.bottom_visible {
-            self.bottom_height = (self.bottom_height - delta[1]).max(95.);
+        if !y && delta[1] != 0. && self.bottom_visible && !self.panel_position().vertical() {
+            self.resize_panel_by(-delta[1], w);
         }
     }
 }

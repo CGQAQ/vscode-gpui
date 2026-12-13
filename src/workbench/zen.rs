@@ -21,7 +21,7 @@ pub(super) struct Before {
     pub sidebar: bool,
     pub centered: bool,
     pub secondary: bool,
-    bottom: bool,
+    pub bottom: bool,
 }
 
 #[derive(Default)]

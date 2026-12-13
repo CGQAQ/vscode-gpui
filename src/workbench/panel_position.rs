@@ -1,0 +1,257 @@
+//! The workbench panel has one live body, regardless of its dock edge.
+//! Requested width and height are remembered separately from the fitted size.
+use super::*;
+use serde::{Deserialize, Serialize};
+
+#[cfg(feature = "smoke")]
+pub(super) mod probe;
+#[cfg(test)]
+mod tests;
+
+pub(super) const TOP: &str = "workbench.action.positionPanelTop";
+pub(super) const LEFT: &str = "workbench.action.positionPanelLeft";
+pub(super) const RIGHT: &str = "workbench.action.positionPanelRight";
+pub(super) const BOTTOM: &str = "workbench.action.positionPanelBottom";
+pub(super) const RESET: &str = "codeGPUI.action.resetPanelPosition";
+pub(super) const SETTING: &str = "workbench.panel.defaultLocation";
+pub(super) const DEFAULT_HEIGHT: f32 = 245.;
+pub(super) const MIN_HEIGHT: f32 = 95.;
+const DEFAULT_WIDTH: f32 = 350.;
+const MIN_WIDTH: f32 = 240.;
+
+pub(super) fn handles(id: &str) -> bool {
+    matches!(id, TOP | LEFT | RIGHT | BOTTOM | RESET)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum Position {
+    Top,
+    Left,
+    Right,
+    Bottom,
+}
+
+impl Position {
+    pub const MENU: [(&'static str, &'static str, Position); 4] = [
+        ("Top", TOP, Self::Top),
+        ("Left", LEFT, Self::Left),
+        ("Right", RIGHT, Self::Right),
+        ("Bottom", BOTTOM, Self::Bottom),
+    ];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Top => "top",
+            Self::Left => "left",
+            Self::Right => "right",
+            Self::Bottom => "bottom",
+        }
+    }
+
+    pub fn vertical(self) -> bool {
+        matches!(self, Self::Left | Self::Right)
+    }
+
+    fn axis(self) -> usize {
+        usize::from(!self.vertical())
+    }
+
+    fn before(self) -> bool {
+        matches!(self, Self::Top | Self::Left)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub(super) struct Placement {
+    // None tracks the preference. An explicit move belongs to this workspace.
+    position: Option<Position>,
+    width: f32,
+}
+
+impl Default for Placement {
+    fn default() -> Self {
+        Self {
+            position: None,
+            width: DEFAULT_WIDTH,
+        }
+    }
+}
+
+impl Placement {
+    pub fn validated(mut self) -> Self {
+        self.width = self.width.clamp(MIN_WIDTH, 8192.);
+        self
+    }
+
+    fn resolve(self, configured: Option<&str>) -> Position {
+        self.position.unwrap_or(match configured {
+            Some("top") => Position::Top,
+            Some("left") => Position::Left,
+            Some("right") => Position::Right,
+            _ => Position::Bottom,
+        })
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Layout {
+    pub position: Position,
+    pub origin: [f32; 2],
+    pub editor: [f32; 2],
+    pub panel: [f32; 2],
+    minimum: f32,
+    maximum: f32,
+}
+
+impl Layout {
+    fn fit(
+        position: Position,
+        visible: bool,
+        mut origin: [f32; 2],
+        mut extent: [f32; 2],
+        editor_min: [f32; 2],
+        requested: [f32; 2],
+    ) -> Self {
+        let axis = position.axis();
+        let (preferred_min, editor_floor) = if position.vertical() {
+            (MIN_WIDTH, 315.)
+        } else {
+            (MIN_HEIGHT, 158.)
+        };
+        let mut panel = extent;
+        // Preserve room for the editor even when a narrow window cannot
+        // accommodate both nominal minima. Never resize the stored preference.
+        let maximum = (extent[axis] - editor_min[axis].max(editor_floor))
+            .max(preferred_min)
+            .min(extent[axis] * 0.7);
+        let minimum = preferred_min.min(maximum);
+        panel[axis] = if visible {
+            requested[axis].clamp(minimum, maximum)
+        } else {
+            0.
+        };
+        extent[axis] -= panel[axis];
+        if position.before() {
+            origin[axis] += panel[axis];
+        }
+        Self {
+            position,
+            origin,
+            editor: extent,
+            panel,
+            minimum,
+            maximum,
+        }
+    }
+
+    pub fn drag(self, pointer: [f32; 2]) -> Drag {
+        let axis = self.position.axis();
+        Drag {
+            position: self.position,
+            start: pointer[axis],
+            size: self.panel[axis],
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Drag {
+    position: Position,
+    start: f32,
+    size: f32,
+}
+
+impl Drag {
+    fn extent(self, pointer: [f32; 2]) -> f32 {
+        let delta = pointer[self.position.axis()] - self.start;
+        if self.position.before() {
+            self.size + delta
+        } else {
+            self.size - delta
+        }
+    }
+}
+
+impl Workbench {
+    pub(super) fn panel_position(&self) -> Position {
+        self.panel_placement
+            .resolve(self.settings.get(SETTING, "").as_str())
+    }
+
+    pub(super) fn panel_layout(&self, w: &Window) -> Layout {
+        let size = w.viewport_size();
+        let left = self.activity_width()
+            + if self.sidebar_visible {
+                self.sidebar_width
+            } else {
+                0.
+            };
+        let right = if self.secondary.visible {
+            self.secondary.width
+        } else {
+            0.
+        };
+        let origin = [left, 35.];
+        let extent = [
+            (f32::from(size.width) - left - right).max(0.),
+            (f32::from(size.height) - origin[1] - self.status_height()).max(0.),
+        ];
+        Layout::fit(
+            self.panel_position(),
+            self.bottom_visible,
+            origin,
+            extent,
+            self.editor_minimum(),
+            [self.panel_placement.width, self.bottom_height],
+        )
+    }
+
+    pub(super) fn position_panel(&mut self, id: &str, cx: &mut Context<Self>) {
+        if id == RESET {
+            self.panel_placement = Default::default();
+            self.bottom_height = DEFAULT_HEIGHT;
+        } else if let Some((_, _, position)) =
+            Position::MENU.iter().find(|(_, command, _)| *command == id)
+        {
+            self.panel_placement.position = Some(*position);
+        } else {
+            return;
+        }
+        self.resizing = None;
+        // Reuse the current panel, selection and focus handle. show_bottom
+        // would move focus and could start a shell for an empty terminal.
+        if !self.bottom_visible {
+            self.bottom_visible = true;
+            self.sync_terminal_selection();
+        }
+        cx.notify();
+    }
+
+    fn set_panel_size(&mut self, layout: Layout, size: f32) -> f32 {
+        let fitted = size.clamp(layout.minimum, layout.maximum);
+        let change = fitted - layout.panel[layout.position.axis()];
+        if change != 0. {
+            if layout.position.vertical() {
+                self.panel_placement.width = fitted;
+            } else {
+                self.bottom_height = fitted;
+            }
+        }
+        change
+    }
+
+    pub(super) fn resize_panel_by(&mut self, step: f32, w: &Window) -> f32 {
+        let layout = self.panel_layout(w);
+        self.set_panel_size(layout, layout.panel[layout.position.axis()] + step)
+    }
+
+    pub(super) fn drag_panel(&mut self, drag: Drag, pointer: [f32; 2], w: &Window) {
+        let layout = self.panel_layout(w);
+        if self.bottom_visible && drag.position == layout.position {
+            self.set_panel_size(layout, drag.extent(pointer));
+        } else {
+            self.resizing = None;
+        }
+    }
+}

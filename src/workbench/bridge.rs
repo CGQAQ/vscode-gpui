@@ -1107,6 +1107,9 @@ impl Workbench {
                 } else if group_navigation::handles(&id) {
                     self.navigate_group(&id,window,cx);
                     Ok(Value::Null)
+                } else if panel_position::handles(&id) {
+                    self.position_panel(&id, cx);
+                    Ok(Value::Null)
                 } else if group_sizing::handles(&id) {
                     self.size_command(&id, window, cx);
                     Ok(Value::Null)

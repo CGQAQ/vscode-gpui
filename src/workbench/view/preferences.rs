@@ -88,6 +88,12 @@ const SETTINGS: &[Setting] = &[
         values: &["right", "down"],
     },
     Setting {
+        key: panel_position::SETTING,
+        title: "Workbench · Panel Default Location",
+        help: "Dock the panel here until you move it. Reset Panel Position and Size restores this location.",
+        values: &["bottom", "left", "right", "top"],
+    },
+    Setting {
         key: "workbench.editor.openPositioning",
         title: "Workbench · Open Positioning",
         help: "Open new tabs beside the active editor or at either end of the group.",

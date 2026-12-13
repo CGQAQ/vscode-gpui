@@ -276,6 +276,7 @@ export async function setup(workspace, roots, report) {
   defaults['workbench.editor.closeEmptyGroups'] = true;
   defaults['workbench.editor.focusRecentEditorAfterClose'] = true;
   defaults['workbench.editor.openSideBySideDirection'] = 'right';
+  defaults['workbench.panel.defaultLocation'] = 'bottom';
   defaults['workbench.editor.openPositioning'] = 'right';
   defaults['zenMode.fullScreen'] = true;
   defaults['zenMode.centerLayout'] = true;

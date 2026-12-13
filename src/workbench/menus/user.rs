@@ -167,6 +167,8 @@ pub(super) struct Keys {
     maximized: bool,
     in_zen: bool,
     panel: bool,
+    panel_focus: bool,
+    panel_position: &'static str,
     watching: bool,
     can_watch: bool,
     debug_state: Option<&'static str>,
@@ -219,6 +221,8 @@ impl Keys {
             maximized: wb.groups.maximized(),
             in_zen: wb.zen_active(),
             panel: wb.bottom_visible,
+            panel_focus: wb.bottom_visible && wb.parts.panel.contains_focused(window, cx),
+            panel_position: wb.panel_position().key(),
             watching: wb.testing.watching,
             can_watch: wb.testing.can_watch,
             debug_state: match wb.debug.status {
@@ -264,6 +268,8 @@ impl Keys {
             "activeEditorGroupEmpty" => self.group_empty,
             "inZenMode" => self.in_zen,
             "panelVisible" => self.panel,
+            "panelFocus" => self.panel_focus,
+            "panelPosition" => return Some(self.panel_position),
             "testing.isContinuousModeOn" => self.watching,
             "testing.supportsContinuousRun" => self.can_watch,
             "inDebugMode" => self.debug_state.is_some(),
@@ -412,7 +418,7 @@ impl Bindings {
 
 pub(super) fn alias(id: &str) -> Option<&'static str> {
     Some(match id {
-        id if browsers::handles(id) => {
+        id if browsers::handles(id) || panel_position::handles(id) => {
             return COMMANDS
                 .iter()
                 .find(|entry| entry.0 == id)
@@ -821,6 +827,32 @@ mod tests {
         assert!(!matches("!unknownProvider"));
         assert!(!matches("editorTextFocus ||"));
         assert!(!matches("!unsupported =~ /something/"));
+    }
+
+    #[test]
+    fn panel_moves_use_native_bindings_with_position_and_focus_conditions() {
+        let mut keys = Keys {
+            panel: true,
+            panel_focus: true,
+            panel_position: "left",
+            ..Default::default()
+        };
+        for (_, id, _) in panel_position::Position::MENU {
+            assert_eq!(alias(id), Some(id));
+        }
+        assert_eq!(alias(panel_position::RESET), Some(panel_position::RESET));
+        let rule = Rule::parse(
+            &json!({"key":"cmd+l", "command":panel_position::RIGHT,
+                "when":"panelVisible && panelFocus && panelPosition == left"}),
+            MAC,
+        )
+        .unwrap();
+        assert!(rule.applies(&keys));
+        keys.panel_focus = false;
+        assert!(!rule.applies(&keys));
+        keys.panel_focus = true;
+        keys.panel_position = "right";
+        assert!(!rule.applies(&keys));
     }
 
     #[test]

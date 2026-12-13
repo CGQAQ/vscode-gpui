@@ -311,6 +311,7 @@ const layoutCommands = new Set([
   'workbench.action.minimizeOtherEditors', 'workbench.action.minimizeOtherEditorsHideSidebar',
   'workbench.action.toggleEditorWidths', 'workbench.action.evenEditorWidths',
   'workbench.action.increaseViewSize', 'workbench.action.decreaseViewSize',
+  ...['Top', 'Left', 'Right', 'Bottom'].map(side => 'workbench.action.positionPanel' + side),
   'workbench.action.increaseViewWidth', 'workbench.action.decreaseViewWidth',
   'workbench.action.increaseViewHeight', 'workbench.action.decreaseViewHeight',
   'workbench.action.focusNextGroup', 'workbench.action.focusPreviousGroup',

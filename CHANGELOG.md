@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.314.0
+
+Dock the panel on all four edges using the header menu, native commands and keybindings. Preserve terminal focus and panel contents during moves and restore the workspace position and separate axis sizes.
+
 ## 0.313.0
 
 Add a searchable, paginated Open VSX version picker with native and universal platform filtering. Review the exact release and require separate downgrade confirmation. Preserve the existing package on download, validation or registration failure.

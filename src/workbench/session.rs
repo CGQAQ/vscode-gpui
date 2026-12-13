@@ -127,6 +127,10 @@ struct Snapshot {
     view_locations: view_locations::Snapshot,
     secondary_width: f32,
     panel_height: f32,
+    #[serde(default)]
+    panel_placement: panel_position::Placement,
+    #[serde(default)]
+    visible_panel: Option<Bottom>,
     wrap: bool,
 }
 
@@ -478,6 +482,12 @@ impl Workbench {
             view_locations: self.snapshot_views(),
             secondary_width: self.secondary.width,
             panel_height: self.bottom_height,
+            panel_placement: self.panel_placement,
+            visible_panel: self
+                .zen
+                .before
+                .map_or(self.bottom_visible, |before| before.bottom)
+                .then_some(self.bottom),
             wrap: self.wrap,
         }
     }
@@ -552,7 +562,14 @@ impl Workbench {
         self.sidebar_width = state.primary_width.clamp(120., 1200.);
         self.secondary.width = state.secondary_width.clamp(160., 1200.);
         self.restore_views(state.view_locations);
-        self.bottom_height = state.panel_height.clamp(80., 1200.);
+        self.bottom_height = state.panel_height.clamp(panel_position::MIN_HEIGHT, 8192.);
+        self.panel_placement = state.panel_placement.validated();
+        if let Some(panel) = state.visible_panel {
+            // Restore the surface without running the command that opens it.
+            // In particular, never start a shell or task from session data.
+            self.bottom = panel;
+            self.bottom_visible = true;
+        }
         // Older snapshots stored one divider. Build the full grid first so
         // files reopen in their original columns, including after empty ones.
         let count = state.panes.len();
@@ -909,6 +926,7 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
         .join("session-test");
     fs::create_dir(&root).unwrap();
     let zen_test = std::env::var_os("CODE_GPUI_ZEN_PROBE").is_some();
+    let panel_test = std::env::var_os("CODE_GPUI_PANEL_POSITION_PROBE").is_some();
     if zen_test {
         fs::create_dir(root.join(".vscode")).unwrap();
         fs::write(
@@ -994,6 +1012,12 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
         }
         app.change_eol(0, false, w, cx);
         app.groups.set_maximized(true);
+        if panel_test {
+            app.position_panel(panel_position::LEFT, cx);
+            app.resize_panel_by(32., w);
+            app.bottom_height = 226.;
+            assert!(app.bottom_visible && app.active_terminal().is_none());
+        }
         if zen_test {
             assert_eq!(app.settings.get("zenMode.fullScreen", ""), false);
             app.set_zen(true, w, cx);
@@ -1009,6 +1033,14 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
     let missing = root.join("missing.txt");
     let second = cx.new(|cx| Workbench::new(launch(), w, cx));
     second.update(cx, |app, cx| {
+        if panel_test {
+            assert_eq!(app.panel_position(), panel_position::Position::Left);
+            assert_eq!(app.panel_layout(w).panel[0], 382.);
+            assert_eq!(app.bottom_height, 226.);
+            assert!(app.bottom_visible && app.active_terminal().is_none());
+            assert_eq!(app.bottom, Bottom::Terminal);
+            app.bottom_visible = false;
+        }
         if zen_test {
             assert!(app.zen_active() && !app.sidebar_visible);
             app.set_preference(true, "zenMode.restore", json!(false), cx);
@@ -1418,6 +1450,8 @@ mod tests {
             secondary_width: 390.,
             view_locations: Default::default(),
             panel_height: 100.,
+            panel_placement: Default::default(),
+            visible_panel: None,
             wrap: true,
         }
     }
@@ -1434,6 +1468,25 @@ mod tests {
             "primary":null,"secondary":view,"secondary_open":true,"last":view,
         }))
         .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = Store::open(dir.path()).unwrap();
+        store.write(&snap, false).unwrap();
+        drop(store);
+        assert!(Store::open(dir.path()).unwrap().1.unwrap() == snap);
+    }
+
+    #[test]
+    fn panel_session_roundtrip_and_legacy_bottom_panel() {
+        let mut snap = dirty_snapshot();
+        let mut legacy = serde_json::to_value(&snap).unwrap();
+        legacy.as_object_mut().unwrap().remove("panel_placement");
+        legacy.as_object_mut().unwrap().remove("visible_panel");
+        assert!(serde_json::from_value::<Snapshot>(legacy).unwrap() == snap);
+
+        snap.panel_height = 182.;
+        snap.visible_panel = Some(Bottom::Tasks);
+        snap.panel_placement =
+            serde_json::from_value(json!({"position":"right","width":403})).unwrap();
         let dir = tempfile::tempdir().unwrap();
         let (store, _) = Store::open(dir.path()).unwrap();
         store.write(&snap, false).unwrap();

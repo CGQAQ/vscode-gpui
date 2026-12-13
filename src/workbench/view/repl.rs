@@ -15,7 +15,7 @@ fn symbol(kind: &str) -> char {
 }
 
 impl Workbench {
-    pub(super) fn debug_console(&self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn debug_console(&self, height: f32, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
         let output = div()
             .id("debug-console")
@@ -48,7 +48,7 @@ impl Workbench {
                 .ml(px(30.))
                 .mr(px(12.))
                 .max_w(px(430.))
-                .max_h(px((self.bottom_height - 70.).clamp(24., 150.)))
+                .max_h(px((height - 70.).clamp(24., 150.)))
                 .border_1()
                 .border_color(rgb(colors.input_border))
                 .rounded(px(4.))

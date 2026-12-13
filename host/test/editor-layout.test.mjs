@@ -15,6 +15,7 @@ const sizing = [
   'toggleMaximizeEditorGroup', 'maximizeEditorHideSidebar', 'minimizeOtherEditors', 'minimizeOtherEditorsHideSidebar',
   'toggleEditorWidths', 'evenEditorWidths', 'increaseViewSize', 'decreaseViewSize',
   'increaseViewWidth', 'increaseViewHeight', 'decreaseViewWidth', 'decreaseViewHeight',
+  'positionPanelLeft', 'positionPanelRight', 'positionPanelTop', 'positionPanelBottom',
 ].map(name => 'workbench.action.' + name);
 const navigation = [
   'focusFirstEditorGroup', 'focusSecondEditorGroup', 'focusThirdEditorGroup', 'focusFourthEditorGroup',
