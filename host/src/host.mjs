@@ -400,6 +400,7 @@ const events = {
     dispatch(execute(id, resourceUri ? [URI.parse(resourceUri, true)] : resource ? [URI.file(resource)] : args));
   },
   explorerMenu: menus.explorer,
+  dropFiles(event) { dispatch(docs.drop(event)); },
   editorTitleCommand: menuCommand(menus.titleArguments),
   notebookToolbarCommand: menuCommand(menus.notebookArguments),
   tabMenu: menus.tab,

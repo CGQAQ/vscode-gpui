@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.163.0
+
+Open dropped files in the native editor or hold Shift to choose an insertion at the pointer. Support extension document drop providers, URI lists, lazy file reads, snippet text, additional edits and workspace-relative path actions. Cancel obsolete drops.
+
 ## 0.162.0
 
 Evaluate multiline expressions directly in the Debug Console, browse history and accept adapter suggestions with a mouse or keyboard. Track UTF-16 replacement ranges, completion trigger characters and the selected stack frame. Cancel stale requests on input, frame or session changes.

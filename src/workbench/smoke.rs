@@ -428,6 +428,11 @@ pub(crate) fn run(cx: &mut App) {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/paste-fixture")];
     }
+    if std::env::var_os("CODE_GPUI_FILE_DROP_PROBE").is_some() {
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/drop-fixture")];
+        fs::write(root.join("target.js"), "😀x").unwrap();
+    }
     if std::env::var_os("CODE_GPUI_WORKSPACE_SNIPPET_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_SNIPPET_PLACEHOLDER_PROBE").is_some()
     {
@@ -698,7 +703,7 @@ async fn exercise(
             })
             .unwrap();
     };
-    let drag = |cx: &mut gpui::AsyncApp, x, y, to_x, to_y| {
+    let drag_with = |cx: &mut gpui::AsyncApp, x, y, to_x, to_y, modifiers: gpui::Modifiers| {
         handle
             .update(cx, |_, w, cx| {
                 use gpui::{
@@ -730,7 +735,7 @@ async fn exercise(
                     PlatformInput::MouseMove(MouseMoveEvent {
                         position: end,
                         pressed_button: Some(left),
-                        ..Default::default()
+                        modifiers,
                     }),
                     cx,
                 );
@@ -739,12 +744,15 @@ async fn exercise(
                         button: left,
                         position: end,
                         click_count: 1,
-                        ..Default::default()
+                        modifiers,
                     }),
                     cx,
                 );
             })
             .unwrap();
+    };
+    let drag = |cx: &mut gpui::AsyncApp, x, y, to_x, to_y| {
+        drag_with(cx, x, y, to_x, to_y, gpui::Modifiers::default());
     };
     let modified_click = |cx: &mut gpui::AsyncApp, x, y, click_count, modifiers| {
         use gpui::{MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput, point};
@@ -3666,6 +3674,120 @@ async fn exercise(
         draw(cx, "resource-edit");
         println!(
             "Verified ordered file operations, dirty rename, BOM creation, edit snapshots and extension notifications."
+        );
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_FILE_DROP_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| app.is_loaded("gpui.drop-test"));
+        let file = root.join("target.js");
+        let source = root.join("notes.txt");
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                assert!(app.open_file(&file, None, w, cx));
+            })
+            .unwrap();
+        draw(cx, "");
+        let (x, y, row_y) = view.read_with(cx, |app, cx| {
+            let editor = app.tabs[app.active].doc().unwrap().editor.read(cx);
+            let point = editor.range_to_bounds(&(4..4)).unwrap().center();
+            let row = app
+                .workspace
+                .rows()
+                .iter()
+                .position(|row| row.path == source)
+                .unwrap();
+            (
+                f32::from(point.x),
+                f32::from(point.y),
+                103. + row as f32 * 22.,
+            )
+        });
+        drag_with(
+            cx,
+            117.,
+            row_y,
+            x,
+            y,
+            gpui::Modifiers {
+                shift: true,
+                ..Default::default()
+            },
+        );
+        wait_for!(
+            |app: &Workbench, _: &App| matches!(app.picker, Some(Picker::Extension { .. }))
+                && app
+                    .choices
+                    .first()
+                    .is_some_and(|choice| choice.title == "Insert file info")
+        );
+        draw(cx, "file-drop");
+        key(cx, "escape");
+        wait_for!(|app: &Workbench, _: &App| app.picker.is_none());
+        // Exercise the platform file-manager route independently of the
+        // workbench drag type, including Shift changing during the drag.
+        handle
+            .update(cx, |_, w, cx| {
+                use gpui::{ExternalPaths, FileDropEvent, PlatformInput, point};
+                let position = point(px(x), px(y));
+                w.draw(cx).clear(cx);
+                w.dispatch_event(
+                    PlatformInput::FileDrop(FileDropEvent::Entered {
+                        position,
+                        paths: ExternalPaths([source.clone()].into_iter().collect()),
+                    }),
+                    cx,
+                );
+            })
+            .unwrap();
+        handle
+            .update(cx, |_, w, cx| {
+                use gpui::{FileDropEvent, ModifiersChangedEvent, PlatformInput, point};
+                let position = point(px(x), px(y));
+                w.dispatch_event(
+                    PlatformInput::ModifiersChanged(ModifiersChangedEvent {
+                        modifiers: gpui::Modifiers {
+                            shift: true,
+                            ..Default::default()
+                        },
+                        capslock: Default::default(),
+                    }),
+                    cx,
+                );
+                w.draw(cx).clear(cx);
+                w.dispatch_event(
+                    PlatformInput::FileDrop(FileDropEvent::Pending { position }),
+                    cx,
+                );
+
+                w.dispatch_event(
+                    PlatformInput::FileDrop(FileDropEvent::Submit { position }),
+                    cx,
+                );
+                w.dispatch_event(
+                    PlatformInput::ModifiersChanged(ModifiersChangedEvent::default()),
+                    cx,
+                );
+            })
+            .unwrap();
+        wait_for!(
+            |app: &Workbench, _: &App| matches!(app.picker, Some(Picker::Extension { .. }))
+                && app
+                    .choices
+                    .first()
+                    .is_some_and(|choice| choice.title == "Insert file info")
+        );
+        key(cx, "enter");
+        wait_for!(|app: &Workbench, _: &App| app.tabs[app.active]
+            .doc()
+            .is_some_and(
+                |doc| doc.text == "// dropped\n😀[2] notes.txt:97x" && doc.snippet.is_some()
+            ));
+        key(cx, "tab");
+        drag(cx, 117., row_y, x, y);
+        wait_for!(|app: &Workbench, _: &App| app.active_path() == Some(source.as_path()));
+        assert_eq!(fs::read_to_string(file).unwrap(), "😀x");
+        println!(
+            "Verified Explorer and platform file drops, Shift-drop at a UTF-16 position and native provider edits."
         );
         return;
     }

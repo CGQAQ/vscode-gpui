@@ -98,6 +98,12 @@ The host implements `vscode.prepareCallHierarchy`, `vscode.provideIncomingCalls`
 
 A `prepareSave` request carries the path, version, session and reason. Code actions and formatting can edit the file before `onWillSaveTextDocument` listeners run. Each edit needs a native acknowledgement and carries the session. The final `preparedSave` reply must match the current version. Typing, closure or timeout cancels the request. Participant edits are restricted to that document. The native app checks disk contents again before writing.
 
+### Document drops
+
+`languages.registerDocumentDropEditProvider` handles Shift-drops onto local text documents. The provider receives the UTF-16 drop position, a `text/uri-list` and file items. Matching accepts MIME wildcards and `files`. File bytes are read on demand for regular files, with a 16 MiB total limit per drop. The workbench checks the original file identity before and after reading.
+
+The picker honors `yieldTo` and resolves the chosen action before combining inserted text or a snippet with additional workspace edits. Changing selections, switching documents, unregistering the provider or starting a second transfer cancels the old request.
+
 ### Paste As
 
 `languages.registerDocumentPasteEditProvider` supports explicit `editor.action.pasteAs` on local text files. The workbench prompts for clipboard access, matches `text/plain` and MIME wildcards, passes UTF-16 selections, honors `yieldTo`, and resolves the chosen edit. Pass `{ "kind": "text.plain" }` or an ordered `preferences` array to target a kind. Extensions calling `editor.action.pasteAsText` also need clipboard consent. Automatic paste, copy preparation and binary clipboard entries are outside this implementation.

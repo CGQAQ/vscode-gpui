@@ -1,7 +1,7 @@
 import { raceTimeout } from 'vs/base/common/async.js';
 import { applyResources, prepareExplorer } from './resource-edits.mjs';
 import { createDocumentLinks } from './document-links.mjs';
-import { createPaste } from './paste.mjs';
+import { createTransferEdits } from './transfer-edits.mjs';
 import { detectMode } from './modes.mjs';
 import { readFile, stat } from 'node:fs/promises';
 import { createFormatting } from './formatting.mjs';
@@ -490,8 +490,8 @@ export function createDocuments({ languageStatus, applyNotebookEdits, workspace,
   const { language, services, unregister, hierarchies, api, runApi, actionProviders, apiQueries } = createLanguage({
     ...context, request, execute, open, virtual, applyEdits, background, workspaceSymbols, formatting, edit,
   });
-  const paste = createPaste({ ...context, request, applyEdits, selections, sameSelections, endpoints, versionsOfDocuments });
-  queries.push(apiQueries, paste);
+  const transfers = createTransferEdits({ folders, ...context, request, applyEdits, selections, sameSelections, endpoints, versionsOfDocuments });
+  queries.push(apiQueries, transfers);
   const saves = createSavePipeline({ ...context, actionProviders, applyEdits, execute, formatting });
 
   return {
@@ -500,7 +500,7 @@ export function createDocuments({ languageStatus, applyNotebookEdits, workspace,
       for (const doc of virtual.dirty()) dirty.push('virtual:' + doc.uri.toString());
       return (await Promise.all(dirty.map(id => save(id)))).every(Boolean);
     },
-    paste: paste.paste,
+    paste: transfers.paste, drop: transfers.drop,
     activeDocument: () => docs.get(active) ?? virtualEditor(active),
     virtual, text: path => docs.get(path)?.text,
     dirtyFiles: () => new Map([...docs].filter(([, doc]) => doc.dirty).map(([path, doc]) => [path, doc.text])),
@@ -607,7 +607,7 @@ export function createDocuments({ languageStatus, applyNotebookEdits, workspace,
       },
       MainThreadLanguageFeatures: {
         ...services,
-        ...paste.services,
+        ...transfers.services,
         ...documentSymbols.services,
         ...selectionRanges.services,
         ...documentColors.services,

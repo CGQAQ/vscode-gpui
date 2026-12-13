@@ -176,6 +176,12 @@ With a JS or TS file open in the folder, rename or move a file or directory in E
 
 To use a different provider, set `"codeGPUI.typescript.enabled": false` in settings and reopen the folder. `--disable-extensions` also disables this service.
 
+## Drop files into an editor
+
+Drag files from Explorer or the system file manager into a text editor to open them. To insert content, hold **Shift** while dropping onto a saved document in a trusted workspace. Choose a matching extension action or insert the paths at the pointer. Workspace files also offer a relative path. Press **Escape** to cancel.
+
+Shift-drop gives matching extensions access to the dropped files. Drop up to 64 files at a time. The workbench reads at most 16 MiB of file data per gesture for extensions. Path insertion remains available for larger files.
+
 ## Paste with an extension
 
 Right-click a saved text document and choose **Paste As...** or use the Command Palette. Allow the clipboard read to share text with matching extension providers. Select a paste action or **Insert Plain Text**. Press Escape to cancel. **Paste as Text** in the Command Palette uses the native editor directly.

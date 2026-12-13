@@ -1,3 +1,5 @@
+import { dropFiles } from './drop-files.mjs';
+import { EditPositions } from './text-edits.mjs';
 import { randomUUID } from 'node:crypto';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { matchesMimeType } from 'vs/base/common/dataTransfer.js';
@@ -25,10 +27,10 @@ function ordered(items) {
   return result;
 }
 
-export function createPaste({ ext, active, docs, providers, activate, send, request, applyEdits, selections,
+export function createTransferEdits({ folders, ext, active, docs, providers, activate, send, request, applyEdits, selections,
   sameSelections, endpoints, versionsOfDocuments }) {
   const api = ext.ExtHostLanguageFeatures;
-  const selectors = new Map(), registrations = new Map();
+  const pasteSelectors = new Map(), dropSelectors = new Map(), registrations = new Map();
   let pending, sequence = 0;
 
   function cancel() {
@@ -36,13 +38,16 @@ export function createPaste({ ext, active, docs, providers, activate, send, requ
     pending = undefined;
   }
 
-  async function paste(readClipboard, textOnly, args) {
+  async function transfer({ readClipboard, textOnly, args, drop }) {
     cancel();
     const doc = docs.get(active());
     if (!doc) return;
     const { path, text, version, languageId } = doc;
+    if (drop && (path !== drop.path || version !== drop.version)) return;
     const before = selections(doc);
-    const ranges = before.map(s => new Range(s.selectionStartLineNumber, s.selectionStartColumn, s.positionLineNumber, s.positionColumn));
+    const position = drop && { lineNumber: drop.position.line + 1, column: drop.position.character + 1 };
+    if (drop) new EditPositions(text).offset(position.lineNumber, position.column, 'drop');
+    const ranges = drop ? [Range.fromPositions(position)] : before.map(s => new Range(s.selectionStartLineNumber, s.selectionStartColumn, s.positionLineNumber, s.positionColumn));
     const uri = URI.file(path);
     const versions = versionsOfDocuments();
     const source = new CancellationTokenSource();
@@ -54,16 +59,19 @@ export function createPaste({ ext, active, docs, providers, activate, send, requ
     };
     const session = pending = { source, current, handles: new Set() };
     const release = [];
+    const selectors = drop ? dropSelectors : pasteSelectors;
+    const label = drop ? 'Drop' : 'Paste';
     try {
       // Use the same consent queue as vscode.env.clipboard. An extension can
       // invoke this command too, so it must never bypass the native prompt.
-      const value = await readClipboard();
+      const value = drop ? await dropFiles(drop.paths, folders) : await readClipboard();
       if (!current() || !value) return;
       const only = typeof args?.kind === 'string' ? args.kind : undefined;
       const preferences = textOnly ? ['text.plain'] : only !== undefined ? [only] :
         Array.isArray(args?.preferences) ? args.preferences.filter(v => typeof v === 'string') : undefined;
       const accepts = kind => !preferences || preferences.some(prefix => contains(prefix, kind));
-      const data = { items: [['text/plain', { id: randomUUID(), asString: value }]] };
+      const types = drop ? value.types : ['text/plain'];
+      const data = drop ? value.data : { items: [['text/plain', { id: randomUUID(), asString: value }]] };
       const context = { only, triggerKind: DocumentPasteTriggerKind.PasteAs };
       let items = [];
       if (!textOnly) {
@@ -71,25 +79,31 @@ export function createPaste({ ext, active, docs, providers, activate, send, requ
         if (!current()) return;
         const handles = providers(selectors, doc).filter(handle => {
           const meta = registrations.get(handle);
-          return meta.supportsPaste && meta.pasteMimeTypes?.some(type => matchesMimeType(type, ['text/plain'])) &&
+          if (drop) return !meta.dropMimeTypes || meta.dropMimeTypes.some(type => matchesMimeType(type, types));
+          return meta.supportsPaste && meta.pasteMimeTypes?.some(type => matchesMimeType(type, types)) &&
             (!preferences || meta.providedPasteEditKinds?.some(accepts));
         });
         session.handles = new Set(handles);
+        const requestId = ++sequence;
+        if (drop) Object.assign(session, { requestId, resolve: value.resolve });
         const groups = await Promise.all(handles.map(async handle => {
           try {
-            const edits = await api.$providePasteEdits(handle, ++sequence, uri, ranges, data, context, token);
+            const edits = drop
+              ? await api.$provideDocumentOnDropEdits(handle, requestId, uri, position, data, token)
+              : await api.$providePasteEdits(handle, requestId, uri, ranges, data, context, token);
             if (!edits?.length) return [];
             release.push([handle, edits[0]._cacheId[0]]);
-            return edits.map(edit => ({ handle, edit, kind: edit.kind?.value })).filter(item => accepts(item.kind));
+            return edits.map(edit => ({ handle, edit, kind: drop ? edit.kind : edit.kind?.value })).filter(item => accepts(item.kind));
           } catch (error) {
-            if (current()) send({ type: 'message', level: 'warn', text: 'Paste provider failed. ' + error.message });
+            if (current()) send({ type: 'message', level: 'warn', text: label + ' provider failed. ' + error.message });
             return [];
           }
         }));
         if (!current()) return;
         items = groups.flat().slice(0, 500);
       }
-      if (accepts('text.plain')) items.push({ kind: 'text.plain', edit: { title: 'Insert Plain Text', insertText: value } });
+      if (drop) items.push(...value.defaults);
+      else if (accepts('text.plain')) items.push({ kind: 'text.plain', edit: { title: 'Insert Plain Text', insertText: value } });
       if (!items.length) return send({ type: 'message', level: 'info', text: 'No matching paste action is available.' });
       items = ordered(items);
       let choice;
@@ -99,21 +113,24 @@ export function createPaste({ ext, active, docs, providers, activate, send, requ
           if (choice) break;
         }
       } else {
-        const result = await request({ type: 'pick', title: 'Paste As', placeholder: 'Select Paste Action',
+        const result = await request({ type: 'pick', title: label + ' As', placeholder: 'Select ' + label + ' Action',
           items: items.map(({ edit, kind }, handle) => ({ handle, label: edit.title, description: kind })) }, token);
         if (!result.ok || !Number.isInteger(result.value)) return;
         choice = items[result.value];
       }
       if (!current() || !choice) return;
       const { handle, edit } = choice;
-      const resolved = registrations.get(handle)?.supportsResolve
-        ? await api.$resolvePasteEdit(handle, edit._cacheId, token) : undefined;
+      let resolved;
+      if (registrations.get(handle)?.supportsResolve) {
+        resolved = drop ? await api.$resolveDropEdit(handle, edit._cacheId, token)
+          : await api.$resolvePasteEdit(handle, edit._cacheId, token);
+      }
       if (!current()) return;
       const insertion = resolved?.insertText ?? edit.insertText;
       const literal = typeof insertion === 'string';
       // Code OSS sends {snippet} on provision and SnippetString on resolve.
       const template = literal ? insertion : insertion?.snippet ?? insertion?.value;
-      if (typeof template !== 'string') throw new Error('Invalid paste edit');
+      if (typeof template !== 'string') throw new Error('Invalid ' + label + ' edit');
       const edits = [...((resolved?.additionalEdit ?? edit.additionalEdit)?.edits ?? [])];
       if (template) {
         const body = literal ? SnippetParser.escape(template) + '$0' : template;
@@ -124,27 +141,45 @@ export function createPaste({ ext, active, docs, providers, activate, send, requ
       }
       const guard = { path, before: endpoints(before[0]), current, token };
       if (!await applyEdits(edits, versions, guard) && current()) {
-        send({ type: 'message', level: 'warn', text: 'The paste edit could not be applied.' });
+        send({ type: 'message', level: 'warn', text: 'The ' + label.toLowerCase() + ' edit could not be applied.' });
       }
     } finally {
       if (pending === session) pending = undefined;
       source.dispose();
-      for (const [handle, cacheId] of release) api.$releasePasteEdits(handle, cacheId).catch(console.warn);
+      for (const [handle, cacheId] of release) {
+        const result = drop ? api.$releaseDocumentOnDropEdits(handle, cacheId) : api.$releasePasteEdits(handle, cacheId);
+        result.catch(console.warn);
+      }
     }
   }
 
   return {
-    paste, cancel,
+    cancel,
+    paste: (readClipboard, textOnly, args) => transfer({ readClipboard, textOnly, args }),
+    drop: drop => transfer({ drop }),
     services: {
       $registerPasteEditProvider(handle, selector, metadata) {
-        selectors.set(handle, selector);
+        pasteSelectors.set(handle, selector);
         registrations.set(handle, metadata);
+      },
+      $registerDocumentOnDropEditProvider(handle, selector, metadata) {
+        dropSelectors.set(handle, selector);
+        registrations.set(handle, metadata ?? {});
+      },
+      async $resolveDocumentOnDropFileData(handle, requestId, id) {
+        if (pending?.requestId !== requestId || !pending?.resolve || !pending.handles.has(handle) ||
+            !pending.current()) throw new Error('Expired file drop');
+        const session = pending;
+        const bytes = await session.resolve(id);
+        if (pending !== session || !session.current()) throw new Error('Expired file drop');
+        return bytes;
       },
     },
     invalidate() { if (pending && !pending.current()) cancel(); },
     unregister(handle) {
       if (pending?.handles.has(handle)) cancel();
-      selectors.delete(handle);
+      pasteSelectors.delete(handle);
+      dropSelectors.delete(handle);
       registrations.delete(handle);
     },
   };

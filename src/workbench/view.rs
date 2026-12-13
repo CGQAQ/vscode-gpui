@@ -1,5 +1,6 @@
 mod debug;
 mod extension;
+mod file_drop;
 mod gallery;
 mod hierarchy_view;
 mod hints;
@@ -982,6 +983,15 @@ impl Workbench {
                                         _ => colors.sidebar_text,
                                     };
                                     list_row(ix, selected, colors)
+                                        .when(!dir, |s| {
+                                            s.on_drag(
+                                                file_drop::FileDrag {
+                                                    owner: cx.entity_id(),
+                                                    path: path.clone(),
+                                                },
+                                                |item, _, _, cx| cx.new(|_| item.clone()),
+                                            )
+                                        })
                                         .pl(px(10. + 12. * entry.depth as f32))
                                         .text_color(rgb(color))
                                         .when(dir, |s| {
@@ -1599,6 +1609,7 @@ impl Workbench {
                     .child(view.panel.element()),
             ),
             Tab::Doc(doc) => {
+                let target = doc.editor.entity_id();
                 let mut crumbs = row()
                     .h(px(23.))
                     .flex_shrink_0()
@@ -1630,6 +1641,24 @@ impl Workbench {
                         .pl(px(10.))
                         .relative()
                         .key_context("CodeTextEditor")
+                        .on_drag_move(file_drop::external_move)
+                        .on_drop(
+                            cx.listener(move |app, drag: &file_drop::FileDrag, window, cx| {
+                                if drag.owner == cx.entity_id() {
+                                    app.file_drop(
+                                        target,
+                                        std::slice::from_ref(&drag.path),
+                                        window,
+                                        cx,
+                                    );
+                                }
+                            }),
+                        )
+                        .on_drop(
+                            cx.listener(move |app, drag: &gpui::ExternalPaths, window, cx| {
+                                app.file_drop(target, drag.paths(), window, cx);
+                            }),
+                        )
                         .capture_any_mouse_down(cx.listener(Self::editor_mouse_down))
                         .overflow_hidden()
                         .child(
