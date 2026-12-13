@@ -3,6 +3,7 @@
 import { targetColumn } from './tabs.mjs';
 import { notebookEdits } from './notebook-edits.mjs';
 import { cellTitle } from './notebook-menus.mjs';
+import { createNotebookStatus } from './notebook-status.mjs';
 import { createRenderers } from './notebook-renderers.mjs';
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
@@ -131,7 +132,7 @@ function toModel(book, cell) {
     source: cell.source.split(/\r\n|\r|\n/), eol: cell.source.includes('\r\n') ? '\r\n' : '\n' };
 }
 
-export function createNotebooks({ ext, activate, send, request, report, dispatch, extensions, menusChanged }) {
+export function createNotebooks({ ext, execute, activate, send, request, report, dispatch, extensions, menusChanged }) {
   const serializers = new Map();
   const kernels = new Map();
   const executions = new Map();
@@ -163,6 +164,17 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
   const byPath = path => [...books.values()].find(book => book.path === path);
   let active;
   let visible = new Set();
+  const status = createNotebookStatus({ api, books, visible: book => visible.has(book.id), notify, execute, dispatch, report });
+
+  async function viewport(book, { start, end }) {
+    if (!book.attached || !Number.isSafeInteger(start) || !Number.isSafeInteger(end)
+        || start < 0 || end < start || end > book.cells.length) return;
+    if (book.viewport?.start === start && book.viewport?.end === end) return;
+    book.viewport = { start, end };
+    await ext.ExtHostNotebookEditors.$acceptEditorPropertiesChanged(book.id,
+      { visibleRanges: { ranges: [book.viewport] } });
+    status.sync(book);
+  }
 
   function executionState(cell) {
     if (cell?.cellKind !== CellKind.Code) return;
@@ -215,6 +227,7 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
       change.visibleEditors = [...editors];
     }
     if (Object.keys(change).length) await delta(change);
+    if (change.visibleEditors) status.visibility();
   }
 
   // Every selected group can show a notebook. The editor in the focused
@@ -437,7 +450,8 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
     cell.source = next;
     await ext.ExtHostDocuments.$acceptModelChanged(model.uri,
       { versionId: ++cell.version, changes, eol: model.eol }, true);
-    return changeModel(book, [{ kind: Change.ChangeCellContent, index }]);
+    await changeModel(book, [{ kind: Change.ChangeCellContent, index }]);
+    status.update(book, cell);
   }
 
   function batch(book, event) {
@@ -535,6 +549,7 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
     if (rawEvents.length) changeModel(book, rawEvents, dirty).catch(report);
     executionMenusChanged();
     const updated = new Set([...changed, cell]);
+    for (const target of updated) status.update(book, target);
     for (const target of updated) notify(book, 'output', {
       handle: target.handle, ...cellPreview(book, target, undefined, changed.has(target)), running: !!target.running,
       success: target.internalMetadata?.lastRunSuccess, dirty,
@@ -543,6 +558,7 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
 
   async function close(book) {
     book.closed = true;
+    status.sync(book);
     const next = new Set(visible);
     next.delete(book.id);
     await focus(active === book ? undefined : active, next);
@@ -579,9 +595,9 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
     };
   }
 
-  const applyEdits = notebookEdits({ byPath, request, selection, single, acceptSelections, documents, clean, toModel, cellPreview, renderers, richBudget });
+  const applyEdits = notebookEdits({ status, byPath, request, selection, single, acceptSelections, documents, clean, toModel, cellPreview, renderers, richBudget });
   return {
-    syncEditors, saveTarget, activeContext,
+    syncEditors, saveTarget, activeContext, shutdown: status.shutdown,
     dirtyTargets: () => [...books.values()].filter(b => b.attached && b.dirty).map(b => saveTarget(b.path)),
     contentProviders() {
       // Manifest-only entries must be visible before serializer activation.
@@ -611,10 +627,15 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
       switch (event.op) {
         case 'rendererReady': case 'rendererFailed': case 'rendererMessage': case 'rendererDisabled': case 'kernelMessage':
           return dispatch(renderers.receive(book, event));
+        case 'viewport': return viewport(book, event);
+        case 'statusClick': return status.click(book, event);
         case 'select':
           return acceptSelections(book, Array.isArray(event.selections)
             ? selection(book, event.selections) : single(book, event.index ?? 0));
-        case 'insert': case 'remove': case 'text': return edit(book, event);
+        case 'insert': case 'remove':
+          await edit(book, event);
+          return status.sync(book);
+        case 'text': return edit(book, event);
         case 'run': return dispatch(run(book, event));
         case 'cancel':
           if (book.kernel != null) {
@@ -633,6 +654,7 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
     services: {
       MainThreadNotebookRenderers: renderers.service,
       MainThreadNotebook: {
+        ...status.service,
         $registerNotebookSerializer(handle, _extension, type, options, registration) {
           serializers.set(type, { handle, options, registration });
         },
@@ -692,6 +714,7 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
           if (!cell || book.pendingEdit) return;
           cell.running = true;
           cell.pending = true;
+          status.update(book, cell);
           book.cellRevision++;
           executionMenusChanged();
           executions.set(handle, { book, cell });

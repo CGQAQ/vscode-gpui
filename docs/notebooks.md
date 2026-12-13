@@ -39,6 +39,14 @@ Each cell heading can show its own extension actions from `notebook/cell/title`.
 
 The host evaluates cell conditions separately for each row, including the cell type, language, focus, execution state and outputs. Rows with the same actions share a menu. The host discards stale clicks if the row moves, the notebook changes or the command becomes unavailable.
 
+## Cell status bars
+
+Extensions can register a `notebooks.registerNotebookCellStatusBarItemProvider` for a notebook type or `*`. Its items appear below the cell editor, with higher priorities nearer the left or right edge. Hover for a tooltip or click to run a command. Commands without arguments receive the original `NotebookCell`. Explicit arguments stay in the extension host.
+
+GPUI reports the cells on screen through `NotebookEditor.visibleRanges` and `window.onDidChangeNotebookEditorVisibleRanges`. The host refreshes visible items on cell changes and provider events, cancels outstanding requests as cells leave the viewport and releases cached actions when the provider or notebook closes.
+
+Set `notebook.showCellStatusBar` to `visible` (default), `hidden` or `visibleAfterExecute`. The last option shows status items during execution and after a recorded success or failure.
+
 ## Select and run cells
 
 Click a cell heading to select it. Shift-click another heading to extend the selection. Use ⌘-click on macOS or Ctrl-click on Windows to toggle individual cells. Combine the modifier with Shift to add a range. **Select All** selects the entire notebook.

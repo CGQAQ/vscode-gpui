@@ -134,6 +134,7 @@ export function notebookEdits(context) {
       const result = await request({ type: 'notebookEdits', edits: plans.map(plan => plan.wire) });
       if (!result.ok || plans.some(({ book, wire }) => book.closed || book.revision !== wire.revision)) return false;
       await Promise.all(plans.map(plan => plan.commit(documents)));
+      for (const { book } of plans) context.status.sync(book, true);
       await Promise.all(plans.map(({ book, wire }, i) => {
         if (!wire.splices.length) return;
         const ranges = result.value?.[i];

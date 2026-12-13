@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.167.0
+
+Show extension-provided notebook cell status items with left and right alignment, tooltips, refresh events, viewport tracking and commands.
+
 ## 0.166.0
 
 Support Step Back and Reverse Continue on capable debug adapters, including per-thread controls, keybinding contexts and replay in the Counter sample.

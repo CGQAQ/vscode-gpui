@@ -360,6 +360,13 @@ pub(crate) fn run(cx: &mut App) {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/inline-debug")];
     }
+    if std::env::var_os("CODE_GPUI_NOTEBOOK_STATUS_PROBE").is_some() {
+        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        launch.extensions = vec![
+            base.join("examples/notebook-extension"),
+            base.join("host/test/notebook-status-fixture"),
+        ];
+    }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_CELLS_PROBE").is_some() {
         let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         launch.extensions = vec![
@@ -4185,6 +4192,55 @@ async fn exercise(
         draw(cx, "reopen-editor");
         eprintln!(
             "Verified Reopen Closed Editor, pinned groups, UTF-16 selections, batches and already-open guards."
+        );
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_NOTEBOOK_STATUS_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        let path = root.join("status.gpnb");
+        let cells = (0..30)
+            .map(|i| {
+                json!({
+                    "language":if i==0 {"markdown"} else {"plaintext"}, "text":format!("Cell {i}")
+                })
+            })
+            .collect::<Vec<_>>();
+        fs::write(&path, json!({"cells":cells}).to_string()).unwrap();
+        view.downgrade()
+            .update_in(cx, |app, w, cx| app.open_notebook(&path, w, cx))
+            .unwrap();
+        wait_for!(|app: &Workbench, _: &App| app.notebook_index(&path) == Some(app.active));
+        draw(cx, "");
+        wait_for!(
+            |app: &Workbench, _: &App| matches!(app.tabs.get(app.active), Some(Tab::Notebook(book))
+                if book.has_status(0) && book.has_status(1))
+        );
+        draw(cx, "notebook-cell-status");
+        let [left, right] = view.read_with(cx, |app, _| {
+            let Tab::Notebook(book) = &app.tabs[app.active] else {
+                unreachable!()
+            };
+            assert!(!book.has_status(29));
+            book.status_points(1).unwrap()
+        });
+        assert!(left.x < right.x);
+        click(cx, left.x.into(), left.y.into());
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|line| line.contains(r#"["inspect",1,true]"#)));
+        click(cx, right.x.into(), right.y.into());
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|line| line.contains(r#"["opaque",true,1,0]"#)));
+        view.read_with(cx, |app, _| app.execute("cellStatus.dispose"));
+        wait_for!(
+            |app: &Workbench, _: &App| matches!(app.tabs.get(app.active), Some(Tab::Notebook(book))
+                if !book.has_status(0) && !book.has_status(1))
+        );
+        println!(
+            "Verified visible notebook cell status items, both alignments, original cells, opaque commands and disposal."
         );
         return;
     }

@@ -1,0 +1,8 @@
+{
+  "name": "notebook-status",
+  "publisher": "gpui",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.90.0" },
+  "activationEvents": ["onNotebook:gpui.text-notebook"],
+  "main": "./extension.cjs"
+}

@@ -3,6 +3,7 @@
 mod preview;
 mod renderer;
 mod selection;
+mod status;
 use selection::Selection;
 mod view;
 
@@ -22,6 +23,7 @@ struct Cell {
     rendering: Option<Task<()>>,
     running: bool,
     success: Option<bool>,
+    status: Option<Box<status::Bar>>,
     _subscriptions: [Subscription; 2],
 }
 
@@ -37,6 +39,7 @@ pub(super) struct Notebook {
     next_handle: u64,
     pub(super) selection: Selection,
     scroll: ScrollHandle,
+    viewport: Option<std::ops::Range<usize>>,
     pub(super) revision: u64,
     saving_as: Option<PathBuf>,
     saving: Option<bool>, // whether to close after a successful save
@@ -145,6 +148,7 @@ impl Workbench {
                 for cell in &mut book.cells {
                     cell.running = false;
                     cell.browsers.clear();
+                    cell.status = None;
                 }
             }
         }
@@ -236,6 +240,7 @@ impl Workbench {
             rendering: None,
             running: false,
             success: None,
+            status: None,
             _subscriptions: [change, focus],
         };
         cell.update_previews(data.previews, id, budget, window, cx);
@@ -364,6 +369,7 @@ impl Workbench {
                         cx,
                     ),
                 );
+                book.clear_moved_status();
                 book.changed();
                 book.selection = Selection::single(index, book.cells.len());
                 event
@@ -388,6 +394,7 @@ impl Workbench {
                     i += 1;
                     keep
                 });
+                book.clear_moved_status();
                 book.changed();
                 book.selection = Selection::single(first, book.cells.len());
                 json!({"type":"notebook","op":"remove","id":book.id,"handles":handles})
@@ -606,6 +613,7 @@ impl Workbench {
             book.revision += 1;
             book.dirty |= edit.dirty;
             if structural {
+                book.clear_moved_status();
                 book.selection = book
                     .selection
                     .remap(&edit.before, book.cells.iter().map(|c| c.handle));
@@ -713,6 +721,7 @@ impl Workbench {
                 next_handle,
                 selection,
                 scroll,
+                viewport: None,
                 revision: 0,
                 dirty: false,
                 saving: None,
@@ -778,6 +787,24 @@ impl Workbench {
                     }
                 }
                 cx.notify();
+                return;
+            }
+            Action::Status {
+                index,
+                handle,
+                revision,
+                left,
+                right,
+            } => {
+                if let Some(cell) = book
+                    .cells
+                    .get_mut(index)
+                    .filter(|cell| cell.handle == handle)
+                {
+                    cell.status =
+                        status::Bar::from_update(id, index, handle, revision, left, right);
+                    cx.notify();
+                }
                 return;
             }
             Action::RendererMessage {
@@ -863,6 +890,7 @@ mod tests {
             next_handle: 0,
             selection: Selection::single(0, 0),
             scroll: ScrollHandle::default(),
+            viewport: None,
             revision: 1,
             dirty: true,
             saving: Some(true),

@@ -11,7 +11,7 @@ mod repl;
 mod search;
 mod secondary;
 mod source_control;
-mod status;
+pub(super) mod status;
 mod suggestions;
 mod tab_drag;
 mod testing;

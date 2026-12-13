@@ -74,6 +74,13 @@ pub struct SaveAsSource {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct StatusItem {
+    pub parts: Vec<super::StatusPart>,
+    pub tooltip: Option<String>,
+    pub action: Option<usize>,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct NotebookEvent {
     pub id: String,
     #[serde(flatten)]
@@ -108,6 +115,13 @@ pub enum Action {
         select: bool,
         #[serde(default)]
         selections: Vec<std::ops::Range<usize>>,
+    },
+    Status {
+        handle: u64,
+        index: usize,
+        revision: u64,
+        left: Vec<StatusItem>,
+        right: Vec<StatusItem>,
     },
     RendererMessage {
         renderer_id: Option<String>,

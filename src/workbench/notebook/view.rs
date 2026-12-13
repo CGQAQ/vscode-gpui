@@ -104,6 +104,11 @@ impl Notebook {
                     .map(|(i, button)| notebook_button(offset + i, button, cx)),
             );
         let cell_buttons = app.notebook_cell_buttons(&self.id, width);
+        let visibility = app
+            .settings
+            .at(Some(&self.path), "notebook.showCellStatusBar", "")
+            .as_str();
+        let notebook = self.id.clone();
         let list = div()
             .id(SharedString::from(self.id.clone()))
             .track_scroll(&self.scroll)
@@ -236,6 +241,12 @@ impl Notebook {
                                     .text_color(rgb(colors.text)),
                             ),
                     )
+                    .when_some(
+                        cell.status
+                            .as_deref()
+                            .filter(|bar| bar.visible(visibility, ix, cell)),
+                        |row, bar| row.child(bar.render(app, width, cx)),
+                    )
                     .when(
                         !cell.output.is_empty() || !cell.rendered.is_empty(),
                         |row| {
@@ -306,5 +317,10 @@ impl Notebook {
             }))
             .child(toolbar)
             .child(list)
+            .on_children_prepainted(cx.processor(
+                move |app, _: Vec<gpui::Bounds<gpui::Pixels>>, _, _| {
+                    app.sync_notebook_viewport(&notebook);
+                },
+            ))
     }
 }

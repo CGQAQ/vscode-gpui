@@ -105,6 +105,7 @@ const custom = createCustomEditors({
   storage: URI.joinPath(init.environment.workspaceStorageHome, init.workspace.id).fsPath,
 });
 const notebooks = createNotebooks({
+  execute,
   menusChanged: () => menus.changed(),
   ext, activate, send, request, report, dispatch, extensions: init.extensions.allExtensions,
 });
@@ -166,7 +167,7 @@ const terminalFind = new Set(['focusFind', 'findNext', 'findPrevious', 'hideFind
 const inlineActions = new Map(['trigger', 'showNext', 'showPrevious', 'commit', 'hide', 'acceptNextWord', 'acceptNextLine']
   .map(action => ['editor.action.inlineSuggest.' + action, action]));
 
-async function execute(id, args = []) {
+async function execute(id, args = [], current) {
   if (outputCommands.has(id)) return send({ type: 'outputChannel', op: outputCommands.get(id) });
   if (id === 'workbench.action.editor.nextChange' || id === 'workbench.action.editor.previousChange') {
     return send({ type: 'navigateScmChange', previous: id.endsWith('.previousChange') });
@@ -239,6 +240,7 @@ async function execute(id, args = []) {
   if (id === 'workbench.action.terminal.newWithProfile') return terminals.chooseProfile();
   if (tasks.commands.has(id)) return tasks.commands.get(id)(args[0]);
   await activate('onCommand:' + id);
+  if (current && !current()) return;
   return ext.ExtHostCommands.$executeContributedCommand(id, ...args);
 }
 
@@ -471,6 +473,7 @@ tasks.shutdown();
 scm.quick.shutdown();
 testing.shutdown();
 trees.shutdown();
+notebooks.shutdown();
 for (const finish of requests.values()) finish();
 await terminals.shutdown().catch(report);
 await debug.shutdown()?.catch(report);

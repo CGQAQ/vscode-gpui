@@ -1,7 +1,7 @@
 use super::*;
 use host::{StatusEntry, StatusPart};
 
-pub(super) fn glyphs<'a>(
+pub(in crate::workbench) fn glyphs<'a>(
     parts: impl IntoIterator<Item = &'a StatusPart>,
 ) -> BTreeMap<char, Vec<u8>> {
     let mut glyphs = BTreeMap::new();
@@ -46,7 +46,7 @@ impl Workbench {
         update(&mut self.status, entry);
     }
 
-    pub(super) fn status_label(
+    pub(in crate::workbench) fn status_label(
         &self,
         mut label: Stateful<Div>,
         parts: &[StatusPart],
