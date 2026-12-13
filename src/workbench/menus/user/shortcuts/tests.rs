@@ -1,0 +1,210 @@
+use super::*;
+use std::fs;
+const MAC: OperatingSystem = OperatingSystem::Mac;
+
+fn row(id: &str, keys: &str) -> Row {
+    Row {
+        title: "Example".into(),
+        id: id.into(),
+        when: String::new(),
+        args: None,
+        source: "Default".into(),
+        strokes: parse_strokes(keys, MAC).unwrap_or_default(),
+        slot: None,
+        removed: false,
+    }
+}
+
+#[test]
+fn recorder_round_trips_modifiers_chords_and_punctuation() {
+    for (os, stroke, text) in [
+        (MAC, "cmd-k", "cmd+k"),
+        (MAC, "alt-z", "alt+z"),
+        (MAC, "cmd--", "cmd+-"),
+        (MAC, "ctrl-+", "ctrl++"),
+        (MAC, "cmd-shift-[", "cmd+shift+["),
+        (OperatingSystem::Windows, "ctrl-k", "ctrl+k"),
+        (OperatingSystem::Linux, "ctrl-alt-r", "ctrl+alt+r"),
+        (MAC, "f12", "f12"),
+    ] {
+        let parsed = Keystroke::parse_with_os(stroke, os).unwrap();
+        let result = recorded(&parsed, true, os).unwrap();
+        assert_eq!(key_text(&[result], os), text);
+    }
+    let plain = Keystroke::parse("z").unwrap();
+    assert!(recorded(&plain, false, MAC).is_ok());
+    for invalid in [
+        "z",
+        "shift-v",
+        "space",
+        "shift-space",
+        "shift",
+        "fn-y",
+        "cmd-invalid key",
+    ] {
+        assert!(
+            recorded(&Keystroke::parse_with_os(invalid, MAC).unwrap(), true, MAC).is_err(),
+            "{invalid}"
+        );
+    }
+}
+
+#[test]
+fn detects_both_prefix_directions_and_excludes_unrelated_or_disabled_keys() {
+    let mut single = row("x", "cmd-k");
+    let mut chord = row("y", "cmd-k cmd-s");
+    chord.when = "editorTextFocus".into();
+    assert_eq!(single.conflict(&chord.strokes), Some("Chord prefix"));
+    assert_eq!(
+        chord.conflict(&single.strokes),
+        Some("Starts with these keys")
+    );
+    assert_eq!(chord.conflict(&chord.strokes), Some("Same shortcut"));
+    assert!(chord.conflict(&row("z", "cmd-k cmd-t").strokes).is_none());
+    assert!(chord.matches("@key:cmd+k", MAC));
+    assert!(chord.matches("editor @source:default @command:y", MAC));
+    assert!(!chord.matches("@source:user", MAC));
+    single.removed = true;
+    assert!(single.conflict(&chord.strokes).is_none());
+    assert!(row("unbound", "").conflict(&chord.strokes).is_none());
+}
+
+#[test]
+fn rebinding_moves_only_selected_user_rule_to_last_preserving_bytes() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("keybindings.json");
+    let text = "\u{feff}[\r\n// lead,\r\n {\"command\":\"demo\",\"key\":\"cmd+d\",/* nested */\"args\":{\"q\":\"🦀\",},\"when\":\"editorFocus\"},\r\n {\"command\":\"x\", \"key\":\"cmd+k x\"}, /* comma, */\r\n]\r\n";
+    fs::write(&path, text)?;
+    let file = Profile::read(path.clone())?;
+    let mut target = row("demo", "cmd-d");
+    target.slot = Some(0);
+    let map = file.save(&target, &Edit::Assign("cmd+k x".into()), MAC)?;
+    let output = fs::read_to_string(&path)?;
+    assert!(output.starts_with("\u{feff}[\r\n// lead,"));
+    assert!(output.contains("/* nested */") && output.contains("/* comma, */"));
+    assert!(output.contains("{\"command\":\"x\", \"key\":\"cmd+k x\"}"));
+    assert!(!output.replace("\r\n", "").contains('\n'));
+    let winner = map.matched(&Keys::default(), |_| true).unwrap();
+    assert_eq!(winner.binding.id, "demo");
+    assert_eq!(winner.binding.args, Some(json!({"q":"🦀"})));
+    assert_eq!(winner.strokes, parse_strokes("cmd-k x", MAC).unwrap());
+    Ok(())
+}
+
+#[test]
+fn native_edit_creates_scoped_removal_then_reset_restores_defaults() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("profile/keybindings.json");
+    let target = row("wrap", "alt-z");
+    let map =
+        Profile::read(path.clone())?.save(&target, &Edit::Assign("cmd+k cmd+t".into()), MAC)?;
+    assert_eq!(
+        map.blocked(&Keys::default(), |k| k == target.strokes),
+        Some(1)
+    );
+    assert_eq!(
+        map.matched(&Keys::default(), |k| k.len() == 2)
+            .unwrap()
+            .binding
+            .id,
+        "wrap"
+    );
+    let file = Profile::read(path.clone())?;
+    assert_eq!(file.for_command("wrap"), vec![0, 1]);
+    assert!(file.save(&target, &Edit::Reset, MAC)?.is_empty());
+    assert!(Profile::read(path)?.entries.is_empty());
+    Ok(())
+}
+
+#[test]
+fn scoped_extension_arguments_survive_and_unknown_conditions_are_refused() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("keybindings.json");
+    let mut ext = row("demo.command", "cmd-k x");
+    ext.args = Some(json!({"mode":"chord"}));
+    ext.when = "editorTextFocus && !demo.disabled".into();
+    let file = Profile::read(path.clone())?;
+    assert!(file.save(&ext, &Edit::Assign("cmd+j".into()), MAC).is_err());
+    assert!(!path.exists());
+    ext.when = "editorTextFocus && !editorReadonly".into();
+    let map = file.save(&ext, &Edit::Assign("cmd+j".into()), MAC)?;
+    assert!(
+        map.matched(
+            &Keys {
+                focus: 1,
+                ..Default::default()
+            },
+            |_| true
+        )
+        .is_none()
+    );
+    assert_eq!(
+        map.matched(&Keys::default(), |_| true)
+            .unwrap()
+            .binding
+            .args,
+        ext.args
+    );
+    let file = Profile::read(path)?;
+    assert_eq!(file.entries[0]["command"], "-demo.command");
+    assert_eq!(file.entries[0]["when"], ext.when);
+    Ok(())
+}
+
+#[test]
+fn reset_resolves_aliases_and_preserves_unrelated_or_unrecognized_entries() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("keybindings.json");
+    let text = r#"[
+        {"command":"-workbench.action.files.save","key":"cmd+s"},
+        /* leave */ {"unsupported":"x]y"}, // keep me
+        {"command":"save","key":"cmd+j"}
+    ]"#;
+    fs::write(&path, text)?;
+    let file = Profile::read(path.clone())?;
+    file.save(&row("save", "cmd-s"), &Edit::Reset, MAC)?;
+    let text = fs::read_to_string(path)?;
+    assert!(text.contains("/* leave */") && text.contains("// keep me"));
+    assert_eq!(crate::jsonc::jsonc(&text)?, json!([{"unsupported":"x]y"}]));
+    Ok(())
+}
+
+#[test]
+fn no_overwrite_on_stale_new_malformed_or_linked_profiles() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("keybindings.json");
+    let first = Profile::read(path.clone())?;
+    fs::write(&path, "[]")?;
+    let save = |profile: &Profile| profile.save(&row("save", "cmd-s"), &Edit::Remove, MAC);
+    assert!(save(&first).is_err());
+    let second = Profile::read(path.clone())?;
+    fs::write(&path, "[bad")?;
+    assert!(save(&second).is_err());
+    assert!(Profile::read(path.clone()).is_err());
+    assert_eq!(fs::read_to_string(&path)?, "[bad");
+    #[cfg(unix)]
+    {
+        let link = dir.path().join("link");
+        let file = Profile::read(link.clone())?;
+        std::os::unix::fs::symlink(&path, &link)?;
+        assert!(save(&file).is_err());
+        assert!(Profile::read(link).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn hidden_rules_are_never_silently_deleted_by_reset() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("keybindings.json");
+    let text = r#"[{"command":"save","key":"[KeyA]"}, 23]"#;
+    fs::write(&path, text)?;
+    let file = Profile::read(path.clone())?;
+    let target = row("save", "cmd-s");
+    assert!(file.save(&target, &Edit::Reset, MAC).is_err());
+    assert_eq!(fs::read_to_string(&path)?, text);
+    file.save(&target, &Edit::Remove, MAC)?;
+    let updated = Profile::read(path)?;
+    assert_eq!(updated.entries[..2], file.entries);
+    Ok(())
+}

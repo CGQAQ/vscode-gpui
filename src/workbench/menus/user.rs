@@ -2,6 +2,7 @@
 //! bind arbitrary commands to the user's keystrokes.
 use super::*;
 use gpui::KeyBindingContextPredicate as Predicate;
+pub(in crate::workbench) mod shortcuts;
 
 #[derive(Default)]
 pub(super) struct Bindings(Vec<Rule>);
@@ -91,41 +92,7 @@ fn default_matches(shortcut: &Shortcut, os: OperatingSystem) -> bool {
         || COMMANDS
             .iter()
             .any(|(command, _, keys)| *command == id && matches(keys))
-        || matches(match id {
-            "cursorLeft" => "left",
-            "cursorRight" => "right",
-            "cursorUp" => "up",
-            "cursorDown" => "down",
-            "cursorLeftSelect" => "shift-left",
-            "cursorRightSelect" => "shift-right",
-            "cursorUpSelect" => "shift-up",
-            "cursorDownSelect" => "shift-down",
-            "cursorPageUp" => "pageup",
-            "cursorPageDown" => "pagedown",
-            "cursorHome" => "home",
-            "cursorEnd" => "end",
-            "cursorHomeSelect" => "shift-home",
-            "cursorEndSelect" => "shift-end",
-            "cursorTop" if os == OperatingSystem::Mac => "cmd-up",
-            "cursorBottom" if os == OperatingSystem::Mac => "cmd-down",
-            "cursorTopSelect" if os == OperatingSystem::Mac => "cmd-shift-up",
-            "cursorBottomSelect" if os == OperatingSystem::Mac => "cmd-shift-down",
-            "cursorTop" => "ctrl-home",
-            "cursorBottom" => "ctrl-end",
-            "cursorTopSelect" => "ctrl-shift-home",
-            "cursorBottomSelect" => "ctrl-shift-end",
-            "tab" => "tab",
-            "undo" => "cmd-z",
-            "redo" if os == OperatingSystem::Windows => "ctrl-y",
-            "redo" => "cmd-shift-z",
-            "editor.action.selectAll" => "cmd-a",
-            "editor.action.clipboardCutAction" => "cmd-x",
-            "editor.action.clipboardCopyAction" => "cmd-c",
-            "editor.action.clipboardPasteAction" => "cmd-v",
-            "actions.find" => "cmd-f",
-            "editor.action.startFindReplaceAction" => "cmd-alt-f",
-            _ => return false,
-        })
+        || shortcuts::extra_keys(os).any(|(command, key)| id == command && matches(key))
 }
 
 fn normalized(value: &str) -> String {
@@ -143,6 +110,7 @@ impl Rule {
                 args: value.get("args").cloned(),
                 key,
                 enabled: u32::MAX,
+                ..Default::default()
             },
             os,
         )?;
@@ -498,9 +466,8 @@ pub(super) fn alias(id: &str) -> Option<&'static str> {
         PROFILE_EXPORT => PROFILE_EXPORT,
         "workbench.action.openSettingsJson" => "settings.user",
         "workbench.action.openWorkspaceSettingsFile" => "settings.workspace",
-        "workbench.action.openGlobalKeybindingsFile" | "workbench.action.openGlobalKeybindings" => {
-            "keybindings"
-        }
+        "workbench.action.openGlobalKeybindingsFile" => "keybindings",
+        shortcuts::OPEN => shortcuts::OPEN,
         "workbench.action.files.newUntitledFile" => "new",
         "workbench.action.files.openFile" => "open",
         "workbench.action.files.openFolder" => "folder",
@@ -769,6 +736,7 @@ mod tests {
                     key: "cmd-s".into(),
                     args: None,
                     enabled: 0xffff,
+                    ..Default::default()
                 },
                 MAC,
             )

@@ -13,6 +13,7 @@ pub(super) use scm::{ScmCommand, ScmTarget};
 use std::time::Instant;
 pub(super) use title::TitleArt;
 pub(super) use tree::{TreeCommand, TreeTarget};
+pub(super) use user::shortcuts;
 
 #[derive(Clone, Debug, PartialEq, gpui::Action)]
 #[action(no_json)]
@@ -118,6 +119,14 @@ impl Contributions {
                 return;
             }
             let _ = owner.update(cx, |wb, cx| {
+                // A recorder must consume the chord before text input, user
+                // rules, extension commands or the global keymap can see it.
+                if wb.shortcuts_key(&event.keystroke, window, cx) {
+                    wb.contributions.pending = None;
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    return;
+                }
                 // Bound cursor actions can consume the event before key capture.
                 if let Some(editor) = wb.tabs.get(wb.active).and_then(Tab::editor)
                     && editor.focus_handle(cx).is_focused(window)
@@ -130,6 +139,16 @@ impl Contributions {
                     wb.zen.escape = None;
                 }
                 if event.input_preference == gpui::InputPreference::CharacterInput {
+                    // A chord may deliberately end in a printable key. Only
+                    // resume a live chord from the same focused control.
+                    if wb.contributions.pending.as_ref().is_some_and(|p| {
+                        p.focus == window.focused(cx)
+                            && p.started.elapsed() < Duration::from_secs(5)
+                    }) && wb.extension_key(&event.keystroke, window, cx)
+                    {
+                        window.prevent_default();
+                        cx.stop_propagation();
+                    }
                     return;
                 }
                 if wb.comment_key(&event.keystroke, window, cx)
@@ -891,6 +910,7 @@ impl Workbench {
         {
             0
         } else if self.search.focused(window, cx)
+            || matches!(self.tabs.get(self.active), Some(Tab::Shortcuts(page)) if page.query.focus_handle(cx).is_focused(window))
             || matches!(self.tabs.get(self.active), Some(Tab::Search(page)) if page.search.focused(window, cx))
             || (self.bottom_visible
                 && self.bottom == Bottom::Problems

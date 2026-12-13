@@ -31,6 +31,8 @@ test('menu conditions use platform keys, config, editor state and live setContex
   assert.equal(initial.title[0].id, 'menus.inspect');
   assert.equal(initial.bindings[0].key, process.platform === 'darwin' ? 'cmd-alt-e' : 'ctrl-alt-e');
   assert.equal(initial.bindings[1].key, process.platform === 'darwin' ? 'cmd-k cmd-7' : 'ctrl-k ctrl-7');
+  assert.equal(initial.bindings[1].owner, 'gpui.test-menus');
+  assert.equal(initial.bindings[1].when, 'editorTextFocus && !editorReadonly');
   assert.equal(initial.bindings[3].enabled, 0xc000c);
   h.command('menus.enable');
   await h.next('menus'); // languages set

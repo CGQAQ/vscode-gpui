@@ -174,6 +174,10 @@ fn main() -> Result<()> {
                 Menu::new("Code GPUI").items([
                     item("Command Palette…", "commands"),
                     item("Settings…", "settings"),
+                    item(
+                        "Keyboard Shortcuts…",
+                        "workbench.action.openGlobalKeybindings",
+                    ),
                     item("Keyboard Shortcuts (JSON)…", "keybindings"),
                     item("Color Theme…", "theme"),
                     item("File Icon Theme…", "workbench.action.selectIconTheme"),

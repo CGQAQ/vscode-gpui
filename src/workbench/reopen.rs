@@ -57,6 +57,7 @@ enum Editor {
         mode: Option<String>,
     },
     Settings,
+    Shortcuts,
     // Re-run the query against current buffers and roots. Search text and
     // results are never persisted in session history.
     #[serde(skip)]
@@ -99,7 +100,7 @@ impl Editor {
 
     fn same_as(&self, other: &Self) -> bool {
         match (self, other) {
-            (Self::Settings, Self::Settings) => true,
+            (Self::Settings, Self::Settings) | (Self::Shortcuts, Self::Shortcuts) => true,
             (Self::Search(a), Self::Search(b)) => a == b,
             (Self::Extension { id, .. }, Self::Extension { id: other, .. }) => {
                 id.eq_ignore_ascii_case(other)
@@ -219,6 +220,7 @@ impl Workbench {
                 }
             }
             Tab::Settings(_) => Editor::Settings,
+            Tab::Shortcuts(_) => Editor::Shortcuts,
             Tab::Search(page) => match page.path() {
                 Some(path) => Editor::SavedSearch {
                     path: path.to_owned(),
@@ -315,6 +317,12 @@ impl Workbench {
                     w,
                     cx,
                 );
+            }
+            Editor::Shortcuts => {
+                if self.tabs.iter().any(|tab| matches!(tab, Tab::Shortcuts(_))) {
+                    return false;
+                }
+                self.show_shortcuts(w, cx);
             }
             Editor::Settings => {
                 if self.tabs.iter().any(|tab| matches!(tab, Tab::Settings(_))) {

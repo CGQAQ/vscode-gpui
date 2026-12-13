@@ -228,7 +228,13 @@ pub(crate) fn run(cx: &mut App) {
         let launch = sticky_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
     }
-    if std::env::var_os("CODE_GPUI_HISTORY_PROBE").is_some() {
+    let shortcuts = std::env::var_os("CODE_GPUI_SHORTCUTS_PROBE").is_some();
+    if shortcuts {
+        menus::shortcuts::probe::PROFILE
+            .set(project.path().join("shortcut-profile"))
+            .unwrap();
+    }
+    if shortcuts || std::env::var_os("CODE_GPUI_HISTORY_PROBE").is_some() {
         let launch = Launch::from_args([
             "--disable-extensions".into(),
             root.clone().into_os_string(),
@@ -1390,6 +1396,10 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    if std::env::var_os("CODE_GPUI_SHORTCUTS_PROBE").is_some() {
+        menus::shortcuts::probe::exercise(&view, cx, draw, key);
+        return;
+    }
     if std::env::var_os("CODE_GPUI_GIT_ACTIONS_PROBE").is_some() {
         git_actions_probe::exercise(&view, &root, cx, key).await;
         return;

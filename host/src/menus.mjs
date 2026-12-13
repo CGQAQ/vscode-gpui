@@ -105,7 +105,7 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
     for (const entry of many(contributes.keybindings)) {
       if (typeof entry?.command !== 'string' || entry.command.startsWith('-')) continue;
       const key = shortcut(entry);
-      if (key) bindings.push({ id: entry.command, key, args: entry.args, when: entry.when });
+      if (key) bindings.push({ id: entry.command, key, args: entry.args, when: entry.when, owner: extension.identifier?.value });
     }
   }
   let shareProviderCount = 0;
@@ -297,7 +297,10 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
     send({
       type: 'menus', notebook, panel: state.panel, tab: menus.has('editor/title/context'), explorer: menus.has('explorer/context'), path: provider ? undefined : path, virtualUri,
       diffUri, palette, editor: build('editor/context'), title: currentTitle,
-      bindings: bindings.map(({ id, key, args, when }) => ({ id, key, args, enabled: (mask(when) & enabled(id)) >>> 0 })),
+      bindings: bindings.map(({ id, key, args, when, owner }) => ({
+        id, key, args, owner, when: typeof when === 'string' ? when : undefined,
+        enabled: (mask(when) & enabled(id)) >>> 0,
+      })),
     });
   }
 

@@ -4,6 +4,10 @@ use anyhow::{Context as _, Result, ensure};
 use std::fs;
 
 pub(super) fn profile() -> Result<PathBuf> {
+    #[cfg(feature = "smoke")]
+    if let Some(path) = menus::shortcuts::probe::PROFILE.get() {
+        return Ok(path.clone());
+    }
     std::env::var_os("CODE_GPUI_DATA_DIR")
         .map(PathBuf::from)
         .or_else(|| std::env::home_dir().map(|p| p.join(".code-gpui")))

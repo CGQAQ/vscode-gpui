@@ -1,10 +1,10 @@
 # Code GPUI roadmap
 
-**Current release** [0.294.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.295.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
 
-**Next up** · Record keyboard shortcuts and review conflicts before changing a profile.
+**Next up** · Stage, unstage or revert a selected change from a Git comparison and verify the working tree and index independently.
 
 ## Where we stand
 
@@ -19,7 +19,7 @@
 Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
 
 <!-- trace:start -->
-At **0.294.0**, integration tests called **458/469 workbench methods** and 360/428 extension-host methods. That leaves 0 missing handlers and 11 registered workbench methods without a recorded test call.
+At **0.295.0**, integration tests called **458/469 workbench methods** and 360/428 extension-host methods. That leaves 0 missing handlers and 11 registered workbench methods without a recorded test call.
 <!-- trace:end -->
 
 Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
@@ -37,12 +37,13 @@ The 11 untraced methods have separate service tests. Six use local state, shared
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Keyboard shortcuts** — Record a chord and inspect conflicts before saving a profile binding.
-2. **Partial staging** — Review and stage individual changes and verify the working tree and index separately.
-3. **Replacement previews** — Select individual matches or files in a preview. Check cancellation and changes made during review.
+1. **Partial staging** — Review and stage individual changes and verify the working tree and index separately.
+2. **Replacement previews** — Select individual matches or files in a preview. Check cancellation and changes made during review.
+3. **Git conflicts** — Compare base, current and incoming versions, edit the result and resolve one file without touching other changes.
 
 ## Recent milestones
 
+- [x] **0.295** · [Record keyboard shortcuts](README.md#record-a-keyboard-shortcut), review exact and prefix conflicts, then save, remove or reset a profile binding.
 - [x] **0.294** · [Filter files by workspace folder](README.md#exclude-files-from-explorer-and-search) in Explorer, Quick Open, Search and Search Editors. Override patterns or bypass configured excludes for a search.
 - [x] **0.293** · [Fetch, pull, push and manage stashes](README.md#sync-a-branch-or-save-work-in-a-stash) for the selected Git repository. Review the branch, destination and operation before approving.
 - [x] **0.292** · [Navigate with the minimap](README.md#navigate-with-the-minimap) in each source pane. Drag or click to scroll and inspect diagnostic and Git markers.
@@ -133,7 +134,7 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 | [Explorer and search](src/workbench/explorer.rs) | Per-file replacement previews. | Resolve name collisions across roots. Cancel a search and replace only the reviewed matches. |
 | [Git](src/workbench/source_control.rs) | Partial staging and three-way conflict resolution. | Use two local clones. Resolve or abort a merge without losing unrelated edits. |
 | [Debugging and testing](host/src/debug) | Debugger-launched terminals, generated-source breakpoints and detailed coverage. | Check process exit and cancellation, pause in generated code and clear stale line coverage after a rerun. |
-| [Settings](src/workbench/settings.rs) | Extension settings, folder and language overrides, keyboard shortcut recording and conflict review. | Show which scope supplied a value. Reset it and resolve a conflicting chord. |
+| [Settings](src/workbench/settings.rs) | Extension settings, folder and language overrides. | Show which scope supplied a value. Reset it and resolve a conflicting chord. |
 | [Languages](src/workbench/syntax_tokens.rs) | Contributed TextMate grammars and injections alongside semantic highlighting. | Install a grammar-only extension and check embedded scopes, theme changes and removal. |
 | [Tasks and terminals](docs/tasks.md) | Task configuration, approved folder-open tasks, terminal profiles and editor terminals. | Verify the selected folder, environment and shell. A declined task must never start. |
 | [Extensions and webviews](src/webview.rs) | Profile installs, version selection, rollback, bulk updates and broader browser-worker compatibility. | Test two profiles, a failed dependency update, webview focus, IME, restored state and disposal. |

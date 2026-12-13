@@ -142,8 +142,10 @@ pub struct Change {
     pub selection: Option<EditSelection>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Default)]
 pub struct Binding {
+    pub owner: Option<String>,
+    pub when: Option<String>,
     pub id: String,
     pub key: String,
     pub enabled: u32,

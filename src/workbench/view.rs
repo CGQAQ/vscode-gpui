@@ -1186,7 +1186,7 @@ impl Workbench {
                 colors.link,
             )
             .into_any_element(),
-            Tab::Settings(_) => icon(
+            Tab::Settings(_) | Tab::Shortcuts(_) => icon(
                 self.product_icons
                     .get("settings-gear", icons::SETTINGS_GEAR),
                 16.,
@@ -1887,6 +1887,7 @@ impl Workbench {
                 ),
             Tab::Search(page) => area.child(self.search_editor_view(page, width, cx)),
             Tab::Settings(page) => area.child(self.preferences_view(page, cx)),
+            Tab::Shortcuts(page) => area.child(self.shortcuts_view(page, width, cx)),
             Tab::Extension(page) => area.child(self.extension_view(page, cx)),
             Tab::Custom(editor) => {
                 let Some(nav) = editor.navigation.as_ref() else {

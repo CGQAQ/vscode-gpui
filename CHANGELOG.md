@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.295.0
+
+Add a native Keyboard Shortcuts editor with chord recording, conflict review and guarded JSONC updates. Keep the JSON editor available for custom conditions and arguments.
+
 ## 0.294.0
 
 Add folder-aware exclusion settings to Explorer, Quick Open, Find in Files and Search Editors. Handle sibling conditions and ignore files. Keep manual filters when the user disables configured exclusions.

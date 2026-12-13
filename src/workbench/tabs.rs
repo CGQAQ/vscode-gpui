@@ -28,6 +28,7 @@ impl Tab {
             Self::Search(page) => format!("search:{}", page.id()),
             Self::Notebook(book) => format!("notebook:{}", book.id),
             Self::Settings(_) => "settings".into(),
+            Self::Shortcuts(_) => "keybindings".into(),
             Self::Extension(page) => format!("extension:{}", page.listing.id),
         }
     }
@@ -51,6 +52,7 @@ impl Tab {
                 json!({"kind":"notebook","path":book.path,"uri":book.untitled_uri,"viewType":book.view_type,"notebookId":book.id})
             }
             Self::Settings(_) => json!({"kind":"settings"}),
+            Self::Shortcuts(_) => json!({"kind":"keybindings"}),
             Self::Search(_) => json!({"kind":"searchEditor"}),
             Self::Extension(_) => json!({"kind":"extension"}),
         };

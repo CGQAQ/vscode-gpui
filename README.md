@@ -274,7 +274,13 @@ Run **Search Settings and Commands with Extension...** when a provider is availa
 
 Press **⌘,** or click the gear to search common settings. Choose **User** or **Workspace** before changing a value. Changes apply to the selected scope immediately. Use **Open JSON** to edit other options, including language overrides. The editor honors `editor.tabSize` and `editor.insertSpaces`. In a saved workspace, the Workspace tab updates the `settings` block of the `.code-workspace` file. Each folder’s `.vscode/settings.json` can override indentation, auto save and format on type. Open tabs with duplicate filenames show their directories.
 
-**⌘K then ⌘S** opens the profile’s `keybindings.json`. For example, use the array below to add a two-step shortcut. Saved changes reload automatically.
+### Record a keyboard shortcut
+
+Open **Keyboard Shortcuts** with **⌘K then ⌘S** on macOS or **Ctrl+K then Ctrl+S** on Windows. Search by title, `@command:wrap` or `@source:user`. Press **Alt+K** to search by recording a shortcut. Move to a command and press **Enter** to record one or two keystrokes. Press **Enter** again to review matching shortcuts, including chords that start with the same keys. Check the listed conditions. Two bindings may apply in different contexts.
+
+Use **⌘Enter** or **Ctrl+Enter** to save to this profile, **Escape** to cancel or **F5** to reload after an external change. Delete removes or restores one binding. Shift+Delete resets a command. Resolving conflicts is up to you. The review shows up to 100 conflicts and the operating system can intercept reserved shortcuts.
+
+Use **Preferences: Open Keyboard Shortcuts (JSON)** for custom conditions or arguments. For example, add this two-step shortcut to the profile’s `keybindings.json`. Saved changes reload automatically.
 
 ```json
 [

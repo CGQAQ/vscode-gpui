@@ -175,9 +175,14 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     (
+        menus::shortcuts::OPEN,
+        "Preferences: Open Keyboard Shortcuts",
+        "cmd-k cmd-s",
+    ),
+    (
         "keybindings",
         "Preferences: Open Keyboard Shortcuts (JSON)",
-        "cmd-k cmd-s",
+        "",
     ),
     ("theme", "Preferences: Color Theme", "cmd-k cmd-t"),
     (
@@ -1452,6 +1457,7 @@ enum Tab {
     Diff(Box<diff::DiffEditor>, u64),
     Extension(Box<details::ExtensionPage>),
     Settings(settings::Page),
+    Shortcuts(Box<menus::shortcuts::Page>),
     Web(Box<WebPane>),
     Custom(Box<custom::CustomEditor>),
     Notebook(Box<notebook::Notebook>),
@@ -1476,6 +1482,7 @@ impl Tab {
             | Self::Web(_)
             | Self::Notebook(_)
             | Self::Extension(_)
+            | Self::Shortcuts(_)
             | Self::Settings(_) => None,
         }
     }
@@ -1487,6 +1494,7 @@ impl Tab {
             Self::Virtual(doc) => &doc.title,
             Self::Extension(page) => &page.title,
             Self::Settings(_) => "Settings",
+            Self::Shortcuts(_) => "Keyboard Shortcuts",
             Self::Search(page) => &page.title,
             Self::Web(view) => &view.title,
             Self::Browser(page) => &page.title,
@@ -1968,6 +1976,7 @@ impl Workbench {
             "commands" => self.show_commands(window, cx),
             "workbench.trust.manage" => self.manage_trust(window, cx),
             "settings" => self.show_preferences(window, cx),
+            menus::shortcuts::OPEN => self.show_shortcuts(window, cx),
             PROFILE_IMPORT | PROFILE_EXPORT => {
                 if self.require_trust(cx) && (self.host.is_some() || self.start_host(window, cx)) {
                     self.execute(cmd.0);
