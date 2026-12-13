@@ -1,14 +1,16 @@
 import { Worker } from 'node:worker_threads';
 import { Limiter } from 'vs/base/common/async.js';
+import { CancellationToken } from 'vs/base/common/cancellation.js';
+import { MainThreadDocumentDiff } from 'vs/workbench/api/browser/mainThreadDocumentDiff.js';
 import { Event } from 'vs/base/common/event.js';
 import { PositionOffsetTransformer } from 'vs/editor/common/core/text/positionToOffset.js';
 import { StructuralDiffs } from 'vs/editor/contrib/structuralDiff/common/structuralDiff.js';
 
 const workers = new Limiter(2);
 
-async function compare(original, modified, options, token) {
+async function compare(original, modified, options, token, documentDiff = false) {
   if (token.isCancellationRequested) return;
-  const worker = new Worker(STRUCTURAL_DIFF_WORKER, { eval: true, workerData: { original, modified, options } });
+  const worker = new Worker(STRUCTURAL_DIFF_WORKER, { eval: true, workerData: { original, modified, options, documentDiff } });
   const cancellation = token.onCancellationRequested(() => worker.terminate());
   try {
     return await new Promise((resolve, reject) => {
@@ -20,6 +22,27 @@ async function compare(original, modified, options, token) {
     cancellation.dispose();
     await worker.terminate();
   }
+}
+
+// workspace.getTextDiff works on two open TextDocuments. Snapshot the
+// actual models before queuing the worker, without touching disk or focus.
+export function createDocumentDiff(docs, notebooks) {
+  function text(uri) {
+    if (uri.scheme === 'file') {
+      if (uri.authority || uri.query || uri.fragment) return;
+      return docs.text(uri.fsPath) ?? docs.diffDocument(uri.fsPath)?.text;
+    }
+    const doc = docs.virtual.get(uri.toString());
+    return doc ? (doc.expired ? undefined : doc.text) : notebooks.cellText(uri);
+  }
+
+  return new MainThreadDocumentDiff({}, {
+    computeDiff(before, after, options) {
+      const a = text(before), b = text(after);
+      if (a === undefined || b === undefined) return null;
+      return workers.queue(() => compare(a, b, options, CancellationToken.None, true));
+    },
+  });
 }
 
 // StructuralDiffs validates both the provider's tree and its coverage of

@@ -27,6 +27,7 @@ import { createThemes } from './themes.mjs';
 import { createTabs } from './tabs.mjs';
 import { createDataChannels } from './data-channels.mjs';
 import { createDiff } from './diff.mjs';
+import { createDocumentDiff } from './structural-diff.mjs';
 import { setup } from './extensions.mjs';
 import { createLanguageStatus } from './language-status.mjs';
 import { workspaceSaves } from './workspace-save.mjs';
@@ -430,6 +431,7 @@ const services = {
   ...docs.services, ...ui.services,
   MainThreadTextEditors: { ...docs.services.MainThreadTextEditors, $getDiffInformation: scm.quick.info.getDiffInformation },
   MainThreadEditorTabs: tabs.service,
+  MainThreadDocumentDiff: createDocumentDiff(docs, notebooks),
   MainThreadTimeline: timeline.service,
   MainThreadDecorations: fileDecorations.service,
   ...createAccounts({ ext, activate, request }),

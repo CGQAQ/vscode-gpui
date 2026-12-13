@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.231.0
+
+Connect MainThreadDocumentDiff to the pinned advanced diff worker. Compare live files, provider documents, comparison snapshots and notebook cells with UTF-16 ranges, trim options, moves and cancellation.
+
 ## 0.230.0
 
 Measure extHost.protocol.ts on both sides of the pinned RPC connection. Check the live method table against the TypeScript declarations, flag simple stubs separately and record method dispatches from integration tests.

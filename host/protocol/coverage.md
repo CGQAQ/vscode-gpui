@@ -9,7 +9,7 @@ Project scope excludes built-in Chat, agent comments, code mapping, the GitHub s
 
 | Receiver | Registered / declared | In scope | In scope for review |
 | --- | ---: | ---: | ---: |
-| MainContext | 331/564 | 329/473 | 21 |
+| MainContext | 332/564 | 330/473 | 21 |
 | ExtHostContext | 495/495 | 428/428 | Upstream |
 
 ## Main thread
@@ -28,7 +28,6 @@ The following table lists gaps in project scope. Interfaces without dollar-prefi
 | MainThreadComments | 0/9 | $createCommentThread, $deleteCommentThread, $hideCommentThread, $registerCommentController, $revealCommentThread, $unregisterCommentController, $updateCommentControllerFeatures, $updateCommentThread, $updateCommentingRanges |  |
 | MainThreadCustomEditors | 5/6 | $onDidChangeCustomTextEditorSelection |  |
 | MainThreadDebugService | 17/21 | $registerDebugVisualizer, $registerDebugVisualizerTree, $unregisterDebugVisualizer, $unregisterDebugVisualizerTree | $registerDebugAdapterDescriptorFactory (empty), $registerDebugTypes (empty), $sessionCached (empty), $unregisterDebugAdapterDescriptorFactory (empty) |
-| MainThreadDocumentDiff | 0/1 | $computeDocumentDiff |  |
 | MainThreadDocuments | 2/3 | $tryCreateDocument |  |
 | MainThreadDownloadService | 0/1 | $download |  |
 | MainThreadEditorInsets | 0/5 | $createEditorInset, $disposeEditorInset, $postMessage, $setHtml, $setOptions |  |
