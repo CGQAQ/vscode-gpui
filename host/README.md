@@ -179,6 +179,8 @@ The `editorInsets` proposal renders webviews in visible native text editors, inc
 
 Cross-extension token counting uses the approved model or tool invocation as its lifetime. Cancelling the request, changing access, disposing a model or completing a tool invocation invalidates outstanding counts and retained callbacks. String counts use the pinned proxy. Typed messages keep their original content in the local adapter. Listener exceptions reported by both runtime and error services produce one attributed notification when the message and stack match.
 
+For independent authentication providers, `Accounts: Sign Out...` and `_signOutOfAccount` share a confirmation flow with per-session revalidation. Provider disposal cancels outstanding prompts. Access grants are scoped to the requesting extension, provider, account, session and scopes. A newly created session with broader permissions needs fresh consent. Removal failures omit provider error text. No built-in login provider or OAuth callback is installed.
+
 The `workspaceFolderLocations` proposal exposes the primary URI for each root after the first location subscription. Display names for locations come from their paths. Custom names on the workspace folders themselves remain unchanged.
 
 Extensions using `shareProvider` can offer [Share](src/share.mjs) from the command palette. Selection changes cancel pending requests. [External URI openers](src/uri-openers.mjs) can handle HTTP and HTTPS links through a native picker. Browser launches still require HTTPS and approval, and handling a link never executes a command URI.

@@ -136,6 +136,10 @@ When an extension opens a multi-select Quick Pick, click a row or use **Space** 
 
 When an extension requests a temporary download, check the HTTPS origin or local file in the prompt. **Allow Once** covers a single transfer of up to 16 MiB. Use **Cancel** in progress notifications to stop it. The workbench leaves the file closed and removes unchanged temporary copies on normal exit. A forced quit can leave a temporary file behind.
 
+## Extension accounts
+
+When an installed extension declares an authentication provider, **Accounts: Sign Out...** lists the available providers and accounts. Review the selected account, number of sessions and extensions granted access in this window. Confirming asks the provider to end the listed sessions. Removing several sessions can partially succeed if the provider fails during sign-out.
+
 ## Compare text embeddings
 
 If an installed extension provides embeddings, run **Compare Text Embeddings...** and choose the provider. Type two short samples, then review the provider, model and amount of text. **Preview Text** shows up to 1,024 characters. **Allow Once** sends both samples to that provider, which may use an external service. Code GPUI displays their cosine similarity. A score near 1 means that the provider gave the samples very similar vectors.

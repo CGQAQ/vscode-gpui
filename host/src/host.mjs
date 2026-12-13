@@ -150,6 +150,8 @@ const notebooks = createNotebooks({
   ext, activate, send, request, report, dispatch, extensions: init.extensions.allExtensions,
 });
 
+const accounts = createAccounts({ ext, activate, request, ui, send, extensions: init.extensions.allExtensions });
+builtinCommands.push(...accounts.contributions);
 const profiles = createProfiles({ ext, activate, extensions: init.extensions.allExtensions, ui, request, send, settings, profileStorage });
 builtinCommands.push(...profiles.contributions);
 if (init.extensions.allExtensions.some(e => e.enabledApiProposals?.includes('shareProvider'))) {
@@ -347,6 +349,7 @@ async function execute(id, args = [], current) {
   if (runtime.commands.has(id)) return runtime.commands.get(id)();
   if (notebooks.commands.has(id)) return notebooks.commands.get(id)(args[0]);
   if (reviews.commands.has(id)) return reviews.commands.get(id)(args[0]);
+  if (accounts.commands.has(id)) return accounts.commands.get(id)(args[0]);
   if (outputCommands.has(id)) return send({ type: 'outputChannel', op: outputCommands.get(id) });
   if (id === 'workbench.action.editor.nextChange' || id === 'workbench.action.editor.previousChange') {
     return send({ type: 'navigateScmChange', previous: id.endsWith('.previousChange') });
@@ -517,7 +520,7 @@ const services = {
   MainThreadTimeline: timeline.service,
   MainThreadComments: reviews.service,
   MainThreadDecorations: fileDecorations.service,
-  ...createAccounts({ ext, activate, request }),
+  ...accounts.services,
   MainThreadTreeViews: trees.service,
   MainThreadConfiguration: settings.service,
   MainThreadLocalization: createLocalization(init.extensions.allExtensions, init.environment.appLanguage),
@@ -534,6 +537,7 @@ const services = {
       ...timelineCommands, ...providerCommands, ...reviews.commands.keys(), ...notebooks.commands.keys(), 'workbench.action.selectProductIconTheme', '_workbench.pickWorkspaceFolder',
       ...tasks.commands.keys(), ...testing.commands.keys(), 'scm.openChanges', 'workbench.action.editor.nextChange', 'workbench.action.editor.previousChange',
       ...[...views.values()].map(view => 'workbench.view.extension.' + view.container),
+      ...accounts.commands.keys(),
       'editor.action.wordHighlight.next', 'editor.action.wordHighlight.prev', 'editor.action.wordHighlight.trigger',
       'editor.action.smartSelect.expand', 'editor.action.smartSelect.grow', 'editor.action.smartSelect.shrink',
       'workbench.action.terminal.newWithProfile', 'workbench.action.terminal.showQuickFixes', 'workbench.action.terminal.triggerSuggest', ...terminalFind,

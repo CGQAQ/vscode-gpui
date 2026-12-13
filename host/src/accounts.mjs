@@ -1,8 +1,23 @@
+import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
+
+const signOutCommand = 'codeGPUI.accounts.signOut';
+const sessionKey = session => JSON.stringify([
+  session.id, session.account.id, session.account.label, [...session.scopes].sort(), session.authorizationServer,
+]);
+
 // Keep authorizations in the current host only. Tokens belong to the
 // extension's provider and never enter the workbench consent dialog.
-export function createAccounts({ ext, activate, request }) {
+export function createAccounts({ ext, activate, request, ui, send, extensions }) {
   const auth = ext.ExtHostAuthentication;
   const providers = new Map();
+  const declared = new Map();
+  for (const extension of extensions) {
+    const declarations = extension.contributes?.authentication;
+    if (!Array.isArray(declarations)) continue;
+    for (const item of declarations) {
+      if (typeof item?.id === 'string' && typeof item.label === 'string') declared.set(item.id, item.label);
+    }
+  }
   let pending = Promise.resolve();
 
   function secret(extension, operation) {
@@ -21,7 +36,37 @@ export function createAccounts({ ext, activate, request }) {
     if (!entry) throw new Error('No authentication provider registered for ' + id);
     return entry;
   }
-  return {
+  async function ensureProvider(id) {
+    if (!providers.has(id)) await activate('onAuthenticationRequest:' + id);
+    provider(id);
+  }
+  function check(entry, token) {
+    if (entry !== providers.get(entry.id) || token?.isCancellationRequested) throw new Error('Sign-in cancelled');
+  }
+  function invalidate(entry) {
+    entry.source.dispose(true);
+    entry.source = new CancellationTokenSource();
+  }
+  async function sessionsFor(entry, scopes, options = {}) {
+    const token = entry.source.token;
+    const sessions = await auth.$getSessions(entry.id, scopes, options);
+    check(entry, token);
+    return sessions.filter(session => !options.account || options.account.id === session.account.id);
+  }
+  // Code OSS's SignOutOfAccountAction and MainThreadAuthentication both
+  // delegate to the service. Only the reverse call enters the provider.
+  async function removeSession(id, sessionId) {
+    const entry = provider(id);
+    const token = entry.source.token;
+    await auth.$removeSession(id, sessionId);
+    check(entry);
+    entry.grants.delete(sessionId);
+    if (!token.isCancellationRequested) {
+      invalidate(entry);
+      await auth.$onDidChangeAuthenticationSessions(id, entry.label);
+    }
+  }
+  const services = {
     MainThreadSecretState: {
       $getPassword: (id, key) => secret(id, { action: 'get', key }),
       $getKeys: id => secret(id, { action: 'keys' }),
@@ -30,29 +75,29 @@ export function createAccounts({ ext, activate, request }) {
     },
     MainThreadAuthentication: {
       $registerAuthenticationProvider({ id, label }) {
-        providers.set(id, { label, grants: new Map() });
+        if (providers.has(id)) throw new Error('Authentication provider already registered');
+        providers.set(id, { id, label, grants: new Map(), source: new CancellationTokenSource() });
       },
-      async $ensureProvider(id) {
-        if (!providers.has(id)) await activate('onAuthenticationRequest:' + id);
-        provider(id);
-      },
+      $ensureProvider: ensureProvider,
       $unregisterAuthenticationProvider(id) {
+        const entry = providers.get(id);
         providers.delete(id);
-        // The provider's own disposal is waiting for this acknowledgement.
+        entry?.source.dispose(true);
+        entry?.grants.clear();
+        // Don't echo unregister. Its owner is waiting on this acknowledgement.
       },
       $sendDidChangeSessions(id, event) {
-        const entry = provider(id);
+        const entry = providers.get(id);
+        if (!entry) return;
+        invalidate(entry);
         for (const session of event.removed ?? []) entry.grants.delete(session.id);
         return auth.$onDidChangeAuthenticationSessions(id, entry.label);
       },
       async $getAccounts(id) {
-        const sessions = await auth.$getSessions(id, undefined, {});
+        const sessions = await sessionsFor(provider(id));
         return [...new Map(sessions.map(s => [s.account.id, s.account])).values()];
       },
-      async $removeSession(id, sessionId) {
-        provider(id).grants.delete(sessionId);
-        await auth.$removeSession(id, sessionId);
-      },
+      $removeSession: removeSession,
       async $getSession(id, scopes, extension, _name, options = {}) {
         if (!Array.isArray(scopes)) throw new Error('Authentication challenges are unsupported');
         const entry = provider(id);
@@ -60,10 +105,10 @@ export function createAccounts({ ext, activate, request }) {
         if ((silent && (forceNewSession || createIfNone)) || (forceNewSession && createIfNone))
           throw new Error('Conflicting authentication session options');
         const opts = { account, authorizationServer };
-        const grant = session => JSON.stringify([extension, session.account.id, [...scopes].sort(),
-          [...session.scopes].sort(), authorizationServer]);
-        const sessions = forceNewSession ? [] : (await auth.$getSessions(id, scopes, opts))
-          .filter(session => !account || account.id === session.account.id);
+        const grant = session => JSON.stringify([extension, sessionKey(session), [...scopes].sort(), authorizationServer]);
+        const token = entry.source.token;
+        const sessions = forceNewSession ? [] : await sessionsFor(entry, scopes, opts);
+        check(entry, token);
         if (!clearSessionPreference) {
           const granted = sessions.find(s => entry.grants.get(s.id)?.has(grant(s)));
           if (granted) return granted;
@@ -72,19 +117,116 @@ export function createAccounts({ ext, activate, request }) {
         let session = sessions[0];
         if (sessions.length > 1) {
           const picked = await request({ type: 'pick', title: 'Choose an account for ' + extension,
-            items: sessions.map(({ account }, handle) => ({ handle, label: account.label })) });
-          if (!picked.ok || !sessions[picked.value]) throw new Error('Sign-in cancelled');
+            items: sessions.map(({ account }, handle) => ({ handle, label: account.label })) }, token);
+          check(entry, token);
+          if (!picked.ok || !Number.isInteger(picked.value) || !sessions[picked.value]) throw new Error('Sign-in cancelled');
           session = sessions[picked.value];
         }
-        const reply = await request({ type: 'consent', provider: entry.label + ' (' + id + ')',
-          extension, account: session?.account.label ?? account?.label, scopes: session?.scopes ?? scopes });
-        if (!reply.ok || entry !== providers.get(id)) throw new Error('Sign-in cancelled');
-        session ??= await auth.$createSession(id, scopes, opts);
-        if (account && account.id !== session.account.id) throw new Error('Unexpected account');
-        if (!entry.grants.has(session.id)) entry.grants.set(session.id, new Set());
-        entry.grants.get(session.id).add(grant(session));
+        const approve = async (candidate, current) => {
+          const reply = await request({ type: 'consent', provider: entry.label + ' (' + id + ')',
+            extension, account: candidate?.account.label ?? account?.label, scopes: candidate?.scopes ?? scopes }, current);
+          if (!reply.ok) throw new Error('Sign-in cancelled');
+        };
+        await approve(session, token);
+        check(entry, token);
+        if (session) {
+          // A provider can change its sessions while consent is pending,
+          // including providers that don't send a change notification.
+          const approved = sessionKey(session);
+          session = (await sessionsFor(entry, scopes, opts)).find(s => sessionKey(s) === approved);
+          check(entry, token);
+          if (!session) throw new Error('Sign-in cancelled');
+        } else {
+          const created = await auth.$createSession(id, scopes, opts);
+          check(entry);
+          if (account && account.id !== created.account.id) throw new Error('Unexpected account');
+          // Creation may fire an "added" event. Verify the new session still
+          // exists, and never apply consent for a narrower set of scopes.
+          const current = entry.source.token;
+          const key = sessionKey(created);
+          session = (await sessionsFor(entry, scopes, opts)).find(s => sessionKey(s) === key);
+          if (!session) throw new Error('Sign-in cancelled');
+          const requested = new Set(scopes);
+          if (session.scopes.some(scope => !requested.has(scope)) || (account && session.account.label !== account.label)) {
+            await approve(session, current);
+          }
+          check(entry, current);
+        }
+        if (!entry.grants.has(session.id)) entry.grants.set(session.id, new Map());
+        entry.grants.get(session.id).set(grant(session), extension);
         return session;
       },
     },
+  };
+
+  const notify = (text, level = 'info') => send({ type: 'message', level, text });
+  async function pick(placeholder, labels, token) {
+    const answer = await request({ type: 'pick', title: 'Sign Out', placeholder,
+      items: labels.map((label, handle) => ({ handle, label })) }, token);
+    if (answer.ok && Number.isInteger(answer.value) && Object.hasOwn(labels, answer.value)) return answer.value;
+  }
+
+  async function signOut(target) {
+    try {
+      let id = target?.providerId;
+      if (!target) {
+        const choices = new Map(declared);
+        for (const [key, entry] of providers) choices.set(key, entry.label);
+        const rows = [...choices];
+        if (!rows.length) return notify('No extension authentication providers are available.');
+        const index = rows.length === 1 ? 0 :
+          await pick('Choose an authentication provider', rows.map(([key, label]) => label + ' (' + key + ')'));
+        if (index === undefined) return;
+        id = rows[index][0];
+      }
+      await ensureProvider(id);
+      const entry = provider(id);
+      const token = entry.source.token;
+      const sessions = await sessionsFor(entry);
+      const accounts = [...new Map(sessions.map(s => [s.account.id, s.account])).values()]
+        .filter(account => !target || account.label === target.accountLabel);
+      if (!accounts.length) return notify('No matching account is signed in.');
+      if (new Set(accounts.map(a => a.label)).size !== accounts.length) {
+        return notify('Cannot distinguish accounts with the same name. Use the provider to sign out.', 'warn');
+      }
+      const selection = target ? 0 : await pick('Choose an account from ' + entry.label, accounts.map(a => a.label), token);
+      if (selection === undefined || token.isCancellationRequested) return;
+      const account = accounts[selection];
+      const selected = sessions.filter(s => s.account.id === account.id);
+      const clients = new Set(selected.flatMap(s => [...(entry.grants.get(s.id)?.values() ?? [])]));
+      const detail = 'Provider: ' + entry.label + ' (' + id + ')\nSessions: ' + selected.length +
+        '\nThis signs the account out for all extensions.' +
+        (clients.size ? '\nAccess granted to: ' + [...clients].join(', ') : '');
+      const choice = await ui.modalMessage('warn', 'Sign out of ' + account.label + '?', detail,
+        [{ title: 'Sign Out', handle: 1 }], token);
+      if (choice !== 1 || token.isCancellationRequested) return;
+      // An approved session may have disappeared, been replaced, or been
+      // reassigned while the picker, prompt or a previous removal was open.
+      for (const session of selected) {
+        check(entry);
+        const current = entry.source.token;
+        const active = await sessionsFor(entry);
+        check(entry, current);
+        if (!active.some(s => sessionKey(s) === sessionKey(session))) throw new Error('Session changed');
+        await removeSession(id, session.id);
+      }
+      if ((await sessionsFor(entry)).some(s => s.account.id === account.id)) throw new Error('Session still active');
+      notify('Signed out of ' + account.label + '.');
+    } catch {
+      // Never display a provider exception which might contain credentials.
+      notify('Could not sign out. Check the current account in the extension.', 'warn');
+    }
+  }
+  return {
+    services,
+    contributions: declared.size ? [{ id: signOutCommand, title: 'Accounts: Sign Out...' }] : [],
+    commands: new Map([
+      [signOutCommand, () => signOut()],
+      ['_signOutOfAccount', target => {
+        if (typeof target?.providerId !== 'string' || !target.providerId ||
+            typeof target.accountLabel !== 'string' || !target.accountLabel) throw new Error('Expected providerId and accountLabel');
+        return signOut(target);
+      }],
+    ]),
   };
 }

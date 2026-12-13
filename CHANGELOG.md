@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.270.0
+
+Review and sign out of extension-provided accounts. Invalidate stale session choices, recheck grants and require fresh consent for broader scopes. Keep provider failures out of account notifications.
+
 ## 0.269.0
 
 Cancel token counts when a model, account or tool invocation expires and suppress duplicate extension error notifications. Exercise clearing diagnostics, recover from failed pickers and refresh inline completions when the provider changes.
