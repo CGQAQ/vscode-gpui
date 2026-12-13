@@ -6,6 +6,7 @@ pub(super) async fn run(
     cx: &mut AsyncApp,
     draw: impl Fn(&mut AsyncApp, &str),
     key: impl Fn(&mut AsyncApp, &'static str),
+    click: impl Fn(&mut AsyncApp, f32, f32),
 ) {
     wait_until!(view, cx, |a: &Workbench, _: &App| a
         .is_loaded("gpui-test.editor-options"));
@@ -21,7 +22,39 @@ pub(super) async fn run(
     pref(cx, "zenMode.fullScreen", json!(false));
     command(cx, "new");
     command(cx, "problems");
-    command(cx, "secondary");
+    assert!(
+        !COMMANDS
+            .iter()
+            .any(|(id, _, _)| id.starts_with("workbench.action.chat."))
+    );
+    let right = view
+        .downgrade()
+        .update_in(cx, |_, w, _| f32::from(w.viewport_size().width))
+        .unwrap();
+    // Open from the title bar and close from the secondary header.
+    click(cx, right - 20., 17.);
+    draw(cx, "zen-empty-side-bar");
+    view.downgrade()
+        .update_in(cx, |a, w, _| {
+            assert!(a.secondary.visible && a.secondary.views.is_empty());
+            assert!(a.secondary.selected.is_none() && a.secondary_pane().is_none());
+            assert!(a.parts.secondary.is_focused(w));
+        })
+        .unwrap();
+    click(cx, right - 20., 52.);
+    view.downgrade()
+        .update_in(cx, |a, w, cx| {
+            assert!(!a.secondary.visible);
+            assert!(
+                a.tabs[a.active]
+                    .editor()
+                    .unwrap()
+                    .focus_handle(cx)
+                    .is_focused(w)
+            );
+        })
+        .unwrap();
+    key(cx, "cmd-alt-b");
     let (editor, version, numbers) = view.read_with(cx, |a, _| {
         assert!(a.sidebar_visible && a.secondary.visible && a.bottom_visible);
         assert_eq!(a.settings.get("zenMode.fullScreen", ""), false);
@@ -33,8 +66,7 @@ pub(super) async fn run(
         draw(cx, id);
         editor.read_with(cx, |e, _| e.input_bounds())
     };
-    // The empty Chat sidebar owns focus before a composer is available.
-    // It must still route the Zen shortcut to the workbench.
+    // An empty, focused secondary bar still routes shortcuts to the workbench.
     let original = bounds(cx, "zen-before");
     key(cx, "cmd-k");
     key(cx, "z");
@@ -94,6 +126,6 @@ pub(super) async fn run(
     });
     wait_until!(view, cx, |a: &Workbench, _: &App| !a.zen_active());
     println!(
-        "Verified Zen Mode keyboard, tabs, session restore, notifications, double Escape priority, live settings and extension exit."
+        "Verified empty secondary bar controls and focus, Zen Mode keyboard, tabs, session restore, notifications, double Escape priority, live settings and extension exit."
     );
 }

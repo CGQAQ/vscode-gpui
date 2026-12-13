@@ -219,8 +219,7 @@ pub(crate) fn run(cx: &mut App) {
         || std::env::var_os("CODE_GPUI_MARKDOWN_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_MARKDOWN_PREVIEW_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_HTML_EMBEDDED_PROBE").is_some();
-    // The inspector example intentionally binds the same shortcut as Chat.
-    if !builtin && std::env::var_os("CODE_GPUI_CHAT_PROBE").is_none() {
+    if !builtin {
         let vsix = project.path().join("inspector.vsix");
         sample_archive(&vsix);
         let installed = crate::installed::for_workspace(&root).unwrap();
@@ -653,13 +652,9 @@ pub(crate) fn run(cx: &mut App) {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/editor-options-fixture"),
         ];
     }
-    if std::env::var_os("CODE_GPUI_CHAT_PROBE").is_some() {
-        let examples = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples");
-        launch.extensions = vec![
-            examples.join("offline-chat/provider"),
-            examples.join("offline-chat/participant"),
-            examples.join("language-models/provider"),
-        ];
+    if std::env::var_os("CODE_GPUI_SECONDARY_PROBE").is_some() {
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/secondary-fixture")];
     }
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
@@ -731,8 +726,6 @@ macro_rules! wait_until {
     }};
 }
 
-#[path = "smoke/chat.rs"]
-mod chat_probe;
 #[path = "smoke/guides.rs"]
 mod guides_probe;
 #[path = "smoke/layout.rs"]
@@ -990,7 +983,59 @@ async fn exercise(
         return;
     }
     if std::env::var_os("CODE_GPUI_ZEN_PROBE").is_some() {
-        zen_probe::run(&view, cx, draw, key).await;
+        zen_probe::run(&view, cx, draw, key, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_SECONDARY_PROBE").is_some() {
+        wait_for!(|a: &Workbench, _: &App| a
+            .secondary
+            .views
+            .iter()
+            .any(|v| v.view_id == "test.secondary"));
+        let hide_view = |cx: &mut gpui::AsyncApp, hide: bool| {
+            view.read_with(cx, |a, _| {
+                a.send(
+                    json!({"type":"command","id":"test.hideSidebar","args":["test.disabled",hide]}),
+                )
+            });
+        };
+        hide_view(cx, true);
+        wait_for!(|a: &Workbench, _: &App| a.secondary.views.is_empty());
+        key(cx, "cmd-alt-b");
+        draw(cx, "secondary-empty");
+        view.read_with(cx, |a, _| {
+            assert!(a.secondary.visible && a.secondary.selected.is_none());
+        });
+        // A newly enabled contribution should populate the already open bar.
+        hide_view(cx, false);
+        wait_for!(|a: &Workbench, _: &App| a.secondary.visible
+            && a.secondary.selected.as_deref() == Some("test.secondary")
+            && a.secondary_pane().is_some());
+        draw(cx, "secondary-contributed");
+        wait_for!(|a: &Workbench, _: &App| a
+            .output
+            .iter()
+            .any(|line| line.contains("Secondary view connected")));
+        let id = view
+            .downgrade()
+            .update_in(cx, |a, w, cx| {
+                let pane = a.secondary_pane().unwrap();
+                #[cfg(any(target_os = "macos", windows))]
+                assert!(pane.panel.focus_handle(cx).is_focused(w));
+                pane.id.clone()
+            })
+            .unwrap();
+        key(cx, "cmd-alt-b");
+        wait_for!(|a: &Workbench, _: &App| !a.secondary.visible
+            && a.output
+                .iter()
+                .any(|line| line.contains("Secondary visible false")));
+        key(cx, "cmd-alt-b");
+        wait_for!(|a: &Workbench, _: &App| a.secondary.visible
+            && a.secondary_pane().is_some_and(|p| p.id == id));
+        println!(
+            "Verified newly enabled secondary webview, focus, messaging, hide and retained reveal."
+        );
         return;
     }
     if std::env::var_os("CODE_GPUI_LAYOUT_PROBE").is_some() {
@@ -1121,10 +1166,6 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_TYPOGRAPHY_PROBE").is_some() {
         typography_probe::run(&view, cx, draw, click, key).await;
-        return;
-    }
-    if std::env::var_os("CODE_GPUI_CHAT_PROBE").is_some() {
-        chat_probe::run(&view, cx, draw, click, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_CHANGELOG_PROBE").is_some() {

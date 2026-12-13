@@ -73,6 +73,17 @@ await build({
           return { path: resolve(source, 'src/vs/workbench/api/common/extHostLoggerService.ts') };
         }
       });
+      // Let extensions feature-detect the absence of a built-in Chat view.
+      // The pinned interactive namespace only transfers an active Chat session.
+      context.onLoad({ filter: /[\\/]common[\\/]extHost\.api\.impl\.ts$/ }, ({ path }) => {
+        const source = readFileSync(path, 'utf8');
+        const chat = '\n\t\t\tchat,';
+        const interactive = '\n\t\t\tinteractive,';
+        if (![chat, interactive].every(name => source.split(name).length === 2)) {
+          throw new Error('Review Code - OSS Chat API namespaces');
+        }
+        return { loader: 'ts', contents: source.replace(chat, '').replace(interactive, '') };
+      });
       // The tool registration RPC only identifies a tool by name. Keep a
       // duplicate from replacing its callback, and bind consent to the exact
       // registration that prepared a request, even across dispose/register.
@@ -164,8 +175,8 @@ await build({
             Object.assign(bp, { enabled: bpd.enabled, condition: bpd.condition, hitCondition: bpd.hitCondition });
           } else ${edit}`) };
       });
-      // The pinned constructors drop shouldExecute and the audience of
-      // language model text. Keep non-user parts out of the Chat transcript.
+      // Preserve shouldExecute and language model text audiences as supplied
+      // by extensions. The pinned constructors drop both values.
       context.onLoad({ filter: /[\\/]common[\\/]extHostTypes\.ts$/ }, ({ path }) => {
         const source = readFileSync(path, 'utf8');
         const ctor = 'constructor(terminalCommand: string) {';

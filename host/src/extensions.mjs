@@ -122,16 +122,6 @@ function loadExtension(root) {
   const events = new Set(manifest.activationEvents);
   for (const command of commands) events.add('onCommand:' + command.id);
   for (const provider of many(contributes.authentication)) events.add('onAuthenticationRequest:' + provider.id);
-  for (const participant of many(contributes.chatParticipants)) {
-    if (typeof participant?.id !== 'string' || !participant.id) continue;
-    events.add('onChatParticipant:' + participant.id);
-    for (const field of ['description', 'fullName']) {
-      if (participant[field]) participant[field] = label(participant[field]);
-    }
-    for (const command of many(participant.commands)) {
-      if (command?.description) command.description = label(command.description);
-    }
-  }
   for (const tool of many(contributes.languageModelTools)) {
     if (typeof tool?.name !== 'string' || !tool.name) continue;
     events.add('onLanguageModelTool:' + tool.name);

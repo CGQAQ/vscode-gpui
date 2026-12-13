@@ -72,32 +72,7 @@ impl Workbench {
                     .on_click(cx.listener(move |app, _, w, cx| app.open_secondary(&id, w, cx))),
             );
         }
-        if bar.chat || self.chat.opened {
-            tabs = tabs.child(
-                row()
-                    .id("secondary-chat")
-                    .h_full()
-                    .flex_shrink_0()
-                    .cursor_pointer()
-                    .text_size(px(11.))
-                    .text_color(rgb(if bar.chat {
-                        colors.sidebar_text
-                    } else {
-                        colors.dim
-                    }))
-                    .when(bar.chat, |s| {
-                        s.border_b_1().border_color(rgb(colors.accent))
-                    })
-                    .hover(|s| s.text_color(rgb(colors.bright)))
-                    .child("CHAT")
-                    .on_click(cx.listener(|app, _, w, cx| app.open_chat(w, cx))),
-            );
-        }
-        let mut actions = if bar.chat {
-            self.chat_header(cx)
-        } else {
-            row().gap(px(2.)).flex_shrink_0()
-        };
+        let mut actions = row().gap(px(2.)).flex_shrink_0();
         if let Some(view) = bar
             .views
             .iter()
@@ -172,9 +147,7 @@ impl Workbench {
                 ),
             );
         let mut body = div().flex_1().min_h_0().min_w_0().overflow_hidden();
-        if bar.chat {
-            body = body.child(self.chat_view(cx));
-        } else if let Some(pane) = pane {
+        if let Some(pane) = pane {
             body = body.child(pane.panel.element());
         } else if let Some(id) = &bar.selected {
             let id = id.clone();
@@ -198,14 +171,11 @@ impl Workbench {
                     .child(button("output", "Show Output", cx)),
             );
         } else {
-            body = body.child(
-                col()
-                    .p(px(18.))
-                    .gap(px(12.))
-                    .items_start()
-                    .child("No extensions have contributed a view to the secondary side bar.")
-                    .child(button("extensions", "Show Extensions", cx)),
-            );
+            body = body
+                .p(px(14.))
+                .text_color(rgb(colors.dim))
+                .text_size(px(12.))
+                .child("No views");
         }
         row()
             .items_stretch()

@@ -1,17 +1,13 @@
-// The extension host contains both ends of a chat: the public model object
-// and the extension implementing it. Keep prompts and streaming parts inside
-// Code - OSS RPC, including its binary buffers and serialized provider errors.
-import { raceCancellationError, raceTimeout, timeout } from 'vs/base/common/async.js';
+// The extension host contains both the public model object and its provider.
+// Keep streaming parts, binary buffers and provider errors inside Code - OSS RPC.
+import { raceCancellationError, timeout } from 'vs/base/common/async.js';
 import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { CancellationError, transformErrorForSerialization } from 'vs/base/common/errors.js';
-import { ExtensionIdentifier } from 'vs/platform/extensions/common/extensions.js';
 import { modelAccess } from './model-access.mjs';
 import { indexModelVendors } from './model-vendors.mjs';
-import { LanguageModelChatMessage2 as Message, LanguageModelError, LanguageModelPartAudience } from 'vs/workbench/api/common/extHostTypes.js';
-import { LanguageModelChatMessage2 as convert } from 'vs/workbench/api/common/extHostTypeConverters.js';
-import { SerializableObjectWithBuffers } from 'vs/workbench/services/extensions/common/proxyIdentifier.js';
+import { LanguageModelError } from 'vs/workbench/api/common/extHostTypes.js';
 
-export function createLanguageModels({ ext, activate, extensions, report, ui, send }) {
+export function createLanguageModels({ ext, activate, extensions, report, ui }) {
   const api = ext.ExtHostChatProvider;
   const owners = indexModelVendors(extensions);
   const providers = new Map();
@@ -20,12 +16,10 @@ export function createLanguageModels({ ext, activate, extensions, report, ui, se
   const requests = new Map();
   let sequence = 0;
   let stopped = false;
-  const native = createNativeChat({ api, providers, select, send, report, extensions, nextId: () => --sequence });
 
   function replaceModels(entry, models = new Map()) {
     modelAccess.update(entry, models, ui.services.MainThreadMessageService);
     entry.models = models;
-    if (!stopped) native.changed();
   }
 
   function notify() {
@@ -55,7 +49,6 @@ export function createLanguageModels({ ext, activate, extensions, report, ui, se
         }
       }
       const changed = entry.models.size !== models.size || [...models.keys()].some(id => !entry.models.has(id));
-      entry.error = undefined;
       replaceModels(entry, models);
       if (changed) notify();
       break;
@@ -65,7 +58,6 @@ export function createLanguageModels({ ext, activate, extensions, report, ui, se
   function refresh(entry) {
     entry.lookup ??= discover(entry).catch(err => {
       if (providers.get(entry.vendor) !== entry) return;
-      entry.error = err?.message || 'A model provider failed to load.';
       const hadModels = entry.models.size > 0;
       replaceModels(entry);
       if (hadModels) notify();
@@ -175,11 +167,10 @@ export function createLanguageModels({ ext, activate, extensions, report, ui, se
     $reportResponsePart(id, part) {
       const call = requests.get(id);
       if (call) return api.$acceptResponsePart(call.consumer, part);
-      native.progress(id, part.value);
     },
     $reportResponseDone(id, error) {
       const call = requests.get(id);
-      if (!call) return native.done(id, error);
+      if (!call) return;
       forget(call);
       return api.$acceptResponseDone(call.consumer, error);
     },
@@ -195,226 +186,8 @@ export function createLanguageModels({ ext, activate, extensions, report, ui, se
 
   function shutdown() {
     stopped = true;
-    native.shutdown();
     for (const vendor of providers.keys()) unregister(vendor);
     ignoredFiles.clear();
   }
-  return { service, shutdown, chat: native.chat, hasModel: native.hasModel };
-}
-
-// The native chat view is a separate consumer of the same provider RPC.
-// Its request IDs share the negative allocator, never the extension's IDs.
-function createNativeChat({ api, providers, select, send, report, extensions, nextId }) {
-  const from = new ExtensionIdentifier('code-gpui.chat');
-  const reserved = extensions.some(e => e.identifier.value.toLowerCase() === from.value);
-  const sessions = new Map();
-  const streams = new Map();
-  const maxPrompt = 64 * 1024, maxText = 256 * 1024;
-  const replaced = 'The model or account changed. Start a new chat to continue.';
-  let subscribed = false, discovery, lastList, stopped = false;
-
-  function selectable(model) {
-    return !!model && model.isUserSelectable !== false && !model.targetChatSessionType;
-  }
-
-  function lookup(id) {
-    return typeof id === 'string' && providers.get(id.split('/', 1)[0])?.models.get(id);
-  }
-
-  const hasModel = id => selectable(lookup(id));
-
-  function publish(force, error) {
-    if (stopped) return;
-    const models = [];
-    for (const { vendor, models: entries, error: failure } of providers.values()) {
-      error ??= failure;
-      for (const [id, model] of entries) {
-        if (!selectable(model)) continue;
-        const name = typeof model.name === 'string' && model.name.trim() ? model.name : model.id;
-        const version = typeof model.version === 'string' ? model.version : undefined;
-        models.push({ id, name, vendor, version, extensionId: model.extension.value });
-      }
-    }
-    const event = { type: 'chatModels', models, error };
-    const key = JSON.stringify(event);
-    if (force || lastList !== key) send(event);
-    lastList = key;
-  }
-
-  function changed() {
-    // Old history and pending replies belong to one registration, model
-    // version and account. Never silently transfer them to a replacement.
-    for (const state of sessions.values()) {
-      if (hasModel(state.model) && modelAccess.identity(state.model) === state.scope) continue;
-      if (state.active) stop(state.active, replaced);
-      state.scope = undefined;
-      state.history.length = 0;
-      state.size = 0;
-    }
-    if (subscribed && !discovery) publish(false);
-  }
-
-  function clear(session) {
-    const state = sessions.get(session);
-    if (state?.active) stop(state.active);
-    sessions.delete(session);
-  }
-
-  function finish(turn, error, cancelled = false) {
-    const { state, request, source, prompt, text, identity } = turn;
-    if (state.active !== turn) return;
-    state.active = undefined;
-    streams.delete(request);
-    source.dispose();
-    if (!error && !cancelled) {
-      if (!turn.visible) error = 'The model returned no text.';
-      else if (text) {
-        state.history.push({ prompt, text });
-        state.size += prompt.length + text.length;
-        while (state.history.length > 20 || state.size > maxText) {
-          const old = state.history.shift();
-          state.size -= old.prompt.length + old.text.length;
-        }
-      }
-    }
-    if (!stopped) send({ type: 'chatDone', ...identity, error, cancelled: cancelled || undefined });
-  }
-
-  function stop(turn, error) {
-    turn.source.cancel();
-    if (streams.has(turn.request)) api.$cancelLanguageModelChatRequest(turn.request).catch(report);
-    finish(turn, error, !error);
-  }
-
-  function progress(id, parts) {
-    const turn = streams.get(id);
-    if (!turn) return;
-    for (const part of Array.isArray(parts) ? parts : [parts]) {
-      if (part.type === 'tool_use') return stop(turn, 'Direct chat does not support tool calls.');
-      // Respect the audience separately for the transcript and for future
-      // model context. Never replay a user-only part back to the model.
-      if (part.type !== 'text' || typeof part.value !== 'string' || !part.value) continue;
-      if (part.audience && !Array.isArray(part.audience)) continue;
-      turn.size += part.value.length;
-      if (turn.size > maxText) return stop(turn, 'The model response exceeded the chat size limit.');
-      if (!part.audience || part.audience.includes(LanguageModelPartAudience.Assistant)) turn.text += part.value;
-      if (!part.audience || part.audience.includes(LanguageModelPartAudience.User)) {
-        turn.visible = true;
-        send({ type: 'chatProgress', ...turn.identity, text: part.value });
-      }
-    }
-  }
-
-  function done(id, error) {
-    const turn = streams.get(id);
-    if (!turn) return;
-    if (error?.name === 'Canceled') finish(turn, undefined, true);
-    else finish(turn, error ? error.message || 'The model request failed.' : undefined);
-  }
-
-  async function withAccess({ model, scope }, token, run) {
-    const entry = providers.get(model.split('/', 1)[0]);
-    // A metadata refresh might replace the account while a token count,
-    // permission prompt or another request is in flight.
-    while (entry?.lookup) await raceCancellationError(entry.lookup, token);
-    if (token.isCancellationRequested) throw new CancellationError();
-    if (!scope || modelAccess.identity(model) !== scope || !hasModel(model)) throw new Error(replaced);
-    if (modelAccess.check(from, model) !== true) throw new Error('Language model access changed.');
-    return raceCancellationError(run(), token);
-  }
-
-  async function conversation(turn, limit, token) {
-    const { model, history } = turn.state;
-    const messages = [convert.from(Message.User(turn.prompt))];
-    // Include only complete turns that fit, most recent first. A model's
-    // token counter also receives user data, so approval must precede this.
-    const bounded = Number.isFinite(limit) && limit > 0;
-    const count = value => withAccess(turn.state, token, () => api.$provideTokenLength(model, value, token));
-    let remaining = bounded ? limit - await count(turn.prompt) : Infinity;
-    if (remaining < 0) throw new Error('The prompt exceeds the selected model’s token limit.');
-    for (let i = history.length - 1; i >= 0; i--) {
-      const pair = history[i];
-      if (bounded) {
-        pair.tokens ??= await count(pair.prompt) + await count(pair.text);
-        remaining -= pair.tokens;
-        if (remaining < 0) break;
-      }
-      messages.unshift(convert.from(Message.User(pair.prompt)), convert.from(Message.Assistant(pair.text)));
-    }
-    return new SerializableObjectWithBuffers(messages);
-  }
-
-  async function submit({ session, id, model, prompt, attachments = [], toolReferences = [] }) {
-    const identity = { session, id };
-    const reject = error => send({ type: 'chatDone', ...identity, error });
-    if (!Array.isArray(attachments) || attachments.length) {
-      return reject('Choose a chat participant with @ to send attachments.');
-    }
-    if (!Array.isArray(toolReferences) || toolReferences.length) {
-      return reject('Choose a chat participant with @ to send tool references.');
-    }
-    const current = lookup(model);
-    if (!selectable(current)) return reject('The selected language model is no longer available.');
-    if (typeof prompt !== 'string' || !prompt.trim()) return reject('Enter a message.');
-    if (prompt.length > maxPrompt) return reject('The prompt exceeds the chat size limit.');
-    if (reserved && current.auth) return reject('An extension is using Chat’s reserved identifier.');
-    let state = sessions.get(session);
-    if (!state) {
-      if (sessions.size >= 16) {
-        const idle = [...sessions].find(([, s]) => !s.active);
-        if (!idle) return reject('Stop another chat before starting a new session.');
-        clear(idle[0]);
-      }
-      state = { model, scope: modelAccess.identity(model), history: [], size: 0 };
-      sessions.set(session, state);
-    }
-    if (state.model !== model) return reject('Start a new chat to switch models.');
-    if (!state.scope || state.scope !== modelAccess.identity(model)) return reject(replaced);
-    if (id <= state.last) return;
-    if (state.active) return reject('A reply is already in progress.');
-    state.last = id;
-    const source = new CancellationTokenSource();
-    const token = source.token;
-    const turn = { identity, prompt, state, source, request: nextId(), text: '', visible: false, size: 0 };
-    state.active = turn;
-    try {
-      const allowed = await modelAccess.request(from, model, undefined, token);
-      if (!allowed) throw new Error('Permission to use the selected language model was not granted.');
-      if (token.isCancellationRequested) return;
-      const messages = await conversation(turn, current.maxInputTokens, token);
-      await withAccess(state, token, () => {
-        streams.set(turn.request, turn);
-        return api.$startChatRequest(model, turn.request, from, messages, {}, token);
-      });
-    } catch (err) {
-      if (err?.name === 'Canceled') finish(turn, undefined, true);
-      else finish(turn, err?.message || 'The model request failed.');
-    }
-  }
-
-  async function chat(event) {
-    if (stopped) return;
-    if (event.op === 'models') {
-      subscribed = true;
-      // One stalled provider cannot indefinitely hide the others. Late
-      // registrations and provider responses publish through changed().
-      discovery ??= raceTimeout(select({}), 5000)
-        .then(ids => publish(true, ids ? undefined : 'Some model providers are still loading.'),
-          err => publish(true, err?.message || 'Model discovery failed.'))
-        .finally(() => { discovery = undefined; });
-      return discovery;
-    }
-    const { session, op, id } = event;
-    if (op === 'clear') return clear(session);
-    if (op === 'send') return submit(event);
-    const turn = sessions.get(session)?.active;
-    if (op === 'cancel' && turn && turn.identity.id === id) stop(turn);
-  }
-
-  function shutdown() {
-    stopped = true;
-    for (const session of sessions.keys()) clear(session);
-  }
-
-  return { chat, changed, progress, done, hasModel, shutdown };
+  return { service, shutdown };
 }

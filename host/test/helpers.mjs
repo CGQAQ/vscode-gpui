@@ -68,6 +68,7 @@ export async function launch(t, { dir, root, hosts, env }, ...extensions) {
   const ready = await next('ready');
   return {
     send, next, ready,
+    pendingTypes: () => queue.map(event => event.type),
     command: id => send({ type: 'command', id, args: [] }),
     result: (request, value, ok = true) => send({ type: 'result', requestId: request.requestId, ok, value }),
     message: async () => JSON.parse((await next('message')).text),

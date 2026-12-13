@@ -88,23 +88,9 @@ Browser-only extensions can use ES modules, bundled CommonJS, workers launched f
 
 Open the folder where you installed the extension. Press **⇧⌘X**, select an extension such as **Claude Code for VS Code** and click **Open in Side Bar**. This action appears when the extension contributes an available webview to the secondary side bar. You can keep Explorer or Extensions open on the left.
 
-Press **⌥⌘B** or choose **View → Toggle Secondary Side Bar** to hide or show the right side. Drag its left edge to resize it. Hiding the bar keeps the view alive for the session.
+Press **⌥⌘B** or choose **View → Toggle Secondary Side Bar** to hide or show the right side. Drag its left edge to resize it. Hiding the bar keeps the view alive for the session. The bar shows only extension views. With no views available it stays empty until an extension contributes one.
 
 Claude Code may ask you to trust the folder and sign in. Review the folder before granting access. Testing with Claude Code 2.1.346 covered startup through the sign-in screen. Authenticated conversations remain unverified.
-
-## Chat with a language model
-
-Choose **View → Chat** or press **⌥⌘I** on macOS or **Ctrl+Alt+I** on Windows. In a trusted workspace, choose a model from a provider extension. The [offline example](examples/offline-chat/provider) counts words and characters locally. Other providers may transmit your text or bill for use. Check the provider and model before sending.
-
-**Enter** sends a message. **Shift+Enter** inserts a line break. **Escape** stops a reply. The copy button copies the original Markdown. **+** starts a new chat. The history button recalls previous conversations and drafts. Changing models starts a separate conversation and keeps your draft. The last 12 chats stay in this window until extensions restart or the window closes.
-
-Type **@** or click it to choose a chat participant, then type **/** to see its commands. Use the arrow keys and **Tab** or **Enter** to complete a name. The selected participant receives that request and can invoke a model or extension tools. Try the [offline participant](examples/offline-chat/participant) with `@stats /count red green red`, then choose **Most frequent words**. Feedback buttons report your vote to that participant.
-
-To attach local context, choose the paperclip in Chat, or run **Chat: Add File to Chat** or **Chat: Add Selection to Chat** from the Command Palette. With no selection, the latter adds the current line. Review the file chips and the receiving extension before sending. You can remove an attachment with **×**. Try `@stats /count` with the offline participant. Each message accepts up to 16 files or selections. Reattach a selection if its editor changes or closes.
-
-Attachments require an explicit **@** participant. Direct model chat takes text only. A selection is a file reference with a range. The receiving extension can access the whole file, including unsaved changes, and may send data to its own service.
-
-After addressing a participant, type **#** to complete a tool name or choose **Add Context → Tools…** to see the contributing extension. A tool reference lets that participant decide how to use the tool. For an offline example, load the [marker provider](examples/language-models/provider) alongside both offline Chat extensions and send `@stats #markers TODO tests FIXME flaky`. The example scans typed text only.
 
 ## Run tests
 

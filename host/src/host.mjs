@@ -17,7 +17,6 @@ import { pickWorkspaceFolder } from './workspace-pick.mjs';
 import { createFileDecorations } from './file-decorations.mjs';
 import { createWatchers, fileOperation } from './watchers.mjs';
 import { createLanguageModelTools } from './language-model-tools.mjs';
-import { createChatParticipants } from './chat-participants.mjs';
 import { createLanguageModels } from './language-models.mjs';
 import { createAccounts } from './accounts.mjs';
 import { foldingCommands } from './folding.mjs';
@@ -102,14 +101,8 @@ const languageStatus = createLanguageStatus({ send, dispatch, execute });
 const syntax = await createLanguageSyntax(init.extensions.allExtensions, languages, send);
 const docs = createDocuments({ comments: syntax, languageStatus, applyNotebookEdits: edits => notebooks.applyEdits(edits), workspace: init.workspace, ext, request, send, languages, activate, report, execute, snippetFiles, configuration });
 const ui = createUI({ ext, request, send, log, workspace, execute, dispatch });
-const languageModels = createLanguageModels({ ext, activate, extensions: init.extensions.allExtensions, report, ui, send });
-const participants = createChatParticipants({
-  ext, activate, send, report, execute, docs, extensions: init.extensions.allExtensions, hasModel: languageModels.hasModel,
-  resolveTools: (items, prompt) => languageModelTools.resolveReferences(items, prompt),
-});
-const languageModelTools = createLanguageModelTools({
-  ext, activate, extensions: init.extensions.allExtensions, ui, report, send, toolContext: participants.toolContext,
-});
+const languageModels = createLanguageModels({ ext, activate, extensions: init.extensions.allExtensions, report, ui });
+const languageModelTools = createLanguageModelTools({ ext, activate, extensions: init.extensions.allExtensions, ui, report });
 const fileDecorations = createFileDecorations({ ext, send, report });
 const tabs = createTabs({ ext, request });
 const diff = createDiff({ docs, request });
@@ -129,7 +122,7 @@ const menus = createMenus({
   activeNotebook: notebooks.activeContext, activePanel: ui.panels.activeEditor,
   contributedCommands, init, configuration, send, activeDocument: docs.activeDocument, activeDiff: diff.active, views, viewActions,
   scmChanged: () => scm.refreshMenus(), treeChanged: () => trees.refreshMenus(),
-  timelineChanged: () => timeline.refreshMenus(), toolsChanged: languageModelTools.refresh, participantsChanged: participants.refresh,
+  timelineChanged: () => timeline.refreshMenus(), toolsChanged: languageModelTools.refresh,
 });
 const timeline = createTimeline({ ext, send, activate, execute, dispatch, log, menus });
 const trees = createTrees({ ext, views, send, execute, dispatch, menus, activate });
@@ -473,7 +466,6 @@ const services = {
   MainThreadErrors: { $onUnexpectedError: report },
   MainThreadTelemetry: { $publicLog() {}, $publicLog2() {} },
   // Registration notifications sent by the host at startup.
-  MainThreadChatAgents2: participants.service,
   MainThreadLanguageModels: languageModels.service,
   MainThreadLanguageModelTools: languageModelTools.service,
   MainThreadSCM: scm.service,
@@ -563,16 +555,6 @@ const events = {
   scm(event) { dispatch(scm.action(event)); },
   scmGutter: scm.quick.info.gutter,
   testing(event) { dispatch(testing.action(event)); },
-  chat(event) {
-    if (event.op === 'cancel' || event.op === 'clear') {
-      dispatch(participants.chat(event));
-      dispatch(languageModels.chat(event));
-    } else if (event.op === 'models' || (event.op === 'send' && event.participant == null)) {
-      dispatch(languageModels.chat(event));
-    } else {
-      dispatch(participants.chat(event));
-    }
-  },
   notebook: notebooks.handle,
   task: tasks.handle, cancelInput: inputs.cancel, terminal: terminals.handle,
   // A contributed view retains the text editor context just as it would
@@ -666,7 +648,6 @@ for await (const line of input) {
 // native requests can no longer be answered. Keep teardown bounded.
 disconnected = true;
 docs.cancelQueries();
-participants.shutdown();
 languageModelTools.shutdown();
 languageModels.shutdown();
 tasks.shutdown();

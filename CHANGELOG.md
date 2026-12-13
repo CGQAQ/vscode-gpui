@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.216.0
+
+Remove built-in Chat, its toolbar button, menus, shortcut, participant support and model picker. Keep the secondary side bar for extension views and retain independent provider and tool APIs for extensions.
+
 ## 0.215.0
 
 Return to the most recently used editor after a close or move, with an option to prefer the adjacent tab. Restore per-group visit order after reopening a workspace, even when some files are missing. Honor explicit extension requests to close groups while protecting unsaved tabs.

@@ -77,7 +77,7 @@ function setting(configuration, key, language, folder) {
   }
 }
 
-export function createMenus({ contributedCommands, init, configuration, send, activeDocument, activeNotebook, activePanel, activeDiff = () => undefined, views, viewActions, scmChanged, treeChanged, timelineChanged, toolsChanged, participantsChanged }) {
+export function createMenus({ contributedCommands, init, configuration, send, activeDocument, activeNotebook, activePanel, activeDiff = () => undefined, views, viewActions, scmChanged, treeChanged, timelineChanged, toolsChanged }) {
   const custom = new Map();
   let debug = { inDebugMode: false, debugState: 'inactive', stepBackSupported: false };
   const expressions = new Map();
@@ -230,7 +230,6 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
       return;
     }
     toolsChanged?.(contexts[0], configuration.policy);
-    participantsChanged?.(contexts[0]);
     scmChanged?.();
     const palette = Object.create(null);
     const rules = menus.get('commandPalette') ?? [];

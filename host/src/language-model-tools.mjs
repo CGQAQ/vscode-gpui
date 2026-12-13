@@ -1,10 +1,8 @@
-// Run extension tools through the same ExtHostLanguageModelTools object that
-// implements vscode.lm. No model, chat session or credentials are required.
+// Run extension tools through ExtHostLanguageModelTools independently of any model.
 import { raceCancellationError, timeout } from 'vs/base/common/async.js';
 import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { CancellationError } from 'vs/base/common/errors.js';
 import { ContextKeyExpr } from 'vs/platform/contextkey/common/contextkey.js';
-import { toToolVariableEntry } from 'vs/workbench/contrib/chat/common/attachments/chatVariableEntries.js';
 import { isProposedApiEnabled } from 'vs/workbench/services/extensions/common/extensions.js';
 import { SerializableObjectWithBuffers } from 'vs/workbench/services/extensions/common/proxyIdentifier.js';
 
@@ -34,11 +32,7 @@ function contribution(extension, tool, dynamic) {
   const prefix = set?.referenceName ?? set?.name ?? (referenced ? owner : undefined);
   const reference = prefix && prefix + '/' + (toolReferenceName ?? displayName);
   const when = nonempty(tool.when) ? ContextKeyExpr.deserialize(tool.when) : undefined;
-  // lm.tools also exposes implicit tool-set names. Only explicit prompt
-  // contributions are eligible for the picker and #name syntax.
-  const inPrompt = tool.canBeReferencedInPrompt === true && /^[\w-]+$/.test(toolReferenceName)
-    && (tool.when === undefined || !!when);
-  return { owner, data, reference, when, dynamic, inPrompt };
+  return { owner, data, reference, when, dynamic };
 }
 
 async function validate(schema, input) {
@@ -57,13 +51,11 @@ async function validate(schema, input) {
   if (problem) throw new Error('Invalid tool input: ' + problem.message);
 }
 
-export function createLanguageModelTools({ ext, activate, extensions, ui, report, send, toolContext }) {
+export function createLanguageModelTools({ ext, activate, extensions, ui, report }) {
   const api = ext.ExtHostLanguageModelTools;
   const progress = ui.services.MainThreadProgress;
   const owners = new Map();
   const tools = new Map();
-  let promptTools = new Map();
-  const inline = new Map();
   const calls = new Map();
   let context, enabled = false, stopped = false, published = [];
   // Native progress handles are u64. The normal API allocates from zero.
@@ -81,56 +73,17 @@ export function createLanguageModelTools({ ext, activate, extensions, ui, report
   function publish() {
     if (stopped) return;
     const next = [];
-    const eligible = new Map();
     // lm.tools uses getAllToolsIncludingDisabled. A when clause controls
-    // prompt references, not direct invocation from another extension.
+    // fullReferenceName while the tool remains available by ID.
     if (enabled) for (const entry of tools.values()) {
       const { data, reference, when } = entry;
       const fullReferenceName = !when || when.evaluate(context) ? reference : undefined;
       next.push({ data, fullReferenceName });
-      if (entry.inPrompt && fullReferenceName) eligible.set(data.id, entry);
     }
     if (next.length === published.length && next.every(({ data, fullReferenceName }, i) =>
       data === published[i].data && fullReferenceName === published[i].fullReferenceName)) return;
     published = next;
     api.$onDidChangeTools(list()).catch(report);
-    if (eligible.size === promptTools.size && [...eligible].every(([id, entry]) => promptTools.get(id) === entry)) return;
-    promptTools = eligible;
-    inline.clear();
-    const items = [];
-    for (const { owner, data } of promptTools.values()) {
-      const { id, toolReferenceName: name, displayName } = data;
-      // A picker selection carries its owner and ID even when the short
-      // name is ambiguous. Never guess a provider for an inline name.
-      inline.set(name, inline.has(name) ? undefined : id);
-      items.push({ id, name, displayName, extensionId: owner });
-    }
-    send({ type: 'chatTools', tools: items });
-  }
-
-  function resolveReferences(items = [], prompt) {
-    if (!Array.isArray(items) || items.length > 16) throw new Error('Expected up to 16 chat tool references.');
-    const entries = new Map();
-    for (const item of items) {
-      const entry = promptTools.get(item?.id);
-      if (!entry || entry.owner !== item.extensionId) throw new Error('The referenced chat tool is no longer available.');
-      const { id, toolReferenceName: name } = entry.data;
-      let range;
-      if (item.range !== undefined) {
-        if (inline.get(name) !== id) throw new Error('Ambiguous chat tool reference. Choose a tool from the picker.');
-        const offsets = array(item.range);
-        const [start, endExclusive] = offsets;
-        // Match Rust char::is_whitespace, including Unicode NEXT LINE.
-        if (offsets.length !== 2 || !Number.isSafeInteger(start) || start < 0
-          || endExclusive !== start + name.length + 1 || prompt.slice(start, endExclusive) !== '#' + name
-          || (start && !/\p{White_Space}/u.test(prompt[start - 1])) || /[\w-]/.test(prompt[endExclusive] ?? '')) {
-          throw new Error('Invalid inline chat tool reference.');
-        }
-        range = { start, endExclusive };
-      }
-      entries.set(id + ':' + (range?.start ?? ''), toToolVariableEntry(entry.data, range));
-    }
-    return [...entries.values()];
   }
 
   function list() {
@@ -171,12 +124,11 @@ export function createLanguageModelTools({ ext, activate, extensions, ui, report
   async function invoke(dto, parent) {
     const { toolId, callId, parameters, chatRequestId, chatInteractionId, preToolUseResult } = dto;
     if (!enabled || stopped) throw new Error('Extension tools are disabled');
-    const chat = dto.context && toolContext(dto);
+    if (dto.context != null) throw new Error('Invalid tool invocation token');
     if (preToolUseResult?.permissionDecision === 'deny') throw new CancellationError();
     const entry = tools.get(toolId);
     if (!entry) throw new Error('Tool ' + toolId + ' was not contributed');
     const source = new CancellationTokenSource(parent ?? CancellationToken.None);
-    const finished = chat?.token.onCancellationRequested(() => source.cancel());
     const call = { entry, source, percent: 0 };
     calls.set(callId, call);
     const token = source.token;
@@ -190,8 +142,7 @@ export function createLanguageModelTools({ ext, activate, extensions, ui, report
       const { registration } = entry;
       if (!registration) throw new Error('Tool ' + toolId + ' does not have an implementation registered');
       const prepared = await raceCancellationError(api.$prepareToolInvocation(toolId, {
-        parameters, toolCallId: callId, chatRequestId: chat?.context.requestId ?? chatRequestId, chatInteractionId, registration,
-        chatSessionResource: chat?.context.sessionResource, modelId: chat?.modelId,
+        parameters, toolCallId: callId, chatRequestId, chatInteractionId, registration,
       }, token), token);
       if (token.isCancellationRequested) throw new CancellationError();
       const messages = prepared?.confirmationMessages;
@@ -199,16 +150,13 @@ export function createLanguageModelTools({ ext, activate, extensions, ui, report
         await confirm(entry, dto.requester, messages ?? { message: preToolUseResult.permissionDecisionReason }, token);
       }
       if (token.isCancellationRequested || entry.registration !== registration) throw new CancellationError();
-      const result = await raceCancellationError(api.$invokeTool({
-        ...dto, registration, context: chat?.context, modelId: chat?.modelId, chatRequestId: chat?.context.requestId ?? chatRequestId,
-      }, token), token);
+      const result = await raceCancellationError(api.$invokeTool({ ...dto, registration }, token), token);
       const binary = result instanceof SerializableObjectWithBuffers;
       const { content, toolMetadata, toolResultError } = binary ? result.value : result;
       const out = { content, toolMetadata, toolResultError };
       return binary ? new SerializableObjectWithBuffers(out) : out;
     } finally {
       calls.delete(callId);
-      finished?.dispose();
       source.dispose();
       if (call.handle !== undefined) progress.$progressEnd(call.handle);
     }
@@ -251,7 +199,7 @@ export function createLanguageModelTools({ ext, activate, extensions, ui, report
     },
   };
   return {
-    service, refresh, resolveReferences,
+    service, refresh,
     shutdown() {
       stopped = true;
       for (const call of calls.values()) call.source.cancel();
