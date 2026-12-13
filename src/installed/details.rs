@@ -14,7 +14,7 @@ use std::{
 use zip::{ZipArchive, read::HasZipMetadata};
 
 pub(super) const MANIFEST_LIMIT: u64 = 4 * 1024 * 1024;
-const README_LIMIT: u64 = 512 * 1024;
+pub(super) const MARKDOWN_LIMIT: u64 = 512 * 1024;
 pub(crate) const README_IMAGE_SOURCES: usize = 32;
 const README_IMAGE_BYTES: u64 = 4 * ICON_LIMIT;
 const README_IMAGE_PIXELS: u32 = 4 * 1024 * 1024;
@@ -30,18 +30,54 @@ fn bytes(reader: impl Read, size: u64, limit: u64) -> Result<Vec<u8>> {
     Ok(data)
 }
 
-fn local(path: &Path, limit: u64) -> Result<String> {
-    let meta = path.symlink_metadata()?;
+fn local(root: &Path, name: &str, limit: u64) -> Result<String> {
+    let file = open_asset(root, name)?;
+    let meta = file.metadata()?;
     ensure!(
         meta.is_file(),
         "Expected a regular file inside the extension"
     );
-    String::from_utf8(bytes(File::open(path)?, meta.len(), limit)?).context("Invalid UTF-8")
+    String::from_utf8(bytes(file, meta.len(), limit)?).context("Invalid UTF-8")
+}
+
+fn archive_entry<'a>(
+    zip: &'a mut ZipArchive<File>,
+    key: &str,
+    limit: u64,
+) -> Result<zip::read::ZipFile<'a, File>> {
+    // ZIPs can omit directories. Explicit ancestors must be real folders,
+    // even when a conflicting descendant is also in the archive.
+    for (slash, _) in key.match_indices('/') {
+        ensure!(
+            zip.index_for_name(&key[..slash]).is_none(),
+            "Invalid VSIX parent"
+        );
+        if let Some(i) = zip.index_for_name(&key[..=slash]) {
+            let dir = zip.by_index_raw(i)?;
+            ensure!(
+                dir.is_dir()
+                    && !dir.is_symlink()
+                    && dir.get_metadata().external_attributes & REPARSE_POINT == 0,
+                "Linked VSIX parent"
+            );
+        }
+    }
+    let entry = zip.by_name(key)?;
+    ensure!(
+        entry.is_file()
+            && entry.get_metadata().external_attributes & REPARSE_POINT == 0
+            && matches!(
+                entry.unix_mode().unwrap_or_default() & 0o170000,
+                0 | 0o100000
+            )
+            && entry.compressed_size() <= 2 * limit,
+        "Invalid VSIX file"
+    );
+    Ok(entry)
 }
 
 fn archived(zip: &mut ZipArchive<File>, name: &str, limit: u64) -> Result<String> {
-    let entry = zip.by_name(name)?;
-    ensure!(entry.is_file(), "Expected a regular VSIX entry");
+    let entry = archive_entry(zip, name, limit)?;
     let size = entry.size();
     String::from_utf8(bytes(entry, size, limit)?).context("Invalid UTF-8")
 }
@@ -66,7 +102,7 @@ fn icon_path(value: &str) -> Option<&str> {
 }
 
 #[cfg(unix)]
-fn open_icon(root: &Path, relative: &str) -> Result<File> {
+fn open_asset(root: &Path, relative: &str) -> Result<File> {
     use std::{
         ffi::CString,
         os::{
@@ -99,7 +135,7 @@ fn open_icon(root: &Path, relative: &str) -> Result<File> {
 }
 
 #[cfg(not(unix))]
-fn open_icon(root: &Path, relative: &str) -> Result<File> {
+fn open_asset(root: &Path, relative: &str) -> Result<File> {
     // The Windows reader pins ancestors and rejects reparse points, including
     // junctions that would not be detected by an is_symlink check.
     let root = std::path::absolute(root)?;
@@ -127,38 +163,11 @@ fn icon(
     let relative = icon_path(value).context("Invalid icon path")?;
     if let Some(zip) = zip {
         let key = format!("extension/{relative}");
-        // ZIPs can omit directories. Explicit ancestors must be real folders,
-        // even when a conflicting descendant is also in the archive.
-        for (slash, _) in key.match_indices('/') {
-            ensure!(
-                zip.index_for_name(&key[..slash]).is_none(),
-                "Invalid icon parent"
-            );
-            if let Some(i) = zip.index_for_name(&key[..=slash]) {
-                let dir = zip.by_index_raw(i)?;
-                ensure!(
-                    dir.is_dir()
-                        && !dir.is_symlink()
-                        && dir.get_metadata().external_attributes & REPARSE_POINT == 0,
-                    "Linked icon parent"
-                );
-            }
-        }
-        let entry = zip.by_name(&key)?;
-        ensure!(
-            entry.is_file()
-                && entry.get_metadata().external_attributes & REPARSE_POINT == 0
-                && matches!(
-                    entry.unix_mode().unwrap_or_default() & 0o170000,
-                    0 | 0o100000
-                )
-                && entry.compressed_size() <= 2 * ICON_LIMIT,
-            "Invalid VSIX icon"
-        );
+        let entry = archive_entry(zip, &key, ICON_LIMIT)?;
         let size = entry.size();
         png(entry, size, remaining)
     } else {
-        let file = open_icon(root, relative)?;
+        let file = open_asset(root, relative)?;
         let meta = file.metadata()?;
         ensure!(meta.is_file(), "Expected a regular icon file");
         png(file, meta.len(), remaining)
@@ -231,35 +240,60 @@ pub(crate) fn readme_images(
     images
 }
 
-fn readme(path: &Path, zip: Option<ZipArchive<File>>) -> Result<Option<String>> {
-    if let Some(mut zip) = zip {
-        let name = zip
+// Only root-level files matching these literal names are eligible. Prefer
+// Markdown when a package supplies multiple variants of the same document.
+pub(super) fn package_markdown(
+    path: &Path,
+    zip: Option<ZipArchive<File>>,
+    names: &[&str],
+) -> Result<Option<String>> {
+    let rank = |name: &str| names.iter().position(|n| n.eq_ignore_ascii_case(name));
+    let mut text = if let Some(mut zip) = zip {
+        let Some((_, name)) = zip
             .file_names()
-            .find(|s| s.eq_ignore_ascii_case("extension/README.md"))
-            .map(str::to_owned);
-        return name
-            .map(|name| archived(&mut zip, &name, README_LIMIT))
-            .transpose();
-    }
-    for entry in fs::read_dir(path)? {
-        let entry = entry?;
-        if entry
-            .file_name()
-            .to_str()
-            .is_some_and(|s| s.eq_ignore_ascii_case("README.md"))
-        {
-            return local(&entry.path(), README_LIMIT).map(Some);
+            .filter_map(|key| Some((rank(key.strip_prefix("extension/")?)?, key)))
+            .min()
+            .map(|(priority, key)| (priority, key.to_owned()))
+        else {
+            return Ok(None);
+        };
+        archived(&mut zip, &name, MARKDOWN_LIMIT)?
+    } else {
+        let mut best = None;
+        for entry in fs::read_dir(path)? {
+            let Ok(name) = entry?.file_name().into_string() else {
+                continue;
+            };
+            if let Some(priority) = rank(&name) {
+                let candidate = (priority, name);
+                if best.as_ref().is_none_or(|current| &candidate < current) {
+                    best = Some(candidate);
+                }
+            }
         }
+        let Some((_, name)) = best else {
+            return Ok(None);
+        };
+        local(path, &name, MARKDOWN_LIMIT)?
+    };
+    ensure!(!text.contains('\0'), "Binary extension document");
+    if text.starts_with('\u{feff}') {
+        text.remove(0);
     }
-    Ok(None)
+    Ok((!text.trim().is_empty()).then_some(text))
 }
 
-fn inspect(id: &str, path: &Path) -> Result<Option<(Listing, Details)>> {
+pub(super) struct Package {
+    pub(super) manifest: Value,
+    pub(super) zip: Option<ZipArchive<File>>,
+}
+
+pub(super) fn selected_package(id: &str, path: &Path) -> Result<Option<Package>> {
     let mut zip = package_archive(path)?;
     let raw = if let Some(zip) = zip.as_mut() {
         archived(zip, "extension/package.json", MANIFEST_LIMIT)?
     } else {
-        local(&path.join("package.json"), MANIFEST_LIMIT)?
+        local(path, "package.json", MANIFEST_LIMIT)?
     };
     let manifest: Value = serde_json::from_str(raw.trim_start_matches('\u{feff}'))?;
     let publisher = manifest["publisher"]
@@ -271,22 +305,29 @@ fn inspect(id: &str, path: &Path) -> Result<Option<(Listing, Details)>> {
     if !format!("{publisher}.{name}").eq_ignore_ascii_case(id) {
         return Ok(None);
     }
+    Ok(Some(Package { manifest, zip }))
+}
+
+fn inspect(id: &str, path: &Path) -> Result<Option<(Listing, Details)>> {
+    let Some(Package { manifest, mut zip }) = selected_package(id, path)? else {
+        return Ok(None);
+    };
     let field = |key: &str| manifest[key].as_str().filter(|s| !s.trim().is_empty());
     let version = field("version").context("Missing extension version")?;
     let listing = Listing {
         id: id.to_owned(),
-        display_name: field("displayName").unwrap_or(name).to_owned(),
+        display_name: field("displayName")
+            .or_else(|| field("name"))
+            .context("Missing extension name")?
+            .to_owned(),
         description: field("description").unwrap_or_default().to_owned(),
         version: version.to_owned(),
         downloads: 0,
     };
     let mut icon_budget = ICON_LIMIT;
     let icon = field("icon").and_then(|name| icon(path, zip.as_mut(), name, &mut icon_budget).ok());
-    let (readme, readme_error) = match readme(path, zip) {
-        Ok(value) => (
-            value.map(|s| s.trim_start_matches('\u{feff}').to_owned()),
-            None,
-        ),
+    let (readme, readme_error) = match package_markdown(path, zip, &["README.md"]) {
+        Ok(value) => (value, None),
         Err(e) => (None, Some(format!("Cannot read local README. {e}"))),
     };
     let repository = field("repository")
@@ -609,7 +650,7 @@ mod tests {
         zip.start_file("extension/package.json", SimpleFileOptions::default())?;
         zip.write_all(manifest)?;
         zip.start_file("extension/readme.MD", SimpleFileOptions::default())?;
-        zip.write_all(&vec![b'x'; README_LIMIT as usize + 1])?;
+        zip.write_all(&vec![b'x'; MARKDOWN_LIMIT as usize + 1])?;
         zip.finish()?;
         let (_, packaged) = fetch("test.demo", &[dir.join("missing"), path])?;
         assert_eq!(packaged.license.as_deref(), Some("MIT"));

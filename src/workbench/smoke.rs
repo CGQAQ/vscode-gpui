@@ -177,6 +177,7 @@ The code span `<sub>` stays literal.
     );
     put("art/sample.svg",br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="#36d69f"/></svg>"##);
     put("README.md", readme.as_bytes());
+    put("ChangeLog.md",b"# Release history\n\n[Readme](./README.md)\n\n## 1.0.0\n\n![Inspector](./art/icon.png) Inspect your active document.\n");
     for file in ["extension.js", "plaintext.js"] {
         put(file, &fs::read(dir.join(file)).unwrap());
     }
@@ -903,6 +904,69 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    if std::env::var_os("CODE_GPUI_CHANGELOG_PROBE").is_some() {
+        use details::{Changelog, PageState, Section};
+        wait_for!(|a: &Workbench, _: &App| !a.extensions.is_empty());
+        view.downgrade()
+            .update_in(cx, |a, w, cx| {
+                a.sidebar_width = 252.;
+                a.preview_local("code-gpui.workbench-extension", w, cx)
+            })
+            .unwrap();
+        wait_for!(
+            |a: &Workbench, _: &App| matches!(&a.tabs[a.active],Tab::Extension(page)
+            if matches!(page.state,PageState::Ready{changelog:Changelog::Unloaded,..}))
+        );
+        draw(cx, "");
+        click(cx, 516., 238.);
+        wait_for!(
+            |a: &Workbench, _: &App| matches!(&a.tabs[a.active],Tab::Extension(page)
+            if page.section==Section::Changelog && matches!(page.state,PageState::Ready{changelog:Changelog::Ready{..},..}))
+        );
+        draw(cx, "");
+        wait_for!(
+            |a: &Workbench, cx: &App| matches!(&a.tabs[a.active],Tab::Extension(page)
+            if matches!(&page.state,PageState::Ready{changelog:Changelog::Ready{body,images},..}
+                if images.len()==1 && body.read(cx).rendered_text().as_str().contains("Release history")))
+        );
+        draw(cx, "extension-changelog");
+        let cached = |a: &Workbench| match &a.tabs[a.active] {
+            Tab::Extension(page) => match &page.state {
+                PageState::Ready {
+                    changelog: Changelog::Ready { body, .. },
+                    ..
+                } => Some(body.entity_id()),
+                _ => None,
+            },
+            _ => None,
+        };
+        let before = view.read_with(cx, |a, _| cached(a));
+        click(cx, 342., 238.);
+        wait_for!(
+            |a: &Workbench, _: &App| matches!(&a.tabs[a.active],Tab::Extension(page) if page.section==Section::Details)
+        );
+        click(cx, 516., 238.);
+        wait_for!(
+            |a: &Workbench, _: &App| matches!(&a.tabs[a.active],Tab::Extension(page) if page.section==Section::Changelog && cached(a)==before)
+        );
+        view.downgrade()
+            .update_in(cx, |a, w, cx| {
+                a.preview_local("code-gpui.paper-theme", w, cx);
+                a.extension_section(Section::Changelog, w, cx);
+            })
+            .unwrap();
+        wait_for!(
+            |a: &Workbench, _: &App| matches!(&a.tabs[a.active],Tab::Extension(page)
+            if page.section==Section::Changelog && matches!(&page.state,PageState::Ready{changelog:Changelog::Missing,..}))
+        );
+        draw(cx, "extension-changelog-missing");
+        key(cx, "cmd-w");
+        wait_for!(|a: &Workbench, _: &App| a.active_path() == Some(file.as_path()));
+        println!(
+            "Verified lazy VSIX changelog, local image, cached sections and empty changelog after switching to a directory."
+        );
+        return;
+    }
     if std::env::var_os("CODE_GPUI_ENCODING_TOOLS_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
         let money = root.join("money.txt");
@@ -1714,7 +1778,7 @@ async fn exercise(
                 let Tab::Extension(page) = &mut app.tabs[app.active] else {
                     unreachable!()
                 };
-                page.info = true;
+                page.section = details::Section::Info;
             })
             .unwrap();
         wait_for!(|app: &Workbench, _: &App| matches!(&app.tabs[app.active],
@@ -8821,12 +8885,12 @@ async fn exercise(
         draw(cx, "extension-details");
         click(cx, 586., 238.);
         wait_for!(
-            |a: &Workbench, _: &App| matches!(&a.tabs[a.active], Tab::Extension(page) if page.info)
+            |a: &Workbench, _: &App| matches!(&a.tabs[a.active], Tab::Extension(page) if page.section==details::Section::Info)
         );
         draw(cx, "extension-info");
         click(cx, 514., 238.);
         wait_for!(
-            |a: &Workbench, _: &App| matches!(&a.tabs[a.active], Tab::Extension(page) if !page.info)
+            |a: &Workbench, _: &App| matches!(&a.tabs[a.active], Tab::Extension(page) if page.section==details::Section::Details)
         );
         view.update(cx, |app, cx| {
             app.sidebar_width = old_width;

@@ -1,5 +1,6 @@
 //! Open VSX REST client. Never use the search result's download URL: that
 //! artifact can be for another OS. Resolve the selected version on install.
+pub mod changelog;
 pub mod details;
 mod http;
 mod signature;
@@ -459,6 +460,15 @@ mod tests {
         assert!(installed::list(profile.path())?.is_empty());
         println!("{} {} · {}", package.id, package.version, verification);
         let installed = package.install()?;
+        let notes = changelog::fetch(item)?;
+        let packaged = installed::changelog::fetch(item, &installed)?;
+        if let Some(notes) = notes {
+            assert_eq!(packaged.as_deref(), Some(notes.as_str()));
+            println!(
+                "Open VSX and VSIX changelogs match ({} bytes).",
+                notes.len()
+            );
+        }
         assert_eq!(installed::list(profile.path())?, [installed]);
         Ok(())
     }

@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.198.0
+
+Add a Changelog tab to extension previews. Read versioned Open VSX release notes or package files on demand and follow links between the README and changelog.
+
 ## 0.197.0
 
 Run without debugging, review duplicate launches and control when debugging opens the sidebar. Support compact child sessions, a movable toolbar, title bar and docked controls, debugger status colors and extension presentation options.

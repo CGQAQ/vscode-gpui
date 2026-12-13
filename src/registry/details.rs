@@ -4,7 +4,7 @@ use anyhow::{Context, Result, ensure};
 use serde_json::Value;
 use url::Url;
 
-const README_LIMIT: u64 = 512 * 1024;
+pub(super) const MARKDOWN_LIMIT: u64 = 512 * 1024;
 pub(crate) const ICON_LIMIT: u64 = 1024 * 1024;
 
 #[cfg(any(test, feature = "smoke"))]
@@ -104,58 +104,104 @@ pub fn fetch(item: &Listing) -> Result<Details> {
     fetch_with(item, http::bytes)
 }
 
+pub(super) struct Metadata {
+    data: Value,
+    files: [String; 2],
+}
+
+impl Metadata {
+    pub(super) fn load(
+        item: &Listing,
+        mut get: impl FnMut(&str, u64) -> Result<Option<Vec<u8>>>,
+    ) -> Result<Self> {
+        let (publisher, name) = split(&item.id).context("Invalid extension ID")?;
+        let version = &item.version;
+        ensure!(is_version(version), "Invalid extension version");
+        let url = format!("{API}/{publisher}/{name}/{version}");
+        let bytes =
+            get(&url, METADATA_LIMIT)?.context("This version is unavailable on Open VSX")?;
+        let data: Value = serde_json::from_slice(&bytes).context("Invalid Open VSX metadata")?;
+        let namespace = data["namespace"].as_str().unwrap_or_default();
+        let extension = data["name"].as_str().unwrap_or_default();
+        ensure!(
+            namespace.eq_ignore_ascii_case(publisher)
+                && extension.eq_ignore_ascii_case(name)
+                && data["version"].as_str() == Some(version),
+            "Open VSX returned a different extension or version"
+        );
+
+        let target = text(&data["targetPlatform"]).unwrap_or("universal");
+        ensure!(
+            crate::installed::valid(target),
+            "Invalid Open VSX target platform"
+        );
+        let root = format!("{API}/{namespace}/{extension}");
+        let files = [
+            format!("{root}/{version}/file/"),
+            format!("{root}/{target}/{version}/file/"),
+        ];
+        Ok(Self { data, files })
+    }
+
+    fn asset(
+        &self,
+        link: &str,
+        limit: u64,
+        mut get: impl FnMut(&str, u64) -> Result<Option<Vec<u8>>>,
+    ) -> Result<Vec<u8>> {
+        // Only this release's API files. http::bytes validates any CDN redirects.
+        let url = Url::parse(link)?;
+        let filename = self
+            .files
+            .iter()
+            .find_map(|root| url.as_str().strip_prefix(root))
+            .context("Unexpected Open VSX asset URL")?;
+        let lower = filename.to_ascii_lowercase();
+        ensure!(
+            url.query().is_none()
+                && url.fragment().is_none()
+                && !filename.is_empty()
+                && !filename.contains('/')
+                && !lower.contains("%2f")
+                && !lower.contains("%5c"),
+            "Unexpected Open VSX asset URL"
+        );
+        get(url.as_str(), limit)?.context("Open VSX file unavailable")
+    }
+
+    pub(super) fn markdown(
+        &self,
+        key: &str,
+        get: impl FnMut(&str, u64) -> Result<Option<Vec<u8>>>,
+    ) -> Result<Option<String>> {
+        let Some(link) = text(&self.data["files"][key]) else {
+            return Ok(None);
+        };
+        let bytes = self.asset(link, MARKDOWN_LIMIT, get)?;
+        ensure!(bytes.len() as u64 <= MARKDOWN_LIMIT, "Oversized {key}");
+        let mut md = String::from_utf8(bytes).with_context(|| format!("{key} is not UTF-8"))?;
+        ensure!(!md.contains('\0'), "{key} contains binary data");
+        if md.starts_with('\u{feff}') {
+            md.remove(0);
+        }
+        Ok((!md.trim().is_empty()).then_some(md))
+    }
+}
+
 fn fetch_with(
     item: &Listing,
     mut get: impl FnMut(&str, u64) -> Result<Option<Vec<u8>>>,
 ) -> Result<Details> {
-    let (publisher, name) = split(&item.id).context("Invalid extension ID")?;
-    let version = &item.version;
-    ensure!(is_version(version), "Invalid extension version");
-    let url = format!("{API}/{publisher}/{name}/{version}");
-    let bytes = get(&url, METADATA_LIMIT)?.context("This version is unavailable on Open VSX")?;
-    let data: Value = serde_json::from_slice(&bytes).context("Invalid Open VSX metadata")?;
-    let namespace = data["namespace"].as_str().unwrap_or_default();
-    let extension = data["name"].as_str().unwrap_or_default();
-    ensure!(
-        namespace.eq_ignore_ascii_case(publisher)
-            && extension.eq_ignore_ascii_case(name)
-            && data["version"].as_str() == Some(version),
-        "Open VSX returned a different extension or version"
-    );
-
-    // Only fetch this release's API files. http::bytes validates redirects to the CDN.
-    let target = text(&data["targetPlatform"]).unwrap_or("universal");
-    let root = format!("{API}/{namespace}/{extension}");
-    let mut asset = |link: &str, limit| -> Result<Vec<u8>> {
-        let url = Url::parse(link)?;
-        let path = url.as_str().strip_prefix(&root).unwrap_or_default();
-        ensure!(
-            url.query().is_none()
-                && url.fragment().is_none()
-                && (path.starts_with(&format!("/{version}/file/"))
-                    || path.starts_with(&format!("/{target}/{version}/file/"))),
-            "Unexpected Open VSX asset URL"
-        );
-        get(url.as_str(), limit)?.context("Open VSX file unavailable")
-    };
-    let readme = text(&data["files"]["readme"])
-        .map(|link| -> Result<String> {
-            let bytes = asset(link, README_LIMIT)?;
-            let mut md = String::from_utf8(bytes).context("README is not UTF-8")?;
-            ensure!(!md.contains('\0'), "README contains binary data");
-            if md.starts_with('\u{feff}') {
-                md.remove(0);
-            }
-            Ok(md)
-        })
-        .transpose();
+    let release = Metadata::load(item, &mut get)?;
+    let data = &release.data;
+    let readme = release.markdown("readme", &mut get);
     let (readme, readme_error) = match readme {
         Ok(text) => (text, None),
         Err(error) => (None, Some(error.to_string())),
     };
     let icon = text(&data["files"]["icon"])
         .filter(|link| link.to_ascii_lowercase().ends_with(".png"))
-        .and_then(|link| asset(link, ICON_LIMIT).ok())
+        .and_then(|link| release.asset(link, ICON_LIMIT, get).ok())
         .filter(|bytes| small_png(bytes));
     Ok(Details {
         readme,
@@ -214,10 +260,11 @@ mod tests {
                             {"namespace":"Sample","extension":"EXTRA"},
                             {"namespace":"../bad","extension":"extra"}
                         ],
-                        "files":{"readme":format!("{URL}/file/readme.md"),"icon":format!("{URL}/file/icon.png")}
+                        "files":{"readme":format!("{URL}/file/readme.md"),"icon":format!("{URL}/file/icon.png"),
+                          "changelog":format!("{URL}/file/CHANGELOG.md")}
                     }))?
                 }
-                README_LIMIT => {
+                MARKDOWN_LIMIT => {
                     assert_eq!(url, format!("{URL}/file/readme.md"));
                     "\u{feff}# Demo".as_bytes().to_vec()
                 }

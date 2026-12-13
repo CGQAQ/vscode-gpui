@@ -26,7 +26,7 @@ When the trust prompt appears, choose **Trust Workspace** if you trust this chec
 ## Load or install an extension
 
 1. Press **⇧⌘X** to open the [Extensions sidebar](docs/gallery.png). Search by name, type an exact ID such as `dracula-theme.theme-dracula`, or paste a Microsoft Marketplace extension link.
-2. Click an extension row to preview it, or press **Enter** in the search field to preview the first result. **Details** shows the README. **Extension Info** lists the identifier, license, categories and VS Code engine requirement when available. Click another row to reuse the preview, or press **⌘W** to close it.
+2. Click an extension row to preview it, or press **Enter** in the search field to preview the first result. **Details** shows the README. **Extension Info** lists the identifier, license, categories and VS Code engine requirement when available. Open **Changelog** to read release notes for the selected version. The editor keeps both documents open while you switch sections. Click another row to reuse the preview, or press **⌘W** to close it.
 3. Click **Install** in the list or the preview. Check the publisher, version, source and workspace, then choose **Install for Workspace** if you trust the extension.
 4. Press **Esc** in the search box to see installed extensions. Click **Uninstall** to remove one. For an installed package, choose **Check for Updates** and then **Update** on a newer listing. You can also install a newer local VSIX directly.
 

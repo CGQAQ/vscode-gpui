@@ -1,8 +1,45 @@
 //! Extension details live in an ordinary editor tab. README content is untrusted.
 use super::*;
 use crate::registry::details::{Details, https_link};
-use crate::workbench::details::{ExtensionPage, PageState};
-use gpui_kit::component::text::TextView;
+use crate::workbench::details::{Changelog, ExtensionPage, Images, PageState, Section};
+use gpui_kit::component::text::{TextView, TextViewState};
+
+// This resolver is authoritative. Only pre-decoded local assets are
+// available, and only explicit browser links or sibling sections can open.
+fn package_document(
+    body: &Entity<TextViewState>,
+    images: &Images,
+    cx: &Context<Workbench>,
+) -> TextView {
+    let images = images.clone();
+    let owner = cx.weak_entity();
+    TextView::new(body).size_full().scrollable(true).selectable(true)
+        .image_source(move |url| {
+            if let Some(image) = images.get(url) {
+                return gpui::ImageSource::Render(image.clone());
+            }
+            gpui::ImageSource::from(|_: &mut Window, _: &mut gpui::App| {
+                Some(Err(gpui::ImageCacheError::Asset("Package image unavailable".into())))
+            })
+        })
+        .link(|link, _| {
+            if Section::from_link(&link.url).is_some() {
+                return Some(link.clone());
+            }
+            https_link(&link.url).map(|url| link.clone().url(url))
+        })
+        .link_tooltip(|url, w, cx| Tooltip::new(url.clone()).build(w, cx))
+        .on_link_click(move |url, event, w, cx| {
+            if matches!(event, gpui::ClickEvent::Mouse(click) if click.up.button != MouseButton::Left) {
+                return;
+            }
+            if let Some(section)=Section::from_link(url){
+                let _ = owner.update(cx,|app,cx|app.extension_section(section,w,cx));
+            } else if let Some(url) = https_link(url) {
+                cx.open_url(&url);
+            }
+        })
+}
 
 fn external_link(label: &'static str, url: String, colors: theme::Palette) -> Stateful<Div> {
     let tooltip = url.clone();
@@ -262,8 +299,12 @@ impl Workbench {
             .gap(px(19.))
             .border_b_1()
             .border_color(rgb(colors.border));
-        for (info, label) in [(false, "Details"), (true, "Extension Info")] {
-            let active = page.info == info;
+        for (section, label) in [
+            (Section::Details, "Details"),
+            (Section::Info, "Extension Info"),
+            (Section::Changelog, "Changelog"),
+        ] {
+            let active = page.section == section;
             tabs = tabs.child(
                 row()
                     .id(label)
@@ -278,12 +319,10 @@ impl Workbench {
                     .when(active, |s| s.border_b_2().border_color(rgb(colors.accent)))
                     .hover(|s| s.text_color(rgb(colors.editor_text)))
                     .child(label)
-                    .on_click(cx.listener(move |app, _, _, cx| {
-                        if let Some(Tab::Extension(page)) = app.tabs.get_mut(app.active) {
-                            page.info = info;
-                            cx.notify();
-                        }
-                    })),
+                    .flex_shrink_0()
+                    .on_click(
+                        cx.listener(move |app, _, w, cx| app.extension_section(section, w, cx)),
+                    ),
             );
         }
         tabs = tabs.child(spacer());
@@ -327,30 +366,32 @@ impl Workbench {
                 metadata,
                 readme,
                 images,
+                changelog,
                 ..
             } => {
-                if page.info {
+                if page.section == Section::Info {
                     content.child(self.extension_info(page, metadata, colors, cx))
+                } else if page.section == Section::Changelog {
+                    match changelog {
+                        Changelog::Ready { body, images } => {
+                            content.child(package_document(body, images, cx))
+                        }
+                        Changelog::Unloaded | Changelog::Loading { .. } => content
+                            .text_color(rgb(colors.dim))
+                            .child("Loading changelog…"),
+                        Changelog::Missing => content
+                            .text_color(rgb(colors.dim))
+                            .child("No changelog is available for this version."),
+                        Changelog::Failed(error) => content.child(
+                            col().items_start().gap(px(12.)).child(error.clone()).child(
+                                action("Retry", colors).on_click(cx.listener(|app, _, w, cx| {
+                                    app.extension_section(Section::Changelog, w, cx)
+                                })),
+                            ),
+                        ),
+                    }
                 } else if let Some(readme) = readme {
-                    let images = images.clone();
-                    content.child(TextView::new(readme).size_full().scrollable(true).selectable(true)
-                        .image_source(move |url| {
-                            if let Some(image) = images.get(url) {
-                                return gpui::ImageSource::Render(image.clone());
-                            }
-                            // Keep alt text for unavailable or unsupported images.
-                            gpui::ImageSource::from(|_: &mut Window, _: &mut gpui::App| {
-                                Some(Err(gpui::ImageCacheError::Asset("README image unavailable".into())))
-                            })
-                        })
-                        .link(|link, _| https_link(&link.url).map(|url| link.clone().url(url)))
-                        .link_tooltip(|url, w, cx| Tooltip::new(url.clone()).build(w, cx))
-                        .on_link_click(|url, event, _, cx| {
-                            if !matches!(event, gpui::ClickEvent::Mouse(click) if click.up.button != MouseButton::Left)
-                                && let Some(url) = https_link(url) {
-                                cx.open_url(&url);
-                            }
-                        }))
+                    content.child(package_document(readme, images, cx))
                 } else if let Some(error) = &metadata.readme_error {
                     content.child(
                         col()
@@ -389,7 +430,7 @@ impl Workbench {
             "Open VSX"
         };
         let mut info = div().id("extension-info").size_full().overflow_y_scroll();
-        if !page.info {
+        if page.section == Section::Details {
             info = info.child(
                 div()
                     .mb(px(14.))
