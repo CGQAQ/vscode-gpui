@@ -2,19 +2,42 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 
 const repo = resolve(import.meta.dirname, '..');
-const contents = join(repo, 'dist', 'Code GPUI.app', 'Contents');
-const dir = mkdtempSync(join(tmpdir(), 'gpui-bundle-'));
+const staging = process.argv[2] === '--windows-bundle' && process.argv[3];
+if (process.argv.length !== 2 && !(staging && process.argv.length === 4)) {
+  throw new Error('Usage: node scripts/smoke-package.mjs [--windows-bundle <directory>]');
+}
+const windows = !!staging || process.platform === 'win32';
+const contents = staging ? resolve(staging) : windows
+  ? join(repo, 'dist', 'Code GPUI')
+  : join(repo, 'dist', 'Code GPUI.app', 'Contents');
+const runtime = join(contents, windows ? 'bin/node.exe' : 'MacOS/node');
+const host = join(contents, 'Resources/host/dist/host.mjs');
+
+function temporary(prefix) {
+  // Match URI.fsPath and the native workbench's drive-letter normalization.
+  return realpathSync(mkdtempSync(join(tmpdir(), prefix))).replace(/^[A-Z]:/, drive => drive.toLowerCase());
+}
+
+function environment(folder) {
+  return {
+    ...(process.platform === 'win32' ? { SystemRoot: process.env.SystemRoot, WINDIR: process.env.WINDIR,
+      USERPROFILE: folder, LOCALAPPDATA: folder, APPDATA: folder, TMP: folder, TEMP: folder } : {}),
+    HOME: folder, PATH: '', CODE_GPUI_DATA_DIR: join(folder, 'state'),
+  };
+}
+
+const dir = temporary('gpui-bundle-');
 const path = join(dir, 'file.txt');
 const text = 'Hello from GPUI';
 writeFileSync(path, text);
-const child = spawn(join(contents, 'MacOS/node'), [
-  '--experimental-vm-modules', join(contents, 'Resources/host/dist/host.mjs'), dir, join(repo, 'examples/workbench-extension'),
+const child = spawn(runtime, [
+  '--experimental-vm-modules', host, dir, join(repo, 'examples/workbench-extension'),
   join(repo, 'examples/javascript-snippets'), join(repo, 'examples/browser-worker'),
   join(repo, 'host/test/signature-fixture'), join(repo, 'host/test/completion-api-fixture'),
   join(repo, 'host/test/document-symbol-fixture'), join(repo, 'host/test/workspace-symbol-fixture'),
@@ -25,7 +48,7 @@ const child = spawn(join(contents, 'MacOS/node'), [
   join(repo, 'host/test/replace-fixture'),
   join(repo, 'examples/language-models/client'), join(repo, 'examples/language-models/provider'),
 ], {
-  cwd: dir, env: { HOME: dir, PATH: '', CODE_GPUI_DATA_DIR: join(dir, 'state') },
+  cwd: dir, env: environment(dir), windowsHide: true,
   stdio: ['pipe', 'pipe', 'inherit'], timeout: 15000,
 });
 const exited = once(child, 'close');
@@ -185,12 +208,12 @@ try {
   console.log('Bundled Node verified browser modules, file and Blob workers, edits, snippets, signatures, completions, symbols, formatting, smart selection, inlay hints, highlights, document colors, semantic tokens, CodeLens, partial inline suggestions, completion replacement and an offline model/tool round trip.');
 } finally {
   if (child.exitCode === null) child.kill();
-  rmSync(dir, { force: true, recursive: true });
+  rmSync(dir, { force: true, recursive: true, maxRetries: 3 });
 }
 
 // A clean workspace with just the packaged language service, no supplied extensions.
 async function checkBuiltIn(languageId, filename, text, expected, triggerCharacter) {
-  const folder = mkdtempSync(join(tmpdir(), 'gpui-language-'));
+  const folder = temporary('gpui-language-');
   const path = join(folder, filename);
   if (languageId === 'json') {
     writeFileSync(join(folder, 'local.json'), JSON.stringify({
@@ -199,13 +222,14 @@ async function checkBuiltIn(languageId, filename, text, expected, triggerCharact
   }
   const position = { line: 0, character: text.length };
   writeFileSync(path, text);
-  const service = spawn(join(contents, 'MacOS/node'), [
-    '--experimental-vm-modules', join(contents, 'Resources/host/dist/host.mjs'), folder,
+  const service = spawn(runtime, [
+    '--experimental-vm-modules', host, folder,
   ], {
-    cwd: folder, env: { HOME: folder, PATH: '', CODE_GPUI_BUILTIN_TYPESCRIPT: '1', CODE_GPUI_BUILTIN_JSON: '1',
+    cwd: folder, windowsHide: true, env: { ...environment(folder),
+      CODE_GPUI_BUILTIN_TYPESCRIPT: '1', CODE_GPUI_BUILTIN_JSON: '1',
       CODE_GPUI_BUILTIN_CSS: '1', CODE_GPUI_BUILTIN_EMMET: '1',
       CODE_GPUI_BUILTIN_HTML: '1', CODE_GPUI_BUILTIN_MARKDOWN: '1',
-      CODE_GPUI_DATA_DIR: join(folder, 'state') },
+    },
     stdio: ['pipe', 'pipe', 'inherit'], timeout: 20000,
   });
   const exited = once(service, 'close');
@@ -238,7 +262,7 @@ async function checkBuiltIn(languageId, filename, text, expected, triggerCharact
     console.log('Bundled ' + languageId + ' verified completion' + (previewed ? ' and preview' : '') + ' in a clean profile.');
   } finally {
     if (service.exitCode === null) service.kill();
-    rmSync(folder, { force: true, recursive: true });
+    rmSync(folder, { force: true, recursive: true, maxRetries: 3 });
   }
 }
 
@@ -252,14 +276,14 @@ await checkBuiltIn('html', 'style.html', '<style>.card { display: gri', 'grid');
 await checkBuiltIn('html', 'script.html', '<script>document.', 'getElementById', '.');
 
 async function checkTextMate() {
-  const folder = mkdtempSync(join(tmpdir(), 'gpui-grammar-'));
+  const folder = temporary('gpui-grammar-');
   const path = join(folder, 'sample.quartz');
   const text = 'let "😀" <42> /* block\nTODO more */';
   writeFileSync(path, text);
-  const service = spawn(join(contents, 'MacOS/node'), [
-    '--experimental-vm-modules', join(contents, 'Resources/host/dist/host.mjs'), folder, join(repo, 'host/test/grammar-fixture'),
+  const service = spawn(runtime, [
+    '--experimental-vm-modules', host, folder, join(repo, 'host/test/grammar-fixture'),
   ], {
-    windowsHide: true, cwd: folder, env: { HOME: folder, PATH: '', CODE_GPUI_DATA_DIR: join(folder, 'state') },
+    windowsHide: true, cwd: folder, env: environment(folder),
     stdio: ['pipe', 'pipe', 'inherit'], timeout: 15000,
   });
   const exited = once(service, 'close');

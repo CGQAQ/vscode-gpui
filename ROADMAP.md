@@ -1,10 +1,10 @@
 # Code GPUI roadmap
 
-**Current release** [0.320.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.321.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
 
-**Next up** · Verify staged runtimes and prepare a portable Windows bundle.
+**Next up** · Exercise the remaining workbench methods over RPC. Separate direct contract checks from extension-driven calls.
 
 ## Where we stand
 
@@ -19,7 +19,7 @@
 Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
 
 <!-- trace:start -->
-At **0.320.0**, integration tests called **458/469 workbench methods** and 360/428 extension-host methods. That leaves 0 missing handlers and 11 registered workbench methods without a recorded test call.
+At **0.321.0**, integration tests called **458/469 workbench methods** and 360/428 extension-host methods. That leaves 0 missing handlers and 11 registered workbench methods without a recorded test call.
 <!-- trace:end -->
 
 Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
@@ -37,12 +37,13 @@ The 11 untraced methods have separate service tests. Six use local state, shared
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Windows packaging** — Verify staged runtimes and prepare a portable Windows bundle.
-2. **Protocol tests** — Exercise the remaining workbench methods over RPC. Separate direct contract checks from extension-driven calls.
-3. **Window routing** — Open files in an existing workspace or a new window and verify wait ownership.
+1. **Protocol tests** — Exercise the remaining workbench methods over RPC. Separate direct contract checks from extension-driven calls.
+2. **Window routing** — Open files in an existing workspace or a new window and verify wait ownership.
+3. **Built-in views** — Move whole side bar containers and restore workbench focus and layout.
 
 ## Recent milestones
 
+- [x] **0.321** · [Stage a portable Windows build](scripts/README.md#windows) with its own Node runtime and verify its files before replacing an existing bundle. Native Windows testing remains open.
 - [x] **0.320** · [Move an editor into its own window](README.md#move-a-file-into-another-window) with unsaved changes. Keep one recovery draft and preserve both versions if edits conflict.
 - [x] **0.319** · [Follow file history](README.md#restore-local-file-history) across Explorer renames and moves, search by previous names and restore earlier versions at the new location.
 - [x] **0.318** · [Restore a cached extension version](README.md#restore-an-extension-offline) without a registry request. Check installed dependencies, signature evidence, checksums and the active profile before switching.
@@ -165,9 +166,11 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 | [Extensions and webviews](src/webview.rs) | Broaden browser-worker compatibility. Verify profile switches, grouped updates and offline restores on Windows. | Test two profiles, a failed dependency update, webview focus, IME, restored state and disposal. |
 | [Launch and recovery](src/main.rs) | Window routing and history across external renames and bulk edits. Verify CLI merge and Explorer history on Windows. | Check exit timing and [local history](README.md#restore-local-file-history) across workspace changes. |
 
-For each native area, check keyboard-only operation and accessible labels. Test the packaged app on both supported desktop platforms. Windows verification remains open.
+For each native area, check keyboard-only operation and accessible labels. Test the packaged app on both supported desktop platforms. The [Windows package checks](scripts/package-windows.test.mjs) use fixtures. Native Windows verification remains open.
 
 ### Latest verification
+
+**0.321.0 packaging** passed five [portable folder tests](scripts/package-windows.test.mjs) on macOS. The host and grammar worker ran with an empty PATH in both layouts using macOS Node. The ad hoc signed macOS app also passed signature verification and 15 command-line checks. Native Windows binaries, startup and UI still need a Windows machine.
 
 **0.316.0 on macOS arm64** passed 55 integrated desktop checks, 45 focused desktop scenarios, 651 Rust tests including three live Open VSX checks and 1,322 extension host tests. The ad hoc signed app passed signature verification, 15 command-line checks and [bundled runtime tests](scripts/smoke-package.mjs), including TextMate and Oniguruma with an empty PATH. The standalone native webview and pinned extension samples also passed.
 

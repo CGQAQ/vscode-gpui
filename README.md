@@ -885,6 +885,10 @@ node scripts/smoke-package.mjs
 
 See [packaging notes](scripts/README.md) for runtime lookup and signing. The generated app is signed ad hoc for local use.
 
+### Package for Windows
+
+After building the host and release editor on Windows, run `node scripts/package-windows.mjs` to stage the editor and Node.js in `dist\Code GPUI`. The [Windows packaging guide](scripts/README.md#windows) lists toolchain requirements and the verification command.
+
 ## Use a language grammar
 
 Install a language extension in a trusted workspace. Open a matching file or choose **Change Language Mode**. Grammar-only extensions can color local files, include another contributed grammar and inject patterns into a contributed scope. Semantic highlighting takes priority over syntax colors where both apply.

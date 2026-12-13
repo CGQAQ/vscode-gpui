@@ -50,35 +50,15 @@ macos="$app/Contents/MacOS"
 resources="$app/Contents/Resources"
 host="$resources/host"
 notices="$resources/Notices"
-mkdir -p "$macos" "$host/dist" "$notices"
+mkdir -p "$macos"
 install -m 755 "$binary" "$macos/code-gpui"
 install -m 755 "$node_bin" "$macos/node"
-cp host/dist/host.mjs "$host/dist/"
-mkdir -p "$host/dist/emmet"
-cp host/dist/emmet/{extension.cjs,package.json,package.nls.json} "$host/dist/emmet/"
-mkdir -p "$host/builtin/typescript" "$host/src"
-cp host/src/{text-encoding.mjs,file-languages.json,webview-uri.mjs} "$host/src/"
-cp host/builtin/{language.cjs,worker.mjs} "$host/builtin/"
-for language in json css html markdown; do
-    mkdir -p "$host/builtin/$language"
-    cp host/builtin/"$language"/{extension.cjs,service.mjs,package.json} "$host/builtin/$language/"
-done
-cp host/builtin/markdown/{preview.mjs,panels.cjs} "$host/builtin/markdown/"
-cp host/builtin/css/{settings.cjs,worker.mjs} "$host/builtin/css/"
-cp host/builtin/html/{embedded,javascript,regions}.mjs "$host/builtin/html/"
-cp host/builtin/typescript/{extension.cjs,package.json} "$host/builtin/typescript/"
-mkdir -p "$host/builtin/git"
-cp host/builtin/git/{extension.cjs,provider.cjs,package.json} "$host/builtin/git/"
-cp host/package.json host/package-lock.json "$host/"
+"$node_bin" scripts/package-resources.mjs "$resources" "$node_license"
 (
     cd "$host"
     npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 )
 
-cp "$node_license" "$notices/Node-LICENSE.txt"
-cp host/CODE-OSS-LICENSE.txt "$notices/"
-cp assets/codicons/LICENSE "$notices/Codicons-LICENSE.txt"
-cp assets/codicons/LICENSE-CODE "$notices/Codicons-LICENSE-CODE.txt"
 target=$(rustc -vV | awk '/^host: / { print $2 }')
 version=$(cargo metadata --locked --offline --format-version 1 --filter-platform "$target" |
     node scripts/notices.mjs "$notices")

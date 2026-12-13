@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.321.0
+
+Stage a portable Windows folder for x64 or ARM64 with the pinned host and Node runtime. Share the host file list with macOS, check runtime and inventory before replacing generated output, and preserve changed files.
+
 ## 0.320.0
 
 Edit an unsaved local text file in a separate GPUI window. Keep document ownership and recovery in the main window, guard incomplete input and preserve conflicting edits as a draft.

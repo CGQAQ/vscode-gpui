@@ -1,0 +1,60 @@
+// The extension loader, built-in workers and Emmet resolve files relative to
+// Resources/host. Ship only these files, never the checkout's cache or tests.
+import { constants, copyFileSync, lstatSync, mkdirSync, readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { version as codeOSS } from '../host/code-oss.mjs';
+
+export const hostFiles = [
+  'package.json', 'package-lock.json', 'dist/host.mjs',
+  'dist/emmet/extension.cjs', 'dist/emmet/package.json', 'dist/emmet/package.nls.json',
+  'src/text-encoding.mjs', 'src/file-languages.json', 'src/webview-uri.mjs',
+  'builtin/language.cjs', 'builtin/worker.mjs',
+  ...['json', 'css', 'html', 'markdown', 'typescript', 'git'].flatMap(name =>
+    ['extension.cjs', 'package.json'].map(file => 'builtin/' + name + '/' + file)),
+  ...['json', 'css', 'html', 'markdown'].map(name => 'builtin/' + name + '/service.mjs'),
+  'builtin/markdown/preview.mjs', 'builtin/markdown/panels.cjs',
+  'builtin/css/settings.cjs', 'builtin/css/worker.mjs',
+  'builtin/html/embedded.mjs', 'builtin/html/javascript.mjs', 'builtin/html/regions.mjs',
+  'builtin/git/provider.cjs',
+];
+
+export const licenses = {
+  'host/CODE-OSS-LICENSE.txt': 'CODE-OSS-LICENSE.txt',
+  'assets/codicons/LICENSE': 'Codicons-LICENSE.txt',
+  'assets/codicons/LICENSE-CODE': 'Codicons-LICENSE-CODE.txt',
+};
+
+export function copyAsset(source, destination) {
+  const info = lstatSync(source);
+  if (!info.isFile() || !info.size) throw new Error('Expected a regular nonempty file at ' + source);
+  mkdirSync(dirname(destination), { recursive: true });
+  copyFileSync(source, destination, constants.COPYFILE_EXCL);
+}
+
+export function checkHost(host) {
+  const header = readFileSync(join(host, 'dist/host.mjs'), 'utf8').split(/\r?\n/, 1)[0];
+  if (header !== '/* Includes Code - OSS ' + codeOSS) {
+    throw new Error('Rebuild the extension host for the pinned Code - OSS ' + codeOSS);
+  }
+  const pkg = JSON.parse(readFileSync(join(host, 'package.json'), 'utf8'));
+  const lock = JSON.parse(readFileSync(join(host, 'package-lock.json'), 'utf8'));
+  if (pkg.name !== 'gpui-extension-host' || pkg.version !== lock.version || pkg.version !== lock.packages[''].version) {
+    throw new Error('Extension host package and lockfile versions differ.');
+  }
+  return pkg;
+}
+
+export function stageResources(repo, resources, nodeLicense) {
+  const host = join(resources, 'host');
+  for (const file of hostFiles) copyAsset(join(repo, 'host', file), join(host, file));
+  const notices = join(resources, 'Notices');
+  for (const [source, license] of Object.entries(licenses)) {
+    copyAsset(join(repo, source), join(notices, license));
+  }
+  copyAsset(nodeLicense, join(notices, 'Node-LICENSE.txt'));
+  return checkHost(host);
+}
+
+if (import.meta.main ?? process.argv[1] === import.meta.filename) {
+  stageResources(resolve(import.meta.dirname, '..'), process.argv[2], process.argv[3]);
+}

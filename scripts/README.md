@@ -1,4 +1,23 @@
-# Local macOS bundle
+# Local desktop bundles
+
+## Windows
+
+Use a native x64 or ARM64 MSVC Rust toolchain, Visual Studio C++ Build Tools, the Windows SDK, WebView2 Runtime and a matching official Node.js 24 zip distribution. Keep npm and its `LICENSE` beside `node.exe`. From the checkout in PowerShell, run
+
+```powershell
+npm ci --prefix host
+npm run build --prefix host
+cargo build --locked --release
+node scripts/package-windows.mjs
+& '.\dist\Code GPUI\bin\node.exe' .\scripts\package-windows.mjs --verify
+& '.\dist\Code GPUI\bin\code-gpui.exe' .
+```
+
+Packaging uses the local npm and Cargo caches. If a dependency is missing, repeat the corresponding build step with network access before packaging again. Use `cargo build --locked` and `node scripts/package-windows.mjs --debug` for debug builds.
+
+Keep the generated `dist\Code GPUI` folder together. It includes the editor, Node.js, the extension host and third-party notices. The folder is unsigned and uses the system WebView2 Runtime. The build checks executable architecture, versions, bundled files and host behavior before publishing. The SHA-256 inventory helps detect accidental changes. If the output has changed, move it aside before rebuilding. The verification command needs the checkout for test fixtures. It does not exercise the desktop UI.
+
+## macOS
 
 Use Xcode command line tools, the Rust toolchain pinned in this repository, and the official standalone Node.js 24 distribution with npm on `PATH`. An installation via nvm works. From the project root, run
 
