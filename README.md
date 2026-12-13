@@ -770,6 +770,8 @@ The [roadmap](ROADMAP.md) tracks progress and priorities. The [milestone log](CH
 
 ## Verification
 
+The [coverage report](host/protocol/coverage.md) tracks extension protocol methods. The [native workbench checklist](ROADMAP.md#native-workbench-checklist) tracks workflows that require desktop testing. Run `npm run test:protocol --prefix host` to compare the host with the checked-in inventory. For a release, `npm run record:protocol --prefix host` updates the inventory and records the test results in the roadmap.
+
 ```sh
 cargo test --locked
 cargo clippy --locked --all-targets --features smoke -- -D warnings
@@ -802,6 +804,12 @@ CODE_GPUI_DATA_DIR="$PWD/target/smoke/icon-data" CODE_GPUI_PANEL_ICON_PROBE=1 ca
 
 # Review comments with a temporary project and the local test extension
 CODE_GPUI_DATA_DIR="$PWD/target/smoke/review-data" CODE_GPUI_REVIEW_COMMENTS_PROBE=1 cargo run --locked --features smoke -- --smoke-test
+
+# Connection checks, MCP inspection, Search Editor and filtered Problems
+for probe in MANAGED MCP SEARCH_EDITOR PROBLEMS; do
+  env CODE_GPUI_DATA_DIR="$PWD/target/smoke/$probe" "CODE_GPUI_${probe}_PROBE=1" \
+    cargo run --locked --features smoke -- --smoke-test || break
+done
 ```
 
 On Windows, build the extension host and run the full desktop suite from PowerShell with Git on PATH. Keep the window visible so Windows can render the test frames.

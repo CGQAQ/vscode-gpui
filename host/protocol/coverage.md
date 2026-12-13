@@ -9,7 +9,7 @@ Project scope excludes built-in Chat, agent comments, code mapping, the GitHub s
 
 | Receiver | Registered / declared | In scope | In scope for review |
 | --- | ---: | ---: | ---: |
-| MainContext | 456/564 | 454/473 | 0 |
+| MainContext | 456/564 | 454/469 | 0 |
 | ExtHostContext | 495/495 | 428/428 | Upstream |
 
 ## Main thread
@@ -20,7 +20,16 @@ The following table lists gaps in project scope. Interfaces without dollar-prefi
 | --- | ---: | --- | --- |
 | MainThreadAuthentication | 7/14 | $promptForClientRegistration, $promptForResourceClientSecret, $registerDynamicAuthenticationProvider, $sendDidChangeDynamicProviderInfo, $setSessionsForDynamicAuthProvider, $showContinueNotification, $showDeviceCodeModal |  |
 | MainThreadBrowserTunnelProxy | 0/5 | $closeNetworkConnection, $endNetworkConnection, $openNetworkConnection, $readNetworkConnection, $writeNetworkConnection |  |
-| MainThreadMcp | 7/9 | $getTokenFromServerMetadata, $logMcpAuthSetup |  |
-| MainThreadRemoteAgentHosts | 0/2 | $registerRemoteAgentHost, $unregisterRemoteAgentHost |  |
-| MainThreadSearch | 7/8 | $handleTelemetry |  |
+| MainThreadMcp | 7/8 | $getTokenFromServerMetadata |  |
 | MainThreadWorkspace | 19/21 | $lookupAuthorization, $lookupKerberosAuthorization |  |
+
+## Original workbench baseline
+
+The original baseline has **454/473** registered methods. The following methods remain in that comparison and the raw totals. They are excluded from the project target.
+
+| Method | Reason |
+| --- | --- |
+| `MainThreadSearch.$handleTelemetry` | Search telemetry |
+| `MainThreadMcp.$logMcpAuthSetup` | MCP authentication telemetry |
+| `MainThreadRemoteAgentHosts.$registerRemoteAgentHost` | Built-in Chat agent registration |
+| `MainThreadRemoteAgentHosts.$unregisterRemoteAgentHost` | Built-in Chat agent removal |

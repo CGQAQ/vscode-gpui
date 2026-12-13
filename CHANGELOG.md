@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.281.0
+
+Report the workbench target and original baseline side by side, retain the raw inventory, list the four historical scope exceptions and refresh the roadmap test summary only after a successful protocol run. No change to runtime registration.
+
 ## 0.280.0
 
 Add a filterable Problems panel with active-file and severity controls, source and workspace path filters, counts, mouse and keyboard navigation, copy and Quick Fix actions. Preserve scroll through diagnostic updates and reject fixes for stale document versions.

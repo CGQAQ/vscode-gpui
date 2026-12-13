@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { contract, path, review } from './contract.mjs';
+import { baseline, baselineOnly, excluded, traceSummary } from './scope.mjs';
 import { version } from '../code-oss.mjs';
 
 process.chdir(join(import.meta.dirname, '..'));
@@ -41,15 +42,6 @@ function tests() {
   return calls;
 }
 
-// Retain every method in the raw totals. Keep generic model providers,
-// third-party authentication, extension webviews and notebooks in scope.
-function excluded(actor, method) {
-  const name = actor.replace(/^(MainThread|ExtHost)/, '');
-  if (name.startsWith('Chat') && name !== 'ChatProvider') return true;
-  if (['CodeMapper', 'AgentEditorComments', 'GitHub', 'Telemetry'].includes(name)) return true;
-  return actor === 'MainThreadAuthentication' && method === '$waitForUriHandler';
-}
-
 function compare(services, calls) {
   const entries = [];
   for (const [actor, { side, methods }] of Object.entries(actors)) {
@@ -77,11 +69,14 @@ function syncRoadmap(entries, write) {
   assert.equal(original.match(marker)?.length, 1, 'Expected one protocol table in ROADMAP.md');
   const lines = [
     '<!-- protocol:start -->',
-    '| Code OSS ' + version + ' | Registered in scope | Missing | Flagged for review |',
+    '| Code OSS ' + version + ' | Registered | Missing | Flagged for review |',
     '| --- | ---: | ---: | ---: |',
   ];
-  for (const [side, label] of [['MainContext', 'Workbench'], ['ExtHostContext', 'Extension host']]) {
-    const rows = entries.filter(e => e.side === side && !e.excluded);
+  for (const [side, label, rows] of [
+    ['MainContext', 'Workbench', entries.filter(e => e.side === 'MainContext' && !e.excluded)],
+    ['MainContext', 'Workbench (original baseline)', baseline(entries)],
+    ['ExtHostContext', 'Extension host', entries.filter(e => e.side === 'ExtHostContext' && !e.excluded)],
+  ]) {
     const missing = rows.filter(e => !e.registered).length;
     const review = side === 'MainContext' ? rows.filter(e => e.review).length : 'Upstream';
     const percent = (100 * (rows.length - missing) / rows.length).toFixed(1);
@@ -92,6 +87,16 @@ function syncRoadmap(entries, write) {
   if (updated === original) return;
   assert.ok(write, 'Roadmap coverage changed. Run npm run protocol and review the diff.');
   writeFileSync(file, updated);
+}
+
+function recordTrace(entries) {
+  const file = '../ROADMAP.md';
+  const original = readFileSync(file, 'utf8');
+  const marker = /<!-- trace:start -->[\s\S]*?<!-- trace:end -->/g;
+  assert.equal(original.match(marker)?.length, 1, 'Expected one trace summary in ROADMAP.md');
+  const trace = traceSummary(entries, json('package.json').version);
+  writeFileSync(file, original.replace(marker, ['<!-- trace:start -->', trace, '<!-- trace:end -->']
+    .join(original.includes('\r\n') ? '\r\n' : '\n')));
 }
 
 function markdown(entries) {
@@ -120,6 +125,15 @@ function markdown(entries) {
     if (!missing.length && !pending.length) continue;
     lines.push('| ' + [actor, summary(rows), missing.join(', '), pending.join(', ')].join(' | ') + ' |');
   }
+  lines.push('', '## Original workbench baseline', '',
+    'The original baseline has **' + summary(baseline(entries)) + '** registered methods. The following methods remain in that comparison and the raw totals. They are excluded from the project target.', '',
+    '| Method | Reason |', '| --- | --- |');
+  for (const [key, reason] of baselineOnly) {
+    const [actor, method] = key.split('.');
+    assert.ok(actors[actor]?.side === 'MainContext' && actors[actor].methods.includes(method),
+      'Review obsolete scope exclusion ' + key);
+    lines.push('| `' + key + '` | ' + reason + ' |');
+  }
   return lines.join('\n') + '\n';
 }
 
@@ -134,6 +148,7 @@ try {
     'Protocol coverage changed. Run npm run protocol and review the diff.');
   syncRoadmap(entries, write);
   const results = runTests ? compare(receivers, tests()) : entries;
+  if (runTests && write) recordTrace(results);
   writeFileSync('.cache/protocol-report.json', JSON.stringify({ version, methods: results }, null, 2) + '\n');
   for (const side of ['MainContext', 'ExtHostContext']) {
     const rows = results.filter(e => e.side === side);

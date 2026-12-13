@@ -61,6 +61,8 @@ The [shared provider adapter](builtin/language.cjs) runs a separate worker for e
 
 ## Compatibility
 
+[Scope rules](protocol/scope.mjs) keep independent providers, models, MCP and remote transports in the target. The original workbench baseline preserves four Chat and telemetry methods for historical comparisons. Use `npm run record:protocol` to update the registration reports and record the test summary for this release after a successful suite.
+
 [Protocol coverage](protocol/coverage.md) lists missing receivers and methods for the pinned release. Run `npm run test:protocol` here to check the list against the built host and capture which receivers the extension tests actually call. The detailed JSON report stays in `.cache/protocol-report.json`. Only the test host loads the observation code.
 
 [Local file encodings](../docs/file-encoding.md) support explicit `workspace.openTextDocument` decoding, `TextDocument.encoding` changes and the `workbench.action.editor.changeEncoding` picker. Save dirty documents before requesting a different decoder.

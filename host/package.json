@@ -1,6 +1,6 @@
 {
   "name": "gpui-extension-host",
-  "version": "0.280.0",
+  "version": "0.281.0",
   "private": true,
   "type": "module",
   "engines": { "node": ">=24" },
@@ -8,6 +8,7 @@
     "build": "node build.mjs",
     "test": "node --test test/*.test.mjs",
     "protocol": "node protocol/coverage.mjs --write",
+    "record:protocol": "node protocol/coverage.mjs --write --test",
     "test:protocol": "node protocol/coverage.mjs --test",
     "test:upstream": "node --test test/upstream.mjs"
   },

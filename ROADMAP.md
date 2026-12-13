@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.280.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.281.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
 
@@ -9,15 +9,20 @@
 ## Where we stand
 
 <!-- protocol:start -->
-| Code OSS 1.150.0 | Registered in scope | Missing | Flagged for review |
+| Code OSS 1.150.0 | Registered | Missing | Flagged for review |
 | --- | ---: | ---: | ---: |
-| Workbench | 454/473 (96.0%) | 19 | 0 |
+| Workbench | 454/469 (96.8%) | 15 | 0 |
+| Workbench (original baseline) | 454/473 (96.0%) | 19 | 0 |
 | Extension host | 428/428 (100.0%) | 0 | Upstream |
 <!-- protocol:end -->
 
 Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
 
-At **0.280.0**, integration tests called **443/473 workbench methods** and 355/428 extension-host methods. That leaves 19 missing handlers and 11 registered workbench methods without a recorded test call. Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
+<!-- trace:start -->
+At **0.281.0**, integration tests called **443/469 workbench methods** and 355/428 extension-host methods. That leaves 15 missing handlers and 11 registered workbench methods without a recorded test call.
+<!-- trace:end -->
+
+Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
 
 The 11 untraced methods have separate service tests.
 
@@ -38,6 +43,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.281** · Track the [original baseline](host/protocol/coverage.md#original-workbench-baseline) alongside project scope and record actual integration test calls separately from registration. No new handlers were added by this reporting change.
 - [x] **0.280** · [Filter Problems](README.md#filter-problems) by message, source, path, severity or active file. Navigate matches, copy diagnostics and request a Quick Fix for the selected range.
 - [x] **0.279** · [Open a Search Editor](README.md#open-a-search-editor) from the Search sidebar, rerun filtered queries in separate tabs and navigate grouped matches across workspace folders.
 - [x] **0.278** · [Inspect MCP servers](README.md#inspect-an-mcp-server) contributed by extensions. Review a launch, list available tools, prompts and resources, then stop the server without invoking tools.
@@ -93,7 +99,7 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 
 ## Remaining protocol work
 
-At **0.280.0**, the [method list](host/protocol/coverage.md#main-thread) shows **19 missing handlers**. Of these, 15 are open and four fall under [scope exclusions](#scope).
+The [method list](host/protocol/coverage.md#main-thread) shows **15 open handlers**. The [original baseline](host/protocol/coverage.md#original-workbench-baseline) includes four additional methods outside project scope.
 
 | Remaining area | Methods | How to verify |
 | --- | ---: | --- |
@@ -101,7 +107,6 @@ At **0.280.0**, the [method list](host/protocol/coverage.md#main-thread) shows *
 | MCP | 1 | Review independent authorization metadata and test a supported provider flow without OAuth callbacks. |
 | Third-party authentication | 7 | Test registration, device prompts, consent, session replacement and dismissal with a local provider. |
 | Network authentication | 2 | Check proxy challenges and cancellation without exposing credentials to logs or unrelated hosts. |
-| Excluded Chat and telemetry | 4 | Keep the built-in Chat API absent and avoid sending telemetry. |
 
 ### Behavior still to verify
 
@@ -130,7 +135,11 @@ These are open workflow checks. The protocol percentage above measures registrat
 
 For each native area, check keyboard-only operation and accessible labels. Test the packaged app on both supported desktop platforms. Windows verification remains open.
 
-At **0.276.0**, macOS passed the 55 desktop checks and separate [browser](src/workbench/smoke/browsers.rs), [ports](src/workbench/smoke/ports.rs) and [speech](host/test/speech-fixture/extension.cjs) tests. Browser and port tests used temporary loopback services. The speech fixture simulated provider events without accessing audio devices. The packaged app passed the signature check and [bundled runtime tests](scripts/smoke-package.mjs).
+### Latest verification
+
+**0.281.0 on macOS arm64** passed 55 desktop checks, 471 Rust tests including two live Open VSX tests, and 1,206 extension host tests. Two Windows tests for WebView2 and task termination were skipped. The packaged app passed the signature check, 11 command-line checks and [bundled runtime tests](scripts/smoke-package.mjs).
+
+Seven additional desktop checks passed for [Search Editors](src/workbench/smoke/search_editor.rs), [Problems](src/workbench/smoke/problems.rs), [managed connections](host/test/managed-fixture/extension.cjs), [MCP](host/test/mcp-fixture/extension.cjs), [browser tabs](src/workbench/smoke/browsers.rs), [ports](src/workbench/smoke/ports.rs) and [speech](host/test/speech-fixture/extension.cjs). Managed connections used an in-memory transport. MCP used a local test server and simulated HTTP responses. Browser and port tests used temporary loopback services. Speech tests simulated provider events without accessing audio devices.
 
 ## Scope
 
@@ -138,6 +147,6 @@ Built-in Chat, Copilot, Microsoft-only integrations, built-in GitHub or Microsof
 
 ## Keeping this page current
 
-Each milestone updates the relevant rows and priorities here and adds a [changelog entry](CHANGELOG.md). The version script updates the release link. `npm run protocol --prefix host` regenerates the table and method report. `npm run test:protocol --prefix host` checks both and reports the in-scope methods reached by tests. Record test results against the version that was actually tested.
+Each milestone updates the relevant rows and priorities here and adds a [changelog entry](CHANGELOG.md). The version script updates the release link. Run `npm run record:protocol --prefix host` to regenerate both registration counts, the method report and the test summary. The test summary changes only after the suite passes. Review the remaining areas and native workflow checks separately. Use `npm run test:protocol --prefix host` for a read-only check of the tracked files.
 
 Every milestone gets a version bump, a separate commit and a push to the private repository.
