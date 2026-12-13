@@ -30,6 +30,16 @@ function platformOptions(value) {
   return config;
 }
 
+// DAP startDebugging reuses the requesting adapter. Apply platform overrides
+// first so they cannot silently switch the reviewed request or debugger type.
+export function childConfiguration(parent, args) {
+  const { configuration, request } = args ?? {};
+  if (!configuration || typeof configuration !== 'object' || Array.isArray(configuration) ||
+      !['launch', 'attach'].includes(request)) throw new Error('Invalid child debug configuration');
+  const config = platformOptions(configuration);
+  return { ...config, request, type: parent.type, name: config.name || parent.name };
+}
+
 function substitute(config, workspace, folder, file, inputs) {
   const fileRoot = file && containingFolder(workspace.folders, file)?.uri.fsPath;
   const vars = {
@@ -196,7 +206,7 @@ export function launchPicker({ workspace, contributions, request, resolveInputs,
       }
       launches.push(launch);
     }
-    return { launches, stopAll: compound?.stopAll, preLaunchTask: compound?.preLaunchTask, folderUri: choice.folder?.uri };
+    return { launches, name: compound?.name, stopAll: compound?.stopAll, preLaunchTask: compound?.preLaunchTask, folderUri: choice.folder?.uri };
 
     async function resolveLaunch({ config, folder, inputs }) {
       const type = config.type;

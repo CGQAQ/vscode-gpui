@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
-import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
+import { launchReviews } from './launches.mjs';
 import { URI } from 'vs/base/common/uri.js';
 import { filePath } from '../documents.mjs';
-import { launchPicker } from './configuration.mjs';
+import { childConfiguration, launchPicker } from './configuration.mjs';
 import { chooseDataPoint, validDataPoint } from './data.mjs';
 import { exceptionFilters } from './exceptions.mjs';
 import { cursorLocation } from './cursor.mjs';
@@ -21,7 +21,9 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
   const contributions = init.extensions.allExtensions.flatMap(item => item.contributes?.debuggers || []);
   const pick = launchPicker({ workspace, contributions, request, resolveInputs, activate, api, providers });
   const publish = update => send({ type: 'debug', update });
-  let active, pending, disconnected = false, counter = 0;
+  const reviews = launchReviews({ pick, runDebugTask, dispatch, report, sessions });
+  const groups = new Map();
+  let active, counter = 0;
 
   // Each DAP request replaces its own set. Data and function breakpoints
   // have no source path, but must never be sent or invalidated together.
@@ -148,11 +150,6 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
     condition, hitCondition, logMessage,
   });
 
-  function release(source) {
-    if (pending === source) pending = undefined;
-    source.dispose();
-  }
-
   function updateContext() {
     const status = active?.status;
     const state = status === 'paused' ? 'stopped' : status === 'starting' ? 'initializing' : status ?? 'inactive';
@@ -163,8 +160,13 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
     updateContext();
     publish({
       kind: 'sessions', selected: active?.id,
-      sessions: [...sessions.values()].map(({ id, label, status, reason, loaded }) =>
-        ({ id, name: label, status, reason, loadedSources: loaded.available() })),
+      sessions: [...sessions.values()].map(session => {
+        const { id, label, status, reason, loaded } = session;
+        const group = groups.get(session);
+        return { id, name: label, status, reason, loadedSources: loaded.available(),
+          group: group.id, groupName: group.name, stopAll: group.stopAll,
+          parent: group.parent, managed: group.managed };
+      }),
     });
   }
 
@@ -180,73 +182,140 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
     }
   }
 
-  function focus(session) {
-    if (!session || session === active || session.stopping) return;
+  // Keep activation order independently of the stable order in the sidebar.
+  // When a launch ends, return to the most recently focused surviving session.
+  const recent = new Set();
+  function select(session) {
     active?.blur();
     active = session;
+    recent.delete(session);
+    recent.add(session);
     notifyPoints();
+  }
+
+  function focus(session) {
+    if (!session || session === active || session.stopping) return;
+    select(session);
     return session.focus();
   }
 
-  function stop(id) {
-    if (id) return sessions.get(id)?.stop();
-    pending?.cancel();
-    return Promise.all([...sessions.values()].map(session => session.stop()));
+  async function selectSession(event) {
+    const choice = await reviews.review(undefined, async token => {
+      const available = [...sessions.values()].filter(session => !session.stopping);
+      const items = available.map((session, handle) => {
+        const group = groups.get(session);
+        const state = session.status === 'paused' ? 'Paused' : session.status === 'starting' ? 'Starting' : 'Running';
+        const description = [session === active && 'Active', state, group.name, sessions.get(group.parent)?.label]
+          .filter(Boolean).join(' · ');
+        return { label: session.label, description, handle };
+      });
+      items.push({ label: 'Start a New Debug Session', handle: available.length });
+      const answer = await request({ type: 'pick', title: 'Select Debug Session',
+        placeholder: 'Search debug sessions by name', items }, token);
+      if (!answer.ok || !Number.isInteger(answer.value) || token.isCancellationRequested) return;
+      // Resolve against the original session IDs. A newly started adapter
+      // must never inherit the selection of a session that has since closed.
+      return answer.value === available.length ? 'start' : available[answer.value]?.id;
+    });
+    if (choice === 'start') return start(event);
+    if (choice) return focus(sessions.get(choice));
   }
 
-  // A transport failure arrives independently of the initialize/launch
-  // response. Tear down the group before reporting it, including a late
-  // initialized event whose configuration failed after launch returned.
+  function dependents(session) {
+    const result = [];
+    for (const [other, group] of groups) {
+      if (group.managed && group.parent === session.id) result.push(other);
+    }
+    return result;
+  }
+
+  function stopSessions(targets, disconnected) {
+    const stopping = new Set(targets);
+    for (const session of stopping) {
+      reviews.cancel(session.id);
+      const group = groups.get(session);
+      if (group?.stopAll) for (const member of group.members) stopping.add(member);
+      for (const child of dependents(session)) stopping.add(child);
+    }
+    return Promise.all([...stopping].map(session => session.stop(session !== disconnected)));
+  }
+
+  function stop(id, wholeGroup = false) {
+    if (!id) {
+      reviews.cancel();
+      return stopSessions(sessions.values());
+    }
+    let session = sessions.get(id);
+    if (!session) return;
+    // A managed subsession delegates an explicit stop to its parent.
+    while (groups.get(session).managed) {
+      const parent = sessions.get(session.dto.parent);
+      if (!parent) break;
+      session = parent;
+    }
+    return stopSessions(wholeGroup ? groups.get(session).members : [session]);
+  }
+
+  // Failure of a new adapter cannot roll back unrelated launches. A transport
+  // that has already disconnected must not receive another disconnect request.
   async function adapterFailed(session, error, configuring = false) {
-    const targets = configuring || pending ? [...sessions.values()] : [session];
-    // Only the failed transport is already disconnected.
-    await Promise.all(targets.map(target => target.stop(configuring || target !== session)));
+    const group = groups.get(session);
+    const targets = configuring || group.starting ? group.members : [session];
+    await stopSessions(targets, configuring ? undefined : session);
     throw error;
   }
 
-  // The Tasks panel owns one review at a time. A compound owns its pre-launch
-  // watchers until the final member exits. Reap them before reviewing post
-  // tasks in order, even on cancellation or partial startup failure.
-  async function finishGroup(cleanups, posts) {
-    const source = pending = new CancellationTokenSource();
-    const token = source.token;
-    try {
-      for (const cleanup of cleanups) await cleanup();
-      for (const task of posts) {
-        if (disconnected || token.isCancellationRequested) break;
-        await runDebugTask({ ...task, phase: 'postDebugTask', token }).catch(report);
-      }
-    } finally {
-      release(source);
+  function ended(session, group, launched, file) {
+    sessions.delete(session.id);
+    adapters.delete(session.handle);
+    groups.delete(session);
+    recent.delete(session);
+    group.members.delete(session);
+    reviews.cancel(session.id);
+    dispatch(docs.virtual.endDebugSession(session.id));
+    const expired = [...breakpoints.values()].filter(bp => bp.owner === session.id).map(bp => bp.id);
+    if (expired.length) dispatch(change([], expired));
+    if (launched && session.dto.configuration.postDebugTask != null) {
+      group.posts.push({ folderUri: session.dto.folderUri, file, ref: session.dto.configuration.postDebugTask });
+    }
+    const siblings = group.stopAll ? [...group.members] : [];
+    const cascade = [...siblings, ...dependents(session)].filter(other => !other.stopping);
+    if (cascade.length) dispatch(stopSessions(cascade));
+    if (!group.members.size) dispatch(reviews.finish(group));
+    if (active === session) active = undefined;
+    if (sessions.size && !active) {
+      const next = [...recent].reverse().find(other => !other.stopping)
+        ?? [...sessions.values()].find(other => !other.stopping);
+      if (next) dispatch(focus(next));
+    }
+    notifySessions();
+    if (!sessions.size) {
+      publish({ kind: 'state', name: session.dto.name, status: 'idle' });
+      notifyPoints();
     }
   }
 
-  async function start(event, destination) {
-    if (sessions.size || pending || disconnected) return false;
-    const source = pending = new CancellationTokenSource();
-    const token = source.token;
-    const cleanups = [], posts = [];
-    let started = false;
-    try {
-      const plan = await pick(event, token);
-      if (!plan || token.isCancellationRequested) return false;
-      for (const { folderUri, ref } of [
-        { folderUri: plan.folderUri, ref: plan.preLaunchTask },
-        ...plan.launches.map(({ folderUri, config }) => ({ folderUri, ref: config.preLaunchTask })),
-      ]) {
-        if (ref == null) continue;
-        const pre = await runDebugTask({ folderUri, file: event.file, phase: 'preLaunchTask', ref, token });
-        if (pre?.cleanup) cleanups.push(pre.cleanup);
-        if (!pre || token.isCancellationRequested || disconnected) return false;
-      }
+  // Display names must distinguish repeated launches without changing the
+  // configuration or the extension's DebugSession.name.
+  function label(session) {
+    const taken = new Set([...sessions.values()].filter(other => other !== session).map(other => other.label));
+    session.instance = 1;
+    while (taken.has(session.label)) session.instance++;
+  }
 
-      const group = plan.launches.map(launch => {
+  function start(event, destination) {
+    return reviews.start(event, async (group, launches) => {
+      const members = launches.map(launch => {
         const session = new Session({
           api, handle: ++counter, ...sources, ...launch, createExceptions: exceptions.create,
           focused: () => active === session,
           setInlineFrame: frame => {
             if (active === session) docs.inlayHints.setInlineFrame(frame);
           },
+          startChild: args => start({
+            requested: childConfiguration(session.dto, args), folderUri: session.dto.folderUri,
+            options: { parentSessionID: session.id }, file: docs.activeFile(),
+          }),
           publish: update => updateSession(session, update),
           breakpointEvent: body => breakpointEvent(session, body),
           syncSource: key => sync(session, key),
@@ -255,66 +324,42 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
             if (session.cursor.key != null) paths.add(session.cursor.key);
             return Promise.all([...paths].map(path => sync(session, path)));
           },
-          ended(launched) {
-            sessions.delete(session.id);
-            adapters.delete(session.handle);
-            dispatch(docs.virtual.endDebugSession(session.id));
-            const expired = [...breakpoints.values()].filter(bp => bp.owner === session.id).map(bp => bp.id);
-            if (expired.length) dispatch(change([], expired));
-            if (launched && launch.config.postDebugTask != null) {
-              posts.push({ folderUri: launch.folderUri, file: event.file, ref: launch.config.postDebugTask });
-            }
-            if (active === session) active = undefined;
-            if (sessions.size) {
-              if (plan.stopAll) dispatch(stop());
-              else if (!active) {
-                const next = [...sessions.values()].find(other => !other.stopping);
-                if (next) dispatch(focus(next));
-              }
-              notifySessions();
-              return;
-            }
-            // Stop can race a slow descriptor factory. Late callbacks from
-            // this group must not block a retry after the final disposal.
-            if (pending === source) pending = undefined;
-            notifySessions();
-            publish({ kind: 'state', name: session.dto.name, status: 'idle' });
-            notifyPoints();
-            if (cleanups.length || posts.length) dispatch(finishGroup(cleanups, posts));
-          },
+          ended: launched => ended(session, group, launched, event.file),
         });
+        if (group.parent) session.dto.parent = group.parent;
+        label(session);
+        group.id ??= session.id;
+        group.members.add(session);
+        groups.set(session, group);
         sessions.set(session.id, session);
         adapters.set(session.handle, session);
         return session;
       });
-      active = group[0];
+      if (active) {
+        dispatch(api.$acceptStackFrameFocus(undefined));
+        dispatch(api.$acceptDebugSessionActiveChanged(undefined));
+      }
+      select(members[0]);
       if (destination) active.cursor.begin(destination);
-      started = true;
       try {
-        // Register every handle first. Some inline adapters send initialized
-        // synchronously, and may wait for another member before launch returns.
-        const results = await Promise.all(group.map(async session => {
+        // Inline adapters can send initialized synchronously and can wait
+        // for a peer to start. Register every handle before invoking them.
+        const results = await Promise.all(members.map(async session => {
           try {
             return await session.start();
           } catch (error) {
-            // A user can stop one launching member. Keep observing peers
-            // until each finishes or fails, even when its sibling stopped.
             if (session.stopping) return false;
             throw error;
           }
         }));
         return results.every(Boolean);
       } catch (error) {
-        await Promise.all(group.map(session => session.stop()));
+        await stopSessions(group.members);
         throw error;
-      }
-    } finally {
-      try {
-        if (!started) for (const cleanup of cleanups) await cleanup();
       } finally {
-        release(source);
+        group.starting = false;
       }
-    }
+    });
   }
 
   async function action(event) {
@@ -380,6 +425,8 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
         return change([], [], [{ ...dto, [field]: text }]);
       }
       case 'start': return start(event);
+      case 'selectSession': return selectSession(event);
+      case 'stopGroup': return active && stop(active.id, true);
       case 'focus': return focus(sessions.get(event.id));
       case 'stop': return stop(active?.id);
       case 'stopAll': return stop();
@@ -443,6 +490,23 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
         line: (pos?.line ?? 0) + 1, column: (pos?.character ?? 0) + 1 });
     });
   }
+  const launch = requested => start({ file: docs.activeFile(), requested });
+  commands.set('workbench.action.debug.start', options => launch(options?.config));
+  commands.set('workbench.action.debug.selectandstart', () => launch());
+  commands.set('debug.startFromConfig', config => launch(config));
+  commands.set('workbench.action.debug.selectDebugSession', () => selectSession({ file: docs.activeFile() }));
+  commands.set('workbench.action.debug.focusProcess', session =>
+    focus(sessions.get(typeof session === 'string' ? session : session?.id)));
+  // VS Code passes call stack menu context as the second argument. A stale
+  // target must not fall through to a different, newly focused program.
+  commands.set('workbench.action.debug.stop', (_, context) => {
+    if (typeof context?.sessionId === 'string') return sessions.has(context.sessionId) && stop(context.sessionId);
+    return stop(active?.id);
+  });
+  commands.set('workbench.action.debug.continue', (_, context) => {
+    const session = typeof context?.sessionId === 'string' ? sessions.get(context.sessionId) : active;
+    return session?.continueFromContext(context?.threadId);
+  });
   commands.set('editor.debug.action.showDebugHover', () => {
     if (active?.context) publish({ kind: 'showHover' });
   });
@@ -454,7 +518,7 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
   return {
     action, commands,
     hover: (...args) => active?.hover(...args),
-    shutdown() { disconnected = true; return stop(); },
+    shutdown() { reviews.shutdown(); return stop(); },
     service: {
       // Descriptor factories and trackers live in the upstream extension host.
       $registerDebugTypes() {}, $sessionCached() {},
@@ -463,12 +527,13 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
         providers.set(handle, { type, initial: trigger === 1 && provide, resolve, substituted });
       },
       $unregisterDebugConfigurationProvider(handle) { providers.delete(handle); },
-      $startDebugging: (folderUri, requested) => start({ folderUri, requested, file: docs.activeFile() }),
-      $stopDebugging: stop,
+      $startDebugging: (folderUri, requested, options) => start({ folderUri, requested, options, file: docs.activeFile() }),
+      $stopDebugging: id => stop(id),
       $setDebugSessionName(id, name) {
         const session = sessions.get(id);
         if (!session) return;
         session.dto.name = name;
+        label(session);
         notifySessions();
         return api.$acceptDebugSessionNameChanged(id, name);
       },
@@ -505,9 +570,9 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
         const session = adapters.get(handle);
         if (!session || session.stopping) return;
         const text = 'Debug adapter exited' + (code == null ? '' : ' with code ' + code);
-        if (pending) dispatch(adapterFailed(session, new Error(text + ' during startup')));
+        if (groups.get(session).starting) dispatch(adapterFailed(session, new Error(text + ' during startup')));
         else {
-          if (code) publish({ kind: 'output', text });
+          if (code) updateSession(session, { kind: 'output', text });
           dispatch(session.stop(false));
         }
       },

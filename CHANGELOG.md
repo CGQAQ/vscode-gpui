@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.183.0
+
+Run independent debugging sessions and compounds together, switch the active session and stop a group. Support parent-managed lifecycles and reviewed adapter requests to start child sessions.
+
 ## 0.182.0
 
 Add 24 line and selection commands to the editor, menus and extension host. Move and duplicate lines, join, sort, deduplicate, trim, transform case and transpose Unicode characters.

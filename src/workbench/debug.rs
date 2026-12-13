@@ -100,6 +100,34 @@ impl LineDecorationProvider for Markers {
 }
 
 impl Debugger {
+    // The F5 binding continues a paused frame. An explicit Start command
+    // always opens the launch picker, including when another program is paused.
+    fn route<'a>(&self, action: &'a str) -> Option<&'a str> {
+        match (action, &self.status) {
+            ("selectAndStart", _) | ("start", Status::Idle) => Some("start"),
+            ("start" | "continue", Status::Paused) => Some("continue"),
+            ("start" | "continue", _) => None,
+            _ => Some(action),
+        }
+    }
+
+    pub(super) fn show_stop_group(&self) -> bool {
+        let Some(group) = self
+            .sessions
+            .iter()
+            .find(|s| Some(&s.id) == self.session_id.as_ref() && !s.managed)
+            .and_then(|s| s.group.as_ref())
+        else {
+            return false;
+        };
+        let members = self
+            .sessions
+            .iter()
+            .filter(|s| s.group.as_ref() == Some(group))
+            .count();
+        members > 1 && members < self.sessions.len()
+    }
+
     pub(super) fn can_reverse(&self) -> bool {
         self.supports_step_back
             && self.status == Status::Paused
@@ -282,9 +310,9 @@ impl Workbench {
                     self.clear_debug_hover(cx);
                     self.repl.reset(window, cx);
                     self.debug.clear_threads();
+                    self.debug.clear_stack();
+                    self.debug.supports_data = false;
                     self.debug.exceptions.clear();
-                    self.debug.exception_stop = None;
-                    self.debug.exception_info = None;
                 }
                 self.debug.session_id = selected;
                 // Adapter references expire with their owning session. Other
@@ -385,10 +413,12 @@ impl Workbench {
                 } else {
                     self.debug.clear_stack();
                 }
-                if status == Status::Starting && self.debug.status == Status::Idle {
-                    self.debug.output.clear();
+                if status == Status::Starting {
                     self.show_side(Sidebar::Debug, window, cx);
-                    self.show_bottom(Bottom::Debug, window, cx);
+                    if self.debug.status == Status::Idle {
+                        self.debug.output.clear();
+                        self.show_bottom(Bottom::Debug, window, cx);
+                    }
                 }
                 self.debug.exception_stop = exception;
                 self.debug.status = status;
@@ -717,12 +747,10 @@ impl Workbench {
                 }
             }
             _ => {
-                let action = if action == "start" && self.debug.status != Status::Idle {
-                    "continue"
-                } else {
-                    action
+                let Some(action) = self.debug.route(action) else {
+                    return;
                 };
-                let session_id = if action == "stopAll" {
+                let session_id = if matches!(action, "stopAll" | "start" | "selectSession") {
                     None
                 } else {
                     self.debug.session_id.as_ref()
@@ -759,6 +787,42 @@ mod tests {
         debug.frames[0].uri = None;
         debug.status = Status::Running;
         assert_eq!(debug.local_frame_context(path), None);
+    }
+
+    #[test]
+    fn explicit_launch_and_f5_have_distinct_meanings_while_paused() {
+        let mut debug = Debugger::default();
+        assert_eq!(debug.route("start"), Some("start"));
+        assert_eq!(debug.route("continue"), None);
+        for status in [Status::Starting, Status::Running] {
+            debug.status = status;
+            assert_eq!(debug.route("start"), None);
+            assert_eq!(debug.route("selectAndStart"), Some("start"));
+        }
+        debug.status = Status::Paused;
+        assert_eq!(debug.route("start"), Some("continue"));
+        assert_eq!(debug.route("selectAndStart"), Some("start"));
+        assert_eq!(debug.route("selectSession"), Some("selectSession"));
+    }
+
+    #[test]
+    fn show_a_distinct_stop_group_control_only_for_a_subset_of_the_sessions() {
+        let mut debug = Debugger {
+            session_id: Some("a".into()),
+            sessions: serde_json::from_value(json!([
+                {"id":"a","name":"Front","group":"a","status":"running"},
+                {"id":"b","name":"Back","group":"a","status":"paused"},
+                {"id":"c","name":"Server","group":"c","status":"starting"}
+            ]))
+            .unwrap(),
+            ..Debugger::default()
+        };
+        assert!(debug.show_stop_group());
+        debug.session_id = Some("c".into());
+        assert!(!debug.show_stop_group());
+        debug.session_id = Some("b".into());
+        debug.sessions.pop();
+        assert!(!debug.show_stop_group());
     }
 
     #[test]

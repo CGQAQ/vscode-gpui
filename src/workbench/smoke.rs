@@ -370,6 +370,7 @@ pub(crate) fn run(cx: &mut App) {
     }
     if std::env::var_os("CODE_GPUI_DEBUG_HOVER_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_DEBUG_INLINE_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_DEBUG_PARALLEL_PROBE").is_some()
     {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/counter-debug")];
@@ -2903,6 +2904,7 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_DEBUG_HOVER_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_DEBUG_INLINE_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_DEBUG_PARALLEL_PROBE").is_some()
     {
         use lsp_types::{HoverContents, MarkedString};
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
@@ -2929,6 +2931,81 @@ async fn exercise(
             .iter()
             .any(|item| item.title == "Debug Counter"));
         key(cx, "enter");
+        if std::env::var_os("CODE_GPUI_DEBUG_PARALLEL_PROBE").is_some() {
+            let command = |cx: &mut gpui::AsyncApp, id: &'static str| {
+                view.downgrade()
+                    .update_in(cx, |app, w, cx| app.command(&Cmd(id), w, cx))
+                    .unwrap();
+            };
+            let paused = |app: &Workbench, name: &str, value: &str| {
+                app.debug.name == name
+                    && app.debug.status == host::debug::Status::Paused
+                    && app.debug.variables.get(&1).is_some_and(|items| {
+                        items.iter().any(|v| v.name == "count" && v.value == value)
+                    })
+            };
+            wait_for!(|app: &Workbench, _: &App| paused(app, "Debug Counter", "0"));
+            key(cx, "f10");
+            wait_for!(|app: &Workbench, _: &App| paused(app, "Debug Counter", "2"));
+            command(cx, "debug.selectAndStart");
+            wait_for!(|app: &Workbench, _: &App| app.picker.is_some()
+                && app
+                    .choices
+                    .get(1)
+                    .is_some_and(|c| c.title == "Counter from ten"));
+            key(cx, "down");
+            key(cx, "enter");
+            wait_for!(|app: &Workbench, _: &App| app.debug.sessions.len() == 2
+                && app.debug.sessions[0].group != app.debug.sessions[1].group
+                && paused(app, "Counter from ten", "10"));
+            draw(cx, "debug-parallel");
+            command(cx, "debug.selectSession");
+            wait_for!(|app: &Workbench, _: &App| app.picker.is_some()
+                && app
+                    .choices
+                    .first()
+                    .is_some_and(|c| c.title == "Debug Counter")
+                && app
+                    .choices
+                    .iter()
+                    .any(|c| c.title == "Start a New Debug Session"));
+            key(cx, "enter");
+            wait_for!(|app: &Workbench, _: &App| paused(app, "Debug Counter", "2"));
+            key(cx, "shift-f5");
+            wait_for!(|app: &Workbench, _: &App| app.debug.sessions.len() == 1
+                && paused(app, "Counter from ten", "10"));
+            key(cx, "f10");
+            wait_for!(|app: &Workbench, _: &App| paused(app, "Counter from ten", "12"));
+            command(cx, "debug.selectAndStart");
+            wait_for!(|app: &Workbench, _: &App| app.picker.is_some()
+                && app
+                    .choices
+                    .get(2)
+                    .is_some_and(|c| c.title == "Compare counters"));
+            key(cx, "down");
+            key(cx, "down");
+            key(cx, "enter");
+            wait_for!(|app: &Workbench, _: &App| app.debug.sessions.len() == 3
+                && app.debug.show_stop_group()
+                && paused(app, "Debug Counter", "0")
+                && app
+                    .debug
+                    .sessions
+                    .iter()
+                    .all(|s| s.status == host::debug::Status::Paused));
+            draw(cx, "debug-parallel-group");
+            command(cx, "debug.stopGroup");
+            wait_for!(|app: &Workbench, _: &App| app.debug.sessions.len() == 1
+                && paused(app, "Counter from ten", "12"));
+            command(cx, "debug.stopAll");
+            wait_for!(
+                |app: &Workbench, _: &App| app.debug.status == host::debug::Status::Idle
+                    && app.debug.sessions.is_empty()
+                    && app.debug.context.is_none()
+            );
+            println!("Verified independent paused sessions, selection, group stop and stop all.");
+            return;
+        }
         if std::env::var_os("CODE_GPUI_DEBUG_INLINE_PROBE").is_some() {
             let shown = |app: &Workbench, line, expected: &str| {
                 app.layers.shown_inlays.get(&editor.entity_id()).is_some_and(|hints|

@@ -280,6 +280,16 @@ impl Workbench {
             } else {
                 "Running"
             };
+            let selected = self
+                .debug
+                .sessions
+                .iter()
+                .find(|s| self.debug.session_id.as_ref() == Some(&s.id));
+            let stop_label = match selected {
+                Some(s) if s.managed => "Stop Parent and Managed Sessions (⇧F5)",
+                Some(s) if s.stop_all => "Stop Launch Group (⇧F5)",
+                _ => "Stop (⇧F5)",
+            };
             let reverse = self.debug.can_reverse();
             let toolbar = [
                 (paused, "debug.start", RESUME, "Continue (F5)", 0x89d185),
@@ -314,15 +324,35 @@ impl Workbench {
                     "Pause (F6)",
                     colors.link,
                 ),
-                (true, "debug.stop", STOP, "Stop (⇧F5)", 0xf48771),
+                (true, "debug.stop", STOP, stop_label, 0xf48771),
+                (
+                    true,
+                    "debug.selectAndStart",
+                    icons::ADD,
+                    "Start a New Debug Session",
+                    colors.sidebar_text,
+                ),
             ];
             list = list
                 .child(
-                    row()
-                        .px(px(12.))
-                        .text_color(rgb(0xcca700))
-                        .truncate()
-                        .child(format!("{} · {}", self.debug.name, state)),
+                    control(
+                        "debug.selectSession",
+                        row()
+                            .flex_1()
+                            .min_w_0()
+                            .gap(px(5.))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .truncate()
+                                    .text_color(rgb(0xcca700))
+                                    .child(format!("{} · {}", self.debug.name, state)),
+                            )
+                            .child(icon(icons::CHEVRON_DOWN, 14., colors.sidebar_text)),
+                        "Select Debug Session",
+                        cx,
+                    )
+                    .mx(px(5.)),
                 )
                 .child(row().flex_wrap().px(px(7.)).my(px(3.)).children(
                     toolbar.into_iter().filter(|item| item.0).map(
@@ -342,7 +372,26 @@ impl Workbench {
         ] = self.debug.collapsed;
         let mut body = col().id("debug-summary").flex_shrink_0();
         if self.debug.sessions.len() > 1 {
+            let multiple_groups = self
+                .debug
+                .sessions
+                .windows(2)
+                .any(|pair| pair[0].group != pair[1].group);
             for (index, session) in self.debug.sessions.iter().enumerate() {
+                if multiple_groups
+                    && let Some(name) = &session.group_name
+                    && (index == 0 || self.debug.sessions[index - 1].group != session.group)
+                {
+                    body = body.child(
+                        div()
+                            .px(px(12.))
+                            .mt(px(4.))
+                            .text_size(px(11.))
+                            .text_color(rgb(colors.dim))
+                            .truncate()
+                            .child(name.clone()),
+                    );
+                }
                 let id = session.id.clone();
                 let selected = self.debug.session_id.as_ref() == Some(&id);
                 let state = match session.status {
@@ -365,6 +414,12 @@ impl Workbench {
                         .gap(px(6.))
                         .flex_shrink_0()
                         .cursor_pointer()
+                        .when(
+                            session.parent.as_ref().is_some_and(|parent| {
+                                self.debug.sessions.iter().any(|other| &other.id == parent)
+                            }),
+                            |s| s.pl(px(26.)),
+                        )
                         .when(selected, |s| s.bg(rgb(colors.selected)))
                         .when(!selected, |s| s.hover(|s| s.bg(rgb(colors.hover))))
                         .child(icon(ICON, 15., color))
@@ -385,7 +440,16 @@ impl Workbench {
                         .on_click(cx.listener(move |this, _, _, _| this.focus_debug_session(&id))),
                 );
             }
-            body = body.child(row().px(px(6.)).flex_shrink_0().child(control(
+            let mut stops = row().px(px(6.)).flex_shrink_0().flex_wrap();
+            if self.debug.show_stop_group() {
+                stops = stops.child(control(
+                    "debug.stopGroup",
+                    "Stop Group",
+                    "Stop the Selected Launch Group",
+                    cx,
+                ));
+            }
+            body = body.child(stops.child(control(
                 "debug.stopAll",
                 "Stop All",
                 "Stop All Debug Sessions",

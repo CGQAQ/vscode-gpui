@@ -462,7 +462,11 @@ pub(super) fn alias(id: &str) -> Option<&'static str> {
         "workbench.action.tasks.build" => "buildTask",
         "workbench.action.tasks.test" => "testTask",
         "workbench.action.tasks.terminate" => "stopTask",
-        "workbench.action.debug.start" | "workbench.action.debug.continue" => "debug.start",
+        "workbench.action.debug.start" | "workbench.action.debug.selectandstart" => {
+            "debug.selectAndStart"
+        }
+        "workbench.action.debug.selectDebugSession" => "debug.selectSession",
+        "workbench.action.debug.continue" => "debug.continue",
         "workbench.debug.viewlet.action.addWatchExpression" => "debug.watchAdd",
         "workbench.debug.viewlet.action.removeAllWatchExpressions" => "debug.watchClear",
         "workbench.action.debug.stop" => "debug.stop",
@@ -632,6 +636,26 @@ mod tests {
         assert!(!matches("!unknownProvider"));
         assert!(!matches("editorTextFocus ||"));
         assert!(!matches("!unsupported =~ /something/"));
+    }
+
+    #[test]
+    fn start_and_continue_shortcuts_route_to_different_debug_commands() {
+        assert_eq!(
+            alias("workbench.action.debug.start"),
+            Some("debug.selectAndStart")
+        );
+        assert_eq!(
+            alias("workbench.action.debug.selectandstart"),
+            Some("debug.selectAndStart")
+        );
+        assert_eq!(
+            alias("workbench.action.debug.continue"),
+            Some("debug.continue")
+        );
+        assert_eq!(
+            alias("workbench.action.debug.selectDebugSession"),
+            Some("debug.selectSession")
+        );
     }
 
     #[test]

@@ -8,6 +8,8 @@ function adapter({ configuration }) {
     return new vscode.DebugAdapterExecutable(process.execPath, ['-e', 'process.stdin.once("data", () => process.exit(23))']);
   }
   const emitter = new vscode.EventEmitter();
+  const childRequests = new Map();
+  let supportsChildren;
   const functionRequests = [], dataRequests = [], sourceRequests = [];
   const exceptionRequests = [];
   let delayedFilter, configured = false;
@@ -23,8 +25,20 @@ function adapter({ configuration }) {
   return new vscode.DebugAdapterInlineImplementation({
     onDidSendMessage: emitter.event,
     handleMessage(message) {
+      if (message.type === 'response') {
+        const original = childRequests.get(message.request_seq);
+        if (original) {
+          childRequests.delete(message.request_seq);
+          respond(original, { success: message.success, message: message.message, supportsChildren });
+        }
+        return;
+      }
       switch (message.command) {
+        case 'openChild':
+          childRequests.set(seq + 1, message);
+          return send({ type: 'request', command: 'startDebugging', arguments: message.arguments });
         case 'initialize':
+          supportsChildren = message.arguments.supportsStartDebuggingRequest;
           if (!configuration.failConfiguration) send({ type: 'event', event: 'initialized' });
           return respond(message, { supportsConfigurationDoneRequest: true, supportsSetExpression: true,
             supportsLoadedSourcesRequest: !!configuration.loadedSources, ...configuration.exceptionCaps });
@@ -167,6 +181,11 @@ function adapter({ configuration }) {
           if (configuration.failConfiguration) {
             return send({ type: 'response', request_seq: message.seq, command: message.command,
               success: false, message: 'Configuration failed' });
+          }
+          if (configuration.awaitChild) {
+            respond(message, {});
+            childRequests.set(seq + 1, launch);
+            return send({ type: 'request', command: 'startDebugging', arguments: configuration.awaitChild });
           }
           if (configuration.holdLaunch) {
             respond(message, {});
@@ -312,6 +331,32 @@ exports.activate = context => {
         edit: source && await editor.edit(edit => edit.insert(new vscode.Position(0, 0), 'unexpected')),
       }));
     }),
+    commands.registerCommand('inline.requestChild', async args => {
+      const result = await debug.activeDebugSession.customRequest('openChild', args);
+      return window.showInformationMessage(JSON.stringify(result));
+    }),
+    commands.registerCommand('inline.parallelStart', async (...configs) => {
+      const result = await Promise.all(configs.map(config =>
+        debug.startDebugging(vscode.workspace.workspaceFolders[0], config)));
+      return window.showInformationMessage(JSON.stringify(result));
+    }),
+    commands.registerCommand('inline.startChild', async (name, managed) => {
+      const started = await debug.startDebugging(vscode.workspace.workspaceFolders[0],
+        { name, request: 'launch', type: 'inline' },
+        { parentSession: debug.activeDebugSession, lifecycleManagedByParent: managed });
+      return window.showInformationMessage(JSON.stringify({ started }));
+    }),
+    commands.registerCommand('inline.inspectSessions', () => window.showInformationMessage(JSON.stringify(
+      [...sessions].map(session => ({ id: session.id, name: session.name,
+        parent: session.parentSession?.id, active: session === debug.activeDebugSession }))))),
+    commands.registerCommand('inline.callDebugCommand', async (id, ...args) => {
+      await commands.executeCommand(id, ...args);
+      return window.showInformationMessage(JSON.stringify({ active: debug.activeDebugSession?.id }));
+    }),
+    commands.registerCommand('inline.stopSession', async id => {
+      const session = [...sessions].find(s => s.id === id);
+      if (session) await debug.stopDebugging(session);
+    }),
     commands.registerCommand('inline.sessions', async () => {
       const [bp] = debug.breakpoints;
       const all = await Promise.all([...sessions].map(async session => ({
@@ -325,7 +370,8 @@ exports.activate = context => {
     commands.registerCommand('inline.stopBackground', () => debug.stopDebugging(
       [...sessions].find(session => session !== debug.activeDebugSession))),
     commands.registerCommand('inline.stopAll', () => debug.stopDebugging()),
-    commands.registerCommand('inline.failLaunch', () => debug.activeDebugSession.customRequest('failLaunch')),
+    commands.registerCommand('inline.failLaunch', id =>
+      (id ? [...sessions].find(s => s.id === id) : debug.activeDebugSession).customRequest('failLaunch')),
     debug.registerDebugConfigurationProvider('inline', {
       resolveDebugConfiguration(folder, config) {
         return { ...config, rawScope: folder?.name ?? null, unresolved: config.program?.includes('${') };

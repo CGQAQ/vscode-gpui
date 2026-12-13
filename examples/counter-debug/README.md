@@ -32,9 +32,11 @@ With the program paused at line 3, choose **Run → Step Back**. The debugger re
 
 ## Run two sessions
 
-Press **F5** and select **Compare counters**. Both sessions pause at the start of the same program. The first starts at 0 and the second at 10. Step once with **F10**, then select the other session in Run and Debug or choose **Debug: Focus Next Session**. Check that only the first value advanced to 2. Stepping the second session now changes its value to 12.
+Start **Debug Counter** with **F5** and step once with **F10**. With `count` at 2, click **+** in the Run and Debug toolbar and select **Counter from ten**. This second program starts at 10. Click the session name above the toolbar and select **Debug Counter**. Its value is still 2. Press **Shift+F5** to close it and return to **Counter from ten**. Press **Shift+F5** again to finish.
 
-The sample sets `stopAll` to `true`, so **⇧F5** ends both sessions. To let the other program run independently, set it to `false` before launching. **Debug: Stop All Sessions** always stops the group.
+To start both programs as one group, press **F5** and select **Compare counters**. Both sessions pause at the start of the same program. The first starts at 0 and the second at 10. Step once with **F10**, then select the other session in Run and Debug or choose **Debug: Focus Next Session**. Check that only the first value advanced to 2. Stepping the second session now changes its value to 12.
+
+The sample compound sets `stopAll` to `true`, so **⇧F5** ends both members and leaves other launches running. With `stopAll` set to `false`, **⇧F5** ends only the selected member. Use **Debug: Stop Launch Group** to finish the compound or **Debug: Stop All Sessions** to end every group.
 
 ## Watch and change a value
 
@@ -57,10 +59,10 @@ These controls are also in the Command Palette. Other adapters define their own 
 ## Scope
 
 - Only use trusted workspaces, adapters, launch configurations and extensions. These programs run with your account's permissions. Save source changes before launching. The adapter reads the files on disk.
-- The workbench supports one launch group at a time. The selected session supplies the stack, variables and watches. Use **F6** to pause a running program, **F11** to step into an instruction and **⇧F11** to step out. Counter has one stack frame, so its step commands behave alike.
+- The selected session supplies the stack, variables and watches. Use **F6** to pause a running program, **F11** to step into an instruction and **⇧F11** to step out. Counter has one stack frame, so its step commands behave alike.
 - The host reads a JSONC `.vscode/launch.json`. When the workspace has no configurations, it offers debugger contributions and initial configuration providers. It accepts launch and attach requests and resolves workspace and active file variables, including `${workspaceFolder}`, `${file}`, `${relativeFile}` and `${fileBasename}`.
 - Source breakpoints last for the window session. Their line numbers stay fixed across edits. The native view shows up to 50 stack frames and 500 variable rows, opens local source files and can evaluate expressions in the selected frame.
-- Compounds can reference local configurations by name or use `{ "folder": "API", "name": "Serve" }` to select a folder in a multi-root workspace. The group and its members share one task runner. Pre-launch tasks run in order. Place a long-running background watcher last, since it occupies the runner until all sessions finish. Post-debug tasks are reviewed after the last session exits.
+- Compounds can reference local configurations by name or use `{ "folder": "API", "name": "Serve" }` to select a folder in a multi-root workspace. All groups share one task runner. Pre-launch tasks run in order. Place a long-running background watcher last, since it occupies the runner until its group finishes. Other launches without pre-launch tasks can still start. Post-debug tasks are reviewed after the last member exits and any debug watcher releases the task runner.
 - Counter uses local files. For adapters that supply a positive `sourceReference`, selecting the stack frame requests the source from that adapter even if a file with the same path exists locally. These tabs are read-only and close with the session.
 - For adapters that report loaded sources, **Debug: Open Loaded Script…** lists the active session’s files and generated scripts.
 - Terminal requests, breakpoints in virtual sources, debug-server overrides and remote workspaces remain unsupported.

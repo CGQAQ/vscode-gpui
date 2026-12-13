@@ -24,6 +24,7 @@ function sourcePath(path) {
 export class Session {
   #seq = 0;
   #pending = new Map();
+  #childLaunches = 0;
   #epoch = 0;
   #stopping = false;
   #stopped;
@@ -87,13 +88,14 @@ export class Session {
     if (point.logMessage && !this.#capabilities.supportsLogPoints) return 'logpoints';
   }
 
-  constructor({ api, handle, config, folderUri, scope, publish, focused, setInlineFrame, configure, syncSource, breakpointEvent, revealSource, createLoadedSources, createExceptions, ended }) {
+  constructor({ api, handle, config, folderUri, scope, publish, focused, setInlineFrame, startChild, configure, syncSource, breakpointEvent, revealSource, createLoadedSources, createExceptions, ended }) {
     this.api = api;
     this.handle = handle;
     this.scope = scope;
     this.publish = publish;
     this.focused = focused;
     this.setInlineFrame = setInlineFrame;
+    this.startChild = startChild;
     this.configure = configure;
     this.cursor = new RunToCursor(syncSource);
     this.breakpointEvent = breakpointEvent;
@@ -108,7 +110,10 @@ export class Session {
   }
 
   get id() { return this.dto.id; }
-  get label() { return this.scope ? this.dto.name + ' (' + this.scope + ')' : this.dto.name; }
+  get label() {
+    const base = this.scope ? this.dto.name + ' (' + this.scope + ')' : this.dto.name;
+    return this.instance > 1 ? base + ' (' + this.instance + ')' : base;
+  }
   get stopping() { return this.#stopping; }
   get configured() { return this.#configured && !this.#stopping; }
 
@@ -195,7 +200,15 @@ export class Session {
         if (err) reject(err);
         else resolve(value);
       };
-      const timer = setTimeout(() => finish(new Error('Debug adapter timed out on ' + command)), timeout);
+      // A parent adapter can defer its launch response until the user has
+      // reviewed a child and its tasks. Leave disconnect and normal controls
+      // bounded so Stop remains responsive during that review.
+      const deadline = () => {
+        if (this.#childLaunches && ['launch', 'attach', 'configurationDone'].includes(command)) {
+          timer = setTimeout(deadline, timeout);
+        } else finish(new Error('Debug adapter timed out on ' + command));
+      };
+      let timer = setTimeout(deadline, timeout);
       this.#pending.set(seq, finish);
       this.api.$sendDAMessage(this.handle, { type: 'request', command, seq, arguments: args }).catch(finish);
     });
@@ -211,7 +224,7 @@ export class Session {
     const capabilities = await this.request('initialize', {
       clientID: 'code-gpui', clientName: 'Code GPUI', adapterID: this.dto.type, locale: 'en',
       linesStartAt1: true, columnsStartAt1: true, pathFormat: 'path', supportsVariableType: true,
-      supportsRunInTerminalRequest: false, supportsStartDebuggingRequest: false,
+      supportsRunInTerminalRequest: false, supportsStartDebuggingRequest: true,
     });
     this.#capabilities = capabilities ?? {};
     this.exceptions.capabilities(this.#capabilities);
@@ -251,10 +264,23 @@ export class Session {
     }
     if (this.#stopping) return;
     if (message.type === 'request') {
-      // In particular, never spawn a command requested by an adapter.
+      // A child uses the same launch picker and task review as a manual
+      // session. Never spawn a terminal command requested by the adapter.
+      let failure = 'Unsupported reverse request';
+      if (message.command === 'startDebugging') {
+        this.#childLaunches++;
+        try {
+          failure = await this.startChild(message.arguments) ? undefined : 'Failed to start debugging';
+        } catch (error) {
+          failure = error.message || 'Failed to start debugging';
+        } finally {
+          this.#childLaunches--;
+        }
+      }
+      if (this.#stopping) return;
       return this.api.$sendDAMessage(this.handle, {
         type: 'response', seq: ++this.#seq, request_seq: message.seq,
-        command: message.command, success: false, message: 'Unsupported reverse request',
+        command: message.command, success: !failure, message: failure,
       });
     }
     const body = message.body ?? {};
@@ -856,6 +882,14 @@ export class Session {
     }
     if (this.#stopping || this.#threads.stops.get(threadId) !== stop) return;
     await this.#continued({ threadId, allThreadsContinued: reply?.allThreadsContinued ?? !singleThread }, before);
+  }
+
+  continueFromContext(threadId) {
+    if (threadId == null) return this.control('continue');
+    // The upstream call stack menu sends the model ID, not a DAP thread ID.
+    for (const id of this.#threads.stops.keys()) {
+      if (threadId === 'thread:' + this.id + ':' + id) return this.#resume('continue', id, false);
+    }
   }
 
   async control(action, target, revision) {

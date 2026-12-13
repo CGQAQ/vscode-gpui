@@ -166,6 +166,14 @@ pub struct Thread {
 
 #[derive(Debug, Deserialize)]
 pub struct Session {
+    pub group: Option<String>,
+    #[serde(rename = "groupName")]
+    pub group_name: Option<String>,
+    #[serde(default, rename = "stopAll")]
+    pub stop_all: bool,
+    pub parent: Option<String>,
+    #[serde(default)]
+    pub managed: bool,
     #[serde(default, rename = "loadedSources")]
     pub loaded_sources: bool,
     pub id: String,

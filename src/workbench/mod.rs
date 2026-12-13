@@ -727,6 +727,13 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("testing.stopContinuousRun", "Test: Stop Continuous Run", ""),
     ("debug.view", "View: Run and Debug", "cmd-shift-d"),
     ("debug.start", "Debug: Start Debugging / Continue", "f5"),
+    (
+        "debug.selectAndStart",
+        "Debug: Select and Start Debugging…",
+        "",
+    ),
+    ("debug.selectSession", "Debug: Select Debug Session…", ""),
+    ("debug.stopGroup", "Debug: Stop Launch Group", ""),
     ("debug.stop", "Debug: Stop", "shift-f5"),
     ("debug.stopAll", "Debug: Stop All Sessions", ""),
     ("debug.nextSession", "Debug: Focus Next Session", ""),

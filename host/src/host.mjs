@@ -246,7 +246,7 @@ async function execute(id, args = [], current) {
   }
   if (editorPickers.has(id)) return send({ type: 'editorPicker', id });
   if (id === 'workbench.action.reopenClosedEditor') return send({ type: 'reopenClosedEditor' });
-  if (debug.commands.has(id)) return debug.commands.get(id)();
+  if (debug.commands.has(id)) return debug.commands.get(id)(...args);
   if (timelineCommands.has(id)) {
     const path = id === 'files.openTimeline' && args[0]?.scheme === 'file' ? filePath(args[0]) : undefined;
     return send({ type: 'timelineCommand', id, path });
