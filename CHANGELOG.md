@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.200.0
+
+Run extension-provided language model tools with input validation, native confirmation, progress and cancellation. Try a complete offline model and tool exchange with the marker counter example.
+
 ## 0.199.0
 
 Support language model providers and clients in trusted extensions. Discover models by vendor, count tokens, stream text, binary data and tool calls, and cancel requests independently.

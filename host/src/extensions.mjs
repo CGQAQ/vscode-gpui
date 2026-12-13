@@ -122,6 +122,13 @@ function loadExtension(root) {
   const events = new Set(manifest.activationEvents);
   for (const command of commands) events.add('onCommand:' + command.id);
   for (const provider of many(contributes.authentication)) events.add('onAuthenticationRequest:' + provider.id);
+  for (const tool of many(contributes.languageModelTools)) {
+    if (typeof tool?.name !== 'string' || !tool.name) continue;
+    events.add('onLanguageModelTool:' + tool.name);
+    for (const field of ['displayName', 'modelDescription', 'userDescription']) {
+      if (typeof tool[field] === 'string') tool[field] = label(tool[field]);
+    }
+  }
   for (const provider of many(contributes.languageModelChatProviders)) {
     if (typeof provider?.vendor === 'string' && provider.vendor) events.add('onLanguageModelChatProvider:' + provider.vendor);
   }

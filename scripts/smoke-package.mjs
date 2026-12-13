@@ -23,6 +23,7 @@ const child = spawn(join(contents, 'MacOS/node'), [
   join(repo, 'host/test/color-fixture'), join(repo, 'host/test/semantic-fixture'),
   join(repo, 'host/test/lens-fixture'), join(repo, 'host/test/inline-fixture'),
   join(repo, 'host/test/replace-fixture'),
+  join(repo, 'examples/language-models/client'), join(repo, 'examples/language-models/provider'),
 ], {
   cwd: dir, env: { HOME: dir, PATH: '', CODE_GPUI_DATA_DIR: join(dir, 'state') },
   stdio: ['pipe', 'pipe', 'inherit'], timeout: 15000,
@@ -40,7 +41,7 @@ const js = (name, text = 'pair()', from = 5, to = from) => {
     anchor: { line: 0, character: from }, activePosition: { line: 0, character: to } });
   return path;
 };
-let blobWorker = false;
+let blobWorker = false, counted = false;
 let lensSelected = false, inlineAccepted = false, replaced = false;
 let edited = false, expanded = false, signature = false, queried = false, formatted = false, highlighted = false;
 try {
@@ -167,6 +168,11 @@ try {
       assert.equal(msg.position.character, 7);
       send({ type: 'result', requestId: msg.requestId, ok: true });
       replaced = true;
+      js('markers', '// FIXME this TODO');
+      send({ type: 'command', id: 'gpui.countMarkers', args: [] });
+    } else if (msg.type === 'message' && replaced) {
+      assert.equal(msg.text, '1 TODO and 1 FIXME. First marker on line 1.');
+      counted = true;
       child.stdin.end();
     }
   }
@@ -174,8 +180,8 @@ try {
   assert.equal(code, 0);
   assert.ok(edited);
   assert.ok(expanded);
-  assert.ok(signature && queried && formatted && highlighted && lensSelected && inlineAccepted && replaced);
-  console.log('Bundled Node verified browser modules, file and Blob workers, edits, snippets, signatures, completions, symbols, formatting, smart selection, inlay hints, highlights, document colors, semantic tokens, CodeLens, partial inline suggestions and completion replacement.');
+  assert.ok(signature && queried && formatted && highlighted && lensSelected && inlineAccepted && replaced && counted);
+  console.log('Bundled Node verified browser modules, file and Blob workers, edits, snippets, signatures, completions, symbols, formatting, smart selection, inlay hints, highlights, document colors, semantic tokens, CodeLens, partial inline suggestions, completion replacement and an offline model/tool round trip.');
 } finally {
   if (child.exitCode === null) child.kill();
   rmSync(dir, { force: true, recursive: true });

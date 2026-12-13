@@ -1,0 +1,13 @@
+{
+  "publisher": "code-gpui",
+  "name": "marker-client",
+  "displayName": "Offline Marker Counter",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.110.0" },
+  "main": "./extension.cjs",
+  "contributes": {
+    "commands": [
+      { "command": "gpui.countMarkers", "title": "GPUI: Count TODOs and FIXMEs Offline" }
+    ]
+  }
+}

@@ -73,6 +73,30 @@ await build({
           return { path: resolve(source, 'src/vs/workbench/api/common/extHostLoggerService.ts') };
         }
       });
+      // The tool registration RPC only identifies a tool by name. Keep a
+      // duplicate from replacing its callback, and bind consent to the exact
+      // registration that prepared a request, even across dispose/register.
+      context.onLoad({ filter: /[\\/]common[\\/]extHostLanguageModelTools\.ts$/ }, ({ path }) => {
+        const source = readFileSync(path, 'utf8');
+        const set = 'this._registeredTools.set(id, { extension, tool });';
+        const register = "this._proxy.$registerTool(id, typeof tool.handleToolStream === 'function')";
+        const define = "this._proxy.$registerToolWithDefinition(extension.identifier, dto, typeof tool.handleToolStream === 'function')";
+        const prepare = 'const options: vscode.LanguageModelToolInvocationPrepareOptions<any> = {';
+        const lookup = 'const item = this._registeredTools.get(dto.toolId);';
+        const request = 'const result = await this._proxy.$invokeTool({';
+        if (source.split(set).length !== 3 || ![register, define, lookup, prepare, request].every(text => source.split(text).length === 2)) {
+          throw new Error('Review Code - OSS language model tool registration');
+        }
+        return { loader: 'ts', contents: source
+          .replace(set, "if (!extension.contributes?.languageModelTools?.some(t => t?.name === id)) throw new Error('Tool not contributed: ' + id);\n" + set)
+          .replaceAll(set, "if (this._registeredTools.has(id)) throw new Error('Tool already registered: ' + id);\n" +
+            'const registration = generateUuid(); this._registeredTools.set(id, { extension, tool, registration });')
+          .replace(request, request + ' requester: extension.identifier.value,')
+          .replace(register, 'this._proxy.$registerTool(id, extension.identifier, registration)')
+          .replace(define, 'this._proxy.$registerToolWithDefinition(extension.identifier, dto, registration)')
+          .replace(prepare, 'if (item.registration !== context.registration) throw new CancellationError();\n' + prepare)
+          .replace(lookup, lookup + '\nif (item?.registration !== dto.registration) throw new CancellationError();') };
+      });
       // A cancelled provider can still resolve after the next page has
       // reused a handle. Never let a late result replace a cached API item.
       context.onLoad({ filter: /[\\/]common[\\/]extHostTimeline\.ts$/ }, ({ path }) => {

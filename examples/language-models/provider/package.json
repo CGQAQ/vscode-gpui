@@ -1,0 +1,27 @@
+{
+  "publisher": "code-gpui",
+  "name": "marker-provider",
+  "displayName": "Offline Marker Provider",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.110.0" },
+  "main": "./extension.cjs",
+  "contributes": {
+    "languageModelChatProviders": [
+      { "vendor": "gpui-offline", "displayName": "GPUI Offline" }
+    ],
+    "languageModelTools": [{
+      "name": "gpui_scan_markers",
+      "displayName": "Scan task markers",
+      "modelDescription": "Count uppercase TODO and FIXME markers and locate the first one by line number.",
+      "inputSchema": {
+        "type": "object",
+        "required": ["text", "firstLine"],
+        "additionalProperties": false,
+        "properties": {
+          "text": { "type": "string", "maxLength": 32768 },
+          "firstLine": { "type": "integer", "minimum": 1 }
+        }
+      }
+    }]
+  }
+}

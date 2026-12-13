@@ -16,6 +16,7 @@ import { createSearch } from './search/index.mjs';
 import { pickWorkspaceFolder } from './workspace-pick.mjs';
 import { createFileDecorations } from './file-decorations.mjs';
 import { createWatchers, fileOperation } from './watchers.mjs';
+import { createLanguageModelTools } from './language-model-tools.mjs';
 import { createLanguageModels } from './language-models.mjs';
 import { createAccounts } from './accounts.mjs';
 import { foldingCommands } from './folding.mjs';
@@ -100,6 +101,7 @@ const languageStatus = createLanguageStatus({ send, dispatch, execute });
 const syntax = await createLanguageSyntax(init.extensions.allExtensions, languages, send);
 const docs = createDocuments({ comments: syntax, languageStatus, applyNotebookEdits: edits => notebooks.applyEdits(edits), workspace: init.workspace, ext, request, send, languages, activate, report, execute, snippetFiles, configuration });
 const ui = createUI({ ext, request, send, log, workspace, execute, dispatch });
+const languageModelTools = createLanguageModelTools({ ext, activate, extensions: init.extensions.allExtensions, ui, report });
 const languageModels = createLanguageModels({ ext, activate, extensions: init.extensions.allExtensions, report });
 const fileDecorations = createFileDecorations({ ext, send, report });
 const tabs = createTabs({ ext, request });
@@ -120,7 +122,7 @@ const menus = createMenus({
   activeNotebook: notebooks.activeContext, activePanel: ui.panels.activeEditor,
   contributedCommands, init, configuration, send, activeDocument: docs.activeDocument, activeDiff: diff.active, views, viewActions,
   scmChanged: () => scm.refreshMenus(), treeChanged: () => trees.refreshMenus(),
-  timelineChanged: () => timeline.refreshMenus(),
+  timelineChanged: () => timeline.refreshMenus(), toolsChanged: languageModelTools.refresh,
 });
 const timeline = createTimeline({ ext, send, activate, execute, dispatch, log, menus });
 const trees = createTrees({ ext, views, send, execute, dispatch, menus, activate });
@@ -374,7 +376,7 @@ const services = {
   MainThreadTelemetry: { $publicLog() {}, $publicLog2() {} },
   // Registration notifications sent by the host at startup.
   MainThreadLanguageModels: languageModels.service,
-  MainThreadLanguageModelTools: { $getTools: () => [] },
+  MainThreadLanguageModelTools: languageModelTools.service,
   MainThreadSCM: scm.service,
   MainThreadQuickDiff: scm.quick.service,
   MainThreadTesting: testing.service,
@@ -555,6 +557,7 @@ for await (const line of input) {
 // native requests can no longer be answered. Keep teardown bounded.
 disconnected = true;
 docs.cancelQueries();
+languageModelTools.shutdown();
 languageModels.shutdown();
 tasks.shutdown();
 scm.quick.shutdown();
