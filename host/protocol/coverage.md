@@ -9,7 +9,7 @@ Project scope excludes built-in Chat, agent comments, code mapping, the GitHub s
 
 | Receiver | Registered / declared | In scope | In scope for review |
 | --- | ---: | ---: | ---: |
-| MainContext | 357/564 | 355/473 | 11 |
+| MainContext | 357/564 | 355/473 | 7 |
 | ExtHostContext | 495/495 | 428/428 | Upstream |
 
 ## Main thread
@@ -24,7 +24,7 @@ The following table lists gaps in project scope. Interfaces without dollar-prefi
 | MainThreadAuthentication | 7/14 | $promptForClientRegistration, $promptForResourceClientSecret, $registerDynamicAuthenticationProvider, $sendDidChangeDynamicProviderInfo, $setSessionsForDynamicAuthProvider, $showContinueNotification, $showDeviceCodeModal |  |
 | MainThreadBrowserTunnelProxy | 0/5 | $closeNetworkConnection, $endNetworkConnection, $openNetworkConnection, $readNetworkConnection, $writeNetworkConnection |  |
 | MainThreadBrowsers | 0/5 | $closeBrowserTab, $closeCDPSession, $openBrowserTab, $sendCDPMessage, $startCDPSession |  |
-| MainThreadDebugService | 17/21 | $registerDebugVisualizer, $registerDebugVisualizerTree, $unregisterDebugVisualizer, $unregisterDebugVisualizerTree | $registerDebugAdapterDescriptorFactory (empty), $registerDebugTypes (empty), $sessionCached (empty), $unregisterDebugAdapterDescriptorFactory (empty) |
+| MainThreadDebugService | 17/21 | $registerDebugVisualizer, $registerDebugVisualizerTree, $unregisterDebugVisualizer, $unregisterDebugVisualizerTree |  |
 | MainThreadDownloadService | 0/1 | $download |  |
 | MainThreadEditorInsets | 0/5 | $createEditorInset, $disposeEditorInset, $postMessage, $setHtml, $setOptions |  |
 | MainThreadEmbeddings | 0/3 | $computeEmbeddings, $registerEmbeddingProvider, $unregisterEmbeddingProvider |  |

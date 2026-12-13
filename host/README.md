@@ -247,6 +247,8 @@ GPUI tracks linked fields for single-range insertions with up to 512 stops. A ch
 
 Numbered placeholder transforms use the current text of each transformed occurrence when **Tab**, **Shift+Tab** or a choice leaves the field. The host runs the same formatters and limits as variable transforms, with a shared 100 ms budget per field exit and 64 KiB of transform metadata per snippet. The native editor checks the session, document version and selections before applying the replacements in one undo step. A timeout or invalid result keeps the typed text and advances without transforming it. **Escape** cancels snippet mode without transforming the current field. To exercise this flow in a disposable project, run `CODE_GPUI_SNIPPET_PLACEHOLDER_PROBE=1 cargo run --features smoke -- --smoke-test` from the project root.
 
+Debug launches use the registered debugger type and descriptor factory, with the platform executable as a fallback. If a factory disappears or changes while the launch is under review, start a new launch. The extension host still constructs the adapter once.
+
 ### Concurrent debug sessions
 
 Each launch creates a group containing one session or the selected compound. The workbench reviews configurations, input prompts and debug tasks one at a time. Once approved, adapters can initialize concurrently, including adapters waiting for a subsequent launch. A failed startup rolls back the affected group. Each group releases its own pre-launch watcher after its final member exits. Post-debug tasks require review and can start while unrelated watchers are active.

@@ -308,6 +308,7 @@ function adapter({ configuration }) {
 exports.activate = context => {
   let changed;
   const sessions = new Set();
+  const factory = debug.registerDebugAdapterDescriptorFactory('inline', { createDebugAdapterDescriptor: adapter });
   context.subscriptions.push(
     debug.onDidStartDebugSession(session => sessions.add(session)),
     debug.onDidTerminateDebugSession(session => sessions.delete(session)),
@@ -407,7 +408,11 @@ exports.activate = context => {
         return [{ name: 'Initial configuration', type: 'inline', request: 'launch', program: '${file}' }];
       },
     }),
-    debug.registerDebugAdapterDescriptorFactory('inline', { createDebugAdapterDescriptor: adapter }),
+    factory,
+    commands.registerCommand('inline.dropFactory', () => {
+      factory.dispose();
+      return window.showInformationMessage(JSON.stringify({ disposed: true }));
+    }),
     debug.registerDebugAdapterTrackerFactory('inline', {
       createDebugAdapterTracker() {
         return { onWillStopSession() { debug.activeDebugConsole.appendLine('Tracker stopped'); } };

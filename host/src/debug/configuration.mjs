@@ -111,8 +111,7 @@ function members({ compound, folder }, options, workspace) {
   return [...selected];
 }
 
-export function launchPicker({ workspace, contributions, request, resolveInputs, activate, api, providers, sessions }) {
-  const types = new Set(contributions.map(item => item.type));
+export function launchPicker({ workspace, contributions, types, adapterFor, request, resolveInputs, activate, api, providers, sessions }) {
   return async ({ file, requested, folderUri, noDebug, startedByUser }, token) => {
     const uri = URI.revive(folderUri);
     const scoped = uri && workspace.folders.find(f => f.uri.toString() === uri.toString());
@@ -279,7 +278,15 @@ export function launchPicker({ workspace, contributions, request, resolveInputs,
       if (config.debugServer) {
         throw new Error('debugServer is unavailable in this workbench.');
       }
-      return { config, folderUri: folder?.uri };
+      const factory = adapterFor(type);
+      return {
+        config, folderUri: folder?.uri,
+        validateAdapter() {
+          if (!types.has(type) || adapterFor(type) !== factory) {
+            throw new Error('Debug adapter changed during launch for ' + type + '. Start debugging again.');
+          }
+        },
+      };
     }
   };
 }

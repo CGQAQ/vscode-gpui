@@ -133,6 +133,23 @@ test('duplicate launch names remain distinct, active IDs and MRU survive focus a
   await h.stop();
 });
 
+test('a disposed adapter factory cancels a pending duplicate launch and preserves the running session', async t => {
+  const { h, action, running, start, inspect, idle } = await setup(t);
+  await start('Server');
+  const { selected } = await running(1);
+  await start('Server');
+  const duplicate = await h.next('pick');
+  h.command('inline.dropFactory');
+  assert.deepEqual(await h.message(), { disposed: true });
+  h.result(duplicate, 0);
+  const error = await h.next('error');
+  assert.match(error.text, /No debug adapter is registered for inline/);
+  assert.deepEqual((await inspect()).map(s => s.id), [selected]);
+  action('stopAll');
+  await idle();
+  await h.stop('Error: ' + error.text);
+});
+
 test('duplicate warnings precede task review, can be cancelled and honor config and extension starts', async t => {
   const { h, command, start, running, pick, inspect } = await setup(t, { tasks: [task('Prepare')] });
   await start('Server');

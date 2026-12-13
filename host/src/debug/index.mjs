@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
 import { launchReviews } from './launches.mjs';
 import { URI } from 'vs/base/common/uri.js';
+import { ExecutableDebugAdapter } from 'vs/workbench/contrib/debug/node/debugAdapter.js';
 import { filePath } from '../documents.mjs';
 import { childConfiguration, launchPicker } from './configuration.mjs';
 import { chooseDataPoint, validDataPoint } from './data.mjs';
@@ -18,8 +19,18 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
   const exceptions = exceptionFilters(sessions);
   const sources = debugSources({ docs, send, request, init, sessions });
   const adapters = new Map();
-  const contributions = init.extensions.allExtensions.flatMap(item => item.contributes?.debuggers || []);
-  const pick = launchPicker({ workspace, contributions, request, resolveInputs, activate, api, providers, sessions });
+  const extensions = init.extensions.allExtensions;
+  const contributions = extensions.flatMap(item => item.contributes?.debuggers || []);
+  const types = new Set(), factories = new Map();
+  // $startDASession invokes the selected factory in the Node host, including
+  // inline adapters. Asking for a descriptor here would invoke it twice.
+  function adapterFor(type) {
+    for (const [handle, registered] of factories) if (registered === type) return handle;
+    if (!ExecutableDebugAdapter.platformAdapterExecutable(extensions, type)) {
+      throw new Error('No debug adapter is registered for ' + type);
+    }
+  }
+  const pick = launchPicker({ workspace, contributions, types, adapterFor, request, resolveInputs, activate, api, providers, sessions });
   const publish = update => send({ type: 'debug', update });
   const reviews = launchReviews({ pick, runDebugTask, dispatch, report, sessions });
   const groups = new Map();
@@ -580,9 +591,16 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
     hover: (...args) => active?.hover(...args),
     shutdown() { reviews.shutdown(); return stop(); },
     service: {
-      // Descriptor factories and trackers live in the upstream extension host.
-      $registerDebugTypes() {}, $sessionCached() {},
-      $registerDebugAdapterDescriptorFactory() {}, $unregisterDebugAdapterDescriptorFactory() {},
+      $registerDebugTypes(debugTypes) {
+        types.clear();
+        for (const type of debugTypes) types.add(type);
+      },
+      $sessionCached(id) {
+        const session = sessions.get(id);
+        if (session) session.cached = true;
+      },
+      $registerDebugAdapterDescriptorFactory(type, handle) { factories.set(handle, type); },
+      $unregisterDebugAdapterDescriptorFactory(handle) { factories.delete(handle); },
       $registerDebugConfigurationProvider(type, trigger, provide, resolve, substituted, handle) {
         providers.set(handle, { type, initial: trigger === 1 && provide, resolve, substituted });
       },
@@ -595,7 +613,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
         session.dto.name = name;
         label(session);
         notifySessions();
-        return api.$acceptDebugSessionNameChanged(id, name);
+        return api.$acceptDebugSessionNameChanged(session.wire, name);
       },
       $customDebugAdapterRequest(id, command, args) {
         const session = sessions.get(id);

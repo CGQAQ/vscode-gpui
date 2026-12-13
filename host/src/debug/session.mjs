@@ -110,6 +110,7 @@ export class Session {
   }
 
   get id() { return this.dto.id; }
+  get wire() { return this.cached ? this.id : this.dto; }
   get label() {
     const base = this.scope ? this.dto.name + ' (' + this.scope + ')' : this.dto.name;
     return this.instance > 1 ? base + ' (' + this.instance + ')' : base;
@@ -185,7 +186,7 @@ export class Session {
     this.publish({ kind: 'dataSupport', supported: this.supportsData });
     await this.api.$acceptStackFrameFocus(undefined);
     if (!this.focused() || this.#stopping) return;
-    await this.api.$acceptDebugSessionActiveChanged(this.#started ? this.id : undefined);
+    await this.api.$acceptDebugSessionActiveChanged(this.#started ? this.wire : undefined);
     if (this.focused() && this.context) await this.selectFrame(this.#frame);
     else await this.#focusThread();
   }
@@ -233,8 +234,8 @@ export class Session {
     this.publish({ kind: 'dataSupport', supported: this.supportsData });
     if (this.#stopping) return false;
     this.#started = true;
-    await this.api.$acceptDebugSessionStarted(this.dto);
-    if (this.focused() && !this.#stopping) await this.api.$acceptDebugSessionActiveChanged(this.id);
+    await this.api.$acceptDebugSessionStarted(this.wire);
+    if (this.focused() && !this.#stopping) await this.api.$acceptDebugSessionActiveChanged(this.wire);
     if (this.#stopping) return false;
     const config = this.dto.configuration;
     // Some adapters send initialized before launch. Others defer the launch
@@ -350,7 +351,7 @@ export class Session {
         if (filtersChanged && this.configured) await this.exceptions.sync();
         break;
       }
-      default: await this.api.$acceptDebugSessionCustomEvent(this.id, message);
+      default: await this.api.$acceptDebugSessionCustomEvent(this.wire, message);
     }
   }
 
@@ -938,7 +939,7 @@ export class Session {
           if (this.focused()) await this.api.$acceptDebugSessionActiveChanged(undefined);
         }
         // $startDASession caches the DTO even if initialize fails.
-        await this.api.$acceptDebugSessionTerminated(this.dto);
+        await this.api.$acceptDebugSessionTerminated(this.wire);
       }
     } finally {
       this.ended(this.#launched);

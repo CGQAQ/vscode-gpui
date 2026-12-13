@@ -79,6 +79,8 @@ export function launchReviews({ pick, runDebugTask, dispatch, report, sessions }
           if (pre?.cleanup) group.cleanups.push(pre.cleanup);
           if (!pre || !valid(parent, token)) return;
         }
+        // Factories may have been disposed or replaced during preLaunchTask.
+        for (const launch of plan.launches) launch.validateAdapter();
         // Install every session before releasing the queue, but await the
         // adapters outside it. Stop All can now find the new sessions.
         const started = begin(group, plan.launches);

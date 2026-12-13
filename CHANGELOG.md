@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.246.0
+
+Track debugger types, descriptor factories and cached sessions. Recheck adapter availability after launch review and use session IDs only after the extension host acknowledges a session.
+
 ## 0.245.0
 
 Accept OS file drops on extension tree rows and backgrounds. Match declared MIME types, resolve files lazily for the receiving tree only, and expire unread data when the drop finishes.
