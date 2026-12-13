@@ -1,0 +1,11 @@
+{
+  "publisher": "local",
+  "name": "device",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.150.0" },
+  "main": "./extension.cjs",
+  "contributes": {
+    "mcpServerDefinitionProviders": [{ "id": "device.example", "label": "Device fixture" }],
+    "commands": [{ "command": "device.dispose", "title": "Dispose test server" }]
+  }
+}

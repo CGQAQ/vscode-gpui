@@ -713,6 +713,11 @@ pub(crate) fn run(cx: &mut App) {
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/mcp-fixture")];
         modal::install(cx);
     }
+    if std::env::var_os("CODE_GPUI_DEVICE_PROBE").is_some() {
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/device-fixture")];
+        modal::install(cx);
+    }
     if std::env::var_os("CODE_GPUI_SPEECH_PROBE").is_some() {
         fs::write(root.join("speech.txt"), "source").unwrap();
         launch.extensions =
@@ -4204,6 +4209,34 @@ async fn exercise(
             if page.filter.read(cx).value().as_ref() == "editor.tabSize")
         );
         println!("Verified extension suggestions open a filtered native Settings editor.");
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_DEVICE_PROBE").is_some() {
+        const LIST: &str = "workbench.mcp.listServer";
+        wait_for!(|app: &Workbench, cx: &App| app
+            .palette_entries(cx)
+            .any(|(cmd, _)| cmd.id == LIST));
+        view.downgrade()
+            .update_in(cx, |app, w, cx| app.show_commands_filtered(LIST, w, cx))
+            .unwrap();
+        key(cx, "enter");
+        wait_for!(|app: &Workbench, _: &App| app.choices.len() == 1
+            && app.choices[0].title == "Device fixture");
+        key(cx, "enter");
+        wait_for!(|app: &Workbench, _: &App| app.progress.is_empty()
+            && app.choices.len() == 2
+            && app.choices[1].title == "device.authorized");
+        view.read_with(cx, |app, _| {
+            assert!(
+                app.output
+                    .iter()
+                    .all(|line| !line.contains("private-") && !line.contains("SAMPLE-123"))
+            );
+        });
+        key(cx, "escape");
+        println!(
+            "Verified device provider discovery, registration, sign-in approval and scoped MCP inspection."
+        );
         return;
     }
     if std::env::var_os("CODE_GPUI_MCP_PROBE").is_some() {

@@ -174,6 +174,12 @@ Review the executable, arguments and working directory or the HTTP endpoint. Hea
 
 The workbench lists tools, resources and prompts, then stops the inspection before showing results. No tools run and no resources or prompts are fetched. Use **MCP: Stop Server Inspection** to cancel or retry an unconfirmed shutdown. Server definitions come from extensions. Workspace `mcp.json`, automatic sign-in and OAuth callbacks are unsupported.
 
+### Authorize an MCP inspection
+
+A headerless HTTPS server can request device sign-in during inspection. Review the metadata address, issuer and requested permissions. Enter an existing **public client ID** or, if offered, use **Register Public Client**. Registration creates a client at the provider and may outlast the inspection. Never paste a password or secret into the public ID field.
+
+Enter the displayed code on the verified provider page, then confirm **Allow Once** to share the access token with the selected server. You can decline at each step. An expired code or rejected client ID offers one retry. Stop the inspection to cancel pending requests. The provider and tokens are discarded when the inspection ends. No account is added to the workbench.
+
 ## Extension accounts
 
 When an installed extension declares an authentication provider, **Accounts: Sign Out...** lists the available providers and accounts. Review the selected account, number of sessions and extensions granted access in this window. Confirming asks the provider to end the listed sessions. Removing several sessions can partially succeed if the provider fails during sign-out.

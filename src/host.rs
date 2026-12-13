@@ -1523,6 +1523,21 @@ impl Host {
                 .unwrap_or_else(|| "node".into())
         };
         let mut command = Command::new(node);
+        #[cfg(feature = "smoke")]
+        if env::args_os()
+            .nth(1)
+            .is_some_and(|arg| arg == "--smoke-test")
+            && env::var_os("CODE_GPUI_DEVICE_PROBE").is_some()
+        {
+            let mock =
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("host/test/device-fixture/mock.mjs");
+            let url = url::Url::from_file_path(mock).expect("absolute device test path");
+            command
+                .arg("--import")
+                .arg(url.as_str())
+                .env_remove("DEVICE_CASE")
+                .env_remove("DEVICE_LOG");
+        }
         command.env("CODE_GPUI_TASK_TERMINALS", "1");
         command.env(
             "CODE_GPUI_NATIVE_POWER",

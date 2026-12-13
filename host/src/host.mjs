@@ -566,6 +566,7 @@ const services = {
   MainThreadComments: reviews.service,
   MainThreadDecorations: fileDecorations.service,
   ...accounts.services,
+  MainThreadAuthentication: { ...accounts.services.MainThreadAuthentication, ...mcp.authentication },
   MainThreadTreeViews: trees.service,
   MainThreadConfiguration: settings.service,
   MainThreadLocalization: createLocalization(init.extensions.allExtensions, init.environment.appLanguage),

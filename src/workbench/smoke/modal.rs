@@ -83,6 +83,46 @@ pub(super) fn install_for(cx: &mut App, port: Option<u16>) {
                     .position(|b| *b == PromptButton::new("Start Once"))
                     .unwrap()
             }
+            (None, n) if std::env::var_os("CODE_GPUI_DEVICE_PROBE").is_some() => {
+                let (title, expected, label) = [
+                    (
+                        "Start this MCP server once?",
+                        "Extension local.device",
+                        "Start Once",
+                    ),
+                    (
+                        "Review device sign-in?",
+                        "https://tools.invalid/metadata",
+                        "Review",
+                    ),
+                    (
+                        "Check this sign-in provider?",
+                        "https://id.invalid/tenant",
+                        "Check Provider",
+                    ),
+                    (
+                        "Choose a public device client",
+                        "https://id.invalid/register",
+                        "Register Public Client",
+                    ),
+                    (
+                        "Sign in on the provider’s site",
+                        "SAMPLE-123",
+                        "I Entered the Code",
+                    ),
+                    (
+                        "Share account access with this MCP server?",
+                        "Scopes tools.read",
+                        "Allow Once",
+                    ),
+                ][n];
+                assert_eq!(text, title);
+                assert!(detail.is_some_and(|d| d.contains(expected) && !d.contains("private-")));
+                buttons
+                    .iter()
+                    .position(|b| *b == PromptButton::new(label))
+                    .unwrap()
+            }
             _ if text.ends_with(" with local.speech?") => {
                 assert!(detail.is_some_and(|body| body.contains("Provider local.speech (sample)")));
                 buttons

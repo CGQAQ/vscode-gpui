@@ -17,7 +17,7 @@ export function mcpAdapters(context) {
     const update = 'const update = async () => {';
     const provide = 'const list = await provider.provideMcpServerDefinitions(CancellationToken.None);';
     const upsert = 'this._proxy.$upsertMcpCollection(mcp, servers);';
-    return patch(path, 'checkedResponse, trackCollection', [
+    return patch(path, 'checkedResponse, trackCollection, discoverDevice', [
       ['mcpServerDefinitionProviders?.find(m => m.id === id)', 'mcpServerDefinitionProviders?.find(m => m?.id === id)'],
       // A disposed or superseded provider must not republish stale definitions.
       // Bound each provision: the pinned initial wait joins every registration.
@@ -46,9 +46,30 @@ export function mcpAdapters(context) {
         }`],
       ['async $resolveMcpLaunch(collectionId: string, label: string)', 'async $resolveMcpLaunch(collectionId: string, label: string, token = CancellationToken.None)'],
       ['rec.provider.resolveMcpServerDefinition(server, CancellationToken.None)', 'rec.provider.resolveMcpServerDefinition(server, token)'],
-      // A 401/403 must not start unapproved metadata discovery on another
-      // destination. Only a server's explicitly reviewed provider can sign in.
-      ['return fetch(url, init);', 'return fetch(url, init).then(checkedResponse);'],
+      // Do not send server headers to discovery endpoints, follow discovery
+      // redirects, log auth telemetry or retry an old Authorization header.
+      [/let res = await doFetch\(\);[\s\S]*?\n\s*return res;/, `const response = await doFetch();
+        if (response.status !== 401) return response;
+        this._authMetadata = await discoverDevice(this._id, mcpUrl, response.headers);
+        await this._addAuthHeader(headers);
+        if (!headers['Authorization']) throw new Error('Device sign-in incomplete');
+        init.headers = headers;
+        return doFetch();`],
+      ['return fetch(url, init);', 'return fetch(url, init).then(res => checkedResponse(res, this._id, url, init));'],
+    ]);
+  });
+  context.onLoad({ filter: /[\\/]common[\\/]extHostAuthentication\.ts$/ }, ({ path }) => {
+    // Each inspection uses a fresh provider ID. Release its logger with it.
+    const create = 'this._logger = loggerService.createLogger(this.id,';
+    const dispose = 'this._disposable.add(this._onDidChangeClientId);';
+    const src = readFileSync(path, 'utf8');
+    if (![create, dispose].every(s => src.split(s).length === 2)) throw new Error('Review dynamic client logging');
+    return { loader: 'ts', contents: src.replace(dispose, dispose +
+      '\nif (this.id.startsWith("__mcp_")) this._disposable.add({dispose: () => loggerService.deregisterLogger(this.id)});') };
+  });
+  context.onLoad({ filter: /[\\/]node[\\/]extHostAuthentication\.ts$/ }, ({ path }) => {
+    return patch(path, 'deviceGrant', [
+      ['this._createWithDeviceCode(scopes, progress, token)', 'deviceGrant(this, scopes, token)'],
     ]);
   });
   context.onLoad({ filter: /[\\/]node[\\/]extHostMcpNode\.ts$/ }, ({ path }) => {

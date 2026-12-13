@@ -1,25 +1,25 @@
 # Code GPUI roadmap
 
-**Current release** [0.281.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.282.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
 
-**Next up** · Support third-party device authorization prompts. Check consent, cancellation and session renewal using a local provider.
+**Next up** · Bind proxy sign-in to the approved CONNECT target, cancel stale challenges and check one-use authorization with an offline proxy.
 
 ## Where we stand
 
 <!-- protocol:start -->
 | Code OSS 1.150.0 | Registered | Missing | Flagged for review |
 | --- | ---: | ---: | ---: |
-| Workbench | 454/469 (96.8%) | 15 | 0 |
-| Workbench (original baseline) | 454/473 (96.0%) | 19 | 0 |
+| Workbench | 461/469 (98.3%) | 8 | 0 |
+| Workbench (original baseline) | 461/473 (97.5%) | 12 | 0 |
 | Extension host | 428/428 (100.0%) | 0 | Upstream |
 <!-- protocol:end -->
 
 Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
 
 <!-- trace:start -->
-At **0.281.0**, integration tests called **443/469 workbench methods** and 355/428 extension-host methods. That leaves 15 missing handlers and 11 registered workbench methods without a recorded test call.
+At **0.282.0**, integration tests called **450/469 workbench methods** and 357/428 extension-host methods. That leaves 8 missing handlers and 11 registered workbench methods without a recorded test call.
 <!-- trace:end -->
 
 Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
@@ -37,12 +37,13 @@ The 11 untraced methods have separate service tests.
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Extension authentication** — Handle generic registration, permission and renewal prompts for independently supplied accounts.
-2. **Proxy authentication** — Review the exact proxy before sharing credentials for a request and test cancellation with a local proxy.
-3. **Search Editor files** — Save a search, reopen it after relaunch and rerun it with configurable context lines.
+1. **Proxy authentication** — Review the exact proxy before sharing credentials for a request and test cancellation with a local proxy.
+2. **Search Editor files** — Save a search, reopen it after relaunch and rerun it with configurable context lines.
+3. **Browser network** — Verify a live development port through the pinned browser proxy and shut down its streams on revocation.
 
 ## Recent milestones
 
+- [x] **0.282** · [Authorize an MCP inspection](README.md#authorize-an-mcp-inspection) with a public device client. Confirm the provider, renew an expired code and review token sharing for a single server.
 - [x] **0.281** · Track the [original baseline](host/protocol/coverage.md#original-workbench-baseline) alongside project scope and record actual integration test calls separately from registration. No new handlers were added by this reporting change.
 - [x] **0.280** · [Filter Problems](README.md#filter-problems) by message, source, path, severity or active file. Navigate matches, copy diagnostics and request a Quick Fix for the selected range.
 - [x] **0.279** · [Open a Search Editor](README.md#open-a-search-editor) from the Search sidebar, rerun filtered queries in separate tabs and navigate grouped matches across workspace folders.
@@ -89,7 +90,7 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 | [Integrated browser](README.md#open-an-integrated-browser) | Browse HTTP and HTTPS in separate native tabs. Move between groups, reload, duplicate and navigate back and forward. | The debugging interface supports a subset of CDP. Downloads and pop-up windows are disabled. |
 | [Extension views](README.md#open-the-secondary-side-bar) | A Node extension host, native webviews, both side bars, tree views, custom editors and [inline webviews](README.md#inline-extension-webviews) | Claude Code startup reached sign-in. Authenticated conversations and full browser-worker compatibility remain unverified. |
 | [Profiles](README.md#transfer-profile-preferences) | Review selected settings and extension preferences before importing or exporting through a local file or provider. | Transfers cover a subset of preferences. Installing extensions for separate profiles remains open. |
-| [MCP servers](README.md#inspect-an-mcp-server) | Review and inspect an extension server in a trusted folder. Approve an existing provider account separately for HTTPS. | Discovery only. Automatic authorization and workspace server files remain open. |
+| [MCP servers](README.md#inspect-an-mcp-server) | Review and inspect an extension server in a trusted folder. Approve an existing provider account or a [device grant](README.md#authorize-an-mcp-inspection) for HTTPS. | Discovery only. Enterprise authorization and workspace server files remain open. |
 | [Managed connections](README.md#check-a-managed-connection) | Verify a transport once, with approval, through a resolver extension. | Tested with an in-memory transport. Opening and authenticating a remote workspace remain open. |
 | [Ports](README.md#forward-a-local-port) | Forward, list, copy and stop temporary local ports. Apply provider recommendations and review the destination first. | Local loopback only. Automatic discovery and remote sessions remain open. |
 | [Workspace services](README.md#workspace-identity) | Live folder changes, edit session comparisons, canonical URI lookup, local and virtual file watchers and read-only Git events | Git events cover workspace roots. Cloud session transfer remains open. |
@@ -99,13 +100,12 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 
 ## Remaining protocol work
 
-The [method list](host/protocol/coverage.md#main-thread) shows **15 open handlers**. The [original baseline](host/protocol/coverage.md#original-workbench-baseline) includes four additional methods outside project scope.
+The [method list](host/protocol/coverage.md#main-thread) shows **8 open handlers**. The [original baseline](host/protocol/coverage.md#original-workbench-baseline) includes four additional methods outside project scope.
 
 | Remaining area | Methods | How to verify |
 | --- | ---: | --- |
 | Browser tunnel proxy | 5 | The pinned caller requires an Agents session network. Ordinary remote workspaces bypass this proxy. Keep these open pending an independent use case. |
-| MCP | 1 | Review independent authorization metadata and test a supported provider flow without OAuth callbacks. |
-| Third-party authentication | 7 | Test registration, device prompts, consent, session replacement and dismissal with a local provider. |
+| Third-party authentication | 1 | Verify client consent for a distinct enterprise resource in a cross-app authorization flow. |
 | Network authentication | 2 | Check proxy challenges and cancellation without exposing credentials to logs or unrelated hosts. |
 
 ### Behavior still to verify
@@ -113,7 +113,7 @@ The [method list](host/protocol/coverage.md#main-thread) shows **15 open handler
 - [ ] **Documents and UI** — Broaden browser debugging beyond the current tab and navigation commands. Support insets in comparison editors.
 - [ ] **Workspace and profiles** — Broaden profile transfers beyond the current subset of preferences.
 - [ ] **Network and remote development** — Automatic proxy discovery, remote forwarding, authenticated remote workspaces, browser connections, remote hosts and generic network authentication.
-- [ ] **Third-party providers** — Generic authentication prompts and independent MCP server authorization. Check interoperability with more servers.
+- [ ] **Third-party providers** — Enterprise cross-app authorization and device session renewal beyond one inspection. Check interoperability with more servers.
 - [ ] **Behavior checks** — Keep direct service tests separate from protocol traces. Verify cancellation, disposal and user-visible effects as remaining methods land.
 
 ## Native workbench checklist

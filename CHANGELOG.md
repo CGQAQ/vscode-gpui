@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.282.0
+
+Support third-party device sign-in for HTTPS MCP inspection. Verify the resource and issuer, ask before registration or sharing access, renew an expired code once and dispose of the private provider on completion.
+
 ## 0.281.0
 
 Report the workbench target and original baseline side by side, retain the raw inventory, list the four historical scope exceptions and refresh the roadmap test summary only after a successful protocol run. No change to runtime registration.

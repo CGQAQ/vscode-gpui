@@ -6,12 +6,14 @@ import { check, printable, publicDefinition, review } from './review.mjs';
 import { connection } from './protocol.mjs';
 import { trackStops } from './shutdown.mjs';
 import { shutdownMcpChildren } from './transport.mjs';
+import { createDeviceAuth } from './device.mjs';
 
 const list = 'workbench.mcp.listServer', stop = 'workbench.mcp.stopServer';
 const cancelButton = { handle: 0, title: 'Cancel', isCloseAffordance: true };
 
 export function createMcp({ ext, workspace, extensions, configuration, activate, request, send, ui, accounts, enabled, trusted }) {
   const api = ext.ExtHostMcp;
+  const device = createDeviceAuth({ ext, ui, request, verify });
   const stops = trackStops(id => api.$stopMcp(id));
   const progress = ui.services.MainThreadProgress;
   const owners = new Map(), providers = new Map(), sessions = new Map();
@@ -75,13 +77,19 @@ export function createMcp({ ext, workspace, extensions, configuration, activate,
   async function bounded(job, title, operation) {
     const id = job.progress = localProgressId();
     progress.$startProgress(id, { title, cancellable: true });
-    const timer = setTimeout(() => {
-      if (current(job)) notify('MCP inspection timed out.');
-      job.source.cancel();
-    }, 30000);
+    let timer;
+    job.deadline = ms => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (current(job)) notify('MCP inspection timed out.');
+        job.source.cancel();
+      }, ms);
+    };
+    job.deadline(30000);
     try { return await raceCancellationError(operation(), job.token); }
     finally {
       clearTimeout(timer);
+      job.deadline = undefined;
       progress.$progressEnd(id);
       job.progress = undefined;
     }
@@ -89,6 +97,7 @@ export function createMcp({ ext, workspace, extensions, configuration, activate,
   async function inspect(job, server) {
     await verify(job);
     const id = ++sequence;
+    const interactive = device.start(id, job);
     const client = connection(api, id, job.token);
     sessions.set(id, { job, client });
     stops.track(id);
@@ -104,9 +113,10 @@ export function createMcp({ ext, workspace, extensions, configuration, activate,
     }, 500);
     try {
       return await bounded(job, 'Inspecting MCP server · ' + server.label, () =>
-        client.inspect({ launch: job.review.launch, defaultCwd: job.folder.uri, errorOnUserInteraction: true }));
+        client.inspect({ launch: job.review.launch, defaultCwd: job.folder.uri, errorOnUserInteraction: !interactive }));
     } finally {
       clearInterval(guard);
+      device.closing(id);
       client.finish();
       try {
         if (!await stops.close(id)) {
@@ -114,7 +124,11 @@ export function createMcp({ ext, workspace, extensions, configuration, activate,
           warnStop();
         }
       }
-      finally { sessions.delete(id); job.auth = undefined; }
+      finally {
+        sessions.delete(id);
+        job.auth = undefined;
+        await device.finish(id);
+      }
     }
   }
 
@@ -194,7 +208,10 @@ export function createMcp({ ext, workspace, extensions, configuration, activate,
         'Server stopped · Select an entry to view its details', results)];
       if (item) await ui.modalMessage('info', item.label, [item.description, item.detail].filter(Boolean).join('\n'),
         [{ handle: 0, title: 'Close', isCloseAffordance: true }], token);
-    } catch { if (current(job)) notify(failure); }
+    } catch {
+      if (job.authFailure && pending === job) notify('Device authorization failed. Check the provider and approved scopes.');
+      else if (current(job)) notify(failure);
+    }
     finally {
       if (pending === job) pending = undefined;
       source.dispose(true);
@@ -203,7 +220,7 @@ export function createMcp({ ext, workspace, extensions, configuration, activate,
 
   return {
     commands, handles: id => commands.some(command => command.id === id),
-    run, cancel,
+    run, cancel, authentication: device.service,
     shutdown() {
       cancel();
       shutdownMcpChildren();
@@ -215,6 +232,7 @@ export function createMcp({ ext, workspace, extensions, configuration, activate,
     },
     service: {
       $upsertMcpCollection: update, $deleteMcpCollection: remove,
+      $getTokenFromServerMetadata: device.getToken,
       $onDidChangeState(id, state) {
         if (state.state === State.Kind.Stopped) stops.confirm(id);
         sessions.get(id)?.client.state(state);

@@ -1,4 +1,6 @@
 import { Transform } from 'node:stream';
+import { canChallenge } from './device.mjs';
+export { discoverDevice, deviceGrant } from './device.mjs';
 
 const cap = 4 * 1024 * 1024;
 
@@ -48,9 +50,12 @@ export function guardStreams(child, onError) {
   }));
 }
 
-// Count decompressed bytes on both JSON and event-stream responses. Reject
-// challenges before the pinned transport can initiate browser-based OAuth.
-export function checkedResponse(response) {
+// Permit one reviewed device challenge, never automatic browser-based OAuth.
+export function checkedResponse(response, id, url, init) {
+  if (response.status === 401 && canChallenge(id, url, init)) {
+    response.body?.cancel().catch(() => {});
+    return response;
+  }
   if (response.status === 401 || response.status === 403 || Number(response.headers.get('content-length')) > cap) {
     response.body?.cancel().catch(() => {});
     throw new Error('MCP request rejected.');

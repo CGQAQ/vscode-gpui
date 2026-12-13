@@ -9,7 +9,7 @@ Project scope excludes built-in Chat, agent comments, code mapping, the GitHub s
 
 | Receiver | Registered / declared | In scope | In scope for review |
 | --- | ---: | ---: | ---: |
-| MainContext | 456/564 | 454/469 | 0 |
+| MainContext | 463/564 | 461/469 | 0 |
 | ExtHostContext | 495/495 | 428/428 | Upstream |
 
 ## Main thread
@@ -18,14 +18,13 @@ The following table lists gaps in project scope. Interfaces without dollar-prefi
 
 | Actor | Registered | Missing | Review |
 | --- | ---: | --- | --- |
-| MainThreadAuthentication | 7/14 | $promptForClientRegistration, $promptForResourceClientSecret, $registerDynamicAuthenticationProvider, $sendDidChangeDynamicProviderInfo, $setSessionsForDynamicAuthProvider, $showContinueNotification, $showDeviceCodeModal |  |
+| MainThreadAuthentication | 13/14 | $promptForResourceClientSecret |  |
 | MainThreadBrowserTunnelProxy | 0/5 | $closeNetworkConnection, $endNetworkConnection, $openNetworkConnection, $readNetworkConnection, $writeNetworkConnection |  |
-| MainThreadMcp | 7/8 | $getTokenFromServerMetadata |  |
 | MainThreadWorkspace | 19/21 | $lookupAuthorization, $lookupKerberosAuthorization |  |
 
 ## Original workbench baseline
 
-The original baseline has **454/473** registered methods. The following methods remain in that comparison and the raw totals. They are excluded from the project target.
+The original baseline has **461/473** registered methods. The following methods remain in that comparison and the raw totals. They are excluded from the project target.
 
 | Method | Reason |
 | --- | --- |
