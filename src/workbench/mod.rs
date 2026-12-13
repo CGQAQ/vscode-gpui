@@ -121,6 +121,7 @@ const PROFILE_EXPORT: &str = "workbench.profiles.actions.exportProfile";
 const FORWARD_PORT: &str = "remote.tunnel.forwardCommandPalette";
 const LIST_PORTS: &str = "~remote.forwardedPorts.focus";
 const COPY_PORT: &str = "remote.tunnel.copyAddressCommandPalette";
+const VERIFY_PORT: &str = "codeGPUI.ports.verifyBrowserConnection";
 const STOP_PORT: &str = "remote.tunnel.closeCommandPalette";
 
 pub const COMMANDS: &[(&str, &str, &str)] = &[
@@ -156,6 +157,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (FORWARD_PORT, "Ports: Forward a Port...", ""),
     (LIST_PORTS, "Ports: Show Forwarded Ports...", ""),
     (COPY_PORT, "Ports: Copy Local Address...", ""),
+    (VERIFY_PORT, "Ports: Verify Browser Connection...", ""),
     (STOP_PORT, "Ports: Stop Forwarding...", ""),
     (
         "settings.user",
@@ -2025,7 +2027,7 @@ impl Workbench {
             "testing.cancelRun" => self.test_action("cancel", None, cx),
             "testing.stopContinuousRun" => self.test_action("unwatch", None, cx),
             "extensions" => self.show_side(Sidebar::Extensions, window, cx),
-            FORWARD_PORT | LIST_PORTS | COPY_PORT | STOP_PORT => {
+            FORWARD_PORT | LIST_PORTS | COPY_PORT | VERIFY_PORT | STOP_PORT => {
                 if self.require_trust(cx) && (self.host.is_some() || self.start_host(window, cx)) {
                     self.execute(cmd.0);
                 }

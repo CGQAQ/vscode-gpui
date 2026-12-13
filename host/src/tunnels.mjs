@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { address, endpoint, parseEndpoint, listen } from './loopback.mjs';
-import { endLease, startLease } from './tunnel-handles.mjs';
+import { endLease, isLive, startLease } from './tunnel-handles.mjs';
 import { createPortAttributes } from './port-attributes.mjs';
 
 const privateOnly = options => (options.public === undefined || options.public === false)
@@ -25,7 +25,7 @@ async function bounded(work, milliseconds) {
   } finally { clearTimeout(timer); }
 }
 
-export function createTunnels({ ext, extensions, configuration, ui, request, send, log, newSource }) {
+export function createTunnels({ browserNetwork, ext, extensions, configuration, ui, request, send, log, newSource }) {
   const api = ext.ExtHostTunnelService;
   const attributes = createPortAttributes({ api, configuration, newSource, log });
   const owners = new Map(extensions.map(e => [e.identifier.value, e.enabledApiProposals ?? []]));
@@ -185,15 +185,26 @@ export function createTunnels({ ext, extensions, configuration, ui, request, sen
   }
 
   async function manage(source, mode) {
-    const list = active();
+    const verify = mode === 'verify';
+    const list = active().filter(item => !verify || (item.listener && !item.provider && item.dto.protocol === 'http'));
+    if (verify && !list.length) return notify('Forward a local HTTP port before verifying a browser connection.');
     if (!list.length) return notify('No ports are forwarded in this window.');
-    const title = mode === 'stop' ? 'Stop Forwarding' : mode === 'copy' ? 'Copy Local Address' : 'Forwarded Ports';
+    const title = verify ? 'Verify Browser Connection' : mode === 'stop' ? 'Stop Forwarding' : mode === 'copy' ? 'Copy Local Address' : 'Forwarded Ports';
     const choice = await pick(source, title, 'Choose a forwarded port', list.map((item, handle) => ({
       handle, label: item.dto.localAddress + ' → ' + item.key, description: item.label,
       detail: (item.requester ?? 'Manual') + ' · ' + (item.provider?.owner ?? 'Local forwarding'),
     })));
     const item = list[choice];
     if (!item || !current(item)) return;
+    if (verify) {
+      const subscription = item.source.token.onCancellationRequested(() => source.cancel());
+      const live = () => current(item) && isLive(item.lease);
+      try {
+        const result = await browserNetwork.verify(item, source, live);
+        if (result && live() && !source.token.isCancellationRequested) notify(result);
+      } finally { subscription.dispose(); }
+      return;
+    }
     if (!mode) {
       const operation = await pick(source, item.dto.localAddress, 'Choose an action', [
         { handle: 0, label: 'Copy Local Address' }, { handle: 1, label: 'Stop Forwarding' },
@@ -233,6 +244,7 @@ export function createTunnels({ ext, extensions, configuration, ui, request, sen
   return {
     service,
     commands: new Map([
+      ['codeGPUI.ports.verifyBrowserConnection', command(source => manage(source, 'verify'))],
       ['remote.tunnel.forwardCommandPalette', command(forward)],
       ['~remote.forwardedPorts.focus', command(source => manage(source))],
       ['remote.tunnel.closeCommandPalette', command(source => manage(source, 'stop'))],

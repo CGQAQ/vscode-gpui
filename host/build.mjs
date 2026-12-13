@@ -62,6 +62,14 @@ await build({
     name: 'native-workbench-adapters',
     setup(context) {
       mcpAdapters(context);
+      // Let the OS choose the loopback listener in one bind. Avoid the
+      // upstream free-port probe and the race between probing and binding.
+      context.onLoad({ filter: /[\\/]platform[\\/]tunnel[\\/]node[\\/]tunnelProxy\.ts$/ }, ({ path }) => {
+        const source = readFileSync(path, 'utf8');
+        const probe = "const port = await findFreePortFaster(0, 2, 1000, '127.0.0.1');";
+        if (source.split(probe).length !== 2) throw new Error('Review Code - OSS browser proxy binding');
+        return { contents: source.replace(probe, 'const port = 0;'), loader: 'ts' };
+      });
       // The desktop AMD loader assumes a VS Code installation layout. Only
       // redirect the two codecs used by the pinned text encoding service.
       context.onResolve({ filter: /\/amdX\.js$/ }, ({ importer }) => {

@@ -8,6 +8,7 @@ import { RPCProtocol } from 'vs/workbench/services/extensions/common/rpcProtocol
 import { MainContext, ExtHostContext } from 'vs/workbench/api/common/extHost.protocol.js';
 import { Emitter } from 'vs/base/common/event.js';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
+import { createBrowserNetwork } from './browser-network.mjs';
 import { createTunnels } from './tunnels.mjs';
 import { createManagedSockets, checkManaged } from './managed-sockets.mjs';
 import { createWorkspaceFolders } from './workspace-folders.mjs';
@@ -142,7 +143,8 @@ const docs = createDocuments({ comments: syntax, languageStatus, applyNotebookEd
   openLink: (uri, beside, token) => openers.open(uri, undefined, { allowContributedOpeners: true, openToSide: beside }, token),
   workspace: init.workspace, ext, request, send, languages, activate, report, execute, snippetFiles, configuration });
 const ui = createUI({ ext, request, send, flushOutput, log, workspace: init.workspace, execute, dispatch, extensions: init.extensions.allExtensions });
-const tunnels = createTunnels({ ext, request, send, log, ui, configuration,
+const browserNetwork = createBrowserNetwork({ ext, ui, trusted: () => trust.service.$requestWorkspaceTrust() });
+const tunnels = createTunnels({ browserNetwork, ext, request, send, log, ui, configuration,
   extensions: init.extensions.allExtensions, newSource: parent => new CancellationTokenSource(parent) });
 const managed = createManagedSockets({ ext, request, send, ui, extensions: init.extensions.allExtensions,
   trusted: () => trust.service.$requestWorkspaceTrust() });
@@ -557,6 +559,7 @@ const gitExtension = createGitExtension({ workspace: init.workspace, extensions:
 const services = {
   ...docs.services, ...ui.services,
   MainThreadShare: share.service,
+  MainThreadBrowserTunnelProxy: browserNetwork.service,
   MainThreadTunnelService: tunnels.service,
   MainThreadManagedSockets: managed.service,
   MainThreadPower: power.service,
@@ -717,7 +720,7 @@ const events = {
   timelineMenuCommand: menuCommand(timeline.menuArguments),
   fileDecorations: fileDecorations.observe,
   cancelProgress(event) {
-    if (managed.cancelProgress(event.id)) return;
+    if (browserNetwork.cancelProgress(event.id) || managed.cancelProgress(event.id)) return;
     if (semantic.cancelProgress(event.id) || embeddings.cancelProgress(event.id)) return;
     if (speech.cancelProgress(event.id) || related.cancelProgress(event.id)) return;
     if (mcp.cancelProgress(event.id) || proxyAuth.cancelProgress(event.id)) return;

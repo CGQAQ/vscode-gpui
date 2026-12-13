@@ -38,6 +38,17 @@ pub(super) fn install_for(cx: &mut App, port: Option<u16>) {
     cx.set_prompt_builder(move |level, text, detail, buttons, handle, window, cx| {
         let probe = cx.global_mut::<MessageProbe>();
         let answer = match (port, probe.0.len()) {
+            (Some(expected), 1) if text == "Verify Browser Connection?" => {
+                assert!(detail.is_some_and(|body| {
+                    body.starts_with("Test 127.0.0.1:")
+                        && body.contains(&format!(" → 127.0.0.1:{expected} through"))
+                        && body.contains("one HTTP HEAD / request")
+                }));
+                buttons
+                    .iter()
+                    .position(|b| *b == PromptButton::new("Verify Once"))
+                    .unwrap()
+            }
             (Some(expected), n) => {
                 // Only approve the listener owned by this disposable probe.
                 let approve = n == 0

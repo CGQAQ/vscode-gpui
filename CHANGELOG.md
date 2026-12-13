@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.285.0
+
+Verify an active HTTP forward through the pinned browser tunnel proxy. Review the exact destination, show its HTTP status and clean up on cancellation, loss of trust or disposal. Test the five stream methods and check that invalidated port suggestions are discarded.
+
 ## 0.284.0
 
 Save and reopen .code-search files, retain named searches in restored sessions and protect external edits. Add context lines and filters for open editors and ignored files. Show stored results without opening paths or executing the query until the user reruns it.

@@ -210,6 +210,12 @@ In a trusted workspace, run **Ports: Forward a Port...** and enter a port such a
 
 Extension requests show their identifier and need approval. **Use Extension Provider** delegates forwarding to the named provider. Choose it only if you trust that extension with the traffic. Local port attributes can suggest a label or action. Silent and automatic actions still require review. Remote machines, public listeners and automatic port discovery are unavailable.
 
+## Verify a browser connection
+
+In a trusted workspace, use **Ports: Verify Browser Connection...** and choose an active built-in HTTP forward. Check the local address and destination, then select **Verify Once**. A temporary loopback proxy sends one `HEAD /` request through that forward. The notification reports the HTTP status, including redirects and errors. No cookies are sent and redirects are never followed. A response confirms connectivity even if the server rejects HEAD.
+
+The check times out after five seconds. Cancel from progress or stop the forward to end it sooner. HTTPS destinations, extension-managed forwards and remote browser sessions are outside this check. The command leaves browser tab settings unchanged.
+
 ## Extension networking
 
 Use **Preferences: Open User Settings (JSON)** to set `http.proxy` or an `http.noProxy` list for Node extensions. By default the host checks proxy environment variables and uses system certificates. Folder and workspace proxy settings cannot redirect this traffic. Local extension web links using `0.0.0.0` or `[::]` resolve to loopback. Resolving a link leaves it closed. Opening an external site still requires approval.

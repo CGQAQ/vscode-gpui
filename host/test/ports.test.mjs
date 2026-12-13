@@ -110,10 +110,16 @@ test('public or malformed provider addresses are disposed and never advertised',
 
 test('remote candidate callbacks filter only supplied loopback endpoints and never initiate forwarding', async () => {
   const filtered = [];
+  const choices = [];
+  let invalidate;
   const ports = createTunnels({
-    ext: { ExtHostTunnelService: { $applyCandidateFilter: async list => { filtered.push(list); return list.slice(0, 1); } } },
+    ext: { ExtHostTunnelService: { $applyCandidateFilter: async list => {
+      filtered.push(list);
+      await invalidate?.();
+      return list.slice(0, 1);
+    } } },
     extensions: [{ identifier: { value: 'local.factory' }, enabledApiProposals: ['tunnelFactory'] }], request: async request => {
-      assert.deepEqual(request.items.map(item => item.label), ['Enter a port...', '127.0.0.1:8080']);
+      choices.push(request.items?.map(item => item.label));
       return { ok: false };
     }, send: () => assert.fail('Unexpected automatic action'), newSource: () => ({ token: {}, dispose() {} }),
   });
@@ -129,13 +135,28 @@ test('remote candidate callbacks filter only supplied loopback endpoints and nev
   service.$setCandidateFilter();
   const sample = [{ host: 'localhost', port: 8080 }, { host: '::1', port: 9000 },
     { host: '127.0.0.1', port: 3100, pid: 333 }, { host: '::', port: 3101 }];
-  service.$setCandidatePortSource(0);
-  service.$onFoundNewCandidates(sample);
+  // Neither None nor Output accepts process candidates. Check the actual
+  // picker before a subsequent change of source resets its candidate list.
+  for (const source of [0, 2]) {
+    service.$setCandidatePortSource(source);
+    service.$onFoundNewCandidates(sample);
+    await commands.get(forward)();
+  }
+  assert.deepEqual(choices, [undefined, undefined]);
   service.$setCandidatePortSource(3);
   service.$onFoundNewCandidates(sample);
   assert.deepEqual(filtered, []);
   await commands.get(forward)();
   assert.deepEqual(filtered, [[{ host: loopback, port: 8080 }, { host: '::1', port: 9000 }]]);
+  assert.deepEqual(choices.at(-1), ['Enter a port...', '127.0.0.1:8080']);
+  invalidate = async () => {
+    await Promise.resolve();
+    service.$onFoundNewCandidates([]);
+  };
+  await commands.get(forward)();
+  assert.equal(filtered.length, 2);
+  assert.equal(choices.length, 4);
+  assert.equal(choices.at(-1), undefined);
   assert.deepEqual(service.$getTunnels(), []);
   await ports.shutdown();
 });

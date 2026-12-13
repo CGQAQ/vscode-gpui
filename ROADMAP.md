@@ -1,25 +1,25 @@
 # Code GPUI roadmap
 
-**Current release** [0.284.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.285.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
 
-**Next up** · Verify access to a forwarded development port through the browser network proxy. Close the stream when the forward stops.
+**Next up** · Check enterprise MCP consent, expiry and client separation for a resource served by a different provider.
 
 ## Where we stand
 
 <!-- protocol:start -->
 | Code OSS 1.150.0 | Registered | Missing | Flagged for review |
 | --- | ---: | ---: | ---: |
-| Workbench | 462/469 (98.5%) | 7 | 0 |
-| Workbench (original baseline) | 462/473 (97.7%) | 11 | 0 |
+| Workbench | 467/469 (99.6%) | 2 | 0 |
+| Workbench (original baseline) | 467/473 (98.7%) | 6 | 0 |
 | Extension host | 428/428 (100.0%) | 0 | Upstream |
 <!-- protocol:end -->
 
 Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
 
 <!-- trace:start -->
-At **0.284.0**, integration tests called **451/469 workbench methods** and 357/428 extension-host methods. That leaves 7 missing handlers and 11 registered workbench methods without a recorded test call.
+At **0.285.0**, integration tests called **456/469 workbench methods** and 359/428 extension-host methods. That leaves 2 missing handlers and 11 registered workbench methods without a recorded test call.
 <!-- trace:end -->
 
 Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
@@ -37,12 +37,13 @@ The 11 untraced methods have separate service tests.
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Browser network** — Verify a live development port through the pinned browser proxy and shut down its streams on revocation.
-2. **Enterprise authentication** — Check consent, expiry and client separation when using a device identity with a different MCP resource.
-3. **Kerberos proxy authentication** — Verify the TLS proxy challenge independently and close the one-use tunnel on cancellation.
+1. **Enterprise authentication** — Check consent, expiry and client separation when using a device identity with a different MCP resource.
+2. **Kerberos proxy authentication** — Verify the TLS proxy challenge independently and close the one-use tunnel on cancellation.
+3. **Local file history** — Compare a saved version with the current file and recover an untracked file after deletion.
 
 ## Recent milestones
 
+- [x] **0.285** · [Verify a browser connection](README.md#verify-a-browser-connection) through a live local HTTP forward. Review the port, check the status code and release the temporary proxy.
 - [x] **0.284** · [Save and reopen Search Editors](README.md#open-a-search-editor) with context lines, match options and a snapshot of the results. Rerun to navigate live matches.
 - [x] **0.283** · [Review proxy sign-in](README.md#review-proxy-sign-in) for one connection. Verify the destination, enter masked credentials and cancel if the request changes.
 - [x] **0.282** · [Authorize an MCP inspection](README.md#authorize-an-mcp-inspection) with a public device client. Confirm the provider, renew an expired code and review token sharing for a single server.
@@ -94,7 +95,7 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 | [Profiles](README.md#transfer-profile-preferences) | Review selected settings and extension preferences before importing or exporting through a local file or provider. | Transfers cover a subset of preferences. Installing extensions for separate profiles remains open. |
 | [MCP servers](README.md#inspect-an-mcp-server) | Review and inspect an extension server in a trusted folder. Approve an existing provider account or a [device grant](README.md#authorize-an-mcp-inspection) for HTTPS. | Discovery only. Enterprise authorization and workspace server files remain open. |
 | [Managed connections](README.md#check-a-managed-connection) | Verify a transport once, with approval, through a resolver extension. | Tested with an in-memory transport. Opening and authenticating a remote workspace remain open. |
-| [Ports](README.md#forward-a-local-port) | Forward, list, copy and stop temporary local ports. Apply provider recommendations and review the destination first. | Local loopback only. Automatic discovery and remote sessions remain open. |
+| [Ports](README.md#forward-a-local-port) | Forward, list, copy and stop temporary local ports. Review provider recommendations and [verify the HTTP status](README.md#verify-a-browser-connection). | Local loopback only. Automatic discovery and remote sessions remain open. |
 | [Workspace services](README.md#workspace-identity) | Live folder changes, edit session comparisons, canonical URI lookup, local and virtual file watchers and read-only Git events | Git events cover workspace roots. Cloud session transfer remains open. |
 | [Editing tools](host/README.md#compatibility) | Completions, [filtered Problems](README.md#filter-problems), navigation, rename, formatting, code actions, snippets and semantic highlighting | Provider combinations and cancellation during rapid editing need broader testing. |
 | [Run and debug](examples/counter-debug) | Launch configurations, breakpoints, stepping, watches, variable visualizers, [test profile selection](README.md#run-tests) and [tasks](docs/tasks.md) | Generated-source breakpoints and detailed coverage remain incomplete. |
@@ -102,11 +103,10 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 
 ## Remaining protocol work
 
-The [method list](host/protocol/coverage.md#main-thread) shows **7 open handlers**. The [original baseline](host/protocol/coverage.md#original-workbench-baseline) includes four additional methods outside project scope.
+The [method list](host/protocol/coverage.md#main-thread) shows **2 open handlers**. The [original baseline](host/protocol/coverage.md#original-workbench-baseline) includes four additional methods outside project scope.
 
 | Remaining area | Methods | How to verify |
 | --- | ---: | --- |
-| Browser tunnel proxy | 5 | The pinned caller requires an Agents session network. Ordinary remote workspaces bypass this proxy. Keep these open pending an independent use case. |
 | Third-party authentication | 1 | Verify client consent for a distinct enterprise resource in a cross-app authorization flow. |
 | Network authentication | 1 | Check one-use Kerberos authentication against the approved proxy, including cancellation and refusal of fallback. |
 
@@ -114,7 +114,7 @@ The [method list](host/protocol/coverage.md#main-thread) shows **7 open handlers
 
 - [ ] **Documents and UI** — Broaden browser debugging beyond the current tab and navigation commands. Support insets in comparison editors.
 - [ ] **Workspace and profiles** — Broaden profile transfers beyond the current subset of preferences.
-- [ ] **Network and remote development** — Automatic proxy discovery, remote forwarding, authenticated remote workspaces, browser connections, remote hosts and Kerberos proxy authentication.
+- [ ] **Network and remote development** — Automatic proxy discovery, remote forwarding, authenticated remote workspaces, full remote browser sessions, remote hosts and Kerberos proxy authentication.
 - [ ] **Third-party providers** — Enterprise cross-app authorization and device session renewal beyond one inspection. Check interoperability with more servers.
 - [ ] **Behavior checks** — Keep direct service tests separate from protocol traces. Verify cancellation, disposal and user-visible effects as remaining methods land.
 
