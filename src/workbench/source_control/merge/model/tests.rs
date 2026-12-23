@@ -156,7 +156,7 @@ fn typing_in_one_place_is_a_decision_until_it_is_undone() {
     // Typing the lines of one side is the same as accepting them.
     model.edited("2\nb\nc\nd\n".into(), false);
     assert_eq!(model.states, [ONE[1], State::Base]);
-    model.compared(compare(&model.base, &model.result));
+    model.compared(compare(&model.base, &model.result, true));
     assert_eq!(model.states, [ONE[1], State::Base]);
 }
 
@@ -164,7 +164,7 @@ fn typing_in_one_place_is_a_decision_until_it_is_undone() {
 fn accepting_replaces_lines_typed_next_to_a_place() {
     let mut model = model(["a\nb\nc\nd\n", "a\nB\nc\nd\n", "a\nX\nc\nd\n"]);
     model.edited("a\nb\nmore\nc\nD\n".into(), false);
-    model.compared(compare(&model.base, &model.result));
+    model.compared(compare(&model.base, &model.result, true));
     assert_eq!(model.states, [State::Other]);
     model.set(&[(0, ONE[1])]);
     assert_eq!(model.result.raw(), "a\nX\nc\nD\n");
@@ -187,7 +187,7 @@ fn a_quick_look_at_an_edit_covers_a_complete_comparison() {
         let (base, old, new) = (text(1234), text(n), text(n * 31 % 4096));
         let (from, to) = changed_lines(&old, &new);
         let mut at = (0, 0);
-        for hunk in shifted(&compare(&base, &old), from, to) {
+        for hunk in shifted(&compare(&base, &old, true), from, to) {
             let (a, b) = (at.0..hunk.old.start, at.1..hunk.new.start);
             assert_eq!(a.len(), b.len());
             assert!(base.lines(a).eq(new.lines(b)));
@@ -240,4 +240,74 @@ fn the_start_never_loses_a_line_or_a_choice() {
             assert_eq!(model.result.raw(), texts[side + 1]);
         }
     }
+}
+
+#[test]
+fn the_older_algorithm_gives_the_same_texts() {
+    for texts in [
+        CITIES,
+        ["", "a\n", "b\n"],
+        ["a\nb\n", "a\n", "a\nchanged\n"],
+        ["a\n", "a\nx\n", "a\ny\n"],
+        ["a\nb", "a", "a\nb\nc"],
+        ["one two three\n", "1 two three\n", "one two 3\n"],
+    ] {
+        let [base, left, right] = texts.map(str::to_owned);
+        let mut model = Model::with(base, [left, right], false);
+        let all: Vec<_> = (0..model.blocks.len()).collect();
+        for side in SIDES {
+            let take = |ix: &usize| (*ix, State::One(side));
+            model.set(&all.iter().map(take).collect::<Vec<_>>());
+            if all.iter().all(|&ix| model.blocks[ix].changed(side)) {
+                assert_eq!(model.result.raw(), texts[side + 1]);
+            }
+        }
+        for &ix in &all {
+            if model.blocks[ix].can_combine() {
+                model.set(&[(ix, both(0, true))]);
+                assert_eq!(model.read(ix), both(0, true), "{texts:?}");
+            }
+        }
+    }
+    let line = |a: &str, b: &str| format!("{a} two {b}\n");
+    let sides = [line("1", "three"), line("one", "3")];
+    let mut model = Model::with(line("one", "three"), sides, false);
+    model.set(&[(0, both(0, true))]);
+    assert_eq!(model.result.raw(), "1 two 3\n");
+}
+
+#[test]
+fn another_algorithm_keeps_what_is_done_and_the_steps_before() {
+    let text = |letters: [&str; 2], last: &str| {
+        let lines = |letters: &str| {
+            letters
+                .chars()
+                .flat_map(|ch| [ch, '\n'])
+                .collect::<String>()
+        };
+        let [first, second] = letters.map(lines);
+        format!("{first}}}\n{second}the same line\n{last}\n")
+    };
+    let base = text(["abcdef", "ghijkl"], "end");
+    let left = text(["ABCDEF", "GHIJKL"], "left");
+    let right = text(["123456", "789!?+"], "right");
+    let mut model = Model::new(base, [left, right]);
+    assert_eq!((model.blocks.len(), model.open_count()), (2, 2));
+    let start = model.result.raw().to_owned();
+    toggle(&mut model, 0, 0);
+    let text = model.result.raw().to_owned();
+
+    let mut old = model.compared_with(false);
+    assert_eq!((old.advanced, old.result.raw()), (false, text.as_str()));
+    assert_eq!((old.blocks.len(), old.open_count()), (3, 1));
+    assert_eq!(old.states, [ONE[0], ONE[0], State::Base]);
+    // Undoing the step before the change of the setting.
+    old.edited(start, true);
+    assert_eq!((old.states[0], old.open_count()), (State::Base, 3));
+
+    let mut old = model.compared_with(false);
+    old.set(&[(0, State::One(1))]);
+    let next = old.compared_with(true);
+    assert_eq!((next.blocks.len(), next.open_count()), (2, 1));
+    assert_eq!(next.states[0], State::Other);
 }

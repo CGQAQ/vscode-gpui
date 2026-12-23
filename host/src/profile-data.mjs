@@ -92,6 +92,7 @@ const toggles = new Set([
   'diffEditor.renderSideBySide', 'diffEditor.useInlineViewWhenSpaceIsLimited', 'diffEditor.ignoreTrimWhitespace',
   'diffEditor.hideUnchangedRegions.enabled', 'diffEditor.renderIndicators', 'diffEditor.renderMarginRevertIcon',
   'diffEditor.renderGutterMenu', 'diffEditor.experimental.showMoves', 'diffEditor.experimental.showEmptyDecorations',
+  'mergeEditor.showDeletionMarkers',
   'workbench.localHistory.enabled',
   'problems.visibility', 'problems.autoReveal', 'problems.showCurrentInStatus', 'output.smartScroll.enabled', 'outline.icons', 'outline.problems.enabled', 'outline.problems.colors', 'outline.problems.badges',
   'outline.showFiles', 'outline.showModules', 'outline.showNamespaces', 'outline.showPackages',
@@ -187,7 +188,8 @@ const variants = new Map([
   ['editor.guides.highlightActiveIndentation', [true, false, 'always']],
   ['editor.wordWrap', ['off', 'on', 'wordWrapColumn', 'bounded']],
   ['diffEditor.wordWrap', ['off', 'on', 'inherit']], ['diffEditor.hideOriginalLineNumbers', [true, false, null]],
-  ['diffEditor.diffAlgorithm', ['legacy', 'advanced', 'advanced-external', 'advanced-wasm']],
+  ...['diffEditor', 'mergeEditor'].map(group =>
+    [group + '.diffAlgorithm', ['legacy', 'advanced', 'advanced-external', 'advanced-wasm']]),
   ['editor.quickSuggestions', [true, false, 'on', 'inline', 'off', 'offWhenInlineCompletions']],
   ['editor.acceptSuggestionOnEnter', ['on', 'smart', 'off']],
   ['editor.suggestSelection', ['first', 'recentlyUsed', 'recentlyUsedByPrefix']],

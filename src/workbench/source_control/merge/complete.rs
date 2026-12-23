@@ -2,12 +2,24 @@ use super::*;
 
 enum Update {
     Git(Box<repository::partial::Update>),
+    Draft(Draft),
     Local(local::Pending),
 }
+
+/// What happens to a result.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Goal {
+    /// The conflict is resolved with it.
+    Complete,
+    /// It is written into the file, and the conflict stays in Git.
+    Save,
+}
+
 type Saved = (Option<document::FileContents>, document::FileContents);
 impl Review {
-    fn prepare(&self, text: &str, choice: Option<Side>) -> anyhow::Result<Update> {
+    fn prepare(&self, text: &str, choice: Option<Side>, goal: Goal) -> anyhow::Result<Update> {
         Ok(match self {
+            Self::Git(review) if goal == Goal::Save => Update::Draft(review.prepare_draft(text)?),
             Self::Git(review) => Update::Git(Box::new(review.prepare_choice(text, choice)?)),
             Self::Local(review) if choice.is_none() => Update::Local(review.prepare(text)?),
             Self::Local(_) => anyhow::bail!("A local merge has no Git sides to stage."),
@@ -19,9 +31,22 @@ impl Review {
             (Self::Git(review), Update::Git(git)) => Ok(git
                 .publish()?
                 .map(|(old, new)| (review.stamp().map(|_| old), new))),
+            (Self::Git(review), Update::Draft(draft)) => {
+                let (old, new) = review.publish_draft(draft)?;
+                Ok(Some((review.stamp().map(|_| old), new)))
+            }
             (Self::Local(review), Update::Local(local)) => review.publish(local).map(Some),
             _ => anyhow::bail!("The merge target changed."),
         }
+    }
+}
+
+pub(super) const UNREADY: &str =
+    "Close split views, finish typing and keep the original encoding and line endings.";
+
+impl Document {
+    pub(super) fn has_first_format(&self) -> bool {
+        self.saved.format() == self.format() && self.saved.crlf == self.crlf
     }
 }
 
@@ -108,7 +133,7 @@ impl Workbench {
         true
     }
 
-    fn same_result(
+    pub(super) fn same_result(
         &self,
         review: &Arc<Review>,
         choice: Option<Side>,
@@ -133,7 +158,6 @@ impl Workbench {
         };
         let doc = self.tabs[self.active].doc().unwrap();
         let version = doc.version;
-        let key = doc.editor.entity_id().as_u64();
         let review = editor.review.clone();
         let text = doc.text.clone();
         let choice = editor.choice;
@@ -162,14 +186,8 @@ impl Workbench {
             );
         }
         let unhandled = !abort && !delete && editor.model().open_count() > 0;
-        if !self.same_result(&review, choice, version, cx)
-            || (!abort && (doc.saved.format() != doc.format() || doc.saved.crlf != doc.crlf))
-        {
-            return self.message(
-                "warn",
-                "Close split views, finish typing and keep the original encoding and line endings.",
-                cx,
-            );
+        if !self.same_result(&review, choice, version, cx) || (!abort && !doc.has_first_format()) {
+            return self.message("warn", UNREADY, cx);
         }
         if !abort && !self.merge_target_ready(&review, cx) {
             return;
@@ -259,28 +277,49 @@ impl Workbench {
         self.git_task = None;
         cx.spawn_in(w, async move |this, cx| {
             let approved = matches!(prompt.await, Ok(1));
-            let ready = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_in(cx, |app, w, cx| {
                 app.git_update = None;
                 cx.notify();
                 if !approved || !app.same_result(&review, choice, version, cx) {
-                    return false;
+                    return;
                 }
                 if abort {
                     app.remove(app.active, w, cx);
-                    return false;
+                } else {
+                    app.write_merge(Goal::Complete, w, cx).detach();
                 }
-                if !app.merge_target_ready(&review, cx) {
-                    return false;
-                }
-                app.git_update = Some(path.clone());
-                true
             });
-            if !matches!(ready, Ok(true)) {
-                return;
-            }
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Write the result of the merge in front and close it.
+    pub(super) fn write_merge(
+        &mut self,
+        goal: Goal,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Task<()> {
+        let doc = self.tabs.get(self.active).and_then(Tab::doc);
+        let Some((merge, doc)) = self.active_merge().zip(doc) else {
+            return Task::ready(());
+        };
+        let (review, choice) = (merge.review.clone(), merge.choice);
+        let (text, version) = (doc.text.clone(), doc.version);
+        let key = doc.editor.entity_id().as_u64();
+        let delete = goal == Goal::Complete && merge.deleting();
+        if !self.merge_target_ready(&review, cx) {
+            return Task::ready(());
+        }
+        let path = review.path().to_owned();
+        self.git_update = Some(path.clone());
+        self.git_task = None;
+        cx.notify();
+        cx.spawn_in(w, async move |this, cx| {
             let worker = review.clone();
             let result = cx
-                .background_spawn(async move { worker.prepare(&text, choice) })
+                .background_spawn(async move { worker.prepare(&text, choice, goal) })
                 .await;
             let _ = this.update_in(cx, |app, w, cx| {
                 app.git_update = None;
@@ -299,7 +338,11 @@ impl Workbench {
                     Ok(saved) => saved,
                     Err(err) => {
                         app.refresh_git(cx);
-                        return app.message("warn", format!("Merge not completed. {err}"), cx);
+                        let what = match goal {
+                            Goal::Complete => "Merge not completed",
+                            Goal::Save => "Result not saved",
+                        };
+                        return app.message("warn", format!("{what}. {err}"), cx);
                     }
                 };
                 if let Some((before, saved)) = saved {
@@ -333,15 +376,20 @@ impl Workbench {
                 app.sync_blame(true, cx);
                 let action = if matches!(review.as_ref(), Review::Local(_)) {
                     "Saved merge result"
+                } else if goal == Goal::Save {
+                    "Saved"
                 } else if delete {
                     "Resolved as deleted"
                 } else {
                     "Resolved and staged"
                 };
-                app.message("info", format!("{action} {}.", name(&path)), cx);
+                let note = if goal == Goal::Save && review.git().is_some() {
+                    " It is still a conflict in Source Control."
+                } else {
+                    ""
+                };
+                app.message("info", format!("{action} {}.{note}", name(&path)), cx);
             });
         })
-        .detach();
-        cx.notify();
     }
 }

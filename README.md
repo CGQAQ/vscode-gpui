@@ -967,6 +967,7 @@ The [guide to the merge editor](docs/merging.md) explains how to:
 - [Resolve a conflict](docs/merging.md#resolve-a-conflict), or accept all changes of one side.
 - [Choose a layout](docs/merging.md#choose-a-layout) with columns or the base.
 - [Finish](docs/merging.md#finish) with or without open conflicts.
+- [Close and go on later](docs/merging.md#close-and-go-on-later) with the changes you have made so far.
 
 **Complete Merge** or **⌘S** on macOS and **Ctrl+S** on Windows opens a confirmation to save and stage this file. **Abort** discards this file’s draft after confirmation. It leaves the repository merge in progress and preserves unrelated staged and unstaged changes.
 

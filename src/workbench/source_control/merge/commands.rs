@@ -32,6 +32,9 @@ pub(in crate::workbench) const BASE: &str = "merge.showBase";
 pub(in crate::workbench) const BASE_TOP: &str = "merge.showBaseTop";
 pub(in crate::workbench) const BASE_CENTER: &str = "merge.showBaseCenter";
 pub(in crate::workbench) const ALL_CHANGES: &str = "merge.showNonConflictingChanges";
+pub(in crate::workbench) const OPEN_BASE: &str = "merge.openBaseEditor";
+pub(in crate::workbench) const OPEN_RESULT: &str = "merge.openResult";
+pub(in crate::workbench) const ASK_AGAIN: &str = "mergeEditor.resetCloseWithConflictsChoice";
 
 /// The commands, and whether the palette has them.
 const COMMANDS: &[(&str, bool)] = &[
@@ -64,6 +67,9 @@ const COMMANDS: &[(&str, bool)] = &[
     (BASE_TOP, false),
     (BASE_CENTER, false),
     (ALL_CHANGES, false),
+    (OPEN_BASE, true),
+    (OPEN_RESULT, false),
+    (ASK_AGAIN, true),
 ];
 
 pub(in crate::workbench) fn handles(id: &str) -> bool {
@@ -92,6 +98,9 @@ impl Workbench {
         if id == OPEN {
             return !self.active_merge().is_some_and(MergeEditor::is_local)
                 && self.git.changes.iter().any(|c| c.conflict);
+        }
+        if id == ASK_AGAIN {
+            return true;
         }
         *listed
             && self.active_merge().is_some_and(|merge| match id {
@@ -139,7 +148,8 @@ impl Workbench {
         let item = |menu: NativeMenu, title: &'static str, on: bool, id: &'static str| {
             menu.menu_with_check(title, on, Box::new(Cmd(id)))
         };
-        let menu = item(menu, "Mixed Layout", !layout.columns, MIXED);
+        let menu = menu.menu("Open File", Box::new(Cmd(OPEN_RESULT)));
+        let menu = item(menu.separator(), "Mixed Layout", !layout.columns, MIXED);
         let menu = item(menu, "Column Layout", layout.columns, COLUMNS).separator();
         let menu = if layout.columns {
             item(menu, "Show Base", layout.show_base, BASE)
@@ -165,6 +175,9 @@ impl Workbench {
         if id == OPEN {
             return self.open_selected_merge(w, cx);
         }
+        if id == ASK_AGAIN {
+            return self.close_with_conflicts(false, cx);
+        }
         let Some(merge) = self.active_merge() else {
             return;
         };
@@ -183,6 +196,8 @@ impl Workbench {
                 let editor = &merge.panes.editors[usize::from(on_left)];
                 w.focus(&editor.focus_handle(cx), cx);
             }
+            OPEN_BASE => self.open_merge_base(w, cx),
+            OPEN_RESULT => self.open_merged_file(w, cx),
             COMPARE_LEFT => self.compare_with_base(0, w, cx),
             COMPARE_RIGHT => self.compare_with_base(1, w, cx),
             ALL_LEFT | ALL_RIGHT => {

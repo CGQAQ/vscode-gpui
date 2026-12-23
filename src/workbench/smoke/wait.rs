@@ -10,6 +10,7 @@ pub(crate) fn client() -> Result<()> {
     let cases: &[&str] = if merge {
         &[
             "merge",
+            "merge-save",
             "merge-abort",
             "merge-close",
             "merge-stale",
@@ -47,7 +48,7 @@ pub(crate) fn client() -> Result<()> {
     }
     if merge {
         println!(
-            "Verified --merge draft review, completion, cancellation, stale disk protection and binary refusal with --wait."
+            "Verified --merge draft review, completion, saving at close, cancellation, stale disk protection and binary refusal with --wait."
         );
         return Ok(());
     }
@@ -55,6 +56,20 @@ pub(crate) fn client() -> Result<()> {
         "Verified --wait file, linked split, goto, diff, window close and failure using private launcher pipes."
     );
     Ok(())
+}
+
+/// What a merge asks when it closes. The first time the answer is Cancel.
+pub(super) fn answer(n: usize, text: &str, detail: &str, buttons: &[gpui::PromptButton]) -> usize {
+    let (button, answer) = match text {
+        "Do you want to close the merge editor for merge result.txt?" => {
+            assert_eq!(detail, "The file contains unhandled conflicts.");
+            ("Close with Conflicts", usize::from(n < 2))
+        }
+        "Do you want to save the changes you made to merge result.txt?" => ("Save", 0),
+        _ => panic!("Unexpected question: {text}"),
+    };
+    assert_eq!(buttons[0], gpui::PromptButton::new(button));
+    answer
 }
 
 pub(crate) fn window(args: &[OsString], reply: Reply, cx: &mut App) {
@@ -214,7 +229,7 @@ pub(crate) fn window(args: &[OsString], reply: Reply, cx: &mut App) {
                         })
                         .unwrap();
                 }
-                "merge" | "merge-abort" | "merge-close" | "merge-stale" => {
+                "merge" | "merge-save" | "merge-abort" | "merge-close" | "merge-stale" => {
                     use source_control::merge;
                     wait_until!(view, cx, |app: &Workbench, _: &App| app
                         .active_merge()
@@ -246,6 +261,17 @@ pub(crate) fn window(args: &[OsString], reply: Reply, cx: &mut App) {
                     view.read_with(cx, |app, _| assert!(app.cli_wait.is_some()));
                     assert_eq!(fs::read_to_string(&output).unwrap(), existing);
                     if case == "merge-close" {
+                        // The first question is canceled.
+                        key(cx, "cmd-w");
+                        wait_until!(view, cx, |_: &Workbench, cx: &App| modal::prompt_count(cx)
+                            == 2);
+                        view.read_with(cx, |app, _| {
+                            assert!(app.cli_wait.is_some() && app.active_merge().is_some())
+                        });
+                        key(cx, "cmd-w");
+                    } else if case == "merge-save" {
+                        key(cx, "f7");
+                        command(cx, merge::INCOMING);
                         key(cx, "cmd-w");
                     } else {
                         key(cx, "f7");
@@ -281,7 +307,7 @@ pub(crate) fn window(args: &[OsString], reply: Reply, cx: &mut App) {
                     wait_until!(view, cx, |app: &Workbench, _: &App| app.cli_wait.is_none()
                         && app.active_merge().is_none());
                     let expected = match case.as_str() {
-                        "merge" => "\u{feff}last\r\n",
+                        "merge" | "merge-save" => "\u{feff}last\r\n",
                         "merge-stale" => "external edit",
                         _ => existing,
                     };

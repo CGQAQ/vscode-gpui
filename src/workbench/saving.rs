@@ -255,6 +255,7 @@ impl Workbench {
             }
         }
         self.refresh_all_readonly(cx);
+        self.refresh_merges(cx);
         self.sync_tabs();
         self.saves.auto_override = None;
         self.saves.delays.clear();

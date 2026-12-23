@@ -12,7 +12,7 @@ The result starts with every change that only one side made. Where both sides ch
 
 A border marks each conflict. It is orange until you have handled the conflict. The scroll bars mark conflicts, too. The three editors scroll together, and the same lines of both sides are at the same height.
 
-The result is a draft. Your file changes only when you complete the merge.
+The result is a draft. Your file changes only when you complete the merge, or when you close it and choose to save.
 
 ## Resolve a conflict
 
@@ -48,6 +48,8 @@ The **…** menu of the editor has these choices. New merges start with your las
 
 **Compare With Base** in the header of a side opens a [comparison](comparisons.md) of the base and that side.
 
+**Open File** in the header of the result, or in the **…** menu, opens the conflicted file in an editor of its own. **Merge Editor: Open Base File** opens the base there. You cannot change the base.
+
 ## Finish
 
 Click **Complete Merge**, or press **Ctrl+Enter** or **Ctrl+S**. You confirm once more. Then the result is saved, and Git stages the file. After `code-gpui --merge` only the result file is written.
@@ -56,6 +58,21 @@ If conflicts are not handled, the question says so. The result then keeps the li
 
 **Abort…** closes the draft after a question. The conflicted file and the merge in your repository stay as they are.
 
+## Close and go on later
+
+If you close a merge that you have changed, you can save it first. **Save** or **Save with Conflicts** writes the result into the file and stages nothing. Git still has the conflict, so you can open the merge editor again. It then starts with the text that you saved. If you had chosen to delete the file, or its file mode, choose that again. After `code-gpui --merge`, saving finishes the merge like **Complete Merge**.
+
+If you have changed nothing but conflicts are left, you are asked before the merge closes. **Close and Don't Ask Again** turns this question off for your profile. **Merge Editor: Reset Choice for 'Close with Conflicts'** turns it on again.
+
+## Settings
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `mergeEditor.diffAlgorithm` | `advanced` | `advanced` marks whole words and keeps related lines together. `legacy` looks for the fewest changed lines, so one conflict can become several. |
+| `mergeEditor.showDeletionMarkers` | `true` | Shows a bar where the base or one of the sides has less text. |
+
+Open merges follow a change of these settings. Conflicts that you have handled stay handled. `advanced-external` and `advanced-wasm` do the same as `advanced`.
+
 ## Limits
 
 - Each version can have up to 4 MiB and 100,000 lines of UTF-8 text with consistent line endings.
@@ -63,3 +80,4 @@ If conflicts are not handled, the question says so. The result then keeps the li
 - Find works only in the result.
 - With word wrap, long lines can move the lines of both sides apart.
 - The sizes of the editors are fixed.
+- Closing the whole window does not ask about conflicts that are left. It asks about unsaved changes as for other files.

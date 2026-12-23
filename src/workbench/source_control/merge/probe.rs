@@ -7,6 +7,11 @@ impl MergeEditor {
         &self.panes.editors[ix]
     }
 
+    /// Which algorithm has found the changes.
+    pub(in crate::workbench) fn advanced(&self) -> bool {
+        self.model().advanced
+    }
+
     pub(in crate::workbench) fn open_conflicts(&self) -> usize {
         self.model().open_count()
     }

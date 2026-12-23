@@ -848,6 +848,7 @@ const events = {
   // state queue on them. Document updates are ordered before the next result.
   virtualWrite(event) { dispatch(docs.virtual.write(event)); },
   virtualRevert(event) { dispatch(docs.virtual.revert(event)); },
+  showText(event) { dispatch(docs.virtual.showText(event)); },
   restoreWebviews({ panels }) {
     const owners = new Set(init.extensions.allExtensions.map(item => item.identifier.value.toLowerCase()));
     for (const draft of panels) {

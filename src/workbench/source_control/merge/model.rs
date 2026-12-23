@@ -236,6 +236,8 @@ type Handled = Vec<[bool; 2]>;
 
 #[derive(Clone)]
 pub(in crate::workbench) struct Model {
+    /// Which algorithm compares the texts.
+    pub advanced: bool,
     pub base: Text,
     pub inputs: [Text; 2],
     pub diffs: [Vec<Hunk>; 2],
@@ -259,11 +261,18 @@ fn key(text: &str) -> u64 {
 const STEPS: usize = 1000;
 
 impl Model {
-    /// The result starts as the base with every change that has no conflict.
+    #[cfg(test)]
     pub fn new(base: String, inputs: [String; 2]) -> Self {
-        let base = Text::new(base);
-        let inputs = inputs.map(Text::new);
-        let diffs = [&inputs[0], &inputs[1]].map(|side| compare(&base, side));
+        Self::with(base, inputs, true)
+    }
+
+    /// The result starts as the base with every change that has no conflict.
+    pub fn with(base: String, inputs: [String; 2], advanced: bool) -> Self {
+        Self::between(Text::new(base), inputs.map(Text::new), advanced)
+    }
+
+    fn between(base: Text, inputs: [Text; 2], advanced: bool) -> Self {
+        let diffs = [&inputs[0], &inputs[1]].map(|side| compare(&base, side, advanced));
         let blocks: Vec<_> = align([&diffs[0], &diffs[1]])
             .into_iter()
             .map(|group| {
@@ -290,6 +299,7 @@ impl Model {
             .collect();
         let count = blocks.len();
         let mut model = Self {
+            advanced,
             result: base.clone(),
             base,
             inputs,
@@ -308,11 +318,38 @@ impl Model {
     /// Start with a text that is there already.
     pub fn open(&mut self, text: String) {
         self.result = Text::new(text);
-        self.found = compare(&self.base, &self.result);
+        self.found = compare(&self.base, &self.result, self.advanced);
         self.states = self.read_states();
         let done = |state: &State| !matches!(state, State::Base | State::Other);
         self.handled = self.states.iter().map(|s| [done(s); 2]).collect();
         self.keep();
+    }
+
+    /// The same merge when the other algorithm finds the changes. A new place
+    /// is done if all old ones there are.
+    pub fn compared_with(&self, advanced: bool) -> Self {
+        let mut next = Self::between(self.base.clone(), self.inputs.clone(), advanced);
+        next.result = self.result.clone();
+        next.found = compare(&next.base, &next.result, advanced);
+        next.states = next.read_states();
+        let near = |place: &Block| {
+            let old = self.blocks.iter().enumerate();
+            old.filter(|(_, block)| touches(&block.base, &place.base))
+                .map(|(ix, _)| ix)
+                .collect::<Vec<_>>()
+        };
+        let near: Vec<_> = next.blocks.iter().map(near).collect();
+        let carry = |old: &Handled| -> Handled {
+            let done =
+                |places: &Vec<usize>| SIDES.map(|side| places.iter().all(|&ix| old[ix][side]));
+            near.iter().map(done).collect()
+        };
+        next.handled = carry(&self.handled);
+        next.memory = (self.memory.iter())
+            .map(|(key, old)| (*key, carry(old)))
+            .collect();
+        next.order = self.order.clone();
+        next
     }
 
     pub fn reset(&mut self) {
@@ -571,10 +608,10 @@ impl Model {
     }
 }
 
-pub(super) fn compare(old: &Text, new: &Text) -> Vec<Hunk> {
+pub(super) fn compare(old: &Text, new: &Text, advanced: bool) -> Vec<Hunk> {
     let old: Vec<_> = old.lines(0..old.len()).collect();
     let new: Vec<_> = new.lines(0..new.len()).collect();
-    diff::hunks(&old, &new)
+    diff::hunks(&old, &new, advanced)
 }
 
 /// The lines between the first and the last difference.

@@ -206,7 +206,7 @@ export const probes = [
   ['git', 'GIT_MERGE', 'smoke/git_merge.rs',
     'Verified three-way conflict review, acceptance, abort, manual editing and confirmed single-file completion.'],
   ['git', 'MERGE_EDITOR', 'smoke/merge_editor.rs',
-    'Verified layouts of the merge editor, aligned lines, common scrolling, actions at conflicts, their commands and keys, undo and completing with conflicts.'],
+    'Verified layouts of the merge editor, aligned lines, common scrolling, actions at conflicts, their commands and keys, undo, both algorithms, the base and the file in editors, closing and completing with conflicts.'],
   ['git', 'GIT_MERGE_DELETE', 'smoke/git_merge.rs',
     'Verified explicit delete approval, keeping the surviving file, independent mode and text choices and unrelated changes.'],
   ['git', 'GIT_RENAME', 'smoke/git_merge.rs',
@@ -520,7 +520,7 @@ export const probes = [
   ['recovery', 'WAIT', 'smoke/wait.rs',
     'Verified --wait file, linked split, goto, diff, window close and failure using private launcher pipes.'],
   ['recovery', 'MERGE_CLI', 'smoke/wait.rs',
-    'Verified --merge draft review, completion, cancellation, stale disk protection and binary refusal with --wait.'],
+    'Verified --merge draft review, completion, saving at close, cancellation, stale disk protection and binary refusal with --wait.'],
   ['recovery', 'ROUTING', 'routing/probe.rs',
     'Verified independent routed --wait clients, dirty ownership, split tracking, goto, rejection and restricted mode.', 'stderr'],
 ].map(([area, id, source, marker, stream = 'stdout']) =>

@@ -2930,6 +2930,7 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
         .chain(crate::workbench::source_control::change_preferences())
         .chain(local_history::preferences())
         .chain(settings::other_preferences())
+        .chain(crate::workbench::source_control::merge::options::preferences())
 }
 
 #[test]

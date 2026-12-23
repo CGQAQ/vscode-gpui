@@ -3,6 +3,7 @@
 mod advanced;
 pub(super) mod commands;
 mod insets;
+mod legacy;
 mod line;
 mod model;
 pub(super) mod options;
@@ -42,8 +43,12 @@ pub(super) fn line_changes(before: String, after: String) -> Vec<[usize; 4]> {
 }
 
 /// The changed lines of two texts and what differs in them. Whitespace counts.
-pub(super) fn hunks(before: &[&str], after: &[&str]) -> Vec<Hunk> {
-    advanced::compare(before, after, false, 0, false).hunks
+pub(super) fn hunks(before: &[&str], after: &[&str], advanced: bool) -> Vec<Hunk> {
+    if advanced {
+        advanced::compare(before, after, false, 0, false).hunks
+    } else {
+        legacy::compare(before, after)
+    }
 }
 
 const LINE: f32 = 20.;

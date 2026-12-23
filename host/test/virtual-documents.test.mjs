@@ -50,6 +50,36 @@ test('showTextDocument publishes a provider tab, selection and live text, with n
   await h.stop();
 });
 
+test('a text of the editor itself opens as a read-only document and can be another one later', async t => {
+  const h = await launch(t, project(t), fixture);
+  const own = 'code-gpui-merge-base:/work/notes.py';
+  const show = text => h.send({ type: 'showText', uri: own.replace(':/', ':///'), text, title: 'notes.py (Base)',
+    resourceLabel: 'work/notes.py', languageId: 'python' });
+  show('one\r\ntwo\r\n');
+  const open = await h.next('virtualDocument');
+  assert.equal(open.uri, own);
+  assert.deepEqual([open.title, open.resourceLabel], ['notes.py (Base)', 'work/notes.py']);
+  assert.equal(open.languageId, 'python');
+  assert.equal(open.writable, false);
+  assert.equal(open.text, 'one\r\ntwo\r\n');
+  h.send({ type: 'tabs', active: 0, tabs: [editor('base', own)], groups: [{ id: 1, indices: [0], active: 0 }] });
+  h.send({ type: 'virtualSelection', uri: own, version: 1, anchor: { line: 0, character: 0 }, activePosition: { line: 0, character: 0 } });
+  h.result(open);
+  h.command('test.inspectSnapshot');
+  const seen = await h.message();
+  assert.equal(seen.active, own);
+  assert.ok(seen.documents.includes(own));
+  show('three\n');
+  // The open editor gets the text first, and then it is shown.
+  assert.equal((await h.next('virtualDocument')).requestId, undefined);
+  const next = await h.next('virtualDocument');
+  assert.equal(next.text, 'three\n');
+  assert.equal(next.model, open.model);
+  assert.ok(next.version > open.version);
+  h.result(next);
+  await h.stop();
+});
+
 test('vscode.open keeps distinct queries and reuses a live provider model across a diff and a normal tab', async t => {
   const h = await launch(t, project(t), fixture, resolve('test/diff-fixture'));
   h.command('test.virtual');

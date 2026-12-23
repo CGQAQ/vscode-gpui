@@ -9,6 +9,8 @@ const LEFT: usize = 0;
 const RIGHT: usize = 1;
 const RESULT: usize = 2;
 const BASE: usize = 3;
+/// A second file with a conflict.
+const MORE: &str = "more.txt";
 
 /// The base, the incoming and the current text.
 fn texts() -> [String; 3] {
@@ -59,6 +61,7 @@ pub(super) fn launch(root: &Path, file: &Path) -> Launch {
             _ => {}
         }
         fs::write(file, text).unwrap();
+        fs::write(root.join(MORE), format!("{side}\n")).unwrap();
         run(root, &["add", "--all"]);
         run(root, &["commit", "-m", side]);
     }
@@ -80,10 +83,32 @@ pub(super) fn launch(root: &Path, file: &Path) -> Launch {
 
 /// The answers to the questions, in the order in which they are asked.
 pub(super) fn answer(n: usize, text: &str, detail: &str, buttons: &[PromptButton]) -> usize {
-    assert_eq!(text, "Do you want to complete the merge of notes.txt?");
-    assert!(detail.contains("The file contains unhandled conflicts."));
-    assert_eq!(buttons[1], PromptButton::new("Complete with Conflicts"));
-    n
+    const SAVE: &str = "Do you want to save the changes you made to notes.txt?";
+    const CLOSE: &str = "Do you want to close the merge editor for notes.txt?";
+    const COMPLETE: &str = "Do you want to complete the merge of notes.txt?";
+    const MANY: &str = "Do you want to save the changes you made to 2 files?";
+    let (question, button, answer) = [
+        (SAVE, "Save with Conflicts", 1),
+        (SAVE, "Save with Conflicts", 0),
+        (CLOSE, "Close with Conflicts", 1),
+        (CLOSE, "Close with Conflicts", 0),
+        (SAVE, "Save with Conflicts", 2),
+        (CLOSE, "Close with Conflicts", 2),
+        (CLOSE, "Close with Conflicts", 1),
+        (MANY, "Save", 0),
+        (COMPLETE, "Complete with Conflicts", 0),
+        (COMPLETE, "Complete with Conflicts", 1),
+    ][n];
+    assert_eq!(text, question, "{n}");
+    let open = detail.contains("The file contains unhandled conflicts.");
+    assert_eq!(open, question != MANY);
+    if question == MANY {
+        assert!(detail.contains("notes.txt") && detail.contains(MORE));
+    }
+    let first = usize::from(question == COMPLETE);
+    assert_eq!(buttons[first], PromptButton::new(button));
+    assert!(buttons[1 - first].is_cancel());
+    answer
 }
 
 fn front(app: &Workbench) -> &merge::MergeEditor {
@@ -371,15 +396,151 @@ pub(super) async fn exercise(
     assert!(expected.contains("let price = own * rate;"));
 
     // Another merge has the same layout.
-    view.read_with(cx, |_, _| {
-        let stored = settings::profile().unwrap().join("merge-editor.json");
-        let stored: Value = serde_json::from_slice(&fs::read(stored).unwrap()).unwrap();
-        assert_eq!(stored["showBase"], json!(true));
-        assert_eq!(stored["columns"], json!(false));
-        assert_eq!(stored["showNonConflictingChanges"], json!(true));
+    let stored = |cx: &AsyncApp, name: &str| {
+        view.read_with(cx, |_, _| {
+            let file = settings::profile().unwrap().join("merge-editor.json");
+            let stored: Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+            stored[name].clone()
+        })
+    };
+    assert_eq!(stored(cx, "showBase"), json!(true));
+    assert_eq!(stored(cx, "columns"), json!(false));
+    assert_eq!(stored(cx, "showNonConflictingChanges"), json!(true));
+
+    // The settings change the open merge, and what is done stays done.
+    let set = |cx: &mut AsyncApp, name: &str, value: Value| {
+        view.update(cx, |app, cx| {
+            app.write_preference(false, name, value, cx).unwrap();
+        });
+    };
+    for name in ["legacy", "advanced"] {
+        set(cx, "mergeEditor.diffAlgorithm", json!(name));
+        wait_until!(view, cx, |app: &Workbench, _: &App| {
+            front(app).advanced() == (name == "advanced")
+        });
+        assert_eq!((open(cx), result(cx)), (2, expected.clone()));
+        command(cx, merge::NEXT_OPEN);
+        command(cx, merge::NEXT_OPEN);
+        draw(cx, if name == "legacy" { "merge-legacy" } else { "" });
+    }
+    set(cx, "mergeEditor.showDeletionMarkers", json!(false));
+    draw(cx, "merge-no-deletion-markers");
+    set(cx, "mergeEditor.showDeletionMarkers", json!(true));
+    draw(cx, "merge-deletion-markers");
+
+    // The base and the file open in editors of their own.
+    for host in [false, true] {
+        if host {
+            let start = |app: &mut Workbench, w: &mut Window, cx: &mut Context<Workbench>| {
+                assert!(app.start_host(w, cx));
+            };
+            view.downgrade().update_in(cx, start).unwrap();
+        }
+        command(cx, merge::OPEN_BASE);
+        wait_until!(view, cx, |app: &Workbench, _: &App| {
+            matches!(&app.tabs[app.active], Tab::Virtual(doc) if doc.title == "notes.txt (Base)")
+        });
+        draw(cx, "merge-base-file");
+        key(cx, "x");
+        view.read_with(cx, |app, _| {
+            let Tab::Virtual(doc) = &app.tabs[app.active] else {
+                unreachable!()
+            };
+            assert!(doc.text.as_ref() == texts()[0] && !doc.writable);
+        });
+        key(cx, "cmd-w");
+        draw(cx, "");
+        command(cx, merge::OPEN);
+    }
+    let markers = fs::read_to_string(file).unwrap();
+    command(cx, merge::OPEN_RESULT);
+    view.read_with(cx, |app, _| {
+        let doc = app.tabs[app.active].doc().unwrap();
+        assert_eq!(doc.path.as_deref(), Some(file));
+        assert!(doc.text.as_ref() == markers && markers.contains("<<<<<<<"));
     });
 
-    // Two conflicts are left. That is asked about, and then it is done.
+    // Closing asks about changes and about conflicts, until it must not.
+    let reopen = |cx: &mut AsyncApp| command(cx, merge::OPEN);
+    macro_rules! close {
+        ($count:expr, $stays:expr) => {{
+            key(cx, "cmd-w");
+            wait_until!(view, cx, |app: &Workbench, cx: &App| {
+                modal::prompt_count(cx) == $count
+                    && app.git_update.is_none()
+                    && app.active_merge().is_some() == $stays
+            });
+        }};
+    }
+    macro_rules! opened {
+        () => {{
+            reopen(cx);
+            wait_until!(view, cx, |app: &Workbench, _: &App| {
+                app.active_merge().is_some()
+            });
+            draw(cx, "");
+        }};
+    }
+    let unresolved = run(root, &["ls-files", "-u"]);
+    opened!();
+    close!(1, true);
+    assert_eq!(fs::read_to_string(file).unwrap(), markers);
+    close!(2, false);
+    assert_eq!(fs::read_to_string(file).unwrap(), expected);
+    assert_eq!(run(root, &["ls-files", "-u"]), unresolved);
+    draw(cx, "merge-saved");
+    // The merge goes on with the text of the file.
+    opened!();
+    assert_eq!((result(cx), open(cx)), (expected.clone(), 3));
+    close!(3, true);
+    close!(4, false);
+    opened!();
+    command(cx, merge::ALL_LEFT);
+    command(cx, merge::RESET);
+    close!(5, false);
+    assert_eq!(fs::read_to_string(file).unwrap(), expected);
+    opened!();
+    close!(6, false);
+    assert_eq!(stored(cx, "closeWithConflicts"), json!(true));
+    assert_eq!(stored(cx, "showBase"), json!(true));
+    opened!();
+    close!(6, false);
+    view.read_with(cx, |app, _| assert!(app.merge_available(merge::ASK_AGAIN)));
+    command(cx, merge::ASK_AGAIN);
+    assert_eq!(stored(cx, "closeWithConflicts"), json!(false));
+    opened!();
+    close!(7, true);
+
+    // One question is for all merges, and all are saved.
+    let show = |cx: &mut AsyncApp, path: &Path| {
+        view.downgrade()
+            .update_in(cx, |app, w, cx| assert!(app.open_file(path, None, w, cx)))
+            .unwrap();
+        command(cx, merge::OPEN);
+    };
+    command(cx, merge::ALL_LEFT);
+    let taken = result(cx);
+    let more = root.join(MORE);
+    show(cx, &more);
+    wait_until!(view, cx, |app: &Workbench, cx: &App| {
+        app.active_merge().is_some()
+            && app.tabs[app.active].editor().unwrap().read(cx).value() == "base\n"
+    });
+    command(cx, merge::ALL_LEFT);
+    command(cx, closing::ALL);
+    wait_until!(view, cx, |app: &Workbench, _: &App| app.tabs.is_empty());
+    view.read_with(cx, |_, cx| assert_eq!(modal::prompt_count(cx), 8));
+    assert_eq!(fs::read_to_string(file).unwrap(), taken);
+    assert_eq!(fs::read_to_string(&more).unwrap(), "other\n");
+    assert_eq!(run(root, &["ls-files", "-u"]), unresolved);
+    fs::write(file, &expected).unwrap();
+    show(cx, file);
+    wait_until!(view, cx, |app: &Workbench, _: &App| {
+        app.active_merge().is_some()
+    });
+    assert_eq!((result(cx), open(cx)), (expected.clone(), 3));
+
+    // Conflicts are left. That is asked about, and then it is done.
     for done in [false, true] {
         key(cx, "cmd-enter");
         wait_until!(view, cx, |app: &Workbench, _: &App| {
@@ -387,12 +548,12 @@ pub(super) async fn exercise(
         });
     }
     wait_until!(view, cx, |app: &Workbench, _: &App| {
-        !app.git.changes.iter().any(|c| c.conflict)
+        !app.git.changes.iter().any(|c| c.conflict && c.path == file)
     });
-    view.read_with(cx, |_, cx| assert_eq!(modal::prompt_count(cx), 2));
+    view.read_with(cx, |_, cx| assert_eq!(modal::prompt_count(cx), 10));
     assert_eq!(fs::read_to_string(file).unwrap(), expected);
-    assert!(run(root, &["ls-files", "-u"]).is_empty());
+    assert!(run(root, &["ls-files", "-u", "notes.txt"]).is_empty());
     println!(
-        "Verified layouts of the merge editor, aligned lines, common scrolling, actions at conflicts, their commands and keys, undo and completing with conflicts."
+        "Verified layouts of the merge editor, aligned lines, common scrolling, actions at conflicts, their commands and keys, undo, both algorithms, the base and the file in editors, closing and completing with conflicts."
     );
 }

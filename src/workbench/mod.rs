@@ -1557,6 +1557,21 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     (
+        source_control::merge::OPEN_BASE,
+        "Merge Editor: Open Base File",
+        "",
+    ),
+    (
+        source_control::merge::OPEN_RESULT,
+        "Merge Editor: Open File",
+        "",
+    ),
+    (
+        source_control::merge::ASK_AGAIN,
+        "Merge Editor: Reset Choice for 'Close with Conflicts'",
+        "",
+    ),
+    (
         source_control::merge::ACCEPT,
         "Merge Editor: Complete Merge…",
         "cmd-enter",

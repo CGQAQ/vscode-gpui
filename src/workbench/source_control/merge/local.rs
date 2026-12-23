@@ -90,7 +90,7 @@ pub(super) struct Local {
 }
 
 impl Local {
-    pub(super) fn open(paths: MergePaths) -> Result<(Self, Start)> {
+    pub(super) fn open(paths: MergePaths, advanced: bool) -> Result<(Self, Start)> {
         let source = |path: &Path| {
             Snapshot::read(path).with_context(|| format!("Cannot read {}", path.display()))
         };
@@ -104,7 +104,7 @@ impl Local {
         let [current, incoming, base] = sources
             .each_ref()
             .map(|snapshot| snapshot.file.text.as_ref());
-        let model = Model::new(base.into(), [current.into(), incoming.into()]);
+        let model = Model::with(base.into(), [current.into(), incoming.into()], advanced);
         check_text(model.result.raw())?;
         let style = &destination.as_ref().unwrap_or(&sources[0]).file;
         let draft = draft(model.result.raw(), style);
@@ -250,7 +250,7 @@ mod tests {
         let (_tmp, paths) = fixture()?;
         let initial = "\u{feff}previous\r\n";
         fs::write(&paths.result, initial)?;
-        let (review, Start { model, draft, .. }) = Local::open(paths)?;
+        let (review, Start { model, draft, .. }) = Local::open(paths, true)?;
         assert_eq!((model.open_count(), draft.text.as_ref()), (1, "base\n"));
         assert!(draft.bom && draft.crlf);
         let markers = "<<<<<<< a\nleft\n=======\nright\n>>>>>>> b\n";
@@ -283,7 +283,7 @@ mod tests {
             Start {
                 mut model, draft, ..
             },
-        ) = Local::open(paths)?;
+        ) = Local::open(paths, true)?;
         assert_eq!(draft.text.as_ref(), "before\nsame\nend");
         model.set(&[(0, State::One(0))]);
         assert_eq!(model.result.raw(), "first\nsame\nend");
@@ -311,7 +311,7 @@ mod tests {
             let (_tmp, paths) = fixture()?;
             fs::write(&paths.current, left)?;
             fs::write(&paths.incoming, right)?;
-            let (_, Start { mut model, .. }) = Local::open(paths)?;
+            let (_, Start { mut model, .. }) = Local::open(paths, true)?;
             assert_eq!(model.blocks.len(), 1);
             for (side, text) in [(0, left), (1, right)] {
                 model.set(&[(0, State::One(side))]);
@@ -325,7 +325,7 @@ mod tests {
     fn changed_or_linked_drafts_never_replace_the_result() -> Result<()> {
         let (_tmp, paths) = fixture()?;
         fs::write(&paths.result, "original")?;
-        let (review, _) = Local::open(paths)?;
+        let (review, _) = Local::open(paths, true)?;
         let pending = review.prepare("reviewed")?;
         fs::write(pending.temp.path(), "modified")?;
         assert!(review.publish(pending).is_err());
@@ -343,7 +343,7 @@ mod tests {
             if side != 4 {
                 fs::write(&paths.result, "before")?;
             }
-            let (review, _) = Local::open(paths)?;
+            let (review, _) = Local::open(paths, true)?;
             let prepared = review.prepare("draft\n")?;
             let changed = review.inputs().get(side).copied().unwrap_or(review.path());
             fs::write(changed, "external edit")?;
@@ -362,13 +362,13 @@ mod tests {
         for invalid in [&b"a\0b"[..], b"\xff", b"\r\n\n"] {
             let (_tmp, paths) = fixture()?;
             fs::write(&paths.current, invalid)?;
-            assert!(Local::open(paths).is_err());
+            assert!(Local::open(paths, true).is_err());
         }
         assert!(check_text(&"a".repeat(LIMIT + 1)).is_err());
         assert!(check_text(&"x\n".repeat(100_001)).is_err());
         let (_tmp, paths) = fixture()?;
         fs::hard_link(&paths.current, &paths.result)?;
-        assert!(Local::open(paths).is_err());
+        assert!(Local::open(paths, true).is_err());
         Ok(())
     }
 }

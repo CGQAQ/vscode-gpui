@@ -69,6 +69,12 @@ pub(super) fn install_for(cx: &mut App, port: Option<u16>) {
                     })
                     .unwrap_or(usize::MAX)
             }
+            (None, n)
+                if std::env::var_os("CODE_GPUI_MERGE_CLI_PROBE").is_some()
+                    && buttons[1].is_cancel() =>
+            {
+                wait_probe::answer(n, text, detail.unwrap_or_default(), buttons)
+            }
             (None, n) if std::env::var_os("CODE_GPUI_MERGE_CLI_PROBE").is_some() => {
                 let action = match text {
                     "Do you want to complete the merge of merge result.txt?" => {

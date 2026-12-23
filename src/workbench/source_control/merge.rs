@@ -3,11 +3,13 @@
 //! no effects on the conflicted file until completion is confirmed.
 mod actions;
 mod align;
+mod closing;
 mod commands;
 mod complete;
 mod layout;
 mod local;
 mod model;
+pub(in crate::workbench) mod options;
 mod paint;
 mod panes;
 #[cfg(feature = "smoke")]
@@ -21,13 +23,14 @@ use crate::document::{Encoding, FileContents};
 use crate::workbench::diff::Hunk;
 use actions::Act;
 use align::{BASE as BASE_PANE, RESULT};
+pub(in crate::workbench) use closing::Leaving;
 pub(crate) use commands::key_context;
 pub(in crate::workbench) use commands::*;
 use gpui_kit::component::input::RopeExt;
 use layout::Layout;
 use model::{Model, SIDES, State};
 use panes::Panes;
-use repository::partial::merge::{MergeReview, Resolution, Side, markers};
+use repository::partial::merge::{Draft, MergeReview, Resolution, Side, markers};
 use std::{rc::Rc, sync::Arc};
 
 enum Review {
@@ -83,7 +86,7 @@ fn normal(text: &str) -> String {
 }
 
 impl Start {
-    fn git(review: &MergeReview) -> anyhow::Result<Self> {
+    fn git(review: &MergeReview, advanced: bool) -> anyhow::Result<Self> {
         let [base, current, incoming] = review.inputs()?;
         // The changes that come from elsewhere are on the left.
         let sides = if review.rebasing() {
@@ -98,7 +101,8 @@ impl Start {
             };
             normal(text.as_deref().unwrap_or_default())
         };
-        let mut model = Model::new(normal(&base.unwrap_or_default()), sides.map(input));
+        let base = normal(&base.unwrap_or_default());
+        let mut model = Model::with(base, sides.map(input), advanced);
         let style = FileContents::from_disk(review.original().to_owned(), Encoding::Utf8, None);
         let marker = "<".repeat(review.marker_size);
         let deleted = review.deleted().is_some();
@@ -146,6 +150,8 @@ pub(in crate::workbench) struct MergeEditor {
     picked: Option<usize>,
     /// Compares the result with the base again after a change.
     compare: Option<Task<()>>,
+    /// Compares everything again after a change of the settings.
+    rebuild: Option<Task<()>>,
 }
 
 impl MergeEditor {
@@ -236,9 +242,10 @@ impl Workbench {
             return;
         }
         let root = self.git_root().to_owned();
+        let advanced = options::advanced(&self.settings);
         let load = cx.background_spawn(async move {
             let review = MergeReview::open_file(&change, &root, rename)?;
-            let start = Start::git(&review)?;
+            let start = Start::git(&review, advanced)?;
             anyhow::Ok((review, start))
         });
         self.git_diff = Some(cx.spawn_in(w, async move |this, cx| {
@@ -270,10 +277,11 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let advanced = options::advanced(&self.settings);
         // Independent of Git diff cancellation and provider startup.
         cx.spawn_in(w, async move |this, cx| {
             let result = cx
-                .background_spawn(async move { local::Local::open(paths) })
+                .background_spawn(async move { local::Local::open(paths, advanced) })
                 .await;
             let _ = this.update_in(cx, |app, w, cx| match result {
                 Ok((review, start)) => {
@@ -352,6 +360,7 @@ impl Workbench {
                 panes,
                 picked: first,
                 compare: None,
+                rebuild: None,
             },
         );
         self.set_mode(ix, lang, false, cx);
@@ -364,6 +373,8 @@ impl Workbench {
         if local && let Some(wait) = &mut self.cli_wait {
             wait.merge_opened(editor.entity_id().as_u64());
         }
+        // The settings may have changed while the texts were compared.
+        self.refresh_merges(cx);
     }
 
     /// Open the conflict in front or the only one.
@@ -576,16 +587,17 @@ impl Workbench {
             cx.background_executor().timer(pause).await;
             let texts = owner.update(cx, |app, _| {
                 let model = app.git_merges.get(&key)?.model();
-                Some((model.base.clone(), model.result.clone()))
+                Some((model.base.clone(), model.result.clone(), model.advanced))
             });
-            let Ok(Some((base, result))) = texts else {
+            let Ok(Some((base, result, advanced))) = texts else {
                 return;
             };
-            let compare = async move { (model::compare(&base, &result), result) };
+            let compare = async move { (model::compare(&base, &result, advanced), result) };
             let (found, result) = cx.background_spawn(compare).await;
             let _ = owner.update(cx, |app, cx| {
                 if let Some(merge) = app.git_merges.get_mut(&key)
                     && merge.model().result.raw() == result.raw()
+                    && merge.model().advanced == advanced
                 {
                     merge.panes.edit(|model| model.compared(found));
                     merge.refresh(cx);
@@ -626,6 +638,66 @@ impl Workbench {
                 merge.refresh(cx);
                 self.pick_conflict(ix, cx);
             }
+        }
+    }
+
+    /// With an extension host this is like a document of an extension.
+    fn open_merge_base(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(merge) = self.active_merge() else {
+            return;
+        };
+        let path = merge.review.path();
+        let Ok(file) = url::Url::from_file_path(path) else {
+            return self.message("error", "Cannot open the base of this file path.", cx);
+        };
+        let uri = file.as_str().replacen("file:", "code-gpui-merge-base:", 1);
+        let text = merge.model().base.raw().to_owned();
+        let title = format!("{} (Base)", name(path));
+        let label = self.workspace.project.relative(path);
+        let label = label.to_string_lossy().into_owned();
+        let language_id = document::language(path).to_owned();
+        if self.host.is_some() {
+            return self.send(
+                json!({"type":"showText", "uri":uri, "text":text, "title":title,
+                "resourceLabel":label, "languageId":language_id}),
+            );
+        }
+        self.version += 1;
+        let document = crate::host::VirtualDocument {
+            draft: None,
+            draft_history: None,
+            crlf: None,
+            debug_session: None,
+            debug_context: None,
+            writable: false,
+            // Nobody waits for the answer, but only a request opens an editor.
+            request_id: Some(0),
+            label: crate::host::VirtualLabel {
+                model: 0,
+                uri,
+                title,
+                resource_label: Some(label),
+                description: None,
+            },
+            language_id,
+            text,
+            version: self.version,
+            anchor: None,
+            active_position: None,
+            placement: Default::default(),
+        };
+        self.virtual_document(document, w, cx);
+    }
+
+    fn open_merged_file(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(merge) = self.active_merge() else {
+            return;
+        };
+        let path = merge.review.path().to_owned();
+        if path.is_file() {
+            self.open_text(&path, Default::default(), w, cx);
+        } else {
+            self.message("info", format!("{} does not exist yet.", name(&path)), cx);
         }
     }
 

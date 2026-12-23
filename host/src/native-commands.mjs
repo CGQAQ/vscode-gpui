@@ -17,6 +17,7 @@ export const nativeCommands = new Set([
   'merge.acceptAllInput1', 'merge.acceptAllInput2', 'merge.toggleActiveConflictInput1', 'merge.toggleActiveConflictInput2',
   'merge.goToNextUnhandledConflict', 'merge.goToPreviousUnhandledConflict', 'merge.mixedLayout', 'merge.columnLayout',
   'merge.showBase', 'merge.showBaseTop', 'merge.showBaseCenter', 'merge.showNonConflictingChanges',
+  'merge.openBaseEditor', 'merge.openResult', 'mergeEditor.resetCloseWithConflictsChoice',
   'workbench.action.showCommands', 'workbench.action.openRecent', 'workbench.action.clearRecentFiles',
   'notebook.cell.edit', 'notebook.cell.quitEdit', 'notebook.quitEditAllCells', 'notebook.cell.execute',
   'notebook.cell.executeAndFocusContainer', 'notebook.cell.executeAndSelectBelow',

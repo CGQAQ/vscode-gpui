@@ -2,9 +2,11 @@
 //! three object ids, the branch, worktree, file and original working bytes.
 use super::*;
 mod disk;
+mod draft;
 pub(in crate::workbench) mod rename;
 use super::super::renames::Rename;
 pub(super) use disk::{DiskPlan, publish_creation, publish_delete};
+pub(in crate::workbench) use draft::Draft;
 #[cfg(any(test, feature = "smoke"))]
 pub(in crate::workbench) mod fixture;
 pub(in crate::workbench) mod markers;
@@ -276,10 +278,8 @@ impl MergeReview {
         self.prepare_choice(text, None)
     }
 
-    pub fn prepare_choice(&self, text: &str, side: Option<Side>) -> Result<Update> {
-        let choice = self
-            .resolve(side)
-            .context("Choose how to resolve this file first.")?;
+    /// The text with the line ends of the file.
+    fn styled(&self, text: &str) -> Result<String> {
         ensure!(
             !text.contains('\r'),
             "Use normalized text in the editable result."
@@ -294,6 +294,14 @@ impl MergeReview {
             result.insert(0, '\u{feff}');
         }
         check_text(&result)?;
+        Ok(result)
+    }
+
+    pub fn prepare_choice(&self, text: &str, side: Option<Side>) -> Result<Update> {
+        let choice = self
+            .resolve(side)
+            .context("Choose how to resolve this file first.")?;
+        let result = self.styled(text)?;
         if choice == Resolution::Delete {
             ensure!(
                 result == self.disk,

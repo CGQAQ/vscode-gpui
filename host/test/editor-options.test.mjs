@@ -404,6 +404,24 @@ test('Search Editors have the settings and commands of VS Code', async t => {
   assert.deepEqual(request.arg, { query: 'a', filesToInclude: '${relativeFileDirname}' });
   h.result(request);
   assert.deepEqual(await h.message(), { defaults: expected, lines: null, missing: [] });
+});
+
+test('merges have two settings and commands of VS Code', async t => {
+  const p = project(t);
+  const h = await run(t, p, async () => {
+    const config = v.workspace.getConfiguration('mergeEditor');
+    const commands = new Set(await v.commands.getCommands());
+    const ids = ['merge.openBaseEditor', 'merge.openResult', 'mergeEditor.resetCloseWithConflictsChoice'];
+    await v.commands.executeCommand('mergeEditor.resetCloseWithConflictsChoice');
+    await v.window.showInformationMessage(JSON.stringify({
+      algorithm: config.inspect('diffAlgorithm').defaultValue, deletions: config.get('showDeletionMarkers'),
+      missing: ids.filter(id => !commands.has(id)),
+    }));
+  });
+  const request = await h.next('nativeCommand');
+  assert.equal(request.id, 'mergeEditor.resetCloseWithConflictsChoice');
+  h.result(request);
+  assert.deepEqual(await h.message(), { algorithm: 'advanced', deletions: true, missing: [] });
   await h.stop();
 });
 

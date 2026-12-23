@@ -30,6 +30,8 @@ pub(super) struct Pane {
     /// The side that the base shows its differences to.
     pub against: Option<usize>,
     pub titles: Rc<[String; 2]>,
+    /// Whether to show where another editor has more text.
+    pub deletions: bool,
     pub font: (Option<gpui::Font>, f32),
 }
 
@@ -207,13 +209,14 @@ impl Pane {
                 pattern_slash(rgba(hatch), 1., 5.),
             ));
         }
+        let bars = self.deletions && self.ix != RESULT;
         for (range, marks) in self.changes(&sheet.lines) {
             if !range.is_empty() {
                 let last = sheet.top(range.end) - self.rows(&sheet, range.end);
                 quads.push(fill(sheet.wide(sheet.top(range.start), last), colors.line));
             }
-            for mark in marks {
-                for word in self.words(&sheet, &mark) {
+            for mark in marks.iter().filter(|mark| bars || !mark.is_empty()) {
+                for word in self.words(&sheet, mark) {
                     let word = if mark.is_empty() {
                         let start = word.origin + point(px(3.), px(0.));
                         Bounds::new(start, size(px(3.), sheet.height))

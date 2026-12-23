@@ -1,4 +1,5 @@
-//! How the editors of a merge are placed. All windows of a profile share it.
+//! How the editors of a merge are placed, and whether one closes without a
+//! question. All windows of a profile share it.
 use super::*;
 use anyhow::{Result, ensure};
 use std::fs;
@@ -17,6 +18,16 @@ pub(super) struct Layout {
     pub base_at_top: bool,
     /// Also mark changes that only one side has.
     pub show_non_conflicting_changes: bool,
+}
+
+/// What the file has.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct Stored {
+    #[serde(flatten)]
+    layout: Layout,
+    /// Merges with conflicts close without a question.
+    close_with_conflicts: bool,
 }
 
 impl Default for Layout {
@@ -68,14 +79,28 @@ impl Layout {
         settings::profile()
             .and_then(|dir| read(&dir))
             .unwrap_or_default()
+            .layout
     }
 
     pub fn store(self) -> Result<()> {
-        change(&settings::profile()?, |stored| *stored = self).map(drop)
+        change(&settings::profile()?, |stored| stored.layout = self)
     }
 }
 
-fn read(dir: &Path) -> Result<Layout> {
+pub(super) fn closes_with_conflicts() -> bool {
+    let stored = settings::profile().and_then(|dir| read(&dir));
+    stored.is_ok_and(|stored| stored.close_with_conflicts)
+}
+
+pub(super) fn close_with_conflicts(always: bool) -> Result<()> {
+    let dir = settings::profile()?;
+    if read(&dir).is_ok_and(|stored| stored.close_with_conflicts == always) {
+        return Ok(());
+    }
+    change(&dir, |stored| stored.close_with_conflicts = always)
+}
+
+fn read(dir: &Path) -> Result<Stored> {
     match fs::File::open(dir.join(FILE)) {
         Ok(file) => {
             ensure!(
@@ -84,12 +109,12 @@ fn read(dir: &Path) -> Result<Layout> {
             );
             Ok(serde_json::from_reader(file)?)
         }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Layout::default()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Stored::default()),
         Err(error) => Err(error.into()),
     }
 }
 
-fn change(dir: &Path, change: impl FnOnce(&mut Layout)) -> Result<Layout> {
+fn change(dir: &Path, change: impl FnOnce(&mut Stored)) -> Result<()> {
     fs::create_dir_all(dir)?;
     let _lock = crate::profile_lock::ProfileLock::acquire(
         dir.join("merge-editor.lock"),
@@ -101,7 +126,7 @@ fn change(dir: &Path, change: impl FnOnce(&mut Layout)) -> Result<Layout> {
     let mut file = tempfile::NamedTempFile::new_in(dir)?;
     serde_json::to_writer(file.as_file_mut(), &state)?;
     document::replace(file, &dir.join(FILE))?;
-    Ok(state)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -127,17 +152,23 @@ mod tests {
     #[test]
     fn the_layout_is_kept_and_a_broken_file_does_no_harm() {
         let dir = tempfile::tempdir().unwrap();
-        assert_eq!(read(dir.path()).unwrap(), Layout::default());
+        assert_eq!(read(dir.path()).unwrap(), Stored::default());
         let layout = Layout::default()
             .after(commands::COLUMNS)
             .after(commands::ALL_CHANGES);
-        change(dir.path(), |stored| *stored = layout).unwrap();
-        assert_eq!(read(dir.path()).unwrap(), layout);
+        change(dir.path(), |stored| stored.close_with_conflicts = true).unwrap();
+        change(dir.path(), |stored| stored.layout = layout).unwrap();
+        let stored = Stored {
+            layout,
+            close_with_conflicts: true,
+        };
+        assert_eq!(read(dir.path()).unwrap(), stored);
         fs::write(dir.path().join(FILE), r#"{"columns":true,"later":1}"#).unwrap();
-        assert!(read(dir.path()).unwrap().base_at_top);
+        let part = read(dir.path()).unwrap();
+        assert!(part.layout.columns && part.layout.base_at_top && !part.close_with_conflicts);
         fs::write(dir.path().join(FILE), "broken").unwrap();
         assert!(read(dir.path()).is_err());
-        change(dir.path(), |stored| *stored = layout).unwrap();
-        assert_eq!(read(dir.path()).unwrap(), layout);
+        change(dir.path(), |stored| stored.layout = layout).unwrap();
+        assert_eq!(read(dir.path()).unwrap().layout, layout);
     }
 }

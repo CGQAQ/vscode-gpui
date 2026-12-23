@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.409.0
+
+You can now close a merge and go on with it later. When you close one that you have changed, choose **Save** or **Save with Conflicts**. This writes the result into the file, and Git keeps the conflict. When you open the merge editor again, it starts with that text.
+
+Closing a merge also asks when you have changed nothing but conflicts are left. **Close and Don't Ask Again** turns this question off. **Merge Editor: Reset Choice for 'Close with Conflicts'** turns it on again.
+
+**Open File** in the header of the result opens the conflicted file in an editor of its own. **Merge Editor: Open Base File** opens the common ancestor of both sides, which you can read but not change.
+
+`mergeEditor.diffAlgorithm` chooses how changes are found, and `mergeEditor.showDeletionMarkers` hides the bars where a side has less text. Open merges follow both settings and keep what you have resolved.
+
 ## 0.408.0
 
 Each branch can remember its open editors. Turn on `scm.workingSets.enabled`, and switching to another branch opens what you had there, in the same groups. It works for every switch, also in a terminal.

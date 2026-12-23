@@ -78,7 +78,11 @@ pub(in super::super) struct DiskPlan {
     rename: Option<Arc<Rename>>,
 }
 
-fn check_temp(temp: &NamedTempFile, text: &str, permissions: &Permissions) -> Result<()> {
+pub(super) fn check_temp(
+    temp: &NamedTempFile,
+    text: &str,
+    permissions: &Permissions,
+) -> Result<()> {
     ensure!(
         Some(stamp(temp.path())?) == Stamp::new(&temp.as_file().metadata()?)
             && &writable(temp.path())? == permissions

@@ -188,7 +188,7 @@ export function createVirtualDocuments({ ext, activate, change, modelChanges, se
     const { uri } = doc;
     const formatted = !doc.draft && !doc.debug ? labels.format(uri) : undefined;
     return doc.displayLabel = {
-      ...formatted,
+      resourceLabel: doc.resourceLabel, ...formatted,
       title: doc.debug?.title || doc.customTitle || formatted?.title || posix.basename(uri.path) || uri.authority || uri.scheme,
     };
   }
@@ -439,6 +439,17 @@ export function createVirtualDocuments({ ext, activate, change, modelChanges, se
     }
   }
 
+  // A text that the editor itself has. No extension provides its scheme.
+  async function showText({ uri, text, title, resourceLabel, languageId }) {
+    const resource = URI.parse(uri);
+    if (documents.has(resource.toString())) await update(resource, text);
+    else {
+      await add({ uri: resource, text: validate(text), crlf: text.includes('\r\n'), languageId,
+        resourceLabel, managed: true, writable: false, dirty: false });
+    }
+    return show(resource, undefined, title);
+  }
+
   async function release(key, doc) {
     if (documents.get(key) !== doc) return;
     documents.delete(key);
@@ -447,7 +458,7 @@ export function createVirtualDocuments({ ext, activate, change, modelChanges, se
   }
 
   return {
-    open, read, adopt, show, showDebugSource, endDebugSession, edit, changed, write, save, revert,
+    open, read, adopt, show, showText, showDebugSource, endDebugSession, edit, changed, write, save, revert,
     createDraft, syncDraftNames, setDraftLanguage, applyDrafts, saveDraft,
     watch: watchers.watch,
     supports: scheme => lookup(providers, scheme) !== undefined || lookup(fileSystems, scheme) !== undefined,

@@ -10,6 +10,7 @@ const COMPARE_ICON: char = '\u{eafd}';
 const DISCARD: char = '\u{eae2}';
 const UP: char = '\u{eaa1}';
 const DOWN: char = '\u{ea9a}';
+const GO_TO_FILE: char = '\u{ea94}';
 const HEADER: f32 = 30.;
 
 fn row() -> Div {
@@ -238,6 +239,7 @@ impl MergeEditor {
                 DOWN,
                 cx,
             ))
+            .child(tool(key, OPEN_RESULT, "Open File", GO_TO_FILE, cx))
             .child(tool(key, RESET, "Reset", DISCARD, cx))
             .child(button(key, ABORT, "Abort…", false, cx))
     }
@@ -263,6 +265,7 @@ impl Workbench {
             active: merge.active(),
             against: (last < RESULT).then_some(last),
             titles: merge.titles.clone(),
+            deletions: options::deletions(&self.settings),
             font: self.settings.lens_font(Some(path), language, size, cx),
         };
         let under = pane.clone().under().into_any_element();

@@ -187,6 +187,10 @@ impl Workbench {
     /// One editor for each file whose changes would be lost. A file that is
     /// also open in a tab that stays keeps its changes there.
     fn losing(&self, tabs: &[usize]) -> Vec<usize> {
+        self.last_views(tabs, |ix| self.tabs[ix].dirty())
+    }
+
+    fn last_views(&self, tabs: &[usize], wanted: impl Fn(usize) -> bool) -> Vec<usize> {
         let closing = tabs.iter().copied().collect::<BTreeSet<_>>();
         let kept = (0..self.tabs.len())
             .filter(|ix| !closing.contains(ix))
@@ -195,7 +199,7 @@ impl Workbench {
         let mut seen = BTreeSet::new();
         closing
             .into_iter()
-            .filter(|&ix| self.tabs[ix].dirty())
+            .filter(|&ix| wanted(ix))
             .filter(|&ix| {
                 let model = self.model_index(ix).unwrap_or(ix);
                 !kept.contains(&model) && seen.insert(model)
@@ -229,10 +233,12 @@ impl Workbench {
         if tabs.iter().any(|&ix| self.saving_now(ix)) {
             return self.message("info", "Wait for the current save to finish.", cx);
         }
+        let merges = self.leaving_merges(&self.last_views(&tabs, |ix| self.is_merge(ix)));
         // Auto Save would write these files as soon as a question appears.
         let (quiet, losing): (Vec<_>, Vec<_>) = self
             .losing(&tabs)
             .into_iter()
+            .filter(|&ix| !self.is_merge(ix))
             .partition(|&ix| self.saves_when_left(ix));
         let running: Vec<_> = tabs
             .iter()
@@ -245,10 +251,11 @@ impl Workbench {
             quiet: ids(self, &quiet),
             asked: ids(self, &losing),
             groups: groups.to_vec(),
+            merges,
             save: true,
             closing,
         };
-        if losing.is_empty() && running.is_empty() {
+        if losing.is_empty() && running.is_empty() && plan.merges.is_empty() {
             return self.finish_closing(&plan, w, cx);
         }
         let titles = losing
@@ -282,6 +289,13 @@ impl Workbench {
                     _ => return,
                 };
             }
+            if !plan.merges.is_empty() {
+                let merges = std::mem::take(&mut plan.merges);
+                let ask = this.update_in(cx, |app, w, cx| app.ask_merges(merges, w, cx));
+                let Ok(ask) = ask else { return };
+                let Some(merges) = ask.await else { return };
+                plan.merges = merges;
+            }
             if !running.is_empty() {
                 let Ok(stop) = this.update_in(cx, |_, w, cx| ask_terminals(&running, w, cx)) else {
                     return;
@@ -303,10 +317,11 @@ impl Workbench {
         let mut keep = BTreeSet::new();
         for ix in self.losing(&tabs) {
             let id = self.tabs[ix].tab_id();
-            let save = plan.save || plan.quiet.contains(&id);
+            let merge = plan.merges.saves(&id);
+            let save = merge.unwrap_or(plan.save || plan.quiet.contains(&id));
             // An extension can change another file while a question is open.
             // Nobody agreed to lose those changes.
-            let known = plan.asked.contains(&id) || plan.quiet.contains(&id);
+            let known = merge.is_some() || plan.asked.contains(&id) || plan.quiet.contains(&id);
             if known && !save && self.tabs[ix].binary().is_none() {
                 continue;
             }
@@ -328,11 +343,14 @@ impl Workbench {
         self.remove_tabs(done, groups, true, w, cx);
         // Saving one editor can close it and renumber the others.
         let mut unnamed = Vec::new();
+        let mut merges = Vec::new();
         for (id, save) in settle {
             let Some(ix) = self.tabs.iter().position(|tab| tab.tab_id() == id) else {
                 continue;
             };
-            if save && self.tabs[ix].save_target().is_some() {
+            if self.is_merge(ix) {
+                merges.push(id);
+            } else if save && self.tabs[ix].save_target().is_some() {
                 unnamed.push(id);
             } else {
                 self.settle(ix, save, w, cx);
@@ -340,11 +358,13 @@ impl Workbench {
         }
         let unnamed = self.find_tabs(&unnamed);
         self.save_unnamed(unnamed, saving::Reason::Close, w, cx);
+        if !merges.is_empty() {
+            self.save_merges(merges, w, cx);
+        }
     }
 
     /// Save or drop the changes in one editor, then close it.
     fn settle(&mut self, ix: usize, save: bool, w: &mut Window, cx: &mut Context<Self>) {
-        let merging = |doc| self.merge_for(doc).is_some_and(|merge| merge.is_local());
         match &self.tabs[ix] {
             Tab::Notebook(_) => {
                 if let Err(error) = self.save_notebook(ix, true) {
@@ -353,10 +373,6 @@ impl Workbench {
             }
             tab if tab.binary().is_some() => {
                 self.binary_action(ix, if save { "save" } else { "discard" }, true)
-            }
-            Tab::Doc(doc) if merging(doc) => {
-                self.activate(ix, w, cx);
-                self.merge_command(source_control::merge::ACCEPT, w, cx);
             }
             _ => self.request_save(ix, saving::Reason::Close, w, cx),
         }
@@ -368,6 +384,7 @@ struct Plan {
     /// Auto Save writes these without a question.
     quiet: Vec<String>,
     asked: Vec<String>,
+    merges: source_control::merge::Leaving,
     groups: Vec<usize>,
     save: bool,
 }

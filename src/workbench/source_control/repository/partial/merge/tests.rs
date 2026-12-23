@@ -93,6 +93,36 @@ fn conflict_disk_edit_or_index_replacement_cannot_be_overwritten() -> Result<()>
 }
 
 #[test]
+fn a_draft_is_written_without_resolving_the_conflict() -> Result<()> {
+    let (_temp, root, merge) = sample("merge");
+    let stages = run(&root, &["ls-files", "-u"]);
+    let stale = merge.prepare_draft("other\n")?;
+    // Markers may stay, because nothing is staged.
+    let text = format!("{}more\n", merge.original());
+    let (before, after) = merge.publish_draft(merge.prepare_draft(&text)?)?;
+    assert_eq!(before.original.as_ref(), merge.original());
+    assert_eq!(after.original.as_ref(), text);
+    assert_eq!(after.stamp, Some(stamp(merge.path())?));
+    assert_eq!(fs::read_to_string(merge.path())?, text);
+    assert!(merge.publish_draft(stale).is_err() && merge.prepare_draft("x").is_err());
+    assert_eq!(fs::read_to_string(merge.path())?, text);
+    assert_eq!(run(&root, &["ls-files", "-u"]), stages);
+    unchanged(&root);
+
+    let (_dir, root) = choices();
+    let stages = run(&root, &["ls-files", "-u"]);
+    fs::remove_file(root.join("gone[1].txt"))?;
+    let absent = review(&root, "gone[1].txt")?;
+    let stale = absent.prepare_draft("stale\n")?;
+    absent.publish_draft(absent.prepare_draft("again\n")?)?;
+    assert!(absent.publish_draft(stale).is_err());
+    assert_eq!(fs::read_to_string(absent.path())?, "again\n");
+    assert_eq!(run(&root, &["ls-files", "-u"]), stages);
+    unchanged(&root);
+    Ok(())
+}
+
+#[test]
 fn conflict_preexisting_manual_edits_can_be_staged_without_rewriting_disk() -> Result<()> {
     let (_temp, root, merge) = sample("merge");
     fs::write(merge.path(), "edited\r\nfile\r\n")?;
