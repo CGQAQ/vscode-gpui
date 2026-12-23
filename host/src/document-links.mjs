@@ -1,3 +1,4 @@
+import { stat } from 'node:fs/promises';
 import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
 import { Range } from 'vs/editor/common/core/range.js';
@@ -190,11 +191,13 @@ export function createDocumentLinks({ ext, docs, activate, providers, configurat
     if (!uri) return warn('Could not resolve this link.');
     // Use the existing browser consent prompt and normal custom/virtual editors.
     // Never turn text from a document into an executable command.
-    if (uri.scheme === 'https' || uri.scheme === 'http') return openLink(uri, beside, token);
+    if (['https', 'http', 'mailto'].includes(uri.scheme)) return openLink(uri, beside, token);
     if (uri.scheme !== 'file' && !virtual.supports(uri.scheme)) return warn('Unsupported document link.');
     if (uri.scheme === 'file' && (uri.authority || !uri.path.startsWith('/') || /^\/[\\/]/.test(uri.path))) {
       return warn('Only local file links are supported.');
     }
+    const isFolder = uri.scheme === 'file' && (await stat(uri.fsPath).catch(() => undefined))?.isDirectory();
+    if (isFolder) return execute('revealInExplorer', [uri]);
     const opened = await execute('vscode.open', [uri, [beside ? -2 : undefined, { pinned: false }]]);
     const range = uri.scheme === 'file' && selection(uri.fragment);
     if (range && typeof opened === 'string' && docs.has(opened)) {

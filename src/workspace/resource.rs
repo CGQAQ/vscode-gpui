@@ -114,7 +114,15 @@ fn verify(root: &Path, snapshot: &Snapshot) -> Result<usize> {
     for part in path.strip_prefix(root)?.iter() {
         operations::validate_name(part.to_str().context("Invalid workspace file name")?)?;
     }
-    let parent = path.parent().context("Missing parent")?;
+    let mut parent = path.parent().context("Missing parent")?;
+    // A new file can go into new folders.
+    while snapshot.digest.is_none()
+        && snapshot.directory.is_none()
+        && parent != root
+        && matches!(parent.symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+    {
+        parent = parent.parent().context("Missing parent")?;
+    }
     ensure!(
         canonicalize(parent)? == parent,
         "Expected an existing, unlinked parent folder"
@@ -327,14 +335,23 @@ impl Plan {
             check(path, *stamp, self.directories.contains(path))?;
         }
         let mut completed = Vec::new();
+        let mut made = Vec::new();
         for step in &self.moves {
-            let result = step.apply(&mut self.stamps).and_then(|stamp| {
-                completed.push(stamp);
-                check(&step.to, stamp, step.directory)
-            });
+            let mut folders = Vec::new();
+            let result = operations::make_parents(&step.root, &step.to, &mut folders);
+            made.push((&step.root, folders));
+            let result = result
+                .and_then(|()| step.apply(&mut self.stamps))
+                .and_then(|stamp| {
+                    completed.push(stamp);
+                    check(&step.to, stamp, step.directory)
+                });
             if let Err(error) = result {
                 self.rollback(&completed)
                     .with_context(|| format!("{error}. Rollback interrupted"))?;
+                for (root, folders) in made.iter().rev() {
+                    operations::remove_made(root, folders);
+                }
                 return Err(error);
             }
         }
@@ -522,6 +539,32 @@ mod tests {
         assert_eq!(fs::read(&child)?, b"keep");
         assert_eq!(fs::read(&c)?, b"other");
         assert_eq!(fs::read(&d)?, b"racer");
+        Ok(())
+    }
+
+    #[test]
+    fn new_files_bring_their_folders_and_failures_take_them_away() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = canonicalize(dir.path())?;
+        let project = Project::single(root.clone());
+        let [a, b] = ["new/deep/a", "other/b"].map(|s| root.join(s));
+        let create = |path: &Path| Operation::Create {
+            path: path.to_owned(),
+            contents: "eA==".into(),
+        };
+        let late = root.join("late");
+        let checked = [snapshot(&a), snapshot(&late), snapshot(&b)];
+        let plan = Plan::prepare(&project, &checked, &[create(&a), create(&late), create(&b)])?;
+        fs::write(&late, "racer")?;
+        assert!(plan.commit().is_err());
+        assert!(!root.join("new").exists() && !root.join("other").exists());
+        fs::remove_file(&late)?;
+        Plan::prepare(&project, &checked, &[create(&a), create(&late), create(&b)])?.commit()?;
+        assert_eq!(fs::read(&a)?, b"x");
+        assert_eq!(fs::read(&b)?, b"x");
+        // The folder of a file that is there must be the real one.
+        let outside = dir.path().join("../outside/c");
+        assert!(Plan::prepare(&project, &[snapshot(&outside)], &[create(&outside)]).is_err());
         Ok(())
     }
 

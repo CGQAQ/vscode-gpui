@@ -60,11 +60,73 @@ Extensions can add styles, scripts and Markdown syntax with `markdown.previewSty
 | `markdown.preview.markEditorSelection` | `false` | Marks the block at the cursor |
 | `markdown.preview.doubleClickToSwitchToEditor` | `false` | A double click opens the source at that line |
 | `markdown.preview.openMarkdownLinks` | `inPreview` | Where links to Markdown files open: `inPreview` or `inEditor` |
+| `markdown.links.openLocation` | `currentGroup` | Where other files open: `currentGroup` or `beside` |
 
-## Writing
+## Links while you write
 
-Press **Ctrl+Space** for paths and headings while you type a link. **F12** follows a link. **F2** on a heading renames it and updates the links to it. Turn on `markdown.validate.enabled` to see broken links.
+Type `(` or `#` in a link for paths and headings, or press **Ctrl+Space**. Type `##` for the headings of all files. **Ctrl+click** on Windows and Linux, or **Cmd+click** on macOS, follows a link. A link to a folder shows it in the Explorer.
+
+**F2** on a heading or the name of a link definition renames it everywhere. On the address of a link, it moves the file and changes all links to it. **Shift+F12** lists the places that lead to it. To see all links to a file, right-click it in the Explorer and choose **Find File References**.
+
+**Extract to link definition** in the **Refactor…** list moves the address of a link to the end of the file. All links to that address use the definition, and you can type a name for it right away. **Organize link definitions** in the **Source Action…** list sorts the definitions and removes the ones that nothing uses.
+
+## Paste and drop
+
+These work in saved files:
+
+- Paste an address over selected words to make a link of them.
+- Paste a picture, or an image, video or audio file that you copied. The file is copied next to the document, and the text shows it. Files that are already in the workspace stay where they are.
+- Paste any other file to link to it.
+- Hold **Shift** and drop a file into the text. Choose the Markdown link or image from the list, or insert only the path.
+- **Insert Link to File in Workspace** and **Insert Image from Workspace** ask for the files.
+
+The words of a new link are selected, so type to replace them. In code and inside of other links, an address stays plain text.
+
+If you copy text with links to a file in another folder, choose **Paste As…** and **Paste and update pasted links**. The links then still lead to their files.
+
+`markdown.copyFiles.destination` chooses the folder and the name of new files. Each pattern on the left matches documents. A folder that doesn't exist yet is created.
+
+```json
+{ "markdown.copyFiles.destination": { "/docs/**/*": "images/${documentBaseName}/" } }
+```
+
+## Move files
+
+Set `markdown.updateLinksOnFileMove.enabled` to `prompt` or `always` to update links if you move or rename a file or a folder in the Explorer. The changed files open, so that you can look at them before you save.
+
+## Check links
+
+Set `markdown.validate.enabled` to `true` to see links to files, headings and definitions that don't exist. The lightbulb can leave an address out of the check. The `{}` in the status bar turns the check on and off.
+
+## Settings for writing
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `markdown.suggest.paths.enabled` | `true` | Suggests paths in links |
+| `markdown.suggest.paths.includeWorkspaceHeaderCompletions` | `onDoubleHash` | When to suggest headings of other files: `onDoubleHash`, `onSingleOrDoubleHash` or `never` |
+| `markdown.preferredMdPathExtensionStyle` | `auto` | Whether new links end in `.md`: `auto`, `includeExtension` or `removeExtension` |
+| `markdown.editor.pasteUrlAsFormattedLink.enabled` | `smartWithSelection` | When a pasted address becomes a link: `smartWithSelection`, `smart`, `always` or `never` |
+| `markdown.editor.filePaste.enabled` | `smart` | When pasted files become links: `smart`, `always` or `never` |
+| `markdown.editor.filePaste.copyIntoWorkspace` | `mediaFiles` | `mediaFiles` copies pasted media from outside of the workspace, `never` links to it |
+| `markdown.editor.drop.enabled` | `smart` | The same as `filePaste.enabled` for dropped files |
+| `markdown.editor.drop.copyIntoWorkspace` | `mediaFiles` | The same as `filePaste.copyIntoWorkspace` for dropped files |
+| `markdown.editor.filePaste.videoSnippet`, `audioSnippet` | HTML player | The text for a video or a sound, with `${src}` and `${title}` |
+| `markdown.editor.updateLinksOnPaste.enabled` | `true` | Offers to update links in pasted text |
+| `markdown.copyFiles.destination` | `{}` | Where new files go |
+| `markdown.copyFiles.overwriteBehavior` | `nameIncrementally` | If a name is taken: `nameIncrementally` finds a free one, `overwrite` replaces the file after a question |
+| `markdown.updateLinksOnFileMove.enabled` | `never` | Updates links to moved files: `prompt`, `always` or `never` |
+| `markdown.updateLinksOnFileMove.include` | Markdown and images | Patterns of the files that count |
+| `markdown.updateLinksOnFileMove.enableForDirectories` | `true` | Also for folders |
+| `markdown.occurrencesHighlight.enabled` | `false` | Marks the other places with the same target as the one at the cursor |
+| `markdown.validate.enabled` | `false` | Checks links |
+| `markdown.validate.fileLinks.enabled` | `warning` | Links to missing files: `ignore`, `warning` or `error` |
+| `markdown.validate.fileLinks.markdownFragmentLinks` | `inherit` | Links to missing headings of other files |
+| `markdown.validate.fragmentLinks.enabled` | `warning` | Links to missing headings of the same file |
+| `markdown.validate.referenceLinks.enabled` | `warning` | Links to missing definitions |
+| `markdown.validate.unusedLinkDefinitions.enabled` | `hint` | Definitions that nothing uses |
+| `markdown.validate.duplicateLinkDefinitions.enabled` | `warning` | Definitions with the same name |
+| `markdown.validate.ignoredLinks` | `[]` | Addresses to leave out, as patterns |
 
 ## What is missing
 
-Math and Mermaid diagrams don't appear in the preview. To turn off Markdown support, set `codeGPUI.markdown.enabled` to `false` and reopen the workspace.
+Math and Mermaid diagrams don't appear in the preview. Links are checked and updated in up to 512 Markdown files with 8 MB together. If a workspace has more, a message says so when links are updated. To turn off Markdown support, set `codeGPUI.markdown.enabled` to `false` and reopen the workspace.

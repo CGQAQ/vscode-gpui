@@ -322,6 +322,8 @@ export const probes = [
     'Verified language status indicator, Escape, pinning, command payload and disposal.'],
   ['languages', 'MARKDOWN', 'smoke.rs',
     'Verified Markdown activation, heading completion and outline navigation in an unsaved document.'],
+  ['languages', 'MARKDOWN_EDITING', 'smoke/markdown_editing.rs',
+    'Verified Markdown links, pictures and files that are pasted, renamed definitions, links that follow a file, link checks and file references.'],
   ['languages', 'MARKDOWN_PREVIEW', 'smoke/markdown_preview.rs',
     'Verified Markdown previews with styles, scrolling both ways, clicks, find, links, locks and security.'],
   ['languages', 'RENAME_SUGGESTIONS', 'smoke.rs',

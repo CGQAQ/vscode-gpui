@@ -279,29 +279,36 @@ pub fn trash(_: &Path, _: &Path) -> Result<()> {
     anyhow::bail!("Move to Trash requires macOS or Windows")
 }
 
+/// Create the folders above a path that do not exist yet, and add them to a list.
+pub(super) fn make_parents(root: &Path, path: &Path, made: &mut Vec<PathBuf>) -> Result<()> {
+    let parent = path.parent().context("Missing parent folder")?;
+    let mut folder = root.to_owned();
+    for part in parent.strip_prefix(root).context("Outside the workspace")? {
+        let next = folder.join(part);
+        if matches!(next.symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound) {
+            let name = part.to_str().context("Invalid folder name")?;
+            create(root, &folder, name, true)?;
+            made.push(next.clone());
+        }
+        folder = next;
+    }
+    Ok(())
+}
+
+pub(super) fn remove_made(root: &Path, made: &[PathBuf]) {
+    for folder in made.iter().rev() {
+        let _ = remove_staged(root, folder, true);
+    }
+}
+
 /// Create the folders above a path that do not exist yet. They go away again
 /// if the rest fails.
 fn with_parents<T>(root: &Path, path: &Path, run: impl FnOnce(&Path) -> Result<T>) -> Result<T> {
     let parent = path.parent().context("Missing parent folder")?;
     let mut made = Vec::new();
-    let result = (|| {
-        let mut folder = root.to_owned();
-        for part in parent.strip_prefix(root).context("Outside the workspace")? {
-            let next = folder.join(part);
-            if matches!(next.symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
-            {
-                let name = part.to_str().context("Invalid folder name")?;
-                create(root, &folder, name, true)?;
-                made.push(next.clone());
-            }
-            folder = next;
-        }
-        run(parent)
-    })();
+    let result = make_parents(root, path, &mut made).and_then(|()| run(parent));
     if result.is_err() {
-        for folder in made.iter().rev() {
-            let _ = remove_staged(root, folder, true);
-        }
+        remove_made(root, &made);
     }
     result
 }

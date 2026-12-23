@@ -684,6 +684,7 @@ pub(crate) fn run(cx: &mut App) {
         || std::env::var_os("CODE_GPUI_EMMET_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_MARKDOWN_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_MARKDOWN_PREVIEW_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_MARKDOWN_EDITING_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_HTML_EMBEDDED_PROBE").is_some();
     if !builtin {
         let vsix = project.path().join("inspector.vsix");
@@ -740,6 +741,9 @@ pub(crate) fn run(cx: &mut App) {
     }
     if std::env::var_os("CODE_GPUI_MARKDOWN_PREVIEW_PROBE").is_some() {
         markdown_preview_probe::prepare(&root);
+    }
+    if std::env::var_os("CODE_GPUI_MARKDOWN_EDITING_PROBE").is_some() {
+        markdown_editing_probe::prepare(&root);
     }
     if std::env::var_os("CODE_GPUI_EMMET_PROBE").is_some() {
         fs::create_dir_all(root.join(".vscode")).unwrap();
@@ -1669,6 +1673,8 @@ mod local_history_probe;
 mod lookalikes_probe;
 #[path = "smoke/map_headers.rs"]
 mod map_headers_probe;
+#[path = "smoke/markdown_editing.rs"]
+mod markdown_editing_probe;
 #[path = "smoke/markdown_preview.rs"]
 mod markdown_preview_probe;
 #[path = "smoke/merge_editor.rs"]
@@ -7926,8 +7932,9 @@ async fn exercise(
             .doc()
             .is_some_and(|doc| doc.text == "// imported\nx = x;" && doc.snippet.is_none()));
         wait_for!(
-            |app: &Workbench, _: &App| app.extension_paste.support.can_copy
-                && app.extension_paste.support.plain
+            |app: &Workbench, _: &App| app.extension_paste.support.all.can_copy
+                && app.extension_paste.support.all.plain
+                && !app.extension_paste.support.builtin.ways.can_paste
         );
         view.downgrade()
             .update_in(cx, |app, w, cx| {
@@ -9540,6 +9547,11 @@ async fn exercise(
     #[cfg(any(target_os = "macos", windows))]
     if std::env::var_os("CODE_GPUI_MARKDOWN_PREVIEW_PROBE").is_some() {
         markdown_preview_probe::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+
+    if std::env::var_os("CODE_GPUI_MARKDOWN_EDITING_PROBE").is_some() {
+        markdown_editing_probe::exercise(&view, cx, &root, draw, key).await;
         return;
     }
 

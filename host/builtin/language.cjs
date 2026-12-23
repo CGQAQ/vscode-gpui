@@ -99,6 +99,10 @@ function validate(v, context, options, request, range) {
         const d = new v.Diagnostic(range(item.range), item.message, (item.severity ?? 1) - 1);
         d.source = item.embeddedLanguage ?? doc.languageId;
         d.code = item.code;
+        d.tags = item.tags;
+        d.data = item.data;
+        d.relatedInformation = item.relatedInformation?.map(({ location, message }) =>
+          new v.DiagnosticRelatedInformation(new v.Location(v.Uri.parse(location.uri), range(location.range)), message));
         return d;
       }));
     }, 100);

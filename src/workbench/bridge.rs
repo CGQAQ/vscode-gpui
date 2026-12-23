@@ -108,6 +108,10 @@ impl Workbench {
                 || enabled(
                     "codeGPUI.markdown.enabled",
                     "CODE_GPUI_MARKDOWN_PREVIEW_PROBE",
+                )
+                || enabled(
+                    "codeGPUI.markdown.enabled",
+                    "CODE_GPUI_MARKDOWN_EDITING_PROBE",
                 ),
             html: enabled("codeGPUI.html.enabled", "CODE_GPUI_HTML_PROBE")
                 || enabled("codeGPUI.html.enabled", "CODE_GPUI_HTML_EMBEDDED_PROBE")

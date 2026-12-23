@@ -2,6 +2,7 @@ import { createCopy } from './copy.mjs';
 import { clipboardImage, transferFiles } from './drop-files.mjs';
 import { EditPositions } from './text-edits.mjs';
 import { randomUUID } from 'node:crypto';
+import { encodeBase64 } from 'vs/base/common/buffer.js';
 import { raceTimeout } from 'vs/base/common/async.js';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { matchesMimeType } from 'vs/base/common/dataTransfer.js';
@@ -29,6 +30,16 @@ function ordered(items) {
   return result;
 }
 
+// What providers can do with a copy or an ordinary paste.
+const pasteTypes = list => list.flatMap(meta => meta.supportsPaste ? meta.pasteMimeTypes ?? [] : []);
+function ways(list) {
+  const types = pasteTypes(list);
+  return {
+    canCopy: list.some(meta => meta.supportsCopy), canPaste: !!types.length,
+    plain: types.some(type => matchesMimeType(type, ['text/plain'])),
+  };
+}
+
 export function createTransferEdits({ folders, ext, active, docs, providers, activate, send, request, applyEdits, selections,
   sameSelections, endpoints, versionsOfDocuments }) {
   const api = ext.ExtHostLanguageFeatures;
@@ -47,11 +58,12 @@ export function createTransferEdits({ folders, ext, active, docs, providers, act
   function advertise() {
     const doc = docs.get(active());
     const matching = doc ? providers(pasteSelectors, doc).map(handle => registrations.get(handle)) : [];
-    const canCopy = matching.some(meta => meta.supportsCopy);
-    const types = matching.flatMap(meta => meta.supportsPaste ? meta.pasteMimeTypes ?? [] : []);
-    const plain = types.some(type => matchesMimeType(type, ['text/plain']));
-    const next = canCopy || types.length
-      ? { path: doc.path, languageId: doc.languageId, canCopy, plain, canPaste: !!types.length } : {};
+    const all = ways(matching);
+    // The editor asks before other extensions than its own see what is pasted.
+    const own = matching.filter(meta => meta.builtin);
+    const files = pasteTypes(own).some(type => type === 'files' || type === 'text/uri-list' || type.startsWith('image/'));
+    const next = all.canCopy || all.canPaste
+      ? { path: doc.path, languageId: doc.languageId, ...all, builtin: { ...ways(own), files } } : {};
     const key = JSON.stringify(next);
     if (advertised === key || (!advertised && !next.path)) return;
     advertised = key;
@@ -73,7 +85,7 @@ export function createTransferEdits({ folders, ext, active, docs, providers, act
       last = line;
     }
     const matching = providers(pasteSelectors, doc).map(handle => [handle, registrations.get(handle)])
-      .filter(([, meta]) => meta.supportsCopy);
+      .filter(([, meta]) => meta.supportsCopy && (!event.builtin || meta.builtin));
     copy.prepare(event, resourceOf(doc.path), ranges, matching);
   }
 
@@ -129,7 +141,7 @@ export function createTransferEdits({ folders, ext, active, docs, providers, act
         const types = files?.types ?? data.items.map(([mime]) => mime);
         const handles = matching.filter(handle => {
           const meta = registrations.get(handle);
-          if (!meta) return false;
+          if (!meta || (automatic?.builtin && !meta.builtin)) return false;
           if (drop) return !meta.dropMimeTypes || meta.dropMimeTypes.some(type => matchesMimeType(type, types));
           return meta.supportsPaste && meta.pasteMimeTypes?.some(type => matchesMimeType(type, types)) &&
             (!preferences || meta.providedPasteEditKinds?.some(accepts));
@@ -190,7 +202,7 @@ export function createTransferEdits({ folders, ext, active, docs, providers, act
       }
       if (!current() || !choice) return;
       // The editor knows more about its own text, such as columns.
-      if (automatic && choice.handle === undefined) return send({ type: 'defaultPaste', path, version });
+      if (automatic && !files && choice.handle === undefined) return send({ type: 'defaultPaste', path, version });
       const { handle, edit } = choice;
       let resolved;
       if (registrations.get(handle)?.supportsResolve) {
@@ -217,6 +229,14 @@ export function createTransferEdits({ folders, ext, active, docs, providers, act
           resource: uri, versionId: version,
           textEdit: { range, text: body, insertAsSnippet: true, keepWhitespace: literal },
         })));
+      }
+      // New files get the bytes of the ones that were dropped or pasted.
+      for (const [index, { options }] of edits.entries()) {
+        if (options?.contents?.type !== 'dataTransferItem') continue;
+        if (!files) throw new Error('The clipboard has no files.');
+        const value = encodeBase64(await files.resolve(options.contents.id));
+        if (!current()) return;
+        edits[index] = { ...edits[index], options: { ...options, contents: { type: 'base64', value } } };
       }
       const guard = { path, before: endpoints(before[0]), current, token };
       if (!await applyEdits(edits, versions, guard) && current()) {
@@ -250,7 +270,7 @@ export function createTransferEdits({ folders, ext, active, docs, providers, act
     services: {
       $registerPasteEditProvider(handle, selector, metadata) {
         pasteSelectors.set(handle, selector);
-        registrations.set(handle, metadata);
+        registrations.set(handle, { ...metadata, builtin: selector.every(filter => filter.isBuiltin) });
         advertise();
       },
       $registerDocumentOnDropEditProvider(handle, selector, metadata) {

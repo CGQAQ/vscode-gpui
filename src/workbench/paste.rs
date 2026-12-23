@@ -1,7 +1,7 @@
 //! Automatic paste is an editor gesture, separate from clipboard access via
 //! extension commands. Permission lives only for this extension host session.
 use super::*;
-use gpui::{App, ClipboardItem};
+use gpui::{App, ClipboardEntry, ClipboardItem};
 use ring::rand::{SecureRandom, SystemRandom};
 use std::ops::Range;
 
@@ -9,7 +9,6 @@ use std::ops::Range;
 // Paste As prompt authorizes a file list or image for one transfer.
 pub(super) fn clipboard_value(item: &ClipboardItem, rich: bool) -> Value {
     use base64::prelude::*;
-    use gpui::ClipboardEntry;
     if rich {
         for entry in item.entries() {
             match entry {
@@ -51,6 +50,24 @@ pub(super) struct ExtensionPaste {
     pub bypass: bool,
     /// What the editor pastes itself if no extension has another idea.
     waiting: Option<Waiting>,
+}
+
+impl ExtensionPaste {
+    /// Without permission, only the extensions of the app itself take part.
+    fn ways(&self) -> host::PasteWays {
+        if self.enabled {
+            self.support.all
+        } else {
+            self.support.builtin.ways
+        }
+    }
+}
+
+/// Built-in extensions do something with a single address. The editor pastes
+/// all other text at once.
+fn may_be_address(text: &str) -> bool {
+    let text = text.trim();
+    text.contains(':') && !text.contains(char::is_whitespace)
 }
 
 struct Waiting {
@@ -110,8 +127,7 @@ impl Workbench {
         let paste = &self.extension_paste;
         let doc = self.tabs.get(self.active)?.text()?;
         let path = doc.key()?;
-        if !paste.enabled
-            || paste.bypass
+        if paste.bypass
             || !self.trust.trusted
             || paste.support.path.as_deref() != Some(path)
             || paste.support.language_id.as_deref() != Some(doc.language())
@@ -146,7 +162,7 @@ impl Workbench {
         let Some((new, mut origin)) = clipboard::copied(&text, &ranges, rules, block) else {
             return;
         };
-        if self.extension_paste.support.can_copy
+        if self.extension_paste.ways().can_copy
             && new.len() <= 1024 * 1024
             && let Some(doc) = self.transfer_target(target, w, cx)
         {
@@ -157,6 +173,7 @@ impl Workbench {
                     crate::document::selections(doc.editor.read(cx));
                 self.send(
                     json!({"type":"prepareCopy", "copyId":id, "text":new, "path":doc.key(),
+                    "builtin":!self.extension_paste.enabled,
                     "version":doc.version, "anchor":anchor, "activePosition":active_position,
                     "secondary":secondary, "lines":rules.copies_lines()}),
                 );
@@ -186,44 +203,77 @@ impl Workbench {
     ) -> bool {
         self.extension_paste.waiting = None;
         let paste = &self.extension_paste;
-        if !paste.support.can_paste {
+        let (ways, builtin) = (paste.ways(), !paste.enabled);
+        if !ways.can_paste {
             return false;
         }
         let (Some(host), Some(doc)) = (&self.host, self.transfer_target(target, window, cx)) else {
             return false;
         };
-        let ((anchor, active_position), secondary) =
-            crate::document::selections(doc.editor.read(cx));
         let Some(item) = clipboard::get(cx) else {
             return false;
         };
-        let id = clipboard::origin_of(&item).id;
-        if id.is_none() && !paste.support.plain {
-            return false;
+        let texts = item
+            .entries()
+            .iter()
+            .filter(|entry| matches!(entry, ClipboardEntry::String(_)))
+            .count();
+        if texts == 0 {
+            // The question about other extensions names only text.
+            if !paste.support.builtin.files {
+                return false;
+            }
+            let value = clipboard_value(&item, true);
+            if let Some(error) = value["error"].as_str() {
+                self.message("warn", error.to_owned(), cx);
+                return true;
+            }
+            return value.is_object() && {
+                let gesture = self.paste_gesture(doc, value, true, cx);
+                host.sender.send(gesture).is_ok()
+            };
         }
-        if !matches!(item.entries(), [gpui::ClipboardEntry::String(_)]) {
+        let id = clipboard::origin_of(&item).id;
+        if texts < item.entries().len() || (id.is_none() && !ways.plain) {
             return false;
         }
         let rules = self.clipboard_rules(&doc.editor);
-        let Some(new) = clipboard::read(rules, cx).filter(|new| new.text.len() <= 1024 * 1024)
-        else {
+        let Some(new) = clipboard::read(rules, cx).filter(|new| {
+            new.text.len() <= 1024 * 1024 && (!builtin || id.is_some() || may_be_address(&new.text))
+        }) else {
             return false;
         };
+        let content = json!({"text":new.text, "copyId":id});
+        let gesture = self.paste_gesture(doc, content, builtin, cx);
         let waiting = doc.key().map(|path| Waiting {
             path: path.to_owned(),
             version: doc.version,
-            text: new.clone(),
+            text: new,
         });
-        let text = new.text;
-        let preferences = self.settings.at(
-            doc.path.as_deref(),
-            "editor.pasteAs.preferences",
-            doc.language(),
-        );
-        let sent = host.sender.send(json!({"type":"automaticPaste", "text":text, "copyId":id,"path":doc.key(),"version":doc.version,
-            "anchor":anchor,"activePosition":active_position,"secondary":secondary,"preferences":preferences})).is_ok();
+        let sent = host.sender.send(gesture).is_ok();
         self.extension_paste.waiting = waiting.filter(|_| sent);
         sent
+    }
+
+    fn paste_gesture(
+        &self,
+        doc: &crate::document::Document,
+        mut content: Value,
+        builtin: bool,
+        cx: &App,
+    ) -> Value {
+        let ((anchor, active_position), secondary) =
+            crate::document::selections(doc.editor.read(cx));
+        let preferences = self
+            .settings
+            .at(doc.key(), "editor.pasteAs.preferences", doc.language());
+        let gesture = json!({"type":"automaticPaste", "path":doc.key(), "version":doc.version,
+            "anchor":anchor, "activePosition":active_position, "secondary":secondary,
+            "preferences":preferences, "builtin":builtin});
+        if let (Some(content), Value::Object(gesture)) = (content.as_object_mut(), gesture) {
+            content.extend(gesture);
+        }
+        content
     }
 
     /// No extension changed the text that was sent to it.
@@ -307,6 +357,16 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn built_in_extensions_see_only_single_addresses() {
+        for text in ["https://a.b/c d", "plain", "one\ntwo: three", " "] {
+            assert!(!may_be_address(text), "{text}");
+        }
+        for text in ["https://a.b/c", " mailto:me@a.b\n"] {
+            assert!(may_be_address(text), "{text}");
+        }
+    }
 
     #[test]
     fn only_rich_paste_exposes_files_and_images() {

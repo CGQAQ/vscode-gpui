@@ -1,5 +1,21 @@
 # Milestones
 
+## 0.435.0
+
+Paste an address over a selected word in a Markdown file to make a link of it. Pasted pictures become files next to the document and appear as images. Copied image, video and audio files work the same way, and other files become links. `markdown.copyFiles.destination` chooses the folder and the name.
+
+Drop a file into Markdown text with Shift to insert it as a link or an image. **Insert Link to File in Workspace** and **Insert Image from Workspace** let you choose files in a dialog.
+
+Set `markdown.updateLinksOnFileMove.enabled` to `prompt` or `always` to update links when you move or rename a file or a folder in the Explorer. Press F2 on the address of a link to move the file and change all links to it.
+
+**Find File References** in the menu of a file lists the links to it.
+
+**Extract to link definition** now asks for a name. **Organize link definitions** sorts the definitions and removes the ones that nothing uses.
+
+Links that lead nowhere have a quick fix that leaves the address out of the check. The language status turns the check on and off.
+
+Links to `http` sites and mail addresses in text now open after a question. A link to a folder shows it in the Explorer.
+
 ## 0.434.0
 
 The status bar shows how far your branch and its remote are apart, such as `1↓ 2↑`. Click it to sync. If the branch is not on the remote yet, click the cloud to publish it.

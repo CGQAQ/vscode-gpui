@@ -23,7 +23,7 @@ const inside = (base, path) => {
 function workspaceFor(doc, job, dependencies) {
   // A link that someone clicks may lead anywhere.
   const anywhere = job.method === 'linkTarget';
-  let remaining = 8 * 1024 * 1024, truncated = job.truncated;
+  let remaining = 8 * 1024 * 1024, truncated = job.truncated, limited = job.truncated;
   const folders = [], roots = [], defaults = new Map();
   for (const {uri: s, encoding} of job.roots) {
     try {
@@ -38,8 +38,9 @@ function workspaceFor(doc, job, dependencies) {
   // Keep the editor's spelling for documents and edits (for example /var
   // versus /private/var on macOS). Verify resolved disk paths separately.
   const workspacePaths = [...new Set(folders.map(folder => folder.fsPath))];
-  const source = URI.parse(doc.uri).fsPath;
-  const documents = new Map([[source, doc]]);
+  // Moved files and symbols of the workspace belong to no document.
+  const source = job.everywhere ? undefined : URI.parse(doc.uri).fsPath;
+  const documents = new Map(job.everywhere ? [] : [[source, doc]]);
   for (const other of job.open) {
     documents.set(URI.parse(other.uri).fsPath, TextDocument.create(other.uri, 'markdown', other.version, other.text));
   }
@@ -81,7 +82,7 @@ function workspaceFor(doc, job, dependencies) {
       const current = statSync(canonical);
       if (current.ino !== file.ino || current.dev !== file.dev) { truncated = true; return; }
       if (file.size > Math.min(remaining, 2 * 1024 * 1024) || documents.size >= 512) {
-        truncated = true;
+        truncated = limited = true;
         return;
       }
       remaining -= file.size;
@@ -120,6 +121,8 @@ function workspaceFor(doc, job, dependencies) {
     hasMarkdownDocument: uri => local(uri) && documents.has(uri.fsPath),
     openMarkdownDocument, allowed,
     get truncated() { return truncated; },
+    // Whether files were left out because there are too many.
+    get limited() { return limited; },
     async getAllMarkdownDocuments() {
       if (all) return all;
       const queue = [...workspacePaths];
@@ -134,7 +137,7 @@ function workspaceFor(doc, job, dependencies) {
           --budget;
         }
       }
-      if (budget <= 0) truncated = true;
+      if (budget <= 0) truncated = limited = true;
       return all = [...documents.values()];
     },
     async stat(uri) {
@@ -167,14 +170,17 @@ function validEdit(doc, {start, end}) {
   return valid(start) && valid(end) && doc.offsetAt(start) <= doc.offsetAt(end);
 }
 
-async function textChanges(workspace, edit) {
-  if (!edit?.documentChanges?.length || workspace.truncated) return;
+// Links to a moved file are right one by one. Other edits need all of their files.
+async function textChanges(workspace, edit, partly = false) {
+  if (!edit?.documentChanges?.length || (workspace.truncated && !partly)) return;
   const changes = [];
   for (const item of edit.documentChanges) {
-    // File moves use the Explorer's separate resource operation flow.
-    if (!item.textDocument) return;
+    if (item.kind === 'rename') continue;
     const doc = await workspace.openMarkdownDocument(URI.parse(item.textDocument.uri));
-    if (!doc || item.edits.some(e => !validEdit(doc, e.range))) return;
+    if (!doc || item.edits.some(e => !validEdit(doc, e.range))) {
+      if (partly) continue;
+      return;
+    }
     changes.push({
       uri: doc.uri, version: doc.version, digest: doc.digest,
       edits: item.edits.map(e => ({ ...e, range: clampRange(doc, e.range) })),
@@ -188,8 +194,9 @@ async function links(service, doc, workspace) {
   for (let link of (await service.getDocumentLinks(doc, token)).slice(0, 5000)) {
     if (!link.target) link = await service.resolveDocumentLink(link, token);
     if (!link?.target) continue;
-    const uri = URI.parse(link.target);
-    if (uri.scheme === 'https' || workspace.allowed(uri)) {
+    // The service has a command to show a folder. A plain address does it as well.
+    const uri = link.target.startsWith('command:revealInExplorer?') ? URI.from(link.data.href.path) : URI.parse(link.target);
+    if (['https', 'http', 'mailto'].includes(uri.scheme) || workspace.allowed(uri)) {
       result.push({ range: link.range, target: uri.toString(), tooltip: link.tooltip });
     }
   }
@@ -226,6 +233,24 @@ serve(async (doc, job, dependencies) => {
       case 'selection': return await service.getSelectionRanges(doc, params.positions, token);
       case 'highlights': return await service.getDocumentHighlights(doc, pos, token);
       case 'hover': return await service.getHover(doc, pos, token);
+      case 'fileReferences': return (await service.getFileReferences(URI.parse(params.uri), token)).slice(0, 5000);
+      case 'renames': {
+        const renames = params.renames.map(({ oldUri, newUri }) => ({ oldUri: URI.parse(oldUri), newUri: URI.parse(newUri) }));
+        const found = await service.getRenameFilesInWorkspaceEdit(renames, token);
+        return {
+          moved: found.participatingRenames.map(({ oldUri, newUri }) => ({ oldUri: oldUri.toString(), newUri: newUri.toString() })),
+          changes: await textChanges(workspace, found.edit, true), limited: workspace.limited,
+        };
+      }
+      case 'copied': return await service.prepareUpdatePastedLinks(doc, params.ranges, token);
+      case 'pasted': {
+        const edits = await service.getUpdatePastedLinksEdit(doc, params.edits, params.metadata, token);
+        return edits?.map(e => ({ ...e, range: clampRange(doc, e.range) }));
+      }
+      case 'organize': {
+        const edits = await service.organizeLinkDefinitions(doc, { removeUnused: true }, token);
+        return edits.map(e => ({ ...e, range: clampRange(doc, e.range) }));
+      }
       case 'validate': return (await service.computeDiagnostics(doc, settings.validation, token)).slice(0, 1000);
       case 'references':
       case 'definition': {
@@ -237,14 +262,22 @@ serve(async (doc, job, dependencies) => {
         const range = (await service.prepareRename(doc, pos, token))?.range;
         return range && validEdit(doc, range) ? range : undefined;
       }
-      case 'rename': return await textChanges(workspace, await service.getRenameEdit(doc, pos, params.newName, token));
+      case 'rename': {
+        // The address of a link is the name of a file, which moves too.
+        const edit = await service.getRenameEdit(doc, pos, params.newName, token);
+        const moves = edit?.documentChanges?.filter(item => item.kind === 'rename') ?? [];
+        return { changes: await textChanges(workspace, edit), moves: moves.map(({ oldUri, newUri }) => ({ oldUri, newUri })) };
+      }
       case 'actions': {
-        const diagnostics = await service.computeDiagnostics(doc, settings.validation, token);
-        const actions = await service.getCodeActions(doc, params.range, { diagnostics }, token);
+        const diagnostics = settings.validates ? await service.computeDiagnostics(doc, settings.validation, token) : [];
+        const only = params.only ? [params.only] : undefined;
+        const actions = await service.getCodeActions(doc, params.range, { diagnostics, only }, token);
         const results = [];
-        for (const action of actions.slice(0, 100)) {
-          const changes = await textChanges(workspace, action.edit);
-          if (changes) results.push({ title: action.title, kind: action.kind, changes });
+        for (const { title, kind, edit, command, disabled } of actions.slice(0, 100)) {
+          // The service names a new definition "def", so ask for a better name.
+          const renames = command?.command === 'vscodeMarkdownLanguageservice.rename' ? command.arguments[1] : undefined;
+          const changes = disabled ? undefined : await textChanges(workspace, edit);
+          if (changes || disabled) results.push({ title, kind, changes, renames, disabled: disabled?.reason });
         }
         return results;
       }

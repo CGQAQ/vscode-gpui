@@ -1167,6 +1167,23 @@ pub enum StatusPart {
 pub struct PasteSupport {
     pub path: Option<PathBuf>,
     pub language_id: Option<String>,
+    #[serde(flatten)]
+    pub all: PasteWays,
+    /// What the extensions of the app itself can do.
+    pub builtin: BuiltinPaste,
+}
+
+#[derive(Default, Debug, Deserialize)]
+#[serde(default)]
+pub struct BuiltinPaste {
+    #[serde(flatten)]
+    pub ways: PasteWays,
+    pub files: bool,
+}
+
+#[derive(Clone, Copy, Default, Debug, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PasteWays {
     pub can_copy: bool,
     pub can_paste: bool,
     pub plain: bool,

@@ -160,7 +160,8 @@ const docs = createDocuments({ comments: syntax, lookup, languageStatus, applyNo
   confirm: (...args) => ui.modalMessage(...args),
   setFormatters: values => menus.setFormatters(values),
   updateSetting: settings.service.$updateConfigurationOption,
-  openLink: (uri, beside, token) => openers.open(uri, undefined, { allowContributedOpeners: true, openToSide: beside }, token),
+  openLink: (uri, beside, token) => uri.scheme === 'mailto' ? ui.openExternal(uri, encodeURI(uri.toString(true)), true)
+    : openers.open(uri, undefined, { allowContributedOpeners: true, openToSide: beside, clicked: true }, token),
   workspace: init.workspace, ext, request, send, languages, activate, report, execute, snippetFiles, configuration });
 const ui = createUI({ ext, request, send, flushOutput, log, logLevel: init.logLevel, workspace: init.workspace, execute, dispatch,
   provided: id => trees.provided(id), extensions: init.extensions.allExtensions });
@@ -611,10 +612,11 @@ async function execute(id, args = [], current) {
   if (id === 'workbench.action.terminal.showQuickFixes') return terminals.quickFixes();
   if (id === 'workbench.action.terminal.newWithProfile') return terminals.chooseProfile();
   if (tasks.commands.has(id)) return tasks.commands.get(id)(args[0]);
-  if (id === 'editor.action.linkedEditing' && args[0]?.[0]?.scheme === 'file' && args[0][1]?.lineNumber) {
+  const takesPlace = id === 'editor.action.linkedEditing' || id === 'editor.action.rename';
+  if (takesPlace && args[0]?.[0]?.scheme === 'file' && args[0][1]?.lineNumber) {
     const [resource, { lineNumber, column }] = args[0];
     const selection = { startLineNumber: lineNumber, startColumn: column, endLineNumber: lineNumber, endColumn: column };
-    await docs.open(URI.revive(resource), true, { selection });
+    await docs.showTextDocument(URI.revive(resource), { selection });
     args = [];
   }
   // An extension that registers the same name takes its place.

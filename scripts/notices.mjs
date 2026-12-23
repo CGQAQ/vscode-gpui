@@ -13,7 +13,7 @@ const notices = [
   'The extension host retains npm package licenses under Resources/host/node_modules.',
   'The language services use vscode-css-languageservice, vscode-html-languageservice,',
   'vscode-json-languageservice, vscode-markdown-languageservice, markdown-it,',
-  'vscode-uri and vscode-languageserver-textdocument (MIT).',
+  'picomatch, vscode-uri and vscode-languageserver-textdocument (MIT).',
   'Their npm packages include license texts.',
   'The CSS and HTML formatters include js-beautify (MIT). See the CSS formatter source',
   'and vscode-html-languageservice/thirdpartynotices.txt for the license.',

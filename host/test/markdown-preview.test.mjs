@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileUri, fsPath, launch, project } from './helpers.mjs';
 
@@ -263,6 +263,20 @@ test('links to Markdown files can open an editor instead', async t => {
   assert.equal(selection.path, target.path);
   assert.equal(selection.anchor.line, 2);
   await h.stop();
+});
+
+test('links of a preview can open editors to the side', async t => {
+  const { h, edit } = await fixture(t, { files: { 'a.txt': 'text' }, settings: {
+    'markdown.links.openLocation': 'beside', 'markdown.preview.openMarkdownLinks': 'inEditor',
+  } });
+  edit('guide.md', '[text](a.txt)');
+  h.command('markdown.showPreview');
+  (await page(h)).send('openLink', { href: 'a.txt' });
+  const request = await h.next('open');
+  assert.equal(basename(request.path), 'a.txt');
+  assert.equal(request.column, -2);
+  h.result(request, undefined, false);
+  await h.stop(/Error: Cannot open .*a\.txt[^]*/);
 });
 
 test('a restored preview shows current unsaved content, and a double click opens the source line', async t => {

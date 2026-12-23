@@ -351,7 +351,7 @@ pub(super) async fn exercise(
         })
         .unwrap();
     wait_for!(
-        |app: &Workbench, _: &App| app.extension_paste.support.can_paste
+        |app: &Workbench, _: &App| app.extension_paste.support.all.can_paste
             && app
                 .active_path()
                 .is_some_and(|path| path.ends_with("plain.txt"))

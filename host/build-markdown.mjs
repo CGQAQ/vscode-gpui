@@ -27,10 +27,10 @@ const editor = 'vscode.markdown.editor';
 const editorSettings = /^markdown\.(?:editor\.(?:highlightActiveBlock|zoom|initialMode|renderWhitespace|quickSuggestions)|experimental\.)/;
 const editorCommand = id => id.startsWith('markdown.editor.') && !/\.insert(?:Link|Image)FromWorkspace$/.test(id);
 
-// Without a language server there is no trace of one. The others wait for
-// their features.
-const missing = /^markdown\.(?:trace\.server|server\.log|editor\.(?:drop|filePaste|pasteUrl|updateLinks)|updateLinks|copyFiles|occurrences)/;
-const missingCommand = /^(?:_markdown\.(?:copyImage|openImage|openFrontMatterSettings)|markdown\.(?:findAllFileReferences|editor\.insert\w+))$/;
+// Without a language server there is no trace of one. The commands wait for
+// the context menu of a page.
+const missing = /^markdown\.(?:trace\.server|server\.log)/;
+const missingCommand = /^_markdown\.(?:copyImage|openImage|openFrontMatterSettings)$/;
 
 // Code - OSS declares these in its extension for the grammar.
 const languages = [{

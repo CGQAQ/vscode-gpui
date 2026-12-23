@@ -8,6 +8,17 @@ import { decodeText } from './text-encoding.mjs';
 const limit = 16 * 1024 * 1024;
 const normalize = path => path.replace(/^[A-Z]:/, drive => drive.toLowerCase());
 
+// A new file can go into new folders. The ones above them must not be links.
+async function linked(path) {
+  for (let folder = dirname(path); ; folder = dirname(folder)) {
+    try {
+      return normalize(await realpath(folder)) !== folder;
+    } catch (error) {
+      if (error.code !== 'ENOENT' || folder === dirname(folder)) throw error;
+    }
+  }
+}
+
 // Simulate file identities in WorkspaceEdit order. Keep the original version
 // and bytes attached to the file, even across multiple renames. Only the
 // workbench commits the plan, after checking every snapshot again.
@@ -33,8 +44,8 @@ async function planResources(edits, { docs, versions, active, folders, filePath,
       break;
     }
     const folder = containingFolder(folders, path);
-    if (!folder || folder.uri.fsPath === path || normalize(await realpath(dirname(path))) !== dirname(path)) {
-      throw new Error('Expected a workspace file in an existing folder');
+    if (!folder || folder.uri.fsPath === path || await linked(path)) {
+      throw new Error('Expected a workspace file outside of linked folders');
     }
     const version = versions.get(path), doc = docs.get(path);
     if (version !== doc?.version) throw new Error('Document changed');

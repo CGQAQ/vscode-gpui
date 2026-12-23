@@ -6,6 +6,12 @@ const { constants } = require('node:fs');
 const registerLanguage = require('../builtin/language.cjs');
 const config = doc => v.workspace.getConfiguration('markdown', doc);
 const markdown = doc => doc.uri.scheme === 'file' && doc.languageId === 'markdown';
+const organize = v.CodeActionKind.Source.append('organizeLinkDefinitions');
+
+// Stands for the whole workspace in questions that no document asks.
+const everywhere = {
+  uri: v.Uri.parse('untitled:workspace.md'), languageId: 'markdown', version: 0, isClosed: false, getText: () => '',
+};
 
 function snapshot(extensions, doc, method) {
   const cfg = config(doc);
@@ -17,7 +23,7 @@ function snapshot(extensions, doc, method) {
   const ignored = cfg.get('validate.ignoredLinks');
   const open = [];
   let budget = 4 * 1024 * 1024, truncated = false;
-  const local = ['symbols', 'selection', 'fold', 'highlights', 'linkTarget'].includes(method);
+  const local = ['symbols', 'selection', 'fold', 'highlights', 'linkTarget', 'copied', 'pasted', 'organize'].includes(method);
   for (const other of local ? [] : v.workspace.textDocuments) {
     if (!markdown(other) || other === doc || !v.workspace.getWorkspaceFolder(other.uri)) continue;
     if (!budget || open.length >= 256) { truncated = true; break; }
@@ -30,7 +36,8 @@ function snapshot(extensions, doc, method) {
     uri: uri.toString(), encoding: v.workspace.getConfiguration('files', { uri, languageId: 'markdown' }).get('encoding'),
   }));
   return {
-    roots, open, truncated, extensions, settings: {
+    roots, open, truncated, extensions, everywhere: doc === everywhere, settings: {
+      validates: cfg.get('validate.enabled', false),
       suggest: cfg.get('suggest.paths.enabled', true),
       extensionStyle: cfg.get('preferredMdPathExtensionStyle', 'auto'),
       headerSuggestions: cfg.get('suggest.paths.includeWorkspaceHeaderCompletions', 'onDoubleHash'),
@@ -72,6 +79,7 @@ exports.registerFeatures = context => {
     watch: { glob: '**/*', matches: () => true },
   });
 
+  const span = ({ start, end }) => ({ start: position(start), end: position(end) });
   const location = item => new v.Location(v.Uri.parse(item.uri), range(item.range));
   async function locations(method, doc, pos, token, includeDeclaration) {
     const items = await query(doc, method, { position: position(pos), includeDeclaration }, token);
@@ -80,14 +88,18 @@ exports.registerFeatures = context => {
 
   // Do not apply stale offsets to another buffer which changed in the
   // meantime. The workbench rechecks versions and disk bytes on commit.
+  async function current(change) {
+    const uri = v.Uri.parse(change.uri);
+    const open = v.workspace.textDocuments.find(d => d.uri.toString() === uri.toString());
+    return open ? open.version === change.version : await matchesDisk(uri, change);
+  }
+
   async function workspaceEdit(changes) {
     if (!changes?.length) return;
     const result = new v.WorkspaceEdit();
     for (const change of changes) {
-      const uri = v.Uri.parse(change.uri);
-      const open = v.workspace.textDocuments.find(d => d.uri.toString() === uri.toString());
-      if (open ? open.version !== change.version : !await matchesDisk(uri, change)) return;
-      result.set(uri, change.edits.map(edit));
+      if (!await current(change)) return;
+      result.set(v.Uri.parse(change.uri), change.edits.map(edit));
     }
     return result;
   }
@@ -111,6 +123,7 @@ exports.registerFeatures = context => {
     }),
     v.languages.registerDocumentHighlightProvider(selector, {
       async provideDocumentHighlights(doc, pos, token) {
+        if (!config(doc).get('occurrencesHighlight.enabled', false)) return;
         const items = await query(doc, 'highlights', { position: position(pos) }, token);
         return items?.map(item => new v.DocumentHighlight(range(item.range), (item.kind ?? 1) - 1));
       },
@@ -121,34 +134,51 @@ exports.registerFeatures = context => {
         if (value) return range(value);
       },
       async provideRenameEdits(doc, pos, newName, token) {
-        const changes = await query(doc, 'rename', { position: position(pos), newName }, token);
-        return workspaceEdit(changes);
+        const found = await query(doc, 'rename', { position: position(pos), newName }, token);
+        const edit = await workspaceEdit(found?.changes);
+        for (const { oldUri, newUri } of edit ? found.moves : []) edit.renameFile(v.Uri.parse(oldUri), v.Uri.parse(newUri));
+        return edit;
       },
     }),
     v.languages.registerWorkspaceSymbolProvider({
       async provideWorkspaceSymbols(search, token) {
-        const doc = v.workspace.textDocuments.find(markdown);
-        if (!doc) return;
-        const items = await query(doc, 'workspaceSymbols', { query: search }, token);
+        const items = await query(everywhere, 'workspaceSymbols', { query: search }, token);
         return items?.map(item => new v.SymbolInformation(item.name, item.kind - 1, '', location(item.location)));
       },
     }),
     v.languages.registerCodeActionsProvider(selector, {
       async provideCodeActions(doc, selection, ctx, token) {
-        const actions = await query(doc, 'actions', {
-          range: { start: position(selection.start), end: position(selection.end) },
-        }, token);
+        if (ctx.only && v.CodeActionKind.Source.contains(ctx.only)) {
+          const action = new v.CodeAction(v.l10n.t('Organize link definitions'), organize);
+          action.doc = doc;
+          return [action];
+        }
+        const actions = await query(doc, 'actions', { range: span(selection), only: ctx.only?.value }, token);
         const result = [];
         for (const item of actions ?? []) {
           const kind = new v.CodeActionKind(item.kind);
           if (ctx.only && !ctx.only.contains(kind)) continue;
           const action = new v.CodeAction(item.title, kind);
           action.edit = await workspaceEdit(item.changes);
-          if (action.edit) result.push(action);
+          if (item.disabled) action.disabled = { reason: item.disabled };
+          if (item.renames) {
+            const { line, character } = item.renames;
+            action.command = { command: 'editor.action.rename', title: '', arguments: [[doc.uri, new v.Position(line, character)]] };
+          }
+          if (action.edit || action.disabled) result.push(action);
         }
         return result;
       },
-    }, { providedCodeActionKinds: [v.CodeActionKind.QuickFix, v.CodeActionKind.Refactor] }),
+      async resolveCodeAction(action, token) {
+        const { doc } = action;
+        const edits = doc && await query(doc, 'organize', {}, token);
+        if (edits) {
+          action.edit = new v.WorkspaceEdit();
+          action.edit.set(doc.uri, edits.map(edit));
+        }
+        return action;
+      },
+    }, { providedCodeActionKinds: [organize, v.CodeActionKind.QuickFix, v.CodeActionKind.Refactor] }),
   );
-  return query;
+  return { query, span, everywhere, current };
 };
