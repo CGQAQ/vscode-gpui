@@ -11,6 +11,7 @@ import { createSavePipeline } from './save.mjs';
 import { documentSettings } from './settings.mjs';
 import { createLanguage } from './language.mjs';
 import { createVirtualDocuments } from './virtual-documents.mjs';
+import { createTexts, isUntitled, keyOf, resourceOf } from './texts.mjs';
 import { createDiffDocuments } from './diff-documents.mjs';
 import { createDecorations } from './decorations.mjs';
 import { EditPositions } from './text-edits.mjs';
@@ -67,7 +68,7 @@ const eol = crlf => crlf ? '\r\n' : '\n';
 
 function addDocument(doc, isReadonly = false) {
   return {
-    uri: URI.file(doc.path), versionId: doc.version, lines: doc.text.split(/\r\n|\r|\n/), EOL: eol(doc.crlf),
+    uri: resourceOf(doc.path), versionId: doc.version, lines: doc.text.split(/\r\n|\r|\n/), EOL: eol(doc.crlf),
     languageId: doc.languageId, isDirty: doc.dirty, encoding: doc.encoding, isReadonly,
   };
 }
@@ -250,7 +251,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   const docs = new Map();
   const diffDocuments = createDiffDocuments({ docs, add: addDocument, update: updateDocument });
   const snippetContext = (positions, path, ...offsets) => {
-    const { languageId, indentation } = docs.get(path) ?? {}, context = positions.snippetContext(path, ...offsets);
+    const { languageId, indentation } = texts.get(path) ?? {}, context = positions.snippetContext(path, ...offsets);
     const currentWord = lookup.word(languageId, context.currentLine, context.column)?.word;
     return { ...context, currentWord, workspace, languageId, indentation, comments: comments.get(languageId) };
   };
@@ -259,7 +260,11 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   const activating = new Set();
   const virtual = createVirtualDocuments({ ext, activate, change, modelChanges, send, request, applyEdits, labels,
     configuration, languages, activateLanguage, saveAsPrompt, invalidate: () => apiQueries.invalidate() });
-  const virtualEditor = id => id?.startsWith('virtual:') && virtual.get(id.slice(8)) || undefined;
+  // Tabs of extensions' documents are called `virtual:` and the URI, which
+  // is also the key of the document.
+  const editorKey = id => id?.startsWith('virtual:') ? id.slice(8) : id;
+  const virtualEditor = id => id ? virtual.get(editorKey(id)) : undefined;
+  const texts = createTexts(docs, virtual);
   // Providers and workspace edits address models by path. Editor RPCs address
   // a particular view of that model, even when several panes show one file.
   let active = null;
@@ -273,13 +278,13 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   let layout;
   let legacyTextTab;
   let visible = new Map();
-  const decorations = createDecorations({ docs, send, fileTarget });
+  const decorations = createDecorations({ docs: texts, send, fileTarget: id => fileTarget(id) ?? textTarget(id) });
   const formatting = createFormatting({
-    ext, docs, active: () => active, activate, providers, edit, options, send, request, configuration,
+    ext, docs: texts, active: () => editorKey(active), activate, providers, edit, options, send, request, configuration,
     extensions, update: updateSetting, confirm, setFormatters, languageStatus: languageStatus.service,
   });
   const workspaceSymbols = createWorkspaceSymbols({ ext, activate, send });
-  const context = { ext, docs, active: () => active, activate, providers, send, configuration };
+  const context = { ext, docs: texts, active: () => editorKey(active), activate, providers, send, configuration };
   const documentSymbols = createDocumentSymbols(context);
   const selectionRanges = createSelectionRanges(context);
   const documentColors = createDocumentColors({ ...context, configuration });
@@ -288,7 +293,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   const { scopes: syntaxScopes, ...syntaxTokens } = createSyntaxTokens({
     request, languages, extensions, grammars, configuration,
     model(uri) {
-      if (uri.scheme !== 'file') return virtual.get(uri.toString()) ?? cellDocument?.(uri);
+      if (uri.scheme !== 'file') return texts.get(keyOf(uri)) ?? cellDocument?.(uri);
       if (uri.query || uri.fragment || URI.file(uri.fsPath).toString() !== uri.toString()) return;
       return docs.get(uri.fsPath) ?? diffDocuments.get(uri.fsPath);
     },
@@ -341,11 +346,16 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     return { path, tabId: view?.targeted || layout?.paths.get(path)?.shared ? view?.tabId : undefined };
   }
 
+  function textTarget(id) {
+    const doc = visible.has(id) && !id.startsWith('diff:') && virtualEditor(id);
+    return doc ? { path: keyOf(doc.uri) } : undefined;
+  }
+
   function editorDocument(id) {
     if (!id.startsWith('diff:')) return virtualEditor(id) ?? docs.get(fileViews.get(id)?.path ?? id);
     const diff = diffViews.get(id);
     if (!diff) return;
-    if (diff.uri.scheme !== 'file') return virtual.get(diff.modified);
+    if (diff.uri.scheme !== 'file') return docs.get(diff.modified) ?? virtual.get(diff.modified);
     if (diff.uri.authority || diff.uri.query || diff.uri.fragment) return;
     // A local comparison can display a file that already has a live model.
     // Reuse its URI without giving the read-only editor a writable file ID.
@@ -391,7 +401,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
         const ranges = measured || cached || (live ? [] : [new PositionOffsetTransformer(doc.text).textLength.toRange()]);
         viewports.set(id, { tabId, ranges });
         (delta.addedEditors ??= []).push({
-          id, documentUri: doc.uri ?? URI.file(doc.path), options: editorOptions(doc), editorPosition,
+          id, documentUri: doc.uri ?? resourceOf(doc.path), options: editorOptions(doc), editorPosition,
           selections: selections(view?.cursor ?? doc), visibleRanges: ranges,
         });
       } else if (visible.get(id) !== editorPosition) moved[id] = editorPosition;
@@ -557,7 +567,8 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
       && next.originalIndentSize === old.originalIndentSize && next.lineNumbers === old.lineNumbers
       && next.cursorStyle === old.cursorStyle) return;
     for (const id of visible.keys()) {
-      if (editorDocument(id)?.path === doc.path) {
+      const shown = editorDocument(id);
+      if (shown === doc || (doc.path && shown?.path === doc.path)) {
         await ext.ExtHostEditors.$acceptEditorPropertiesChanged(id, { options: next, selections: null, visibleRanges: null });
       }
     }
@@ -577,7 +588,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
 
   async function document(event) {
     const { path, text, version } = event;
-    const uri = URI.file(path);
+    const uri = resourceOf(path);
     const prev = docs.get(path);
     if (prev && prev.version > version) return;
     event.encoding ??= 'utf8';
@@ -639,8 +650,18 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     activation.finally(() => activating.delete(activation));
   }
 
+  // New files without a name belong to the editor, so requests treat them
+  // like files. Those that an extension creates are documents of the host.
+  function ownKey(resource) {
+    const uri = URI.revive(resource);
+    const key = keyOf(uri);
+    if (uri.scheme === 'file' || docs.has(key)) return key;
+  }
+
+  const opens = uri => !!ownKey(uri) || !!virtual.get(uri.toString()) || virtual.supports(uri.scheme);
+
   async function openFile(resource, show, options) {
-    const path = filePath(resource);
+    const path = ownKey(resource) ?? filePath(resource);
     const column = targetColumn(options?.position);
     const preview = typeof options?.pinned === 'boolean' ? !options.pinned : undefined;
     const existing = docs.get(path);
@@ -673,11 +694,12 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   }
 
   async function open(resource, show = false, options) {
+    if (!show && !ownKey(resource)) return keyOf(await virtual.open(resource));
     return (await openFile(resource, show, options)).path;
   }
 
   async function showTextDocument(resource, opts, current = () => true) {
-    if (resource.scheme !== 'file') return virtual.show(resource, opts);
+    if (!ownKey(resource)) return virtual.show(resource, opts);
     const { path, tabId, column } = await openFile(resource, true, opts);
     if (!current()) return;
     // The returned tab may be unfocused. Never redirect a stale open
@@ -707,6 +729,14 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     return id;
   }
 
+  // The commands that open something give their options alone or as a pair
+  // with the column.
+  function show(resource, options, label) {
+    if (!ownKey(resource)) return virtual.show(resource, options, label);
+    const [position, opts] = Array.isArray(options) ? options : [options?.position, options];
+    return showTextDocument(URI.revive(resource), { ...opts, position });
+  }
+
   function editEditor(id, version, edits, opts) {
     if (virtualEditor(id)) return edit(id, version, edits, opts);
     const target = fileTarget(id);
@@ -717,19 +747,17 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     const participant = saves.participant();
     if (participant && participant.current().path !== path) return false;
     const provider = virtualEditor(path);
-    if (provider) {
-      if (!provider.writable || !provider.displayed || provider.version !== version) return false;
-      const { text, crlf, spans } = editTransaction(provider.text, edits, opts.setEndOfLine, provider.uri.path, provider.crlf);
-      if (text === provider.text && (crlf === undefined || crlf === provider.crlf)) return true;
+    path = editorKey(path);
+    const doc = provider ?? docs.get(path);
+    if (!doc || doc.version !== version || (provider && (!provider.writable || !provider.displayed))) return false;
+    const { text, tabstops, crlf, spans } = editTransaction(doc.text, edits, opts.setEndOfLine, path, doc.crlf,
+      { format: opts.format, minimal: opts.format || opts.minimal });
+    if (text === doc.text && !tabstops && (crlf === undefined || crlf === doc.crlf)) return true;
+    if (provider && !tabstops && !opts.selection && !opts.format) {
       return (await request({
         type: 'workspaceEdit', changes: [], virtualChanges: [virtual.edit(provider, text, crlf, spans)],
       })).ok;
     }
-    const doc = docs.get(path);
-    if (!doc || doc.version !== version) return false;
-    const { text, tabstops, crlf, spans } = editTransaction(doc.text, edits, opts.setEndOfLine, path, doc.crlf,
-      { format: opts.format, minimal: opts.format || opts.minimal });
-    if (text === doc.text && !tabstops && (crlf === undefined || crlf === doc.crlf)) return true;
     const result = await request({
       type: 'edit', path, version, text, crlf, tabstops, spans, format: opts.format, selection: opts.selection, saveSession: participant?.session,
       tabId: opts.tabId ?? (path === active && (tabstops || opts.selection) ? fileTarget(activeEditor)?.tabId : undefined),
@@ -775,6 +803,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
 
   async function setLanguage(path, languageId) {
     const doc = docs.get(path);
+    if (!doc && virtual.get(path)) return virtual.setLanguage(resourceOf(path), languageId);
     if (!doc || !languages.has(languageId)) throw new Error('Unknown document or language');
     if (doc.languageId === languageId) return;
     await document({ ...doc, active: path === active, languageId, explicitLanguage: true });
@@ -782,12 +811,12 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   }
 
   const snippetCommands = createSnippetCommands({
-    docs, languages, selections, sameSelections, snippetFiles, request, send, editEditor, setLanguage,
-    focused: () => ({ path: active, editor: activeEditor }),
+    docs: texts, languages, selections, sameSelections, snippetFiles, request, send, editEditor, setLanguage,
+    focused: () => ({ path: editorKey(active), editor: activeEditor }),
   });
 
   function providers(registry, doc, recursive = false) {
-    const uri = doc.uri ?? URI.file(doc.path);
+    const uri = doc.uri ?? resourceOf(doc.path);
     const matches = [];
     for (const [handle, selector] of registry) {
       const rank = score(selector, uri, doc.languageId, true);
@@ -803,11 +832,12 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
 
   async function save(path = active) {
     if (saves.participant() || diffDocuments.get(path)) return false;
-    if (path?.startsWith('virtual:')) return virtual.save(virtualEditor(path));
+    if (virtualEditor(path)) return virtual.save(virtualEditor(path));
+    if (isUntitled(path)) return !!docs.has(path) && (await saveAsPrompt({ kind: 'text', path, version: docs.get(path).version })).ok;
     return !!path && !path.startsWith('diff:') && (await request({ type: 'saveRequest', path })).ok;
   }
 
-  const versionsOfDocuments = () => new Map([...docs].map(([p, d]) => [p, d.version]));
+  const versionsOfDocuments = texts.versions;
   const encodingAt = path => fileEncodings(configuration, containingFolder(folders, path))(path);
   // Zero turns the listeners off. The editor cancels an operation that takes
   // longer than fifteen seconds, so leave time for the edits themselves.
@@ -876,14 +906,14 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     const providerGroups = new Map();
     for (const e of edits) {
       if (!e.textEdit || e.metadata?.needsConfirmation || !e.resource?.scheme) return false;
-      if (e.resource.scheme !== 'file') {
+      const path = ownKey(e.resource);
+      if (!path) {
         const doc = virtual.get(URI.revive(e.resource).toString());
         if (!doc?.writable || (!doc.displayed && !doc.draft) || (e.versionId != null && e.versionId !== doc.version)) return false;
         if (!providerGroups.has(doc)) providerGroups.set(doc, []);
         providerGroups.get(doc).push(e.textEdit);
         continue;
       }
-      const path = filePath(e.resource);
       if (e.versionId != null && e.versionId !== versions.get(path)) return false;
       if (!groups.has(path)) groups.set(path, []);
       groups.get(path).push(e.textEdit);
@@ -939,9 +969,9 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
 
   const {
     language, cancelLookup, invalidateLookup, services, unregister, hierarchies, renameSuggestions, linkedEditing, api, runApi,
-    actionProviders, apiQueries, hovers, codeActions, editorFeatures,
+    actionProviders, apiQueries, hovers, codeActions, editorFeatures, placeTexts,
   } = createLanguage({
-    ...context, request, execute, open, virtual, applyEdits, background, workspaceSymbols, formatting, edit, selections, sameSelections, lookup, fromDisk, snippetFiles,
+    ...context, request, execute, open, applyEdits, background, workspaceSymbols, formatting, edit, selections, sameSelections, lookup, fromDisk, snippetFiles, opens, readText: virtual.read,
   });
   const transfers = createTransferEdits({ folders, ...context, request, applyEdits, selections, sameSelections, endpoints, versionsOfDocuments });
   queries.push(apiQueries, transfers, renameSuggestions, codeActions, editorFeatures);
@@ -949,16 +979,16 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
 
   return {
     async saveAll() {
-      const dirty = [...docs].filter(([, doc]) => doc.dirty).map(([id]) => id);
+      const dirty = [...docs].filter(([id, doc]) => doc.dirty && !isUntitled(id)).map(([id]) => id);
       for (const doc of virtual.dirty()) dirty.push('virtual:' + doc.uri.toString());
       return (await Promise.all(dirty.map(id => save(id)))).every(Boolean);
     },
     prepareCopy: transfers.prepareCopy, clearCopy: transfers.clearCopy,
     paste: transfers.paste, drop: transfers.drop, automaticPaste: transfers.automaticPaste,
     activeDocument: () => docs.get(active) ?? virtualEditor(active), speechTarget,
-    virtual, showTextDocument, text: path => docs.get(path)?.text,
+    virtual, show, showTextDocument, text: path => docs.get(path)?.text,
     encodingAt,
-    openFiles: () => new Map([...docs].map(([path, doc]) => [path, doc.text])),
+    openFiles: () => new Map([...docs].filter(([id]) => !isUntitled(id)).map(([path, doc]) => [path, doc.text])),
     editorDocument, visibleEditors: () => visible, diffTab: id => diffViews.get(id), diffDocument: diffDocuments.get,
     editorTabId: id => editorTabId(id) ?? (legacyTextTab?.path === id ? legacyTextTab.id : undefined),
     syncEditors, saves,
@@ -972,7 +1002,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     formatting, format: formatting.format,
     focusLost: () => saves.focusLost(active),
     hasSelection() {
-      const { anchor, activePosition } = docs.get(active) ?? {};
+      const { anchor, activePosition } = texts.get(editorKey(active)) ?? {};
       return !!activePosition && !!anchor && (anchor.line !== activePosition.line || anchor.character !== activePosition.character);
     },
     save, open, completions, inline, signatures, documentSymbols, workspaceSymbols,
@@ -987,12 +1017,12 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
       workspaceSymbols.cancel();
       hierarchies.dismiss();
     },
-    has: path => docs.has(path), isDirty: path => docs.get(path)?.dirty,
-    activeFile: () => docs.get(active)?.path,
+    opens, placeTexts, owns: uri => !!ownKey(uri), has: path => docs.has(path), isDirty: path => docs.get(path)?.dirty,
+    activeFile: () => isUntitled(active) ? undefined : docs.get(active)?.path,
     events: {
       document, diffDocument: diffDocuments.stage, selection: acceptSelection, visibleRanges: acceptVisibleRanges,
       async editorOptions({ path, version, indentation, lineNumbers, cursorStyle: cursor }) {
-        const doc = docs.get(path);
+        const doc = docs.get(path) ?? virtual.get(path);
         if (!doc || doc.version !== version) return;
         const previous = { ...doc };
         doc.indentation = indentation ?? doc.indentation;
@@ -1001,6 +1031,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
         await updateEditorOptions(doc, previous);
       },
       virtualChanged: virtual.changed,
+      virtualLanguage: ({ uri, languageId }) => virtual.setLanguage(URI.parse(uri, true), languageId),
       virtualSelection: event => acceptSelection({ ...event, path: 'virtual:' + event.uri }),
       blur: () => focus(null),
       async close({ path }) {
@@ -1011,7 +1042,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
             view.modelClosed = true;
             pendingViewports.delete(view);
           }
-          const delta = { removedDocuments: [URI.file(path)] };
+          const delta = { removedDocuments: [resourceOf(path)] };
           diffDocuments.restore(path, delta);
           await focus(path === active ? null : activeEditor, delta);
         }
@@ -1028,8 +1059,8 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
       ...virtual.services,
       MainThreadLanguages: {
         async $changeLanguage(resource, languageId) {
-          if (resource.scheme === 'untitled') return virtual.setDraftLanguage(URI.revive(resource), languageId);
-          return setLanguage(filePath(resource), languageId);
+          const path = ownKey(resource);
+          return path ? setLanguage(path, languageId) : virtual.setLanguage(URI.revive(resource), languageId);
         },
         ...languageStatus.service,
         ...syntaxTokens,
@@ -1037,22 +1068,20 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
       MainThreadDocuments: {
         $tryCreateDocument: options => virtual.createDraft(options),
         async $tryOpenDocument(uri, options) {
-          if (uri.scheme !== 'file') return virtual.open(uri, options);
+          if (uri.scheme !== 'file') return ownKey(uri) ? uri : virtual.open(uri, options);
           // showTextDocument(uri) first asks for the model without column
           // information. Preserve the pane selection even when an empty
           // group has focus and only its neighbours contain visible editors.
           const encoding = openEncoding(options?.encoding);
           return URI.file(await open(uri, false, { encoding, background: encoding !== undefined || layout?.hasVisibleEditors }));
         },
-        $trySaveDocument: uri => save(uri.scheme === 'file' ? filePath(uri) : 'virtual:' + URI.revive(uri).toString()),
+        $trySaveDocument: uri => save(keyOf(URI.revive(uri))),
       },
       MainThreadTextEditors: {
         ...decorations.services,
         $trySetOptions(id, options) {
-          const target = fileTarget(id);
-          if (target) return send({ type: 'editorOptions', ...target, version: docs.get(target.path).version, options });
-          const doc = visible.has(id) && virtualEditor(id);
-          if (doc && options.cursorStyle) send({ type: 'cursorStyle', uri: doc.uri.toString(), model: doc.model, style: options.cursorStyle });
+          const target = fileTarget(id) ?? textTarget(id);
+          if (target) send({ type: 'editorOptions', ...target, version: texts.get(target.path).version, options });
         },
         $tryApplyEdits: editEditor,
         $tryInsertSnippet(id, version, template, ranges, options) {
@@ -1064,7 +1093,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
         async $tryShowEditor(id, position) {
           if (!visible.has(id)) return;
           const doc = editorDocument(id);
-          if (doc) await showTextDocument(doc.uri ?? URI.file(doc.path), { position, preserveFocus: false });
+          if (doc) await showTextDocument(doc.uri ?? resourceOf(doc.path), { position, preserveFocus: false });
         },
         async $tryHideEditor(id) {
           if (!visible.has(id)) return;

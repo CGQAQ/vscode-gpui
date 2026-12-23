@@ -1,6 +1,6 @@
 import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cancellation.js';
-import { URI } from 'vs/base/common/uri.js';
 import { pattern } from './language-rules.mjs';
+import { resourceOf } from './texts.mjs';
 
 // Finds the names that belong to the one at the cursor. The editor changes
 // them itself while the user types.
@@ -18,7 +18,7 @@ export function createLinkedEditing({ ext, docs, activate, providers, send }) {
     for (const handle of providers(registry, doc)) {
       try {
         const result = await ext.ExtHostLanguageFeatures.$provideLinkedEditingRanges(
-          handle, URI.file(doc.path), position, token);
+          handle, resourceOf(doc.path), position, token);
         if (token.isCancellationRequested || !fresh(doc)) return;
         if (result?.ranges.length && registry.has(handle)) return result;
       } catch (error) {

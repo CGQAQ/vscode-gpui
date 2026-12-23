@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.425.0
+
+New files that you have not saved get the features of their language as soon as you choose one: suggestions, parameters, hovers, links, definitions, references, renaming, quick fixes, formatting, problems, semantic colors, inlay hints, code lenses, linked names, folding and **Outline**. JavaScript, TypeScript, JSON, CSS and HTML work there without an extension.
+
+Files that an extension fetches from elsewhere, such as from a server or an archive, get the same features. Definitions and references lead from one of them to another, and the view below a line shows places in files that are not open.
+
+Extensions see new files as documents. They can read and change them, color their text, choose their language and ask to save them.
+
+The status bar shows the position, indentation and language of files from extensions. Their right-click menu has the commands of other files, and you can choose another language for them.
+
+`breadcrumbs.showInUntitledFiles` shows symbols in the breadcrumbs of new files.
+
 ## 0.424.0
 
 The Markdown preview is now the one of VS Code. The editor and the preview scroll together in both directions, code blocks have colors, and links to headings and other files work. The [Markdown guide](docs/markdown.md) lists the commands and settings.

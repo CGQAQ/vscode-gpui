@@ -105,7 +105,7 @@ impl DocumentRangeSemanticTokensProvider for Provider {
                 .read(cx)
                 .tabs
                 .iter()
-                .filter_map(Tab::doc)
+                .filter_map(Tab::text)
                 .find(|doc| doc.editor.entity_id() == self.editor)
                 .and_then(|doc| {
                     LanguageRegistry::singleton().language(document::grammar(doc.language()))

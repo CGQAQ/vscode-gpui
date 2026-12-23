@@ -1,6 +1,6 @@
 # Breadcrumbs
 
-The row above the text of a file shows where you are: the folders, the file and the symbols around the cursor, such as a class and a method in it. If the cursor is in no symbol, the row ends with `…`. Files show symbols when an extension provides them.
+The row above the text of a file shows where you are: the folders, the file and the symbols around the cursor, such as a class and a method in it. If the cursor is in no symbol, the row ends with `…`. Files show symbols when an extension provides them. Files that an extension fetches from elsewhere show their name and symbols, but no list of folders.
 
 ## Go somewhere else
 
@@ -54,6 +54,7 @@ Ctrl+Shift+. was the key of **Replace with Next Value**. As in VS Code, that com
 | `breadcrumbs.symbolSortOrder` | Sort the list of symbols by `position`, `name` or `type` |
 | `breadcrumbs.icons` | Icons in front of files and symbols |
 | `breadcrumbs.symbolPathSeparator` | The text between names that **Copy Breadcrumbs Path** copies |
+| `breadcrumbs.showInUntitledFiles` | Whether new files that you have not saved show symbols too. It is off at first. |
 | `breadcrumbs.showClasses`, `breadcrumbs.showMethods` and so on | Which kinds of symbols the row and its lists show. Hiding a kind also hides what is in it |
 
 All of these can have other values for one language.

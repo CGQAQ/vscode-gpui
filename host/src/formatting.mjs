@@ -1,10 +1,10 @@
 import { CancellationToken } from 'vs/base/common/cancellation.js';
-import { URI } from 'vs/base/common/uri.js';
 import { Range } from 'vs/editor/common/core/range.js';
 import { isDeepStrictEqual } from 'node:util';
 import { EditPositions } from './text-edits.mjs';
 import { documentSettings } from './settings.mjs';
 import { createDefaultFormatter } from './default-formatter.mjs';
+import { resourceOf } from './texts.mjs';
 
 const documentCommand = '_executeFormatDocumentProvider';
 const rangeCommand = '_executeFormatRangeProvider';
@@ -102,7 +102,7 @@ export function createFormatting({ ext, docs, active, activate, providers, edit,
     const { problem } = handles.length ? defaults.analyze(doc, handles.map(describe)) : {};
     if (problem) languageStatus.$setLanguageStatus(conflict, {
       id: 'formatter.conflict', name: 'Formatter Conflicts', source: '', severity: 3, label: 'Formatting', detail: problem,
-      selector: [{ language: doc.languageId, pattern: URI.file(doc.path).fsPath }],
+      selector: [{ language: doc.languageId, pattern: resourceOf(doc.path).fsPath }],
       command: { id: configure, title: 'Configure...', arguments: [doc.path] },
     });
     else languageStatus.$removeLanguageStatus(conflict);
@@ -118,7 +118,7 @@ export function createFormatting({ ext, docs, active, activate, providers, edit,
     ? settings : { tabSize: options.tabSize, insertSpaces: options.insertSpaces };
 
   function provide(handle, doc, range, settings, selectionOnly = false, token = none) {
-    const uri = URI.file(doc.path);
+    const uri = resourceOf(doc.path);
     const opts = optionsFor(doc, settings);
     if (documents.has(handle)) return features.$provideDocumentFormattingEdits(handle, uri, opts, token);
     if (selectionOnly && multiple.has(handle)) {
@@ -132,7 +132,7 @@ export function createFormatting({ ext, docs, active, activate, providers, edit,
   // Join two such ranges and ask again until no edits overlap.
   async function provideRanges(handle, doc, targets, settings, token = none) {
     if (multiple.has(handle)) {
-      return features.$provideDocumentRangesFormattingEdits(handle, URI.file(doc.path), targets, optionsFor(doc, settings), token);
+      return features.$provideDocumentRangesFormattingEdits(handle, resourceOf(doc.path), targets, optionsFor(doc, settings), token);
     }
     const compute = async range => ({ range, edits: await provide(handle, doc, range, settings, true, token) ?? [] });
     const results = [];
@@ -267,7 +267,7 @@ export function createFormatting({ ext, docs, active, activate, providers, edit,
   // API queries return internal TextEdit DTOs for the upstream converter.
   // They can target a background file and never apply the proposed edits.
   async function execute(id, resource, rangeOrOptions, settings) {
-    const doc = docs.get(URI.revive(resource).fsPath);
+    const doc = docs.at(resource);
     if (!doc) return;
     const rangeOnly = id === rangeCommand;
     const range = rangeOnly ? Range.lift(rangeOrOptions) : undefined;

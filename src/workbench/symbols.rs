@@ -140,19 +140,15 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let doc = self.tabs.get(self.active).and_then(Tab::doc);
+        let doc = self.tabs.get(self.active).and_then(Tab::text);
         let Some((path, version)) = doc
-            .and_then(|doc| Some((doc.path.clone()?, doc.version)))
+            .and_then(|doc| Some((doc.key()?.to_owned(), doc.version)))
             .filter(|_| self.host.is_some())
         else {
             if self.picker.is_some() {
                 self.dismiss(window, cx);
             }
-            self.message(
-                "info",
-                "Open a saved file and load a symbol provider first.",
-                cx,
-            );
+            self.message("info", "Open a file and load a symbol provider first.", cx);
             return;
         };
         if self.picker.is_some() {

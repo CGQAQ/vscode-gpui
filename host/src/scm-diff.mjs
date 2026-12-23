@@ -1,6 +1,7 @@
 // Resource actions stay bound to their SCM provider. For the active editor
 // also offer matching standalone providers contributed by extensions.
 import { createDiffInformation } from './scm-diff-info.mjs';
+import { resourceOf } from './texts.mjs';
 import { basename } from 'node:path';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { extUriBiasedIgnorePathCase } from 'vs/base/common/resources.js';
@@ -84,7 +85,7 @@ export function createScmDiff({ ext, docs, request, send, diff, providers, watch
   async function active() {
     const doc = docs.activeDocument();
     if (!doc?.path && !doc?.uri) return notice('Open a file to compare it with source control.');
-    const uri = doc.uri ?? URI.file(doc.path);
+    const uri = doc.uri ?? resourceOf(doc.path);
     return compare(uri, choices(uri, doc.languageId));
   }
 

@@ -545,6 +545,12 @@ const SETTINGS: &[Setting] = &[
         help: "The text between symbols that Copy Breadcrumbs Path puts on the clipboard.",
         values: &[".", "::", "/", "#"],
     },
+    Setting {
+        key: "breadcrumbs.showInUntitledFiles",
+        title: "Breadcrumbs · Show In Untitled Files",
+        help: "Show the symbols around the cursor in new files that you have not saved too.",
+        values: &["false", "true"],
+    },
     crumb_kind!("breadcrumbs.showFiles", "Files"),
     crumb_kind!("breadcrumbs.showModules", "Modules"),
     crumb_kind!("breadcrumbs.showNamespaces", "Namespaces"),

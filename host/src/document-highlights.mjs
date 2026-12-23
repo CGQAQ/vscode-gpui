@@ -7,6 +7,7 @@ import { DocumentHighlightKind as Kind } from 'vs/editor/common/languages.js';
 import { EditPositions } from './text-edits.mjs';
 import { isLocalResource } from './webview-uri.mjs';
 import { documentSettings } from './settings.mjs';
+import { resourceOf } from './texts.mjs';
 
 const limit = 5000;
 const origin = { line: 0, character: 0 };
@@ -88,7 +89,7 @@ export function createDocumentHighlights({ ext, docs, active, activate, provider
           !Number.isSafeInteger(peer.version) || peer.version < 0) continue;
       const doc = docs.get(peer.path);
       if (!doc || doc.version !== peer.version) continue;
-      const uri = URI.file(peer.path);
+      const uri = resourceOf(peer.path);
       if (!isLocalResource(uri)) continue;
       seen.add(peer.path);
       result.push({ uri, path: doc.path, version: doc.version, text: doc.text, languageId: doc.languageId });
@@ -129,7 +130,7 @@ export function createDocumentHighlights({ ext, docs, active, activate, provider
   }
 
   async function queryMultiple(doc, position, state) {
-    const uri = URI.file(doc.path);
+    const uri = resourceOf(doc.path);
     // The multi-file API always takes the first defined result. Each provider
     // sees its own matching subset of peers, which can itself be empty.
     for (const handle of providers(multi, doc)) {
@@ -144,7 +145,7 @@ export function createDocumentHighlights({ ext, docs, active, activate, provider
   }
 
   async function query(doc, position, options, state) {
-    const uri = URI.file(doc.path);
+    const uri = resourceOf(doc.path);
     const handles = providers(registry, doc);
     const ask = handle => provide(registry, handle, state, token =>
       ext.ExtHostLanguageFeatures.$provideDocumentHighlights(handle, uri, position, token));
@@ -224,7 +225,7 @@ export function createDocumentHighlights({ ext, docs, active, activate, provider
     },
     async execute(resource, position) {
       const uri = URI.revive(resource);
-      const doc = uri?.scheme === 'file' && docs.get(uri.fsPath);
+      const doc = docs.at(uri);
       if (!doc) return;
       // Explicit API queries remain single-file, even with occurrences off.
       await activate('onLanguage:' + doc.languageId);

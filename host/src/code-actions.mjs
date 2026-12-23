@@ -4,9 +4,9 @@ import { Selection } from 'vs/editor/common/core/selection.js';
 import {
   CodeActionAutoApply, CodeActionCommandArgs, CodeActionKind, filtersAction, mayIncludeActionsOfKind,
 } from 'vs/editor/contrib/codeAction/common/types.js';
-import { URI } from 'vs/base/common/uri.js';
 import { editorQueries } from './editor-queries.mjs';
 import { documentSettings } from './settings.mjs';
+import { resourceOf } from './texts.mjs';
 
 const none = CancellationToken.None;
 const Invoke = 1, Auto = 2;
@@ -207,7 +207,7 @@ export function createCodeActions({
         const [filter, trigger] = purpose === 'hover'
           ? [{ include: CodeActionKind.QuickFix }, Invoke]
           : [{ excludes: [CodeActionKind.Notebook] }, Auto];
-        const { valid, release } = await collect(providers(registry, doc), URI.file(path), range, trigger, filter, token);
+        const { valid, release } = await collect(providers(registry, doc), resourceOf(path), range, trigger, filter, token);
         release();
         return {
           count: valid.length,

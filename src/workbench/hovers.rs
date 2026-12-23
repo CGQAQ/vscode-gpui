@@ -344,8 +344,8 @@ impl Workbench {
     /// The tab with an editor, and the file that it shows.
     fn hovered(&self, editor: &Entity<EditorState>) -> Option<(usize, &Document)> {
         let ix = (self.tabs.iter()).position(|tab| tab.editor() == Some(editor))?;
-        let doc = self.tabs[self.model_index(ix)?].doc()?;
-        doc.path.is_some().then_some((ix, doc))
+        let doc = self.text_of(ix)?;
+        doc.key().is_some().then_some((ix, doc))
     }
 
     pub(super) fn hover_options(&self, editor: &Entity<EditorState>) -> Option<Options> {
@@ -564,12 +564,11 @@ impl Workbench {
             return;
         };
         let found = self.hovered(&ask.editor);
-        let Some((path, version)) =
-            found.and_then(|(_, doc)| Some((doc.path.as_ref()?, doc.version)))
+        let Some((path, version)) = found.and_then(|(_, doc)| Some((doc.key()?, doc.version)))
         else {
             return self.hide_hover(cx);
         };
-        let context = match self.active_path() == Some(path.as_path()) {
+        let context = match self.active_path() == Some(path) {
             true => self.debug.local_frame_context(path),
             false => None,
         };
@@ -617,7 +616,7 @@ impl Workbench {
             return self.hide_hover(cx);
         };
         let text = editor.read(cx).text().clone();
-        let mine = |problem: &&Problem| Some(&problem.path) == doc.path.as_ref();
+        let mine = |problem: &&Problem| Some(problem.path.as_path()) == doc.key();
         let known = self.problems.iter().chain(&self.quiet_problems);
         let mut parts = problems_at(known.filter(mine), version, &text, &anchor);
         if let Some(hover) = self.long_line(doc, &text, &anchor) {
@@ -851,18 +850,16 @@ impl Workbench {
     }
 
     /// Whether the user can change the file of a hover.
-    pub(super) fn hover_writable(&self, editor: &Entity<EditorState>) -> bool {
-        let path = self
-            .hovered(editor)
-            .and_then(|(_, doc)| doc.path.as_deref());
-        path.is_some_and(|path| self.readonly_reason(path).is_none())
+    pub(super) fn hover_writable(&self, editor: &Entity<EditorState>, cx: &App) -> bool {
+        self.hovered(editor)
+            .is_some_and(|(_, doc)| self.can_edit(doc, cx))
     }
 
     fn find_fixes(&mut self, cx: &mut Context<Self>) {
         let Some(card) = &self.hovers.card else {
             return;
         };
-        if card.fixes != Fixes::Asked || !self.hover_writable(&card.editor) {
+        if card.fixes != Fixes::Asked || !self.hover_writable(&card.editor, cx) {
             return;
         }
         let Some((_, doc)) = self.hovered(&card.editor) else {
@@ -873,7 +870,7 @@ impl Workbench {
         };
         let session = self.hovers.fixing + 1;
         self.send(json!({
-            "type":"codeActions", "purpose":"hover", "session":session, "path":doc.path,
+            "type":"codeActions", "purpose":"hover", "session":session, "path":doc.key(),
             "version":doc.version, "start":start(problem), "end":end(problem),
         }));
         self.hovers.fixing = session;
@@ -912,7 +909,7 @@ impl Workbench {
             return;
         };
         let event = json!({
-            "type":"language", "feature":"codeAction", "command":"hover", "path":doc.path,
+            "type":"language", "feature":"codeAction", "command":"hover", "path":doc.key(),
             "version":doc.version, "anchor":start(problem), "position":end(problem),
         });
         // The host asks the active editor.

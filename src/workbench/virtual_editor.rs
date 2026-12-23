@@ -1,5 +1,6 @@
-//! Provider resources are keyed by the complete URI. Keeping this separate
-//! from Document prevents a provider path entering file saves or recovery.
+//! Provider resources are keyed by the complete URI. The text itself is a
+//! Document like any other. `Tab::doc` leaves it out, which prevents a
+//! provider path entering file saves or recovery.
 use super::*;
 use crate::workbench::file_dialogs::{Ask, Kind};
 
@@ -10,31 +11,30 @@ pub(super) struct ProviderTab {
     pub uri: String,
     pub draft: Option<host::Untitled>,
     pub debug_session: Option<String>,
-    pub debug_lines: Option<gpui_kit::component::input::LineDecorationCollection>,
-    pub title: String,
     resource_label: Option<String>,
     pub description: Option<String>,
     pub language: String,
-    pub editor: Entity<EditorState>,
-    pub version: u64,
     pub model: u64,
     pub writable: bool,
-    pub text: SharedString,
-    saved: SharedString,
-    pub crlf: bool,
-    pub eol_history: document::EolHistory,
-    saved_crlf: bool,
     pending: Option<Write>,
     delay: Option<Task<()>>,
-    _changes: [gpui::Subscription; 2],
-    selection: (Pos, Pos),
-    secondary: Vec<(Pos, Pos)>,
-    pub marks: document::Marks,
-    pub cursor_style: Option<document::CursorStyle>,
     /// This is an entry of the local history and not from an extension.
     pub history: Option<std::rc::Rc<local_history::Shown>>,
-    pub wraps: Option<bool>,
-    _observer: gpui::Subscription,
+    document: Document,
+}
+
+impl std::ops::Deref for ProviderTab {
+    type Target = Document;
+
+    fn deref(&self) -> &Document {
+        &self.document
+    }
+}
+
+impl std::ops::DerefMut for ProviderTab {
+    fn deref_mut(&mut self) -> &mut Document {
+        &mut self.document
+    }
 }
 
 struct Write {
@@ -47,8 +47,55 @@ struct Write {
 }
 
 impl ProviderTab {
-    fn before(&self) -> document::Before {
-        document::Before::new(&self.text, self.selection, &self.secondary)
+    fn new(label: host::VirtualLabel, version: u64, mut document: Document) -> Self {
+        // The host does not know the documents of the editor itself.
+        document.address = (label.model != NATIVE).then(|| label.uri.clone().into());
+        document.version = version;
+        Self {
+            uri: label.uri,
+            model: label.model,
+            resource_label: label.resource_label,
+            description: label.description,
+            language: document.language().to_owned(),
+            draft: None,
+            debug_session: None,
+            writable: false,
+            pending: None,
+            delay: None,
+            history: None,
+            document,
+        }
+    }
+
+    pub(super) fn set_language(&mut self, language: String) {
+        self.mode = Some(language.clone());
+        self.language = language;
+    }
+
+    /// The text on disk, or what the extension keeps instead.
+    fn save_point(&mut self, text: SharedString, crlf: bool) {
+        self.saved.text = text;
+        self.saved.crlf = crlf;
+    }
+
+    pub(super) fn change_event(&self, spans: &[document::Span], reload: Option<u64>) -> Value {
+        json!({"type":"virtualChanged","uri":self.uri,"model":self.model,"version":self.version,
+            "dirty":self.dirty(),"crlf":self.crlf,"text":self.text,"spans":spans,"reload":reload})
+    }
+
+    pub(super) fn selection_event(&self, source: &str) -> Value {
+        json!({"type":"virtualSelection","uri":self.uri,"model":self.model,"version":self.version,
+            "selectionSource":source,
+            "anchor":self.selection.0,"activePosition":self.selection.1,"secondary":self.secondary})
+    }
+
+    /// What the bar above the text says about the file as a whole.
+    pub(super) fn state_label(&self) -> Option<&'static str> {
+        match (self.saving(), self.writable || self.draft.is_some()) {
+            (true, _) => Some("Saving…"),
+            (_, false) => Some("Read-only"),
+            _ => None,
+        }
     }
 
     pub(super) fn path_label(&self) -> &str {
@@ -61,7 +108,7 @@ impl ProviderTab {
         if let Some(draft) = &self.draft {
             return draft.associated || !self.text.is_empty();
         }
-        self.text != self.saved || self.crlf != self.saved_crlf
+        self.document.dirty()
     }
     pub(super) fn saving(&self) -> bool {
         self.pending.is_some()
@@ -81,19 +128,24 @@ impl ProviderTab {
     }
 
     pub(super) fn current(&self, cx: &gpui::App) -> (Pos, Pos) {
-        let state = self.editor.read(cx);
-        let range = state.selected_range();
-        let a = Pos::at(state.text(), range.start);
-        let b = Pos::at(state.text(), range.end);
-        if state.is_selection_reversed() {
-            (b, a)
-        } else {
-            (a, b)
-        }
+        self.current_selection(cx)
     }
 }
 
 impl Workbench {
+    /// The name in the bar above the text, which has no parts for folders.
+    pub(super) fn provider_label(&self, doc: &ProviderTab) -> String {
+        let running = |id: &String| self.debug.sessions.iter().find(|session| session.id == *id);
+        if let Some(session) = doc.debug_session.as_ref().and_then(running) {
+            return format!("{} · {} · {}", session.name, doc.title, doc.language);
+        }
+        let short = self.settings.get("breadcrumbs.filePath", "") == "last";
+        match short || doc.draft.is_some() {
+            true => doc.title.clone(),
+            false => doc.path_label().to_owned(),
+        }
+    }
+
     pub(super) fn virtual_editor(&self, uri: &str) -> Option<&ProviderTab> {
         self.tabs.iter().find_map(|tab| match tab {
             Tab::Virtual(doc) if doc.uri == uri => Some(doc.as_ref()),
@@ -105,29 +157,17 @@ impl Workbench {
         let Some(Tab::Virtual(doc)) = self.tabs.get_mut(ix) else {
             return;
         };
-        let state = doc.editor.read(cx);
-        let (selection, secondary) = document::selections(state);
-        if doc.selection == selection && doc.secondary == secondary {
+        if !doc.capture_selections(cx) {
             return;
         }
         let limit = self.settings.most_cursors(None, &doc.language);
-        if secondary.len() >= limit {
+        if doc.secondary.len() >= limit {
             let editor = doc.editor.clone();
             self.limit_cursors(&editor, limit, cx);
             return;
         }
-        doc.marks.moved(document::Cursors {
-            scroll: state.scroll_y_f64(),
-            selections: (
-                std::mem::replace(&mut doc.selection, selection),
-                std::mem::replace(&mut doc.secondary, secondary),
-            ),
-        });
-        self.cursor_goals
-            .remove(&format!("virtual:{}", doc.editor.entity_id().as_u64()));
-        let event = json!({"selectionSource":self.selection_input.source(&doc.editor),"type":"virtualSelection", "uri":doc.uri, "version":doc.version,
-            "anchor":selection.0,"activePosition":selection.1,"secondary":doc.secondary,"model":doc.model});
-        self.send(event);
+        self.cursor_goals.remove(&self.tabs[ix].tab_id());
+        self.send_selection(ix);
         if ix == self.active {
             self.note_place(locations::Cause::Move, cx);
         }
@@ -218,18 +258,12 @@ impl Workbench {
                 }
                 return;
             }
-            if draft.is_some() && doc.language != language_id {
-                doc.language = language_id;
-                let grammar = document::highlighter(&doc.language).to_owned();
-                doc.editor
-                    .update(cx, |s, cx| s.set_highlighter(grammar, cx));
-            }
+            let changed = (doc.language != language_id).then_some(language_id);
             if version > doc.version && !doc.dirty() && !doc.saving() {
                 let (a, b) = doc.current(cx);
                 doc.version = version;
-                doc.saved = text.clone();
+                doc.save_point(text.clone(), crlf);
                 doc.crlf = crlf;
-                doc.saved_crlf = crlf;
                 doc.eol_history = Default::default();
                 doc.text = text.clone();
                 doc.editor.update(cx, |state, cx| {
@@ -239,12 +273,18 @@ impl Workbench {
                 });
                 super::multi_cursor::set(&doc.editor, (a, b), &doc.secondary, cx);
             }
+            if let Some(language) = changed {
+                self.set_mode(ix, language, false, cx);
+            }
             // A change event never reopens, repositions or activates an editor.
             if request_id.is_none() && model != NATIVE {
                 self.virtual_selection(ix, cx);
                 self.sync_tabs();
                 return;
             }
+            let Tab::Virtual(doc) = &mut self.tabs[ix] else {
+                unreachable!()
+            };
             doc.title = title;
             doc.resource_label = resource_label;
             doc.description = description;
@@ -257,115 +297,43 @@ impl Workbench {
                 return;
             }
             let mut history = document::EolHistory::default();
-            let editor = cx.new(|cx| {
-                let mut state = EditorState::new(window, cx)
-                    .language(document::highlighter(&language_id))
-                    .indent_guides(false)
-                    .auto_close(false)
-                    .searchable(false)
-                    .tab_size(self.settings.tab_size(None, &language_id))
-                    .default_value(text.clone());
+            let editor = self.new_text_editor(text.clone(), &language_id, window, cx);
+            editor.update(cx, |state, cx| {
                 if draft.is_some()
                     && let Some(seed) = draft_history
                 {
-                    history =
-                        edit_sequence::restore_draft(seed, &mut state, &text, crlf, window, cx);
+                    history = edit_sequence::restore_draft(seed, state, &text, crlf, window, cx);
                 }
                 state.set_readonly(!writable, cx);
-                state
             });
-            let typing = completions::Typing::attach(&editor, cx);
-            let typed = typing.clone();
-            let observer = cx.observe(&editor, move |app, editor, cx| {
-                auto_indent::pairs::check(&editor, cx);
-                if let Some(ix) = app
-                    .tabs
-                    .iter()
-                    .position(|tab| matches!(tab, Tab::Virtual(doc) if doc.editor == editor))
-                {
-                    if let Tab::Virtual(doc) = &app.tabs[ix] {
-                        typed.keep(|| doc.before());
-                    }
-                    app.virtual_selection(ix, cx);
-                }
-            });
-            let edits = cx.subscribe(&editor, |app, editor, event, cx| {
-                app.note_edits(&editor, event, cx)
-            });
-            let changes = cx.subscribe_in(
-                &editor,
-                window,
-                move |app, editor, event: &InputEvent, window, cx| {
-                    if let Some(ix) = app
-                        .tabs
-                        .iter()
-                        .position(|t| matches!(t,Tab::Virtual(d) if d.editor == *editor))
-                    {
-                        match event {
-                            InputEvent::Change => {
-                                let Tab::Virtual(doc) = &app.tabs[ix] else {
-                                    return;
-                                };
-                                let old = typing.before().unwrap_or_else(|| doc.before());
-                                app.virtual_changed(ix, None, window, cx);
-                                if ix == app.active {
-                                    app.note_place(locations::Cause::Edit, cx);
-                                }
-                                app.take_line_break(editor);
-                                if let Some((_, ch)) = typing.take()
-                                    && let Tab::Virtual(doc) = &app.tabs[ix]
-                                    && let new = doc.text.clone()
-                                    && app.after_typing(editor, &old, &new, ch, window, cx)
-                                {
-                                    app.virtual_changed(ix, None, window, cx);
-                                }
-                            }
-                            InputEvent::Blur => {
-                                app.auto_save_virtual(ix, saving::Reason::Blur, window, cx)
-                            }
-                            _ => {}
-                        }
-                    }
-                },
-            );
-            let icons = self.settings.has_icon_column(None, &language_id);
-            let debug_lines = debug_session.as_ref().map(|_| {
-                editor.update(cx, |state, cx| {
-                    state.create_line_decorations_collection(
-                        self.debug.source_markers(&uri, icons),
-                        cx,
-                    )
-                })
-            });
-            self.tabs.push(Tab::Virtual(Box::new(ProviderTab {
-                cursor_style: None,
-                wraps: None,
-                draft,
-                debug_session,
-                debug_lines,
-                model,
-                writable,
-                saved: text.clone(),
-                crlf,
-                saved_crlf: crlf,
-                eol_history: history,
+            let saved = document::FileContents {
                 text,
-                pending: None,
-                delay: None,
-                _changes: [edits, changes],
+                crlf,
+                ..Default::default()
+            };
+            let mut document =
+                self.new_text(None, title.clone(), &language_id, saved, editor, window, cx);
+            document.eol_history = history;
+            document.mode = Some(language_id);
+            let label = host::VirtualLabel {
+                model,
                 uri,
                 title,
                 resource_label,
                 description,
-                language: language_id,
-                editor,
-                version,
-                selection: Default::default(),
-                secondary: Vec::new(),
-                marks: Default::default(),
-                history: None,
-                _observer: observer,
-            })));
+            };
+            let mut tab = ProviderTab::new(label, version, document);
+            tab.draft = draft;
+            tab.writable = writable;
+            if let Some(session) = debug_session {
+                let icons = self.settings.has_icon_column(None, &tab.language);
+                let markers = self.debug.source_markers(&tab.uri, icons);
+                tab.debug_lines.set_provider(markers, cx);
+                tab.debug_session = Some(session);
+            }
+            self.tabs.push(Tab::Virtual(Box::new(tab)));
+            self.sync_diagnostics(cx);
+            self.send_indentation(self.tabs.len() - 1);
             self.tabs.len() - 1
         };
         if matches!(&self.tabs[ix], Tab::Virtual(doc) if doc.draft.is_some())
@@ -472,54 +440,32 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if reload.is_none() {
+            return self.changed_with_eol(ix, crlf, w, cx);
+        }
+        // The extension replaced the contents, so there is nothing to undo
+        // or to save.
         let Tab::Virtual(doc) = &mut self.tabs[ix] else {
             return;
         };
         let text = doc.editor.read(cx).value();
-        if reload.is_none() && (!doc.writable || doc.text == text) {
-            return;
-        }
-        if reload.is_some() {
-            doc.eol_history = Default::default();
-        } else {
-            let conversion = crlf.is_some_and(|value| value != doc.crlf);
-            doc.crlf ^= doc.eol_history.text_changed(&doc.text, &text, conversion);
-        }
-        let edits = tracked::take(&doc.editor, &doc.text, &text, cx);
-        doc.marks.shift(&edits);
-        let spans = edits.spans(&doc.text, &text);
-        doc.text = text;
-        self.publish_virtual_change(ix, reload, &spans, w, cx);
-    }
-
-    pub(super) fn publish_virtual_change(
-        &mut self,
-        ix: usize,
-        reload: Option<u64>,
-        spans: &[document::Span],
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Tab::Virtual(doc) = &mut self.tabs[ix] else {
-            return;
-        };
+        doc.eol_history = Default::default();
+        doc.edits = tracked::take(&doc.editor, &doc.text, &text, cx);
+        doc.document.marks.shift(&doc.document.edits);
+        let spans = doc.edits.spans(&doc.text, &text);
+        doc.text = text.clone();
+        doc.snippet = None;
         doc.version += 1;
-        if reload.is_some() {
-            doc.saved = doc.text.clone();
-            doc.saved_crlf = doc.crlf;
-        }
-        let event = json!({"type":"virtualChanged","uri":doc.uri,"model":doc.model,
-            "version":doc.version,"dirty":doc.dirty(),"crlf":doc.crlf,"text":doc.text,"spans":spans,"reload":reload});
+        let crlf = doc.crlf;
+        doc.save_point(text, crlf);
+        let event = doc.change_event(&spans, reload);
         self.send(event);
         self.virtual_selection(ix, cx);
         if let Tab::Virtual(doc) = &mut self.tabs[ix] {
             doc.marks.edited();
         }
-        if reload.is_none() {
-            self.keep_preview(ix, cx);
-        }
+        self.text_changed(ix, w, cx);
         self.title(w);
-        self.auto_save_virtual(ix, saving::Reason::Delay, w, cx);
         cx.notify();
     }
 
@@ -661,8 +607,7 @@ impl Workbench {
             return;
         };
         if error.is_none() {
-            doc.saved = job.text;
-            doc.saved_crlf = job.crlf;
+            doc.save_point(job.text, job.crlf);
         }
         let clean = error.is_none() && !doc.dirty() && doc.editor.read(cx).value() == doc.text;
         if let saving::Reason::Extension(id) = job.reason {

@@ -22,6 +22,7 @@ const SHOW_BESIDE: &str = "breadcrumbs.revealFocusedFromTreeAside";
 const LEAVE: &str = "breadcrumbs.selectEditor";
 
 const ENABLED: &str = "breadcrumbs.enabled";
+const IN_NEW: &str = "breadcrumbs.showInUntitledFiles";
 const REPLACE_NEXT: &str = "editor.action.inPlaceReplace.down";
 
 pub(super) fn handles(id: &str) -> bool {
@@ -134,6 +135,10 @@ impl Options {
 
 /// The folders from the top down, and the file.
 fn place(project: &Project, path: &Path) -> Vec<Part> {
+    // The folders of an address are not on the disk.
+    if document::scheme(path).is_some() {
+        return vec![Part::File(path.to_owned())];
+    }
     let relative = project.relative(path);
     let mut parts = vec![Part::File(path.to_owned())];
     let mut at = path;
@@ -319,11 +324,15 @@ impl Workbench {
         }
         let ix = self.groups.selected(group)?;
         let doc = match self.tabs.get(ix)? {
-            Tab::Doc(_) | Tab::Linked(_) => self.tabs[self.model_index(ix)?].doc()?,
+            Tab::Doc(_) | Tab::Linked(_) | Tab::Virtual(_) => self.text_of(ix)?,
             _ => return None,
         };
+        let is_new = document::scheme(doc.key()?) == Some("untitled");
+        if is_new && self.settings.at(None, IN_NEW, doc.language()) != true {
+            return None;
+        }
         // A merge says in its own headers what it shows.
-        (doc.path.is_some() && self.merge_for(doc).is_none()).then_some((ix, doc))
+        self.merge_for(doc).is_none().then_some((ix, doc))
     }
 
     /// Called for each frame, so that no change of an editor is missed.
@@ -334,7 +343,7 @@ impl Workbench {
             let Some((ix, doc)) = self.crumb_target(group) else {
                 continue;
             };
-            let path = doc.path.clone().unwrap_or_default();
+            let path = doc.key().map(Path::to_owned).unwrap_or_default();
             let (language, version) = (doc.language().to_owned(), doc.version);
             let same =
                 |pane: &Pane| pane.group == group && pane.path == path && pane.language == language;
@@ -576,6 +585,9 @@ impl Workbench {
         let Some(wanted) = pane.parts.get(part).cloned() else {
             return;
         };
+        if matches!(&wanted, Part::File(path) if document::scheme(path).is_some()) {
+            return;
+        }
         let files = |folder: Option<&Path>| Rows::Files {
             folder: folder.map(Path::to_owned),
             open: HashSet::new(),
@@ -742,7 +754,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(path) = self.active_path().map(Path::to_owned) else {
+        let Some(path) = self.active_key().map(Path::to_owned) else {
             return;
         };
         if side {
@@ -753,7 +765,7 @@ impl Workbench {
             };
             self.open_file_as(&path, Some(start), false, placement, w, cx);
         }
-        if self.active_path() == Some(path.as_path()) {
+        if self.active_key() == Some(path.as_path()) {
             self.jump(start, start, cx);
             if let Some(editor) = self.tabs.get(self.active).and_then(Tab::editor) {
                 Self::reveal_editor(editor, start, start, 2, cx);

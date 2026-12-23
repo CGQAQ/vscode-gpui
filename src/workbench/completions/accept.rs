@@ -82,7 +82,7 @@ impl Workbench {
             self.cancel_completion(cx);
             return;
         };
-        let Some(path) = doc.path.clone() else {
+        let Some(path) = doc.key().map(Path::to_owned) else {
             return;
         };
         let seen = Seen::new(doc, cx);
@@ -132,7 +132,7 @@ impl Workbench {
             return false;
         };
         let fits = self.suggestion_editor(window, cx).is_some_and(|doc| {
-            doc.path.as_ref() == Some(&accepting.path)
+            doc.key() == Some(&accepting.path)
                 && accepting.path == edit.path
                 && edit.version == accepting.seen.version
                 && Seen::new(doc, cx) == accepting.seen
@@ -288,7 +288,7 @@ impl Workbench {
     ) -> bool {
         self.cancel_inline(false, cx);
         self.cancel_completion(cx);
-        let Some(Tab::Doc(doc)) = self.tabs.get_mut(self.active) else {
+        let Some(doc) = (self.tabs.get_mut(self.active)).and_then(Tab::open_text_mut) else {
             return false;
         };
         let changed = doc.text.as_ref() != text;
@@ -325,8 +325,8 @@ impl Workbench {
         // Track only subsequent edits, after GPUI has delivered the insertion.
         if let Some(snippet) = snippet.filter(|s| !s.is_final()) {
             cx.defer_in(window, move |app, window, cx| {
-                if let Some(ix) = app.editor_index(&editor)
-                    && let Some(doc) = app.tabs[ix].doc_mut()
+                if let Some(ix) = app.text_editor_index(&editor)
+                    && let Some(doc) = app.tabs[ix].text_mut()
                     && snippet.contains(&editor.read(cx).selections())
                 {
                     doc.snippet = Some(snippet);
@@ -339,10 +339,9 @@ impl Workbench {
         // Publish both text and selection before acknowledging the edit.
         if changed {
             self.changed_with_eol(self.active, crlf, window, cx);
-        } else if let Some(Tab::Doc(doc)) = self.tabs.get_mut(self.active) {
+        } else if let Some(doc) = self.tabs[self.active].text_mut() {
             doc.capture_selections(cx);
-            let event = doc.selection_event("command");
-            self.send(event);
+            self.send_selection(self.active);
         }
         true
     }

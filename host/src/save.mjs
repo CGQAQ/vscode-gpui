@@ -1,9 +1,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
-import { URI } from 'vs/base/common/uri.js';
 import { SaveReason } from 'vs/workbench/common/editor.js';
 import { EditPositions } from './text-edits.mjs';
 import { documentSettings } from './settings.mjs';
+import { isUntitled, resourceOf } from './texts.mjs';
 
 const reasons = new Map([
   ['manual', SaveReason.EXPLICIT], ['afterDelay', SaveReason.AUTO],
@@ -44,7 +44,7 @@ export function createSavePipeline({
         if (accepts && !accepts.some(kind => contains(kind, only) || contains(only, kind))) continue;
         const doc = state.current();
         const range = new EditPositions(doc.text).textLength.toRange();
-        const list = await features.$provideCodeActions(handle, URI.file(doc.path), range, { only, trigger: 1 }, state.token);
+        const list = await features.$provideCodeActions(handle, resourceOf(doc.path), range, { only, trigger: 1 }, state.token);
         if (!list) continue;
         try {
           // All ranges in this list were computed against the same snapshot.
@@ -94,7 +94,7 @@ export function createSavePipeline({
         state.tidied(ok && value);
       }
       state.current();
-      await ext.ExtHostDocumentSaveParticipant.$participateInSave(URI.file(path), reason);
+      await ext.ExtHostDocumentSaveParticipant.$participateInSave(resourceOf(path), reason);
       state.current();
     });
   }
@@ -157,7 +157,7 @@ export function createSavePipeline({
   // They can run once the user has left the editor instead.
   async function focusLost(path) {
     const doc = docs.get(path);
-    if (!doc || pending.has(path)) return;
+    if (!doc || isUntitled(path) || pending.has(path)) return;
     const settings = documentSettings(configuration, doc);
     const setting = settings.getValue('editor.codeActionsOnSave');
     if (settings.getValue('editor.codeActions.triggerOnFocusChange') !== true

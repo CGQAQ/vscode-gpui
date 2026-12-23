@@ -156,6 +156,7 @@ mod tasks;
 mod terminals;
 mod test_filter;
 mod test_results;
+mod texts;
 mod timeline;
 mod tracked;
 mod tree_find;
@@ -5814,12 +5815,12 @@ impl Workbench {
             id if peek::handles(id) => self.peek_command(id, window, cx),
             empty_hint::HIDE => self.close_empty_hint(cx),
             "editor.showCallHierarchy" | "editor.showTypeHierarchy" => {
-                if self.active_path().is_some() && self.host.is_some() {
+                if self.active_key().is_some() && self.host.is_some() {
                     self.execute(cmd.0);
                 } else {
                     self.message(
                         "info",
-                        "Open a saved file with a matching language extension first.",
+                        "Open a file with a matching language extension first.",
                         cx,
                     );
                 }
@@ -5850,7 +5851,7 @@ impl Workbench {
             | "formatChanges"
             | formatters::DOCUMENT_WITH
             | formatters::SELECTION_WITH => {
-                if let Some(path) = self.active_path()
+                if let Some(path) = self.active_key()
                     && self.host.is_some()
                 {
                     let part = match cmd.0 {
@@ -5863,7 +5864,7 @@ impl Workbench {
                 } else {
                     self.message(
                         "info",
-                        "Open a saved document and load a formatter extension first.",
+                        "Open a document and load a formatter extension first.",
                         cx,
                     )
                 }

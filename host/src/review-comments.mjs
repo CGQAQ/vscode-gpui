@@ -5,6 +5,7 @@ import { URI } from 'vs/base/common/uri.js';
 import { Range } from 'vs/editor/common/core/range.js';
 import { EditPositions } from './text-edits.mjs';
 import { submitsReview } from './review-menus.mjs';
+import { resourceOf } from './texts.mjs';
 
 // Keep provider-owned objects and Markdown trust metadata on the extension
 // side. The workbench receives display data and stable comment identities.
@@ -157,7 +158,7 @@ export function createReviewComments({ ext, docs, menus, send, activate, log }) 
   function observe() {
     if (stopped || !controllers.size || current(model)) return;
     const doc = docs.activeDocument();
-    const uri = doc && (doc.uri ?? URI.file(doc.path));
+    const uri = doc && (doc.uri ?? resourceOf(doc.path));
     const sameResource = uri && model?.uri.toString() === uri.toString();
     model = doc && { text: doc.text, path: doc.path, uri, language: doc.languageId, version: doc.version, model: doc.model };
     if (!sameResource) refresh();

@@ -125,6 +125,9 @@ pub struct Lookup {
     /// Which link the first extension named first.
     #[serde(default)]
     pub best: usize,
+    /// The contents of places that are not files, by address.
+    #[serde(default)]
+    pub texts: std::collections::HashMap<PathBuf, String>,
     /// The word at the position, for messages.
     pub word: Option<String>,
 }
@@ -137,6 +140,8 @@ pub struct ShowLocations {
     pub position: Pos,
     pub links: Vec<lsp_types::LocationLink>,
     pub best: usize,
+    #[serde(default)]
+    pub texts: std::collections::HashMap<PathBuf, String>,
     pub multiple: Option<String>,
     pub no_results: Option<String>,
     pub peek: bool,
@@ -1388,12 +1393,6 @@ pub enum Event {
     /// Editor commands that an extension registered over the built-in ones.
     TypingOverrides {
         ids: Vec<String>,
-    },
-    /// The cursor of an untitled or provider editor. Files use EditorOptions.
-    CursorStyle {
-        uri: String,
-        model: u64,
-        style: Value,
     },
     LanguageRules {
         language_id: String,

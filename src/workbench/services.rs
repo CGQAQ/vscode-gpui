@@ -84,11 +84,11 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.tabs.get(self.active).and_then(Tab::doc).is_none() {
+        if self.tabs.get(self.active).and_then(Tab::text).is_none() {
             return;
         }
         self.cancel_completion(cx);
-        if text_only || self.active_path().is_none() || !self.trust.trusted {
+        if text_only || self.active_key().is_none() || !self.trust.trusted {
             self.focus_editor(window, cx);
             self.extension_paste.bypass = true;
             window.dispatch_action(Box::new(gpui_kit::component::input::Paste), cx);

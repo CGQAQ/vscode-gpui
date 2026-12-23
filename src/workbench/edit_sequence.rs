@@ -82,7 +82,7 @@ impl Workbench {
                 let (change, saved) = self.stage_changes(vec![change], None, cx).ok()?.pop()?;
                 match saved {
                     Some(file) => Some(self.add_doc(Some(change.path), file, w, cx)),
-                    None => self.model_index(self.index(&change.path)?),
+                    None => self.text_index(self.key_index(&change.path)?),
                 }
             }
             SequenceTarget::Virtual {
@@ -125,7 +125,6 @@ impl Workbench {
             return false;
         };
         let editor = self.tabs[ix].editor().unwrap().clone();
-        let provider = matches!(self.tabs[ix], Tab::Virtual(_));
         let mut applied = false;
         for step in steps {
             let text = step.text.replace("\r\n", "\n");
@@ -141,12 +140,8 @@ impl Workbench {
                 continue;
             }
             self.edit_for_extension(ix, &text, &step.spans, None, w, cx);
-            if provider {
-                self.virtual_changed_with_eol(ix, None, Some(step.crlf), w, cx);
-            } else {
-                self.tabs[ix].doc_mut().unwrap().snippet = None;
-                self.changed_with_eol(ix, Some(step.crlf), w, cx);
-            }
+            self.tabs[ix].text_mut().unwrap().snippet = None;
+            self.changed_with_eol(ix, Some(step.crlf), w, cx);
         }
         applied
     }

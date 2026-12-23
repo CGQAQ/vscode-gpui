@@ -8,6 +8,7 @@ import { nativeCommands } from './native-commands.mjs';
 import { cellArguments, cellDependencies, cellTables, cellTitle } from './notebook-menus.mjs';
 import { reviewActions, reviewProposals, reviewScope } from './review-menus.mjs';
 import { shortcutKeys } from './shortcut-keys.mjs';
+import { isUntitled } from './texts.mjs';
 
 const many = value => Array.isArray(value) ? value : value ? [value] : [];
 const platform = { darwin: 'mac', win32: 'win', linux: 'linux' }[process.platform];
@@ -111,10 +112,11 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
   const active = (book = activeNotebook()) => {
     const panel = book ? undefined : activePanel();
     const doc = book || panel ? undefined : activeDocument();
+    const untitled = isUntitled(doc?.path);
     return {
       panel: panel?.id, webviewId: panel?.viewType, custom: panel?.path, customLanguage: panel?.languageId,
-      file: doc?.path, editorLanguage: doc?.languageId, diffUri: book || panel ? undefined : activeDiff()?.modified,
-      virtualUri: doc?.uri?.toString(), writable: doc?.readonly ? false : doc?.writable, notebook: notebookKey(book),
+      file: untitled ? undefined : doc?.path, editorLanguage: doc?.languageId, diffUri: book || panel ? undefined : activeDiff()?.modified,
+      virtualUri: untitled ? doc.path : doc?.uri?.toString(), writable: doc?.readonly ? false : untitled || doc?.writable, notebook: notebookKey(book),
     };
   };
   const changed = state => !last || Object.keys(state).some(key => state[key] !== last[key]);

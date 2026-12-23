@@ -479,7 +479,7 @@ impl Workbench {
             && self
                 .tabs
                 .iter()
-                .filter(|tab| tab.path() == Some(path.as_path()))
+                .filter(|tab| tab.view_key() == Some(path.as_path()))
                 .nth(1)
                 .is_some()
         {
@@ -528,7 +528,7 @@ impl Workbench {
                     .filter_map(|group| self.groups.selected(group))
                     .filter_map(|ix| self.tabs.get(ix))
                     .find(|tab| {
-                        tab.path() == Some(path.as_path())
+                        tab.view_key() == Some(path.as_path())
                             && tab_id.as_ref().is_none_or(|id| tab.tab_id() == *id)
                     })
                 else {
@@ -537,6 +537,7 @@ impl Workbench {
                 let (editor, current_version) = match tab {
                     Tab::Doc(doc) => (&doc.editor, doc.version),
                     Tab::Linked(view) => (&view.editor, view.version),
+                    Tab::Virtual(doc) => (&doc.editor, doc.version),
                     _ => return,
                 };
                 if version != current_version {

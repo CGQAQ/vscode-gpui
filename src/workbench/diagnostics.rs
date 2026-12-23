@@ -51,13 +51,10 @@ impl Workbench {
         }
         let window = self.detached.live_input();
         for ix in 0..self.tabs.len() {
-            let (Some(editor), Some(doc)) = (
-                self.tabs[ix].editor(),
-                self.model_index(ix).and_then(|ix| self.tabs[ix].doc()),
-            ) else {
+            let (Some(editor), Some(doc)) = (self.tabs[ix].editor(), self.text_of(ix)) else {
                 continue;
             };
-            let Some(path) = doc.path.as_deref() else {
+            let Some(path) = doc.key() else {
                 continue;
             };
             // Each publication replaces the previous snapshot. A missing path

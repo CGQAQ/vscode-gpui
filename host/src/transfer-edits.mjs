@@ -5,10 +5,10 @@ import { randomUUID } from 'node:crypto';
 import { raceTimeout } from 'vs/base/common/async.js';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { matchesMimeType } from 'vs/base/common/dataTransfer.js';
-import { URI } from 'vs/base/common/uri.js';
 import { Range } from 'vs/editor/common/core/range.js';
 import { SnippetParser } from 'vs/editor/contrib/snippet/browser/snippetParser.js';
 import { DocumentPasteTriggerKind } from 'vs/workbench/api/common/extHostTypes.js';
+import { resourceOf } from './texts.mjs';
 
 const contains = (prefix, kind) => typeof kind === 'string' &&
   (prefix === '' || prefix === kind || kind.startsWith(prefix + '.'));
@@ -74,7 +74,7 @@ export function createTransferEdits({ folders, ext, active, docs, providers, act
     }
     const matching = providers(pasteSelectors, doc).map(handle => [handle, registrations.get(handle)])
       .filter(([, meta]) => meta.supportsCopy);
-    copy.prepare(event, URI.file(doc.path), ranges, matching);
+    copy.prepare(event, resourceOf(doc.path), ranges, matching);
   }
 
   async function transfer({ readClipboard, textOnly, args, drop, automatic }) {
@@ -89,7 +89,7 @@ export function createTransferEdits({ folders, ext, active, docs, providers, act
     const position = drop && { lineNumber: drop.position.line + 1, column: drop.position.character + 1 };
     if (drop) new EditPositions(text).offset(position.lineNumber, position.column, 'drop');
     const ranges = drop ? [Range.fromPositions(position)] : before.map(asRange);
-    const uri = URI.file(path);
+    const uri = resourceOf(path);
     const versions = versionsOfDocuments();
     const source = new CancellationTokenSource();
     const token = source.token;

@@ -56,7 +56,7 @@ impl Document {
         self.indent = indent;
         self.editor
             .update(cx, |state, cx| state.set_tab_size(indent.editor(), cx));
-        if let (Some(host), Some(path)) = (host, &self.path) {
+        if let (Some(host), Some(path)) = (host, self.key()) {
             host.send(json!({"type":"editorOptions", "path":path, "version":self.version, "indentation":indent}));
         }
         cx.notify();
@@ -282,6 +282,13 @@ impl Workbench {
         true
     }
 
+    /// Extensions format with the indentation that the editor found.
+    pub(super) fn send_indentation(&self, ix: usize) {
+        if let Some(doc) = self.tabs[ix].text() {
+            self.send(json!({"type":"editorOptions", "path":doc.key(), "version":doc.version, "indentation":doc.indent}));
+        }
+    }
+
     pub(super) fn editor_options(
         &mut self,
         ix: usize,
@@ -289,7 +296,7 @@ impl Workbench {
         options: &Value,
         cx: &mut Context<Self>,
     ) {
-        let Some(Tab::Doc(doc)) = self.tabs.get_mut(ix) else {
+        let Some(doc) = self.tabs.get_mut(ix).and_then(Tab::text_mut) else {
             return;
         };
         if doc.version != version {

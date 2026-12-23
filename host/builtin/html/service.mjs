@@ -22,7 +22,7 @@ function links(doc, root) {
         return new URL(value, base).href;
       } catch { return undefined; }
     },
-  }).filter(item => /^(https|file):/.test(item.target)).slice(0, 5000);
+  }).filter(item => /^(https|file):/.test(item.target) || item.target.startsWith(doc.uri + '#')).slice(0, 5000);
 }
 
 function definition(doc, parsed, pos, root) {

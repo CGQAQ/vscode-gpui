@@ -9,7 +9,7 @@ const none = CancellationToken.None;
 export function createCompletionApi({ features, docs, activate, gather, resolvable }) {
   return async (resource, position, triggerCharacter, itemResolveCount) => {
     const uri = URI.revive(resource);
-    const doc = uri?.scheme === 'file' && docs.get(uri.fsPath);
+    const doc = docs.at(uri);
     if (!doc) throw new Error('Completion queries require an open local document');
     await activate('onLanguage:' + doc.languageId);
     const positions = new PositionOffsetTransformer(doc.text);

@@ -34,7 +34,7 @@ impl Session {
         self.editor == doc.editor
             && self.version == doc.version
             && self.language == doc.language()
-            && Some(&self.path) == doc.path.as_ref()
+            && Some(self.path.as_path()) == doc.key()
     }
 
     fn dismiss(&self, host: Option<&Host>) {
@@ -125,11 +125,8 @@ impl Workbench {
         let docs: Vec<_> = (0..self.groups.len())
             .map(|group| {
                 let index = self.groups.selected(group)?;
-                let Tab::Doc(doc) = self.tabs.get(index)? else {
-                    return None;
-                };
-                doc.path.as_ref()?;
-                Some(doc.as_ref())
+                let doc = self.tabs.get(index)?.open_text()?;
+                doc.key().is_some().then_some(doc)
             })
             .collect();
         self.lenses.visible.retain(|session| {
@@ -161,7 +158,7 @@ impl Workbench {
                 id,
                 editor: doc.editor.clone(),
                 version: doc.version,
-                path: doc.path.clone().unwrap(),
+                path: doc.key().unwrap().to_owned(),
                 language: doc.language().to_owned(),
                 rows: Default::default(),
                 lines: None,
@@ -393,10 +390,10 @@ fn lens_action(
                 let Some(s) = wb.lenses.visible.iter().find(|s| s.id == id) else {
                     return;
                 };
-                let Some(ix) = wb.index(&s.path) else {
+                let Some(ix) = wb.key_index(&s.path) else {
                     return;
                 };
-                if !wb.tabs[ix].doc().is_some_and(|d| s.matches(d)) {
+                if !wb.tabs[ix].text().is_some_and(|d| s.matches(d)) {
                     return;
                 }
                 if wb.active != ix {

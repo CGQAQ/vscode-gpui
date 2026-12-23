@@ -1,6 +1,6 @@
-import { URI } from 'vs/base/common/uri.js';
 import { score } from 'vs/editor/common/languageSelector.js';
 import { statusLabel, statusParts } from './ui.mjs';
+import { resourceOf } from './texts.mjs';
 
 function present(status) {
   const text = status.label?.value ?? status.label;
@@ -36,7 +36,7 @@ export function createLanguageStatus({ send, dispatch, execute }) {
 
   return {
     select(doc) {
-      const next = doc && (doc.uri ?? URI.file(doc.path));
+      const next = doc && (doc.uri ?? resourceOf(doc.path));
       if (uri?.toString() === next?.toString() && language === doc?.languageId) return;
       uri = next;
       language = doc?.languageId;

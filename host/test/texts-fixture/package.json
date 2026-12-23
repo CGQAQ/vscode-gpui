@@ -1,0 +1,13 @@
+{
+  "name": "texts",
+  "publisher": "fixture",
+  "version": "1.0.0",
+  "engines": { "vscode": "*" },
+  "main": "./extension.cjs",
+  "activationEvents": ["*"],
+  "contributes": {
+    "languages": [{ "id": "notes", "aliases": ["Notes"], "extensions": [".notes"] }],
+    "configurationDefaults": { "[notes]": { "editor.semanticHighlighting.enabled": true } },
+    "commands": [{ "command": "texts.open", "title": "Open a Memo" }, { "command": "texts.info", "title": "Tell About Texts" }]
+  }
+}

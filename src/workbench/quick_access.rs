@@ -606,7 +606,7 @@ impl Workbench {
             return;
         };
         if let Some((start, end)) = range
-            && self.tabs.get(ix).is_some_and(|tab| tab.doc().is_some())
+            && self.tabs.get(ix).is_some_and(|tab| tab.text().is_some())
         {
             self.set_selection(ix, start, end, cx);
             self.note_place(locations::Cause::Jump, cx);

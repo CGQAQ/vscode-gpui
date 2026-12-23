@@ -112,6 +112,7 @@ const toggles = new Set([
   'outline.showBooleans', 'outline.showArrays', 'outline.showObjects', 'outline.showKeys', 'outline.showNull',
   'outline.showEnumMembers', 'outline.showStructs', 'outline.showEvents', 'outline.showOperators',
   'outline.showTypeParameters', 'breadcrumbs.enabled', 'breadcrumbs.icons',
+  'breadcrumbs.showInUntitledFiles',
   'breadcrumbs.showFiles', 'breadcrumbs.showModules', 'breadcrumbs.showNamespaces', 'breadcrumbs.showPackages',
   'breadcrumbs.showClasses', 'breadcrumbs.showMethods', 'breadcrumbs.showProperties', 'breadcrumbs.showFields',
   'breadcrumbs.showConstructors', 'breadcrumbs.showEnums', 'breadcrumbs.showInterfaces', 'breadcrumbs.showFunctions',

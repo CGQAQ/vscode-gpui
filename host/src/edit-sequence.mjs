@@ -2,6 +2,7 @@
 // within a step are simultaneous, subsequent steps address the new text.
 import { URI } from 'vs/base/common/uri.js';
 import { SnippetParser } from 'vs/editor/contrib/snippet/browser/snippetParser.js';
+import { keyOf } from './texts.mjs';
 
 export function singleTextResource(edits) {
   const uri = edits[0]?.resource && URI.revive(edits[0].resource);
@@ -15,8 +16,8 @@ export function editSequences({ docs, virtual, diffDocuments, fromDisk, editTran
     try {
       const uri = singleTextResource(steps.flatMap(({ edit }) => edit.edits));
       if (!uri || participant()) return false;
-      const local = uri.scheme === 'file';
-      const key = local ? uri.fsPath : uri.toString();
+      const key = keyOf(uri);
+      const local = uri.scheme === 'file' || docs.has(key);
       if (local && (uri.query || uri.fragment || diffDocuments.get(key))) return false;
       const doc = local ? docs.get(key) : virtual.get(key);
       if (!local && (!doc?.writable || (!doc.displayed && !doc.draft))) return false;

@@ -288,7 +288,7 @@ impl Workbench {
                 cx,
             );
         }
-        if let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc) {
+        if let Some(doc) = self.tabs.get(self.active).and_then(Tab::text) {
             let position = match &self.tabs[self.active] {
                 Tab::Custom(editor) if editor.navigation.is_some() => editor
                     .navigation
@@ -345,6 +345,8 @@ impl Workbench {
                 "indentation",
                 cx,
             );
+            // An extension decides how it keeps its files.
+            let encoded = !matches!(self.tabs[self.active], Tab::Virtual(_));
             let encoding = div();
             #[cfg(feature = "smoke")]
             let encoding = encoding.on_children_prepainted(cx.processor(
@@ -352,14 +354,16 @@ impl Workbench {
                     app.encoding_bounds = bounds.last().copied();
                 },
             ));
-            push(
-                100.3,
-                "editor-encoding",
-                encoding.child(doc.format().label()),
-                "Change File Encoding",
-                encoding::COMMAND,
-                cx,
-            );
+            if encoded {
+                push(
+                    100.3,
+                    "editor-encoding",
+                    encoding.child(doc.format().label()),
+                    "Change File Encoding",
+                    encoding::COMMAND,
+                    cx,
+                );
+            }
             let language = row()
                 .gap(px(4.))
                 .child(icon(

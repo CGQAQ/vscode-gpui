@@ -61,7 +61,9 @@ impl Workbench {
             column: how.side.then_some(-2),
             ..Default::default()
         };
-        let ix = self.open_file_as(&target.path, None, false, placement, w, cx)?;
+        // An address opens later, and then it has to know the place.
+        let later = document::scheme(&target.path).map(|_| target.start);
+        let ix = self.open_file_as(&target.path, later, false, placement, w, cx)?;
         let editor = self.tabs.get(ix).and_then(Tab::editor)?;
         let text = editor.read(cx).text();
         if target.start.line >= text.lines_len() {
@@ -77,7 +79,7 @@ impl Workbench {
         let end = Pos::at(text, target.end.byte(text)).max(start);
         let id = editor.entity_id();
         self.set_selection(ix, start, end, cx);
-        if let Some(doc) = self.tabs[ix].doc()
+        if let Some(doc) = self.tabs[ix].text()
             && !how.focus
         {
             let lines = start.line..end.line + 1;
@@ -148,14 +150,11 @@ impl Workbench {
         // A same-length edit can leave a range valid but pointing at unrelated
         // text. A versioned marker belongs to the exact model that produced it.
         if let Some(version) = version
-            && !self
-                .model_index(ix)
-                .and_then(|i| self.tabs[i].doc())
-                .is_some_and(|doc| {
-                    doc.version == version
-                        && !doc.editor.read(cx).is_composing()
-                        && doc.editor.read(cx).value() == doc.text
-                })
+            && !self.text_of(ix).is_some_and(|doc| {
+                doc.version == version
+                    && !doc.editor.read(cx).is_composing()
+                    && doc.editor.read(cx).value() == doc.text
+            })
         {
             self.message(
                 "warn",

@@ -67,6 +67,9 @@ fn folders_know_where_they_are() {
     assert!(matches!(&parts[parts.len() - 3..], [
         Part::Folder { name, path: zoo }, Part::Folder { .. }, Part::File(_)
     ] if name == "zoo" && *zoo == root));
+    // Other addresses have no folders that could be listed.
+    let memo = PathBuf::from("memo:/zoo/one.notes");
+    assert_eq!(place(&Project::single(root), &memo), [Part::File(memo)]);
 }
 
 #[test]

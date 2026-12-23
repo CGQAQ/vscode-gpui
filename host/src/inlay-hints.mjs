@@ -6,6 +6,7 @@ import { Position } from 'vs/editor/common/core/position.js';
 import { InlayHintKind } from 'vs/editor/common/languages.js';
 import { EditPositions } from './text-edits.mjs';
 import { documentSettings } from './settings.mjs';
+import { resourceOf } from './texts.mjs';
 
 const maxHints = 2000;
 const maxLabel = 256;
@@ -86,7 +87,7 @@ export function createInlayHints({ ext, docs, activate, providers, send, configu
         positions.offset(range.endLineNumber, range.endColumn);
       } catch { return []; }
     }
-    const uri = URI.file(doc.path);
+    const uri = resourceOf(doc.path);
     const caches = [];
     const release = () => {
       for (const [handle, id] of caches) features.$releaseInlayHints(handle, id).catch(console.warn);
@@ -175,7 +176,7 @@ export function createInlayHints({ ext, docs, activate, providers, send, configu
     dismiss, invalidate,
     async execute(resource, range) {
       const uri = URI.revive(resource);
-      const doc = uri?.scheme === 'file' && docs.get(uri.fsPath);
+      const doc = docs.at(uri);
       if (!doc || !Range.isIRange(range)) return [];
       return query(doc, Range.lift(range), CancellationToken.None);
     },

@@ -6,6 +6,7 @@ import { DEFAULT_WORD_REGEXP, getWordAtText } from 'vs/editor/common/core/wordHe
 import { WordSelectionRangeProvider } from 'vs/editor/contrib/smartSelect/browser/wordSelections.js';
 import { documentSettings } from './settings.mjs';
 import { EditPositions } from './text-edits.mjs';
+import { resourceOf } from './texts.mjs';
 
 const nativeLimit = 256;
 
@@ -83,7 +84,7 @@ export function createSelectionRanges({ ext, docs, active, activate, providers, 
     for (const p of positions) text.offset(p.lineNumber, p.column, 'selection');
     await activate('onLanguage:' + doc.languageId);
     if (state?.source.token.isCancellationRequested) return [];
-    const uri = URI.file(doc.path);
+    const uri = resourceOf(doc.path);
     const groups = await Promise.all(providers(registry, doc).map(async handle => {
       const source = state && new CancellationTokenSource(state.source.token);
       state?.queries.set(handle, source);
@@ -169,7 +170,7 @@ export function createSelectionRanges({ ext, docs, active, activate, providers, 
     invalidate() { if (pending && !fresh(pending)) cancel(); },
     async execute(resource, positions) {
       const uri = URI.revive(resource);
-      const doc = uri?.scheme === 'file' && docs.get(uri.fsPath);
+      const doc = docs.at(uri);
       return doc ? query(doc, positions) : [];
     },
   };

@@ -61,7 +61,8 @@ exports.activate = context => {
     // applying the insertion, including across a slow initial activation.
     v.commands.registerCommand('_gpui.html.autoInsert', (path, version, position, character) => {
       const doc = v.window.activeTextEditor?.document;
-      if (doc?.uri.scheme !== 'file' || doc.uri.fsPath !== path || doc.languageId !== 'html' || doc.version !== version) return;
+      const { uri } = doc ?? {};
+      if (!uri || (uri.scheme === 'file' ? uri.fsPath : uri.toString()) !== path || doc.languageId !== 'html' || doc.version !== version) return;
       if (!config(doc).get(character === '=' ? 'autoCreateQuotes' : 'autoClosingTags', true)) return;
       return query(doc, 'autoInsert', { position, character });
     }),

@@ -353,7 +353,7 @@ impl Workbench {
             );
         };
         let path = Some(preview.path.as_path());
-        let language = document::language(&preview.path);
+        let language = preview.language.as_str();
         let tab_size = self.settings.tab_size(path, language).tab_size;
         let copying = self.clipboard(path, language, tab_size);
         area.child(
@@ -460,7 +460,7 @@ impl Workbench {
                 let tip = path.display().to_string();
                 line.pl(px(4.))
                     .child(icon(glyph, 16., colors.text))
-                    .child(self.file_icons.file(path, document::language(path), cx))
+                    .child(self.file_icons.file(path, self.key_language(path), cx))
                     .child(div().min_w_0().truncate().child(name(path)))
                     .child(
                         div()

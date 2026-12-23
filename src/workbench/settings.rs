@@ -246,7 +246,7 @@ impl Workbench {
         let lang = self
             .tabs
             .get(self.active)
-            .and_then(Tab::doc)
+            .and_then(Tab::text)
             .map(|d| d.language().to_owned());
         if let Some(lang) = lang
             && let Tab::Settings(page) = &mut self.tabs[ix]

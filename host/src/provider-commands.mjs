@@ -85,20 +85,18 @@ async function provideActions(features, providers, handles, uri, range, only, co
 }
 
 export function createProviderCommands({
-  features, docs, virtual, providers, registries, activate, open, configuration,
+  features, docs, providers, registries, activate, open, configuration,
   query, renameEdits, prepareRename, actionProviders,
 }) {
   const pending = new Set();
   async function snapshot(resource) {
     const uri = URI.revive(resource);
-    const local = uri.scheme === 'file';
-    if (local) await open(uri, false, { background: true });
-    else await virtual.open(uri);
-    const read = () => local ? docs.get(uri.fsPath) : virtual.get(uri.toString());
+    await open(uri, false, { background: true });
+    const read = () => docs.at(uri);
     const doc = { ...read(), uri };
     const fresh = () => {
       const next = read();
-      return !!next && !next.expired && next.model === doc.model && next.version === doc.version
+      return !!next && next.model === doc.model && next.version === doc.version
         && next.languageId === doc.languageId && next.text === doc.text;
     };
     return { doc, fresh };

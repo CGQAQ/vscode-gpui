@@ -15,11 +15,13 @@ impl Workbench {
     // that happens to have the same file open.
     pub(super) fn text_view_index(&self, path: &Path, tab_id: Option<&str>) -> Option<usize> {
         match tab_id {
-            None => self.index(path),
-            Some(id) => self.tabs.iter().position(|tab| {
-                matches!(tab, Tab::Doc(_) | Tab::Linked(_))
-                    && tab.path() == Some(path)
-                    && tab.tab_id() == id
+            None => self.key_index(path),
+            Some(id) => (0..self.tabs.len()).find(|&ix| {
+                matches!(
+                    self.tabs[ix],
+                    Tab::Doc(_) | Tab::Linked(_) | Tab::Virtual(_)
+                ) && self.tabs[ix].tab_id() == id
+                    && self.text_of(ix).and_then(Document::key) == Some(path)
             }),
         }
     }
@@ -116,10 +118,11 @@ impl Workbench {
             self.reveal_active(&path);
         }
         if let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc)
-            && let Some(path) = &doc.path
+            && doc.key().is_some()
         {
-            let path = path.clone();
-            self.reveal_active(&path);
+            if let Some(path) = doc.path.clone() {
+                self.reveal_active(&path);
+            }
             let doc = self.tabs[self.active].doc().unwrap();
             if let Some(host) = &self.host {
                 if matches!(self.tabs[self.active], Tab::Custom(_)) {
@@ -242,8 +245,13 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<usize> {
+        let is_file = document::scheme(path).is_none();
         let path = workspace::canonicalize(path).unwrap_or_else(|_| path.to_owned());
-        let existing = self.notebook_index(&path).or_else(|| self.index(&path));
+        let existing = self.notebook_index(&path).or_else(|| self.key_index(&path));
+        if !is_file && existing.is_none() {
+            self.open_address(&path, position, &placement);
+            return None;
+        }
         if auto
             && existing.is_none()
             && path
@@ -312,10 +320,12 @@ impl Workbench {
                 // A single click must never demote a tab that was already kept.
                 placement.preview = None;
             }
+        } else if existing.is_some() && !is_file && placement.preview == Some(true) {
+            placement.preview = None;
         }
         // Record the effective placement. A single click opens a permanent
         // editor when previews are disabled in this workspace.
-        if auto && position.is_none() && placement.preview == Some(false) {
+        if auto && is_file && position.is_none() && placement.preview == Some(false) {
             self.record_recent(recent::Entry::File(path.clone()), cx);
         }
         let ix = self.place_tab(view, placement, window, cx);
@@ -407,32 +417,67 @@ impl Workbench {
         if !saved.text.contains('\n') {
             saved.crlf = self.settings.default_crlf(path.as_deref(), lang);
         }
+        let kept = path
+            .as_deref()
+            .and_then(|path| self.take_undo(path, &saved, cx));
+        if let Some((editor, _)) = &kept {
+            editor.update(cx, |state, cx| {
+                state.set_highlighter(document::highlighter(lang).to_owned(), cx);
+            });
+        }
+        let (editor, eol_history) = kept.unwrap_or_else(|| {
+            let editor = self.new_text_editor(saved.text.clone(), lang, window, cx);
+            (editor, Default::default())
+        });
+        let mut doc = self.new_text(path, title, lang, saved, editor, window, cx);
+        doc.eol_history = eol_history;
+        // Reopening the same path must invalidate responses from its previous editor.
+        self.version += 1;
+        doc.version = self.version;
+        self.tabs.push(Tab::Doc(Box::new(doc)));
+        self.sync_diagnostics(cx);
+        self.sync_debug_markers(cx);
+        let ix = self.tabs.len() - 1;
+        self.refresh_readonly(ix, cx);
+        ix
+    }
+
+    pub(super) fn new_text_editor(
+        &self,
+        text: SharedString,
+        lang: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<EditorState> {
+        cx.new(|cx| {
+            EditorState::new(window, cx)
+                .language(document::highlighter(lang))
+                .indent_guides(false)
+                .auto_close(false)
+                .searchable(false)
+                .default_value(text)
+        })
+    }
+
+    /// Everything that a text needs in any tab: its options, the services of
+    /// its language, and what follows typing and the cursor.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn new_text(
+        &mut self,
+        path: Option<PathBuf>,
+        title: String,
+        lang: &str,
+        saved: document::FileContents,
+        editor: Entity<EditorState>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Document {
         let text = saved.text.clone();
         let line_numbers = self.settings.line_numbers(path.as_deref(), lang);
         let cursor_style = self.settings.cursor_style(path.as_deref(), lang);
         let indent_defaults = self.settings.indentation(path.as_deref(), lang);
         let indent = indent_defaults.resolve(&text);
-        let kept = path
-            .as_deref()
-            .and_then(|path| self.take_undo(path, &saved, cx));
-        let (editor, eol_history) = if let Some((editor, eol_history)) = kept {
-            editor.update(cx, |state, cx| {
-                state.set_highlighter(document::highlighter(lang).to_owned(), cx);
-                state.set_tab_size(indent.editor(), cx);
-            });
-            (editor, eol_history)
-        } else {
-            let editor = cx.new(|cx| {
-                EditorState::new(window, cx)
-                    .language(document::highlighter(lang))
-                    .indent_guides(false)
-                    .auto_close(false)
-                    .searchable(false)
-                    .tab_size(indent.editor())
-                    .default_value(text.clone())
-            });
-            (editor, Default::default())
-        };
+        editor.update(cx, |state, cx| state.set_tab_size(indent.editor(), cx));
         self.attach_language(&editor, cx);
         self.attach_layers(&editor, cx);
         let icons = self.settings.has_icon_column(path.as_deref(), lang);
@@ -446,8 +491,8 @@ impl Workbench {
             |this, editor, event: &gpui_kit::component::input::InputEditsEvent, cx| {
                 this.note_edits(&editor, event, cx);
                 if let Some(doc) = this
-                    .editor_index(&editor)
-                    .and_then(|ix| this.tabs[ix].doc_mut())
+                    .text_editor_index(&editor)
+                    .and_then(|ix| this.tabs[ix].text_mut())
                     && let Some(snippet) = &mut doc.snippet
                     && !snippet.update(event)
                 {
@@ -461,17 +506,17 @@ impl Workbench {
             &editor,
             window,
             move |this, editor, event: &InputEvent, window, cx| {
-                let Some(ix) = this.editor_index(editor) else {
+                let Some(ix) = this.text_editor_index(editor) else {
                     return;
                 };
                 match event {
                     InputEvent::Change => {
                         let old = typing
                             .before()
-                            .or_else(|| this.tabs[ix].doc().map(document::Before::document));
+                            .or_else(|| this.tabs[ix].text().map(document::Before::document));
                         this.changed(ix, window, cx);
                         let mut typed = typing.take();
-                        let new = this.tabs[ix].doc().map(|doc| doc.text.clone());
+                        let new = this.tabs[ix].text().map(|doc| doc.text.clone());
                         if let (Some((end, ch)), Some(old), Some(new)) = (&mut typed, old, new)
                             && this.after_typing(editor, &old, &new, *ch, window, cx)
                         {
@@ -521,23 +566,24 @@ impl Workbench {
                 .find(|&ix| {
                     this.tabs
                         .get(ix)
-                        .and_then(Tab::doc)
+                        .and_then(Tab::text)
                         .is_some_and(|d| d.editor == editor)
                 })
             else {
                 return;
             };
-            let Some(doc) = this.tabs.get_mut(ix).and_then(Tab::doc_mut) else {
+            let Some(doc) = this.tabs.get_mut(ix).and_then(Tab::text_mut) else {
                 return;
             };
             typed.keep(|| document::Before::document(doc));
+            let source = this.selection_input.source(&editor);
             if doc.snippet.is_some() {
                 // The selection observer may run before that edit's range
                 // updates. Compare only after the current batch has landed.
                 cx.defer_in(window, move |app, _, cx| {
                     if let Some(doc) = app
-                        .editor_index(&editor)
-                        .and_then(|ix| app.tabs[ix].doc_mut())
+                        .text_editor_index(&editor)
+                        .and_then(|ix| app.tabs[ix].text_mut())
                         && let Some(snippet) = &doc.snippet
                         && !editor.read(cx).is_composing()
                         && !snippet.contains(&editor.read(cx).selections())
@@ -556,17 +602,13 @@ impl Workbench {
                 this.limit_cursors(&editor, limit, cx);
                 return;
             }
-            this.cursor_goals.remove(&doc.tab_id());
-            if let Some(host) = &this.host
-                && doc.path.is_some()
-            {
-                host.send(doc.selection_event(this.selection_input.source(&doc.editor)));
-            }
-            let cause = match this.selection_input.source(&doc.editor) {
+            let next = doc.selection;
+            this.cursor_goals.remove(&this.tabs[ix].tab_id());
+            this.send_selection(ix);
+            let cause = match source {
                 "keyboard" => completions::Cause::Key,
                 _ => completions::Cause::Other,
             };
-            let next = doc.selection;
             if ix == this.active {
                 this.note_place(locations::Cause::Move, cx);
                 this.check_smart_select(next);
@@ -578,10 +620,9 @@ impl Workbench {
             }
             cx.notify();
         });
-        // Reopening the same path must invalidate responses from its previous editor.
-        self.version += 1;
-        self.tabs.push(Tab::Doc(Box::new(Document {
+        Document {
             view_id: editor.entity_id().as_u64(),
+            address: path.is_none().then(|| texts::untitled_key(&title)),
             path,
             preloaded: false,
             title,
@@ -589,7 +630,7 @@ impl Workbench {
             debug_lines,
             link_layer: None,
             occurrences: None,
-            version: self.version,
+            version: 1,
             indent,
             indent_defaults,
             line_numbers,
@@ -599,7 +640,7 @@ impl Workbench {
             wraps: None,
             output_encoding: None,
             crlf: saved.crlf,
-            eol_history,
+            eol_history: Default::default(),
             saved,
             disk_warning: false,
             readonly: None,
@@ -611,12 +652,19 @@ impl Workbench {
             edits: Default::default(),
             snippet: None,
             _subscriptions: vec![edits, changes, selection],
-        })));
-        self.sync_diagnostics(cx);
-        self.sync_debug_markers(cx);
-        let ix = self.tabs.len() - 1;
-        self.refresh_readonly(ix, cx);
-        ix
+        }
+    }
+
+    /// Tell extensions where the cursors of this text are.
+    pub(super) fn send_selection(&self, ix: usize) {
+        let Some(doc) = self.tabs[ix].text().filter(|doc| doc.key().is_some()) else {
+            return;
+        };
+        let source = self.selection_input.source(&doc.editor);
+        self.send(match &self.tabs[ix] {
+            Tab::Virtual(doc) => doc.selection_event(source),
+            _ => doc.selection_event(source),
+        });
     }
 
     pub(super) fn set_selection(&self, ix: usize, anchor: Pos, at: Pos, cx: &mut Context<Self>) {
@@ -649,7 +697,10 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(doc) = self.tabs[ix].doc_mut() else {
+        if matches!(&self.tabs[ix], Tab::Virtual(doc) if !doc.writable) {
+            return;
+        }
+        let Some(doc) = self.tabs[ix].text_mut() else {
             return;
         };
         let text = doc.editor.read(cx).value();
@@ -681,26 +732,39 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let text_active = self.active == ix && self.tabs[ix].pane().is_none();
-        let Some(doc) = self.tabs[ix].doc_mut() else {
+        let Some(doc) = self.tabs[ix].text_mut() else {
             return;
         };
         doc.preloaded = false;
         if let Some(path) = &doc.path {
             self.coverage.invalidate(path, self.host.as_ref(), cx);
-            self.layers.cancel(path, self.host.as_ref());
             let path = path.clone();
             self.search_edited(&path, cx);
         }
-        let Some(doc) = self.tabs[ix].doc_mut() else {
+        let provider = matches!(self.tabs[ix], Tab::Virtual(_));
+        let Some(doc) = self.tabs[ix].text_mut() else {
             return;
         };
+        if let Some(key) = doc.key() {
+            self.layers.cancel(key, self.host.as_ref());
+        }
         self.decorations.edited(doc, cx);
-        self.version += 1;
-        doc.version = self.version;
+        if provider {
+            doc.version += 1;
+        } else {
+            self.version += 1;
+            doc.version = self.version;
+        }
         let moved = doc.capture_selections(cx);
         doc.marks.edited();
-        if let Some(host) = &self.host
-            && doc.path.is_some()
+        if let Tab::Virtual(doc) = &self.tabs[ix] {
+            self.send(doc.change_event(spans, None));
+            if moved {
+                self.send_selection(ix);
+            }
+        } else if let Some(doc) = self.tabs[ix].doc()
+            && let Some(host) = &self.host
+            && doc.key().is_some()
         {
             let mut snapshot = doc.snapshot(text_active);
             snapshot["spans"] = json!(spans);
@@ -712,7 +776,15 @@ impl Workbench {
         self.points_edited(cx);
         self.sync_linked(window, cx);
         self.keep_preview(ix, cx);
-        if text_active {
+        self.text_changed(ix, window, cx);
+        self.title(window);
+        self.auto_save(ix, saving::Reason::Delay, window, cx);
+        cx.notify();
+    }
+
+    /// What languages said about the text before a change no longer holds.
+    pub(super) fn text_changed(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.active == ix && self.tabs[ix].pane().is_none() {
             self.refresh_highlights(true, cx);
             self.reset_smart_select();
             self.dismiss_symbols(window, cx);
@@ -721,9 +793,6 @@ impl Workbench {
             self.note_input(completions::Cause::Edit, None, window, cx);
         }
         self.sync_diagnostics(cx);
-        self.title(window);
-        self.auto_save(ix, saving::Reason::Delay, window, cx);
-        cx.notify();
     }
 
     pub(super) fn editor_index(&self, editor: &Entity<EditorState>) -> Option<usize> {
@@ -841,11 +910,12 @@ impl Workbench {
         };
         if renamed {
             if let Some(host) = &self.host
-                && let Some(old) = &doc.path
+                && let Some(old) = doc.key()
             {
                 host.send(json!({"type":"close","path":old}));
             }
             doc.path = Some(path.clone());
+            doc.address = None;
             let icons = self.settings.has_icon_column(Some(&path), doc.language());
             doc.debug_lines
                 .set_provider(self.debug.markers(Some(&path), icons), cx);
@@ -1117,8 +1187,13 @@ impl Workbench {
             if d.dirty() {
                 self.search_edited(path, cx);
             }
-            self.layers.cancel(path, self.host.as_ref());
-            self.send(json!({"type":"close","path":path}));
+        }
+        if let Some(key) = tab.text().and_then(Document::key) {
+            self.layers.cancel(key, self.host.as_ref());
+            // The host learns from the tabs that a provider text is gone.
+            if !matches!(tab, Tab::Virtual(_)) {
+                self.send(json!({"type":"close","path":key}));
+            }
         }
         if let Tab::Doc(doc) = tab {
             self.keep_undo(*doc, window, cx);

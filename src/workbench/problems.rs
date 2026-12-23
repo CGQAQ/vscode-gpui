@@ -202,7 +202,7 @@ impl Workbench {
         match self.tabs.get(self.active)? {
             Tab::Notebook(book) => book.path.clone(),
             Tab::Diff(diff, _) => url::Url::parse(&diff.modified).ok()?.to_file_path().ok(),
-            tab => tab.path().map(Path::to_owned),
+            tab => self.active_key().or(tab.path()).map(Path::to_owned),
         }
     }
 

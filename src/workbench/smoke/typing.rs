@@ -277,7 +277,7 @@ pub(super) async fn run(
     send(cx, "typing.draft");
     wait_until!(view, cx, |app: &Workbench, _: &App| matches!(
         &app.tabs[app.active],
-        Tab::Virtual(doc) if doc.cursor_style == Some(CursorStyle::Block)
+        Tab::Virtual(doc) if doc.cursor_style == CursorStyle::Block
     ));
     let draft = view
         .downgrade()

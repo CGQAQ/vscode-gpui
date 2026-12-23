@@ -1015,10 +1015,10 @@ impl Workbench {
                     );
                 }
                 if let Some(symbol) = item.and_then(|i| items.as_ref()?.get(i))
-                    && self.active_path() == Some(&path)
+                    && self.active_key() == Some(&path)
                     && self.tabs[self.active].pane().map(|pane| &pane.id) == panel.as_ref()
                     && self.tabs[self.active]
-                        .doc()
+                        .text()
                         .is_some_and(|doc| doc.version == version)
                 {
                     self.jump(symbol.start, symbol.end, cx);
@@ -1331,7 +1331,7 @@ pub(super) fn mode_name(id: &str) -> String {
 impl Workbench {
     pub(super) fn choose_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let tab = self.tabs.get(self.active);
-        if tab.and_then(Tab::doc).is_none() && self.focused_cell().is_none() {
+        if tab.and_then(Tab::text).is_none() && self.focused_cell().is_none() {
             return;
         }
         let modes = self.languages();
@@ -1363,7 +1363,14 @@ impl Workbench {
             self.cancel_inline(false, cx);
             self.reset_smart_select();
         }
-        if let Some(doc) = self.tabs.get_mut(ix).and_then(Tab::doc_mut) {
+        if let Some(Tab::Virtual(doc)) = self.tabs.get_mut(ix) {
+            doc.set_language(id.clone());
+            if publish && let Some(host) = &self.host {
+                host.send(json!({"type":"virtualLanguage","uri":doc.uri,"languageId":id}));
+            }
+        }
+        let provider = matches!(self.tabs.get(ix), Some(Tab::Virtual(_)));
+        if let Some(doc) = self.tabs.get_mut(ix).and_then(Tab::text_mut) {
             doc.editor.update(cx, |state, cx| {
                 state.set_highlighter(document::highlighter(&id).to_owned(), cx);
                 state.refresh(cx);
@@ -1371,7 +1378,8 @@ impl Workbench {
             doc.mode = Some(id);
             doc.configure_editor(&self.settings, self.host.as_ref(), cx);
             if publish
-                && doc.path.is_some()
+                && !provider
+                && doc.key().is_some()
                 && let Some(host) = &self.host
             {
                 host.send(doc.snapshot(active));

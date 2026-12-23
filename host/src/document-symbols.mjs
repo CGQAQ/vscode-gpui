@@ -3,6 +3,7 @@ import { URI } from 'vs/base/common/uri.js';
 import { Range } from 'vs/editor/common/core/range.js';
 import { SymbolKind, SymbolTag } from 'vs/editor/common/languages.js';
 import { EditPositions } from './text-edits.mjs';
+import { resourceOf } from './texts.mjs';
 
 const display = (value, limit) => typeof value === 'string'
   ? value.slice(0, limit).replace(/[\u0000-\u001f]/g, ' ').trim().toWellFormed() : '';
@@ -106,7 +107,7 @@ export function createDocumentSymbols({ ext, docs, active, activate, providers, 
   async function query(doc, state) {
     await activate('onLanguage:' + doc.languageId);
     if (state?.source.token.isCancellationRequested) return [];
-    const uri = URI.file(doc.path);
+    const uri = resourceOf(doc.path);
     const groups = await Promise.all(providers(registry, doc).map(async handle => {
       const source = state && new CancellationTokenSource(state.source.token);
       state?.queries.set(handle, source);
@@ -246,7 +247,7 @@ export function createDocumentSymbols({ ext, docs, active, activate, providers, 
     },
     async execute(resource) {
       const uri = URI.revive(resource);
-      const doc = uri?.scheme === 'file' && docs.get(uri.fsPath);
+      const doc = docs.at(uri);
       return doc ? query(doc) : [];
     },
   };

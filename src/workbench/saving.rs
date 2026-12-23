@@ -266,10 +266,7 @@ impl Workbench {
         for tab in &mut self.tabs {
             match tab {
                 Tab::Doc(doc) => doc.configure_editor(&self.settings, self.host.as_ref(), cx),
-                Tab::Virtual(doc) => {
-                    let size = self.settings.tab_size(None, &doc.language);
-                    doc.editor.update(cx, |s, cx| s.set_tab_size(size, cx));
-                }
+                Tab::Virtual(doc) => doc.configure_editor(&self.settings, self.host.as_ref(), cx),
                 Tab::Notebook(book) => {
                     for (cell, language) in book.code() {
                         let size = self.settings.tab_size(book.path.as_deref(), language);

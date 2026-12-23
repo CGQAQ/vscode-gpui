@@ -469,7 +469,7 @@ async function execute(id, args = [], current) {
   if (id === 'scm.openChanges') return scm.action({ op: 'compare' });
   if (testing.commands.has(id)) return testing.action({ op: testing.commands.get(id), args });
   if (inlineActions.has(id)) return send({ type: 'inlineAction', action: inlineActions.get(id) });
-  if (locationCommands.has(id)) return showLocations(id, args, request);
+  if (locationCommands.has(id)) return showLocations(id, args, request, docs.opens, docs.placeTexts);
   if (identity.commands.some(command => command.id === id)) return identity.run(id);
   if (id === shareCommand) return share.share(false);
   if (docs.snippetCommands.has(id)) return docs.snippetCommands.get(id)(args[0]);
@@ -575,7 +575,7 @@ async function execute(id, args = [], current) {
     return editor?.model ? editor.model.run('save') : docs.save(editor?.path);
   }
   if (id === 'vscode.openWith' || id === '_workbench.openWith') {
-    if (args[0]?.scheme !== 'file' && args[1] === 'default') return docs.virtual.show(args[0], args[2]);
+    if (args[0]?.scheme !== 'file' && args[1] === 'default') return docs.show(args[0], args[2]);
     return custom.open({ path: filePath(args[0]), viewType: args[1], options: args[2] });
   }
   if (id === 'reopenActiveEditorWith') {
@@ -598,7 +598,7 @@ async function execute(id, args = [], current) {
       const column = Array.isArray(args[1]) ? args[1][0] : args[1]?.position;
       return openers.open(args[0], undefined, { allowContributedOpeners: true, openToSide: column === -2 });
     }
-    if (args[0]?.scheme && args[0].scheme !== 'file') return docs.virtual.show(args[0], args[1], args[2]);
+    if (args[0]?.scheme && args[0].scheme !== 'file') return docs.show(args[0], args[1], args[2]);
     return custom.open({ path: filePath(args[0]), options: args[1] });
   }
   if (id === 'setContext' || id === '_setContext') {
@@ -893,6 +893,11 @@ const events = {
   },
   customRecovery(event) { dispatch(custom.restore(event)); },
   openEditor(event) { dispatch(custom.open(event)); },
+  // A place that a language found in a text of an extension.
+  openText({ uri, line, character, column, preview }) {
+    const at = { startLineNumber: line + 1, startColumn: character + 1, endLineNumber: line + 1, endColumn: character + 1 };
+    dispatch(docs.show(URI.parse(uri, true), { position: column, pinned: !preview, selection: at }));
+  },
   customNavigation(event) { dispatch(custom.navigation(event)); },
   customAction(event) { dispatch(Promise.resolve(custom.run(event))); },
   command({ id, args, resource, resourceUri }) {

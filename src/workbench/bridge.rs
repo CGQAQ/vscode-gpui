@@ -92,8 +92,10 @@ impl Workbench {
                 || enabled(
                     "codeGPUI.typescript.enabled",
                     "CODE_GPUI_TYPESCRIPT_SETTINGS_PROBE",
-                ),
-            json: enabled("codeGPUI.json.enabled", "CODE_GPUI_JSON_PROBE"),
+                )
+                || enabled("codeGPUI.typescript.enabled", "CODE_GPUI_TEXTS_PROBE"),
+            json: enabled("codeGPUI.json.enabled", "CODE_GPUI_JSON_PROBE")
+                || enabled("codeGPUI.json.enabled", "CODE_GPUI_TEXTS_PROBE"),
             css: enabled("codeGPUI.css.enabled", "CODE_GPUI_CSS_PROBE")
                 || enabled("codeGPUI.css.enabled", "CODE_GPUI_EMMET_PROBE")
                 || enabled("codeGPUI.css.enabled", "CODE_GPUI_EXTENSION_FILTERS_PROBE"),
@@ -106,7 +108,8 @@ impl Workbench {
             html: enabled("codeGPUI.html.enabled", "CODE_GPUI_HTML_PROBE")
                 || enabled("codeGPUI.html.enabled", "CODE_GPUI_HTML_EMBEDDED_PROBE")
                 || enabled("codeGPUI.html.enabled", "CODE_GPUI_EMMET_PROBE")
-                || enabled("codeGPUI.html.enabled", "CODE_GPUI_LINKED_EDITING_PROBE"),
+                || enabled("codeGPUI.html.enabled", "CODE_GPUI_LINKED_EDITING_PROBE")
+                || enabled("codeGPUI.html.enabled", "CODE_GPUI_TEXTS_PROBE"),
         }
     }
 
@@ -120,18 +123,18 @@ impl Workbench {
         {
             return true;
         }
-        let saved = |doc: &Document| doc.path.is_some();
+        let known = |doc: &Document| doc.key().is_some();
         if self.trust.trusted
             && !self.disable_extensions
-            && self.tabs.iter().filter_map(Tab::doc).any(saved)
+            && self.tabs.iter().filter_map(Tab::doc).any(known)
             && self.has_own_snippets()
         {
             return true;
         }
         self.tabs.iter().filter_map(Tab::doc).any(|doc| {
-            let Some(path) = doc.path.as_deref() else {
+            if doc.key().is_none() {
                 return false;
-            };
+            }
             let language = doc.language();
             if builtins.emmet
                 && (matches!(
@@ -154,7 +157,7 @@ impl Workbench {
                         | "handlebars"
                 ) || self
                     .settings
-                    .at(Some(path), "emmet.includeLanguages", language)
+                    .at(doc.path.as_deref(), "emmet.includeLanguages", language)
                     .get(language)
                     .is_some_and(Value::is_string))
             {
@@ -258,7 +261,7 @@ impl Workbench {
         }
         for (ix, tab) in self.tabs.iter().enumerate() {
             if let Some(doc) = tab.doc()
-                && doc.path.is_some()
+                && doc.key().is_some()
             {
                 self.send(doc.snapshot(ix == self.active))
             }
@@ -770,9 +773,9 @@ impl Workbench {
                 language_id,
                 version,
             } => {
-                if let Some(ix) = self.index(&path)
+                if let Some(ix) = self.key_index(&path)
                     && self.tabs[ix]
-                        .doc()
+                        .text()
                         .is_some_and(|doc| doc.version == version)
                 {
                     self.set_mode(ix, language_id, false, cx);
@@ -788,14 +791,6 @@ impl Workbench {
             }
             Event::TypingOverrides { ids } => {
                 self.typing.set(ids);
-                cx.notify();
-            }
-            Event::CursorStyle { uri, model, style } => {
-                for tab in &mut self.tabs {
-                    if let Tab::Virtual(doc) = tab && doc.uri == uri && doc.model == model {
-                        doc.cursor_style = document::CursorStyle::parse(&style);
-                    }
-                }
                 cx.notify();
             }
             Event::LanguageRules { language_id, rules } => {
@@ -918,7 +913,7 @@ impl Workbench {
             }
             Event::Selection {path, tab_id, version, anchor, active_position, secondary} => {
                 if let Some(ix) = self.text_view_index(&path, tab_id.as_deref())
-                    && let Some(doc) = self.model_index(ix).and_then(|model| self.tabs[model].doc())
+                    && let Some(doc) = self.text_of(ix)
                     && version.is_none_or(|v|v == doc.version && doc.editor.read(cx).value() == doc.text) {
                     let editor = self.tabs[ix].editor().unwrap();
                     self.selection_input.command(editor);
@@ -926,18 +921,18 @@ impl Workbench {
                 }
             }
             Event::EditorOptions {path,tab_id,version,options} => {
-                if let Some(ix) = self.text_view_index(&path, tab_id.as_deref()).and_then(|ix| self.model_index(ix)) {
+                if let Some(ix) = self.text_view_index(&path, tab_id.as_deref()).and_then(|ix| self.text_index(ix)) {
                     self.editor_options(ix,version,&options,cx);
                 }
             }
             Event::Indentation {path,version,command,request_id} => {
-                let current = self.tabs.get(self.active).and_then(Tab::doc).is_some_and(|d|d.path.as_ref()==Some(&path) && d.version==version);
+                let current = self.tabs.get(self.active).and_then(Tab::text).is_some_and(|d| d.key() == Some(&path) && d.version == version);
                 let ok = current && self.indent_command(&command,window,cx);
                 self.reply(request_id,ok,Value::Null);
             }
             Event::EditorCommand { tab_id, args, auto_save, exclude_brackets, path, uri, model, version, command, request_id } => {
                 let current = match self.tabs.get(self.active) {
-                    Some(Tab::Doc(doc)) => doc.path.is_some() && doc.path == path
+                    Some(Tab::Doc(doc)) => doc.key().is_some() && doc.key() == path.as_deref()
                         && doc.version == version && doc.editor.read(cx).value() == doc.text,
                     Some(Tab::Virtual(doc)) => uri.as_ref() == Some(&doc.uri) && Some(doc.model) == model
                         && doc.version == version && doc.editor.read(cx).value() == doc.text,
@@ -962,7 +957,7 @@ impl Workbench {
                 self.workspace_save_as(target, request_id, window, cx);
             }
             Event::SaveRequest { path, request_id } => {
-                if let Some(ix) = self.index(&path) {
+                if let Some(ix) = self.key_index(&path) {
                     self.request_save(ix, saving::Reason::Extension(request_id), window, cx);
                 } else {
                     self.reply(request_id, false, Value::Null);
@@ -1026,7 +1021,7 @@ impl Workbench {
                 self.reply(request_id, ok, Value::Null);
             }
             Event::ChangeEncoding { path, version, request_id } => {
-                if self.tabs.get(self.active).and_then(Tab::doc).is_some_and(|d| d.path.as_ref() == Some(&path) && d.version == version) {
+                if self.tabs.get(self.active).and_then(Tab::doc).is_some_and(|d| d.key() == Some(&path) && d.version == version) {
                     self.choose_encoding(Some(request_id),window,cx);
                 } else {
                     self.reply(request_id,false,Value::Null);
@@ -1034,7 +1029,7 @@ impl Workbench {
             }
             Event::ChangeEol { path, uri, model, version, request_id } => {
                 let current = match self.tabs.get(self.active) {
-                    Some(Tab::Doc(doc)) => doc.path.is_some() && doc.path == path && doc.version == version,
+                    Some(Tab::Doc(doc)) => doc.key().is_some() && doc.key() == path.as_deref() && doc.version == version,
                     Some(Tab::Virtual(doc)) => uri.as_ref() == Some(&doc.uri) && Some(doc.model) == model && doc.version == version,
                     _ => false,
                 };

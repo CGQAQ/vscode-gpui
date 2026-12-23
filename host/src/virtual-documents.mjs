@@ -67,7 +67,7 @@ export function createVirtualDocuments({ ext, activate, change, modelChanges, se
   function syncDraftNames(tabs) {
     nativeDrafts.clear();
     for (const tab of tabs) {
-      if (tab.kind === 'text' && !tab.path) nativeDrafts.add(tab.title);
+      if (tab.kind === 'text' && (!tab.path || tab.path.startsWith('untitled:'))) nativeDrafts.add(tab.title);
     }
   }
 
@@ -323,9 +323,9 @@ export function createVirtualDocuments({ ext, activate, change, modelChanges, se
     }
   }
 
-  async function setDraftLanguage(uri, languageId) {
+  async function setLanguage(uri, languageId) {
     const doc = documents.get(uri.toString());
-    if (!doc?.draft || !languages.has(languageId)) throw new Error('Unknown document or language');
+    if (!doc || doc.expired || !languages.has(languageId)) throw new Error('Unknown document or language');
     if (doc.languageId === languageId) return;
     doc.languageId = languageId;
     invalidate();
@@ -459,7 +459,7 @@ export function createVirtualDocuments({ ext, activate, change, modelChanges, se
 
   return {
     open, read, adopt, show, showText, showDebugSource, endDebugSession, edit, changed, write, save, revert,
-    createDraft, syncDraftNames, setDraftLanguage, applyDrafts, saveDraft,
+    createDraft, syncDraftNames, setLanguage, applyDrafts, saveDraft,
     watch: watchers.watch,
     supports: scheme => lookup(providers, scheme) !== undefined || lookup(fileSystems, scheme) !== undefined,
     onChange(callback) {
@@ -472,6 +472,7 @@ export function createVirtualDocuments({ ext, activate, change, modelChanges, se
     },
     setDebugSourceResolver(callback) { resolveDebugSource = callback; },
     get: key => documents.get(key),
+    shown: () => [...documents.values()].filter(doc => doc.displayed),
     dirty: () => [...documents.values()].filter(doc => doc.displayed && !doc.draft && doc.dirty),
     dirtyDrafts: () => [...documents.values()].filter(doc => doc.draft && doc.dirty),
     async syncTabs(retained, editors) {

@@ -17,7 +17,7 @@ impl Workbench {
     /// Where the lightbulb goes in the window.
     fn lightbulb_bounds(&self, w: &mut Window, cx: &App) -> Option<Bounds<Pixels>> {
         let bulb = self.code_actions.bulb.as_ref()?;
-        let doc = self.tabs.get(self.active).and_then(Tab::doc)?;
+        let doc = self.tabs.get(self.active).and_then(Tab::text)?;
         let editor = bulb.editor.read(cx);
         let text = editor.text();
         let cursor = text.offset_to_point(bulb.at.min(text.len()));
@@ -39,7 +39,7 @@ impl Workbench {
             count: text.lines_len(),
             line: &line,
             folded: &|row| editor.row_bounds(row).is_none(),
-            taken: self.has_breakpoint(doc.path.as_deref()?, cursor.row),
+            taken: (doc.path.as_deref()).is_some_and(|path| self.has_breakpoint(path, cursor.row)),
             space: space.into(),
             tab: doc.indent.tab_size,
         }

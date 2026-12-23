@@ -196,10 +196,11 @@ impl Workbench {
                     .map(|point| point.line);
                 (path, language, rows.collect::<Vec<_>>())
             } else if let Tab::Virtual(doc) = tab
-                && let Some(lines) = &doc.debug_lines
+                && doc.debug_session.is_some()
             {
                 let icons = self.settings.has_icon_column(None, &doc.language);
-                lines.set_provider(self.debug.source_markers(&doc.uri, icons), cx);
+                doc.debug_lines
+                    .set_provider(self.debug.source_markers(&doc.uri, icons), cx);
                 let points = self.debug.generated.iter();
                 let rows = points
                     .filter(|point| point.uri == doc.uri)

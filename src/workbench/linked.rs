@@ -12,6 +12,8 @@ pub(super) struct View {
     pub editor: Entity<EditorState>,
     pub title: String,
     pub path: Option<PathBuf>,
+    /// How requests name the text, also if it is not a file.
+    pub key: Option<PathBuf>,
     pub version: u64,
     pub dirty: bool,
     pub selection: (Pos, Pos),
@@ -162,11 +164,11 @@ impl Workbench {
             view.secondary = others;
             app.cursor_goals.remove(&format!("text:{}", view.view_id));
             if let Some(host) = &app.host
-                && view.path.is_some()
+                && view.key.is_some()
             {
                 host.send(json!({
                     "type":"selection", "tabId":format!("text:{}", view.view_id),
-                    "path":view.path, "version":view.version, "anchor":first.0,
+                    "path":view.key, "version":view.version, "anchor":first.0,
                     "activePosition":first.1, "secondary":view.secondary,
                     "selectionSource":app.selection_input.source(&editor)
                 }));
@@ -180,6 +182,7 @@ impl Workbench {
             editor,
             title: doc.title.clone(),
             path: doc.path.clone(),
+            key: doc.key().map(Path::to_owned),
             version: doc.version,
             text: doc.text.clone(),
             dirty: doc.dirty(),
@@ -213,6 +216,9 @@ impl Workbench {
             }
             if view.path != doc.path {
                 view.path.clone_from(&doc.path);
+            }
+            if view.key.as_deref() != doc.key() {
+                view.key = doc.key().map(Path::to_owned);
             }
             if view.title != doc.title {
                 view.title.clone_from(&doc.title);

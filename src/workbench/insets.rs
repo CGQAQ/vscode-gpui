@@ -125,8 +125,8 @@ impl Workbench {
             return None;
         }
         let matches = match tab {
-            Tab::Doc(doc) => view.path.is_some() && view.path == doc.path,
-            Tab::Linked(doc) => view.path.is_some() && view.path == doc.path,
+            Tab::Doc(doc) => view.path.is_some() && view.path.as_deref() == doc.key(),
+            Tab::Linked(doc) => view.path.is_some() && view.path == doc.key,
             Tab::Virtual(doc) => view.uri.as_ref() == Some(&doc.uri),
             _ => false,
         };

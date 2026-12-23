@@ -82,7 +82,10 @@ impl Tab {
                 .document
                 .as_deref_mut()
                 .map(|d| (&mut d.crlf, &mut d.eol_history)),
-            Self::Virtual(d) if d.writable => Some((&mut d.crlf, &mut d.eol_history)),
+            Self::Virtual(d) if d.writable => {
+                let doc: &mut Document = d;
+                Some((&mut doc.crlf, &mut doc.eol_history))
+            }
             _ => None,
         }
     }
@@ -192,11 +195,7 @@ impl Workbench {
     }
 
     fn publish_eol(&mut self, ix: usize, w: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.tabs[ix], Tab::Virtual(_)) {
-            self.publish_virtual_change(ix, None, &[], w, cx);
-        } else {
-            self.publish_change(ix, &[], w, cx);
-        }
+        self.publish_change(ix, &[], w, cx);
     }
 }
 

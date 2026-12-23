@@ -141,7 +141,7 @@ impl Workbench {
     }
 
     fn toggle_inline_toolbar(&mut self, cx: &mut Context<Self>) {
-        let doc = self.tabs.get(self.active).and_then(Tab::doc);
+        let doc = self.tabs.get(self.active).and_then(Tab::text);
         let (path, language) = doc.map_or((None, ""), |doc| (doc.path.as_deref(), doc.language()));
         let is_on = self.settings.at(path, TOOLBAR_KEY, language) == "always";
         let value = if is_on { "onHover" } else { "always" };

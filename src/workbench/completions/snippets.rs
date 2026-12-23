@@ -9,13 +9,13 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(Tab::Doc(doc)) = self.tabs.get(self.active) else {
+        let Some(doc) = self.tabs.get(self.active).and_then(Tab::open_text) else {
             return false;
         };
         let Some(snippet) = &doc.snippet else {
             return false;
         };
-        let (Some(choices), Some(_)) = (snippet.choices(), &doc.path) else {
+        let (Some(choices), Some(_)) = (snippet.choices(), doc.key()) else {
             return false;
         };
         let state = doc.editor.read(cx);
@@ -81,7 +81,7 @@ impl Workbench {
         }
         // InputEditsEvent rebases the following tab stops before moving.
         cx.defer_in(window, move |app, window, cx| {
-            if app.editor_index(&editor) == Some(app.active) {
+            if app.text_editor_index(&editor) == Some(app.active) {
                 app.advance_snippet(false, window, cx);
             }
         });
@@ -103,7 +103,7 @@ impl Workbench {
         {
             return false;
         }
-        let Some(Tab::Doc(doc)) = self.tabs.get_mut(self.active) else {
+        let Some(doc) = (self.tabs.get_mut(self.active)).and_then(Tab::open_text_mut) else {
             return false;
         };
         let Some(snippet) = &mut doc.snippet else {
@@ -136,7 +136,7 @@ impl Workbench {
     ) {
         let session = self.completion.next + 1;
         if let Some(host) = &self.host
-            && let Some(Tab::Doc(doc)) = self.tabs.get_mut(self.active)
+            && let Some(doc) = (self.tabs.get_mut(self.active)).and_then(Tab::open_text_mut)
             && let Some(snippet) = &mut doc.snippet
             && let Some(event) = snippet.transform_request(
                 &doc.text,
@@ -186,7 +186,7 @@ impl Workbench {
         {
             return;
         }
-        let Some(Tab::Doc(doc)) = self.tabs.get_mut(self.active) else {
+        let Some(doc) = (self.tabs.get_mut(self.active)).and_then(Tab::open_text_mut) else {
             return;
         };
         let Some(snippet) = &mut doc.snippet else {
@@ -226,7 +226,7 @@ impl Workbench {
     }
 
     fn move_snippet(&mut self, backwards: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Tab::Doc(doc)) = self.tabs.get_mut(self.active) else {
+        let Some(doc) = (self.tabs.get_mut(self.active)).and_then(Tab::open_text_mut) else {
             return;
         };
         let Some(snippet) = &mut doc.snippet else {
@@ -246,7 +246,7 @@ impl Workbench {
         if show_choices {
             // The selection observer dismisses the previous list.
             cx.defer_in(window, move |app, window, cx| {
-                if app.editor_index(&editor) == Some(app.active) {
+                if app.text_editor_index(&editor) == Some(app.active) {
                     app.show_snippet_choices(window, cx);
                 }
             });

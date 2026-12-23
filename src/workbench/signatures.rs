@@ -31,9 +31,7 @@ pub(super) struct Hint {
 
 impl Workbench {
     fn signature_editor(&self, window: &Window, cx: &App) -> Option<&Document> {
-        let Tab::Doc(doc) = self.tabs.get(self.active)? else {
-            return None;
-        };
+        let doc = self.tabs.get(self.active)?.open_text()?;
         let state = doc.editor.read(cx);
         (self.picker.is_none()
             && doc.editor.focus_handle(cx).is_focused(window)
@@ -112,7 +110,11 @@ impl Workbench {
             self.dismiss_signature(cx);
             return;
         };
-        let Some(path) = doc.path.clone().filter(|_| self.host.is_some()) else {
+        let Some(path) = doc
+            .key()
+            .map(Path::to_owned)
+            .filter(|_| self.host.is_some())
+        else {
             return;
         };
         let position = doc.current_selection(cx).1;
@@ -161,7 +163,7 @@ impl Workbench {
         if query.path != path
             || query.version != version
             || !self.signature_editor(window, cx).is_some_and(|doc| {
-                doc.path.as_deref() == Some(path)
+                doc.key() == Some(path)
                     && doc.version == version
                     && doc.current_selection(cx).1 == query.position
             })
@@ -187,8 +189,8 @@ impl Workbench {
     }
 
     pub(super) fn cycle_signature(&mut self, forward: bool, cx: &mut Context<Self>) -> bool {
-        let around = match self.tabs.get(self.active) {
-            Some(Tab::Doc(doc)) => self.suggest_flag(doc, "editor.parameterHints.cycle", true),
+        let around = match self.tabs.get(self.active).and_then(Tab::open_text) {
+            Some(doc) => self.suggest_flag(doc, "editor.parameterHints.cycle", true),
             _ => true,
         };
         let Some(hint) = &mut self.signatures.visible else {

@@ -142,7 +142,7 @@ impl Workbench {
     fn ask_for_character(&mut self, ch: char, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let known = &self.completion.characters;
         let wanted = self.suggestion_editor(window, cx).is_some_and(|doc| {
-            let asks = match doc.path.as_ref() == Some(&known.0) {
+            let asks = match doc.key() == Some(&known.0) {
                 true => known.1.contains(ch),
                 // The file is new here. The host knows what to do.
                 false => !ch.is_alphanumeric(),
@@ -236,7 +236,7 @@ impl Workbench {
     ) {
         self.completion.delay = None;
         let fits = self.suggestion_editor(window, cx).is_some_and(|doc| {
-            Seen::new(doc, cx) == seen && doc.path.is_some() && !self.inline_instead(doc)
+            Seen::new(doc, cx) == seen && doc.key().is_some() && !self.inline_instead(doc)
         });
         if !fits || self.completion.trigger.is_some() || quick == Quick::Off {
             return;

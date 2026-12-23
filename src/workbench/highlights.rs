@@ -69,14 +69,16 @@ impl Workbench {
                     return None;
                 }
                 match self.tabs.get(ix)? {
-                    Tab::Doc(doc) => Some(Peer {
-                        path: doc.path.clone()?,
-                        version: doc.version,
-                        editor: doc.editor.entity_id(),
-                        language: doc.language().to_owned(),
+                    tab @ (Tab::Doc(_) | Tab::Virtual(_)) => tab.text().and_then(|doc| {
+                        Some(Peer {
+                            path: doc.key()?.to_owned(),
+                            version: doc.version,
+                            editor: doc.editor.entity_id(),
+                            language: doc.language().to_owned(),
+                        })
                     }),
                     Tab::Linked(view) => Some(Peer {
-                        path: view.path.clone()?,
+                        path: view.key.clone()?,
                         version: view.version,
                         editor: view.editor.entity_id(),
                         language: view.language.clone(),
@@ -99,9 +101,7 @@ impl Workbench {
     }
 
     fn highlight_mode(&self) -> Option<&str> {
-        let Tab::Doc(doc) = self.tabs.get(self.active)? else {
-            return None;
-        };
+        let doc = self.tabs.get(self.active)?.open_text()?;
         self.settings
             .at(
                 doc.path.as_deref(),
@@ -112,11 +112,9 @@ impl Workbench {
     }
 
     fn highlight_snapshot(&self, cx: &App) -> Option<(u64, (Pos, Pos))> {
-        let Tab::Doc(doc) = self.tabs.get(self.active)? else {
-            return None;
-        };
+        let doc = self.tabs.get(self.active)?.open_text()?;
         let state = doc.editor.read(cx);
-        if doc.path.is_none() || state.is_composing() || state.selections().len() != 1 {
+        if doc.key().is_none() || state.is_composing() || state.selections().len() != 1 {
             return None;
         }
         let selection = doc.current_selection(cx);
@@ -163,7 +161,7 @@ impl Workbench {
         let delay = self
             .tabs
             .get(self.active)
-            .and_then(Tab::doc)
+            .and_then(Tab::text)
             .and_then(|doc| {
                 self.settings
                     .at(
@@ -207,7 +205,7 @@ impl Workbench {
             navigate,
             show_after: None,
         });
-        let mut event = json!({"type":"documentHighlights", "session":session, "path":self.active_path(),
+        let mut event = json!({"type":"documentHighlights", "session":session, "path":self.active_key(),
             "version":version, "position":selection.1});
         if let Some(mode) = self.highlight_mode() {
             event["occurrencesHighlight"] = json!(mode);
@@ -218,7 +216,7 @@ impl Workbench {
                 // per distinct peer, but apply its highlights to each split.
                 let others: Vec<_> = peers
                     .iter()
-                    .filter(|p| self.active_path() != Some(&p.path) && seen.insert(&p.path))
+                    .filter(|p| self.active_key() != Some(&p.path) && seen.insert(&p.path))
                     .map(|p| json!({"path":p.path,"version":p.version}))
                     .collect();
                 event["others"] = others.into();
@@ -255,7 +253,7 @@ impl Workbench {
         let Some(request) = self.highlights.pending.take_if(|q| q.session == session) else {
             return;
         };
-        if self.active_path() != Some(path)
+        if self.active_key() != Some(path)
             || self.highlight_snapshot(cx) != Some((version, request.selection))
             || (items.is_empty() && others.iter().all(|other| other.items.is_empty()))
         {
@@ -289,6 +287,10 @@ impl Workbench {
         for (ix, tab) in self.tabs.iter_mut().enumerate() {
             let (editor, occurrences) = match tab {
                 Tab::Doc(doc) => (&doc.editor, &mut doc.occurrences),
+                Tab::Virtual(tab) => {
+                    let doc: &mut Document = tab;
+                    (&doc.editor, &mut doc.occurrences)
+                }
                 Tab::Linked(view) => (&view.editor, &mut view.occurrences),
                 _ => continue,
             };

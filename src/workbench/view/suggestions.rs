@@ -109,7 +109,7 @@ impl Workbench {
     }
 
     fn active_suggest_flag(&self, key: &str, default: bool) -> bool {
-        (self.tabs.get(self.active).and_then(Tab::doc))
+        (self.tabs.get(self.active).and_then(Tab::text))
             .map_or(default, |doc| self.suggest_flag(doc, key, default))
     }
 

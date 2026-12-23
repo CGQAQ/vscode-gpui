@@ -12,6 +12,7 @@ import { createEditorProviders } from './editor-providers.mjs';
 import { createCodeActions } from './code-actions.mjs';
 import { createHovers, definitionHover, hoverPart } from './hovers.mjs';
 import { provider as snippetActions, withSnippetActions } from './snippet-actions.mjs';
+import { resourceOf } from './texts.mjs';
 
 const none = CancellationToken.None;
 const asPosition = p => ({ lineNumber: p.line + 1, column: p.character + 1 });
@@ -40,8 +41,8 @@ const providerCommands = new Map([
 ]);
 
 export function createLanguage({
-  ext, docs, activate, send, request, execute, open, virtual, applyEdits, providers, background,
-  workspaceSymbols, formatting, active, configuration, edit, selections, sameSelections, lookup: words, fromDisk, snippetFiles,
+  ext, docs, activate, send, request, execute, open, applyEdits, providers, background,
+  workspaceSymbols, formatting, active, configuration, edit, selections, sameSelections, lookup: words, fromDisk, snippetFiles, opens, readText,
 }) {
   const api = new Map(providerCommands);
   for (const name of ['Hover', 'Definition', 'Declaration', 'TypeDefinition', 'Implementation', 'Reference']) {
@@ -157,7 +158,7 @@ export function createLanguage({
 
   const actionProviders = { selectors: registries.codeAction, kinds: actionKinds, resolve: resolveAction };
   const apiQueries = createProviderCommands({
-    features, docs, virtual, providers, registries, activate, open, configuration,
+    features, docs, providers, registries, activate, open, configuration,
     query, renameEdits, prepareRename, actionProviders,
   });
 
@@ -211,13 +212,25 @@ export function createLanguage({
     const word = words.word(doc.languageId, doc.text.split(/\r\n|\n|\r/)[pos.lineNumber - 1], pos.column);
     const range = word && new Range(pos.lineNumber, word.startColumn, pos.lineNumber, word.endColumn);
     return definitionHover(results, range, async target => {
+      const open = docs.at(target);
+      if (open) return { text: open.text, language: open.languageId };
       const { scheme, fsPath } = URI.revive(target);
       if (scheme !== 'file') return;
-      const open = docs.get(fsPath);
-      if (open) return { text: open.text, language: open.languageId };
       const language = extname(fsPath) === extname(doc.path) ? doc.languageId : extname(fsPath).slice(1);
       return { text: (await fromDisk(fsPath)).text, language };
     }).catch(console.warn);
+  }
+
+  // The editor reads files itself. What else a view of several places shows
+  // comes along with them.
+  async function placeTexts(links) {
+    const found = new Set(links.map(link => link.targetUri).filter(uri => !uri.startsWith('file:')));
+    if (!found.size) return;
+    const texts = await Promise.all([...found].slice(0, 50).map(async uri => {
+      const text = docs.get(uri)?.text ?? await readText(URI.parse(uri, true)).catch(console.warn);
+      return typeof text === 'string' && text.length < 1024 * 1024 ? [[uri, text]] : [];
+    }));
+    return Object.fromEntries(texts.flat());
   }
 
   // A hover does not end when Ctrl asks for the definition under the mouse.
@@ -268,7 +281,7 @@ export function createLanguage({
         const selection = { before: [position, position], after: [after, after] };
         return edit(path, version, [{ range: Range.fromPositions(pos), text: result.text }], { selection });
       }
-      const uri = URI.file(path);
+      const uri = resourceOf(path);
       const pos = asPosition(position);
       if (feature === 'watchExpression') {
         const found = await debugExpression(doc, pos, providers(registries.evaluatableExpression, doc), handle =>
@@ -279,7 +292,7 @@ export function createLanguage({
       }
       const handles = providers(registries[feature], doc);
       if (!lookup) {
-        const versions = new Map([...docs].map(([path, d]) => [path, d.version]));
+        const versions = docs.versions();
         if (feature === 'renameSymbol') return renameSuggestions.run(handles, uri, pos, current, versions, doc);
         return codeActions.run(event, handles, uri, Selection.fromPositions(asPosition(anchor), pos), doc, current, versions);
       }
@@ -312,7 +325,10 @@ export function createLanguage({
       } else {
         const results = await query(feature, handles, uri, pos, token, compact);
         if (!current() || token.isCancellationRequested) return;
-        Object.assign(reply, sortedPlaces(results), { word: wordAt(doc.text, pos) });
+        Object.assign(reply, sortedPlaces(results, opens), { word: wordAt(doc.text, pos) });
+        const texts = await placeTexts(reply.links);
+        if (!current() || token.isCancellationRequested) return;
+        if (texts) reply.texts = texts;
       }
     } finally {
       if (source && source === previews.get(feature)?.source) previews.delete(feature);
@@ -323,6 +339,6 @@ export function createLanguage({
   const { linkedEditing } = editorProviders;
   return {
     services, unregister, hierarchies, renameSuggestions, linkedEditing, language, cancelLookup, invalidateLookup, api, runApi,
-    actionProviders, apiQueries, hovers, codeActions, editorFeatures,
+    actionProviders, apiQueries, hovers, codeActions, editorFeatures, placeTexts,
   };
 }

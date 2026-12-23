@@ -2,7 +2,7 @@
 
 Shortcuts are for Windows unless noted. On macOS use **⌘** for **Ctrl**, except together with Space. The settings below are also in Settings and can differ for each language.
 
-Suggestions come from language extensions, snippets and the words of open files. Save a new file first. A list opens while you type a word or after a character such as `.`, and it gets shorter as you type on. Press **Ctrl+Space** to open it yourself.
+Suggestions come from language extensions, snippets and the words of open files. In a [new file](line-display.md#new-files), choose a language first. A list opens while you type a word or after a character such as `.`, and it gets shorter as you type on. Press **Ctrl+Space** to open it yourself.
 
 You can leave letters out. `cnl` finds `console`, for example.
 

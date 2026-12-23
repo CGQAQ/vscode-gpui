@@ -68,7 +68,7 @@ impl Workbench {
                 let text = self.query.read(cx).value();
                 let asked = self.selected > 0 || !self.quick_term(&text).is_empty();
                 let symbol = items.get(choice.index)?;
-                (asked && self.active_path() == Some(path))
+                (asked && self.active_key() == Some(path))
                     .then_some(Target::Here(symbol.start, symbol.end))
             }
             Some(Picker::Line) => match self.quick.rows.get(choice.index)? {
@@ -169,7 +169,7 @@ impl Workbench {
         let Some(editor) = tab.editor().cloned() else {
             return;
         };
-        if let Some(doc) = self.model_index(ix).and_then(|ix| self.tabs[ix].doc()) {
+        if let Some(doc) = self.text_of(ix) {
             let lines = start.line..end.line.max(start.line) + 1;
             let (id, version) = (editor.entity_id(), doc.version);
             self.found.marks.point_at(id, version, lines);

@@ -177,20 +177,22 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        match &mut self.tabs[self.active] {
-            Tab::Doc(doc) if changed => {
+        if changed {
+            if let Some(doc) = self.tabs[self.active].text_mut() {
                 doc.snippet = None;
                 self.changed(self.active, w, cx);
             }
+            return cx.notify();
+        }
+        match &mut self.tabs[self.active] {
             Tab::Doc(doc) => {
                 if doc.capture_selections(cx)
-                    && doc.path.is_some()
+                    && doc.key().is_some()
                     && let Some(host) = &self.host
                 {
                     host.send(doc.selection_event("command"));
                 }
             }
-            Tab::Virtual(_) if changed => self.virtual_changed(self.active, None, w, cx),
             Tab::Virtual(_) => self.virtual_selection(self.active, cx),
             _ => {}
         }

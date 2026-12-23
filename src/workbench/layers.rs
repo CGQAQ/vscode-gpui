@@ -112,9 +112,9 @@ impl Provider {
                 let doc = wb
                     .tabs
                     .iter()
-                    .filter_map(Tab::doc)
+                    .filter_map(Tab::text)
                     .find(|doc| doc.editor.entity_id() == self.editor)?;
-                let path = doc.path.as_ref()?;
+                let path = doc.key()?;
                 let version = doc.version;
                 queries.cancel(path, Some(host));
                 queries.sequence += 1;
@@ -131,7 +131,7 @@ impl Provider {
                     event["debugContext"] = json!(context);
                 }
                 queries.pending.insert(
-                    path.clone(),
+                    path.to_owned(),
                     Request {
                         session,
                         version,
@@ -270,8 +270,8 @@ impl Workbench {
         for doc in self
             .tabs
             .iter()
-            .filter_map(Tab::doc)
-            .filter(|d| d.path.is_some())
+            .filter_map(Tab::text)
+            .filter(|d| d.key().is_some())
         {
             doc.editor.update(cx, |state, cx| state.refresh(cx));
         }
@@ -295,9 +295,9 @@ impl Workbench {
                 .debug_context
                 .as_deref()
                 .is_none_or(|context| self.debug.local_frame_context(path) == Some(context))
-            && let Some(ix) = self.index(path)
+            && let Some(ix) = self.key_index(path)
             && self.tabs[ix]
-                .doc()
+                .text()
                 .is_some_and(|doc| doc.version == version)
         {
             let _ = request.tx.try_send(items);

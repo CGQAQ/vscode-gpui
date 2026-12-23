@@ -83,7 +83,8 @@ function validate(v, context, options, request, range) {
   const dependencies = new Map(), timers = new Map();
   let dependencyRevision = 0;
   function schedule(doc) {
-    if (doc.isClosed || doc.uri.scheme !== 'file' || !languages.includes(doc.languageId)) return;
+    // The other side of a comparison is not the text that is being written.
+    if (doc.isClosed || doc.uri.scheme === 'git' || !languages.includes(doc.languageId)) return;
     clearTimeout(timers.get(doc));
     const timer = setTimeout(async () => {
       const revision = dependencyRevision;
@@ -185,7 +186,7 @@ function localFeatures(v, context, { selector, query, range, edit }) {
 }
 
 module.exports = function registerLanguage(v, context, options) {
-  const selector = options.languages.map(language => ({ scheme: 'file', language }));
+  const selector = options.languages.map(language => ({ language }));
   const range = ({ start, end }) => new v.Range(start.line, start.character, end.line, end.character);
   const edit = item => v.TextEdit.replace(range(item.range), item.newText);
   const request = client(context, options);

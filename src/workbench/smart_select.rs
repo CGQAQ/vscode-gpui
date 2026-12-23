@@ -84,9 +84,7 @@ impl Workbench {
     }
 
     fn selection_snapshot(&self, cx: &App) -> Option<(u64, Selection)> {
-        let Tab::Doc(doc) = self.tabs.get(self.active)? else {
-            return None;
-        };
+        let doc = self.tabs.get(self.active)?.open_text()?;
         let state = doc.editor.read(cx);
         if self.picker.is_some() || state.is_composing() || state.selections().len() != 1 {
             return None;
@@ -136,14 +134,14 @@ impl Workbench {
             pending_steps: Some(1),
         };
         self.smart_select.sequence += 1;
-        if let Some(path) = self.active_path()
+        if let Some(path) = self.active_key()
             && self.host.is_some()
         {
             self.send(
                 json!({"type":"selectionRanges", "session":self.smart_select.sequence,
                 "path":path, "version":version, "position":selection.1}),
             );
-        } else if let Some(doc) = self.tabs[self.active].doc() {
+        } else if let Some(doc) = self.tabs[self.active].text() {
             let rope = doc.editor.read(cx).text();
             history.extend(local_ranges(&doc.text, selection.1.byte(rope), rope));
             let (anchor, at) = history.current();
@@ -160,7 +158,7 @@ impl Workbench {
         items: Vec<host::TextRange>,
         cx: &mut Context<Self>,
     ) {
-        if self.smart_select.sequence != session || self.active_path() != Some(path) {
+        if self.smart_select.sequence != session || self.active_key() != Some(path) {
             return;
         }
         let snapshot = self.selection_snapshot(cx);

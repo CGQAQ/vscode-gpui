@@ -34,7 +34,7 @@ impl Request {
     fn matches(&self, doc: &Document, cx: &App) -> bool {
         self.editor == doc.editor
             && doc.version == self.version
-            && doc.path.as_ref() == Some(&self.path)
+            && doc.key() == Some(&self.path)
             && doc.editor.read(cx).cursor() == self.offset
     }
     fn clear(&self, cx: &mut App) {
@@ -207,7 +207,7 @@ impl Workbench {
         let Some(doc) = self.inline_editor(window, cx) else {
             return;
         };
-        let Some(path) = doc.path.as_ref().filter(|_| self.host.is_some()) else {
+        let Some(path) = doc.key().filter(|_| self.host.is_some()) else {
             return;
         };
         let version = doc.version;
@@ -217,7 +217,7 @@ impl Workbench {
             "version":version,"position":position,"automatic":automatic}));
         self.inline.current = Some(Request {
             id,
-            path: path.clone(),
+            path: path.to_owned(),
             version,
             offset,
             editor: doc.editor.clone(),
@@ -417,13 +417,13 @@ impl Workbench {
         // Plain text becomes a part of the field that it is in.
         let mut snippet = None;
         if edit.tabstops.is_empty()
-            && let Some(doc) = self.tabs[self.active].doc_mut()
+            && let Some(doc) = self.tabs[self.active].text_mut()
         {
             snippet = doc.snippet.take();
         }
         let is_done = self.insert_suggestion(text, Some(edit.position), edit.tabstops, window, cx);
         if snippet.is_some()
-            && let Some(doc) = self.tabs[self.active].doc_mut()
+            && let Some(doc) = self.tabs[self.active].text_mut()
         {
             doc.snippet = snippet;
         }

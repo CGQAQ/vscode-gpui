@@ -12,6 +12,7 @@ fn step(files: &[usize], open: &[usize], selected: Row, key: &str) -> Option<Ste
     let places = Places {
         list: list.collect(),
         best: 0,
+        texts: Default::default(),
     };
     let open = open.iter().copied().collect();
     super::step(&rows(&places, &open), &places, &open, selected, key, 2)

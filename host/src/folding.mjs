@@ -1,9 +1,9 @@
 import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cancellation.js';
-import { URI } from 'vs/base/common/uri.js';
 import { MAX_FOLDING_REGIONS } from 'vs/editor/contrib/folding/browser/foldingRanges.js';
 import { computeRanges } from 'vs/editor/contrib/folding/browser/indentRangeProvider.js';
 import { sanitizeRanges } from 'vs/editor/contrib/folding/browser/syntaxRangeProvider.js';
 import { documentSettings } from './settings.mjs';
+import { resourceOf } from './texts.mjs';
 
 export const foldingCommands = [
   'editor.fold', 'editor.unfold', 'editor.toggleFold',
@@ -47,7 +47,7 @@ export function createFolding({ ext, providers, configuration, docs, activate, s
     const max = settings.getValue('editor.foldingMaximumRegions');
     const limit = Number.isInteger(max) ? Math.min(MAX_FOLDING_REGIONS, Math.max(1, max)) : 5000;
     const limits = { limit, update() {} };
-    const uri = URI.file(doc.path);
+    const uri = resourceOf(doc.path);
     let regions;
     if (settings.getValue('editor.foldingStrategy') !== 'indentation') {
       // No permanent cache. A provider change during a query invalidates its
@@ -114,7 +114,7 @@ export function createFolding({ ext, providers, configuration, docs, activate, s
       for (const [session, state] of pending) if (!fresh(state.doc)) dismiss({ session });
     },
     async execute(resource) {
-      const doc = docs.get(URI.revive(resource).fsPath);
+      const doc = docs.at(resource);
       return doc ? query(doc, CancellationToken.None) : [];
     },
     services: {

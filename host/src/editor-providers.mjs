@@ -1,10 +1,10 @@
 import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cancellation.js';
-import { URI } from 'vs/base/common/uri.js';
 import { Position } from 'vs/editor/common/core/position.js';
 import { Range } from 'vs/editor/common/core/range.js';
 import { inlineHints } from './debug/inline-values.mjs';
 import { createLinkedEditing } from './linked-editing.mjs';
 import { documentSettings } from './settings.mjs';
+import { resourceOf } from './texts.mjs';
 
 const valuesCommand = '_executeInlineValueProvider';
 const formatCommand = '_executeFormatOnTypeProvider';
@@ -27,7 +27,7 @@ export function createEditorProviders(context) {
   const settings = doc => documentSettings(configuration, doc);
 
   async function inlineValues(doc, range, frame) {
-    const uri = URI.file(doc.path);
+    const uri = resourceOf(doc.path);
     const start = revision;
     const lists = await Promise.all(providers(values, doc).map(async handle => {
       const items = await features.$provideInlineValues(handle, uri, range, frame, none);
@@ -63,7 +63,7 @@ export function createEditorProviders(context) {
       };
     }
     try {
-      const edits = await features.$provideOnTypeFormattingEdits(handle, URI.file(doc.path), pos, ch, options, token);
+      const edits = await features.$provideOnTypeFormattingEdits(handle, resourceOf(doc.path), pos, ch, options, token);
       if (!token.isCancellationRequested && formatters.has(handle) && fresh(doc)) return edits;
     } catch (error) {
       if (!token.isCancellationRequested) console.warn(error);
@@ -123,7 +123,7 @@ export function createEditorProviders(context) {
     typed, linkedEditing,
     api: new Set([valuesCommand, formatCommand, linkedCommand]),
     async execute(id, resource, ...args) {
-      const doc = docs.get(URI.revive(resource).fsPath);
+      const doc = docs.at(resource);
       if (!doc) return;
       await Promise.all([activate('onLanguage:' + doc.languageId), activate('onLanguage')]);
       if (!fresh(doc)) return id === formatCommand ? undefined : [];

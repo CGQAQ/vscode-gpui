@@ -58,7 +58,7 @@ struct Session {
 impl Session {
     fn matches(&self, doc: &Document) -> bool {
         self.editor == doc.editor
-            && self.path == doc.path
+            && self.path.as_deref() == doc.key()
             && self.version == doc.version
             && self.language == doc.language()
     }
@@ -276,14 +276,12 @@ impl Workbench {
     pub(super) fn sync_folding(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let docs = (0..self.groups.len())
             .filter_map(|group| {
-                let Tab::Doc(doc) = self.tabs.get(self.groups.selected(group)?)? else {
-                    return None;
-                };
+                let doc = self.tabs.get(self.groups.selected(group)?)?.open_text()?;
                 let mut options = Options::for_doc(doc, &self.settings);
                 // Its lines stay next to those of the other editors.
                 let key = doc.editor.entity_id().as_u64();
                 options.enabled &= !self.git_merges.contains_key(&key);
-                Some((doc.as_ref(), options))
+                Some((doc, options))
             })
             .collect::<Vec<_>>();
         self.folding.visible.retain(|s| {
@@ -317,7 +315,7 @@ impl Workbench {
                 && !options.indent
                 && self.folding.providers
                 && self.host.is_some()
-                && doc.path.is_some();
+                && doc.key().is_some();
             let local = options.enabled && (options.indent || doc.language() == "plaintext");
             let timer = (local || provider).then(|| {
                 let text = doc.text.clone();
@@ -349,7 +347,7 @@ impl Workbench {
                 editor: doc.editor.clone(),
                 version: doc.version,
                 language: doc.language().to_owned(),
-                path: doc.path.clone(),
+                path: doc.key().map(Path::to_owned),
                 options,
                 _timer: timer,
                 ranges: earlier.and_then(|session| session.ranges.clone()),
@@ -367,8 +365,10 @@ impl Workbench {
         items: Option<Vec<host::FoldingRange>>,
         cx: &mut Context<Self>,
     ) {
-        let Some(ix) = self.index(path) else { return };
-        let Tab::Doc(doc) = &self.tabs[ix] else {
+        let Some(ix) = self.key_index(path) else {
+            return;
+        };
+        let Some(doc) = self.tabs[ix].open_text() else {
             return;
         };
         let Some(session) = self
@@ -572,7 +572,7 @@ impl Session {
 impl Workbench {
     pub(super) fn fold_command(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
         self.sync_folding(w, cx);
-        let Some(Tab::Doc(doc)) = self.tabs.get(self.active) else {
+        let Some(doc) = self.tabs.get(self.active).and_then(Tab::open_text) else {
             return;
         };
         let Some(session) = self

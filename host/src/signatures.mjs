@@ -1,6 +1,6 @@
 import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cancellation.js';
-import { URI } from 'vs/base/common/uri.js';
 import { SignatureHelpTriggerKind as Kind } from 'vs/editor/common/languages.js';
+import { resourceOf } from './texts.mjs';
 
 const clamp = (index, count) => Number.isInteger(index) ? Math.max(0, Math.min(index, count - 1)) : 0;
 const text = (value, limit) => typeof value === 'string' ? value.slice(0, limit).toWellFormed() : '';
@@ -110,7 +110,7 @@ export function createSignatures({ ext, docs, active, activate, providers, send 
       };
       const context = { triggerKind, triggerCharacter, isRetrigger: !!previous, activeSignatureHelp };
       try {
-        const value = await features.$provideSignatureHelp(handle, URI.file(doc.path), position, context, token);
+        const value = await features.$provideSignatureHelp(handle, resourceOf(doc.path), position, context, token);
         if (value) return { handle, value };
       } catch (error) {
         if (!token.isCancellationRequested) console.warn(error);
@@ -178,7 +178,7 @@ export function createSignatures({ ext, docs, active, activate, providers, send 
     // vscode.executeSignatureHelpProvider uses 1-based internal positions and
     // consumes the full DTO independently of the native editor's hint session.
     async execute(resource, position, triggerCharacter) {
-      const doc = docs.get(URI.revive(resource).fsPath);
+      const doc = docs.at(resource);
       if (!doc) return;
       const result = await query(doc, position, { triggerCharacter });
       release(result);

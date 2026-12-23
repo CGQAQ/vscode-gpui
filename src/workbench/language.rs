@@ -36,12 +36,12 @@ impl Provider {
             let response = this
                 .owner
                 .update(cx, |wb, _| {
-                    let doc = wb.tabs.get(wb.active)?.doc()?;
+                    let doc = wb.tabs.get(wb.active)?.text()?;
                     if doc.editor.entity_id() != this.editor {
                         return None;
                     }
                     let host = wb.host.as_ref()?;
-                    let path = doc.path.as_ref()?;
+                    let path = doc.key()?;
                     let (tx, rx) = async_channel::bounded(1);
                     let id = wb.language.next_id();
                     wb.language.pending = Some((id, tx));
@@ -76,10 +76,7 @@ pub(super) struct Target {
 }
 
 pub(super) fn target(link: LocationLink) -> Option<Target> {
-    let path = url::Url::parse(link.target_uri.as_str())
-        .ok()?
-        .to_file_path()
-        .ok()?;
+    let path = texts::key_of(&link.target_uri)?;
     let pos = |p: lsp_types::Position| Pos {
         line: p.line as usize,
         character: p.character as usize,
@@ -113,8 +110,8 @@ impl Workbench {
     }
 
     pub(super) fn language_command(&mut self, feature: &str, cx: &mut Context<Self>) {
-        if let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc)
-            && let Some(path) = &doc.path
+        if let Some(doc) = self.tabs.get(self.active).and_then(Tab::text)
+            && let Some(path) = doc.key()
             && self.host.is_some()
         {
             let (anchor, position) = doc.current_selection(cx);
@@ -125,7 +122,7 @@ impl Workbench {
         } else {
             self.message(
                 "info",
-                "Open a saved document and load a language extension first.",
+                "Open a document and load a language extension first.",
                 cx,
             );
         }
@@ -137,9 +134,9 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let current = self.active_path() == Some(&result.path)
+        let current = self.active_key() == Some(&result.path)
             && self.tabs[self.active]
-                .doc()
+                .text()
                 .is_some_and(|d| d.version == result.version);
         if let Some(id) = result.id {
             if result.feature == "hover" {
@@ -170,7 +167,7 @@ impl Workbench {
     ) {
         // The file that the user comes from stays open. The one that they
         // only look at makes room for the next.
-        if self.active_path() != Some(target.path.as_path())
+        if self.active_key() != Some(target.path.as_path())
             && self
                 .settings
                 .get("workbench.editor.enablePreviewFromCodeNavigation", "")
@@ -186,7 +183,7 @@ impl Workbench {
         if self
             .open_file_as(&target.path, start, false, placement, window, cx)
             .is_some()
-            && self.active_path() == Some(target.path.as_path())
+            && self.active_key() == Some(target.path.as_path())
         {
             self.jump(target.start, target.end, cx);
         }
@@ -353,7 +350,7 @@ impl Workbench {
                 None
             } else {
                 self.text_view_index(path, change.tab_id.as_deref())
-                    .and_then(|ix| self.model_index(ix))
+                    .and_then(|ix| self.text_index(ix))
             };
             // A stale view is not an unopened file. Reject the complete batch.
             if change.tab_id.is_some() && index.is_none() {
@@ -361,7 +358,7 @@ impl Workbench {
             }
             let saved = match (index, change.version, &change.original) {
                 (Some(ix), Some(version), None)
-                    if self.tabs[ix].doc().is_some_and(|d| {
+                    if self.tabs[ix].text().is_some_and(|d| {
                         d.version == version
                             && d.editor.read(cx).value() == d.text
                             && d.editor.read(cx).is_editable()
@@ -440,10 +437,10 @@ impl Workbench {
                 Some(file) => self.add_doc(Some(path), file, window, cx),
                 None => self.text_view_index(&path, tab_id.as_deref()).unwrap(),
             };
-            let ix = self.model_index(view).unwrap();
+            let ix = self.text_index(view).unwrap();
             let text = text.replace("\r\n", "\n");
             if let Some(crlf) = crlf
-                && self.tabs[ix].doc().unwrap().text.as_ref() == text
+                && self.tabs[ix].text().unwrap().text.as_ref() == text
             {
                 self.change_eol(ix, crlf, window, cx);
                 if tabstops.is_empty() && selection.is_none() {
@@ -452,11 +449,11 @@ impl Workbench {
             }
             // Every version and disk snapshot has passed preflight. Only
             // the focused text editor should start navigating placeholders.
-            if view == self.active && !tabstops.is_empty() && matches!(self.tabs[ix], Tab::Doc(_)) {
+            if view == self.active && !tabstops.is_empty() && self.tabs[ix].open_text().is_some() {
                 self.insert_suggestion_eol(text, None, tabstops, crlf, window, cx);
                 continue;
             }
-            let doc = self.tabs[ix].doc_mut().unwrap();
+            let doc = self.tabs[ix].text_mut().unwrap();
             doc.snippet = None;
             if doc.text.as_ref() != text {
                 let keep = format.map(|_| tracked::Keep::Cursor);
@@ -494,7 +491,7 @@ mod tests {
             "type":"lookup","feature":"definition","version":1,"path":"/tmp/a",
             "links":[{"targetUri":uri.as_str(),"targetRange":full,
                       "targetSelectionRange":selection},
-                     {"targetUri":"https://example.com/a","targetRange":full,
+                     {"targetUri":"memfs:/a%20b.txt","targetRange":full,
                       "targetSelectionRange":selection}]
         }))
         .unwrap();
@@ -502,7 +499,8 @@ mod tests {
             panic!()
         };
         let targets: Vec<_> = result.links.into_iter().filter_map(target).collect();
-        assert_eq!(targets.len(), 1);
+        assert_eq!(targets.len(), 2);
+        assert_eq!(targets[1].path, Path::new("memfs:/a%20b.txt"));
         assert_eq!(targets[0].path, path);
         assert_eq!(targets[0].start.character, 3);
         assert_eq!(targets[0].end.character, 6);

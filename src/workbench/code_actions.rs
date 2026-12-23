@@ -222,19 +222,22 @@ impl Workbench {
         if id != FIX && !self.code_actions.allows(id) || self.active_readonly().is_some() {
             return true;
         }
-        let doc = self.tabs.get(self.active).and_then(Tab::doc);
+        let doc = self.tabs.get(self.active).and_then(Tab::text);
         let Some((doc, path)) = doc
-            .and_then(|doc| Some((doc, doc.path.as_ref()?)))
+            .and_then(|doc| Some((doc, doc.key()?)))
             .filter(|_| self.host.is_some())
         else {
-            let text = "Open a saved document and load a language extension first.";
+            let text = "Open a document and load a language extension first.";
             self.message("info", text, cx);
             return true;
         };
+        if !self.can_edit(doc, cx) {
+            return true;
+        }
         let (anchor, position) = doc.current_selection(cx);
         let line = position.line;
         let nearby: Vec<_> = (self.problems.iter())
-            .filter(|problem| problem.path == *path && problem.applies_to_version(doc.version))
+            .filter(|problem| problem.path == path && problem.applies_to_version(doc.version))
             .filter(|problem| problem.line == line && problem.end_line == line)
             .map(|problem| Pos {
                 line,
@@ -259,8 +262,8 @@ impl Workbench {
     }
 
     fn lightbulb_place(&self, w: &Window, cx: &App) -> Option<Seen> {
-        let doc = self.tabs.get(self.active)?.doc()?;
-        let path = doc.path.as_deref()?;
+        let doc = self.tabs.get(self.active)?.text()?;
+        let path = doc.key()?;
         let mode = self
             .settings
             .at(Some(path), "editor.lightbulb.enabled", doc.language());
@@ -270,7 +273,7 @@ impl Workbench {
             Value::String(mode) if mode == "on" => Mode::Everywhere,
             _ => Mode::Code,
         };
-        if self.readonly_reason(path).is_some() || !self.code_actions.allows(FIX) {
+        if !self.can_edit(doc, cx) || !self.code_actions.allows(FIX) {
             return None;
         }
         let editor = doc.editor.read(cx);
@@ -313,7 +316,7 @@ impl Workbench {
         let Some(seen) = &self.code_actions.seen else {
             return;
         };
-        let doc = self.tabs.get(self.active).and_then(Tab::doc);
+        let doc = self.tabs.get(self.active).and_then(Tab::text);
         let Some(doc) = doc.filter(|doc| doc.editor.entity_id() == seen.editor) else {
             return;
         };
@@ -330,7 +333,7 @@ impl Workbench {
         }
         let session = self.code_actions.session + 1;
         self.send(json!({
-            "type":"codeActions", "purpose":"lightbulb", "session":session, "path":doc.path,
+            "type":"codeActions", "purpose":"lightbulb", "session":session, "path":doc.key(),
             "version":doc.version, "start":Pos::at(text, start), "end":Pos::at(text, end),
         }));
         self.code_actions.session = session;
@@ -340,9 +343,8 @@ impl Workbench {
         if found.purpose == "hover" {
             return self.fixes_found(&found, cx);
         }
-        let doc = self.tabs.get(self.active).and_then(Tab::doc);
-        let doc = doc
-            .filter(|doc| doc.path.as_ref() == Some(&found.path) && doc.version == found.version);
+        let doc = self.tabs.get(self.active).and_then(Tab::text);
+        let doc = doc.filter(|doc| doc.key() == Some(&found.path) && doc.version == found.version);
         let Some(doc) = doc.filter(|_| found.session == self.code_actions.session) else {
             return;
         };

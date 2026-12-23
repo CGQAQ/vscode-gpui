@@ -2,6 +2,7 @@ import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cance
 import { URI } from 'vs/base/common/uri.js';
 import { EditPositions } from './text-edits.mjs';
 import { documentSettings } from './settings.mjs';
+import { resourceOf } from './texts.mjs';
 
 const maxLenses = 500;
 const resolveConcurrency = 8;
@@ -61,7 +62,7 @@ export function createCodeLenses({ ext, docs, activate, providers, send, configu
   async function query(doc, token, lists, resolveCount, native = false) {
     await activate('onLanguage:' + doc.languageId);
     if (token.isCancellationRequested || !fresh(doc)) return [];
-    const uri = URI.file(doc.path);
+    const uri = resourceOf(doc.path);
     const handles = providers(registry, doc);
     if (!handles.length) return [];
     const positions = native && new EditPositions(doc.text);
@@ -180,7 +181,7 @@ export function createCodeLenses({ ext, docs, activate, providers, send, configu
     },
     async execute(resource, resolveCount) {
       const uri = URI.revive(resource);
-      const doc = uri?.scheme === 'file' && docs.get(uri.fsPath);
+      const doc = docs.at(uri);
       if (!doc) return [];
       const lists = [];
       try {

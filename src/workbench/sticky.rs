@@ -163,61 +163,48 @@ impl Workbench {
             let Some(tab) = self.tabs.get(ix) else {
                 continue;
             };
-            let Some(editor) = tab.editor() else { continue };
-            let (path, language, text, version, tab_size) = match tab {
-                Tab::Doc(_) | Tab::Linked(_) => {
-                    let Some(doc) = self.model_index(ix).and_then(|i| self.tabs[i].doc()) else {
-                        continue;
-                    };
-                    (
-                        doc.path.as_deref(),
-                        doc.language(),
-                        &doc.text,
-                        doc.version,
-                        doc.indent.tab_size,
-                    )
-                }
-                Tab::Virtual(doc) => (
-                    None,
-                    doc.language.as_str(),
-                    &doc.text,
-                    doc.version,
-                    self.settings
-                        .indentation(None, &doc.language)
-                        .style
-                        .tab_size,
-                ),
-                _ => continue,
+            let Some(editor) = tab.editor().filter(|_| tab.pane().is_none()) else {
+                continue;
             };
-            let Some(options) = Options::read(&self.settings, path, language, tab_size) else {
+            let Some(doc) = self.text_of(ix) else {
+                continue;
+            };
+            let (language, version) = (doc.language(), doc.version);
+            let Some(options) = Options::read(
+                &self.settings,
+                doc.path.as_deref(),
+                language,
+                doc.indent.tab_size,
+            ) else {
                 continue;
             };
             if let Some(index) = old.iter().position(|pane| {
                 &pane.editor == editor
                     && pane.version == version
                     && pane.language == language
-                    && pane.path.as_deref() == path
+                    && pane.path.as_deref() == doc.key()
                     && pane.options == options
             }) {
                 self.sticky.panes.push(old.swap_remove(index));
                 continue;
             }
-            self.sticky.next += 1;
-            self.sticky.panes.push(Pane {
-                session: self.sticky.next,
+            let pane = Pane {
+                session: self.sticky.next + 1,
                 editor: editor.clone(),
                 focus: cx.focus_handle(),
                 frame: Default::default(),
                 source: Default::default(),
                 outline: Default::default(),
                 options,
-                path: path.map(Path::to_owned),
+                path: doc.key().map(Path::to_owned),
                 version,
                 language: language.to_owned(),
-                text: text.clone(),
+                text: doc.text.clone(),
                 task: None,
                 observing: false,
-            });
+            };
+            self.sticky.next += 1;
+            self.sticky.panes.push(pane);
         }
         for pane in old {
             if pane.observing
@@ -387,14 +374,7 @@ impl Workbench {
         else {
             return;
         };
-        let revision = self
-            .model_index(ix)
-            .and_then(|i| self.tabs[i].doc())
-            .map(|d| d.version)
-            .or_else(|| match &self.tabs[ix] {
-                Tab::Virtual(d) => Some(d.version),
-                _ => None,
-            });
+        let revision = self.text_of(ix).map(|d| d.version);
         if revision != Some(pane.version) || !self.groups.visible(ix) {
             return;
         }

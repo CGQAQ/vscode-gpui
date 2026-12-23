@@ -282,7 +282,7 @@ impl Workbench {
         side: bool,
         cx: &mut Context<Self>,
     ) {
-        let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc) else {
+        let Some(doc) = self.tabs.get(self.active).and_then(Tab::text) else {
             return;
         };
         let key = "editor.definitionLinkOpensInPeek";
@@ -337,12 +337,11 @@ impl Workbench {
         at: Option<Pos>,
         cx: &mut Context<Self>,
     ) {
-        let doc = self.tabs.get(self.active).and_then(Tab::doc);
-        let (Some(doc), Some(path), Some(_)) =
-            (doc, doc.and_then(|doc| doc.path.as_ref()), &self.host)
+        let doc = self.tabs.get(self.active).and_then(Tab::text);
+        let (Some(doc), Some(path), Some(_)) = (doc, doc.and_then(Document::key), &self.host)
         else {
             if !way.quiet {
-                let text = "Open a saved document and load a language extension first.";
+                let text = "Open a document and load a language extension first.";
                 self.message("info", text, cx);
             }
             return;
@@ -377,17 +376,17 @@ impl Workbench {
         else {
             return;
         };
-        let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc) else {
+        let Some(doc) = self.tabs.get(self.active).and_then(Tab::text) else {
             return;
         };
         let adds_cursor = asked.way.side && asked.way.id.is_empty();
-        if doc.path.as_ref() != Some(&result.path)
+        if doc.key() != Some(&result.path)
             || doc.version != result.version
             || !adds_cursor && doc.current_selection(cx).1 != asked.at
         {
             return;
         }
-        let places = Rc::new(Places::new(result.links, result.best));
+        let places = Rc::new(Places::new(result.links, result.best, result.texts));
         let Asked {
             way, mut before, ..
         } = asked;
@@ -438,14 +437,14 @@ impl Workbench {
         if !self.go_to_origin(&event.path, event.position, w, cx) {
             return false;
         }
-        let places = Rc::new(Places::new(event.links, event.best));
+        let places = Rc::new(Places::new(event.links, event.best, event.texts));
         if places.list.is_empty() {
             if let Some(text) = event.no_results {
                 self.message("info", text, cx);
             }
             return true;
         }
-        let language = self.tabs[self.active].doc().map_or("", Document::language);
+        let language = self.tabs[self.active].text().map_or("", Document::language);
         let several = event.multiple.as_deref().or_else(|| {
             let (key, _) = Kind::References.settings();
             self.settings.at(Some(&event.path), key, language).as_str()
@@ -468,7 +467,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.active_path() != Some(path) {
+        if self.active_key() != Some(path) {
             self.keep_origin(path, cx);
             let placement = host::Placement {
                 preview: Some(true),
@@ -476,7 +475,7 @@ impl Workbench {
             };
             self.open_file_as(path, None, false, placement, w, cx);
         }
-        if self.active_path() != Some(path) {
+        if self.active_key() != Some(path) {
             return false;
         }
         self.set_selection(self.active, at, at, cx);
@@ -517,7 +516,7 @@ impl Workbench {
     /// look at makes room for the next.
     fn keep_origin(&mut self, next: &Path, cx: &mut Context<Self>) {
         let key = "workbench.editor.enablePreviewFromCodeNavigation";
-        if self.active_path() != Some(next) && self.settings.get(key, "") != true {
+        if self.active_key() != Some(next) && self.settings.get(key, "") != true {
             self.keep_preview(self.active, cx);
         }
     }
@@ -543,7 +542,7 @@ impl Workbench {
         let opened = self
             .open_file_as(&place.path, start, false, placement, w, cx)
             .is_some()
-            && self.active_path() == Some(place.path.as_path());
+            && self.active_key() == Some(place.path.as_path());
         if opened {
             self.jump(anchor, at, cx);
         }
@@ -644,7 +643,7 @@ impl Workbench {
         let state = editor.read(cx);
         let at = Pos::at(state.text(), state.cursor());
         let is_there = self
-            .active_path()
+            .active_key()
             .is_some_and(|path| walk.places.at(path, at).is_some());
         if !is_there {
             self.end_symbols(cx);
@@ -653,11 +652,18 @@ impl Workbench {
 }
 
 impl Places {
-    pub(super) fn new(links: Vec<lsp_types::LocationLink>, best: usize) -> Self {
+    pub(super) fn new(
+        links: Vec<lsp_types::LocationLink>,
+        best: usize,
+        texts: std::collections::HashMap<PathBuf, String>,
+    ) -> Self {
         let list: Vec<_> = links.into_iter().filter_map(language::target).collect();
         Self {
             best: best.min(list.len().saturating_sub(1)),
             list,
+            texts: (texts.into_iter())
+                .map(|(key, text)| (key, text.replace("\r\n", "\n").into()))
+                .collect(),
         }
     }
 }

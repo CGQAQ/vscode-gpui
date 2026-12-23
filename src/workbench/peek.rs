@@ -29,6 +29,7 @@ pub(super) enum Row {
 
 pub(super) struct Preview {
     pub path: PathBuf,
+    pub language: String,
     pub editor: Entity<EditorState>,
     text: SharedString,
     /// The places in this file.
@@ -205,7 +206,8 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let ix = self.active;
-        let has_room = matches!(self.tabs.get(ix), Some(Tab::Doc(_))) && !self.detached_tab(ix);
+        let has_room = (self.tabs.get(ix)).is_some_and(|tab| tab.open_text().is_some())
+            && !self.detached_tab(ix);
         if !has_room {
             if !places.list.is_empty() {
                 let targets = places.list.clone();
@@ -218,7 +220,7 @@ impl Workbench {
             }
             return;
         }
-        let (anchor, cursor) = self.tabs[ix].doc().unwrap().current_selection(cx);
+        let (anchor, cursor) = self.tabs[ix].text().unwrap().current_selection(cx);
         let (start, end) = (anchor.min(cursor), anchor.max(cursor));
         let same = self.peek.as_ref().map(|peek| &peek.tab) == Some(&self.tabs[ix].tab_id())
             && self
@@ -241,18 +243,17 @@ impl Workbench {
     ) {
         // Both would open below a line of the same text.
         self.close_quick_diff(w, cx);
-        let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc) else {
+        let Some(doc) = self.tabs.get(self.active).and_then(Tab::text) else {
             return;
         };
         let nearest = doc
-            .path
-            .as_ref()
+            .key()
             .and_then(|path| places.nearest(path, at))
             .unwrap_or(0);
         let focus = cx.focus_handle();
         self.peek = Some(Peek {
             tab: self.tabs[self.active].tab_id(),
-            path: doc.path.clone(),
+            path: doc.key().map(Path::to_owned),
             language: doc.language().to_owned(),
             anchor: follow(&doc.editor, at, cx),
             at,
@@ -271,7 +272,7 @@ impl Workbench {
         });
         self.select_reference(nearest, w, cx);
         let key = "editor.peekWidgetDefaultFocus";
-        let doc = self.tabs[self.active].doc().unwrap();
+        let doc = self.tabs[self.active].text().unwrap();
         let in_text = self.settings.at(doc.path.as_deref(), key, doc.language()) == "editor";
         match self.peek.as_ref().and_then(|peek| peek.preview.as_ref()) {
             Some(preview) if in_text => w.focus(&preview.editor.focus_handle(cx), cx),
@@ -301,10 +302,11 @@ impl Workbench {
         };
         let ix = self.tabs.iter().position(|tab| tab.tab_id() == peek.tab);
         let shown = ix.is_some_and(|ix| {
-            let doc = self.model_index(ix).and_then(|ix| self.tabs[ix].doc());
+            let doc = self.text_of(ix);
             let group = self.groups.group_of(ix);
-            doc.is_some_and(|doc| doc.path == peek.path && doc.language() == peek.language)
-                && group.is_some_and(|group| self.groups.selected(group) == Some(ix))
+            doc.is_some_and(|doc| {
+                doc.key() == peek.path.as_deref() && doc.language() == peek.language
+            }) && group.is_some_and(|group| self.groups.selected(group) == Some(ix))
                 && !self.detached_tab(ix)
         });
         if !shown {
@@ -314,7 +316,7 @@ impl Workbench {
         let Some(preview) = &peek.preview else {
             return;
         };
-        let doc = self.index(&preview.path).and_then(|ix| self.tabs[ix].doc());
+        let doc = (self.key_index(&preview.path)).and_then(|ix| self.tabs[ix].text());
         let Some(text) = doc
             .map(|doc| doc.text.clone())
             .filter(|text| *text != preview.text)
@@ -353,8 +355,11 @@ impl Workbench {
 
     /// The text of a file as an editor has it, or else as the disk has it.
     fn peek_text(&self, path: &Path) -> Option<SharedString> {
-        if let Some(doc) = self.index(path).and_then(|ix| self.tabs[ix].doc()) {
+        if let Some(doc) = self.key_index(path).and_then(|ix| self.tabs[ix].text()) {
             return Some(doc.text.clone());
+        }
+        if document::scheme(path).is_some() {
+            return self.peek.as_ref()?.places.texts.get(path).cloned();
         }
         let fallback = self.settings.default_encoding(Some(path)).encoding;
         let file = document::read_as(path, None, fallback).ok()?;
@@ -440,7 +445,7 @@ impl Workbench {
         let viewport = host.read(cx);
         let line = viewport.line_height().map_or(20., f32::from).max(1.);
         let viewport = f32::from(viewport.input_bounds().size.height) / line;
-        let own = self.metrics(Some(&place.path), document::language(&place.path));
+        let own = self.metrics(Some(&place.path), &preview.language);
         // The rows of the view without its title.
         let height = (self.peek_layout.rows(viewport) as f32 - 2.) * line;
         preview.editor.update(cx, |state, cx| {
@@ -463,11 +468,11 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Preview {
-        let language = document::language(&path);
-        let indent = self.settings.tab_size(Some(&path), language);
+        let language = self.key_language(&path).to_owned();
+        let indent = self.settings.tab_size(Some(&path), &language);
         let editor = cx.new(|cx| {
             let mut state = EditorState::new(w, cx)
-                .language(document::highlighter(language))
+                .language(document::highlighter(&language))
                 .indent_guides(false)
                 .auto_close(false)
                 .tab_size(indent)
@@ -493,6 +498,7 @@ impl Workbench {
         });
         Preview {
             path,
+            language,
             editor,
             text,
             marks,

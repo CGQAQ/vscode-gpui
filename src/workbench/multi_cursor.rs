@@ -292,7 +292,7 @@ impl Workbench {
         // A command invoked by an extension may inspect its new selections
         // as soon as the native reply arrives. Publish the changes first.
         match &mut self.tabs[self.active] {
-            Tab::Doc(doc) if doc.path.is_some() => {
+            Tab::Doc(doc) if doc.key().is_some() => {
                 if doc.capture_selections(cx)
                     && let Some(host) = &self.host
                 {

@@ -52,8 +52,8 @@ impl Tab {
             Self::Diff(editor, _) => {
                 json!({"kind":"diff","original":editor.original,"modified":editor.modified,"diffVersion":editor.version})
             }
-            Self::Doc(doc) => json!({"kind":"text","path":doc.path}),
-            Self::Linked(view) => json!({"kind":"text","path":view.path}),
+            Self::Doc(doc) => json!({"kind":"text","path":doc.key()}),
+            Self::Linked(view) => json!({"kind":"text","path":view.key}),
             Self::Virtual(doc) => {
                 json!({"kind":"virtual","uri":doc.uri,"languageId":doc.language,"writable":doc.writable})
             }
@@ -406,7 +406,7 @@ impl Workbench {
         {
             self.sync_panels();
             self.title(w);
-            if let Some(doc) = self.tabs[ix].doc().filter(|doc| doc.path.is_some()) {
+            if let Some(doc) = self.tabs[ix].doc().filter(|doc| doc.key().is_some()) {
                 self.send(doc.snapshot(false));
             }
             cx.notify();
@@ -424,7 +424,7 @@ impl Workbench {
             self.groups.sync(self.tabs.len(), previous);
             self.sync_panels();
             self.title(w);
-            if let Some(doc) = self.tabs[ix].doc().filter(|doc| doc.path.is_some()) {
+            if let Some(doc) = self.tabs[ix].doc().filter(|doc| doc.key().is_some()) {
                 self.send(doc.snapshot(ix == previous));
             }
             cx.notify();

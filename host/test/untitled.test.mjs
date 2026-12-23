@@ -66,7 +66,7 @@ test('showTextDocument uses the edited model, supports a language change, then r
   assert.equal(state.column, 1);
   assert.deepEqual(state.events, []);
   command(h, 'cursor', 2);
-  assert.deepEqual(await h.next('cursorStyle'), { type: 'cursorStyle', uri, model, style: 2 });
+  assert.deepEqual(await h.next('editorOptions'), { type: 'editorOptions', path: uri, version: 2, options: { cursorStyle: 2 } });
   assert.equal(await h.message(), 2);
   command(h, 'changeMode', 'markdown');
   const updated = await h.next('virtualDocument');

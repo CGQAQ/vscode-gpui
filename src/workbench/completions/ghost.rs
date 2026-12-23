@@ -173,7 +173,7 @@ impl Workbench {
             self.ghost_action(&InlineAction::Commit, window, cx);
             return;
         }
-        let Some(Tab::Doc(doc)) = self.tabs.get(self.active) else {
+        let Some(doc) = self.tabs.get(self.active).and_then(Tab::open_text) else {
             return;
         };
         let mut text = doc.text.to_string();

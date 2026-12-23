@@ -130,7 +130,7 @@ impl Workbench {
             mask,
             slots(
                 width - if self.groups.maximized() { 26. } else { 0. },
-                self.menu_uri().is_some(),
+                !self.has_split_tools(),
             ),
             &self.product_icons,
         )

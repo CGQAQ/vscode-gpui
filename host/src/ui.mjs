@@ -4,7 +4,8 @@ import { createOutput } from './output.mjs';
 import { createNativeUI } from './ui-native.mjs';
 import { createPanels } from './panels.mjs';
 import { codicon } from './extensions.mjs';
-import { filePath } from './documents.mjs';
+import { keyOf } from './texts.mjs';
+import { unsupportedSchemas } from 'vs/platform/markers/common/markerService.js';
 import { URI } from 'vs/base/common/uri.js';
 import { stripIcons } from 'vs/base/common/iconLabels.js';
 import { hash } from 'vs/base/common/hash.js';
@@ -92,8 +93,12 @@ const code = value => value ? (typeof value === 'object'
   ? { value: String(value.value), target: value.target && URI.revive(value.target).toString(true) } : { value: String(value) }) : undefined;
 function related({ resource, message, ...range }) {
   const uri = URI.revive(resource);
-  return { path: uri.scheme === 'file' ? uri.fsPath : uri.path, local: uri.scheme === 'file', message, ...place(range) };
+  const local = uri.scheme === 'file' || uri.scheme === 'untitled';
+  return { path: local ? keyOf(uri) : uri.path, local, message, ...place(range) };
 }
+
+// The problems of notebook cells have no place in the editor yet.
+const hasMarkers = scheme => !unsupportedSchemas.has(scheme) && scheme !== 'vscode-notebook-cell';
 
 function diagnostics(send) {
   const byOwner = new Map();
@@ -112,9 +117,10 @@ function diagnostics(send) {
     $changeMany(owner, entries) {
       const files = byOwner.get(owner) ?? new Map();
       for (const [uri, markers] of entries) {
-        if (uri.scheme !== 'file') continue;
-        if (markers?.length) files.set(filePath(uri), markers);
-        else files.delete(filePath(uri));
+        if (!hasMarkers(uri.scheme)) continue;
+        const key = keyOf(URI.revive(uri));
+        if (markers?.length) files.set(key, markers);
+        else files.delete(key);
       }
       byOwner.set(owner, files);
       publish();

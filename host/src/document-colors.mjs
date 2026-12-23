@@ -6,6 +6,7 @@ import { Range } from 'vs/editor/common/core/range.js';
 import { computeDefaultDocumentColors } from 'vs/editor/common/languages/defaultDocumentColorsComputer.js';
 import { EditPositions } from './text-edits.mjs';
 import { documentSettings } from './settings.mjs';
+import { resourceOf } from './texts.mjs';
 
 const presentations = '_executeColorPresentationProvider';
 
@@ -85,7 +86,7 @@ export function createDocumentColors({ ext, docs, activate, providers, send, con
     const handles = providers(registry, doc);
     const positions = new EditPositions(doc.text);
     if (info && (!validColor(info.color) || !validRange(info.range, positions))) return [];
-    const uri = URI.file(doc.path);
+    const uri = resourceOf(doc.path);
     const lists = await Promise.all(handles.map(async handle => {
       try {
         const result = info
@@ -138,7 +139,7 @@ export function createDocumentColors({ ext, docs, activate, providers, send, con
     api: new Set(['_executeDocumentColorProvider', presentations]),
     async execute(id, value, context) {
       const uri = URI.revive(id === presentations ? context?.uri : value);
-      const doc = uri?.scheme === 'file' && docs.get(uri.fsPath);
+      const doc = docs.at(uri);
       if (!doc) return [];
       const info = id === presentations ? { color: value, range: context.range } : undefined;
       return query(doc, CancellationToken.None, info);

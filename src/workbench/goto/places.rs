@@ -7,6 +7,8 @@ pub(in crate::workbench) struct Places {
     pub list: Vec<Target>,
     /// The one that the extension named first.
     pub best: usize,
+    /// Contents that the editor can't read itself.
+    pub texts: std::collections::HashMap<PathBuf, SharedString>,
 }
 
 impl Places {
@@ -104,6 +106,7 @@ mod tests {
         Places {
             list: list.iter().map(target).collect(),
             best: 0,
+            texts: Default::default(),
         }
     }
 

@@ -203,7 +203,7 @@ impl Workbench {
     fn hover_metrics(&self, editor: &Entity<EditorState>) -> typography::Metrics {
         let doc = (self.tabs.iter())
             .position(|tab| tab.editor() == Some(editor))
-            .and_then(|ix| self.tabs[self.model_index(ix)?].doc());
+            .and_then(|ix| self.text_of(ix));
         let language = doc.map_or("plaintext", Document::language);
         self.metrics(doc.and_then(|doc| doc.path.as_deref()), language)
     }
@@ -238,7 +238,7 @@ impl Workbench {
         });
         let note = |text: &'static str| Some(div().px(px(8.)).child(text).into_any_element());
         let fix = match card.fixes {
-            _ if !self.hover_writable(&card.editor) => None,
+            _ if !self.hover_writable(&card.editor, cx) => None,
             Fixes::Asked => note(" "),
             Fixes::Slow => note("Checking for quick fixes..."),
             Fixes::None => note("No quick fixes available"),

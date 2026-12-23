@@ -47,13 +47,13 @@ test('extensions read what breadcrumbs show', async t => {
   }));
   writeFileSync(join(p.dir, 'test.cjs'), "const v = require('vscode'); exports.activate = " + (async () => {
     const all = v.workspace.getConfiguration('breadcrumbs');
-    const names = ['enabled', 'filePath', 'symbolPath', 'symbolSortOrder', 'icons', 'symbolPathSeparator'];
+    const names = ['enabled', 'filePath', 'symbolPath', 'symbolSortOrder', 'icons', 'symbolPathSeparator', 'showInUntitledFiles'];
     const values = names.map(name => all.inspect(name).defaultValue);
     const kinds = Object.entries(all).filter(([name, value]) => name.startsWith('show') && value === true);
     await v.window.showInformationMessage(JSON.stringify([...values, kinds.length]));
   }).toString());
   const h = await launch(t, p, p.dir);
-  assert.deepEqual(await h.message(), [true, 'on', 'on', 'position', true, '.', 26]);
+  assert.deepEqual(await h.message(), [true, 'on', 'on', 'position', true, '.', false, 26]);
   await h.stop();
 });
 

@@ -326,11 +326,11 @@ impl Outline {
 impl Workbench {
     fn outline_target(&self) -> Option<Target> {
         let doc = match self.tabs.get(self.active)? {
-            Tab::Doc(_) | Tab::Linked(_) => self.tabs[self.model_index(self.active)?].doc()?,
+            Tab::Doc(_) | Tab::Linked(_) | Tab::Virtual(_) => self.text_of(self.active)?,
             _ => return None,
         };
         Some(Target {
-            path: doc.path.clone()?,
+            path: doc.key()?.to_owned(),
             language: doc.language().to_owned(),
             version: doc.version,
         })
@@ -579,7 +579,7 @@ impl Workbench {
             self.keep_preview(self.active, cx);
             self.focus_editor(w, cx);
         }
-        if self.active_path() == Some(path.as_path()) {
+        if self.active_key() == Some(path.as_path()) {
             self.jump(start, end, cx);
             if let Some(editor) = self.tabs.get(self.active).and_then(Tab::editor) {
                 Self::reveal_editor(editor, start, start, 2, cx);

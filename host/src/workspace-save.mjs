@@ -1,4 +1,5 @@
 import { URI } from 'vs/base/common/uri.js';
+import { isUntitled, keyOf } from './texts.mjs';
 
 // GPUI alone selects local destinations. The prompt can outlive a document,
 // so identify the model and revision, not just a path or active editor.
@@ -7,13 +8,13 @@ export function workspaceSaves({ docs, notebooks, custom, saveAsPrompt, report }
     async $save(resource, options) {
       if (docs.saves.participant()) return;
       const uri = URI.revive(resource);
-      const local = uri.scheme === 'file';
-      const path = local ? uri.fsPath : 'virtual:' + uri.toString();
+      const local = docs.owns(uri);
+      const path = local ? keyOf(uri) : 'virtual:' + uri.toString();
       const provider = local && (notebooks.saveTarget(path) ?? custom.saveTarget(path));
       try {
         if (notebooks.untitled(uri)) return await notebooks.saveUntitled(uri);
-        if (uri.scheme === 'untitled') return await docs.virtual.saveDraft(docs.editorDocument(path));
-        if (!options?.saveAs) {
+        if (uri.scheme === 'untitled' && !local) return await docs.virtual.saveDraft(docs.editorDocument(path));
+        if (!options?.saveAs && !isUntitled(path)) {
           const ok = provider ? await provider.save() : await docs.save(path);
           return ok ? uri : undefined;
         }

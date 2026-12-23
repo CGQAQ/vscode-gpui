@@ -108,8 +108,8 @@ impl Workbench {
         cx: &gpui::App,
     ) -> Option<&crate::document::Document> {
         let paste = &self.extension_paste;
-        let doc = self.tabs.get(self.active)?.doc()?;
-        let path = doc.path.as_deref()?;
+        let doc = self.tabs.get(self.active)?.text()?;
+        let path = doc.key()?;
         if !paste.enabled
             || paste.bypass
             || !self.trust.trusted
@@ -156,7 +156,7 @@ impl Workbench {
                 let ((anchor, active_position), secondary) =
                     crate::document::selections(doc.editor.read(cx));
                 self.send(
-                    json!({"type":"prepareCopy", "copyId":id, "text":new, "path":doc.path,
+                    json!({"type":"prepareCopy", "copyId":id, "text":new, "path":doc.key(),
                     "version":doc.version, "anchor":anchor, "activePosition":active_position,
                     "secondary":secondary, "lines":rules.copies_lines()}),
                 );
@@ -209,8 +209,8 @@ impl Workbench {
         else {
             return false;
         };
-        let waiting = doc.path.clone().map(|path| Waiting {
-            path,
+        let waiting = doc.key().map(|path| Waiting {
+            path: path.to_owned(),
             version: doc.version,
             text: new.clone(),
         });
@@ -220,7 +220,7 @@ impl Workbench {
             "editor.pasteAs.preferences",
             doc.language(),
         );
-        let sent = host.sender.send(json!({"type":"automaticPaste", "text":text, "copyId":id,"path":doc.path,"version":doc.version,
+        let sent = host.sender.send(json!({"type":"automaticPaste", "text":text, "copyId":id,"path":doc.key(),"version":doc.version,
             "anchor":anchor,"activePosition":active_position,"secondary":secondary,"preferences":preferences})).is_ok();
         self.extension_paste.waiting = waiting.filter(|_| sent);
         sent
@@ -237,10 +237,10 @@ impl Workbench {
         let Some(waiting) = self.extension_paste.waiting.take() else {
             return;
         };
-        let doc = self.tabs.get(self.active).and_then(Tab::doc);
+        let doc = self.tabs.get(self.active).and_then(Tab::text);
         if waiting.path == path
             && waiting.version == version
-            && doc.is_some_and(|doc| doc.path.as_deref() == Some(path) && doc.version == version)
+            && doc.is_some_and(|doc| doc.key() == Some(path) && doc.version == version)
         {
             self.editor_command("paste", &waiting.text.arguments(), true, w, cx);
         }
@@ -286,9 +286,9 @@ impl Workbench {
             editor_commands::apply(editor, change, w, cx);
             self.publish_command(true, w, cx);
         }
-        if let Some(Tab::Doc(doc)) = self.tabs.get(self.active)
+        if let Some(doc) = self.tabs.get(self.active).and_then(Tab::open_text)
             && doc.editor == *editor
-            && let (Some(path), Some(host)) = (&doc.path, &self.host)
+            && let (Some(path), Some(host)) = (doc.key(), &self.host)
             && self
                 .settings
                 .at(Some(path), "editor.formatOnPaste", doc.language())

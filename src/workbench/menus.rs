@@ -385,8 +385,14 @@ impl Workbench {
     pub(super) fn menu_uri(&self) -> Option<&str> {
         match self.tabs.get(self.active)? {
             Tab::Virtual(doc) => Some(&doc.uri),
+            Tab::Doc(doc) if doc.path.is_none() => doc.address.as_deref()?.to_str(),
             _ => self.diff_uri(),
         }
+    }
+
+    /// Whether the active editor can be split or stand beside a new file.
+    pub(super) fn has_split_tools(&self) -> bool {
+        matches!(self.tabs.get(self.active), Some(Tab::Doc(_))) || self.menu_uri().is_none()
     }
 
     // Each bit represents one combination of focus, dirty state and selection.
@@ -632,7 +638,7 @@ impl Workbench {
                     Box::new(Cmd(closing::SAVED)),
                 )
                 .menu("Close All Editors in Group", Box::new(Cmd(closing::GROUP)))
-        } else if let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc) {
+        } else if let Some(doc) = self.tabs.get(self.active).and_then(Tab::text) {
             let capabilities = doc
                 .editor
                 .read(cx)
@@ -694,14 +700,6 @@ impl Workbench {
             }
             let menu = input::default_context_menu(menu, capabilities);
             menu.menu("Paste As...", Box::new(Cmd("pasteAs")))
-        } else if let Some(Tab::Virtual(doc)) = self.tabs.get(self.active) {
-            let capabilities = doc
-                .editor
-                .read(cx)
-                .context_menu_capabilities()
-                .code_editor(false)
-                .selection(self.can_copy(&doc.editor, cx));
-            input::default_context_menu(menu, capabilities)
         } else {
             menu
         }

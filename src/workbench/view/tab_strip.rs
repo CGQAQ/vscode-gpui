@@ -566,7 +566,7 @@ impl Workbench {
                 );
             }
         }
-        if !focused || self.menu_uri().is_none() {
+        if !focused || self.has_split_tools() {
             tools = tools.child(tool(
                 "new",
                 self.product_icons.get("add", icons::ADD),

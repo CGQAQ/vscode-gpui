@@ -9,7 +9,7 @@ fn matches_target(target: &SaveTarget, tab: &Tab) -> bool {
     match target {
         SaveTarget::Text { path, version } => tab
             .doc()
-            .is_some_and(|d| d.path.as_ref() == Some(path) && d.version == *version),
+            .is_some_and(|d| d.key() == Some(path) && d.version == *version),
         SaveTarget::Virtual {
             uri,
             model,

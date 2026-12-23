@@ -3,6 +3,7 @@ import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
 import { Range } from 'vs/editor/common/core/range.js';
 import { score } from 'vs/editor/common/languageSelector.js';
+import { resourceOf } from './texts.mjs';
 
 export const shareCommand = 'workbench.action.share';
 
@@ -20,7 +21,7 @@ export function createShare({ ext, menus, request, send, ui, docs, notebooks, di
     const doc = book || editor ? undefined : docs.activeDocument();
     const resourceUri = book?.uri ?? (editor ? URI.file(editor.path) : undefined)
       ?? (comparison ? URI.parse(comparison.modified, true) : undefined)
-      ?? doc?.uri ?? (doc?.path ? URI.file(doc.path) : workspace.folders[0]?.uri);
+      ?? doc?.uri ?? (doc?.path ? resourceOf(doc.path) : workspace.folders[0]?.uri);
     if (!resourceUri) return;
     const selection = !book && doc?.anchor
       ? Range.fromPositions(position(doc.anchor), position(doc.activePosition ?? doc.anchor)) : undefined;

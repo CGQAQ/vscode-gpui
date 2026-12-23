@@ -3,6 +3,7 @@ import { Position } from 'vs/editor/common/core/position.js';
 import { Range } from 'vs/editor/common/core/range.js';
 import { DEFAULT_WORD_REGEXP, getWordAtText } from 'vs/editor/common/core/wordHelper.js';
 import { ReferencesModel } from 'vs/editor/contrib/gotoSymbol/browser/referencesModel.js';
+import { keyOf } from './texts.mjs';
 
 const asRange = r => ({
   start: { line: r.startLineNumber - 1, character: r.startColumn - 1 },
@@ -16,12 +17,12 @@ export const locationCommands = new Set([
 ]);
 
 // Sorted by file and position, each place once. `best` is the one that the
-// first extension named first.
-export function sortedPlaces(found) {
+// first extension named first. `opens` tells which resources can be shown.
+export function sortedPlaces(found, opens) {
   const links = new Map();
   for (const link of found) {
     const uri = URI.revive(link.uri);
-    if (uri?.scheme !== 'file') continue;
+    if (!uri || !opens(uri)) continue;
     const key = uri.toString() + Range.lift(link.targetSelectionRange ?? link.range);
     if (!links.has(key)) links.set(key, { ...link, uri });
   }
@@ -44,18 +45,19 @@ export function wordAt(text, position) {
 }
 
 // Extensions pass a file, a position in it and the places that belong to it.
-export async function showLocations(id, [resource, position, places, multiple, noResults, inPeek], request) {
+export async function showLocations(id, [resource, position, places, multiple, noResults, inPeek], request, opens, placeTexts) {
   const uri = URI.revive(resource);
   const optional = (value, type) => value === undefined || value === null || typeof value === type;
   if (!uri?.scheme || !Position.isIPosition(position)) throw new Error('Expected a URI and a position.');
   if (id !== FIND && !(Array.isArray(places) && optional(multiple, 'string') && optional(inPeek, 'boolean'))) {
     throw new Error('Expected a list of locations.');
   }
-  if (uri.scheme !== 'file') throw new Error('Cannot show locations of ' + uri.toString(true));
-  const from = { path: uri.fsPath, position: { line: position.lineNumber - 1, character: position.column - 1 } };
+  if (!opens(uri)) throw new Error('Cannot show locations of ' + uri.toString(true));
+  const from = { path: keyOf(uri), position: { line: position.lineNumber - 1, character: position.column - 1 } };
+  const found = id !== FIND && sortedPlaces(places, opens);
   const { ok } = await request(id === FIND ? { type: 'findReferences', ...from } : {
-    type: 'showLocations', ...from, ...sortedPlaces(places), multiple,
+    type: 'showLocations', ...from, ...found, texts: await placeTexts?.(found.links), multiple,
     noResults: id === GO && noResults ? String(noResults) : undefined, peek: id !== GO || inPeek === true,
   });
-  if (!ok) throw new Error('Cannot open ' + uri.fsPath);
+  if (!ok) throw new Error('Cannot open ' + keyOf(uri));
 }

@@ -2,7 +2,7 @@
 
 Shortcuts are for Windows unless noted. On macOS use **⌘** for **Ctrl**. The settings below are also in Settings. Search for **Problems** there.
 
-Press **Ctrl+Shift+M** to open Problems and press it again to close them. The status bar counts errors, warnings and infos. Click the numbers to do the same with the mouse. Hints are not in the list. The editor marks them with dots or faded text.
+Press **Ctrl+Shift+M** to open Problems and press it again to close them. The status bar counts errors, warnings and infos. Click the numbers to do the same with the mouse. Hints are not in the list. The editor marks them with dots or faded text. New files that you have not saved are in the list too.
 
 ## Read the list
 

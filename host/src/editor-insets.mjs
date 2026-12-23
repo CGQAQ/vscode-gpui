@@ -1,6 +1,7 @@
 import { URI } from 'vs/base/common/uri.js';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { isLocalResource } from './webview-uri.mjs';
+import { resourceOf } from './texts.mjs';
 
 // One inset belongs to one *visible editor*, not to all panes of its file.
 // The upstream API disposes it on an editor change. Native cancellation also
@@ -52,7 +53,7 @@ export function createEditorInsets({ docs, ext, workspace, extensions, request, 
       if (insets.has(handle)) return;
       const doc = docs.visibleEditors().has(editor) && docs.editorDocument(editor);
       const tabId = docs.editorTabId(editor);
-      const expected = doc && (doc.uri ?? URI.file(doc.path));
+      const expected = doc && (doc.uri ?? resourceOf(doc.path));
       const root = owners.get(owner.value.toLowerCase());
       const comparison = docs.diffTab(editor);
       if (!expected || !tabId || expected.toString() !== URI.revive(resource)?.toString()

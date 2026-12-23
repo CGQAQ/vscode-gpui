@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { timeout } from 'vs/base/common/async.js';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
-import { URI } from 'vs/base/common/uri.js';
 import { DEFAULT_WORD_REGEXP, getWordAtText } from 'vs/editor/common/core/wordHelper.js';
 import {
   InlineCompletionEndOfLifeReasonKind as End, InlineCompletionTriggerKind as Trigger, PartialAcceptTriggerKind,
@@ -9,6 +8,7 @@ import {
 import { absoluteTabstops, expandSnippet } from './snippets.mjs';
 import { EditPositions } from './text-edits.mjs';
 import { documentSettings } from './settings.mjs';
+import { resourceOf } from './texts.mjs';
 
 const maxItems = 20;
 const maxDocument = 16 * 1024 * 1024;
@@ -149,7 +149,7 @@ export function createInlineCompletions({ ext, docs, active, activate, providers
         requestUuid: randomUUID(), requestIssuedDateTime: now, earliestShownDateTime: shows,
         includeInlineEdits: false, includeInlineCompletions: true,
       };
-      const uri = URI.file(path);
+      const uri = resourceOf(path);
       const lists = await Promise.all(handles.map(async handle => {
         try {
           const list = await features.$provideInlineCompletions(handle, uri, { lineNumber, column }, context, state.source.token);

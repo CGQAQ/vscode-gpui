@@ -90,7 +90,7 @@ impl Workbench {
                 continue;
             };
             let hidden = self.groups.maximized() && self.groups.focused() != group;
-            let (editor, version, model) = match tab {
+            let (editor, version, model, key) = match tab {
                 Tab::Diff(diff, _) => {
                     let id = tab.tab_id();
                     let viewport = if hidden { None } else { diff.viewport() };
@@ -120,9 +120,11 @@ impl Workbench {
                     );
                     continue;
                 }
-                Tab::Doc(doc) if doc.path.is_some() => (&doc.editor, doc.version, None),
-                Tab::Linked(view) if view.path.is_some() => (&view.editor, view.version, None),
-                Tab::Virtual(doc) => (&doc.editor, doc.version, Some(doc.model)),
+                Tab::Doc(doc) if doc.key().is_some() => (&doc.editor, doc.version, None, doc.key()),
+                Tab::Linked(view) if view.key.is_some() => {
+                    (&view.editor, view.version, None, view.key.as_deref())
+                }
+                Tab::Virtual(doc) => (&doc.editor, doc.version, Some(doc.model), None),
                 _ => continue,
             };
             let editor = editor.read(cx);
@@ -138,7 +140,7 @@ impl Workbench {
                 model: existing,
                 bytes: last,
             }) = self.viewports.get(&id)
-                && path.as_deref() == tab.path()
+                && path.as_deref() == key
                 && *previous == version
                 && *existing == model
                 && *last == bytes
@@ -155,13 +157,13 @@ impl Workbench {
                 event["uri"] = json!(doc.uri);
                 event["model"] = json!(doc.model);
             } else {
-                event["path"] = json!(tab.path());
+                event["path"] = json!(key);
             }
             host.send(event);
             self.viewports.insert(
                 id,
                 Measurement::Text {
-                    path: tab.path().map(Path::to_owned),
+                    path: key.map(Path::to_owned),
                     version,
                     model,
                     bytes,

@@ -334,6 +334,8 @@ impl Workbench {
         let ix = self.add_doc(None, draft, w, cx);
         let doc = self.tabs[ix].doc_mut().unwrap();
         doc.title = format!("Merging: {}", name(&path));
+        // Extensions don't see the result before it is saved.
+        doc.address = None;
         let editor = doc.editor.clone();
         let layout = Layout::load();
         let conflicts = || model.blocks.iter().enumerate();

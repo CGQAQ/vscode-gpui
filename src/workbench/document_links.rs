@@ -46,7 +46,7 @@ impl Session {
         self.editor == doc.editor
             && self.version == doc.version
             && self.language == doc.language()
-            && Some(&self.path) == doc.path.as_ref()
+            && Some(self.path.as_path()) == doc.key()
     }
 
     fn clear(&self, host: Option<&Host>, cx: &mut App) {
@@ -68,8 +68,8 @@ impl Workbench {
     pub(super) fn sync_document_links(&mut self, cx: &mut Context<Self>) {
         let visible: Vec<_> = (0..self.groups.len())
             .filter_map(|group| self.groups.selected(group))
-            .filter(|&ix| match self.tabs.get(ix) {
-                Some(Tab::Doc(doc)) if doc.path.is_some() => {
+            .filter(|&ix| match self.tabs.get(ix).and_then(Tab::open_text) {
+                Some(doc) if doc.key().is_some() => {
                     self.settings
                         .at(doc.path.as_deref(), "editor.links", doc.language())
                         != false
@@ -80,7 +80,7 @@ impl Workbench {
         self.links.visible.retain(|session| {
             if visible
                 .iter()
-                .any(|&ix| self.tabs[ix].doc().is_some_and(|doc| session.matches(doc)))
+                .any(|&ix| self.tabs[ix].text().is_some_and(|doc| session.matches(doc)))
             {
                 return true;
             }
@@ -88,13 +88,13 @@ impl Workbench {
             false
         });
         for ix in visible {
-            let Some(doc) = self.tabs[ix].doc_mut() else {
+            let Some(doc) = self.tabs[ix].text_mut() else {
                 continue;
             };
             if self.links.visible.iter().any(|s| s.matches(doc)) {
                 continue;
             }
-            let Some(path) = doc.path.clone() else {
+            let Some(path) = doc.key().map(Path::to_owned) else {
                 continue;
             };
             self.links.sequence += 1;
@@ -157,7 +157,8 @@ impl Workbench {
         if !self
             .tabs
             .iter()
-            .any(|tab| matches!(tab, Tab::Doc(doc) if session.matches(doc)))
+            .filter_map(Tab::open_text)
+            .any(|doc| session.matches(doc))
         {
             return;
         }
@@ -180,10 +181,10 @@ impl Workbench {
 
     /// Whether a click in this editor could open a link.
     pub(super) fn has_link(&self, editor: gpui::EntityId, offset: usize) -> bool {
-        self.tabs.iter().any(|tab| {
-            matches!(tab, Tab::Doc(doc) if doc.editor.entity_id() == editor
-                && self.link_at(doc, offset).is_some())
-        })
+        self.tabs
+            .iter()
+            .filter_map(Tab::open_text)
+            .any(|doc| doc.editor.entity_id() == editor && self.link_at(doc, offset).is_some())
     }
 
     pub(super) fn link_at_cursor(&self, cx: &App) -> bool {
@@ -191,9 +192,7 @@ impl Workbench {
     }
 
     fn cursor_link(&self, cx: &App) -> Option<(&Session, usize)> {
-        let Tab::Doc(doc) = self.tabs.get(self.active)? else {
-            return None;
-        };
+        let doc = self.tabs.get(self.active)?.open_text()?;
         let state = doc.editor.read(cx);
         let selection = state.selected_range();
         self.link_at(doc, selection.start)
@@ -225,7 +224,7 @@ impl Workbench {
         let Some(doc) = self
             .tabs
             .get(self.active)
-            .and_then(Tab::doc)
+            .and_then(Tab::text)
             .filter(|doc| s.matches(doc))
         else {
             return;
@@ -273,7 +272,7 @@ impl Workbench {
         if event.button == MouseButton::Left
             && event.modifiers.secondary(cx)
             && !event.modifiers.shift
-            && let Some(Tab::Doc(doc)) = self.tabs.get(self.active)
+            && let Some(doc) = self.tabs.get(self.active).and_then(Tab::open_text)
             && (event.modifiers.alt || self.pointer.is_replaying() || {
                 let (path, language) = (doc.path.as_deref(), doc.language());
                 !self.settings.adds_with_secondary(path, language)

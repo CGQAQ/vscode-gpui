@@ -3,6 +3,7 @@
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
 import { DefaultLinesDiffComputer } from 'vs/editor/common/diff/defaultLinesDiffComputer/defaultLinesDiffComputer.js';
+import { keyOf, resourceOf } from './texts.mjs';
 
 function legacy([a, b, c, d]) {
   return {
@@ -39,12 +40,12 @@ export function createDiffInformation({ ext, docs, diff, choices, watchEditors, 
   // An editor can show a comparison alongside a normal view of the same
   // resource. Their original revisions and command results can differ.
   const jobKey = (uri, editor) => editor?.startsWith('diff:') ? '\0' + editor : uri.toString();
-  const resource = doc => doc.uri ?? URI.file(doc.path);
+  const resource = doc => doc.uri ?? resourceOf(doc.path);
   const unsubscribe = docs.virtual.onChange(() => schedule());
 
   function snapshot(uri) {
-    return uri.scheme === 'file'
-      ? docs.editorDocument(uri.fsPath) ?? docs.diffDocument(uri.fsPath)
+    return docs.owns(uri)
+      ? docs.editorDocument(keyOf(uri)) ?? docs.diffDocument(uri.fsPath)
       : docs.virtual.get(uri.toString());
   }
 

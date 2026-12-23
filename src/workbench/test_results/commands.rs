@@ -481,6 +481,7 @@ impl Workbench {
         let ix = self.add_doc(None, saved, window, cx);
         if let Some(doc) = self.tabs[ix].doc_mut() {
             doc.title = title.into();
+            doc.address = None;
         }
         self.place_tab(ix, Default::default(), window, cx);
     }

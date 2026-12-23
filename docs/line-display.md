@@ -49,6 +49,16 @@ A hidden minimap keeps its room, so the text does not move.
 
 An empty new file says how to choose its language. The hint goes when you type or press Escape. Its last link turns it off for good, and so does `workbench.editor.empty.hint` with the value `hidden`.
 
+Once a new file has a language, you get what you know from other files before you save it:
+
+- Suggestions, parameters, hovers and links.
+- Definitions, references and renaming, with the view below a line.
+- Problems, quick fixes and formatting.
+- Colors, hints and lines that extensions add to the text.
+- **Outline**, and breadcrumbs if you turn on `breadcrumbs.showInUntitledFiles`.
+
+JavaScript, TypeScript, JSON, CSS and HTML work without an extension. The same features work in files that an extension fetches from elsewhere, for example from a server or an archive. Some extensions only work with files on your disk.
+
 ## Folded code
 
 Arrows to fold code appear while the mouse is beside the text. Folded code always keeps its arrow. Click the dots at the end of a folded line to open it.

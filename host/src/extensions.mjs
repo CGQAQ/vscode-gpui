@@ -371,6 +371,7 @@ export async function setup(workspace, roots, report) {
   Object.assign(defaults, {
     'breadcrumbs.enabled': true, 'breadcrumbs.filePath': 'on', 'breadcrumbs.symbolPath': 'on',
     'breadcrumbs.symbolSortOrder': 'position', 'breadcrumbs.icons': true, 'breadcrumbs.symbolPathSeparator': '.',
+    'breadcrumbs.showInUntitledFiles': false,
   });
   defaults['files.enableTrash'] = true;
   defaults['terminal.explorerKind'] = 'integrated';

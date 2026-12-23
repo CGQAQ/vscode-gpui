@@ -352,9 +352,7 @@ impl Completions {
 impl Workbench {
     /// The editor that suggestions can work with now.
     fn suggestion_editor(&self, window: &Window, cx: &App) -> Option<&Document> {
-        let Tab::Doc(doc) = self.tabs.get(self.active)? else {
-            return None;
-        };
+        let doc = self.tabs.get(self.active)?.open_text()?;
         (self.picker.is_none()
             && doc.editor.focus_handle(cx).is_focused(window)
             && doc.editor.read(cx).is_editable())
@@ -388,7 +386,7 @@ impl Workbench {
         };
         if self.host.is_none()
             || !self.inline_in_snippet(doc)
-            || doc.path.is_none()
+            || doc.key().is_none()
             || doc.editor.read(cx).selected_range() != (end..end)
         {
             return;
@@ -403,7 +401,7 @@ impl Workbench {
             && self.builtin_languages().html
         {
             self.send(
-                json!({"type":"language","feature":"htmlAutoInsert","path":doc.path,
+                json!({"type":"language","feature":"htmlAutoInsert","path":doc.key(),
                 "version":version,"position":doc.current_selection(cx).1,"character":ch}),
             );
         }
@@ -413,7 +411,7 @@ impl Workbench {
             == true
         {
             self.send(
-                json!({"type":"language","feature":"formatOnType","path":doc.path,
+                json!({"type":"language","feature":"formatOnType","path":doc.key(),
                 "version":version,"position":doc.current_selection(cx).1,"character":ch}),
             );
         }
@@ -427,9 +425,9 @@ impl Workbench {
         }
         let ready = self
             .suggestion_editor(window, cx)
-            .is_some_and(|doc| doc.path.is_some());
+            .is_some_and(|doc| doc.key().is_some());
         if self.picker.is_none() && !(ready && self.host.is_some()) {
-            let text = "Open a saved document and load a completion provider first.";
+            let text = "Open a document and load a completion provider first.";
             self.message("info", text, cx);
             return;
         }
@@ -438,7 +436,10 @@ impl Workbench {
 
     fn ask(&mut self, ask: Ask, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let ready = self.suggestion_editor(window, cx).and_then(|doc| {
-            let path = doc.path.clone().filter(|_| self.host.is_some())?;
+            let path = doc
+                .key()
+                .map(Path::to_owned)
+                .filter(|_| self.host.is_some())?;
             let preview = self.suggest_flag(doc, "editor.suggest.preview", false);
             let place = self.typing_place(doc, cx);
             Some((path, place, follow::Seen::new(doc, cx), preview))

@@ -6,6 +6,7 @@ import { Range } from 'vs/editor/common/core/range.js';
 import { decodeSemanticTokensDto } from 'vs/editor/common/services/semanticTokensDto.js';
 import { EditPositions } from './text-edits.mjs';
 import { documentSettings } from './settings.mjs';
+import { resourceOf } from './texts.mjs';
 
 const api = new Set([
   '_provideDocumentSemanticTokensLegend', '_provideDocumentSemanticTokens',
@@ -93,7 +94,7 @@ export function createSemanticTokens({ ext, docs, activate, providers, send, con
     if (legendOnly && (matches.length || !range || handles.length === 1)) {
       return { legend: legends.get(handles[0]) };
     }
-    const uri = URI.file(doc.path);
+    const uri = resourceOf(doc.path);
     if (!matches.length) range ??= new EditPositions(doc.text).textLength.toRange();
     for (const handle of handles) {
       if (!current()) return;
@@ -157,7 +158,7 @@ export function createSemanticTokens({ ext, docs, activate, providers, send, con
     dismiss, invalidate,
     async execute(id, resource, range) {
       const uri = URI.revive(resource);
-      const doc = uri?.scheme === 'file' && docs.get(uri.fsPath);
+      const doc = docs.at(uri);
       if (!doc || !api.has(id)) return;
       const rangeOnly = id.includes('Range'), legendOnly = id.endsWith('Legend');
       if (rangeOnly && (!legendOnly || range != null) && !Range.isIRange(range)) return;

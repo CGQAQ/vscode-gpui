@@ -216,13 +216,11 @@ struct Place {
 }
 
 impl Workbench {
-    /// The file in front, unless it is in another window or in an editor of an
+    /// The text in front, unless it is in another window or in an editor of an
     /// extension.
     fn linking_doc(&self) -> Option<&Document> {
-        match self.tabs.get(self.active)? {
-            Tab::Doc(doc) if !self.detached_tab(self.active) => Some(doc),
-            _ => None,
-        }
+        let tab = self.tabs.get(self.active)?;
+        tab.open_text().filter(|_| !self.detached_tab(self.active))
     }
 
     fn linked_place(&self, cx: &App) -> Option<Place> {
@@ -233,7 +231,7 @@ impl Workbench {
         }
         Some(Place {
             editor: doc.editor.clone(),
-            path: doc.path.clone()?,
+            path: doc.key()?.to_owned(),
             version: doc.version,
             at: state.cursor(),
             position: doc.current_selection(cx).1,
@@ -355,7 +353,7 @@ impl Workbench {
     pub(super) fn link_names(&mut self, cx: &mut Context<Self>) {
         let place = self.linked_place(cx).filter(|_| self.host.is_some());
         let Some(place) = place else {
-            let text = "Open a saved file with a matching language extension first.";
+            let text = "Open a file with a matching language extension first.";
             return self.message("info", text, cx);
         };
         self.linked_editing.timer = None;
@@ -483,13 +481,15 @@ impl Workbench {
         let Some(typing) = self.linked_editing.typing.take() else {
             return;
         };
-        let ix = self.editor_index(editor).filter(|ix| *ix == self.active);
+        let ix = self
+            .text_editor_index(editor)
+            .filter(|ix| *ix == self.active);
         let names = self.linked_editing.names.as_ref();
         let names = names.filter(|names| names.editor == editor.entity_id());
         let (Some(ix), Some(names)) = (ix, names) else {
             return;
         };
-        let Some(doc) = self.tabs[ix].doc() else {
+        let Some(doc) = self.tabs[ix].text() else {
             return;
         };
         let state = editor.read(cx);

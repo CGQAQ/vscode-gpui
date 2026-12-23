@@ -135,7 +135,7 @@ fn form_actions(thread: &Thread, comment: Option<u64>) -> &[Command] {
 impl Workbench {
     fn review_resource(&self, path: Option<&Path>, uri: &str) -> bool {
         match self.tabs.get(self.active) {
-            Some(Tab::Doc(doc)) => path.is_some() && doc.path.as_deref() == path,
+            Some(Tab::Doc(doc)) => doc.key() == Some(path.unwrap_or(Path::new(uri))),
             Some(Tab::Virtual(doc)) => doc.uri == uri,
             _ => false,
         }

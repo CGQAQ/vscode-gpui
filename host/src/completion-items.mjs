@@ -1,7 +1,6 @@
 // Where suggestions come from. Groups of extensions are asked in the order
 // in which their selectors fit, and the first group with an answer wins.
 // Snippets are always asked. Words of open files are only a last resort.
-import { URI } from 'vs/base/common/uri.js';
 import { LineTokens } from 'vs/editor/common/tokens/lineTokens.js';
 import { CompletionItemInsertTextRule, CompletionItemKind as Kind, CompletionItemTag } from 'vs/editor/common/languages.js';
 import { score } from 'vs/editor/common/languageSelector.js';
@@ -9,6 +8,7 @@ import { SnippetParser } from 'vs/editor/contrib/snippet/browser/snippetParser.j
 import { SnippetCompletionProvider } from 'vs/workbench/contrib/snippets/browser/snippetCompletionProvider.js';
 import { SnippetSource } from 'vs/workbench/contrib/snippets/browser/snippetsFile.js';
 import { ISuggestDataDtoField as field, ISuggestResultDtoField as list } from 'vs/workbench/api/common/extHost.protocol.js';
+import { resourceOf } from './texts.mjs';
 
 export const SNIPPETS = 'snippetCompletions';
 export const WORDS = 'wordbasedCompletions';
@@ -178,7 +178,7 @@ export function createSuggestionSources({ features, docs, providers, registry, s
    * just some sources. `reuse` has entries of sources that need no question.
    */
   async function gather(doc, position, { context, token, lists, only, reuse = new Map(), hidden = new Set(), deprecated = true }) {
-    const uri = URI.file(doc.path), entries = [];
+    const uri = resourceOf(doc.path), entries = [];
     const asked = position.column - 1;
     function add(source, items, incomplete, list) {
       let added = false;

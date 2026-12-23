@@ -1,6 +1,6 @@
 import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cancellation.js';
-import { URI } from 'vs/base/common/uri.js';
 import { displaySymbol } from './workspace-symbols.mjs';
+import { resourceOf } from './texts.mjs';
 
 const none = CancellationToken.None;
 const showCalls = 'editor.showCallHierarchy';
@@ -35,7 +35,7 @@ function hierarchy(features, name, directions) {
   }
 
   async function start(handle, doc, pos, token = none) {
-    const roots = await features['$prepare' + name + 'Hierarchy'](handle, URI.file(doc.path), pos, token);
+    const roots = await features['$prepare' + name + 'Hierarchy'](handle, resourceOf(doc.path), pos, token);
     if (!roots?.length || !registry.has(handle)) return [];
     const raw = roots[0]._sessionId;
     const id = handle + ':' + raw;

@@ -261,8 +261,8 @@ impl Workbench {
 
     /// Let the extension host list the snippets for the file.
     pub(super) fn choose_snippet(&mut self, id: &str, cx: &mut Context<Self>) {
-        if self.active_path().is_none() {
-            return self.message("info", "Save the file before you insert a snippet.", cx);
+        if self.active_key().is_none() {
+            return self.message("info", "Open a file before you insert a snippet.", cx);
         }
         if !self.require_trust(cx) {
             return;

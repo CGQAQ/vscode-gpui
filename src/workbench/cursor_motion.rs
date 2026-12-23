@@ -447,7 +447,7 @@ impl Workbench {
         match &mut self.tabs[self.active] {
             Tab::Doc(doc) => {
                 if doc.capture_selections(cx)
-                    && doc.path.is_some()
+                    && doc.key().is_some()
                     && let Some(host) = &self.host
                 {
                     host.send(doc.selection_event(self.selection_input.source(&doc.editor)));

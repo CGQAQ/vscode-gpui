@@ -336,6 +336,8 @@ export const probes = [
     'Verified the simple file dialog with its questions, messages and dot files, New File entries of an extension and typed names, and a comparison of two new documents that follows the typing.'],
   ['editor', 'TAB_FOCUS', 'smoke/tab_focus.rs',
     'Verified Tab that moves the focus out of editors, cells, separate windows and terminals, its setting, and Tab in a shell.'],
+  ['editor', 'TEXTS', 'smoke/texts.rs',
+    'Verified language features in new files and in files of a provided file system, with links, places, changes and problems across them.'],
   ['editor', 'CONTROL_LETTERS', 'smoke/control_letters.rs',
     'Verified labels of control characters in files, a separate window and cells, while typing, with the setting, its command and a value for one language.'],
   ['editor', 'LINE_ENDS', 'smoke/line_ends.rs',

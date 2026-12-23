@@ -42,7 +42,7 @@ impl Workbench {
     }
 
     pub(super) fn keep_others(&mut self, others: Option<(Model, usize)>, cx: &mut Context<Self>) {
-        let doc = self.tabs.get(self.active).and_then(super::super::Tab::doc);
+        let doc = self.tabs.get(self.active).and_then(super::super::Tab::text);
         let (Some((model, index)), Some(doc)) = (others, doc) else {
             return;
         };
@@ -192,10 +192,11 @@ impl Workbench {
 
     /// Asks for the names if Tab needs them in this file.
     pub(super) fn refresh_prefixes(&mut self) {
-        let Some(super::super::Tab::Doc(doc)) = self.tabs.get(self.active) else {
+        let doc = self.tabs.get(self.active);
+        let Some(doc) = doc.and_then(super::super::Tab::open_text) else {
             return;
         };
-        let Some(path) = doc.path.clone() else {
+        let Some(path) = doc.key().map(Path::to_owned) else {
             return;
         };
         let known = self.completion.tab.prefixes.as_ref();
@@ -217,7 +218,7 @@ impl Workbench {
         let Some((path, language, prefixes)) = &self.completion.tab.prefixes else {
             return false;
         };
-        if doc.path.as_ref() != Some(path) || doc.language() != language {
+        if doc.key() != Some(path) || doc.language() != language {
             return false;
         }
         let selected = doc.editor.read(cx).selected_range();

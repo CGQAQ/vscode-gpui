@@ -68,6 +68,8 @@ pub struct Document {
     // The view id stays with the tab while the undo-owning editor follows focus.
     pub view_id: u64,
     pub path: Option<PathBuf>,
+    /// How the extension host names a text that is not a file.
+    pub address: Option<PathBuf>,
     // A model loaded by openTextDocument has no show options until first reveal.
     pub preloaded: bool,
     pub title: String,
@@ -117,6 +119,12 @@ impl Document {
         format!("text:{}", self.view_id)
     }
 
+    /// What the extension host knows this text by. The result of a merge has
+    /// no key until it is saved.
+    pub fn key(&self) -> Option<&Path> {
+        self.path.as_deref().or(self.address.as_deref())
+    }
+
     pub fn format(&self) -> TextEncoding {
         self.output_encoding.unwrap_or_else(|| self.saved.format())
     }
@@ -134,7 +142,7 @@ impl Document {
 
     pub fn snapshot(&self, active: bool) -> serde_json::Value {
         serde_json::json!({
-            "type":"document","path":self.path,"tabId":self.tab_id(),"languageId":self.language(),"explicitLanguage":self.mode.is_some(),"version":self.version,
+            "type":"document","path":self.key(),"tabId":self.tab_id(),"languageId":self.language(),"explicitLanguage":self.mode.is_some(),"version":self.version,
             "dirty":self.dirty(),"crlf":self.crlf,"text":self.wire_text(),"active":active,
             "readonly":self.readonly.is_some(), "encoding":self.format().id(), "indentation":self.indent,"lineNumbers":self.line_numbers as u8,"cursorStyle":self.cursor_style as u8,
             "anchor":self.selection.0,"activePosition":self.selection.1, "secondary": self.secondary
@@ -175,7 +183,7 @@ impl Document {
     }
 
     pub fn selection_event(&self, source: &str) -> serde_json::Value {
-        serde_json::json!({"type":"selection","path":self.path,"tabId":self.tab_id(),"version":self.version,
+        serde_json::json!({"type":"selection","path":self.key(),"tabId":self.tab_id(),"version":self.version,
             "selectionSource":source,
             "anchor":self.selection.0, "activePosition":self.selection.1, "secondary":self.secondary})
     }
@@ -549,7 +557,25 @@ pub fn save_with_format(
     Ok(result)
 }
 
+/// The scheme of an address like `untitled:Untitled-1` or `memfs:/a.ts`, by
+/// which texts that are not files are known. One letter is a drive.
+pub fn scheme(key: &Path) -> Option<&str> {
+    let (scheme, _) = key.to_str()?.split_once(':')?;
+    let is_part = |c: char| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.');
+    (scheme.len() > 1
+        && scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+        && scheme.chars().all(is_part))
+    .then_some(scheme)
+}
+
 pub fn name(path: &Path) -> String {
+    if scheme(path).is_some() {
+        let text = path.to_string_lossy();
+        let text = text.split(['?', '#']).next().unwrap_or_default();
+        let last = text.rsplit(['/', ':']).find(|part| !part.is_empty());
+        let bytes = percent_encoding::percent_decode_str(last.unwrap_or(text));
+        return bytes.decode_utf8_lossy().into_owned();
+    }
     path.file_name()
         .unwrap_or(path.as_os_str())
         .to_string_lossy()
@@ -624,6 +650,18 @@ mod tests {
         assert!(replace(tempfile::NamedTempFile::new_in(dir.path())?, dir.path()).is_err());
         assert!(start.elapsed() < Duration::from_millis(900));
         Ok(())
+    }
+
+    #[test]
+    fn addresses_have_a_scheme_and_the_name_of_their_file() {
+        let read = |key: &'static str| (scheme(Path::new(key)), name(Path::new(key)));
+        let known = |scheme, name: &str| (Some(scheme), name.to_owned());
+        assert_eq!(read("untitled:Untitled-1"), known("untitled", "Untitled-1"));
+        assert_eq!(read("memfs:/a/b%20c.ts"), known("memfs", "b c.ts"));
+        assert_eq!(read("x-y://host/a.ts?v=1/2#L3"), known("x-y", "a.ts"));
+        assert_eq!(read("/a/b:c.ts"), (None, "b:c.ts".to_owned()));
+        assert_eq!(scheme(Path::new("C:/a.ts")), None);
+        assert_eq!(scheme(Path::new("a b:c")), None);
     }
 
     #[test]

@@ -154,14 +154,14 @@ impl Workbench {
         let Some(ix) = self
             .tabs
             .iter()
-            .position(|tab| matches!(tab, Tab::Doc(doc) if doc.editor.entity_id() == target))
+            .position(|tab| (tab.open_text()).is_some_and(|doc| doc.editor.entity_id() == target))
         else {
             return;
         };
         if !self.groups.visible(ix) {
             return;
         }
-        let doc = self.tabs[ix].doc().unwrap();
+        let doc = self.tabs[ix].text().unwrap();
         let option = |key| self.settings.at(doc.path.as_deref(), key, doc.language());
         let chooses = option(SELECTOR) != "never";
         if !window.modifiers().shift || option(ENABLED) == false {
@@ -173,13 +173,8 @@ impl Workbench {
             }
             return;
         }
-        let doc = self.tabs[ix].doc().unwrap();
-        let Some(path) = doc.path.clone() else {
-            self.message(
-                "info",
-                "Save this document before inserting dropped files.",
-                cx,
-            );
+        let doc = self.tabs[ix].text().unwrap();
+        let Some(path) = doc.key().map(Path::to_owned) else {
             return;
         };
         let state = doc.editor.read(cx);

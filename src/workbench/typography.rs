@@ -125,7 +125,7 @@ impl Document {
             return;
         }
         self.cursor_style = style;
-        if let (Some(host), Some(path)) = (host, &self.path) {
+        if let (Some(host), Some(path)) = (host, self.key()) {
             host.send(json!({"type":"editorOptions", "path":path, "version":self.version, "cursorStyle":style as u8}));
         }
         cx.notify();
@@ -141,7 +141,7 @@ impl Document {
             return;
         }
         self.line_numbers = numbers;
-        if let (Some(host), Some(path)) = (host, &self.path) {
+        if let (Some(host), Some(path)) = (host, self.key()) {
             host.send(json!({"type":"editorOptions", "path":path, "version":self.version, "lineNumbers":numbers as u8}));
         }
         cx.notify();
@@ -163,7 +163,7 @@ impl Workbench {
     /// The cursor an extension chose for an untitled or provider editor.
     pub(super) fn virtual_cursor(&self, editor: &Entity<EditorState>) -> Option<CursorStyle> {
         self.tabs.iter().find_map(|tab| match tab {
-            Tab::Virtual(doc) if doc.editor == *editor => doc.cursor_style,
+            Tab::Virtual(doc) if doc.editor == *editor => Some(doc.cursor_style),
             _ => None,
         })
     }

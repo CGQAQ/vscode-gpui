@@ -1386,62 +1386,6 @@ impl Workbench {
                 },
                 cx,
             )),
-            Tab::Virtual(doc) => area
-                .children(doc.history.as_ref().map(|shown| {
-                    let key = doc.editor.entity_id().as_u64() as usize;
-                    local_history::bar(shown, key, colors, cx)
-                }))
-                .child(
-                    row()
-                        .h(px(23.))
-                        .flex_shrink_0()
-                        .px(px(14.))
-                        .gap(px(8.))
-                        .overflow_hidden()
-                        .text_size(px(12.))
-                        .text_color(rgb(colors.dim))
-                        .child(if doc.saving() {
-                            "Saving…"
-                        } else if doc.writable {
-                            "File"
-                        } else {
-                            "Read-only"
-                        })
-                        .child(
-                            div().min_w_0().truncate().child(
-                                if let Some(session) = doc
-                                    .debug_session
-                                    .as_ref()
-                                    .and_then(|id| self.debug.sessions.iter().find(|s| &s.id == id))
-                                {
-                                    format!("{} · {} · {}", session.name, doc.title, doc.language)
-                                } else {
-                                    doc.path_label().to_owned()
-                                },
-                            ),
-                        ),
-                )
-                .child({
-                    let text = div()
-                        .flex_1()
-                        .min_h_0()
-                        .pl(px(10.))
-                        .overflow_hidden()
-                        .key_context(self.editor_context(&doc.editor))
-                        .when(doc.debug_session.is_some(), |el| {
-                            el.capture_any_mouse_down(cx.listener(Self::gutter_down))
-                        })
-                        .child(self.source_editor(
-                            &doc.editor,
-                            None,
-                            &doc.language,
-                            None,
-                            !doc.writable,
-                            cx,
-                        ));
-                    let aside = self.minimap_room(None, &doc.language, None, width);
-                    self.with_finder(&doc.editor, (width, aside), text, cx)
-                }),
             Tab::Search(page) => area.child(self.search_editor_view(page, width, cx)),
             Tab::Settings(page) => area.child(self.preferences_view(page, width, cx)),
             Tab::Shortcuts(page) => area.child(self.shortcuts_view(page, width, cx)),
@@ -1539,7 +1483,7 @@ impl Workbench {
                     )
             }
             Tab::Web(view) => area.child(self.web_page(view, cx)),
-            Tab::Doc(_) | Tab::Linked(_) => {
+            Tab::Doc(_) | Tab::Linked(_) | Tab::Virtual(_) => {
                 let ix = self.groups.selected(group).unwrap();
                 if self.detached_tab(ix) {
                     return area.child(
@@ -1559,14 +1503,31 @@ impl Workbench {
                             ),
                     );
                 }
-                let doc = self.tabs[self.model_index(ix).unwrap()].doc().unwrap();
+                let doc = self.text_of(ix).unwrap();
                 let editor = tab.editor().unwrap();
                 let linked = matches!(tab, Tab::Linked(_));
+                let provider = match tab {
+                    Tab::Virtual(doc) => Some(doc),
+                    _ => None,
+                };
+                let area = area.children(provider.and_then(|doc| {
+                    let key = editor.entity_id().as_u64() as usize;
+                    Some(local_history::bar(doc.history.as_ref()?, key, colors, cx))
+                }));
+                let title = match provider {
+                    Some(doc) => self.provider_label(doc),
+                    None => doc.title.clone(),
+                };
+                let state = provider.and_then(|doc| doc.state_label());
+                let readonly = match provider {
+                    Some(doc) => !doc.writable,
+                    None => linked || doc.readonly.is_some(),
+                };
                 let target = editor.entity_id();
-                let mut tests = vec![];
+                let mut tests: Vec<_> = state.map(|text| div().child(text)).into_iter().collect();
                 let mut covered = None;
-                if !linked {
-                    tests = self.coverage_buttons(doc, cx);
+                if !linked && provider.is_none() {
+                    tests.extend(self.coverage_buttons(doc, cx));
                     covered = self.coverage_toolbar(doc, cx);
                 }
                 if !linked && let Some(hit) = self.coverage.label(doc, cx) {
@@ -1576,7 +1537,7 @@ impl Workbench {
                 let area = match merge {
                     Some(_) => area,
                     None => area
-                        .children(self.crumbs_view(group, &doc.title, tests, cx))
+                        .children(self.crumbs_view(group, &title, tests, cx))
                         .children(covered),
                 };
                 let text = {
@@ -1636,7 +1597,7 @@ impl Workbench {
                             doc.path.as_deref(),
                             doc.language(),
                             Some(doc),
-                            linked || doc.readonly.is_some(),
+                            readonly,
                             cx,
                         ))
                         .when(!linked, |el| {
@@ -2915,7 +2876,7 @@ impl Render for Workbench {
             .when(
                 self.completion.menu().is_some() || self.signatures.visible.is_some(),
                 |s| {
-                    s.when_some(self.tabs.get(self.active).and_then(Tab::doc), |s, doc| {
+                    s.when_some(self.tabs.get(self.active).and_then(Tab::text), |s, doc| {
                         s.child(self.editor_overlays(doc.editor.clone(), cx))
                     })
                 },

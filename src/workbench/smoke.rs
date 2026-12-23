@@ -504,6 +504,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = typescript_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_TEXTS_PROBE").is_some() {
+        let launch = texts_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_SUGGESTIONS_PROBE").is_some() {
         let launch = suggestions_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1717,6 +1721,8 @@ mod terminal_start_probe;
 mod test_results_probe;
 #[path = "smoke/textmate.rs"]
 mod textmate_probe;
+#[path = "smoke/texts.rs"]
+mod texts_probe;
 #[path = "smoke/themes.rs"]
 mod themes_probe;
 #[path = "smoke/tracking.rs"]
@@ -2446,6 +2452,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_TYPESCRIPT_SETTINGS_PROBE").is_some() {
         typescript_probe::exercise(&view, &root, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_TEXTS_PROBE").is_some() {
+        texts_probe::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_SUGGESTIONS_PROBE").is_some() {
@@ -6843,7 +6853,7 @@ async fn exercise(
             matches!(app.tabs.get(app.active), Some(Tab::Virtual(doc))
                 if !doc.writable && !doc.dirty() && doc.debug_session.is_some()
                     && doc.debug_session == app.debug.session_id && doc.language == language
-                    && doc.debug_lines.is_some() && doc.editor.read(cx).value() == doc.text
+                    && doc.editor.read(cx).value() == doc.text
                     && document::selections(doc.editor.read(cx)).0.1 == Pos { line:1, character:column })
         };
         wait_for!(|app: &Workbench, cx: &App| app.debug.sessions.len() == 2

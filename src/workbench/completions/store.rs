@@ -111,7 +111,7 @@ impl Workbench {
     }
 
     pub(super) fn remember_row(&mut self, model: &Model, ix: usize, cx: &mut Context<Self>) {
-        let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc) else {
+        let Some(doc) = self.tabs.get(self.active).and_then(Tab::text) else {
             return;
         };
         let mode = self.memory_mode(doc);
@@ -146,14 +146,14 @@ impl Workbench {
 
     /// The list has the font of the editor behind it.
     pub(in crate::workbench) fn suggestion_font(&self, cx: &App) -> gpui::Font {
-        let doc = self.tabs.get(self.active).and_then(Tab::doc);
+        let doc = self.tabs.get(self.active).and_then(Tab::text);
         let (path, language) = doc.map_or((None, ""), |doc| (doc.path.as_deref(), doc.language()));
         self.settings.editor_font(path, language, cx)
     }
 
     /// The font size and row height of the list.
     pub(in crate::workbench) fn suggestion_metrics(&self) -> typography::Metrics {
-        let doc = self.tabs.get(self.active).and_then(Tab::doc);
+        let doc = self.tabs.get(self.active).and_then(Tab::text);
         let (path, language) = doc.map_or((None, ""), |doc| (doc.path.as_deref(), doc.language()));
         let editor = self.metrics(path, language);
         let own = |key, least: f64, normal: f32| {
