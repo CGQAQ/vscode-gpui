@@ -47,6 +47,28 @@ test('grammar-only extensions supply native tokens with embedded scopes, injecti
   await removed.stop();
 });
 
+test('a very long line stays plain and leaves the colors of others', async t => {
+  const p = project(t);
+  mkdirSync(resolve(p.root, '.vscode'));
+  writeFileSync(resolve(p.root, '.vscode/settings.json'), JSON.stringify({
+    'editor.maxTokenizationLineLength': 100, '[quartz]': { 'editor.maxTokenizationLineLength': 200 },
+  }));
+  const h = await launch(t, p, fixture);
+  const line = 'let <42>', shorter = line.padEnd(199), long = line.padEnd(200);
+  const doc = document(p, 'quartz', [line, shorter, long, line].join('\n'));
+  h.send(doc);
+  const spans = await highlight(h, doc, start, { line: 3, character: 8 });
+  const colors = row => [[row, 0, 3, 'keyword'], [row, 5, 2, 'number']];
+  assert.deepEqual(spans, [0, 1, 3].flatMap(colors));
+  await h.stop();
+  // The usual limit.
+  const other = await launch(t, project(t), fixture);
+  const last = { ...doc, text: ['x'.repeat(20_000), line].join('\n') };
+  other.send(last);
+  assert.deepEqual(await highlight(other, last, start, { line: 1, character: 8 }), colors(1));
+  await other.stop();
+});
+
 test('grammar queries use active styles, UTF-16 positions and CRLF without losing a code unit', async t => {
   const p = project(t);
   const h = await launch(t, p, fixture, resolve('test/syntax-tokens-fixture'));

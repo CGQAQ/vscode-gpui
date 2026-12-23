@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.418.0
+
+A very long line no longer takes the colors from the rest of a file in a language from an extension. Set `editor.maxTokenizationLineLength` to choose how long a line can be before its extension leaves it plain.
+
 ## 0.417.0
 
 The panel has the tabs that extensions add to it, with their names, icons and badges. They are there as soon as the extension is installed, and the extension starts when you open one.

@@ -99,7 +99,7 @@ function differs(a, b) {
   return a.length !== b.length || a.some((s, i) => s !== b[i]);
 }
 
-async function tokenize({ scope, text, overlay, builtin }) {
+async function tokenize({ scope, text, overlay, builtin, longest }) {
   if (builtin && !palette) return;
   const grammar = await registry.loadGrammar(scope);
   if (!grammar) return;
@@ -113,7 +113,10 @@ async function tokenize({ scope, text, overlay, builtin }) {
   // the existing outer cancellation and worker timeout across both passes.
   const lineLimit = overlay || builtin ? 200 : 50;
   for (const line of lines) {
-    if (line.length > 32_768) return;
+    if (line.length >= longest) {
+      rows.push(line ? [[0, line.length, '', 0, false]] : []);
+      continue;
+    }
     const result = grammar.tokenizeLine(line, state, lineLimit);
     if (result.stoppedEarly || (count += result.tokens.length) > 50_000) return;
     // The public API exposes scopes and styles separately. Start both

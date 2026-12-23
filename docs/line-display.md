@@ -84,6 +84,10 @@ A few characters end a line for some programs but not for others: Line Separator
 
 Set `editor.unusualLineTerminators` to `auto` to remove them without a question, or to `off` to keep them.
 
+## Long lines
+
+Lines with more than about 10,000 characters have no colors, because this would take too long. Other lines of the file keep theirs. For languages from extensions, you can set a lower limit with `editor.maxTokenizationLineLength`.
+
 ## Characters that look like others
 
 Some letters of other alphabets look exactly like English ones, and some characters cannot be seen at all. In code they cause errors that are hard to find, or hide what the code does. The editor puts a box around them.

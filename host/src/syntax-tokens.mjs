@@ -1,6 +1,7 @@
 import { URI } from 'vs/base/common/uri.js';
 import { FontStyle, StandardTokenType } from 'vs/editor/common/encodedTokenAttributes.js';
 import fileLanguages from './file-languages.json' with { type: 'json' };
+import { documentSettings } from './settings.mjs';
 import { EditPositions } from './text-edits.mjs';
 
 const maxBytes = 2 * 1024 * 1024;
@@ -72,14 +73,15 @@ function syntaxRuns(rows, source) {
   if (offset === source.length && runs.length <= 50_000) return runs;
 }
 
-export function createSyntaxTokens({ request, languages, extensions = [], model, grammars }) {
+export function createSyntaxTokens({ request, languages, extensions = [], model, grammars, configuration }) {
   const resolve = languageResolver(languages, extensions);
 
   async function compute(source, name, position) {
     if (typeof name !== 'string' || !name || name.length > 256) return;
     const language = resolve(name);
     if (!language || language.length > 256 || !language.isWellFormed() || /[\0\r\n]/.test(language)) return;
-    const rows = await grammars.tokenize(language, source);
+    const settings = configuration && documentSettings(configuration, { languageId: language });
+    const rows = await grammars.tokenize(language, source, undefined, settings?.getValue('editor.maxTokenizationLineLength'));
     if (rows && position) {
       const row = rows[position.line];
       const span = row?.find(([, end]) => end > position.character) ?? row?.at(-1);

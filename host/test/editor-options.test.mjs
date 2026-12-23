@@ -157,6 +157,7 @@ test('names in the minimap, unusual line ends and the hint in new files have the
     'editor.minimap.markSectionHeaderRegex': '\\bMARK:\\s*(?<separator>\\-?)\\s*(?<label>.*)$',
     'editor.minimap.sectionHeaderFontSize': 9, 'editor.minimap.sectionHeaderLetterSpacing': 1,
     'editor.unusualLineTerminators': 'prompt', 'workbench.editor.empty.hint': 'text',
+    'editor.maxTokenizationLineLength': 20000,
   };
   const p = project(t);
   writeFileSync(join(p.dir, 'names.json'), JSON.stringify(Object.keys(expected)));

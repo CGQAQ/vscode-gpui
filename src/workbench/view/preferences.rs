@@ -1654,6 +1654,12 @@ const SETTINGS: &[Setting] = &[
         values: &["prompt", "auto", "off"],
     },
     Setting {
+        key: "editor.maxTokenizationLineLength",
+        title: "Editor · Max Tokenization Line Length",
+        help: "Lines with this many characters or more get no colors from the grammars of extensions. No line with more than 10,000 has colors in any language.",
+        values: &["20000", "1000", "2000", "5000"],
+    },
+    Setting {
         key: "workbench.editor.empty.hint",
         title: "Workbench · Editor · Empty Hint",
         help: "Whether an empty new file says how to choose a language.",

@@ -991,7 +991,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
         },
         ...languageStatus.service,
         ...createSyntaxTokens({
-          request, languages, extensions, grammars,
+          request, languages, extensions, grammars, configuration,
           model(uri) {
             if (uri.scheme !== 'file') return virtual.get(uri.toString()) ?? cellDocument?.(uri);
             if (uri.query || uri.fragment || URI.file(uri.fsPath).toString() !== uri.toString()) return;

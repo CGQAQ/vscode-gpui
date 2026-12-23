@@ -130,7 +130,8 @@ export function createSemanticTokens({ ext, docs, activate, providers, send, con
       } catch { return; }
       const [result, rows] = await Promise.all([
         enabled(doc) ? query(doc, range, token) : undefined,
-        grammars.tokenize(doc.languageId, doc.text, token),
+        grammars.tokenize(doc.languageId, doc.text, token,
+          documentSettings(configuration, doc).getValue('editor.maxTokenizationLineLength')),
       ]);
       if (!token.isCancellationRequested && fresh(doc)) {
         return combineTokens(rows, result && nativeTokens(result, positions, range), range);

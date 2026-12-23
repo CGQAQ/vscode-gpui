@@ -7,6 +7,8 @@ import { roles } from './themes.mjs';
 const scopeName = s => typeof s === 'string' && /^[\w.+-]{1,256}$/.test(s);
 const localRequire = createRequire(import.meta.url);
 
+const usualLine = 20000;
+
 export function createGrammars(extensions) {
   const entries = [], languages = new Map(), targets = new Set();
   for (const extension of extensions) {
@@ -68,7 +70,8 @@ export function createGrammars(extensions) {
     return w;
   }
 
-  async function tokenize(language, text, token = CancellationToken.None) {
+  // Lines of `longest` or more characters stay plain.
+  async function tokenize(language, text, token = CancellationToken.None, longest = usualLine) {
     const active = theme;
     const grammar = languages.get(language) ?? (active.length && builtins.has(language)
       ? { scope: builtins.get(language), builtin: true } : undefined);
@@ -92,7 +95,7 @@ export function createGrammars(extensions) {
           w.once('message', listener);
           stopped = () => resolve();
           w.once('exit', stopped);
-          w.postMessage({ ...grammar, text });
+          w.postMessage({ ...grammar, text, longest: longest > 0 ? longest : usualLine });
         });
       } finally {
         clearTimeout(timer);

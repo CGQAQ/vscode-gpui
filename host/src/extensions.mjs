@@ -508,7 +508,7 @@ export async function setup(workspace, roots, report) {
     definitionLinkOpensInPeek: false, stablePeek: false, peekWidgetDefaultFocus: 'tree',
   };
   const letters = {
-    renderControlCharacters: true, unusualLineTerminators: 'prompt',
+    renderControlCharacters: true, unusualLineTerminators: 'prompt', maxTokenizationLineLength: 20000,
     'unicodeHighlight.nonBasicASCII': 'inUntrustedWorkspace', 'unicodeHighlight.invisibleCharacters': true,
     'unicodeHighlight.ambiguousCharacters': true, 'unicodeHighlight.includeComments': 'inUntrustedWorkspace',
     'unicodeHighlight.includeStrings': true, 'unicodeHighlight.allowedCharacters': {},
