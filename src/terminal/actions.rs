@@ -147,7 +147,7 @@ pub fn sequence(text: &str) -> String {
 
 impl Terminal {
     pub fn has_selection(&self) -> bool {
-        !self.buffer().selection.is_empty()
+        self.buffer().has_selection()
     }
 
     /// Whether a program uses the whole screen, which has no history.
@@ -186,28 +186,9 @@ impl Terminal {
     }
 
     pub fn clear_selection(&mut self, cx: &mut Context<Self>) {
-        self.anchor = None;
+        self.mouse.forget();
         self.buffer().clear_selection();
         cx.notify();
-    }
-
-    pub fn paste_clipboard(&mut self, cx: &mut Context<Self>) {
-        let item = clipboard::get(cx);
-        self.paste_item(item, cx);
-    }
-
-    /// What was selected last in any program.
-    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-    pub fn paste_primary(&mut self, cx: &mut Context<Self>) {
-        let item = cx.read_from_primary();
-        self.paste_item(item, cx);
-    }
-
-    fn paste_item(&mut self, item: Option<ClipboardItem>, cx: &mut Context<Self>) {
-        if let Some(text) = item.and_then(|item| item.text()).filter(|t| !t.is_empty()) {
-            let bracketed = self.buffer().screen().bracketed_paste();
-            self.send(paste(text, bracketed), cx);
-        }
     }
 
     /// Commands that only need the terminal, by the last part of their name.
@@ -227,6 +208,9 @@ impl Terminal {
             "selectToNextLine" => self.walk(false, false, true, cx),
             "selectAll" => {
                 self.buffer().select_all();
+                if self.options.copy_on_selection {
+                    self.copy_selection(cx);
+                }
                 cx.notify();
             }
             "clearSelection" => self.clear_selection(cx),
@@ -253,7 +237,7 @@ impl Terminal {
         (i64::from(self.buffer().screen().size().0) - 1).max(1)
     }
 
-    fn scroll_by(&mut self, lines: i64, cx: &mut Context<Self>) {
+    pub(super) fn scroll_by(&mut self, lines: i64, cx: &mut Context<Self>) {
         self.dismiss_suggestions(cx);
         let mut buffer = self.buffer();
         let line = buffer.view().saturating_add_signed(lines);
@@ -310,7 +294,7 @@ impl Terminal {
     fn clear(&mut self, cx: &mut Context<Self>) {
         self.dismiss_suggestions(cx);
         self.walk = Default::default();
-        self.anchor = None;
+        self.mouse.forget();
         let console = cfg!(windows) && self.session.master.is_some();
         self.buffer().clear(console);
         self.refresh_find(true, cx);
@@ -344,7 +328,7 @@ impl Terminal {
     pub fn run_text(&mut self, text: &str, run: bool, bracketed: bool, cx: &mut Context<Self>) {
         let bracketed = bracketed && self.buffer().screen().bracketed_paste();
         let mut text = if bracketed {
-            paste(text.to_owned(), true)
+            paste::encode(text, true)
         } else {
             text.replace("\r\n", "\r").replace('\n', "\r")
         };

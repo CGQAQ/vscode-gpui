@@ -35,6 +35,49 @@ A selection stays with its text while you scroll. Copied lines have no spaces at
 
 **Clear** removes everything but the prompt. On Windows, the prompt stays in its row.
 
+### Use the mouse
+
+Double-click a word or triple-click a line to select it. Keep the button down to add more words or lines, also those above and below the terminal. Shift and a click selects up to there. Drag with Alt to select a rectangle.
+
+Alt and a click moves the cursor of the shell. It works by sending arrow keys, so some shells and programs ignore it.
+
+A right click copies the selection on Windows, or pastes if there is none. On Linux it opens a menu, and on macOS it selects the word first. With Shift it always opens the menu. A middle click pastes the selection on Linux.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `terminal.integrated.copyOnSelection` | `false` | Copies text as soon as you select it |
+| `terminal.integrated.rightClickBehavior` | `copyPaste` on Windows, `selectWord` on macOS, `default` on Linux | Also `paste` and `nothing`. `default` opens the menu |
+| `terminal.integrated.middleClickBehavior` | `default` | `paste` pastes from the clipboard |
+| `terminal.integrated.altClickMovesCursor` | `true` | Works while `editor.multiCursorModifier` is `alt` |
+| `terminal.integrated.wordSeparators` | brackets, quotes, comma, bar, space | The characters around a word |
+| `terminal.integrated.macOptionClickForcesSelection` | `false` | Dragging with Option selects lines, not a rectangle |
+
+### Paste several lines
+
+A shell runs each line that it gets. Before you paste several, Code GPUI shows how many there are and the first three. You can paste them as they are, join them to one line, or cancel. If the clipboard has one line and a line break, only the line is pasted, and you press Enter yourself.
+
+Many shells mark pasted text and wait for Enter (bracketed paste). There is no question for them. Set `terminal.integrated.enableMultiLinePasteWarning` to `always` or `never` to change this. If a program shows `[200~` around pasted text, turn on `terminal.integrated.ignoreBracketedPasteMode`.
+
+## Keys for the shell and keys for the window
+
+A shell uses many keys that also mean something to the window, such as Ctrl+B, Ctrl+W and Ctrl+R. In a terminal they go to the shell. Some commands keep their keys: those on this page, the Command Palette, Quick Open, the panel, moving between editors and parts of the window, tasks, the debugger and zoom. Keys that a shell can't know, such as Ctrl+Shift+E, always reach the window.
+
+`terminal.integrated.commandsToSkipShell` changes the list. A minus takes a command off it:
+
+```json
+"terminal.integrated.commandsToSkipShell": [
+  "workbench.action.toggleSidebarVisibility",
+  "-workbench.action.quickOpen"
+]
+```
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `terminal.integrated.sendKeybindingsToShell` | `false` | The shell gets every key it knows, whatever the list says |
+| `terminal.integrated.allowChords` | `true` | Shortcuts of two keys can begin in a terminal. Turn it off to give the shell Ctrl+K |
+| `terminal.integrated.allowMnemonics` | `false` | Alt and a letter opens a menu instead of going to the shell |
+| `terminal.integrated.macOptionIsMeta` | `false` | Option works as Alt instead of typing other characters |
+
 ## Edit the command line
 
 Ctrl+Backspace and Ctrl+Delete remove a word, and Alt with an arrow key moves by word in many shells. On macOS these are ⌥⌫, ⌥⌦ and ⌥←, ⌥→. There, ⌘⌫ removes everything before the cursor, and ⌘← and ⌘→ go to both ends of the line. In a split terminal on Windows and Linux, Alt with an arrow key goes to the next pane instead.

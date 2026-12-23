@@ -340,6 +340,12 @@ impl Terminal {
         }
     }
 
+    /// Whether suggestions want the key before the shell gets it.
+    pub fn suggests_with(&self, key: &Keystroke) -> bool {
+        let asks = key.key == "space" && key.modifiers == gpui::Modifiers::control();
+        self.suggest.options.is_some() && (self.suggest.line.is_some() || asks)
+    }
+
     pub fn suggestion_key(
         &mut self,
         key: &Keystroke,

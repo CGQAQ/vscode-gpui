@@ -16,7 +16,9 @@ pub(super) const BREAK: &str = if cfg!(windows) { "\r\n" } else { "\n" };
 pub(super) struct Buffer {
     parser: Parser<Replies>,
     scan: Scan,
-    pub selection: Range<Spot>,
+    selection: Range<Spot>,
+    /// The selection is a rectangle, from its first to its last column.
+    block: bool,
 }
 
 impl Buffer {
@@ -30,6 +32,7 @@ impl Buffer {
             parser: Parser::new_with_callbacks(rows, cols, lines, replies),
             scan: Scan::default(),
             selection: (0, 0)..(0, 0),
+            block: false,
         }
     }
 
@@ -103,14 +106,34 @@ impl Buffer {
         let oldest = self.oldest();
         self.marks().trim(oldest);
         let Range { start, end } = &mut self.selection;
-        *start = (*start).max((oldest, 0));
+        if start.0 < oldest {
+            *start = (oldest, if self.block { start.1 } else { 0 });
+        }
         if *end <= *start {
             self.clear_selection();
         }
     }
 
+    pub fn has_selection(&self) -> bool {
+        !self.selection.is_empty()
+    }
+
     pub fn clear_selection(&mut self) {
-        self.selection = (0, 0)..(0, 0);
+        self.select((0, 0)..(0, 0));
+    }
+
+    pub fn select(&mut self, range: Range<Spot>) {
+        self.selection = range;
+        self.block = false;
+    }
+
+    /// Everything in the rectangle between two corners.
+    pub fn select_block(&mut self, a: Spot, b: Spot) {
+        self.selection = (a.0.min(b.0), a.1.min(b.1))..(a.0.max(b.0), a.1.max(b.1));
+        self.block = true;
+        if a.1 == b.1 {
+            self.clear_selection();
+        }
     }
 
     /// The first line that can still be scrolled to.
@@ -145,11 +168,11 @@ impl Buffer {
 
     pub fn select_lines(&mut self, first: Line, last: Line) {
         let cols = self.screen().size().1;
-        self.selection = if first <= last {
+        self.select(if first <= last {
             (first, 0)..(last, cols)
         } else {
             (0, 0)..(0, 0)
-        };
+        });
     }
 
     pub fn select_all(&mut self) {
@@ -158,8 +181,79 @@ impl Buffer {
     }
 
     pub fn selected(&mut self) -> Option<String> {
-        let range = self.selection.clone();
-        (!range.is_empty()).then(|| self.text(range))
+        let Range { start, end } = self.selection.clone();
+        if start == end {
+            return None;
+        }
+        if !self.block {
+            return Some(self.text(start..end));
+        }
+        let rows = (start.0..=end.0).map(|line| {
+            let row = self.text((line, start.1)..(line, end.1));
+            row.trim_end().to_owned()
+        });
+        Some(rows.collect::<Vec<_>>().join(BREAK))
+    }
+
+    /// Read a row that can be out of view.
+    fn row<T>(&mut self, line: Line, read: impl FnOnce(&Screen, u16) -> T) -> T {
+        let back = self.top().saturating_sub(line);
+        let row = (line + back - self.top()) as u16;
+        let screen = self.screen_mut();
+        let view = screen.scrollback();
+        screen.set_scrollback(back as usize);
+        let value = read(screen, row);
+        screen.set_scrollback(view);
+        value
+    }
+
+    /// The rows of one line of output, which can be wider than the terminal.
+    fn rows_of(&mut self, line: Line) -> (Line, Line) {
+        let (oldest, newest) = (self.oldest(), self.newest());
+        let (mut first, mut last) = (line, line);
+        while first > oldest && self.row(first - 1, Screen::row_wrapped) {
+            first -= 1;
+        }
+        while last < newest && self.row(last, Screen::row_wrapped) {
+            last += 1;
+        }
+        (first, last)
+    }
+
+    pub fn whole_line(&mut self, line: Line) -> Range<Spot> {
+        let (first, last) = self.rows_of(line);
+        (first, 0)..(last, self.screen().size().1)
+    }
+
+    /// The word around a cell, or the space between words. A separator that
+    /// was hit counts as a letter.
+    pub fn word(&mut self, at: Spot, separators: &str) -> Option<Range<Spot>> {
+        let (first, last) = self.rows_of(at.0);
+        let cols = self.screen().size().1;
+        let mut cells = vec![];
+        for line in first..=last {
+            self.row(line, |screen, row| {
+                for col in 0..cols {
+                    if let Some(cell) = screen.cell(row, col)
+                        && !cell.is_wide_continuation()
+                    {
+                        let letter = cell.contents().chars().next().unwrap_or(' ');
+                        let end = col + 1 + u16::from(cell.is_wide());
+                        cells.push((letter, (line, col), (line, end)));
+                    }
+                }
+            });
+        }
+        let hit = cells.iter().rposition(|(_, start, _)| *start <= at)?;
+        let blank = cells[hit].0 == ' ';
+        let joins = |cell: &(char, Spot, Spot)| match blank {
+            true => cell.0 == ' ',
+            false => !separators.contains(cell.0),
+        };
+        let before = cells[..hit].iter().rev().take_while(|cell| joins(cell));
+        let after = cells[hit + 1..].iter().take_while(|cell| joins(cell));
+        let start = before.last().unwrap_or(&cells[hit]).1;
+        Some(start..after.last().unwrap_or(&cells[hit]).2)
     }
 
     pub fn text(&mut self, range: Range<Spot>) -> String {
@@ -171,6 +265,7 @@ impl Buffer {
         Picked {
             first: self.view(),
             range: self.selection.clone(),
+            block: self.block,
         }
     }
 
@@ -218,11 +313,17 @@ impl Buffer {
 pub(super) struct Picked {
     first: Line,
     range: Range<Spot>,
+    block: bool,
 }
 
 impl Picked {
     pub fn contains(&self, row: u16, col: u16) -> bool {
-        self.range.contains(&(self.first + Line::from(row), col))
+        let line = self.first + Line::from(row);
+        let Range { start, end } = &self.range;
+        if self.block {
+            return (start.0..=end.0).contains(&line) && (start.1..end.1).contains(&col);
+        }
+        self.range.contains(&(line, col))
     }
 }
 
@@ -422,6 +523,40 @@ mod tests {
         assert_eq!(b.selected().unwrap(), "cdefg");
         b.select_lines(3, 2);
         assert_eq!(b.selected(), None);
+    }
+
+    #[test]
+    fn selects_words_lines_and_rectangles() {
+        let mut b = buffer(4, 8);
+        // The first line needs two rows.
+        b.process("ab (cdefgh) \r\n\r\nü漢x  y\r\n".as_bytes());
+        let word = |b: &mut Buffer, at| {
+            let range = b.word(at, " ()").unwrap();
+            b.select(range);
+            b.selected().unwrap()
+        };
+        assert_eq!(word(&mut b, (0, 1)), "ab");
+        assert_eq!(word(&mut b, (0, 5)), "cdefgh");
+        assert_eq!(word(&mut b, (1, 1)), "cdefgh");
+        assert_eq!(word(&mut b, (0, 3)), "(cdefgh");
+        assert_eq!(word(&mut b, (0, 2)), " ");
+        for col in 0..4 {
+            assert_eq!(word(&mut b, (3, col)), "ü漢x");
+        }
+        assert_eq!(word(&mut b, (3, 4)), "  ");
+        assert_eq!(b.whole_line(1), (0, 0)..(1, 8));
+        assert_eq!(b.whole_line(2), (2, 0)..(2, 8));
+
+        b.select_block((3, 6), (0, 1));
+        assert!(b.has_selection());
+        let expected = ["b (cd", "h)", "", "漢x"].join(BREAK);
+        assert_eq!(b.selected().unwrap(), expected);
+        let first = b.view();
+        let hit = |b: &Buffer, (line, col): Spot| b.picked().contains((line - first) as u16, col);
+        assert!(hit(&b, (first, 1)) && hit(&b, (3, 5)));
+        assert!(!hit(&b, (first, 0)) && !hit(&b, (first, 6)));
+        b.select_block((3, 6), (1, 6));
+        assert!(!b.has_selection());
     }
 
     #[test]

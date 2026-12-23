@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.387.0
+
+Keys that a shell uses now reach it, such as Ctrl+B, Ctrl+W, Ctrl+R, Alt with a letter, and the function keys. Before, many of them ran a command of the window instead: Ctrl+W closed the editor behind the terminal. The Command Palette, Quick Open, the panel, tasks, the debugger and moving around keep their keys. `terminal.integrated.commandsToSkipShell` changes this list, `sendKeybindingsToShell` gives the shell everything, and `allowChords` decides about Ctrl+K. The [terminal guide](docs/terminal.md#keys-for-the-shell-and-keys-for-the-window) has the details.
+
+Letters typed with Alt Gr now arrive in terminals on Windows.
+
+Double-click selects a word and triple-click a line. Drag on to add more of them, also beyond the edge of the terminal. Shift and a click goes on with a selection, and Alt selects a rectangle.
+
+Alt and a click moves the cursor of the shell. The right button copies or pastes on Windows and opens a menu elsewhere, as in VS Code, and Shift always opens the menu. New settings decide what the right and the middle button do, and `terminal.integrated.copyOnSelection` copies as soon as you select.
+
+Before several lines are pasted into a shell that would run them at once, Code GPUI shows them and asks. You can paste them as one line. A single line with a break at its end waits for Enter.
+
 ## 0.386.0
 
 Moving, renaming or copying a folder on Windows no longer fails because another program, such as a virus scanner, reads one of its files for a moment. Code GPUI now waits up to half a second. If the file stays open longer, the folder stays where it is and a message says so.

@@ -14,6 +14,7 @@ use host::{Binding, MenuEntry, Menus};
 pub(super) use notebook_toolbar::NotebookButton;
 pub(super) use scm::{ScmCommand, ScmTarget};
 use std::time::Instant;
+use terminals::skip::Bound;
 pub(super) use title::TitleArt;
 pub(super) use tree::{TreeCommand, TreeTarget};
 pub(super) use user::{alias as native_id, shortcuts};
@@ -224,6 +225,7 @@ impl Contributions {
                     || wb.signature_key(&event.keystroke, window, cx)
                     || wb.filter_tab(&event.keystroke, window, cx)
                     || wb.snippet_key(&event.keystroke, window, cx)
+                    || wb.shell_key(&event.keystroke, window, cx)
                     || wb.tab_focus_key(&event.keystroke, window, cx)
                     || wb.peek_key(&event.keystroke, window, cx)
                     || wb.extension_key(&event.keystroke, window, cx)
@@ -982,6 +984,50 @@ impl Workbench {
         let context = user::Keys::new(self, self.binding_focus(window, cx), window, cx);
         parse_strokes(&user::native_keys(keys, os), os)
             .is_some_and(|strokes| bindings.takes_away_all(&context, id, &strokes))
+    }
+
+    /// Whether the key belongs to a chord that has begun.
+    pub(super) fn in_chord(&self, window: &Window, cx: &App) -> bool {
+        self.contributions.pending.as_ref().is_some_and(|pending| {
+            pending.focus == window.focused(cx)
+                && pending.started.elapsed() < Duration::from_secs(5)
+        })
+    }
+
+    /// What the user or an extension bound a key to.
+    pub(super) fn bound_by_rules(&self, key: &Keystroke, window: &Window, cx: &App) -> Bound {
+        let kind = self.binding_focus(window, cx);
+        let bindings = &self.contributions.user;
+        let context = if bindings.is_empty() {
+            user::Keys::default()
+        } else {
+            user::Keys::new(self, kind, window, cx)
+        };
+        let written = shifted::written(key, cx);
+        let matches = |keys: &[KeybindingKeystroke]| {
+            keys.first().is_some_and(|target| {
+                key.should_match(target)
+                    || written.as_ref().is_some_and(|key| key.should_match(target))
+            })
+        };
+        let mask = self.menu_mask(kind, cx);
+        let found = bindings.matched(&context, matches).or_else(|| {
+            let mut shortcuts = self.contributions.shortcuts.iter().rev();
+            shortcuts.find(|s| {
+                s.binding.enabled & mask != 0
+                    && matches(&s.strokes)
+                    && !bindings.removed(&context, s)
+            })
+        });
+        match found {
+            Some(found) if found.strokes.len() > 1 => Bound::Chord,
+            Some(found) => Bound::Command(found.binding.id.clone()),
+            None => match bindings.blocked(&context, matches) {
+                Some(1) => Bound::Removed,
+                Some(_) => Bound::Chord,
+                None => Bound::Nothing,
+            },
+        }
     }
 
     /// How to write the key of a command that only works in a list. The

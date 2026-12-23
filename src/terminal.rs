@@ -6,12 +6,17 @@ mod buffer;
 mod debug;
 mod extension;
 mod find;
+mod keys;
 mod links;
 mod marks;
+mod mouse;
+mod options;
+mod paste;
 mod suggest;
 pub use actions::{Shell, sequence};
 pub use extension::TerminalEvent;
 pub use marks::Command;
+pub use options::Options;
 
 use crate::{theme::terminal::Colors, workbench::clipboard};
 use buffer::{Buffer, HISTORY, Spot};
@@ -371,6 +376,15 @@ type Position = (u16, u16);
 pub struct Restart;
 impl gpui::EventEmitter<Restart> for Terminal {}
 
+/// What only the workbench can do.
+pub enum Wish {
+    /// Open the menu of the terminal here.
+    Menu(Point<Pixels>),
+    /// Never ask again before several lines are pasted.
+    NoWarning,
+}
+impl gpui::EventEmitter<Wish> for Terminal {}
+
 pub struct Terminal {
     restart_dir: Option<PathBuf>,
     shell: Shell,
@@ -382,8 +396,8 @@ pub struct Terminal {
     bounds: Bounds<Pixels>,
     look: Look,
     scroll_remainder: f32,
-    /// Where the mouse began to select.
-    anchor: Option<Spot>,
+    mouse: mouse::Mouse,
+    options: Options,
     walk: marks::Walk,
     links: links::Links,
     suggest: suggest::Suggest,
@@ -423,7 +437,7 @@ impl Terminal {
         self.session = session;
         self.turn += 1;
         self.shell = shell;
-        self.anchor = None;
+        self.mouse.forget();
         self.walk = Default::default();
         self.refresh_find(true, cx);
         Self::watch(changed, self.turn, cx);
@@ -476,7 +490,8 @@ impl Terminal {
                 bounds: Bounds::default(),
                 look,
                 scroll_remainder: 0.,
-                anchor: None,
+                mouse: Default::default(),
+                options: Options::default(),
                 walk: Default::default(),
                 links: links::Links::default(),
                 find: None,
@@ -582,7 +597,7 @@ impl Terminal {
         drop(parser);
         self.dismiss_suggestions(cx);
         self.refresh_find(false, cx);
-        self.anchor = None;
+        self.mouse.forget();
         let weak = cx.weak_entity();
         window.on_next_frame(move |_, cx| {
             let _ = weak.update(cx, |_, cx| cx.notify());
@@ -632,7 +647,12 @@ impl Terminal {
         let parser = self.session.parser.lock().unwrap();
         let application_cursor = parser.screen().application_cursor();
         drop(parser);
-        let Some(text) = encode_key(stroke, application_cursor) else {
+        let mode = keys::Mode {
+            application_cursor,
+            alt_types: cfg!(target_os = "macos") && !self.options.option_is_meta,
+            alt_gr: cfg!(windows),
+        };
+        let Some(text) = keys::encode(stroke, mode) else {
             return false;
         };
         self.typed_input(text, window, cx);
@@ -643,8 +663,12 @@ impl Terminal {
         self.copy_selection(cx);
     }
 
-    fn paste(&mut self, _: &input::Paste, _: &mut Window, cx: &mut Context<Self>) {
-        self.paste_clipboard(cx);
+    fn paste(&mut self, _: &input::Paste, window: &mut Window, cx: &mut Context<Self>) {
+        self.paste_clipboard(window, cx);
+    }
+
+    pub fn set_options(&mut self, options: Options) {
+        self.options = options;
     }
 
     fn send(&mut self, text: String, cx: &mut Context<Self>) {
@@ -749,40 +773,25 @@ impl Render for Terminal {
             .on_action(cx.listener(Self::paste))
             .on_key_down(cx.listener(Self::key_down))
             .on_scroll(cx.listener(Self::scroll))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, e: &MouseDownEvent, window, cx| {
-                    this.dismiss_suggestions(cx);
-                    if this.activate_link(e, cx) {
-                        return;
-                    }
-                    this.hover_links(None, cx);
-                    window.focus(&this.focus, cx);
-                    let at = this.spot(e.position);
-                    this.anchor = Some(at);
-                    this.buffer().selection = at..at;
-                    cx.notify();
-                }),
-            )
+            .on_mouse_down(MouseButton::Left, cx.listener(Self::press))
+            .on_mouse_down(MouseButton::Middle, cx.listener(Self::middle_click))
+            .on_mouse_down(MouseButton::Right, cx.listener(Self::right_click))
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
-                if let Some(a) = this.anchor {
-                    let b = this.spot(e.position);
-                    this.buffer().selection = a.min(b)..a.max(b);
-                    cx.notify();
-                } else if this.links.enabled {
+                if !this.selecting() && this.links.enabled {
                     this.hover_links(this.link_position(e.position), cx);
                 }
             }))
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|this, _, _, _| this.anchor = None),
+                cx.listener(|this, e, _, cx| this.release(e, cx)),
             )
             .on_mouse_up_out(
                 MouseButton::Left,
-                cx.listener(|this, _, _, _| this.anchor = None),
+                cx.listener(|this, e, _, cx| this.release(e, cx)),
             )
             .child(div().size_full().overflow_hidden().children(rows))
             .children(marked)
+            .children(self.follow_mouse(cx))
             .when(closed, |el| {
                 el.child(
                     div()
@@ -806,68 +815,6 @@ impl Render for Terminal {
                 cx.listener(|this, _: &input::Search, w, cx| this.find_command("focusFind", w, cx)),
             )
     }
-}
-
-fn paste(text: String, bracketed: bool) -> String {
-    // A pasted escape must not be able to terminate bracketed paste early.
-    let text = text
-        .replace(['\x1b', '\0'], "")
-        .replace("\r\n", "\n")
-        .replace('\n', "\r");
-    if bracketed {
-        format!("\x1b[200~{text}\x1b[201~")
-    } else {
-        text
-    }
-}
-
-fn encode_key(stroke: &Keystroke, application_cursor: bool) -> Option<String> {
-    let m = stroke.modifiers;
-    if m.platform {
-        return None;
-    }
-    let key = stroke.key.as_str();
-    if m.control && key.len() == 1 {
-        let byte = key.as_bytes()[0].to_ascii_uppercase();
-        if (b'@'..=b'_').contains(&byte) {
-            return Some(char::from(byte & 0x1f).to_string());
-        }
-        return None;
-    }
-    let bytes = match key {
-        "enter" => "\r",
-        "backspace" => "\x7f",
-        "escape" => "\x1b",
-        "tab" if m.shift => "\x1b[Z",
-        "tab" => "\t",
-        "space" if m.control => "\0",
-        "space" => " ",
-        "delete" => "\x1b[3~",
-        "pageup" => "\x1b[5~",
-        "pagedown" => "\x1b[6~",
-        "up" | "down" | "left" | "right" | "home" | "end" => {
-            let code = match key {
-                "up" => 'A',
-                "down" => 'B',
-                "right" => 'C',
-                "left" => 'D',
-                "home" => 'H',
-                _ => 'F',
-            };
-            let mods = 1 + u8::from(m.shift) + 2 * u8::from(m.alt) + 4 * u8::from(m.control);
-            let prefix = if application_cursor { 'O' } else { '[' };
-            return Some(if mods == 1 {
-                format!("\x1b{prefix}{code}")
-            } else {
-                format!("\x1b[1;{mods}{code}")
-            });
-        }
-        _ => stroke
-            .key_char
-            .as_deref()
-            .or_else(|| (key.chars().count() == 1).then_some(key))?,
-    };
-    Some(bytes.to_owned())
 }
 
 /// What is drawn on top of the text.
@@ -1094,25 +1041,6 @@ mod tests {
         }
         assert!(changed.is_closed());
         assert_eq!(bytes, "\x1b]633;C\x07héllo\x1b]633;D;7\x07".as_bytes());
-    }
-
-    #[test]
-    fn sends_control_and_cursor_keys_without_eating_window_shortcuts() {
-        let key = |stroke, application| encode_key(&Keystroke::parse(stroke).unwrap(), application);
-        assert_eq!(key("ctrl-c", false).as_deref(), Some("\x03"));
-        assert_eq!(key("cmd-p", false), None);
-        assert_eq!(key("left", false).as_deref(), Some("\x1b[D"));
-        assert_eq!(key("up", true).as_deref(), Some("\x1bOA"));
-        assert_eq!(key("ctrl-right", false).as_deref(), Some("\x1b[1;5C"));
-    }
-
-    #[test]
-    fn wraps_bracketed_pastes_and_normalizes_line_breaks() {
-        assert_eq!(paste("a\r\nb\n".into(), false), "a\rb\r");
-        assert_eq!(
-            paste("a\x1b[201~b".into(), true),
-            "\x1b[200~a[201~b\x1b[201~"
-        );
     }
 
     #[test]

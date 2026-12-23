@@ -765,7 +765,7 @@ pub(in crate::workbench) fn alias(id: &str) -> Option<&'static str> {
     })
 }
 
-fn canonical(id: &str) -> &str {
+pub(in crate::workbench) fn canonical(id: &str) -> &str {
     alias(id).unwrap_or(id)
 }
 

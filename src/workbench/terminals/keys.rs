@@ -2,7 +2,7 @@
 //! and most of them only work while a terminal has a selection or a history.
 use super::*;
 use crate::terminal::Shell;
-use gpui::{App, KeybindingKeystroke, Keystroke, Modifiers, OperatingSystem};
+use gpui::{App, KeybindingKeystroke, Keystroke, OperatingSystem};
 
 const SEND: &str = "workbench.action.terminal.sendSequence";
 
@@ -24,7 +24,7 @@ enum When {
 }
 
 pub(super) struct Key {
-    id: &'static str,
+    pub id: &'static str,
     key: &'static str,
     /// What the shell gets, for `sendSequence`.
     text: &'static str,
@@ -222,15 +222,31 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let plain = key.key_char.is_some() && !key.modifiers.modified();
-        if self.picker.is_some() || plain || w.has_pending_keystrokes() {
-            return false;
-        }
-        let Some(term) = self.focused_terminal(w, cx) else {
+        let Some(found) = self.shortcut_here(key, w, cx) else {
             return false;
         };
+        let arg = match found.text {
+            "" => Value::Null,
+            text => json!({ "text": text }),
+        };
+        self.run_terminal_command(found.id, &arg, w, cx);
+        true
+    }
+
+    pub(super) fn shortcut_here(
+        &self,
+        key: &Keystroke,
+        w: &Window,
+        cx: &App,
+    ) -> Option<&'static Key> {
+        // Alt Gr on Windows types letters with Ctrl and Alt.
+        let plain = key.key_char.is_some() && (!key.modifiers.modified() || alt_gr(key));
+        if self.picker.is_some() || plain || w.has_pending_keystrokes() {
+            return None;
+        }
+        let term = self.focused_terminal(w, cx)?;
         if !term.focus_handle(cx).is_focused(w) {
-            return false;
+            return None;
         }
         let editor = self.is_terminal_editor(term);
         let state = term.read(cx);
@@ -254,21 +270,14 @@ impl Workbench {
                         .is_some_and(|key| key.should_match(&target))
             })
         };
-        let Some(found) = table(os).find(|entry| {
+        table(os).find(|entry| {
             entry.when.holds(now) && pressed(entry.key) && !self.takes_key(entry.id, key, w, cx)
-        }) else {
-            // The window would copy with the key that interrupts programs.
-            let interrupts = key.key == "c" && key.modifiers == Modifiers::control();
-            let term = term.clone();
-            return interrupts && term.update(cx, |term, cx| term.type_key(key, w, cx));
-        };
-        let arg = match found.text {
-            "" => Value::Null,
-            text => json!({ "text": text }),
-        };
-        self.run_terminal_command(found.id, &arg, w, cx);
-        true
+        })
     }
+}
+
+pub(super) fn alt_gr(key: &Keystroke) -> bool {
+    cfg!(windows) && key.modifiers.control && key.modifiers.alt && key.key_char.is_some()
 }
 
 #[cfg(test)]

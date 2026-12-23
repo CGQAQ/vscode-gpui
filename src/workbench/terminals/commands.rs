@@ -382,9 +382,9 @@ impl Workbench {
                     self.message("warn", "The terminal has no selection to copy", cx);
                 }
             }
-            "paste" => term.update(cx, |term, cx| term.paste_clipboard(cx)),
+            "paste" => term.update(cx, |term, cx| term.paste_clipboard(w, cx)),
             #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-            "pasteSelection" => term.update(cx, |term, cx| term.paste_primary(cx)),
+            "pasteSelection" => term.update(cx, |term, cx| term.paste_primary(w, cx)),
             "searchWorkspace" => match term.read(cx).selected_text() {
                 Some(text) => self.find_in_files(&json!({ "query": text }), w, cx),
                 None => self.command(&Cmd("search"), w, cx),

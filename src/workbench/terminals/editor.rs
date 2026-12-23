@@ -92,7 +92,8 @@ impl Workbench {
             app.sync_terminal_selection();
             cx.notify();
         });
-        gpui::Subscription::join(focused, told)
+        let served = self.serve_terminal(id, term, w, cx);
+        gpui::Subscription::join(served, gpui::Subscription::join(focused, told))
     }
 
     // Both presentations may be visible while the picker temporarily owns

@@ -1638,6 +1638,85 @@ const SETTINGS: &[Setting] = &[
         values: &["false", "true"],
     },
     Setting {
+        key: "terminal.integrated.copyOnSelection",
+        title: "Terminal · Copy On Selection",
+        help: "Copy text as soon as you select it in a terminal.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "terminal.integrated.rightClickBehavior",
+        title: "Terminal · Right Click Behavior",
+        help: "What a right click does in a terminal: open the menu, copy the selection or paste, only paste, select the word and open the menu, or nothing. With Shift it always opens the menu.",
+        #[cfg(windows)]
+        values: &["copyPaste", "default", "paste", "selectWord", "nothing"],
+        #[cfg(target_os = "macos")]
+        values: &["selectWord", "default", "copyPaste", "paste", "nothing"],
+        #[cfg(not(any(windows, target_os = "macos")))]
+        values: &["default", "copyPaste", "paste", "selectWord", "nothing"],
+    },
+    Setting {
+        key: "terminal.integrated.middleClickBehavior",
+        title: "Terminal · Middle Click Behavior",
+        help: "What the middle mouse button does in a terminal: focus it, or paste. On Linux it pastes the selection anyway.",
+        values: &["default", "paste"],
+    },
+    Setting {
+        key: "terminal.integrated.altClickMovesCursor",
+        title: "Terminal · Alt Click Moves Cursor",
+        help: "Move the cursor of the shell with Alt and a click. This needs editor.multiCursorModifier to be alt.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "terminal.integrated.wordSeparators",
+        title: "Terminal · Word Separators",
+        help: "Characters that end a word when you double-click in a terminal.",
+        values: &[],
+    },
+    Setting {
+        key: "terminal.integrated.enableMultiLinePasteWarning",
+        title: "Terminal · Enable Multi Line Paste Warning",
+        help: "Ask before several lines are pasted into a terminal. With auto, only if the shell would run them at once.",
+        values: &["auto", "always", "never"],
+    },
+    Setting {
+        key: "terminal.integrated.ignoreBracketedPasteMode",
+        title: "Terminal · Ignore Bracketed Paste Mode",
+        help: "Paste without the marks that tell a shell where pasted text begins and ends.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "terminal.integrated.commandsToSkipShell",
+        title: "Terminal · Commands To Skip Shell",
+        help: "Commands whose keys work in a terminal. All others go to the shell. Put a minus before a command to give the shell its key.",
+        values: &[],
+    },
+    Setting {
+        key: "terminal.integrated.sendKeybindingsToShell",
+        title: "Terminal · Send Keybindings To Shell",
+        help: "Send almost all keys to the shell, also those of commands that skip it.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "terminal.integrated.allowChords",
+        title: "Terminal · Allow Chords",
+        help: "Let shortcuts of two keys, such as Ctrl+K Ctrl+S, begin in a terminal. Turn this off to give the shell Ctrl+K.",
+        values: &["true", "false"],
+    },
+    #[cfg(target_os = "macos")]
+    Setting {
+        key: "terminal.integrated.macOptionIsMeta",
+        title: "Terminal · Mac Option Is Meta",
+        help: "Use Option as Alt in terminals. It types other characters otherwise.",
+        values: &["false", "true"],
+    },
+    #[cfg(target_os = "macos")]
+    Setting {
+        key: "terminal.integrated.macOptionClickForcesSelection",
+        title: "Terminal · Mac Option Click Forces Selection",
+        help: "Select lines, not a rectangle, while you hold Option.",
+        values: &["false", "true"],
+    },
+    Setting {
         key: "editor.lineHeight",
         title: "Editor · Line Height",
         help: "Use 0 for automatic spacing, a multiplier below 8, or a height in pixels.",

@@ -179,7 +179,7 @@ pub(super) async fn exercise(
     assert_eq!(scrolled(cx), 0);
     assert_eq!(took(), "", "these keys are not for the shell");
     write(cx, "\x1b[?1049h");
-    press(cx, page);
+    press(cx, if mac { page } else { top });
     assert_ne!(took(), "", "a program with the whole screen gets them");
     write(cx, "\x1b[?1049l");
 

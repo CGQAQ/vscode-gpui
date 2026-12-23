@@ -3,7 +3,7 @@
 use super::*;
 use crate::{
     host::terminals::{Action, TerminalEvent},
-    terminal::TerminalEvent as FromTerminal,
+    terminal::{Options, TerminalEvent as FromTerminal},
 };
 use base64::prelude::*;
 use gpui::{Div, MouseButton, MouseDownEvent, div, px, relative, rgb};
@@ -13,7 +13,9 @@ pub(super) mod editor;
 mod history;
 pub(super) mod keys;
 mod layout;
+mod menu;
 pub(super) mod profiles;
+pub(super) mod skip;
 mod variables;
 pub(super) use layout::Id;
 
@@ -255,7 +257,16 @@ impl Workbench {
             .get("terminal.integrated.drawBoldTextInBrightColors", "")
             != false;
         let look = self.settings.terminal_look(cx);
+        let alt = self.settings.get("editor.multiCursorModifier", "") != "ctrlCmd";
+        let options = Options::read(
+            |key| {
+                let key = format!("terminal.integrated.{key}");
+                self.settings.get(&key, "").clone()
+            },
+            alt,
+        );
         term.update(cx, |term, cx| {
+            term.set_options(options);
             term.set_bright_bold(enabled, cx);
             term.set_look(look, cx);
         });
