@@ -294,6 +294,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = parts_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_VIEW_CONTAINERS_PROBE").is_some() {
+        let launch = view_containers_probe::launch(&root, &file);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_TAB_FOCUS_PROBE").is_some() {
         let launch = tab_focus_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1397,6 +1401,8 @@ mod typing_probe;
 mod typography_probe;
 #[path = "smoke/versions.rs"]
 mod versions_probe;
+#[path = "smoke/view_containers.rs"]
+mod view_containers_probe;
 #[path = "smoke/whitespace.rs"]
 mod whitespace_probe;
 #[path = "smoke/zen.rs"]
@@ -1870,6 +1876,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_PARTS_PROBE").is_some() {
         parts_probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_VIEW_CONTAINERS_PROBE").is_some() {
+        view_containers_probe::exercise(&view, cx, draw, key, click, drag).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_TAB_FOCUS_PROBE").is_some() {
@@ -8262,7 +8272,7 @@ async fn exercise(
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
         view.read_with(cx, |app, _| app.execute("multi.list.focus"));
         wait_for!(
-            |app: &Workbench, _: &App| matches!(app.sidebar, Sidebar::Tree(0))
+            |app: &Workbench, _: &App| matches!(app.sidebar, Sidebar::Views)
                 && app.trees[0].0.rows.len() == 4
         );
         let toggle = gpui::Modifiers {
@@ -8312,7 +8322,7 @@ async fn exercise(
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
         view.read_with(cx, |app, _| app.execute("tools.list.focus"));
         wait_for!(
-            |app: &Workbench, _: &App| matches!(app.sidebar, Sidebar::Tree(0))
+            |app: &Workbench, _: &App| matches!(app.sidebar, Sidebar::Views)
                 && app.trees[0].0.rows.len() == 3
         );
         draw(cx, "");
@@ -8376,7 +8386,7 @@ async fn exercise(
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
         view.update(cx, |app, _| app.execute("demo.Drag.focus"));
         wait_for!(
-            |app: &Workbench, _: &App| matches!(app.sidebar, Sidebar::Tree(0))
+            |app: &Workbench, _: &App| matches!(app.sidebar, Sidebar::Views)
                 && app.trees[0].0.rows.len() >= 2
         );
         // Two 35px headers precede the 22px rows. Real pointer input
@@ -9595,10 +9605,8 @@ async fn exercise(
     draw(cx, "palette");
     key(cx, "escape");
     view.update(cx, |app, _| app.execute("gpui.documents.focus"));
-    wait_for!(
-        |a: &Workbench, _: &App| matches!(a.sidebar, Sidebar::Tree(0))
-            && a.trees[0].0.rows.iter().any(|row| row.label == "notes.txt")
-    );
+    wait_for!(|a: &Workbench, _: &App| matches!(a.sidebar, Sidebar::Views)
+        && a.trees[0].0.rows.iter().any(|row| row.label == "notes.txt"));
     draw(cx, "tree");
     key(cx, "cmd-shift-e");
     key(cx, "cmd-1");
@@ -11134,7 +11142,7 @@ async fn exercise(
     wait_for!(|a: &Workbench, _: &App| a.active_file_icons() == Some(""));
     println!("Verified file icon theme selection, persisted settings, active choice and reset.");
     view.read_with(cx, |app, _| app.execute("test.view.focus"));
-    wait_for!(|a: &Workbench, _: &App| matches!(a.sidebar, Sidebar::Contributed(_)));
+    wait_for!(|a: &Workbench, _: &App| matches!(a.sidebar, Sidebar::Views));
     wait_for!(|a: &Workbench, _: &App| a
         .secondary
         .views
@@ -11148,7 +11156,7 @@ async fn exercise(
         .iter()
         .any(|s| s.contains("Secondary view connected")));
     let secondary_id = view.read_with(cx, |a, _| {
-        assert!(matches!(a.sidebar, Sidebar::Contributed(_)) && a.sidebar_visible);
+        assert!(matches!(a.sidebar, Sidebar::Views) && a.sidebar_visible);
         let pane = a.secondary_pane().unwrap();
         assert_eq!(pane.description.as_deref(), Some("Workspace"));
         assert_eq!(pane.badge.as_ref().unwrap().value, 3);

@@ -354,7 +354,7 @@ impl Workbench {
         if matches!(self.picker, Some(Picker::ViewLocation(_))) {
             self.dismiss(window, cx);
         }
-        if matches!(self.sidebar, Sidebar::Contributed(_) | Sidebar::Tree(_)) {
+        if self.sidebar == Sidebar::Views {
             self.sidebar = Sidebar::Extensions;
         }
         self.views.clear();
@@ -551,7 +551,8 @@ impl Workbench {
             Event::TestCoverageFilter { in_editor } => self.pick_coverage_test(in_editor, window, cx),
             Event::TestCoverageDetails(details) => self.coverage_details(details, cx),
             Event::Debug { update } => self.handle_debug(update, window, cx),
-            Event::Tree { tree, show, reveal } => {
+            Event::Tree { tree, show, preserve, reveal } => {
+                let id = tree.id.clone();
                 let ix = if let Some(ix) = self.trees.iter().position(|(t, _)| t.id == tree.id) {
                     self.trees[ix].0 = tree;
                     ix
@@ -560,7 +561,7 @@ impl Workbench {
                     self.trees.len() - 1
                 };
                 if show {
-                    self.reveal_extension_view(Sidebar::Tree(ix), false, window, cx);
+                    self.view_arrived(&id, preserve, window, cx);
                 }
                 let (tree, scroll) = &self.trees[ix];
                 if let Some(handle) = reveal
@@ -578,13 +579,6 @@ impl Workbench {
                 if let Some(ix) = self.trees.iter().position(|(tree, _)| tree.id == id) {
                     self.trees.remove(ix);
                     self.forget_view(&id, window, cx);
-                    if let Sidebar::Tree(active) = self.sidebar {
-                        if active == ix {
-                            self.sidebar = self.view_locations.primary_or_fallback(Sidebar::Extensions);
-                        } else if active > ix {
-                            self.sidebar = Sidebar::Tree(active - 1);
-                        }
-                    }
                     self.sync_panels();
                 }
             }
@@ -1387,15 +1381,13 @@ impl Workbench {
                     }
                 }
             }
-            Event::SecondaryViews { views, primary, declared } => {
-                self.publish_views(primary, views, declared, window, cx);
+            Event::SecondaryViews { views, primary, declared, containers } => {
+                self.publish_views(primary, views, declared, containers, window, cx);
             }
-            Event::ViewOpenFailed { view_id } => {
-                self.view_locations.pending.remove(&view_id);
-                if self.view_locations.opening_primary.as_ref() == Some(&view_id) {
-                    self.view_locations.opening_primary = None;
-                }
-            }
+            Event::ShowViews { id } => self.show_stack(&id, window, cx),
+            Event::ViewCommand { view_id, op } => self.view_command(&view_id, &op, window, cx),
+            Event::ViewProvided { view_id } => self.view_provided(&view_id),
+            Event::ViewOpenFailed { view_id } => self.view_failed(view_id, cx),
             Event::SecondaryBar { visible } => {
                 self.set_secondary(visible.unwrap_or(!self.secondary.visible), window, cx)
             }
@@ -1518,7 +1510,9 @@ impl Workbench {
                                 w.focus(&focus, cx);
                             }
                             if let Some(view) = app.views.iter().find(|v| v.id == panel_id) {
-                                let secondary = view.view_id == app.secondary.selected;
+                                let id = view.view_id.as_deref();
+                                let secondary =
+                                    id.is_some_and(|id| app.view_locations.secondary(id));
                                 app.note_view_focus(secondary);
                             }
                             if let Some(ix) = app.panel_index(&panel_id)
@@ -1564,8 +1558,9 @@ impl Workbench {
                     } else if let Some(custom) = custom {
                         self.attach_custom(pane, custom,placement, window, cx);
                     } else if view_id.is_some() {
+                        let id = pane.view_id.clone().unwrap();
                         self.views.push(pane);
-                        self.reveal_view(self.views.len() - 1, placement.preserve_focus, window, cx);
+                        self.view_arrived(&id, placement.preserve_focus, window, cx);
                     } else {
                         self.tabs.push(Tab::Web(Box::new(pane)));
                         self.place_tab(self.tabs.len() - 1, placement, window, cx);
@@ -1586,8 +1581,9 @@ impl Workbench {
                 }
             }
             Event::Reveal { id, placement } => {
-                if let Some(ix) = self.views.iter().position(|v| v.id == id) {
-                    self.reveal_view(ix, placement.preserve_focus, window, cx);
+                if let Some(view) = self.views.iter().find(|v| v.id == id) {
+                    let id = view.view_id.clone().unwrap_or_default();
+                    self.view_arrived(&id, placement.preserve_focus, window, cx);
                 } else if let Some(ix) = self.panel_index(&id) {
                     self.place_tab(ix, placement, window, cx);
                 }
@@ -1597,13 +1593,6 @@ impl Workbench {
                     let view = self.views.remove(ix);
                     if let Some(id) = &view.view_id {
                         self.forget_view(id, window, cx);
-                    }
-                    if let Sidebar::Contributed(active) = self.sidebar {
-                        self.sidebar = if active == ix {
-                            self.view_locations.primary_or_fallback(Sidebar::Explorer)
-                        } else {
-                            Sidebar::Contributed(active - usize::from(active > ix))
-                        };
                     }
                     self.sync_panels();
                 } else if let Some(ix) = self.panel_index(&id) {
@@ -1646,22 +1635,16 @@ impl Workbench {
                 }
             }
         }
-        let side = match self.sidebar {
-            Sidebar::Contributed(ix) if self.sidebar_visible => Some(&self.views[ix].id),
-            _ => None,
+        let [primary, secondary] = view_locations::Side::BOTH.map(|side| self.open_views(side));
+        let pages = |views: &[String]| -> Vec<_> {
+            (views.iter().filter_map(|id| self.view_page(id)))
+                .map(|page| page.id.clone())
+                .collect()
         };
-        let tree = match self.sidebar {
-            Sidebar::Tree(ix) if self.sidebar_visible => Some(&self.trees[ix].0.id),
-            _ => None,
-        };
-        let secondary = self
-            .secondary_pane()
-            .filter(|_| self.secondary.visible)
-            .map(|v| &v.id);
         self.send(json!({
             "type":"panelFocus","id":id,"editors":editors,"columns":columns,
-            "sidebar":side,"tree":tree,"secondary":secondary,
-            "secondaryTree":self.secondary_tree().filter(|_|self.secondary.visible).map(|ix|&self.trees[ix].0.id)
+            "sidebar":pages(&primary),"tree":primary,
+            "secondary":pages(&secondary),"secondaryTree":secondary,
         }));
     }
 

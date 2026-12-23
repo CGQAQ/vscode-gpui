@@ -447,7 +447,7 @@ pub(super) async fn exercise(
     wait_until!(view, cx, |app: &Workbench, _: &App| rows(app)
         == ["[Class] Cart", "[Field] basket", "total"]);
     typed(cx, "view rooms");
-    assert_eq!(read(cx), ["[Side Bar] Rooms"]);
+    assert_eq!(read(cx), ["[House] Rooms"]);
     typed(cx, "view dish");
     assert_eq!(read(cx), ["[Output] Dishes"]);
     key(cx, "enter");

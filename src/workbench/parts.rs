@@ -3,6 +3,7 @@ use super::*;
 use editor_layout::Direction::{self, Down, Left, Right, Up};
 use gpui::{App, WeakFocusHandle};
 use panel_position::Position;
+use view_locations::Side;
 
 mod bar;
 #[cfg(test)]
@@ -196,8 +197,8 @@ fn turn(at: Option<usize>, len: usize, back: bool) -> Option<usize> {
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Container {
     Side(Sidebar),
-    /// An extension's view that was moved here and has not started yet.
-    Waiting(String),
+    /// Views of extensions that share an icon.
+    Views(String),
 }
 
 impl Workbench {
@@ -271,8 +272,12 @@ impl Workbench {
                 Some(view) => view.focus.clone(),
                 None => bar.clone(),
             },
-            #[cfg(any(target_os = "macos", windows))]
-            Sidebar::Contributed(ix) => self.views[ix].panel.focus_handle(cx),
+            Sidebar::Views => {
+                if let Some(view) = self.view_locations.primary.clone() {
+                    self.focus_extension_view(&view, w, cx);
+                }
+                return;
+            }
             _ => bar.clone(),
         };
         w.focus(&focus, cx);
@@ -405,34 +410,26 @@ impl Workbench {
         ]
         .into_iter()
         .filter(|side| !self.moved_builtin(*side));
-        let webviews = (self.views.iter().enumerate())
-            .filter(|(_, view)| {
-                let id = view.view_id.as_deref();
-                id.is_some_and(|id| self.view_locations.in_primary(id))
-            })
-            .map(|(ix, _)| Sidebar::Contributed(ix));
-        let trees = (self.trees.iter().enumerate())
-            .filter(|(_, (tree, _))| self.view_locations.in_primary(&tree.id))
-            .map(|(ix, _)| Sidebar::Tree(ix));
         let hierarchy = self.hierarchy.as_ref().map(|_| Sidebar::Hierarchy);
-        // A moved contribution may not have a live provider yet after
-        // restarting the window. Keep its activity entry available on demand.
-        let waiting = (self.view_locations.promoted())
-            .filter(|view| self.loaded_view(&view.view_id).is_none())
-            .map(|view| Container::Waiting(view.view_id.clone()));
-        (builtin.chain(webviews).chain(trees).chain(hierarchy))
-            .map(Container::Side)
-            .chain(waiting)
+        let stacks = self.stacks(Side::Primary).into_iter();
+        (builtin.map(Container::Side))
+            .chain(stacks.map(|stack| Container::Views(stack.id)))
+            .chain(hierarchy.map(Container::Side))
             .collect()
+    }
+
+    /// The one that the primary side bar shows, also while the bar is closed.
+    pub(super) fn shown_container(&self) -> Container {
+        match self.shown_stack(Side::Primary) {
+            Some(stack) => Container::Views(stack.id),
+            None => Container::Side(self.sidebar),
+        }
     }
 
     pub(super) fn container_id(&self, container: &Container) -> SharedString {
         match container {
-            Container::Side(side) => match (self.view_id(*side), side) {
-                (Some(id), _) => format!("view-{id}").into(),
-                (None, side) => format!("view-{side:?}").into(),
-            },
-            Container::Waiting(id) => format!("moved-view-{id}").into(),
+            Container::Side(side) => format!("view-{side:?}").into(),
+            Container::Views(id) => format!("view-{id}").into(),
         }
     }
 
@@ -444,7 +441,7 @@ impl Workbench {
     ) {
         match container {
             Container::Side(side) => self.show_side(*side, w, cx),
-            Container::Waiting(id) => self.present_view(id, false, w, cx),
+            Container::Views(id) => self.show_stack(id, w, cx),
         }
     }
 
@@ -452,7 +449,7 @@ impl Workbench {
         match part {
             Part::Primary => {
                 let views = self.containers();
-                let shown = Container::Side(self.sidebar);
+                let shown = self.shown_container();
                 let at = views.iter().position(|view| *view == shown);
                 if let Some(next) = turn(at, views.len(), back) {
                     self.show_container(&views[next], w, cx);
@@ -470,22 +467,14 @@ impl Workbench {
                 let builtin: Vec<_> = (self.view_locations.secondary_builtins())
                     .map(|view| view.sidebar())
                     .collect();
-                let views = &self.secondary.views;
-                let at = match (self.secondary_builtin(), &self.secondary.selected) {
-                    (Some(side), _) => builtin.iter().position(|view| *view == side),
-                    (None, Some(id)) => (views.iter().position(|view| view.view_id == *id))
-                        .map(|at| builtin.len() + at),
-                    (None, None) => None,
-                };
-                let Some(next) = turn(at, builtin.len() + views.len(), back) else {
+                let stacks = self.stacks(Side::Secondary);
+                let at = self.secondary_tab();
+                let Some(next) = turn(at, builtin.len() + stacks.len(), back) else {
                     return;
                 };
                 match builtin.get(next) {
                     Some(side) => self.show_side(*side, w, cx),
-                    None => {
-                        let id = views[next - builtin.len()].view_id.clone();
-                        self.open_secondary(&id, w, cx);
-                    }
+                    None => self.show_stack(&stacks[next - builtin.len()].id, w, cx),
                 }
             }
         }

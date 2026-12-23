@@ -4,6 +4,15 @@ pub(in crate::workbench) const MOVE: &str = "workbench.action.moveView";
 pub(in crate::workbench) const FOCUSED: &str = "workbench.action.moveFocusedView";
 pub(in crate::workbench) const RESET: &str = "workbench.action.resetViewLocations";
 
+/// What the menu of a view does.
+#[derive(Clone, Debug, PartialEq, gpui::Action)]
+#[action(no_json)]
+pub(in crate::workbench) enum PaneAction {
+    /// Show or hide it.
+    Toggle(String),
+    Move(String),
+}
+
 #[derive(Clone)]
 enum Subject {
     Builtin(Builtin),
@@ -63,6 +72,10 @@ impl Menu {
 }
 
 impl Choice {
+    pub fn destination(&self) -> &'static str {
+        self.side.other().label()
+    }
+
     pub fn relocate(&self, app: &mut Workbench, w: &mut Window, cx: &mut Context<Workbench>) {
         let current = match &self.subject {
             Subject::Builtin(view) => app.view_locations.native.side(*view) == self.side,
@@ -96,9 +109,11 @@ impl Choice {
                     return;
                 }
                 let leaving_secondary = app.secondary.selected.as_ref() == Some(&key.id);
+                let before = Side::BOTH.map(|side| app.shown_stack(side));
                 app.view_locations.assign(key.clone(), self.side.other());
+                app.keep_stacks(before);
                 app.reconcile_sides();
-                if leaving_secondary {
+                if leaving_secondary && app.secondary.selected.is_none() {
                     app.secondary.visible = false;
                 }
                 app.present_view(&key.id, false, w, cx);
@@ -130,18 +145,52 @@ impl Choice {
 }
 
 impl Workbench {
+    pub(in crate::workbench) fn pane_action(
+        &mut self,
+        action: &PaneAction,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match action {
+            PaneAction::Toggle(view) if self.view_locations.hidden(view) => {
+                self.present_view(view, false, w, cx);
+            }
+            PaneAction::Toggle(view) if self.can_hide(view) => self.hide_view(view, true, cx),
+            PaneAction::Toggle(_) => {}
+            PaneAction::Move(view) => {
+                if let Some(choice) = self.view_move_choice(view) {
+                    choice.relocate(self, w, cx);
+                }
+            }
+        }
+    }
+
+    /// Every view of an extension has these commands.
+    pub(in crate::workbench) fn view_command(
+        &mut self,
+        view: &str,
+        op: &str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let away = self.view_locations.moved_away(view);
+        let hidden = self.view_locations.hidden(view);
+        let name = view.to_owned();
+        match op {
+            "toggleVisibility" => self.pane_action(&PaneAction::Toggle(name), w, cx),
+            "removeView" if !hidden => self.pane_action(&PaneAction::Toggle(name), w, cx),
+            "resetViewLocation" if away => self.pane_action(&PaneAction::Move(name), w, cx),
+            _ => {}
+        }
+    }
+
     pub(in crate::workbench) fn view_move_choice(&self, id: &str) -> Option<Choice> {
         let layout = &self.view_locations;
         let record = layout.record(id)?;
-        let title = match self.loaded_view(id) {
-            Some(Sidebar::Tree(ix)) => &self.trees[ix].0.title,
-            Some(Sidebar::Contributed(ix)) => &self.views[ix].title,
-            _ => &record.view.title,
-        };
         Some(Choice {
             subject: Subject::Extension(record.key.clone()),
             side: layout.current(record),
-            title: title.clone(),
+            title: self.view_title(id),
         })
     }
 
@@ -153,24 +202,13 @@ impl Workbench {
         }
     }
 
-    /// Views of extensions with their ids and titles.
-    pub(in crate::workbench) fn contributed_views(&self) -> Vec<(String, String)> {
-        let records = self.view_locations.available.iter();
-        records
-            .filter_map(|record| {
-                let choice = self.view_move_choice(&record.key.id)?;
-                Some((record.key.id.clone(), choice.title))
-            })
-            .collect()
-    }
-
     fn visible_choices(&self) -> Vec<Choice> {
         let mut result = Vec::new();
         if self.sidebar_visible {
             if let Some(view) = self.sidebar.builtin() {
                 result.push(self.builtin_move_choice(view));
             } else if let Some(choice) = self
-                .view_id(self.sidebar)
+                .side_view(Side::Primary)
                 .and_then(|id| self.view_move_choice(id))
             {
                 result.push(choice);

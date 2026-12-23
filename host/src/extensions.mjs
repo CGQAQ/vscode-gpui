@@ -82,6 +82,8 @@ function collectIcons(extensions) {
   return icons;
 }
 
+export const containerPrefix = 'workbench.view.extension.';
+
 // Preserve the icon id for product themes, including aliases of the same glyph.
 export function codicon(value) {
   const icon = typeof value === 'string' && ThemeIcon.fromString(value);
@@ -169,6 +171,16 @@ async function loadExtension(root, language) {
   for (const visualizer of many(contributes.debugVisualizers)) {
     if (visualizer?.id) events.add('onDebugVisualizer:' + visualizer.id);
   }
+  const containers = new Map();
+  for (const [location, entries] of Object.entries(contributes.viewsContainers ?? {})) {
+    for (const entry of many(entries)) {
+      if (typeof entry?.id !== 'string' || !entry.id) continue;
+      const command = containerPrefix + entry.id;
+      const title = label(entry.title) || command;
+      containers.set(entry.id, { id: command, location, title, when: entry.when, icon: entry.icon });
+      if (!commands.some(entry => entry.id === command)) commands.push({ id: command, title: 'View: Show ' + title });
+    }
+  }
   const views = new Map();
   for (const [container, entries] of Object.entries(contributes.views ?? {})) {
     for (const view of many(entries)) {
@@ -176,7 +188,13 @@ async function loadExtension(root, language) {
       const command = view.id + '.focus';
       const title = label(view.name) || view.id;
       events.add('onView:' + view.id);
-      views.set(command, { viewId: view.id, title, tree: view.type !== 'webview', extensionId: id, container, when: view.when });
+      views.set(command, { viewId: view.id, title, tree: view.type !== 'webview', extensionId: id, container, when: view.when,
+        context: label(view.contextualTitle) || undefined, icon: view.icon,
+        // These start closed next to the content of Code itself.
+        collapsed: ['explorer', 'scm', 'debug'].includes(container) || view.visibility === 'collapsed' || undefined,
+        hidden: view.visibility === 'hidden' || undefined,
+        // Only the owner of a container shares out its room.
+        size: containers.has(container) && view.initialSize > 0 ? Number(view.initialSize) : undefined });
       if (!commands.some(entry => entry.id === command)) commands.push({ id: command, title: 'Show ' + title });
     }
   }
@@ -187,7 +205,13 @@ async function loadExtension(root, language) {
     extensionLocation: URI.file(root),
     isBuiltin: false, isUserBuiltin: false, isUnderDevelopment: false, targetPlatform: 'undefined',
   };
-  return { description, label, views, viewActions, customEditors, events: [...events], info: { id, name: label(manifest.displayName) || name, version, commands } };
+  return { description, label, views, containers, viewActions, customEditors, events: [...events], info: { id, name: label(manifest.displayName) || name, version, commands } };
+}
+
+/** The picture of a container or a view: a codicon or a file of the extension. */
+function artwork(value, root) {
+  const file = typeof value === 'string' && value.length <= 512 && /\.(svg|png)$/i.test(value);
+  return codicon(value) ?? (file && root >= 0 ? { root, path: value } : undefined);
 }
 
 export async function setup(workspace, roots, report) {
@@ -519,18 +543,17 @@ export async function setup(workspace, roots, report) {
   const allExtensions = extensions.map(entry => entry.description);
   const { service: storageService, profile: profileStorage } = createStorage(stateFile, allExtensions);
   const views = new Map(extensions.flatMap(entry => [...entry.views]));
-  const locations = new Map();
-  for (const { contributes } of allExtensions) {
-    for (const [location, containers] of Object.entries(contributes?.viewsContainers ?? {})) {
-      for (const container of many(containers)) {
-        if (container?.id) locations.set(container.id, { location, when: container.when });
-      }
+  const containers = new Map(extensions.flatMap(entry => [...entry.containers].map(([id, container]) =>
+    [id, { ...container, art: artwork(container.icon, entry.rootIndex) }])));
+  for (const entry of extensions) {
+    for (const view of entry.views.values()) {
+      const container = containers.get(view.container);
+      view.containerWhen = container?.when;
+      if (container?.location === 'secondarySidebar') view.secondary = true;
+      // The panel has no place for views of extensions yet.
+      view.place = container && container.location !== 'panel' ? container.id : undefined;
+      view.art = artwork(view.icon, entry.rootIndex);
     }
-  }
-  for (const view of views.values()) {
-    const container = locations.get(view.container);
-    view.containerWhen = container?.when;
-    if (container?.location === 'secondarySidebar') view.secondary = true;
   }
   registerModes(allExtensions, settings.configuration, languages, report);
 
@@ -540,7 +563,8 @@ export async function setup(workspace, roots, report) {
     info: extensions.filter(entry => !entry.description.isBuiltin).map(entry => entry.info),
     builtinCommands: extensions.filter(entry => entry.description.isBuiltin).flatMap(entry => entry.info.commands),
     customEditors: extensions.flatMap(entry => entry.customEditors),
-    views,
+    views, containers: [...containers.values()].filter(container => container.location !== 'panel')
+      .map(({ id, title, art }) => ({ id, title, art })),
     viewActions, icons,
     languages,
     configuration: settings.configuration, settings, preferences: collectSettings(extensions, defaults),

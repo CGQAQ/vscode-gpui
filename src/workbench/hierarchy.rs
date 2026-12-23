@@ -103,9 +103,9 @@ impl Workbench {
             cx.notify();
             return;
         }
-        // Contributed views can be unregistered or renumbered while browsing.
+        // Views of extensions can go away while browsing.
         let previous = match self.sidebar {
-            Sidebar::Tree(_) | Sidebar::Contributed(_) | Sidebar::Hierarchy => Sidebar::Explorer,
+            Sidebar::Views | Sidebar::Hierarchy => Sidebar::Explorer,
             side => side,
         };
         self.hierarchy = Some(View {

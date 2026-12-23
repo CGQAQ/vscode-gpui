@@ -179,7 +179,7 @@ Extensions can place an interactive webview below a line in a text editor. The i
 
 ## Open the secondary side bar
 
-Open the folder where you installed the extension. Press **⇧⌘X**, select an extension such as **Claude Code for VS Code** and click **Open in Side Bar**. This action appears when the extension contributes an available webview to the secondary side bar. You can keep Explorer or Extensions open on the left.
+Open the folder where you installed the extension. Press **⇧⌘X**, select an extension such as **Claude Code for VS Code** and click **Open in Side Bar**. This action appears when the extension contributes an available webview to the secondary side bar. You can keep Explorer or Extensions open on the left. [Several views can share a tab](docs/window.md#use-the-views-of-extensions).
 
 Press **⌥⌘B** or choose **View → Toggle Secondary Side Bar** to hide or show the right side. Drag its left edge to resize it. Hiding the bar keeps the view alive for the session. The bar can show built-in views alongside extension trees and webviews.
 
@@ -193,9 +193,9 @@ Each built-in view moves as a unit. For example, move Search to the right and le
 
 ### Move an extension view
 
-Use **View: Move View** to choose an extension tree or webview and its destination. Use the header arrow or **View: Move Focused View** for the active view. A live webview keeps its state when it moves. Both side bars can show trees at the same time.
+Use **View: Move View** to choose an extension tree or webview and its destination. Use **View: Move Focused View** or right-click the header for one of several views. A view alone has an arrow at the top of the bar. A live webview keeps its state when it moves. Both side bars can show trees at the same time.
 
-The workspace remembers placement and the selected views. **View: Reset View Locations** restores the default side. Views declared by extensions move individually.
+The workspace remembers placement and the selected views. **View: Reset View Locations** restores the default side. Views of extensions move one by one. A moved view keeps the name and picture of the place it came from.
 
 ## Run tests
 
@@ -855,6 +855,7 @@ The [guide to navigation, menus and the window](docs/window.md) explains how to:
 - [Open and close windows](docs/window.md#open-and-close-windows), work without a folder, and choose which windows return at the next start.
 - [Go back](docs/window.md#go-back-to-where-you-were) to an earlier position in the same file or another one.
 - [Use the menu bar](docs/window.md#use-the-menu-bar) by keyboard, make it compact or hide it.
+- [Use the views of extensions](docs/window.md#use-the-views-of-extensions) from their icons in the activity bar, with several views in one place.
 - [Move between the parts of the window](docs/window.md#move-between-the-parts-of-the-window) with F6 or Tab, and reach the activity bar and status bar by keyboard.
 - [Zoom the window](docs/window.md#zoom-the-window) on Windows, or [fill the screen](docs/window.md#fill-the-screen).
 - [Change the window title](docs/window.md#change-the-title) and choose which buttons the title bar shows.

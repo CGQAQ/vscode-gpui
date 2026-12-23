@@ -5,6 +5,7 @@ import { project, launch } from './helpers.mjs';
 
 const fixture = resolve('test/move-views-fixture');
 const extensionId = 'fixture.move-views';
+const container = 'workbench.view.extension.move.right';
 const show = (h, viewId, tree) => h.send({ type: 'showContributedView', extensionId, viewId, tree });
 const inspect = h => {
   h.command('move.inspect');
@@ -14,7 +15,7 @@ const inspect = h => {
 test('moving a live webview preserves the handle, messages and visibility across sides', async t => {
   const h = await launch(t, project(t), fixture);
   const catalog = await h.next('secondaryViews');
-  assert.deepEqual(catalog.views, [{ viewId: 'move.page', title: 'Live Page', extensionId }]);
+  assert.deepEqual(catalog.views, [{ viewId: 'move.page', title: 'Live Page', extensionId, container }]);
   assert.deepEqual(catalog.primary.map(v => [v.viewId, v.tree]), [['move.tree', true], ['move.other', true]]);
   assert.ok(catalog.declared.includes('move.hidden'));
   show(h, 'move.page', false);
@@ -37,7 +38,7 @@ test('moving a live webview preserves the handle, messages and visibility across
   assert.deepEqual(last.changes.slice(-2), [['move.page', false], ['move.page', true]]);
   h.command('move.hide');
   assert.deepEqual((await h.next('secondaryViews')).views,
-    [{ viewId: 'move.hidden', title: 'Hidden', extensionId, tree: true }]);
+    [{ viewId: 'move.hidden', title: 'Hidden', extensionId, container, tree: true }]);
   await h.stop();
 });
 

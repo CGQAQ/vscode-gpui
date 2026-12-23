@@ -40,7 +40,7 @@ async function iconFile(root, uri) {
   if (info.isFile() && info.size <= 64 * 1024) return local;
 }
 
-export function createPanels({ ext, send, workspace, extensions = [] }) {
+export function createPanels({ ext, send, workspace, extensions = [], provided = () => {} }) {
   const panels = new Map();
   // Match the compact active extension indices used by collectIcons().
   const roots = new Map(extensions.filter(e => !e.isBuiltin).map((e, root) =>
@@ -190,9 +190,9 @@ export function createPanels({ ext, send, workspace, extensions = [] }) {
     const states = {};
     for (const [handle, panel] of panels) {
       if (panel.viewId) {
-        // A manifest only specifies the initial side. Both handles refer to
+        // A manifest only specifies the initial side. The handles refer to
         // live webview views, including instances relocated by the user.
-        const visible = handle === sidebar || handle === secondary;
+        const visible = [sidebar, secondary].flat().includes(handle);
         await ext.ExtHostWebviewViews.$onDidChangeWebviewViewVisibility(handle, visible);
       } else {
         const active = handle === id;
@@ -274,7 +274,7 @@ export function createPanels({ ext, send, workspace, extensions = [] }) {
         $unregisterSerializer(viewType) { register(viewType); },
       },
       MainThreadWebviewViews: {
-        $registerWebviewViewProvider(extension, viewId) { providers.set(viewId, extension); },
+        $registerWebviewViewProvider(extension, viewId) { providers.set(viewId, extension); provided(viewId); },
         $unregisterWebviewViewProvider(viewId) { providers.delete(viewId); },
         $setWebviewViewTitle(id, title) {
           metadata(id, { title: typeof title === 'string' ? title : panels.get(id)?.defaultTitle });

@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.365.0
+
+Extensions with their own icon in the activity bar now show it from the start, with the picture they chose. Before, the icon appeared after something opened one of their views, and every view had its own. The extension still starts only when you open a view that needs it.
+
+Views that belong together now share one icon or one tab. They stand one above the other. Close or open them by their header, drag the edge between them, and hide the ones you don't need. The window remembers this. The [guide to the window](docs/window.md#use-the-views-of-extensions) has the details.
+
+An extension can now have several views on the screen at once, in either side bar. A view without data says so and fills in when its extension is ready.
+
+In Quick Open, `view ` lists the views of extensions under the name of their icon.
+
 ## 0.364.0
 
 Tab now works in terminals. It reaches the shell, so you can complete file names and commands. Before, it moved the focus out of the terminal.

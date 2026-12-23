@@ -11,6 +11,8 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
   const trees = new Map();
   const drags = treeDrags(api, trees, dispatch, folders);
   let visible = new Set(), generation = 0;
+  // Views on the screen that had no provider when Code asked for them.
+  const missed = new Set();
 
   function get(id) {
     const tree = trees.get(id);
@@ -20,7 +22,7 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
   function publish(tree, show = false, reveal) {
     const { id, title, description, message, badge, rows, selection, focused } = tree;
     if (tree.opened && trees.get(id) === tree) {
-      send({ type: 'tree', show, reveal, tree: { id, title: [title, description, badge].filter(Boolean).join(' · '),
+      send({ type: 'tree', show, preserve: tree.preserve, reveal, tree: { id, title, description: description || undefined, badge,
         message, rows, selection, selected: selection.includes(focused) ? focused : selection[0],
         token: tree.menu?.token, actions: tree.menu?.actions,
         version: tree.version, dragTypes: tree.dragTypes, dropTypes: tree.dropTypes } });
@@ -78,6 +80,7 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
   }
   async function show(id, info, options) {
     const tree = get(id);
+    tree.preserve = info ? !options?.focus : undefined;
     for (const parent of info?.parentChain ?? []) tree.expanded.set(parent.handle, true);
     const handle = info?.item.handle;
     if (handle && options?.expand) tree.expanded.set(handle, true);
@@ -137,8 +140,11 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
     if (item.command) await execute(item.command.id, item.command.arguments);
   }
 
+  function provided(id) {
+    if (missed.delete(id)) send({ type: 'viewProvided', viewId: id });
+  }
   return {
-    show, act, focus, shutdown: drags.shutdown,
+    show, act, focus, provided, missed: id => missed.add(id), has: id => trees.has(id), shutdown: drags.shutdown,
     refreshMenus() {
       for (const tree of trees.values()) tree.menu?.refresh();
     },
@@ -148,11 +154,15 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
           title: views.get(id + '.focus')?.title || id,
           canSelectMany: !!options.canSelectMany, selection: [],
           rows: [], expanded: new Map(), items: new Map() });
+        provided(id);
       },
       $disposeTree(id) {
         if (trees.has(id)) drags.invalidate(trees.get(id), true);
         visible.delete(id);
-        if (trees.get(id)?.opened) send({ type: 'disposeTree', id });
+        if (trees.get(id)?.opened) {
+          missed.add(id);
+          send({ type: 'disposeTree', id });
+        }
         trees.delete(id);
       },
       $refresh(id) {
@@ -173,7 +183,7 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
       },
       $setBadge(id, badge) {
         const tree = get(id);
-        tree.badge = badge?.value;
+        tree.badge = badge?.value > 0 ? { value: badge.value, tooltip: badge.tooltip ?? '' } : undefined;
         publish(tree);
       },
       $resolveDropFileData: drags.resolveDropFileData,

@@ -1,13 +1,9 @@
 use super::*;
 
 fn contribution(owner: &str, id: &str, tree: bool) -> host::ViewContribution {
-    host::ViewContribution {
-        view_id: id.to_owned(),
-        extension_id: owner.to_owned(),
-        tree,
-        title: format!("Title of {id}"),
-        actions: vec![],
-    }
+    let title = format!("Title of {id}");
+    let view = json!({"viewId":id, "extensionId":owner, "tree":tree, "title":title});
+    serde_json::from_value(view).unwrap()
 }
 
 #[test]
@@ -71,6 +67,7 @@ fn snapshots_recover_selection_and_last_focus_without_titles_or_provider_handles
     let mut layout = Locations::default();
     layout.replace(vec![page, files], vec![]);
     layout.assign(key.clone(), Side::Secondary);
+    layout.collapse("page", true);
     let saved = Snapshot {
         native: Default::default(),
         primary: layout.selected(Some("page")),
@@ -78,6 +75,7 @@ fn snapshots_recover_selection_and_last_focus_without_titles_or_provider_handles
         last: Some(key),
         secondary_open: true,
         moved: layout.moved,
+        shapes: layout.shapes,
     };
     let json = serde_json::to_string(&saved).unwrap();
     assert!(!json.contains("Title"));
@@ -104,11 +102,7 @@ fn a_native_view_has_one_home_and_never_falls_back_to_itself_when_moved() {
         Sidebar::Empty
     );
     assert_eq!(layout.secondary_builtins().count(), 6);
-    for other in [
-        Sidebar::Hierarchy,
-        Sidebar::Tree(1),
-        Sidebar::Contributed(2),
-    ] {
+    for other in [Sidebar::Hierarchy, Sidebar::Views] {
         assert_eq!(other.builtin(), None);
         assert_eq!(layout.primary_or_fallback(other), other);
     }

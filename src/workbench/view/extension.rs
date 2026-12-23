@@ -234,10 +234,9 @@ impl Workbench {
         {
             let id = view.view_id.clone();
             controls =
-                controls
-                    .child(action("Open in Side Bar", colors).on_click(
-                        cx.listener(move |app, _, w, cx| app.open_secondary(&id, w, cx)),
-                    ));
+                controls.child(action("Open in Side Bar", colors).on_click(
+                    cx.listener(move |app, _, w, cx| app.present_view(&id, false, w, cx)),
+                ));
         }
         controls = controls.child(self.extension_action(page, cx));
         if !self.disable_extensions

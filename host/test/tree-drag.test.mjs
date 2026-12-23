@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { writeFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { fileUri, project, launch } from './helpers.mjs';
 
 async function fixture(t) {
@@ -199,9 +200,9 @@ test('title, message and badge changes preserve row handles and the current drag
   const { h, next, source } = await fixture(t);
   for (const enabled of [true, false]) {
     h.send({ type: 'command', id: 'demo.status', args: [enabled] });
-    const expected = enabled ? 'Incoming · Local · 3' : 'Drag';
-    const tree = await next(source.id, item => item.title === expected &&
-      item.message === (enabled ? 'Drop a file' : undefined));
+    const expected = enabled ? ['Incoming', 'Local', 3, 'Drop a file'] : ['Drag', undefined, undefined, undefined];
+    const tree = await next(source.id, item => isDeepStrictEqual(
+      [item.title, item.description, item.badge?.value, item.message], expected));
     assert.equal(tree.version, source.version);
     assert.deepEqual(tree.rows, source.rows);
   }

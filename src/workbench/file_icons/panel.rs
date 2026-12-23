@@ -52,6 +52,18 @@ impl PanelIcon {
     }
 }
 
+/// The picture of a container. Vector artwork takes the color of the bar.
+pub(in crate::workbench) fn artwork(root: &Path, path: &str) -> Option<menus::TitleArt> {
+    let root = root.canonicalize().ok()?;
+    let file = local(&root, &root, path)?;
+    let mut budget = 64 * 1024;
+    let image = read_icon(&file, &mut budget)?;
+    if path.to_ascii_lowercase().ends_with(".svg") {
+        return fs::read(&file).ok().map(menus::TitleArt::Glyph);
+    }
+    Some(menus::TitleArt::Images([image.clone(), image]))
+}
+
 fn load_pair(root: &Path, light: &str, dark: &str) -> Option<Images> {
     let root = root.canonicalize().ok()?;
     let first = local(&root, &root, light)?;
@@ -69,6 +81,23 @@ fn load_pair(root: &Path, light: &str, dark: &str) -> Option<Images> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pictures_of_containers_stay_in_the_folder_of_the_extension() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("ext");
+        fs::create_dir(&root).unwrap();
+        let clipped = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g clip-path="url(#a)"><path d="M2 2h20v20H2z"/></g><defs><clipPath id="a"><path d="M0 0h24v24H0z"/></clipPath></defs></svg>"##;
+        fs::write(root.join("box.svg"), clipped).unwrap();
+        fs::write(root.join("box.png"), crate::registry::details::TEST_PNG).unwrap();
+        fs::write(tmp.path().join("other.svg"), clipped).unwrap();
+        let art = |name| artwork(&root, name);
+        assert!(
+            matches!(art("box.svg"), Some(menus::TitleArt::Glyph(svg)) if svg == clipped.as_bytes())
+        );
+        assert!(matches!(art("box.png"), Some(menus::TitleArt::Images(_))));
+        assert!(art("../other.svg").is_none() && art("missing.svg").is_none());
+    }
 
     #[test]
     fn require_a_complete_bounded_extension_local_pair() {

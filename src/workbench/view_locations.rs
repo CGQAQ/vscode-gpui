@@ -2,13 +2,16 @@
 //! current extension host. Never persist a provider handle, title or content.
 use super::*;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 mod builtins;
 pub(super) use builtins::Builtin;
 use builtins::Builtins;
 mod commands;
-pub(super) use commands::{Choice, FOCUSED, MOVE, Menu, RESET};
+pub(super) use commands::{Choice, FOCUSED, MOVE, Menu, PaneAction, RESET};
+mod stacks;
+pub(super) use stacks::Stack;
+use stacks::{Panes, Shape};
 #[cfg(feature = "smoke")]
 pub(super) mod probe;
 #[cfg(test)]
@@ -21,6 +24,8 @@ pub(super) enum Side {
 }
 
 impl Side {
+    pub const BOTH: [Self; 2] = [Self::Primary, Self::Secondary];
+
     fn other(self) -> Self {
         match self {
             Self::Primary => Self::Secondary,
@@ -67,6 +72,16 @@ pub(super) struct Snapshot {
     secondary: Option<Key>,
     secondary_open: bool,
     last: Option<Key>,
+    /// Closed views and their sizes.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    shapes: BTreeMap<String, Shape>,
+}
+
+/// The content of a view, by its position among the trees or pages.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Loaded {
+    Tree(usize),
+    Page(usize),
 }
 
 struct Record {
@@ -80,19 +95,37 @@ pub(super) struct Locations {
     native: Builtins,
     moved: Vec<Placement>,
     available: Vec<Record>,
+    containers: Vec<host::ViewContainer>,
+    /// Files of extensions, or nothing if one is still missing or unusable.
+    pictures: HashMap<(PathBuf, String), Option<menus::TitleArt>>,
     // Remember a declared view when a when-clause hides it. Unlisted tree
     // providers retain their legacy primary position without a move command.
     declared: BTreeSet<String>,
     waiting: Option<Snapshot>,
     last: Option<Key>,
     pub batching: bool,
-    // A hidden primary selection does not activate its provider until shown.
-    pub deferred_primary: Option<String>,
-    pub opening_primary: Option<String>,
+    /// The view that has the primary side bar. The secondary one keeps its own.
+    pub primary: Option<String>,
+    shapes: BTreeMap<String, Shape>,
+    /// What differs from the usual choice of views. It belongs to the profile.
+    hidden: BTreeMap<String, bool>,
+    /// The view that was last used in each place.
+    recent: BTreeMap<String, String>,
+    /// Views on their way, and whether they leave the keyboard alone.
     pub pending: BTreeMap<String, bool>,
+    /// Views without a provider. They wait for one, or for the user.
+    pub failed: BTreeSet<String>,
+    pub panes: Panes,
 }
 
 impl Locations {
+    pub fn load() -> Self {
+        Self {
+            hidden: (super::settings::profile().and_then(|dir| stacks::load(&dir)))
+                .unwrap_or_default(),
+            ..Default::default()
+        }
+    }
     fn record(&self, id: &str) -> Option<&Record> {
         self.available.iter().find(|record| record.key.id == id)
     }
@@ -118,6 +151,7 @@ impl Locations {
         self.record(id)
             .is_some_and(|record| self.current(record) == Side::Secondary)
     }
+    #[cfg(any(test, feature = "smoke"))]
     pub fn in_primary(&self, id: &str) -> bool {
         self.available(id) && !self.secondary(id)
     }
@@ -158,30 +192,21 @@ impl Locations {
 }
 
 impl Workbench {
-    pub(super) fn view_id(&self, side: Sidebar) -> Option<&str> {
-        match side {
-            Sidebar::Contributed(ix) => self.views.get(ix)?.view_id.as_deref(),
-            Sidebar::Tree(ix) => Some(self.trees.get(ix)?.0.id.as_str()),
-            _ => None,
-        }
-    }
-
-    pub(super) fn loaded_view(&self, id: &str) -> Option<Sidebar> {
+    pub(super) fn loaded_view(&self, id: &str) -> Option<Loaded> {
         if let Some(ix) = self.trees.iter().position(|(tree, _)| tree.id == id) {
-            return Some(Sidebar::Tree(ix));
+            return Some(Loaded::Tree(ix));
         }
         self.views
             .iter()
             .position(|v| v.view_id.as_deref() == Some(id))
-            .map(Sidebar::Contributed)
+            .map(Loaded::Page)
     }
 
     pub(super) fn note_view_focus(&mut self, secondary: bool) {
-        let id = if secondary {
-            self.secondary.selected.as_deref()
-        } else {
-            self.view_id(self.sidebar)
-        };
+        let id = self.side_view(match secondary {
+            true => Side::Secondary,
+            false => Side::Primary,
+        });
         let builtin = if secondary {
             self.secondary_builtin().and_then(Sidebar::builtin)
         } else {
@@ -192,14 +217,8 @@ impl Workbench {
     }
 
     pub(super) fn visible_tree(&self, id: &str) -> Option<&host::Tree> {
-        let (ix, (tree, _)) = self
-            .trees
-            .iter()
-            .enumerate()
-            .find(|(_, (tree, _))| tree.id == id)?;
-        ((self.sidebar_visible && self.sidebar == Sidebar::Tree(ix))
-            || (self.secondary.visible && self.secondary.selected.as_deref() == Some(id)))
-        .then_some(tree)
+        let (tree, _) = self.trees.iter().find(|(tree, _)| tree.id == id)?;
+        self.on_screen(id).then_some(tree)
     }
 
     pub(super) fn snapshot_views(&self) -> Snapshot {
@@ -210,13 +229,8 @@ impl Workbench {
             native: locations.native.clone(),
             moved: locations.moved.clone(),
             last: locations.last.clone(),
-            primary: locations.selected(
-                locations
-                    .opening_primary
-                    .as_deref()
-                    .or(locations.deferred_primary.as_deref())
-                    .or_else(|| self.view_id(self.sidebar)),
-            ),
+            shapes: locations.shapes.clone(),
+            primary: locations.selected(self.side_view(Side::Primary)),
             secondary: locations.selected(self.secondary.selected.as_deref()),
             secondary_open: self
                 .zen
@@ -258,11 +272,18 @@ impl Workbench {
                 self.secondary.visible = snapshot.secondary_open;
             }
         }
+        let before = std::mem::take(&mut self.view_locations);
         self.view_locations = Locations {
             native: snapshot.native.clone(),
             moved: snapshot.moved.clone(),
             last: snapshot.last.clone(),
+            shapes: snapshot.shapes.clone(),
             waiting: Some(snapshot),
+            containers: before.containers,
+            pictures: before.pictures,
+            hidden: before.hidden,
+            recent: before.recent,
+            panes: before.panes,
             ..Default::default()
         };
         self.reveal_secondary_tab();
@@ -273,11 +294,18 @@ impl Workbench {
         primary: Vec<host::ViewContribution>,
         secondary: Vec<host::ViewContribution>,
         declared: Vec<String>,
+        containers: Vec<host::ViewContainer>,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let before = Side::BOTH.map(|side| self.shown_stack(side));
         self.view_locations.declared.extend(declared);
+        self.view_locations.containers = containers;
         self.view_locations.replace(primary, secondary);
+        for record in &self.view_locations.available {
+            self.view_locations.panes.add(&record.key.id, cx);
+        }
+        self.load_pictures(cx);
         self.view_locations.batching = true;
         for glyph in self
             .view_locations
@@ -293,6 +321,7 @@ impl Workbench {
                 entry.insert(svg);
             }
         }
+        self.keep_stacks(before);
         self.reconcile_sides();
         if let Some(saved) = self.view_locations.waiting.take() {
             // Never run arbitrary saved commands. Resolve against the active
@@ -300,11 +329,9 @@ impl Workbench {
             if let Some(key) = saved.primary
                 && self.view_locations.matching(&key, Side::Primary)
             {
-                if self.sidebar_visible {
-                    self.present_view(&key.id, true, w, cx);
-                } else {
-                    self.view_locations.deferred_primary = Some(key.id);
-                }
+                // A closed bar asks for its views when it opens.
+                self.sidebar = Sidebar::Views;
+                self.view_locations.primary = Some(key.id);
             }
             if let Some(key) = saved.secondary
                 && self.view_locations.matching(&key, Side::Secondary)
@@ -312,35 +339,51 @@ impl Workbench {
                 self.secondary.selected = Some(key.id.clone());
                 if let Some(before) = &mut self.zen.before {
                     before.secondary = saved.secondary_open;
-                } else if saved.secondary_open {
-                    self.present_view(&key.id, true, w, cx);
+                } else {
+                    self.secondary.visible |= saved.secondary_open;
                 }
             }
         }
         if self.secondary.visible
             && self.secondary.selected.is_none()
             && self.secondary_builtin().is_none()
-            && let Some(first) = self.secondary.views.first()
+            && let Some(first) = self.stacks(Side::Secondary).first()
+            && let Some(view) = self.view_locations.entry(first)
         {
-            let id = first.view_id.clone();
-            self.present_view(&id, false, w, cx);
+            let elsewhere = !self.parts.secondary.contains_focused(w, cx);
+            self.show_view(&view, elsewhere, w, cx);
         }
+        self.load_views();
+        self.reveal_secondary_tab();
         self.view_locations.batching = false;
         self.sync_panels();
         cx.notify();
     }
 
-    pub(super) fn resume_views(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.sidebar_visible
-            && let Some(id) = self.view_locations.deferred_primary.take()
-        {
-            self.present_view(&id, true, w, cx);
-        }
-        if self.secondary.visible
-            && let Some(id) = self.secondary.selected.clone()
-            && self.loaded_view(&id).is_none()
-        {
-            self.present_view(&id, true, w, cx);
+    /// Pictures come from the folders of the extensions.
+    fn load_pictures(&mut self, cx: &mut Context<Self>) {
+        let layout = &self.view_locations;
+        let views = layout.available.iter().map(|record| &record.view.art);
+        let all = (layout.containers.iter().map(|container| &container.art)).chain(views);
+        let files: Vec<_> = (all.flatten())
+            .filter_map(|art| self.picture_file(art))
+            .collect();
+        for file in files {
+            let pictures = &mut self.view_locations.pictures;
+            if pictures.contains_key(&file) {
+                continue;
+            }
+            pictures.insert(file.clone(), None);
+            cx.spawn(async move |this, cx| {
+                let (root, path) = file.clone();
+                let load = cx.background_spawn(async move { file_icons::artwork(&root, &path) });
+                let art = load.await;
+                let _ = this.update(cx, |app, cx| {
+                    app.view_locations.pictures.insert(file, art);
+                    cx.notify();
+                });
+            })
+            .detach();
         }
     }
 
@@ -353,8 +396,8 @@ impl Workbench {
             .map(|r| r.view.clone())
             .collect();
         if self
-            .view_id(self.sidebar)
-            .is_some_and(|id| !layout.in_primary(id))
+            .side_view(Side::Primary)
+            .is_some_and(|id| !layout.available(id) || layout.secondary(id))
         {
             self.sidebar = layout.primary_or_fallback(Sidebar::Explorer);
         }
@@ -366,27 +409,17 @@ impl Workbench {
         {
             self.secondary.selected = None;
         }
-        if layout
-            .deferred_primary
-            .as_deref()
-            .is_some_and(|id| !layout.in_primary(id))
-        {
-            self.view_locations.deferred_primary = None;
-        }
-        if self
-            .view_locations
-            .opening_primary
-            .as_deref()
-            .is_some_and(|id| !self.view_locations.in_primary(id))
-        {
-            self.view_locations.opening_primary = None;
-        }
     }
 
     pub(super) fn forget_view(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
         self.view_locations.pending.remove(id);
-        if self.view_locations.opening_primary.as_deref() == Some(id) {
-            self.view_locations.opening_primary = None;
+        // The place of a view that the manifest names stays.
+        if self.view_locations.record(id).is_some() {
+            self.view_locations.failed.insert(id.to_owned());
+            return;
+        }
+        if self.side_view(Side::Primary) == Some(id) {
+            self.sidebar = self.view_locations.primary_or_fallback(Sidebar::Explorer);
         }
         if self.secondary.selected.as_deref() == Some(id) {
             self.secondary.selected = None;

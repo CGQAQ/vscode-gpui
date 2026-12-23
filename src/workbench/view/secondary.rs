@@ -1,5 +1,6 @@
 use super::*;
 use gpui_kit::component::native_menu::NativeMenu;
+use view_locations::{Loaded, Side};
 
 #[derive(Clone, Debug, PartialEq, gpui::Action)]
 #[action(no_json)]
@@ -11,7 +12,7 @@ impl Workbench {
     pub(super) fn secondary_sidebar(&self, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
         let bar = &self.secondary;
-        let pane = self.secondary_pane();
+        let shown = self.shown_stack(Side::Secondary);
         let native = self.secondary_builtin();
         let mut tabs = row()
             .id("secondary-views")
@@ -51,24 +52,24 @@ impl Workbench {
                     .on_click(cx.listener(move |app, _, w, cx| app.show_side(side, w, cx))),
             );
         }
-        for view in &bar.views {
-            let id = view.view_id.clone();
-            let selected = Some(&id) == bar.selected.as_ref();
-            let loaded = self.secondary_view(&id);
-            let label = loaded
-                .map(|v| v.title.as_str())
-                .or_else(|| {
-                    self.trees
-                        .iter()
-                        .find(|(t, _)| t.id == id)
-                        .map(|(t, _)| t.title.as_str())
-                })
-                .filter(|s| !s.is_empty())
-                .unwrap_or(&view.title);
-            let mut tooltip = format!("{label} · {}", view.extension_id);
-            if let Some(view) = loaded {
-                tooltip = view_tooltip(tooltip, view);
+        for stack in self.stacks(Side::Secondary) {
+            let selected = shown.as_ref().is_some_and(|shown| shown.id == stack.id);
+            let label = self.stack_heading(&stack);
+            let owner = (stack.views.first())
+                .and_then(|view| self.view_locations.contribution(view))
+                .map(|view| format!(" · {}", view.extension_id));
+            let mut tooltip = label.clone() + &owner.unwrap_or_default();
+            for badge in (stack.views.iter()).filter_map(|view| self.view_badge(view)) {
+                if !badge.tooltip.is_empty() {
+                    tooltip = format!("{tooltip} - {}", badge.tooltip);
+                }
             }
+            let badge = Some(self.stack_badge(&stack)).filter(|count| *count > 0);
+            let description = match self.view_locations.shown(&stack).as_slice() {
+                [view] => self.view_description(view).cloned(),
+                _ => None,
+            };
+            let id = stack.id;
             tabs = tabs.child(
                 row()
                     .id(SharedString::from(format!("secondary-{id}")))
@@ -94,29 +95,24 @@ impl Workbench {
                             .truncate()
                             .child(label.to_uppercase()),
                     )
-                    .when_some(loaded.and_then(|v| v.badge.as_ref()), |s, badge| {
-                        s.child(count_badge(badge.value, colors))
-                    })
-                    .when_some(loaded.and_then(|v| v.description.as_ref()), |s, text| {
+                    .when_some(badge, |s, count| s.child(count_badge(count, colors)))
+                    .when_some(description, |s, text| {
                         s.child(
                             div()
                                 .max_w(px(110.))
                                 .truncate()
                                 .text_color(rgb(colors.dim))
-                                .child(text.clone()),
+                                .child(text),
                         )
                     })
                     .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
-                    .on_click(cx.listener(move |app, _, w, cx| app.open_secondary(&id, w, cx))),
+                    .on_click(cx.listener(move |app, _, w, cx| app.show_stack(&id, w, cx))),
             );
         }
-        let actions = if let Some(side) = native {
-            self.sidebar_actions(side, true, cx)
-        } else {
-            bar.selected
-                .as_deref()
-                .map(|id| self.view_header_actions(id, true, cx))
-                .unwrap_or_else(row)
+        let actions = match (native, &shown) {
+            (Some(side), _) => self.sidebar_actions(side, true, cx),
+            (None, Some(stack)) => self.stack_actions(stack, Side::Secondary, cx),
+            (None, None) => row(),
         };
         let header = row()
             .id("secondary-view-header")
@@ -142,31 +138,8 @@ impl Workbench {
         let mut body = div().flex_1().min_h_0().min_w_0().overflow_hidden();
         if let Some(side) = native {
             body = body.flex().flex_col().child(self.side_body(side, cx).1);
-        } else if let Some(pane) = pane {
-            body = body.child(pane.panel.element());
-        } else if let Some(ix) = self.secondary_tree() {
-            body = body.flex().flex_col().child(self.extension_tree(ix, cx));
-        } else if let Some(id) = &bar.selected {
-            let id = id.clone();
-            body = body.child(
-                col()
-                    .p(px(16.))
-                    .gap(px(10.))
-                    .items_start()
-                    .child("Opening extension view…")
-                    .child(
-                        div()
-                            .id("retry-secondary")
-                            .text_color(rgb(colors.link))
-                            .cursor_pointer()
-                            .hover(|s| s.underline())
-                            .child("Retry")
-                            .on_click(
-                                cx.listener(move |app, _, w, cx| app.open_secondary(&id, w, cx)),
-                            ),
-                    )
-                    .child(button("output", "Show Output", cx)),
-            );
+        } else if let Some(stack) = &shown {
+            body = body.flex().flex_col().child(self.stack_body(stack, cx));
         } else {
             body = body
                 .p(px(14.))
@@ -177,11 +150,8 @@ impl Workbench {
         row()
             .items_stretch()
             .track_focus(&self.parts.secondary)
-            .capture_any_mouse_down(cx.listener(|app, _, w, cx| {
+            .capture_any_mouse_down(cx.listener(|app, _, _, _| {
                 app.note_view_focus(true);
-                if app.secondary_tree().is_some() {
-                    w.focus(&app.parts.secondary, cx);
-                }
             }))
             .w(px(bar.width))
             .flex_shrink_0()
@@ -230,33 +200,28 @@ impl Workbench {
             .on_click(cx.listener(move |app, _, w, cx| choice.relocate(app, w, cx)))
     }
 
-    pub(super) fn view_header_actions(
-        &self,
-        id: &str,
-        secondary: bool,
-        cx: &mut Context<Self>,
-    ) -> Div {
+    /// The buttons that a view and its extension have.
+    pub(super) fn view_actions(&self, id: &str, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
         let bar = &self.secondary;
         let mut actions = row().gap(px(2.)).flex_shrink_0();
-        if let Some(choice) = self.view_move_choice(id) {
-            actions = actions.child(self.move_view_button(choice, secondary, cx));
-        }
-        if secondary && let Some(ix) = self.secondary_tree() {
+        if let Some(Loaded::Tree(ix)) = self.loaded_view(id) {
             let tree = &self.trees[ix].0;
             let tree_id = tree.id.clone();
             actions = actions.children(self.tree_buttons(tree, None, cx)).child(
-                tool_button("secondary-refresh", "Refresh", cx)
-                    .child(icon(
-                        self.product_icons.get("refresh", icons::REFRESH),
-                        16.,
-                        colors.text,
-                    ))
-                    .on_click(cx.listener(move |app, _, _, _| {
-                        if app.secondary.selected.as_ref() == Some(&tree_id) {
-                            app.send(json!({"type":"treeAction","action":"refresh","id":tree_id}));
-                        }
-                    })),
+                tool_button(
+                    SharedString::from(format!("refresh-{tree_id}")),
+                    "Refresh",
+                    cx,
+                )
+                .child(icon(
+                    self.product_icons.get("refresh", icons::REFRESH),
+                    16.,
+                    colors.text,
+                ))
+                .on_click(cx.listener(move |app, _, _, _| {
+                    app.send(json!({"type":"treeAction","action":"refresh","id":tree_id}));
+                })),
             );
         }
         if let Some(view) = self.view_locations.contribution(id) {

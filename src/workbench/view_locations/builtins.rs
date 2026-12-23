@@ -96,8 +96,7 @@ impl Locations {
     }
 
     pub(in crate::workbench) fn select_primary(&mut self) {
-        self.opening_primary = None;
-        self.deferred_primary = None;
+        self.primary = None;
         if let Some(waiting) = &mut self.waiting {
             waiting.primary = None;
         }
@@ -141,8 +140,12 @@ impl Workbench {
     }
 
     pub(in crate::workbench) fn refresh_side(&mut self, side: Sidebar, cx: &mut Context<Self>) {
-        if let Sidebar::Tree(ix) = side {
-            self.send(json!({"type":"treeAction","action":"refresh","id":self.trees[ix].0.id}));
+        let tree = (self
+            .side_view(Side::Primary)
+            .filter(|_| side == Sidebar::Views))
+        .filter(|id| matches!(self.loaded_view(id), Some(Loaded::Tree(_))));
+        if let Some(id) = tree {
+            self.send(json!({"type":"treeAction","action":"refresh","id":id}));
             return;
         }
         self.workspace.refresh();

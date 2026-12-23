@@ -123,7 +123,7 @@ impl Workbench {
             self.secondary.visible = saved.secondary;
             self.bottom_visible = saved.bottom;
             self.centered.enabled = saved.centered;
-            self.resume_views(w, cx);
+            self.load_views();
         } else {
             self.zen.before = Some(Before {
                 sidebar: self.sidebar_visible,

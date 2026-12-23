@@ -7,7 +7,7 @@ use std::{fs, io::Read, sync::Arc};
 
 mod font;
 mod panel;
-pub(super) use panel::PanelIcon;
+pub(super) use panel::{PanelIcon, artwork};
 mod product;
 mod woff;
 pub(super) use product::ProductIcons;
@@ -480,6 +480,9 @@ fn raster_svg(bytes: &[u8]) -> Option<tiny_skia::Pixmap> {
             "svg"
                 | "g"
                 | "defs"
+                | "clipPath"
+                | "mask"
+                | "style"
                 | "title"
                 | "desc"
                 | "path"

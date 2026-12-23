@@ -5,7 +5,8 @@ import { resolve } from 'node:path';
 import { launch, project } from './helpers.mjs';
 
 const fixture = resolve('test/secondary-fixture');
-const view = { viewId: 'test.secondary', title: 'Secondary view', extensionId: 'test.secondary-fixture' };
+const view = { viewId: 'test.secondary', title: 'Secondary view', extensionId: 'test.secondary-fixture',
+  container: 'workbench.view.extension.test-sidebar' };
 
 test('Toolbar actions use localized short titles and omit unsupported icons', async t => {
   const p = project(t);
@@ -56,6 +57,8 @@ test('Secondary manifests, extension focus commands, toolbar actions and context
   const h = await launch(t, project(t), fixture);
   assert.deepEqual((await h.next('secondaryViews')).views, [view]);
   h.command('test.openSidebar');
+  assert.equal((await h.next('showViews')).id, view.container);
+  h.send({ type: 'showContributedView', viewId: view.viewId, extensionId: view.extensionId, tree: false });
   const actions = [
     { id: 'test.sidebarHistory', title: 'Session History', iconId: 'history', icon: '\uea82' },
     { id: 'test.sidebarAction', title: 'New Session', iconId: 'add', icon: '\uea60' },

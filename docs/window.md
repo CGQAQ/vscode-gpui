@@ -110,6 +110,28 @@ A frame shows what has the focus in the activity bar and the status bar:
 
 Escape in the Command Palette and other lists returns the focus to the part you opened them from.
 
+### Use the views of extensions
+
+An extension can add its own icon to the activity bar, or its own tab to the secondary side bar. The icon is there as soon as the extension is installed. The extension starts when you open a view that needs it.
+
+Several views can share an icon. They stand one above the other, each with a header. Click a header to close or open its view, and drag the edge between two open views to resize them. The number on the icon adds up what all its views report.
+
+With the keyboard in a header, use these keys:
+
+| Key | What it does |
+| --- | --- |
+| Enter or Space | Open or close the view |
+| Left, Right | Close the view, or open it |
+| Up, Down | Go to the previous or next header |
+
+Right-click a header, or choose **…** at the top of the bar, to choose which views to show. At least one of them stays. The buttons of a view appear while you point at it or use it. Turn on `workbench.view.alwaysShowHeaderActions` to keep them in place.
+
+You can [move one view to the other side bar](../README.md#move-an-extension-view). It gets an icon or a tab of its own there. The workspace remembers where your views are, which ones are open and how large they are. Views that you hide stay hidden in every workspace.
+
+Each view has commands in the Command Palette. **View: Show** followed by the name of the icon opens all of its views. A view says so if its extension provides no data for it.
+
+Views that an extension adds to Explorer, Source Control, Run and Debug, Testing or the panel get their own icon for now, once something opens them. To open one, run its **Show** command or type `view ` and its name in [Quick Open](quick-open.md).
+
 ### Let Tab move the focus
 
 Tab indents text in an editor. Press Ctrl+M, or ⌃⇧M on macOS, and it moves the focus to the next control instead. Shift+Tab goes back. This also works in terminals, notebook cells and separate editor windows. The status bar shows **Tab Moves Focus** until you press the keys again or click that text.

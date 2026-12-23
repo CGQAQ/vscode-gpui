@@ -133,7 +133,7 @@ function request(message, token) {
 const [workspaceArg, ...roots] = process.argv.slice(2);
 if (!workspaceArg) throw new Error('Expected a workspace path followed by extension roots');
 const workspace = resolve(workspaceArg);
-const { info, inactive, builtinCommands, preferences, views, viewActions, icons, customEditors, init, configuration, languages, storage, settings, profileStorage } = await setup(workspace, roots, report);
+const { info, inactive, builtinCommands, preferences, views, containers, viewActions, icons, customEditors, init, configuration, languages, storage, settings, profileStorage } = await setup(workspace, roots, report);
 
 const toMain = new Emitter();
 const toHost = new Emitter();
@@ -154,7 +154,8 @@ const docs = createDocuments({ comments: syntax, lookup, languageStatus, applyNo
   saveAsPrompt: target => ui.saveAsPrompt(target),
   openLink: (uri, beside, token) => openers.open(uri, undefined, { allowContributedOpeners: true, openToSide: beside }, token),
   workspace: init.workspace, ext, request, send, languages, activate, report, execute, snippetFiles, configuration });
-const ui = createUI({ ext, request, send, flushOutput, log, workspace: init.workspace, execute, dispatch, extensions: init.extensions.allExtensions });
+const ui = createUI({ ext, request, send, flushOutput, log, workspace: init.workspace, execute, dispatch,
+  provided: id => trees.provided(id), extensions: init.extensions.allExtensions });
 const browserNetwork = createBrowserNetwork({ ext, ui, trusted: () => trust.service.$requestWorkspaceTrust() });
 const tunnels = createTunnels({ browserNetwork, ext, request, send, log, ui, configuration,
   extensions: init.extensions.allExtensions, newSource: parent => new CancellationTokenSource(parent) });
@@ -213,7 +214,7 @@ builtinCommands.push(...testingProfileCommands);
 const contributedCommands = builtinCommands.concat(info.flatMap(extension => extension.commands));
 const menus = createMenus({
   activeNotebook: notebooks.activeContext, activePanel: ui.panels.activeEditor,
-  contributedCommands, init, configuration, send, activeDocument: docs.activeDocument, activeDiff: diff.active, views, viewActions,
+  contributedCommands, init, configuration, send, activeDocument: docs.activeDocument, activeDiff: diff.active, views, containers, viewActions,
   scmChanged: () => scm.refreshMenus(), treeChanged: () => trees.refreshMenus(),
   timelineChanged: () => timeline.refreshMenus(), toolsChanged: languageModelTools.refresh,
   commentsChanged: () => reviews.refresh(),
@@ -414,6 +415,13 @@ async function showContributedView({ viewId, extensionId, tree }) {
     if (!view || view.viewId !== viewId || view.extensionId !== extensionId || view.tree !== tree) {
       throw new Error('View changed: ' + viewId);
     }
+    await activate('onView:' + viewId);
+    if (!(tree ? trees.has(viewId) : ui.panels.registered(viewId))) {
+      // The extension may register one later.
+      trees.missed(viewId);
+      log('No provider is registered for the view ' + viewId);
+      return void send({ type: 'viewOpenFailed', viewId });
+    }
     await openView(view);
   } catch (error) {
     send({ type: 'viewOpenFailed', viewId });
@@ -533,6 +541,11 @@ async function execute(id, args = [], current) {
   if (docs.api.has(id)) return docs.runApi(id, args);
   const view = menus.findView(id);
   if (view) return openView(view);
+  const operation = menus.findViewCommand(id);
+  if (operation?.op === 'open') return openView(operation.view);
+  if (operation) return void send({ type: 'viewCommand', viewId: operation.view.viewId, op: operation.op });
+  const inside = menus.findContainer(id);
+  if (inside) return inside.place ? void send({ type: 'showViews', id: inside.place }) : openView(inside);
   if (id === 'workbench.action.files.save') {
     const editor = custom.focused();
     return editor?.model ? editor.model.run('save') : docs.save(editor?.path);
@@ -791,7 +804,7 @@ const events = {
   showContributedView(event) { dispatch(showContributedView(event)); },
   treeAction(event) { dispatch(trees.act(event)); },
   panelFocus(event) {
-    dispatch(trees.focus(event.tree, event.secondaryTree));
+    dispatch(trees.focus(...[event.tree, event.secondaryTree].flat()));
     return ui.events.panelFocus(event);
   },
   scm(event) { dispatch(scm.action(event)); },

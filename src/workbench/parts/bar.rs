@@ -23,6 +23,7 @@ struct Item {
 pub(in crate::workbench) struct Bar {
     pub focus: FocusHandle,
     pub at: Option<SharedString>,
+    pub scroll: gpui::ScrollHandle,
     items: RefCell<Vec<Item>>,
 }
 
@@ -31,6 +32,7 @@ impl Bar {
         Self {
             focus: cx.focus_handle().tab_stop(true),
             at: None,
+            scroll: Default::default(),
             items: RefCell::default(),
         }
     }

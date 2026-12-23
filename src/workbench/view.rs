@@ -32,6 +32,7 @@ mod section;
 pub(super) mod selection_layer;
 mod source_control;
 mod source_editor;
+mod stack;
 pub(super) mod status;
 mod sticky_scroll;
 mod suggestions;
@@ -57,6 +58,7 @@ use gpui_kit::component::{
     input::{Editor, GutterStyle, Input, Redo, Undo},
     tooltip::Tooltip,
 };
+use view_locations::Side;
 
 fn row() -> Div {
     div().flex().flex_row().items_center()
@@ -129,24 +131,6 @@ fn count_badge(value: u64, colors: theme::Palette) -> Div {
         .text_size(px(10.))
         .text_color(rgb(colors.badge_text))
         .child(div().truncate().child(badge_label(value)))
-}
-
-fn view_tooltip(mut title: String, view: &WebPane) -> String {
-    if let Some(description) = &view.description
-        && !description.is_empty()
-    {
-        title.push_str(" · ");
-        title.push_str(description);
-    }
-    if let Some(badge) = &view.badge {
-        title.push_str(" · ");
-        if badge.tooltip.is_empty() {
-            title.push_str(&badge.value.to_string());
-        } else {
-            title.push_str(&badge.tooltip);
-        }
-    }
-    title
 }
 
 fn icon(glyph: &[u8], size: f32, tint: u32) -> gpui::Svg {
@@ -454,6 +438,8 @@ impl Workbench {
 
     fn side_body(&self, side: Sidebar, cx: &mut Context<Self>) -> (&str, Div) {
         match side {
+            // `stack_body` draws them for both side bars.
+            Sidebar::Views => ("", div()),
             Sidebar::Empty => (
                 "PRIMARY SIDE BAR",
                 col().flex_1().p(px(12.)).child("No views").child(button(
@@ -469,14 +455,6 @@ impl Workbench {
             Sidebar::Debug => ("RUN AND DEBUG", self.debug_view(cx)),
             Sidebar::Testing => ("TESTING", self.testing_view(cx)),
             Sidebar::Extensions => ("EXTENSIONS", self.extensions_view(cx)),
-            Sidebar::Tree(ix) => (self.trees[ix].0.title.as_str(), self.extension_tree(ix, cx)),
-            Sidebar::Contributed(ix) => {
-                let view = &self.views[ix];
-                (
-                    view.title.as_str(),
-                    div().flex_1().min_h_0().child(view.panel.element()),
-                )
-            }
         }
     }
 
@@ -488,13 +466,6 @@ impl Workbench {
             .flex_shrink_0()
             .when_some(side.builtin(), |s, kind| {
                 s.child(self.move_view_button(self.builtin_move_choice(kind), secondary, cx))
-            })
-            .when_some(self.view_id(side), |s, id| {
-                s.child(self.view_header_actions(id, false, cx))
-            })
-            .map(|s| match side {
-                Sidebar::Tree(ix) => s.children(self.tree_buttons(&self.trees[ix].0, None, cx)),
-                _ => s,
             })
             .when(side == Sidebar::Hierarchy, |s| {
                 let page = &self.hierarchy.as_ref().unwrap().page;
@@ -580,7 +551,6 @@ impl Workbench {
                 match side {
                     Sidebar::Explorer => has_folder,
                     Sidebar::Git => has_folder || self.scm.active.is_some(),
-                    Sidebar::Tree(_) => true,
                     _ => false,
                 },
                 |s| {
@@ -642,18 +612,28 @@ impl Workbench {
 
     fn sidebar(&self, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
-        let description = match self.sidebar {
-            Sidebar::Contributed(ix) => self.views[ix].description.as_ref(),
-            _ => None,
+        let stack = self.shown_stack(Side::Primary);
+        let (title, description, actions, body) = match &stack {
+            Some(stack) => {
+                let shown = self.view_locations.shown(stack);
+                let description = match shown.as_slice() {
+                    [view] => self.view_description(view),
+                    _ => None,
+                };
+                let actions = self.stack_actions(stack, Side::Primary, cx);
+                let title = self.stack_heading(stack).to_uppercase();
+                (title, description, actions, self.stack_body(stack, cx))
+            }
+            None => {
+                let actions = self.sidebar_actions(self.sidebar, false, cx);
+                let (title, body) = self.side_body(self.sidebar, cx);
+                (title.to_owned(), None, actions, body)
+            }
         };
-        let (title, body) = self.side_body(self.sidebar, cx);
         col()
             .track_focus(&self.parts.primary)
-            .capture_any_mouse_down(cx.listener(|app, _, w, cx| {
+            .capture_any_mouse_down(cx.listener(|app, _, _, _| {
                 app.note_view_focus(false);
-                if matches!(app.sidebar, Sidebar::Tree(_)) {
-                    w.focus(&app.parts.primary, cx);
-                }
             }))
             .w(px(self.sidebar_width))
             .flex_shrink_0()
@@ -671,7 +651,7 @@ impl Workbench {
                     .pl(px(20.))
                     .pr(px(8.))
                     .gap(px(2.))
-                    .child(div().text_size(px(11.)).truncate().child(title.to_string()))
+                    .child(div().text_size(px(11.)).truncate().child(title))
                     .when_some(description, |s, text| {
                         s.child(
                             div()
@@ -683,7 +663,7 @@ impl Workbench {
                         )
                     })
                     .child(spacer())
-                    .child(self.sidebar_actions(self.sidebar, false, cx)),
+                    .child(actions),
             )
             .child(body)
             .child(
@@ -2507,6 +2487,7 @@ impl Render for Workbench {
         self.sync_document_links(cx);
         self.sync_blame(false, cx);
         self.sync_sections(window, cx);
+        self.sync_panes(window, cx);
         self.sync_open_editors();
         self.sync_outline(cx);
         self.sync_timeline(cx);
@@ -2557,6 +2538,7 @@ impl Render for Workbench {
             .on_action(
                 cx.listener(|app, action: &secondary::ViewAction, _, _| app.execute(&action.0)),
             )
+            .on_action(cx.listener(Self::pane_action))
             .on_action(cx.listener(Self::explorer_action))
             .capture_any_mouse_down(cx.listener(|app, _, _, cx| {
                 app.menu_alt_used();
@@ -2640,6 +2622,7 @@ impl Render for Workbench {
                             this.sidebar_width =
                                 (f32::from(e.position.x) - this.activity_width()).max(155.)
                         }
+                        Resize::Pane => this.drag_pane(f32::from(e.position.y)),
                         Resize::Section(drag) => this.drag_section(
                             drag,
                             f32::from(e.position.y),

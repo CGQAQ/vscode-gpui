@@ -1,0 +1,44 @@
+{
+  "publisher": "fixture",
+  "name": "view-containers",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.90.0" },
+  "main": "extension.cjs",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        { "id": "tool-box", "title": "Tool Box", "icon": "box.svg" },
+        { "id": "tool-single", "title": "Single", "icon": "$(beaker)" },
+        { "id": "tool-none", "title": "Nothing here", "icon": "$(x)" }
+      ],
+      "secondarySidebar": [{ "id": "tool-aside", "title": "Aside", "icon": "$(book)" }],
+      "panel": [{ "id": "tool-below", "title": "Below", "icon": "$(archive)" }]
+    },
+    "views": {
+      "tool-box": [
+        { "id": "box.files", "name": "Files", "initialSize": 2 },
+        { "id": "box.page", "name": "Page", "type": "webview", "visibility": "collapsed", "icon": "$(globe)", "contextualTitle": "Web Tools" },
+        { "id": "box.late", "name": "Late", "visibility": "collapsed" },
+        { "id": "box.extra", "name": "Extra", "visibility": "hidden" },
+        { "id": "box.never", "name": "Never", "when": "box.unknown" }
+      ],
+      "tool-single": [{ "id": "single.list", "name": "Only List" }],
+      "tool-none": [{ "id": "none.list", "name": "None", "when": "box.unknown" }],
+      "tool-aside": [
+        { "id": "aside.first", "name": "First" },
+        { "id": "aside.second", "name": "Second" }
+      ],
+      "tool-below": [{ "id": "below.list", "name": "Below List" }],
+      "explorer": [{ "id": "box.inside", "name": "Inside" }]
+    },
+    "menus": {
+      "view/title": [{ "command": "box.touch", "group": "navigation", "when": "view == box.files" }]
+    },
+    "commands": [
+      { "command": "box.touch", "title": "Touch", "icon": "$(check)" },
+      { "command": "box.register", "title": "Register the late view" },
+      { "command": "box.label", "title": "Label the files" },
+      { "command": "box.report", "title": "Report" }
+    ]
+  }
+}

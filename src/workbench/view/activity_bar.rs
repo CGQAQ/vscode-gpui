@@ -1,15 +1,61 @@
 //! The bar with an icon for each view of the primary side bar.
 use super::*;
+use gpui::App;
 use parts::{Container, Items, run};
+use view_locations::{Side, Stack};
 
 struct Look<'a> {
     title: String,
-    glyph: &'a [u8],
+    art: Art<'a>,
     badge: Option<u64>,
 }
 
+enum Art<'a> {
+    Glyph(std::borrow::Cow<'a, [u8]>),
+    Picture(std::sync::Arc<gpui::Image>),
+}
+
 impl Workbench {
-    fn container_look(&self, container: &Container) -> Look<'_> {
+    /// A container has a picture of its own. So does a view that was moved.
+    fn stack_look(&self, id: &str, cx: &App) -> Look<'_> {
+        let layout = &self.view_locations;
+        let icons = &self.product_icons;
+        let stack = (self.stacks(Side::Primary).into_iter())
+            .find(|stack| stack.id == id)
+            .unwrap_or_else(|| Stack::alone(id));
+        let chosen = self.stack_art(id);
+        let named = chosen.and_then(|art| icons.glyph(art.icon_id.as_deref(), art.icon));
+        let tree = match self.loaded_view(id) {
+            Some(loaded) => matches!(loaded, view_locations::Loaded::Tree(_)),
+            None => layout.contribution(id).is_none_or(|view| view.tree),
+        };
+        let art = match (named, chosen.and_then(|art| self.picture(art))) {
+            (Some(glyph), _) => Art::Glyph(glyph.into()),
+            (None, Some(menus::TitleArt::Glyph(glyph))) => Art::Glyph(glyph.as_slice().into()),
+            (None, Some(menus::TitleArt::Images(images))) => {
+                Art::Picture(toolbar_image(images.clone(), cx))
+            }
+            (None, None) if tree => {
+                Art::Glyph(icons.get("folder-opened", icons::FOLDER_OPENED).into())
+            }
+            (None, None) => Art::Glyph(icons.get("preview", icons::PREVIEW).into()),
+        };
+        let badges = (stack.views.iter()).filter_map(|view| self.view_badge(view));
+        let title = badges.fold(self.stack_heading(&stack), |title, badge| {
+            match badge.tooltip.as_str() {
+                "" => title,
+                text => format!("{title} - {text}"),
+            }
+        });
+        let badge = self.stack_badge(&stack);
+        Look {
+            title,
+            art,
+            badge: (badge > 0).then_some(badge),
+        }
+    }
+
+    fn container_look(&self, container: &Container, cx: &App) -> Look<'_> {
         let icons = &self.product_icons;
         // A theme can replace the icon of a view, or else the general one.
         let own = |view, name, glyph| icons.get(view, icons.get(name, glyph));
@@ -43,41 +89,20 @@ impl Workbench {
                 "Testing".to_owned(),
                 own("test-view-icon", "beaker", testing::ICON),
             ),
-            Container::Side(Sidebar::Contributed(ix)) => {
-                let view = &self.views[*ix];
-                return Look {
-                    title: view_tooltip(view.title.clone(), view),
-                    glyph: icons.get("preview", icons::PREVIEW),
-                    badge: view.badge.as_ref().map(|badge| badge.value),
-                };
-            }
-            Container::Side(Sidebar::Tree(ix)) => (
-                self.trees[*ix].0.title.clone(),
-                icons.get("folder-opened", icons::FOLDER_OPENED),
-            ),
             Container::Side(Sidebar::Hierarchy) => (
                 (self.hierarchy.as_ref())
                     .map(|view| view.page.title().to_owned())
                     .unwrap_or_default(),
                 hierarchy_view::glyph(),
             ),
-            Container::Side(Sidebar::Empty) => (String::new(), icons::PREVIEW),
-            Container::Waiting(id) => {
-                let view = self.view_locations.contribution(id);
-                let glyph = if view.is_some_and(|view| view.tree) {
-                    icons.get("folder-opened", icons::FOLDER_OPENED)
-                } else {
-                    icons.get("preview", icons::PREVIEW)
-                };
-                let title = view.map(|view| view.title.clone()).unwrap_or_default();
-                (title, glyph)
-            }
+            Container::Side(Sidebar::Empty | Sidebar::Views) => (String::new(), icons::PREVIEW),
+            Container::Views(id) => return self.stack_look(id, cx),
         };
         let count = self.scm_count();
         let git = *container == Container::Side(Sidebar::Git);
         Look {
             title,
-            glyph,
+            art: Art::Glyph(glyph.into()),
             badge: (git && count > 0).then_some(count),
         }
     }
@@ -89,22 +114,26 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let colors = theme::palette(cx);
-        let Look {
-            title,
-            glyph,
-            badge,
-        } = self.container_look(&container);
-        let side = match container {
-            Container::Side(side) => Some(side),
-            Container::Waiting(_) => None,
-        };
-        let active = self.sidebar_visible && side == Some(self.sidebar);
+        let Look { title, art, badge } = self.container_look(&container, cx);
+        let active = self.sidebar_visible && container == self.shown_container();
         let tint = if active {
             colors.activity_text
         } else {
             colors.activity_dim
         };
         let id = self.container_id(&container);
+        let views = match &container {
+            Container::Side(_) => None,
+            Container::Views(id) => Some(id.clone()),
+        };
+        let art = match art {
+            Art::Glyph(glyph) => icon(&glyph, 24., tint).into_any_element(),
+            Art::Picture(image) => gpui::img(image)
+                .size(px(24.))
+                .flex_shrink_0()
+                .when(!active, |s| s.opacity(0.6))
+                .into_any_element(),
+        };
         let press = run(move |app, w, cx| {
             if active {
                 app.command(&Cmd("sidebar"), w, cx);
@@ -125,7 +154,7 @@ impl Workbench {
             .pr(px(2.))
             .justify_center()
             .text_color(rgb(tint))
-            .child(icon(glyph, 24., tint))
+            .child(art)
             .when_some(badge, |s, count| {
                 s.child(
                     count_badge(count, colors)
@@ -138,10 +167,7 @@ impl Workbench {
             .add(id, item, press, cx)
             .hover(|s| s.text_color(rgb(colors.activity_text)))
             .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
-            .map(|s| match side {
-                Some(side) => tree_drag::rail(s, side, cx),
-                None => s,
-            })
+            .when_some(views, |s, id| tree_drag::rail(s, id, cx))
     }
 
     pub(super) fn activities(&mut self, window: &Window, cx: &mut Context<Self>) -> Div {
@@ -160,14 +186,22 @@ impl Workbench {
         let ring = theme::tint(cx, "focusBorder", 0x0078d4, 0x005fb8);
         // The keyboard starts on the view that is shown, also after Tab.
         if self.parts.activity.focus.is_focused(window) && !self.parts.activity.selected() {
-            let shown = Container::Side(self.sidebar);
+            let shown = self.shown_container();
             let shown = (self.containers().iter())
                 .find(|container| **container == shown)
                 .map(|container| self.container_id(container));
             self.parts.activity.at = shown;
         }
+        let containers = self.containers();
+        let bar = &self.parts.activity;
+        if bar.focus.is_focused(window)
+            && let Some(at) = &bar.at
+            && let Some(ix) = (containers.iter()).position(|c| self.container_id(c) == *at)
+        {
+            bar.scroll.scroll_to_item(ix);
+        }
         let items = self.parts.activity.draw(ring, 0., window);
-        let views: Vec<_> = (self.containers().into_iter())
+        let views: Vec<_> = (containers.into_iter())
             .map(|container| self.activity(container, &items, cx))
             .collect();
         let gear = self
@@ -183,9 +217,14 @@ impl Workbench {
             .add("manage", settings, press, cx)
             .hover(|s| s.text_color(rgb(colors.activity_text)))
             .tooltip(|w, cx| Tooltip::new("Settings").build(w, cx));
-        rail.children(views)
-            .child(spacer())
-            .child(settings)
-            .children(items.finish())
+        // Icons of extensions may need more room than there is.
+        let views = col()
+            .id("activity-views")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .track_scroll(&self.parts.activity.scroll)
+            .children(views.into_iter().map(|view| view.flex_shrink_0()));
+        rail.child(views).child(settings).children(items.finish())
     }
 }

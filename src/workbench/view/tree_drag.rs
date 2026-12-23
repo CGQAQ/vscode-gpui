@@ -1,6 +1,7 @@
 //! Keep provider objects and DataTransfer payloads in the extension host.
 use super::*;
 use std::cell::Cell;
+use view_locations::Side;
 
 struct TreeDrag {
     owner: gpui::EntityId,
@@ -194,32 +195,40 @@ pub(super) fn target<T: InteractiveElement>(
         }))
 }
 
-// Only one extension tree is visible at a time. Hover its Activity Bar icon
-// during a compatible drag to reveal the other tree without ending the drag.
-pub(super) fn rail(icon: Stateful<Div>, side: Sidebar, cx: &Context<Workbench>) -> Stateful<Div> {
-    let Sidebar::Tree(ix) = side else {
-        return icon;
-    };
+impl Workbench {
+    /// Whether a view behind an icon of the activity bar takes a drag.
+    fn takes(&self, stack: &str, accepts: impl Fn(&[String]) -> bool) -> bool {
+        let shown = self.shown_stack(Side::Primary);
+        if self.sidebar_visible && shown.is_some_and(|shown| shown.id == stack) {
+            return false;
+        }
+        (self.trees.iter().map(|(tree, _)| tree))
+            .filter(|tree| self.view_locations.place(&tree.id) == stack)
+            .any(|tree| accepts(&tree.drop_types))
+    }
+}
+
+// Trees of other containers are not visible. Hover the Activity Bar icon
+// during a compatible drag to reveal them without ending the drag.
+pub(super) fn rail(icon: Stateful<Div>, id: String, cx: &Context<Workbench>) -> Stateful<Div> {
+    let other = id.clone();
     icon.on_drag_move::<gpui::ExternalPaths>(cx.listener(
         move |app, event: &gpui::DragMoveEvent<gpui::ExternalPaths>, window, cx| {
-            if (app.sidebar != side || !app.sidebar_visible)
-                && event.bounds.contains(&event.event.position)
-                && let Some((tree, _)) = app.trees.get(ix)
-                && accepts_files(&tree.drop_types, event.drag(cx).paths())
+            if event.bounds.contains(&event.event.position)
+                && app.takes(&other, |types| accepts_files(types, event.drag(cx).paths()))
             {
                 file_drop::external_move(event, window, cx);
-                app.show_side(side, window, cx);
+                app.show_stack(&other, window, cx);
             }
         },
     ))
     .on_drag_move::<TreeDrag>(cx.listener(
         move |app, event: &gpui::DragMoveEvent<TreeDrag>, window, cx| {
-            if app.sidebar != side
-                && event.bounds.contains(&event.event.position)
-                && let Some((tree, _)) = app.trees.get(ix)
-                && event.drag(cx).accepted(cx.entity_id(), &tree.drop_types)
+            let owner = cx.entity_id();
+            if event.bounds.contains(&event.event.position)
+                && app.takes(&id, |types| event.drag(cx).accepted(owner, types))
             {
-                app.show_side(side, window, cx);
+                app.show_stack(&id, window, cx);
             }
         },
     ))

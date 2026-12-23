@@ -1,7 +1,7 @@
 //! `view ` goes to a view, a terminal or an output, `term ` to a terminal.
 use super::*;
 use explorer::sections::Section;
-use view_locations::Builtin;
+use view_locations::{Builtin, Side};
 
 pub const OPEN: &str = "workbench.action.openView";
 pub const QUICK: &str = "workbench.action.quickOpenView";
@@ -12,6 +12,7 @@ pub enum Target {
     Side(Builtin),
     Section(Section),
     Files,
+    Stack(String),
     Extension(String),
     Bottom(Bottom),
     Terminal(terminals::Id),
@@ -22,14 +23,14 @@ pub enum Target {
 
 pub struct View {
     title: String,
-    group: &'static str,
+    group: SharedString,
     target: Target,
 }
 
-fn view(title: impl Into<String>, group: &'static str, target: Target) -> View {
+fn view(title: impl Into<String>, group: impl Into<SharedString>, target: Target) -> View {
     View {
         title: title.into(),
-        group,
+        group: group.into(),
         target,
     }
 }
@@ -39,7 +40,7 @@ fn matching<'a>(typed: &str, views: &'a [View]) -> Vec<(&'a View, Marks)> {
     let typed = typed.trim();
     let found = |view: &'a View| match marks(&view.title, typed) {
         Some(marks) => Some((view, marks)),
-        None => marks(view.group, typed).map(|_| (view, vec![])),
+        None => marks(&view.group, typed).map(|_| (view, vec![])),
     };
     views.iter().filter_map(found).collect()
 }
@@ -49,16 +50,25 @@ impl Workbench {
         let mut views = vec![];
         let layout = &self.view_locations;
         let secondary: Vec<_> = layout.secondary_builtins().collect();
-        for (group, moved) in [("Side Bar", false), ("Secondary Side Bar", true)] {
+        let mut inside = vec![];
+        for (group, side) in ["Side Bar", "Secondary Side Bar"]
+            .into_iter()
+            .zip(Side::BOTH)
+        {
             for kind in Builtin::ALL {
-                if secondary.contains(&kind) == moved {
+                if secondary.contains(&kind) == (side == Side::Secondary) {
                     views.push(view(kind.title(), group, Target::Side(kind)));
                 }
             }
-            for (id, title) in self.contributed_views() {
-                if layout.secondary(&id) == moved {
-                    views.push(view(title, group, Target::Extension(id)));
-                }
+            for stack in layout.stacks(side) {
+                let name = self.stack_name(&stack);
+                let title = name.clone().unwrap_or_else(|| self.stack_heading(&stack));
+                views.push(view(title, group, Target::Stack(stack.id)));
+                let Some(name) = name else { continue };
+                inside.extend(
+                    (stack.views.into_iter())
+                        .map(|id| view(self.view_title(&id), name.clone(), Target::Extension(id))),
+                );
             }
         }
         for (title, bottom) in [
@@ -75,6 +85,7 @@ impl Workbench {
         for section in Section::ALL {
             views.push(view(section.title(), "Explorer", Target::Section(section)));
         }
+        views.extend(inside);
         for (id, title) in self.terminal_names() {
             views.push(view(title, "Terminal", Target::Terminal(id)));
         }
@@ -109,14 +120,14 @@ impl Workbench {
             _ => return,
         };
         let mut list = List::default();
-        let mut group = "";
+        let mut group = SharedString::default();
         for (view, marks) in matching(self.quick_term(text), views) {
             list.add(Row::View(view.target.clone()), &view.title, "");
             let choice = list.last();
             choice.marks = marks;
             if group != view.group {
-                group = view.group;
-                choice.group = Some(group.trim().into());
+                group = view.group.clone();
+                choice.group = Some(group.trim().to_owned().into());
             }
         }
         self.show_rows(list, cx);
@@ -135,6 +146,7 @@ impl Workbench {
                 w.focus(&self.explorer.focus, cx);
             }
             Target::Section(section) => self.open_section(section, w, cx),
+            Target::Stack(id) => self.show_stack(&id, w, cx),
             Target::Extension(id) => self.present_view(&id, false, w, cx),
             Target::Bottom(bottom) => self.show_bottom(bottom, w, cx),
             Target::Terminal(id) => self.go_to_terminal(id, w, cx),

@@ -543,8 +543,42 @@ pub struct ViewContribution {
     pub view_id: String,
     pub extension_id: String,
     pub title: String,
+    /// The container that an extension named for it.
+    #[serde(default)]
+    pub container: Option<String>,
+    /// The name and picture of its place after the user moved it.
+    #[serde(default)]
+    pub context: Option<String>,
+    #[serde(default)]
+    pub art: Option<ViewArt>,
+    #[serde(default)]
+    pub collapsed: bool,
+    #[serde(default)]
+    pub hidden: bool,
+    #[serde(default)]
+    pub size: Option<f32>,
     #[serde(default)]
     pub actions: Vec<Contribution>,
+}
+
+/// An icon of the activity bar, or a tab, for views of extensions.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ViewContainer {
+    pub id: String,
+    pub title: String,
+    #[serde(default)]
+    pub art: Option<ViewArt>,
+}
+
+/// An icon of a theme, or a picture in the folder of an extension.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ViewArt {
+    pub icon: Option<char>,
+    pub icon_id: Option<String>,
+    pub root: Option<usize>,
+    pub path: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -626,6 +660,10 @@ pub struct Tree {
     pub drop_types: Vec<String>,
     pub id: String,
     pub title: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub badge: Option<ViewBadge>,
     pub message: Option<String>,
     pub rows: Vec<TreeRow>,
     #[serde(default)]
@@ -1205,6 +1243,8 @@ pub enum Event {
     Tree {
         tree: Tree,
         show: bool,
+        #[serde(default)]
+        preserve: bool,
         reveal: Option<String>,
     },
     TreeMenus {
@@ -1435,6 +1475,19 @@ pub enum Event {
         primary: Vec<ViewContribution>,
         #[serde(default)]
         declared: Vec<String>,
+        #[serde(default)]
+        containers: Vec<ViewContainer>,
+    },
+    /// A command opened a container.
+    ShowViews {
+        id: String,
+    },
+    ViewCommand {
+        view_id: String,
+        op: String,
+    },
+    ViewProvided {
+        view_id: String,
     },
     ViewOpenFailed {
         view_id: String,

@@ -32,11 +32,11 @@ async fn wait(
 }
 
 fn two_trees(app: &Workbench) -> bool {
-    app.view_id(app.sidebar) == Some("move.other")
+    app.side_view(Side::Primary) == Some("move.other")
         && app.sidebar_visible
         && app.secondary.visible
         && app.secondary.selected.as_deref() == Some("move.tree")
-        && app.secondary_tree().is_some()
+        && matches!(app.loaded_view("move.tree"), Some(Loaded::Tree(_)))
         && app.trees.len() == 2
         && app.trees.iter().all(|(tree, _)| !tree.rows.is_empty())
 }
@@ -94,7 +94,7 @@ pub(in crate::workbench) async fn exercise(
     draw(cx, "moved-webview-primary");
     view.downgrade()
         .update_in(cx, |app, _w, _cx| {
-            assert_eq!(app.view_id(app.sidebar), Some("move.page"));
+            assert_eq!(app.side_view(Side::Primary), Some("move.page"));
             assert!(!app.secondary.visible);
             assert_eq!(app.views.len(), 1);
             assert_eq!(app.views[0].id, handle);
@@ -114,7 +114,7 @@ pub(in crate::workbench) async fn exercise(
 
     execute(cx, "move.tree.focus");
     wait(view, cx, "primary tree", |app| {
-        app.view_id(app.sidebar) == Some("move.tree")
+        app.side_view(Side::Primary) == Some("move.tree")
     })
     .await;
     open(cx, MOVE);
@@ -122,7 +122,8 @@ pub(in crate::workbench) async fn exercise(
     select(cx, "Secondary Side Bar");
     view.downgrade()
         .update_in(cx, |app, w, _| {
-            assert!(app.parts.secondary.is_focused(w));
+            let focus = app.view_locations.panes.focus("move.tree").unwrap();
+            assert!(focus.body.is_focused(w));
             assert_eq!(app.secondary.selected.as_deref(), Some("move.tree"));
         })
         .unwrap();
@@ -161,7 +162,7 @@ pub(in crate::workbench) async fn exercise(
     view.read_with(cx, |app, _| {
         assert!(app.view_locations.moved.is_empty());
         assert!(!app.secondary.visible);
-        assert_eq!(app.view_id(app.sidebar), Some("move.other"));
+        assert_eq!(app.side_view(Side::Primary), Some("move.other"));
         assert!(app.view_locations.in_primary("move.tree"));
     });
     // A built-in view shares the bar with the installed providers. Its
@@ -173,7 +174,7 @@ pub(in crate::workbench) async fn exercise(
     let saved = view
         .downgrade()
         .update_in(cx, |app, w, cx| {
-            assert_eq!(app.view_id(app.sidebar), Some("move.other"));
+            assert_eq!(app.side_view(Side::Primary), Some("move.other"));
             assert!(app.side_visible(Sidebar::Explorer));
             assert!(app.explorer.focus.is_focused(w));
             assert_eq!(app.side_width(Sidebar::Explorer), app.secondary.width);
@@ -184,7 +185,7 @@ pub(in crate::workbench) async fn exercise(
         })
         .unwrap();
     wait(view, cx, "restored built-in and tree", |app| {
-        app.view_id(app.sidebar) == Some("move.other") && app.side_visible(Sidebar::Explorer)
+        app.side_view(Side::Primary) == Some("move.other") && app.side_visible(Sidebar::Explorer)
     })
     .await;
     view.read_with(cx, |app, _| assert_eq!(app.snapshot_views(), saved));
@@ -241,9 +242,12 @@ pub(in crate::workbench) async fn exercise(
     select(cx, "Secondary Side Bar");
     execute(cx, "move.remove");
     wait(view, cx, "disposed secondary tree", |app| {
-        app.loaded_view("move.tree").is_none() && !app.secondary.visible
+        // The manifest still names the view. Its place says what is missing.
+        let missing = app.view_locations.failed.contains("move.tree");
+        app.loaded_view("move.tree").is_none() && app.secondary.visible && missing
     })
     .await;
+    draw(cx, "missing-tree");
     println!(
         "Verified keyboard view placement, webview state, simultaneous trees, built-in Explorer and Search, restart, reset and disposal."
     );

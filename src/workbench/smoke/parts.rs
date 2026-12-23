@@ -107,7 +107,7 @@ pub(super) async fn exercise(
             app.present_view("parts.birds", false, w, cx)
         })
         .unwrap();
-    wait_for!(|app: &Workbench, _: &App| matches!(app.sidebar, Sidebar::Tree(_)));
+    wait_for!(|app: &Workbench, _: &App| matches!(app.sidebar, Sidebar::Views));
     view.downgrade()
         .update_in(cx, |app, w, cx| app.show_side(Sidebar::Explorer, w, cx))
         .unwrap();
@@ -260,10 +260,10 @@ pub(super) async fn exercise(
     press(cx, "down");
     press(cx, "up");
     let last = view_id(cx).unwrap();
-    assert!(last.contains("parts.birds"), "{last}");
+    assert!(last.ends_with(".birds"), "{last}");
     press(cx, "space");
     view.read_with(cx, |app, _| {
-        assert!(app.sidebar_visible && matches!(app.sidebar, Sidebar::Tree(_)));
+        assert!(app.sidebar_visible && matches!(app.sidebar, Sidebar::Views));
     });
     assert_eq!(part(cx), Some(Primary));
     run(cx, "workbench.action.focusActivityBar");
@@ -286,7 +286,7 @@ pub(super) async fn exercise(
     assert_eq!(side(cx), Sidebar::Search);
     run(cx, "workbench.action.previousSideBarView");
     run(cx, "workbench.action.previousSideBarView");
-    assert!(matches!(side(cx), Sidebar::Tree(_)));
+    assert!(matches!(side(cx), Sidebar::Views));
     run(cx, "problems");
     run(cx, "workbench.action.nextPanelView");
     assert!(view.read_with(cx, |app, _| app.bottom == Bottom::Output));

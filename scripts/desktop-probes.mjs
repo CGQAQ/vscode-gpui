@@ -40,6 +40,8 @@ export const probes = [
     'Verified the keyboard focus between the parts of the window, in the activity bar and the status bar, after lists close, by direction and with own keys.'],
   ['layout', 'MOVE_VIEWS', 'view_locations/probe.rs',
     'Verified keyboard view placement, webview state, simultaneous trees, built-in Explorer and Search, restart, reset and disposal.'],
+  ['layout', 'VIEW_CONTAINERS', 'smoke/view_containers.rs',
+    'Verified the icons of extension containers before they start, views that open, close, share the room, hide, move and come back, missing providers and a restart.'],
   ['layout', 'DETACH', 'detached/probe.rs',
     'Detached editor focus, IME, save, recovery, split edits, return and stale update checks passed', 'stderr'],
   ['layout', 'DETACH_RESTORE', 'detached/probe.rs',

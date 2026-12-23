@@ -3,7 +3,7 @@ import { URI } from 'vs/base/common/uri.js';
 import { ContextKeyExpr } from 'vs/platform/contextkey/common/contextkey.js';
 import { containingFolder } from './workspace.mjs';
 import { tabResource } from './tabs.mjs';
-import { codicon } from './extensions.mjs';
+import { codicon, containerPrefix } from './extensions.mjs';
 import { cellArguments, cellDependencies, cellTables, cellTitle } from './notebook-menus.mjs';
 import { reviewActions, reviewProposals, reviewScope } from './review-menus.mjs';
 import { shortcutKeys } from './shortcut-keys.mjs';
@@ -62,7 +62,7 @@ function setting(configuration, key, language, folder) {
   }
 }
 
-export function createMenus({ contributedCommands, init, configuration, send, activeDocument, activeNotebook, activePanel, activeDiff = () => undefined, views, viewActions, scmChanged, treeChanged, timelineChanged, toolsChanged, commentsChanged }) {
+export function createMenus({ contributedCommands, init, configuration, send, activeDocument, activeNotebook, activePanel, activeDiff = () => undefined, views, containers, viewActions, scmChanged, treeChanged, timelineChanged, toolsChanged, commentsChanged }) {
   const custom = new Map();
   let taskContext, workbenchContext;
   let terminalProcessSupported = false;
@@ -240,18 +240,21 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
       palette[id] = (visible & enabled(id)) >>> 0;
     }
     const secondary = [], primary = [];
+    const places = new Map(containers.map(({ id }) => [id, 0]));
     visibleViews.clear();
     for (const [id, view] of views) {
-      const { viewId, title, extensionId } = view;
+      const { viewId, title, extensionId, place, context, art, collapsed, hidden, size } = view;
+      const entry = { viewId, title, extensionId, container: place, context, art, collapsed, hidden, size };
       const visible = mask(view.containerWhen) & mask(view.when);
       palette[id] = (palette[id] & visible) >>> 0;
       if (!visible) continue;
+      if (place) places.set(place, places.get(place) | visible);
       visibleViews.add(view);
       // Native placement can differ from the manifest without changing
       // the provider or the context keys controlling view availability.
       const bucket = view.secondary ? secondary : primary;
       if (view.tree) {
-        bucket.push({ viewId, title, extensionId, tree: true });
+        bucket.push({ ...entry, tree: true });
         continue;
       }
       const actions = (menus.get('view/title') ?? [])
@@ -260,8 +263,9 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
         .map(entry => ({ id: entry.command, title: commands.get(entry.command),
           ...viewActions.get(entry.command), ...parseGroup(entry.group) }))
         .sort(compare).map(({ id, title, icon, iconId }) => ({ id, title, icon, iconId }));
-      bucket.push({ viewId, title, extensionId, actions: actions.length ? actions : undefined });
+      bucket.push({ ...entry, actions: actions.length ? actions : undefined });
     }
+    for (const [id, visible] of places) palette[id] = (palette[id] & visible) >>> 0;
     treeChanged?.();
     timelineChanged?.();
     commentsChanged?.();
@@ -269,7 +273,7 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
     if (publishedViews !== serialized) {
       publishedViews = serialized;
       const declared = Array.from(views.values(), view => view.viewId);
-      send({ type: 'secondaryViews', views: secondary, primary, declared });
+      send({ type: 'secondaryViews', views: secondary, primary, declared, containers });
     }
     currentTitle = build('editor/title');
     if (book) {
@@ -309,11 +313,20 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
         if (!visibleViews.has(view)) throw new Error('View is unavailable: ' + view.viewId);
         return view;
       }
-      if (id.startsWith('workbench.view.extension.')) {
-        const view = [...visibleViews].find(view => 'workbench.view.extension.' + view.container === id);
-        if (!view) throw new Error('View container is unavailable: ' + id);
-        return view;
-      }
+    },
+    /** Commands that VS Code adds for each view. An extension's own come first. */
+    findViewCommand(id) {
+      const dot = id.lastIndexOf('.'), op = id.slice(dot + 1);
+      const view = views.get(id.slice(0, dot) + '.focus');
+      if (!view || commands.has(id)) return;
+      if (['open', 'toggleVisibility', 'removeView', 'resetViewLocation'].includes(op)) return { view, op };
+    },
+    /** Whether a command opens a container, or the first view of one in the panel. */
+    findContainer(id) {
+      if (!id.startsWith(containerPrefix)) return;
+      const view = [...visibleViews].find(view => containerPrefix + view.container === id);
+      if (!view) throw new Error('View container is unavailable: ' + id);
+      return view;
     },
     refresh: () => refresh(),
     explorer: event => refresh(event),

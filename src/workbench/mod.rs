@@ -2658,8 +2658,8 @@ enum Sidebar {
     Debug,
     Extensions,
     Testing,
-    Contributed(usize),
-    Tree(usize),
+    /// Views of extensions. `view_locations` knows which.
+    Views,
 }
 #[derive(PartialEq, Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 enum Bottom {
@@ -2673,6 +2673,8 @@ enum Bottom {
 
 #[derive(Clone, Copy)]
 enum Resize {
+    /// Between two views of a container. `view_locations` has the rest.
+    Pane,
     Minimap(minimap::Drag),
     Center(centered::Drag),
     DebugToolbar {
@@ -3036,7 +3038,7 @@ impl Workbench {
             bottom_height: panel_position::DEFAULT_HEIGHT,
             panel_placement: Default::default(),
             secondary: Default::default(),
-            view_locations: Default::default(),
+            view_locations: view_locations::Locations::load(),
             resizing: None,
             tasks: Default::default(),
             terminals: Default::default(),
@@ -3243,11 +3245,10 @@ impl Workbench {
     }
 
     fn show_side(&mut self, side: Sidebar, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(side, Sidebar::Contributed(_) | Sidebar::Tree(_))
-            && !self
-                .view_id(side)
-                .is_some_and(|id| self.view_locations.in_primary(id))
-        {
+        if side == Sidebar::Views {
+            if let Some(view) = self.view_locations.primary.clone() {
+                self.show_view(&view, false, window, cx);
+            }
             return;
         }
         let secondary = self.moved_builtin(side);
@@ -3554,9 +3555,7 @@ impl Workbench {
             }
             "sidebar" => {
                 self.sidebar_visible = !self.sidebar_visible;
-                if self.sidebar_visible && self.view_locations.deferred_primary.is_some() {
-                    self.resume_views(window, cx);
-                }
+                self.load_views();
                 self.sync_panels();
                 self.focus_editor(window, cx);
             }
