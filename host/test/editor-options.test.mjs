@@ -328,6 +328,38 @@ test('selection and mouse settings have the defaults of VS Code and two native c
   await h.stop();
 });
 
+test('settings for definitions and the peek view have the defaults of VS Code and native commands', async t => {
+  const expected = {
+    'gotoLocation.multiple': null, 'gotoLocation.multipleDefinitions': 'peek', 'gotoLocation.multipleTypeDefinitions': 'peek',
+    'gotoLocation.multipleDeclarations': 'peek', 'gotoLocation.multipleImplementations': 'peek', 'gotoLocation.multipleReferences': 'peek',
+    'gotoLocation.alternativeDefinitionCommand': 'editor.action.goToReferences',
+    'gotoLocation.alternativeTypeDefinitionCommand': 'editor.action.goToReferences',
+    'gotoLocation.alternativeDeclarationCommand': 'editor.action.goToReferences',
+    'gotoLocation.alternativeImplementationCommand': '', 'gotoLocation.alternativeReferenceCommand': '',
+    definitionLinkOpensInPeek: false, stablePeek: false, peekWidgetDefaultFocus: 'tree',
+  };
+  const p = project(t);
+  mkdirSync(join(p.root, '.vscode'));
+  writeFileSync(join(p.root, '.vscode', 'settings.json'), JSON.stringify({
+    '[plaintext]': { 'editor.gotoLocation.multipleReferences': 'goto', 'editor.stablePeek': true },
+  }));
+  writeFileSync(join(p.dir, 'names.json'), JSON.stringify(Object.keys(expected)));
+  const h = await run(t, p, async context => {
+    const names = require(context.asAbsolutePath('names.json'));
+    const config = v.workspace.getConfiguration('editor');
+    const defaults = Object.fromEntries(names.map(name => [name, config.inspect(name).defaultValue]));
+    const plain = v.workspace.getConfiguration('editor', { languageId: 'plaintext' });
+    const own = names.filter(name => plain.get(name) !== defaults[name]);
+    const ids = ['editor.action.peekDefinition', 'editor.action.revealDefinitionAside', 'editor.action.referenceSearch.trigger',
+      'editor.gotoNextSymbolFromResult', 'goToNextReference', 'togglePeekWidgetFocus'];
+    const all = await v.commands.getCommands(true);
+    await v.window.showInformationMessage(JSON.stringify({ defaults, own, missing: ids.filter(id => !all.includes(id)) }));
+  });
+  const own = ['gotoLocation.multipleReferences', 'stablePeek'];
+  assert.deepEqual(await h.message(), { defaults: expected, own, missing: [] });
+  await h.stop();
+});
+
 test('whitespace commands await native settings writes and propagate failed updates', async t => {
   const h = await run(t, project(t), async () => {
     const config = v.workspace.getConfiguration('editor');

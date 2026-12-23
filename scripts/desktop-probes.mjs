@@ -282,6 +282,8 @@ export const probes = [
     'Verified text from input methods at every cursor, in selections, pairs, snippets, overtype mode, separate windows and notebook cells.'],
   ['editor', 'LINKED_EDITING', 'smoke/linked_editing.rs',
     'Verified tag names that change together while typing, their undo steps, suggestions, input methods, the command and Escape.'],
+  ['editor', 'PEEK', 'smoke/peek.rs',
+    'Verified definitions and references below a line, their list, preview, keys, mouse and size, F12 through several places, the settings, and extensions that show places.'],
   ['editor', 'TAB_FOCUS', 'smoke/tab_focus.rs',
     'Verified Tab that moves the focus out of editors, cells, separate windows and terminals, its setting, and Tab in a shell.'],
   ['editor', 'LOOKALIKES', 'smoke/lookalikes.rs',

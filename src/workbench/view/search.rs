@@ -547,7 +547,7 @@ impl Workbench {
     }
 
     /// The folder of a file, short enough to tell it from others.
-    fn folder_label(&self, path: &Path) -> Option<String> {
+    pub(super) fn folder_label(&self, path: &Path) -> Option<String> {
         let project = &self.workspace.project;
         let short = match project.folder(path) {
             Some(folder) => path.strip_prefix(&folder.path).unwrap_or(path),

@@ -187,6 +187,7 @@ impl Workbench {
             .children(self.lightbulb_layer(state, cx))
             .children(self.comment_layer(state, cx))
             .children(self.inset_layer(state, cx))
+            .children(self.peek_layer(state, cx))
             .child(guide_layer::layer(
                 state,
                 letters.clone(),

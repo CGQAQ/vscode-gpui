@@ -6,7 +6,7 @@ use gpui::{App, EntityId, WeakEntity};
 use gpui_kit::component::input::{DefinitionProvider, Rope};
 use host::Lookup;
 use lsp_types::LocationLink;
-use std::{cell::RefCell, collections::HashSet, rc::Rc};
+use std::{collections::HashSet, rc::Rc};
 use workspace::resource::{Operation, Origin, Plan, Snapshot};
 
 #[derive(Default)]
@@ -26,8 +26,6 @@ impl Language {
 struct Provider {
     owner: WeakEntity<Workbench>,
     editor: EntityId,
-    // GPUI follows the first link. Keep all links for the native chooser.
-    definitions: Rc<RefCell<Option<Lookup>>>,
 }
 
 impl Provider {
@@ -66,23 +64,18 @@ impl DefinitionProvider for Provider {
         cx: &mut App,
     ) -> Task<Result<Vec<LocationLink>>> {
         let task = self.lookup(Pos::at(text, offset), cx);
-        let cache = self.definitions.clone();
-        cx.spawn(async move |_| {
-            let result = task.await;
-            let links = result.as_ref().map(|r| r.links.clone()).unwrap_or_default();
-            *cache.borrow_mut() = result;
-            Ok(links)
-        })
+        cx.spawn(async move |_| Ok(task.await.map(|r| r.links).unwrap_or_default()))
     }
 }
 
+#[derive(Clone, Debug, PartialEq)]
 pub(super) struct Target {
     pub path: PathBuf,
     pub start: Pos,
     pub end: Pos,
 }
 
-fn target(link: LocationLink) -> Option<Target> {
+pub(super) fn target(link: LocationLink) -> Option<Target> {
     let path = url::Url::parse(link.target_uri.as_str())
         .ok()?
         .to_file_path()
@@ -103,25 +96,17 @@ impl Workbench {
         let provider = Rc::new(Provider {
             owner: cx.weak_entity(),
             editor: editor.entity_id(),
-            definitions: Default::default(),
         });
         editor.update(cx, |state, _| {
             let lsp = state.lsp_mut();
             lsp.definition_provider = Some(provider.clone());
-            lsp.show_document = Some(Rc::new(move |params, window, cx| {
-                if let Some(result) = provider.definitions.borrow().as_ref()
-                    && result.links.first().is_some_and(|link| {
-                        link.target_uri == params.uri
-                            && Some(link.target_selection_range) == params.selection
-                    })
-                {
-                    let mut result = result.clone();
-                    result.id = None;
-                    let owner = provider.owner.clone();
-                    window.defer(cx, move |window, cx| {
-                        let _ = owner.update(cx, |wb, cx| wb.lookup_result(result, window, cx));
-                    });
-                }
+            // GPUI would follow the first link. Settings decide about them all.
+            lsp.show_document = Some(Rc::new(move |_, window, cx| {
+                let owner = provider.owner.clone();
+                window.defer(cx, move |window, cx| {
+                    let at = window.mouse_position();
+                    let _ = owner.update(cx, |wb, cx| wb.go_to_click(at, false, cx));
+                });
                 true
             }));
         });
@@ -172,25 +157,8 @@ impl Workbench {
                     let _ = tx.try_send(result);
                 }
             }
-            return;
-        }
-        if !current {
-            return;
-        }
-        let targets: Vec<_> = result.links.into_iter().filter_map(target).collect();
-        if targets.is_empty() {
-            self.message("info", "No matching locations found.", cx);
-        } else if targets.len() == 1 && result.feature != "references" {
-            self.go_to_target(&targets[0], window, cx);
         } else {
-            self.pick(
-                Picker::Locations {
-                    targets,
-                    references: result.feature == "references",
-                },
-                window,
-                cx,
-            );
+            self.places_found(result, window, cx);
         }
     }
 

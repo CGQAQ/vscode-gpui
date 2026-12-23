@@ -45,6 +45,7 @@ mod folding;
 mod fonts;
 pub(crate) mod frame;
 mod gallery;
+mod goto;
 mod group_merge;
 mod group_navigation;
 mod group_sizing;
@@ -83,6 +84,7 @@ mod output;
 mod panel_position;
 mod parts;
 mod paste;
+mod peek;
 mod picker;
 mod placement;
 mod problems;
@@ -2789,10 +2791,57 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (linked_editing::CANCEL, "Stop Linked Editing", ""),
     ("editor.action.openLink", "Open Link", ""),
     ("definition", "Go to Definition", "f12"),
+    (
+        "editor.action.revealDefinitionAside",
+        "Open Definition to the Side",
+        "cmd-k f12",
+    ),
+    (
+        "editor.action.peekDefinition",
+        "Peek Definition",
+        if cfg!(target_os = "linux") {
+            "ctrl-shift-f10"
+        } else {
+            "alt-f12"
+        },
+    ),
     ("declaration", "Go to Declaration", ""),
+    ("editor.action.peekDeclaration", "Peek Declaration", ""),
     ("typeDefinition", "Go to Type Definition", ""),
+    (
+        "editor.action.peekTypeDefinition",
+        "Peek Type Definition",
+        "",
+    ),
     ("implementation", "Go to Implementations", "cmd-f12"),
+    (
+        "editor.action.peekImplementation",
+        "Peek Implementations",
+        "cmd-shift-f12",
+    ),
     ("references", "Go to References", "shift-f12"),
+    (
+        "editor.action.referenceSearch.trigger",
+        "Peek References",
+        "",
+    ),
+    (goto::NEXT, "Go to Next Symbol from Result", ""),
+    (goto::CANCEL, "Cancel Going to Symbols from Result", ""),
+    (
+        "togglePeekWidgetFocus",
+        "Switch Between Preview and List of the Peek View",
+        "cmd-k f2",
+    ),
+    ("goToNextReference", "Go to Next Reference", ""),
+    ("goToPreviousReference", "Go to Previous Reference", ""),
+    ("closeReferenceSearch", "Close Peek View", ""),
+    ("revealReference", "Go to Selected Reference", ""),
+    (
+        "openReferenceToSide",
+        "Open Selected Reference to the Side",
+        "",
+    ),
+    ("openReference", "Open Selected Reference", ""),
     ("renameSymbol", "Rename Symbol", "f2"),
     ("codeAction", "Quick Fix…", code_actions::FIX_KEY),
     (code_actions::REFACTOR, "Refactor…", "ctrl-shift-r"),
@@ -3004,6 +3053,7 @@ enum Resize {
     },
     Secondary,
     Panel(panel_position::Drag),
+    Peek(peek::Drag),
     Section(explorer::sections::Drag),
 }
 
@@ -3135,6 +3185,9 @@ pub struct Workbench {
     navigation: navigation::Navigation,
     tab_focus: tab_focus::TabFocus,
     finders: finder::Finders,
+    goto: goto::Goto,
+    peek: Option<peek::Peek>,
+    peek_layout: peek::Layout,
     frame: frame::Frame,
     menu_bar: view::menu_bar::MenuBar,
     sidebar: Sidebar,
@@ -3343,6 +3396,9 @@ impl Workbench {
             navigation: Default::default(),
             tab_focus: Default::default(),
             finders: finder::Finders::new(cx),
+            goto: Default::default(),
+            peek: None,
+            peek_layout: peek::Layout::load(),
             frame: Default::default(),
             menu_bar: view::menu_bar::MenuBar::new(cx),
             sidebar: Sidebar::Explorer,
@@ -3657,7 +3713,7 @@ impl Workbench {
         if self.picker.is_some() {
             self.dismiss(window, cx);
         }
-        if self.quick_diff_refuses(cmd.0, window, cx) {
+        if self.quick_diff_refuses(cmd.0, window, cx) || self.peek_refuses(cmd.0, window, cx) {
             cx.propagate();
             return;
         }
@@ -4014,8 +4070,7 @@ impl Workbench {
                     editor.update(cx, |s, cx| s.set_soft_wrap(self.wrap, window, cx));
                 }
             }
-            "definition" | "declaration" | "typeDefinition" | "implementation" | "references"
-            | "renameSymbol" => self.language_command(cmd.0, cx),
+            "renameSymbol" => self.language_command(cmd.0, cx),
             "hover" => self.show_hover(&Value::Null, false, cx),
             id if hovers::keys::handles(id) => {
                 self.hover_command(id, &Value::Null, window, cx);
@@ -4028,6 +4083,8 @@ impl Workbench {
             }
             linked_editing::START => self.link_names(cx),
             linked_editing::CANCEL => self.unlink_names(cx),
+            id if goto::handles(id) => self.go_command(id, window, cx),
+            id if peek::handles(id) => self.peek_command(id, window, cx),
             "editor.showCallHierarchy" | "editor.showTypeHierarchy" => {
                 if self.active_path().is_some() && self.host.is_some() {
                     self.execute(cmd.0);

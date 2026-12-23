@@ -27,6 +27,7 @@ pub(super) mod menu_bar;
 mod open_editors_view;
 mod outline_view;
 mod panel;
+mod peek_view;
 pub(super) mod pointer;
 pub(super) mod preferences;
 mod problem_list;
@@ -2507,6 +2508,8 @@ impl Render for Workbench {
         self.sync_folding(window, cx);
         self.sync_sticky(cx);
         self.sync_lenses(cx);
+        self.sync_symbols(cx);
+        self.sync_peek(window, cx);
         self.sync_editor_spacers(cx);
         self.sync_document_links(cx);
         self.sync_blame(false, cx);
@@ -2671,6 +2674,9 @@ impl Render for Workbench {
                             [f32::from(e.position.x), f32::from(e.position.y)],
                             window,
                         ),
+                        Resize::Peek(drag) => {
+                            this.drag_peek(drag, e.position);
+                        }
                         Resize::Divider {
                             gap,
                             stacked,
@@ -2691,13 +2697,10 @@ impl Render for Workbench {
             }))
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    if matches!(
-                        this.resizing.take(),
-                        Some(Resize::Center(_) | Resize::Minimap(_))
-                    ) {
-                        cx.notify();
-                    }
+                cx.listener(|this, _, _, cx| match this.resizing.take() {
+                    Some(Resize::Center(_) | Resize::Minimap(_)) => cx.notify(),
+                    Some(Resize::Peek(_)) => this.keep_peek_layout(cx),
+                    _ => {}
                 }),
             )
             .children(self.titlebar(window, cx))

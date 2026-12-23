@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.377.0
+
+Several definitions, references or implementations now open below the line instead of in a list at the top of the window. The view shows a file on the left and all places on the right. Move through the list with the arrow keys, press Enter to go to a place, and Escape to close the view. Drag its edges to change its size.
+
+Press Alt+F12, or Ctrl+Shift+F10 on Linux, to peek at a definition. Commands to peek at declarations, type definitions, implementations and references are in the Command Palette and in the menu of the editor under **Peek**. Ctrl+K F12, or Ctrl+Alt and a click, opens a definition to the side. Ctrl+click now works at once, also before the name is underlined.
+
+F4 and Shift+F4 go to the next and previous place and take the view along. If you set `editor.gotoLocation.multipleDefinitions` to `goto`, no view opens. The status bar then says which place you are at, and F12 leads to the next one.
+
+Go to Definition on the definition itself now shows the references, as in VS Code. You can choose another command for it, or none. The [guide to definitions and references](docs/definitions.md) lists the keys and settings.
+
+Messages now name what was not found, such as "No definition found for 'name'". Extensions can show places of their own in the same view.
+
 ## 0.376.0
 
 The editor now puts a box around characters that look like others, such as a Cyrillic `а` in an English word, and around characters that nobody can see, such as a zero-width space. Letters of other languages have no box if the rest of their word belongs to that language, or if they are usual in the language of your system.

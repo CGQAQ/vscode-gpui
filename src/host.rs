@@ -107,8 +107,11 @@ pub struct FileDecoration {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct Lookup {
-    pub id: Option<u64>,
+    #[serde(default)]
     pub feature: String,
+    pub id: Option<u64>,
+    /// The question of a command. A hover has an `id` instead.
+    pub ask: Option<u64>,
     pub path: PathBuf,
     pub version: u64,
     #[serde(rename = "debugContext")]
@@ -117,6 +120,24 @@ pub struct Lookup {
     pub hovers: Vec<Hover>,
     #[serde(default)]
     pub links: Vec<lsp_types::LocationLink>,
+    /// Which link the first extension named first.
+    #[serde(default)]
+    pub best: usize,
+    /// The word at the position, for messages.
+    pub word: Option<String>,
+}
+
+/// Places that an extension wants to show for a position in a file.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShowLocations {
+    pub path: PathBuf,
+    pub position: Pos,
+    pub links: Vec<lsp_types::LocationLink>,
+    pub best: usize,
+    pub multiple: Option<String>,
+    pub no_results: Option<String>,
+    pub peek: bool,
 }
 
 /// What one extension says about a place.
@@ -1388,6 +1409,16 @@ pub enum Event {
     CodeActions(CodeActions),
     EditorFeatures {
         contexts: EditorFeatures,
+    },
+    ShowLocations {
+        request_id: u64,
+        #[serde(flatten)]
+        shown: ShowLocations,
+    },
+    FindReferences {
+        request_id: u64,
+        path: PathBuf,
+        position: Pos,
     },
     FileOperationReview {
         session: u64,

@@ -81,6 +81,7 @@ import { outputCommands } from './output.mjs';
 import { createUI } from './ui.mjs';
 import { openWelcomeLink } from './views-welcome.mjs';
 import { windowCommands } from './window-commands.mjs';
+import { locationCommands, showLocations } from './locations.mjs';
 import { sharedWorkspace } from './workspace.mjs';
 
 // The upstream console forwarder replaces both stream.write methods. Preserve
@@ -449,6 +450,7 @@ async function execute(id, args = [], current) {
   if (id === 'scm.openChanges') return scm.action({ op: 'compare' });
   if (testing.commands.has(id)) return testing.action({ op: testing.commands.get(id), args });
   if (inlineActions.has(id)) return send({ type: 'inlineAction', action: inlineActions.get(id) });
+  if (locationCommands.has(id)) return showLocations(id, args, request);
   if (identity.commands.some(command => command.id === id)) return identity.run(id);
   if (id === shareCommand) return share.share(false);
   if (id === 'editor.action.insertSnippet') return docs.insertSnippet(args[0]);
@@ -668,7 +670,7 @@ const services = {
       'workbench.action.terminal.newWithProfile', 'workbench.action.terminal.showQuickFixes', 'workbench.action.terminal.triggerSuggest', ...terminalFind,
       'editor.action.formatDocument', 'editor.action.formatSelection', 'editor.action.formatChanges', 'editor.action.format', 'workbench.action.editor.changeEOL', 'workbench.action.editor.changeEncoding',
       ...indentationCommands, ...cursorCommands, ...movementCommands, ...editorPickers, ...editorZoom, ...whitespaceCommands, ...editorViewCommands,
-      ...foldingCommands, ...hierarchyCommands,
+      ...foldingCommands, ...hierarchyCommands, ...locationCommands,
       'editor.action.openLink',
       'editor.action.pasteAs', 'editor.action.pasteAsText',
       ...lineCommands, ...editorCommands, ...nativeCommands, 'workbench.action.files.saveAll', 'tab', 'workbench.action.quickOpen',

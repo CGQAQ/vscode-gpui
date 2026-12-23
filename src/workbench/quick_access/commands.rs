@@ -158,6 +158,7 @@ impl Workbench {
             || (code_actions::handles(id) && !self.code_actions.allows(id))
             || quick_diff::needs_view(id)
             || (diff && quick_diff::handles(id))
+            || peek::view_only(id)
             || explorer::compact(id).is_some()
             || !self.partial_available(id)
             || !self.merge_available(id)

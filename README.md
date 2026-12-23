@@ -1139,6 +1139,7 @@ On Windows, use **Ctrl** for **⌘**, **Shift** for **⇧**, **Alt** for **⌥**
 | Trigger Suggest | ⌃Space |
 | Show or focus a hover | ⌘K then ⌘I, or rest the pointer on a symbol |
 | Go to Definition / Implementations | F12 or ⌘-click / ⌘F12 |
+| Peek Definition | ⌥F12 |
 | Go to References | ⇧F12 |
 | Rename Symbol / Quick Fix | F2 / ⌘. |
 | Change Language Mode | ⌘K then M, or click the language in the status bar |
@@ -1178,7 +1179,7 @@ Use **Go → Show Call Hierarchy** (⌃⇧H) or **Show Type Hierarchy** on a sym
 
 Press **F2** on a symbol to enter a new name. If an extension offers name suggestions, choose **Suggest Names** or press **Control+Space**. Some extensions also suggest names automatically. Click a name or use **↑** and **↓** followed by **Enter**. Typing returns to your own name. **Stop** cancels generation and **Escape** closes Rename Symbol.
 
-Language commands require a loaded extension that provides the feature for the current file. Use **Go** for declarations and type definitions. Filter multiple targets by file name or position. A rename or quick fix that changes several files leaves each changed tab open for review. For extension edits that insert snippets, type in a highlighted field to change its linked occurrences and press **Tab** to advance. Save individually with **⌘S** or use **Save All** with **⌥⌘S**.
+Language commands require a loaded extension that provides the feature for the current file. Use **Go** for declarations and type definitions. Several targets open [below the line](docs/definitions.md), with their text and a list. A rename or quick fix that changes several files leaves each changed tab open for review. For extension edits that insert snippets, type in a highlighted field to change its linked occurrences and press **Tab** to advance. Save individually with **⌘S** or use **Save All** with **⌥⌘S**.
 
 Extensions can create, move and delete files alongside text edits. File operations take effect on disk. Text edits stay in their tabs until saved. A rename keeps your unsaved changes. Review deletion and replacement requests in **Confirm Workspace Edit**. Canceling any request leaves the batch unapplied.
 

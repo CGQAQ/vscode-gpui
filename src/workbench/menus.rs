@@ -225,6 +225,7 @@ impl Contributions {
                     || wb.filter_tab(&event.keystroke, window, cx)
                     || wb.snippet_key(&event.keystroke, window, cx)
                     || wb.tab_focus_key(&event.keystroke, window, cx)
+                    || wb.peek_key(&event.keystroke, window, cx)
                     || wb.extension_key(&event.keystroke, window, cx)
                     || wb.problem_key(&event.keystroke, window, cx)
                     // Input's own arrow keys run before view key listeners.
@@ -619,7 +620,32 @@ impl Workbench {
                         menu = menu.menu(*title, Box::new(Cmd(id)));
                     }
                 }
-                menu = menu.separator();
+                menu = menu
+                    .submenu(
+                        "Peek",
+                        NativeMenu::new()
+                            .menu(
+                                "Peek Definition",
+                                Box::new(Cmd("editor.action.peekDefinition")),
+                            )
+                            .menu(
+                                "Peek Declaration",
+                                Box::new(Cmd("editor.action.peekDeclaration")),
+                            )
+                            .menu(
+                                "Peek Type Definition",
+                                Box::new(Cmd("editor.action.peekTypeDefinition")),
+                            )
+                            .menu(
+                                "Peek Implementations",
+                                Box::new(Cmd("editor.action.peekImplementation")),
+                            )
+                            .menu(
+                                "Peek References",
+                                Box::new(Cmd("editor.action.referenceSearch.trigger")),
+                            ),
+                    )
+                    .separator();
             }
             let menu = input::default_context_menu(menu, capabilities);
             menu.menu("Paste As...", Box::new(Cmd("pasteAs")))

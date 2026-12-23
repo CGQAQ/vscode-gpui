@@ -256,6 +256,7 @@ impl Keys {
                 .chain(wb.search_context(window, cx))
                 .chain(wb.comparison_context())
                 .chain(wb.quick_diff_context())
+                .chain(wb.peek_context(window, cx))
                 .collect(),
             diff: wb.diff_uri().is_some(),
             snippet: doc.is_some_and(|d| d.snippet.is_some()),
@@ -674,7 +675,14 @@ pub(in crate::workbench) fn alias(id: &str) -> Option<&'static str> {
         "editor.debug.action.toggleBreakpoint" => "debug.toggle",
         "workbench.debug.viewlet.action.addFunctionBreakpointAction" => "debug.functionAdd",
         "editor.action.toggleWordWrap" => "wrap",
-        "editor.action.goToDeclaration" | "editor.action.revealDeclaration" => "declaration",
+        // The name of Go to Definition before VS Code knew about declarations.
+        "editor.action.goToDeclaration" => "definition",
+        "editor.action.openDeclarationToTheSide" => "editor.action.revealDefinitionAside",
+        "editor.action.previewDeclaration" => "editor.action.peekDefinition",
+        "editor.action.revealDeclaration" => "declaration",
+        "closeReferenceSearchEditor" => "closeReferenceSearch",
+        "goToNextReferenceFromEmbeddedEditor" => "goToNextReference",
+        "goToPreviousReferenceFromEmbeddedEditor" => "goToPreviousReference",
         "editor.action.goToTypeDefinition" => "typeDefinition",
         "editor.action.goToImplementation" => "implementation",
         "workbench.action.editor.changeLanguageMode" => "languageMode",

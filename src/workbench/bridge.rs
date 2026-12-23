@@ -940,6 +940,18 @@ impl Workbench {
             Event::HoverChanged { key, hover } => self.hover_changed(key, hover, cx),
             Event::CodeActions(found) => self.code_actions_found(found, cx),
             Event::EditorFeatures { contexts } => self.set_editor_features(contexts, cx),
+            Event::ShowLocations { request_id, shown } => {
+                let ok = self.show_locations(shown, window, cx);
+                self.reply(request_id, ok, Value::Null);
+            }
+            Event::FindReferences {
+                request_id,
+                path,
+                position,
+            } => {
+                let ok = self.find_references(&path, position, window, cx);
+                self.reply(request_id, ok, Value::Null);
+            }
             Event::FileOperationReview {session} => self.explorer.review(session),
             Event::FileOperationReady {session,changes,error} => {
                 self.finish_file_operation(session, changes, error, window, cx)?;

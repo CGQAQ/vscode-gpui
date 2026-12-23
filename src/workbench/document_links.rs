@@ -267,7 +267,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.is_on_quick_diff(event.position) {
+        if self.is_on_quick_diff(event.position) || self.is_on_peek(event.position) {
             return;
         }
         if event.button == MouseButton::Left
@@ -300,6 +300,10 @@ impl Workbench {
                 cx.stop_propagation();
                 return;
             }
+            // GPUI follows a name only after it has been underlined. A quick
+            // click comes before that.
+            let (at, side) = (event.position, event.modifiers.alt);
+            cx.defer_in(window, move |app, _, cx| app.go_to_click(at, side, cx));
         }
         self.gutter_down(event, window, cx);
     }

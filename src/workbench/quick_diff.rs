@@ -540,6 +540,7 @@ impl Workbench {
             w,
             cx,
         );
+        self.close_peek(w, cx);
         self.quick_diff = Some(QuickDiff {
             tab: id,
             path,

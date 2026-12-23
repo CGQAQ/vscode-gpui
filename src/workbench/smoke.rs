@@ -378,6 +378,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = hovers_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_PEEK_PROBE").is_some() {
+        let launch = peek_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_SUGGESTIONS_PROBE").is_some() {
         let launch = suggestions_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1420,6 +1424,8 @@ mod pairs_probe;
 mod panel_icon_probe;
 #[path = "smoke/parts.rs"]
 mod parts_probe;
+#[path = "smoke/peek.rs"]
+mod peek_probe;
 #[path = "smoke/places.rs"]
 mod places_probe;
 #[path = "smoke/ports.rs"]
@@ -2039,6 +2045,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_HOVERS_PROBE").is_some() {
         hovers_probe::exercise(handle, &view, cx, draw, key, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_PEEK_PROBE").is_some() {
+        peek_probe::exercise(&view, cx, draw, key, drag, modified_click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_SUGGESTIONS_PROBE").is_some() {
@@ -11818,14 +11828,20 @@ async fn exercise(
     draw(cx, "hover");
     key(cx, "escape");
     key(cx, "f12");
-    wait_for!(|a: &Workbench, _: &App| matches!(
-        a.picker,
-        Some(Picker::Locations {
-            references: false,
-            ..
-        })
-    ) && a.choices.len() == 2);
+    let peeks = |app: &Workbench, title: &str| {
+        let peek = app.peek.as_ref();
+        peek.is_some_and(|peek| peek.title == title && peek.places.list.len() == 2)
+    };
+    wait_for!(|a: &Workbench, _: &App| peeks(a, "Definitions"));
     draw(cx, "definitions");
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            // The nearest place is in this file.
+            let list = &app.peek.as_ref().unwrap().places.list;
+            let ix = list.iter().position(|place| place.path == target);
+            app.select_reference(ix.unwrap(), w, cx);
+        })
+        .unwrap();
     key(cx, "enter");
     wait_for!(|a: &Workbench, _: &App| a.active_path() == Some(target.as_path()));
     view.read_with(cx, |app, cx| {
@@ -11833,15 +11849,15 @@ async fn exercise(
         assert_eq!(editor.selected_range(), 5..8);
     });
     key(cx, "cmd-w");
-    key(cx, "shift-f12");
-    wait_for!(|a: &Workbench, _: &App| matches!(
-        a.picker,
-        Some(Picker::Locations {
-            references: true,
-            ..
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            app.command(&Cmd("editor.action.referenceSearch.trigger"), w, cx);
         })
-    ) && a.choices.len() == 2);
+        .unwrap();
+    wait_for!(|a: &Workbench, _: &App| peeks(a, "References"));
+    draw(cx, "references");
     key(cx, "escape");
+    view.read_with(cx, |app, _| assert!(app.peek.is_none()));
     key(cx, "f2");
     wait_for!(
         |a: &Workbench, cx: &App| a.query.read(cx).value().as_ref() == "ABC" && a.picker.is_some()

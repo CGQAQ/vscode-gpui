@@ -26,6 +26,7 @@ const toggles = new Set([
   'terminal.integrated.fontLigatures.enabled', 'editor.guides.indentation', 'editor.guides.highlightActiveBracketPair',
   'editor.bracketPairColorization.enabled', 'editor.bracketPairColorization.independentColorPoolPerBracketType',
   'editor.occurrencesHighlightFromAllProviders', 'editor.formatOnSave', 'editor.formatOnPaste',
+  'editor.definitionLinkOpensInPeek', 'editor.stablePeek',
   'editor.codeActions.triggerOnFocusChange', 'files.autoSaveWorkspaceFilesOnly', 'files.autoSaveWhenNoErrors',
   'files.trimTrailingWhitespace', 'files.trimTrailingWhitespaceInRegexAndStrings', 'files.insertFinalNewline',
   'files.trimFinalNewlines', 'files.readonlyFromPermissions',
@@ -112,6 +113,9 @@ const ranges = new Map([
 ]);
 const weights = ['normal', 'bold', ...[1, 2, 3, 4, 5, 6, 7, 8, 9].flatMap(n => [n * 100, String(n * 100)])];
 const closing = ['always', 'languageDefined', 'beforeWhitespace', 'never'];
+const goingCommands = ['', ...['referenceSearch.trigger', 'goToReferences', 'peekImplementation', 'goToImplementation',
+  'peekTypeDefinition', 'goToTypeDefinition', 'peekDeclaration', 'revealDeclaration', 'peekDefinition',
+  'revealDefinitionAside', 'revealDefinition'].map(name => 'editor.action.' + name)];
 const variants = new Map([
   ['editor.autoIndent', ['none', 'keep', 'brackets', 'advanced', 'full']],
   ['editor.autoClosingBrackets', closing], ['editor.autoClosingQuotes', closing], ['editor.autoClosingComments', closing],
@@ -143,6 +147,11 @@ const variants = new Map([
   ['editor.hover.enabled', ['on', 'off', 'onKeyboardModifier']], ['editor.lightbulb.enabled', ['off', 'onCode', 'on']],
   ['editor.suggest.selectionMode', ['always', 'never', 'whenTriggerCharacter', 'whenQuickSuggestion']],
   ['editor.occurrencesHighlight', ['off', 'singleFile', 'multiFile']],
+  ...['', 'Definitions', 'TypeDefinitions', 'Declarations', 'Implementations', 'References']
+    .map(name => ['editor.gotoLocation.multiple' + name, ['peek', 'gotoAndPeek', 'goto']]),
+  ...['Definition', 'TypeDefinition', 'Declaration', 'Implementation', 'Reference']
+    .map(name => ['editor.gotoLocation.alternative' + name + 'Command', goingCommands]),
+  ['editor.peekWidgetDefaultFocus', ['tree', 'editor']],
   ['workbench.editor.openSideBySideDirection', ['right', 'down']],
   ['workbench.editor.openPositioning', ['left', 'right', 'first', 'last']],
   ['workbench.editor.navigationScope', ['default', 'editorGroup', 'editor']],

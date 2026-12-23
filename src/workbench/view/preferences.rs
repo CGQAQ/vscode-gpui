@@ -32,6 +32,67 @@ macro_rules! suggest_kind {
     };
 }
 
+/// What a command does with several places.
+macro_rules! several_places {
+    ($key:literal, $title:literal, $command:literal) => {
+        Setting {
+            key: $key,
+            title: concat!("Editor · Go to Location: ", $title),
+            help: concat!(
+                "What ",
+                $command,
+                " does with several places. It can show them below the line, go to the first one, or do both. After going, F12 leads to the next one."
+            ),
+            values: &["peek", "gotoAndPeek", "goto"],
+        }
+    };
+}
+
+/// What a command does when it leads to where the cursor is.
+macro_rules! other_command {
+    ($key:literal, $title:literal, $command:literal, $values:ident) => {
+        Setting {
+            key: $key,
+            title: concat!("Editor · Go to Location: ", $title),
+            help: concat!(
+                "The command that runs instead when the cursor is already where ",
+                $command,
+                " leads."
+            ),
+            values: $values,
+        }
+    };
+}
+
+const REFERENCES_FIRST: &[&str] = &[
+    "editor.action.goToReferences",
+    "\"\"",
+    "editor.action.referenceSearch.trigger",
+    "editor.action.peekImplementation",
+    "editor.action.goToImplementation",
+    "editor.action.peekTypeDefinition",
+    "editor.action.goToTypeDefinition",
+    "editor.action.peekDeclaration",
+    "editor.action.revealDeclaration",
+    "editor.action.peekDefinition",
+    "editor.action.revealDefinitionAside",
+    "editor.action.revealDefinition",
+];
+const NOTHING_FIRST: &[&str] = &[
+    "\"\"",
+    "editor.action.referenceSearch.trigger",
+    "editor.action.goToReferences",
+    "editor.action.peekImplementation",
+    "editor.action.goToImplementation",
+    "editor.action.peekTypeDefinition",
+    "editor.action.goToTypeDefinition",
+    "editor.action.peekDeclaration",
+    "editor.action.revealDeclaration",
+    "editor.action.peekDefinition",
+    "editor.action.revealDefinitionAside",
+    "editor.action.revealDefinition",
+];
+
 // The first entry is the built-in default.
 const CURSORS: &[&str] = &[
     "line",
@@ -1811,6 +1872,79 @@ const SETTINGS: &[Setting] = &[
         title: "Editor · Links",
         help: "Underline links and open them with Ctrl+click or Cmd+click.",
         values: &["true", "false"],
+    },
+    several_places!(
+        "editor.gotoLocation.multipleDefinitions",
+        "Multiple Definitions",
+        "Go to Definition"
+    ),
+    several_places!(
+        "editor.gotoLocation.multipleDeclarations",
+        "Multiple Declarations",
+        "Go to Declaration"
+    ),
+    several_places!(
+        "editor.gotoLocation.multipleTypeDefinitions",
+        "Multiple Type Definitions",
+        "Go to Type Definition"
+    ),
+    several_places!(
+        "editor.gotoLocation.multipleImplementations",
+        "Multiple Implementations",
+        "Go to Implementations"
+    ),
+    several_places!(
+        "editor.gotoLocation.multipleReferences",
+        "Multiple References",
+        "Go to References"
+    ),
+    other_command!(
+        "editor.gotoLocation.alternativeDefinitionCommand",
+        "Alternative Definition Command",
+        "Go to Definition",
+        REFERENCES_FIRST
+    ),
+    other_command!(
+        "editor.gotoLocation.alternativeDeclarationCommand",
+        "Alternative Declaration Command",
+        "Go to Declaration",
+        REFERENCES_FIRST
+    ),
+    other_command!(
+        "editor.gotoLocation.alternativeTypeDefinitionCommand",
+        "Alternative Type Definition Command",
+        "Go to Type Definition",
+        REFERENCES_FIRST
+    ),
+    other_command!(
+        "editor.gotoLocation.alternativeImplementationCommand",
+        "Alternative Implementation Command",
+        "Go to Implementations",
+        NOTHING_FIRST
+    ),
+    other_command!(
+        "editor.gotoLocation.alternativeReferenceCommand",
+        "Alternative Reference Command",
+        "Go to References",
+        NOTHING_FIRST
+    ),
+    Setting {
+        key: "editor.definitionLinkOpensInPeek",
+        title: "Editor · Definition Link Opens in Peek",
+        help: "Show the definition below the line after a Ctrl+click or Cmd+click on a name.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "editor.stablePeek",
+        title: "Editor · Stable Peek",
+        help: "Keep the peek view open after Escape and after a double-click in its preview.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "editor.peekWidgetDefaultFocus",
+        title: "Editor · Peek Widget Default Focus",
+        help: "Start in the list of the peek view or in its preview.",
+        values: &["tree", "editor"],
     },
     Setting {
         key: "editor.codeLens",

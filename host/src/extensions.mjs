@@ -453,6 +453,15 @@ export async function setup(workspace, roots, report) {
     emptySelectionClipboard: true, multiCursorPaste: 'spread', autoIndentOnPaste: false, autoIndentOnPasteWithinString: true,
     formatOnPaste: false,
   };
+  const going = {
+    'gotoLocation.multiple': null, 'gotoLocation.multipleDefinitions': 'peek', 'gotoLocation.multipleTypeDefinitions': 'peek',
+    'gotoLocation.multipleDeclarations': 'peek', 'gotoLocation.multipleImplementations': 'peek', 'gotoLocation.multipleReferences': 'peek',
+    'gotoLocation.alternativeDefinitionCommand': 'editor.action.goToReferences',
+    'gotoLocation.alternativeTypeDefinitionCommand': 'editor.action.goToReferences',
+    'gotoLocation.alternativeDeclarationCommand': 'editor.action.goToReferences',
+    'gotoLocation.alternativeImplementationCommand': '', 'gotoLocation.alternativeReferenceCommand': '',
+    definitionLinkOpensInPeek: false, stablePeek: false, peekWidgetDefaultFocus: 'tree',
+  };
   const letters = {
     'unicodeHighlight.nonBasicASCII': 'inUntrustedWorkspace', 'unicodeHighlight.invisibleCharacters': true,
     'unicodeHighlight.ambiguousCharacters': true, 'unicodeHighlight.includeComments': 'inUntrustedWorkspace',
@@ -468,7 +477,7 @@ export async function setup(workspace, roots, report) {
     'experimental.showMoves': false, 'experimental.showEmptyDecorations': true,
   };
   for (const [key, value] of Object.entries(comparing)) defaults['diffEditor.' + key] = value;
-  for (const [key, value] of Object.entries({ ...scrolling, ...lines, ...selecting, ...finding, ...copying, ...letters })) defaults['editor.' + key] = value;
+  for (const [key, value] of Object.entries({ ...scrolling, ...lines, ...selecting, ...finding, ...copying, ...letters, ...going })) defaults['editor.' + key] = value;
   for (const group of ['workbench.list.', 'terminal.integrated.']) {
     Object.assign(defaults, {
       [group + 'mouseWheelScrollSensitivity']: 1, [group + 'fastScrollSensitivity']: 5, [group + 'smoothScrolling']: false,
@@ -553,7 +562,7 @@ export async function setup(workspace, roots, report) {
   const resourceKeys = new Set([
     ...Object.keys(saving), ...Object.keys(outline).filter(key => /^outline\.(show|collapse)/.test(key)),
     ...Object.keys(minimap).map(key => 'editor.minimap.' + key),
-    ...Object.keys({ ...typing, ...cursor, ...suggesting, ...hovering, ...brackets, ...fonts, ...scrolling, ...lines, ...selecting, ...copying, ...letters }).map(key => 'editor.' + key),
+    ...Object.keys({ ...typing, ...cursor, ...suggesting, ...hovering, ...brackets, ...fonts, ...scrolling, ...lines, ...selecting, ...copying, ...letters, ...going }).map(key => 'editor.' + key),
     ...Object.keys(comparing).map(key => 'diffEditor.' + key),
     'editor.stickyScroll.enabled', 'editor.stickyScroll.defaultModel',
     'editor.stickyScroll.maxLineCount', 'editor.stickyScroll.scrollWithEditor',

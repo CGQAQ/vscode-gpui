@@ -5,6 +5,7 @@ import { Range } from 'vs/editor/common/core/range.js';
 import { Selection } from 'vs/editor/common/core/selection.js';
 import { createRenameSuggestions } from './rename-suggestions.mjs';
 import { createProviderCommands } from './provider-commands.mjs';
+import { sortedPlaces, wordAt } from './locations.mjs';
 import { debugExpression } from './debug/hover.mjs';
 import { createHierarchies } from './hierarchies.mjs';
 import { createEditorProviders } from './editor-providers.mjs';
@@ -110,7 +111,16 @@ export function createLanguage({
     actionKinds.delete(handle);
   }
 
-  async function query(feature, handles, uri, pos, token) {
+  // A name with one use leads there from its declaration, instead of asking
+  // which of the two places is meant.
+  async function references(handle, uri, pos, compact, token) {
+    const all = await features.$provideReferences(handle, uri, pos, { includeDeclaration: true }, token);
+    if (!compact || all?.length !== 2) return all;
+    const uses = await features.$provideReferences(handle, uri, pos, { includeDeclaration: false }, token);
+    return uses?.length === 1 ? uses : all;
+  }
+
+  async function query(feature, handles, uri, pos, token, compact) {
     const results = await Promise.allSettled(handles.map(async handle => {
       switch (feature) {
         case 'hover': {
@@ -122,7 +132,7 @@ export function createLanguage({
         case 'declaration': return features.$provideDeclaration(handle, uri, pos, token);
         case 'typeDefinition': return features.$provideTypeDefinition(handle, uri, pos, token);
         case 'implementation': return features.$provideImplementation(handle, uri, pos, token);
-        case 'references': return features.$provideReferences(handle, uri, pos, { includeDeclaration: true }, token);
+        case 'references': return references(handle, uri, pos, compact, token);
       }
     }));
     // One faulty extension must not suppress another extension's answers.
@@ -216,7 +226,7 @@ export function createLanguage({
     for (const preview of previews.values()) if (!preview.current()) preview.source.cancel();
   }
   async function language(event, debug) {
-    const { feature, id, path, version, position, anchor = position, character, debugContext } = event;
+    const { feature, id, ask, compact, path, version, position, anchor = position, character, debugContext } = event;
     if (feature === 'formatOnType') return editorProviders.typed(path, version, position, character);
     const doc = docs.get(path);
     // Capture the selection before activation. An extension may take time to
@@ -230,7 +240,7 @@ export function createLanguage({
         next.model === doc.model && next.languageId === doc.languageId && next.text === doc.text &&
         (!before || sameSelections(before, selections(next)));
     };
-    const reply = { type: 'lookup', id, feature, path, version };
+    const reply = { type: 'lookup', id, ask, feature, path, version };
     const lookup = !autoInsert && feature !== 'renameSymbol' && feature !== 'codeAction';
     const source = id != null ? new CancellationTokenSource() : undefined;
     if (source) {
@@ -290,18 +300,9 @@ export function createLanguage({
         reply.hovers = [...first, ...parts];
         reply.markdown = reply.hovers.flatMap(hover => hover.contents.map(text => text.value)).join('\n\n---\n\n');
       } else {
-        const results = await query(feature, handles, uri, pos, token);
+        const results = await query(feature, handles, uri, pos, token, compact);
         if (!current() || token.isCancellationRequested) return;
-        const unique = new Map();
-        for (const { uri, range, targetSelectionRange } of results) {
-          if (uri.scheme !== 'file') continue;
-          const targetUri = URI.revive(uri).toString();
-          const selection = asRange(targetSelectionRange ?? range);
-          unique.set(JSON.stringify([targetUri, selection]), {
-            targetUri, targetRange: asRange(range), targetSelectionRange: selection,
-          });
-        }
-        reply.links = [...unique.values()];
+        Object.assign(reply, sortedPlaces(results), { word: wordAt(doc.text, pos) });
       }
     } finally {
       if (source && source === previews.get(feature)?.source) previews.delete(feature);
