@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { launch, project } from './helpers.mjs';
 
-const names = ['extension-editing', 'git-base', 'merge-conflict', 'references-view', 'search-result'];
+const names = ['configuration-editing', 'debug-server-ready', 'extension-editing', 'git-base', 'grunt', 'gulp', 'jake',
+  'merge-conflict', 'npm', 'references-view', 'search-result'];
 
 test('the small extensions of VS Code have their own names, titles and manifests', async t => {
   const p = project(t);
@@ -22,6 +23,7 @@ test('the small extensions of VS Code have their own names, titles and manifests
   const titles = new Map(h.ready.builtinCommands.map(({ id, title }) => [id, title]));
   assert.equal(titles.get('merge-conflict.accept.all-current'), 'Merge Conflict: Accept All Current');
   assert.equal(titles.get('references-view.findReferences'), 'References: Find All References');
+  assert.equal(titles.get('npm.refresh'), 'Refresh');
   await h.stop();
 });
 

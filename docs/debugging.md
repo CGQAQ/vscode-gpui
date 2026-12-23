@@ -4,6 +4,7 @@
 - [Variables, Watch and Call Stack](#variables-watch-and-call-stack)
 - [Start, restart and leave a program](#start-restart-and-leave-a-program)
 - [Debug Console](#debug-console)
+- [Open the page of a server](#open-the-page-of-a-server)
 
 Shortcuts are for Windows unless noted. The settings below are also in Settings and can differ for each language.
 
@@ -187,3 +188,25 @@ Press Ctrl+Alt+F in the console. Enter goes to the next line with the text and S
 | `debug.console.maximumLines` | How many lines the console keeps, `10000` at first. The oldest ones go first |
 
 The font has [settings of its own](fonts.md).
+
+## Open the page of a server
+
+A server often writes its address when it is ready, such as `listening on port 3000`. Add `serverReadyAction` to a configuration in `launch.json` to act on that line:
+
+```json
+"serverReadyAction": {
+  "pattern": "listening on port ([0-9]+)",
+  "uriFormat": "http://localhost:%s",
+  "action": "openExternally"
+}
+```
+
+The part in parentheses replaces `%s`. You are asked before the page opens.
+
+| `action` | What happens |
+| --- | --- |
+| `openExternally` | The page opens in your browser |
+| `openIntegratedBrowser` | The page opens in a tab of the editor |
+| `startDebugging` | The configuration with the name in `name` starts |
+
+The other actions of VS Code need the extension JavaScript Debugger.

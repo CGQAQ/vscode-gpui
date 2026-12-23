@@ -59,6 +59,20 @@ pub(super) fn name(item: &TreeRow, cx: &App) -> StyledText {
     text.with_highlights(spans.map(|span| (span, style)))
 }
 
+/// The dim text after a name. It gives up its room before the name does.
+pub(super) fn beside(text: String, cx: &App) -> Div {
+    let dim = theme::palette(cx).dim;
+    let mut text = div().text_color(rgb(dim)).truncate().child(text);
+    text.style().flex_shrink = Some(1000.);
+    text
+}
+
+/// Whether an extension brings its own button for this.
+pub(super) fn has_button(tree: &host::Tree, icon: &str) -> bool {
+    let actions = tree.actions.first().map_or(&[][..], |menu| &menu.primary);
+    (actions.iter()).any(|action| action.icon_id.as_deref() == Some(icon))
+}
+
 impl Workbench {
     pub(super) fn tree_picture(&self, item: &TreeRow, cx: &App) -> Option<AnyElement> {
         let colors = theme::palette(cx);
@@ -100,6 +114,22 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_button_of_the_extension_replaces_the_usual_one() {
+        let tree = |icon: Option<&str>| -> host::Tree {
+            let entry =
+                json!({ "iconId": icon, "title": "Again", "group": "navigation", "visible": 0 });
+            serde_json::from_value(json!({
+                "id": "a", "title": "A", "version": 1, "dragTypes": [], "dropTypes": [], "rows": [],
+                "actions": [{ "primary": [entry], "context": [] }],
+            }))
+            .unwrap()
+        };
+        assert!(has_button(&tree(Some("refresh")), "refresh"));
+        assert!(!has_button(&tree(Some("add")), "refresh"));
+        assert!(!has_button(&tree(None), "refresh"));
+    }
 
     #[test]
     fn highlights_count_like_vs_code() {

@@ -106,7 +106,7 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
     return expressions.get(raw);
   }
   const cellKeys = cellDependencies(menus, enablement, expression);
-  let last, publishedViews, publishedWelcome = '[]', currentTitle = [], notebook, generation = 0;
+  let last, publishedViews, publishedWelcome = '[]', currentTitle = [], notebook, generation = 0, names = [];
   const visibleViews = new Set();
   const notebookKey = book => book && JSON.stringify([book.id, book.keys, cellKeys && book.cellRevision]);
   const active = (book = activeNotebook()) => {
@@ -162,13 +162,14 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
         activeEditor: state.panel ? 'WebviewEditor' : diff ? 'workbench.editors.textDiffEditor' : provider ? textEditor : editorPath && fileEditor,
         activeEditorIsDirty: dirty, activeEditorIsReadonly: readonly, activeEditorIsUntitled: provider?.scheme === 'untitled',
         editorIsOpen: !!(state.panel || diff || editorPath),
-        explorerViewletFocus: !!explorer, filesExplorerFocus: !!explorer,
+        explorerViewletFocus: !!explorer, filesExplorerFocus: !!explorer, explorerViewletVisible: !!explorer,
         explorerResourceIsFolder: !!explorer?.folder, explorerResourceIsRoot: !!explorer?.root,
         explorerResourceReadonly: false, explorerResourceIsCut: false, listFocus: !!explorer,
         workspaceFolderCount: init.workspace.folders.length, isWorkspaceTrusted: true,
         workbenchState: init.workspace.configuration || init.workspace.folders.length > 1 ? 'workspace'
           : init.workspace.folders.length ? 'folder' : 'empty',
       };
+      if (!explorer && !scope && !tab && !index) names = Object.keys(values);
       if (tab) Object.assign(values, tabKeys(tab, resource));
       else if (book) {
         // The keyboard is in the text of a cell, or in the list of cells.
@@ -322,6 +323,8 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
   }
 
   return {
+    /** The conditions that are known here, and those that extensions made. */
+    contextKeys: () => [...names, ...custom.keys()],
     findView(id) {
       if (views.has(id)) {
         const view = views.get(id);

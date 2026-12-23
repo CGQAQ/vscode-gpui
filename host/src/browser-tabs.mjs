@@ -168,6 +168,14 @@ export function createBrowserTabs({ ext, request }) {
 
   return {
     sync,
+    /** The command that opens a tab, with a URL or with options. */
+    async open(target) {
+      const { url, openToSide } = typeof target === 'string' ? { url: target } : target;
+      // The user can say no, which is not an error.
+      await this.service.$openBrowserTab(url, openToSide ? -2 : -1).catch(error => {
+        if (!browserUrl(url)) throw error;
+      });
+    },
     service: {
       async $openBrowserTab(value, viewColumn, options) {
         const url = browserUrl(value);

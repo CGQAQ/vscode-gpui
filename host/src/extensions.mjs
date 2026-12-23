@@ -15,6 +15,7 @@ import { registerModes } from './modes.mjs';
 import { networkDefaults } from './network.mjs';
 import { createSettings } from './settings.mjs';
 import { changedDefaults } from './default-settings.mjs';
+import { withoutDebugger } from './script-debugger.mjs';
 import { collectSettings } from './setting-contributions.mjs';
 import { createStorage } from './extension-storage.mjs';
 import { welcomeContents } from './views-welcome.mjs';
@@ -276,6 +277,9 @@ export async function setup(workspace, roots, report) {
   // through vscode.extensions.getExtension(id).activate() or a dependency.
   const disabled = JSON.parse(process.env.CODE_GPUI_DISABLED_EXTENSIONS ?? '[]');
   delete process.env.CODE_GPUI_DISABLED_EXTENSIONS;
+  const useless = withoutDebugger(Object.keys(activationEvents).filter(id => !disabled.includes(id)));
+  for (const id of useless) delete activationEvents[id];
+  candidates.splice(0, candidates.length, ...candidates.filter(item => !useless.includes(item.info.id)));
   // Code OSS's Git bridge only looks up vscode.git. Never shadow a supplied
   // extension (including disabled copies) with our read-only compatibility API.
   if (process.env.CODE_GPUI_BUILTIN_GIT === '1' && !activationEvents['vscode.git'] && !disabled.includes('vscode.git')) {
@@ -850,6 +854,7 @@ export async function setup(workspace, roots, report) {
     welcome: extensions.flatMap(entry => entry.welcome),
     viewActions, icons,
     languages,
+    schemaSources: { extensions: extensions.map(({ description, label }) => ({ description, label })), defaults, languages, home: dataDir },
     configuration: settings.configuration, settings, settingDefaults, preferences: collectSettings(extensions, defaults),
     storage: storageService, profileStorage, dataDir,
     init: {

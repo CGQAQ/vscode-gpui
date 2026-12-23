@@ -47,7 +47,7 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
     if (tree.opened && trees.get(id) === tree) {
       send({ type: 'tree', show, preserve: tree.preserve, reveal, tree: { id, title, description: description || undefined, badge,
         message, empty: tree.empty, rows, selection, selected: selection.includes(focused) ? focused : selection[0],
-        focused, serial: tree.serial, many: tree.canSelectMany,
+        focused, serial: tree.serial, many: tree.canSelectMany, collapseAll: tree.collapseAll,
         token: tree.menu?.token, actions: tree.menu?.actions,
         version: tree.version, dragTypes: tree.dragTypes, dropTypes: tree.dropTypes } });
     }
@@ -226,7 +226,7 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
       $registerTreeViewDataProvider(id, options = {}) {
         trees.set(id, { id, revision: 0, version: ++generation, ...treeDragOptions(id, options),
           title: views.get(id + '.focus')?.title || id,
-          canSelectMany: !!options.canSelectMany, selection: [],
+          canSelectMany: !!options.canSelectMany, collapseAll: !!options.showCollapseAll, selection: [],
           rows: [], expanded: new Map(), items: new Map() });
         provided(id);
       },

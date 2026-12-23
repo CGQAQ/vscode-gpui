@@ -9,11 +9,21 @@ import { archive, root, sha256, source } from './code-oss.mjs';
 
 const output = 'dist/extensions';
 
-/** The entry point of each extension, and the files that its manifest names. */
+/**
+ * The entry point of each extension, and the files that its manifest names.
+ * `packages` are stand-ins that only this extension gets.
+ */
 const extensions = {
+  'configuration-editing': { main: 'src/configurationEditingMain.ts', files: ['images/icon.png', 'schemas'] },
+  'debug-auto-launch': { main: 'src/extension.ts', files: ['media/icon.png'] },
+  'debug-server-ready': { main: 'src/extension.ts', files: ['media/icon.png'] },
   'extension-editing': { main: 'src/extensionEditingMain.ts', files: ['images/icon.png'] },
   'git-base': { main: 'src/extension.ts', files: ['languages', 'syntaxes', 'resources/icons/git.png'] },
+  grunt: { main: 'src/main.ts', files: ['images/grunt.png'] },
+  gulp: { main: 'src/main.ts', files: ['images/gulp.png'] },
+  jake: { main: 'src/main.ts', files: ['images/cowboy_hat.png'] },
   'merge-conflict': { main: 'src/mergeConflictMain.ts', files: ['media/icon.png'] },
+  npm: { main: 'src/npmMain.ts', files: ['images/npm_icon.png'], packages: { child_process: 'npm-process.mjs' } },
   'references-view': { main: 'src/extension.ts', files: ['media/icon.png'] },
   'search-result': { main: 'src/extension.ts', files: ['images/icon.png', 'syntaxes/searchResult.tmLanguage.json'] },
 };
@@ -21,7 +31,14 @@ const extensions = {
 // Packages that are not in node_modules. Each file has what the extensions use.
 const standIns = {
   '@vscode/extension-telemetry': 'telemetry.mjs',
+  '@vscode/internal-github': 'internal-github.mjs',
+  'find-up': 'find-up.mjs',
+  'find-yarn-workspace-root': 'find-yarn-workspace-root.cjs',
+  minimatch: 'minimatch.mjs',
   parse5: 'parse5.mjs',
+  'request-light': 'request-light.mjs',
+  which: 'which.mjs',
+  'which-pm': 'which-pm.mjs',
 };
 
 function manifest(dir) {
@@ -44,7 +61,7 @@ export async function buildExtensions(utf8, license) {
   for (const name of readdirSync(output)) {
     if (!Object.hasOwn(extensions, name)) rmSync(join(output, name), { recursive: true });
   }
-  await Promise.all(Object.entries(extensions).map(async ([name, { main, files }]) => {
+  await Promise.all(Object.entries(extensions).map(async ([name, { main, files, packages }]) => {
     const dir = join(source, 'extensions', name), target = join(output, name);
     const description = manifest(dir);
     if (description.publisher !== 'vscode' || description.name !== name) throw new Error('Review the manifest of ' + name);
@@ -58,7 +75,7 @@ export async function buildExtensions(utf8, license) {
       // jsonc-parser's UMD entry resolves AMD modules dynamically.
       mainFields: ['module', 'main'], logLevel: 'warning',
       banner: { js: `/* Code - OSS ${name}\n${license}\n*/` },
-      alias: Object.fromEntries(Object.entries(standIns).map(([id, file]) => [id, resolve('stand-ins', file)])),
+      alias: Object.fromEntries(Object.entries({ ...standIns, ...packages }).map(([id, file]) => [id, resolve('stand-ins', file)])),
     });
   }));
 }

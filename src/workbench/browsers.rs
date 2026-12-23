@@ -49,6 +49,21 @@ fn label(url: &str) -> String {
         .unwrap_or_else(|| "Browser".into())
 }
 
+/// The address of a page that this computer serves.
+pub(super) fn local_page(raw: &str) -> Option<String> {
+    let url = url::Url::parse(raw).ok()?;
+    let local = match url.host()? {
+        url::Host::Domain(name) => name == "localhost",
+        url::Host::Ipv4(ip) => ip.is_loopback(),
+        url::Host::Ipv6(ip) => ip.is_loopback(),
+    };
+    (local
+        && matches!(url.scheme(), "http" | "https")
+        && url.username().is_empty()
+        && url.password().is_none())
+    .then(|| url.into())
+}
+
 fn address_url(raw: &str) -> Result<String> {
     let input = raw.trim();
     if input.is_empty() {
@@ -531,6 +546,28 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn local_pages_are_on_this_computer() {
+        for page in [
+            "http://localhost:3000/a?b=1",
+            "https://127.0.0.1/",
+            "http://[::1]:80/x",
+        ] {
+            assert!(local_page(page).is_some(), "{page}");
+        }
+        for other in [
+            "http://example.org/",
+            "http://localhost.example.org/",
+            "http://10.0.0.1/",
+            "http://me:secret@localhost/",
+            "file:///C:/a.html",
+            "ftp://localhost/",
+            "localhost:3000",
+        ] {
+            assert_eq!(local_page(other), None, "{other}");
+        }
+    }
+
     #[test]
     fn navigation_expands_hostnames_but_rejects_credentials_and_other_schemes() {
         assert_eq!(

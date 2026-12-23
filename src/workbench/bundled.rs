@@ -9,11 +9,16 @@ const DELAY: Duration = Duration::from_secs(3);
 /// the providers that they bring along.
 #[cfg(feature = "smoke")]
 const PROBES: &[(&str, &str)] = &[
+    (
+        "CODE_GPUI_CONFIGURATION_FILES_PROBE",
+        "configuration-editing",
+    ),
     ("CODE_GPUI_CONFLICT_ACTIONS_PROBE", "merge-conflict"),
     (
         "CODE_GPUI_EXTENSION_EDITING_PROBE",
         "extension-editing,git-base",
     ),
+    ("CODE_GPUI_NPM_SCRIPTS_PROBE", "npm"),
     ("CODE_GPUI_REFERENCES_VIEW_PROBE", "references-view"),
 ];
 

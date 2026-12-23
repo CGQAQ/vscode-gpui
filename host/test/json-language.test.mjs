@@ -35,7 +35,9 @@ async function editor(t, setup = () => {}) {
       if (!path || items.some(item => item.path === path)) return items.filter(item => !path || item.path === path);
     }
   }
-  return { h, edit, ask, diagnostics, ...suggestions(h) };
+  // The first settings file asks the window for all of its settings.
+  const settings = async () => h.result(await h.next('schemaParts'), { settings: [], themes: [], commands: {}, keys: [] });
+  return { h, edit, ask, diagnostics, settings, ...suggestions(h) };
 }
 
 test('built-in JSON and TypeScript do not displace a user extension or alter its root index', async t => {
@@ -106,7 +108,7 @@ test('inline and relative json.schemas settings support JSONC, hierarchical symb
 });
 
 test('JSON flags comments and trailing commas, JSONC and VS Code settings permit both', async t => {
-  const { h, edit, diagnostics } = await editor(t);
+  const { h, edit, diagnostics, settings } = await editor(t);
   const source = '{\n// a comment\n"x":true,\n}';
   const first = edit('plain.json', source);
   assert.equal((await h.next('mode')).languageId, 'json');
@@ -118,6 +120,7 @@ test('JSON flags comments and trailing commas, JSONC and VS Code settings permit
   for (const name of ['example.jsonc', '.vscode/settings.json', 'tsconfig.json', 'folder.code-workspace']) {
     const bad = edit(name, '{"x": }');
     while ((await h.next('mode')).path !== bad.path) { /* prior edits */ }
+    if (name.endsWith('settings.json')) await settings();
     assert.ok((await diagnostics(bad.path)).every(i => i.source === 'jsonc'));
     edit(name, source);
     assert.deepEqual(await diagnostics(), []);
@@ -126,8 +129,9 @@ test('JSON flags comments and trailing commas, JSONC and VS Code settings permit
 });
 
 test('changes to an unsaved local schema refresh validation and hover without modifying the original', async t => {
-  const { h, edit, ask, diagnostics } = await editor(t, write => write('schema.json', schema));
+  const { h, edit, ask, diagnostics, settings } = await editor(t, write => write('schema.json', schema));
   const doc = edit('settings.json', '{"$schema":"./schema.json", "enabled":42}', pos(0, 31));
+  await settings();
   assert.match((await diagnostics(doc.path))[0].message, /boolean/);
   const other = edit('schema.json', JSON.stringify({ properties: { enabled: {
     type: 'number', description: 'Run every minute.',

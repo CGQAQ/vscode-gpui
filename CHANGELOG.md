@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.445.0
+
+**NPM Scripts** in the Explorer lists the scripts of every `package.json`, and runs them with a click on a button. The scripts are in **Tasks: Run Task** too, and a hover in the file has links to run them. Dependencies show what they do and their latest version. Gulp, Grunt and Jake tasks can be listed as well.
+
+`settings.json`, `keybindings.json`, `launch.json`, `tasks.json`, `extensions.json`, `mcp.json`, snippets and `.code-workspace` files have suggestions, descriptions and checks. They know the settings, commands, debuggers and tasks of this editor and of your extensions.
+
+A debugged server can open its page as soon as it is ready, in your browser or in a tab of the editor, or start another configuration. Use `serverReadyAction` in `launch.json`.
+
+**Preferences: Import Profile** can read a profile from a gist on GitHub without an account.
+
+Trees of extensions have a **Collapse All** button if they ask for it. Names in them keep their room when the side bar is narrow.
+
+Extensions can open pages of servers on this computer that have no certificate, after you agree.
+
 ## 0.444.0
 
 The cells of a notebook have the features of their language, like files: problems below the text, inlay hints, code lenses, links, semantic colors, bracket colors and guides. You see them in all cells on the page, before you click one.

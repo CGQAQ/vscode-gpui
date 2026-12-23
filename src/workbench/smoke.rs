@@ -445,6 +445,14 @@ pub(crate) fn run(cx: &mut App) {
         let launch = extension_editing_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_CONFIGURATION_FILES_PROBE").is_some() {
+        let launch = configuration_files_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
+    if std::env::var_os("CODE_GPUI_NPM_SCRIPTS_PROBE").is_some() {
+        let launch = npm_scripts_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_REFERENCES_VIEW_PROBE").is_some() {
         let launch = references_view_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1632,6 +1640,8 @@ mod comments_view_probe;
 mod comparisons_probe;
 #[path = "smoke/composing.rs"]
 mod composing_probe;
+#[path = "smoke/configuration_files.rs"]
+mod configuration_files_probe;
 #[path = "smoke/task_config.rs"]
 mod configure_task_probe;
 #[path = "smoke/conflict_actions.rs"]
@@ -1754,6 +1764,8 @@ mod notebook_cells_probe;
 mod notebook_files_probe;
 #[path = "smoke/notebook_find.rs"]
 mod notebook_find_probe;
+#[path = "smoke/npm_scripts.rs"]
+mod npm_scripts_probe;
 #[path = "smoke/offline_rollback.rs"]
 mod offline_rollback;
 #[path = "smoke/output_views.rs"]
@@ -2513,6 +2525,14 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_EXTENSION_EDITING_PROBE").is_some() {
         extension_editing_probe::exercise(&root, &view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_CONFIGURATION_FILES_PROBE").is_some() {
+        configuration_files_probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_NPM_SCRIPTS_PROBE").is_some() {
+        npm_scripts_probe::exercise(&view, cx, draw, key, click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_REFERENCES_VIEW_PROBE").is_some() {

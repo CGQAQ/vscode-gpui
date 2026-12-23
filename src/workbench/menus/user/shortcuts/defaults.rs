@@ -1,7 +1,7 @@
 //! All built-in and contributed keys in the form of keybindings.json.
 use super::*;
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     sync::LazyLock,
 };
 
@@ -139,6 +139,16 @@ impl Workbench {
     pub(in crate::workbench) fn default_shortcuts(&self, cx: &App) -> String {
         let os = cx.platform_info().os;
         document(&catalog(self, None, os), os)
+    }
+
+    /// Every command that a shortcut can have, with its title.
+    pub(in crate::workbench) fn command_names(&self, cx: &App) -> BTreeMap<String, String> {
+        let name = |id: &str| known_name(id).to_owned();
+        let rows = catalog(self, None, cx.platform_info().os);
+        (rows.into_iter())
+            .filter(|row| !row.id.starts_with('_'))
+            .map(|row| (name(&row.id), row.title))
+            .collect()
     }
 }
 

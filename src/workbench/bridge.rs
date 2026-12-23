@@ -101,7 +101,11 @@ impl Workbench {
                 || enabled("codeGPUI.typescript.enabled", "CODE_GPUI_CELL_TEXTS_PROBE"),
             json: enabled("codeGPUI.json.enabled", "CODE_GPUI_JSON_PROBE")
                 || enabled("codeGPUI.json.enabled", "CODE_GPUI_TEXTS_PROBE")
-                || enabled("codeGPUI.json.enabled", "CODE_GPUI_EXTENSION_EDITING_PROBE"),
+                || enabled("codeGPUI.json.enabled", "CODE_GPUI_EXTENSION_EDITING_PROBE")
+                || enabled(
+                    "codeGPUI.json.enabled",
+                    "CODE_GPUI_CONFIGURATION_FILES_PROBE",
+                ),
             css: enabled("codeGPUI.css.enabled", "CODE_GPUI_CSS_PROBE")
                 || enabled("codeGPUI.css.enabled", "CODE_GPUI_EMMET_PROBE")
                 || enabled("codeGPUI.css.enabled", "CODE_GPUI_EXTENSION_FILTERS_PROBE"),
@@ -691,7 +695,8 @@ impl Workbench {
             } => {
                 let link = match clicked {
                     true => hovers::rules::page(&url),
-                    false => crate::registry::details::https_link(&url),
+                    false => (crate::registry::details::https_link(&url))
+                        .or_else(|| browsers::local_page(&url)),
                 };
                 let Some(url) = link else {
                     self.reply(request_id, false, json!(false));
@@ -1316,6 +1321,10 @@ impl Workbench {
                 Ok(()) => self.reply(request_id,true,Value::Null),
                 Err(e) => self.reply(request_id,false,json!(format!("{e:#}"))),
             },
+            Event::SchemaParts { request_id, keys } => {
+                let parts = self.schema_parts(&keys, window, cx);
+                self.reply(request_id, true, parts);
+            }
             Event::EditorZoom { id } => self.zoom_editor(&id, cx),
             Event::Outline { session, path, version, items, crumbs: true } => self.receive_crumbs(session, &path, version, items, cx),
             Event::Outline { session, path, version, items, .. } => self.receive_outline(session, &path, version, items, cx),

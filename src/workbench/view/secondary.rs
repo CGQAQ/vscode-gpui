@@ -257,22 +257,27 @@ impl Workbench {
         let mut actions = row().gap(px(2.)).flex_shrink_0();
         if let Some(Loaded::Tree(ix)) = self.loaded_view(id) {
             let tree = &self.trees[ix].0;
-            let tree_id = tree.id.clone();
-            actions = actions.children(self.tree_buttons(tree, None, cx)).child(
-                tool_button(
-                    SharedString::from(format!("refresh-{tree_id}")),
-                    "Refresh",
-                    cx,
+            let button = |action: &'static str, label: &'static str, glyph: &'static [u8], role| {
+                let tree_id = tree.id.clone();
+                tool_button(SharedString::from(format!("{action}-{tree_id}")), label, cx)
+                    .child(icon(self.product_icons.get(role, glyph), 16., colors.text))
+                    .on_click(cx.listener(move |app, _, _, _| {
+                        app.send(json!({"type":"treeAction","action":action,"id":tree_id}));
+                    }))
+            };
+            let refresh = (!tree_row::has_button(tree, "refresh"))
+                .then(|| button("refresh", "Refresh", icons::REFRESH, "refresh"));
+            let collapse = tree.collapse_all.then(|| {
+                button(
+                    "collapseAll",
+                    "Collapse All",
+                    icons::COLLAPSE,
+                    "collapse-all",
                 )
-                .child(icon(
-                    self.product_icons.get("refresh", icons::REFRESH),
-                    16.,
-                    colors.text,
-                ))
-                .on_click(cx.listener(move |app, _, _, _| {
-                    app.send(json!({"type":"treeAction","action":"refresh","id":tree_id}));
-                })),
-            );
+            });
+            actions = (actions.children(self.tree_buttons(tree, None, cx)))
+                .children(refresh)
+                .children(collapse);
         }
         if let Some(view) = self.view_locations.contribution(id) {
             let mut overflow = Vec::new();

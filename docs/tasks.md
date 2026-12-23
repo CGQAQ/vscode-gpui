@@ -14,6 +14,8 @@ Watch the output and exit status in **Tasks**, use **Copy Output** to copy it, a
 
 On Windows, shell tasks default to Windows PowerShell without a startup profile. Use a process task to pass arguments directly to an executable. **Stop** uses Windows taskkill to end the running task and its child processes. If taskkill is unavailable, only the launched process is stopped.
 
+The scripts of a `package.json` are in the list without any setup. [Gulp, Grunt and Jake](built-in-extensions.md#gulp-grunt-and-jake) can be there, too.
+
 ## Configure tasks
 
 In a trusted workspace, run **Tasks: Configure Task** and choose a folder or the saved workspace. Pick an existing task to jump to its definition. To add one, create a shell or process task, or use **Configure Detected Task** to choose a definition from an enabled provider. Review the destination and proposed change before choosing **Save Task Configuration**.

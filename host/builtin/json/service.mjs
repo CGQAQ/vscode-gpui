@@ -61,14 +61,26 @@ function extensionSchema(file) {
   return readFileSync(file, 'utf8');
 }
 
-function schemaOptions({ root, folders, opened, schemas, contributed }, dependencies) {
+// User files have no fixed place, and manifests name it with a variable.
+function place(pattern, home) {
+  if (!pattern.includes('%')) return pattern;
+  // Services for JSON compare the text of a URI, and don't know all of a glob.
+  const path = home?.replaceAll('\\', '/').replace(/^[A-Z]:/, drive => drive.toLowerCase()).replace(/[[\]{}!*]/g, '?');
+  const result = path ? pattern.replace('%APP_SETTINGS_HOME%', () => path) : '';
+  return result.includes('%') ? undefined : result || undefined;
+}
+
+function schemaOptions({ root, folders, opened, schemas, contributed, home, made }, dependencies) {
   const base = root ? pathToFileURL(root + sep).href : 'gpui://json/';
   function resolveRelativePath(ref, resource) {
     return new URL(ref, resource).href;
   }
   async function schemaRequestService(uri) {
     const url = new URL(uri);
-    if (url.protocol === 'vscode:' && url.host === 'schemas') return declaredSchema(url.pathname.slice(1));
+    if (url.protocol === 'vscode:' && url.host === 'schemas') {
+      const name = url.pathname.slice(1);
+      return made?.[name] ?? declaredSchema(name);
+    }
     if (url.protocol === 'file:' && !url.host && contributed.roots.some(folder => within(folder, fileURLToPath(url)))) {
       return extensionSchema(fileURLToPath(url));
     }
@@ -85,7 +97,8 @@ function schemaOptions({ root, folders, opened, schemas, contributed }, dependen
     dependencies.add(file);
     return readSchema(file, root, opened);
   }
-  const associations = [...contributed.schemas];
+  const associations = contributed.schemas.map(({ uri, fileMatch }) =>
+    ({ uri, fileMatch: fileMatch.map(pattern => place(pattern, home)).filter(Boolean) })).filter(item => item.fileMatch.length);
   for (const [i, item] of schemas.entries()) {
     if (!item || !Array.isArray(item.fileMatch) || !item.fileMatch.every(s => typeof s === 'string')) continue;
     if (!item.url && !item.schema) continue;
@@ -122,7 +135,7 @@ serve(async (doc, job, dependencies) => {
     case 'hover': return service.doHover(doc, params.position, parsed);
     case 'complete': {
       const list = await service.doComplete(doc, params.position, parsed);
-      return list?.items.slice(0, 500).map(item => ({ ...item, kind: kinds[item.kind] }));
+      return list?.items.slice(0, 5000).map(item => ({ ...item, kind: kinds[item.kind] }));
     }
     case 'colors': return service.findDocumentColors(doc, parsed, { resultLimit: 1000 });
     case 'presentations': return service.getColorPresentations(doc, parsed, params.color, params.range);

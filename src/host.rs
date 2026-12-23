@@ -888,6 +888,9 @@ pub struct Tree {
     /// Whether several rows can be selected.
     #[serde(default)]
     pub many: bool,
+    /// Whether the view has a button that closes all rows.
+    #[serde(default)]
+    pub collapse_all: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -2101,6 +2104,11 @@ pub enum Event {
     RenderWhitespace {
         request_id: u64,
         id: String,
+    },
+    /// Asks what the editor adds to the schemas of settings and shortcuts.
+    SchemaParts {
+        request_id: u64,
+        keys: Vec<String>,
     },
     NativeCommand {
         request_id: u64,

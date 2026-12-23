@@ -771,7 +771,7 @@ impl Workbench {
                                 }))))
                             .children(this.tree_picture(item, cx))
                             .child(div().truncate().child(tree_row::name(item, cx)))
-                            .when_some(item.description.clone(), |s,d| s.child(div().text_color(rgb(colors.dim)).truncate().child(d)))
+                            .when_some(item.description.clone(), |s,d| s.child(tree_row::beside(d, cx)))
                             .when_some(item.tooltip.clone(), |s,t| s.tooltip(move |w,cx| Tooltip::new(t.clone()).build(w,cx)))
                             .map(|s| this.tree_row_actions(s, tree, row, cx))
                             .map(|s| tree_drag::source(s, tree, item, selected_resource, cx))

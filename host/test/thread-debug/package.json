@@ -11,6 +11,12 @@
       "key": "ctrl+alt+f10",
       "when": "inDebugMode && debugState == stopped && stepBackSupported"
     }],
-    "debuggers": [{ "type": "threaded", "label": "Threaded" }]
+    "debuggers": [{
+      "type": "threaded",
+      "label": "Threaded",
+      "configurationAttributes": {
+        "launch": { "properties": { "console": { "type": "boolean", "description": "Whether expressions can be evaluated." } } }
+      }
+    }]
   }
 }

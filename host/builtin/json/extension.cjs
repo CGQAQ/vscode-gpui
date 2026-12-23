@@ -6,6 +6,26 @@ const contributedSchemas = require('./contributed.cjs');
 const folderOf = uri => v.workspace.getWorkspaceFolder(uri)?.uri.fsPath;
 const config = doc => v.workspace.getConfiguration('json', doc.uri);
 
+// The files of the editor itself. The host makes their schemas when somebody
+// opens one of them, because they name all settings and commands.
+const own = [
+  [/\/settings\.json$/, ['settings/user', 'settings/profile', 'settings/folder']],
+  [/\/keybindings\.json$/, ['keybindings']],
+  [/\/launch\.json$/, ['launch', 'tasks']],
+  [/\/tasks\.json$/, ['tasks']],
+  [/\.code-workspace$/, ['workspaceConfig', 'settings/workspace', 'launch', 'tasks']],
+  [/\/(mcp|snippets\/[^/]+)\.json$/, []],
+];
+const needed = ['hover', 'complete', 'validate'];
+let made;
+async function prepare(doc, method) {
+  const names = needed.includes(method) && own.find(([pattern]) => pattern.test(doc.uri.path))?.[1];
+  if (!names) return;
+  made ??= v.commands.executeCommand('_workbench.configurationSchemas');
+  const { home, schemas } = await made;
+  return { home, made: Object.fromEntries(names.map(name => [name, schemas[name]])) };
+}
+
 let contributed;
 function snapshot(doc, method) {
   contributed ??= contributedSchemas(v.extensions.all);
@@ -33,7 +53,7 @@ function snapshot(doc, method) {
 exports.activate = context => {
   registerLanguage(v, context, {
     languages: ['json', 'jsonc'], triggers: ['"', ':'],
-    workerPath: join(__dirname, 'service.mjs'), snapshot,
+    workerPath: join(__dirname, 'service.mjs'), snapshot, prepare,
     watch: { glob: '**/*.{json,jsonc}', matches: path => /\.jsonc?$/i.test(path) },
     validate: doc => config(doc).get('validate.enable', true),
     format(doc) {

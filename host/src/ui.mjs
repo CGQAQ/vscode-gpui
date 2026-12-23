@@ -152,11 +152,14 @@ export function createUI({ ext, request, send, flushOutput, log, logLevel, works
   // A link that the user clicked may be of more kinds than one that an
   // extension opens. The question is the same.
   async function openExternal(resource, original, clicked) {
-    const schemes = clicked ? ['https', 'http', 'mailto'] : ['https'];
+    const schemes = clicked ? ['https', 'http', 'mailto'] : ['https', 'http'];
     if (!schemes.includes(resource.scheme) || !(resource.authority || resource.scheme === 'mailto')) return false;
     const url = original || URI.revive(resource).toString();
     const target = URL.parse(url);
     if (target?.protocol !== resource.scheme + ':' || target.username || target.password) return false;
+    // A server that somebody works on has no certificate.
+    const local = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(target.hostname);
+    if (!clicked && target.protocol !== 'https:' && !local) return false;
     return (await request({ type: 'openExternal', url, clicked })).ok;
   }
   return {

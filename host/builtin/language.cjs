@@ -64,15 +64,18 @@ function client(context, options) {
     if (worker) reset(worker);
     for (const job of jobs.splice(0)) job.resolve();
   } });
-  return function request(doc, method, params, token) {
+  return async function request(doc, method, params, token) {
     const { version, languageId } = doc;
-    if (disposed || jobs.length >= 128) return Promise.resolve();
+    if (disposed || jobs.length >= 128) return;
     // Suggestions still fit after another letter. They need the text from
     // before it, which their position belongs to.
     const lasting = method === 'complete' && snapshot(doc, method, params, options);
+    const extra = await options.prepare?.(doc, method);
+    if (disposed) return;
+    const complete = data => data && { ...data, ...extra };
     return new Promise(resolve => {
       jobs.push({
-        resolve, snapshot: () => lasting || snapshot(doc, method, params, options),
+        resolve, snapshot: () => complete(lasting || snapshot(doc, method, params, options)),
         valid: () => !doc.isClosed && (lasting || doc.version === version) && doc.languageId === languageId &&
           !token?.isCancellationRequested,
       });

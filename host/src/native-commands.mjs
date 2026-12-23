@@ -368,7 +368,7 @@ export const nativeCommands = new Set([
   'testing.showMostRecentOutput', 'testing.goToNextMessage', 'testing.goToPreviousMessage',
   'testing.collapsePeekStack', 'testing.openMessageInEditor', 'testing.toggleTestingPeekHistory',
   'testing.toggleResultsViewLayout', 'testing.callStack.run', 'testing.callStack.debug',
-  'editor.closeTestPeek', 'testing.explorer.filter',
+  'editor.closeTestPeek', 'testing.explorer.filter', 'workbench.action.browser.open',
   'workbench.scm.history.focus', 'workbench.scm.action.graph.pickHistoryItemRefs',
   'workbench.scm.action.graph.revealCurrentHistoryItem', 'workbench.scm.action.graph.refresh',
   'workbench.scm.action.graph.setListViewMode', 'workbench.scm.action.graph.setTreeViewMode',

@@ -555,6 +555,12 @@ impl Keys {
         Some(if yes { "true" } else { "false" })
     }
 
+    /// The ones of these conditions that shortcuts can use.
+    pub(in crate::workbench) fn known<'a>(&self, keys: &'a [String]) -> Vec<&'a str> {
+        let keys = keys.iter().map(String::as_str);
+        keys.filter(|key| self.get(key).is_some()).collect()
+    }
+
     // An unsupported context must not turn into an unconditional shortcut
     // even if the context occurs under a negation.
     fn evaluate(&self, expr: &Predicate) -> Option<bool> {

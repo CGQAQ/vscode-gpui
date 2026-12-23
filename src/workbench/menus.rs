@@ -1050,6 +1050,16 @@ impl Workbench {
             .is_some_and(|strokes| bindings.takes_away_all(&context, id, &strokes))
     }
 
+    /// The ones of these conditions that shortcuts can use.
+    pub(super) fn known_keys<'a>(
+        &self,
+        keys: &'a [String],
+        window: &Window,
+        cx: &App,
+    ) -> Vec<&'a str> {
+        user::Keys::new(self, self.binding_focus(window, cx), window, cx).known(keys)
+    }
+
     /// Whether the key belongs to a chord that has begun.
     pub(super) fn in_chord(&self, window: &Window, cx: &App) -> bool {
         self.contributions.pending.as_ref().is_some_and(|pending| {

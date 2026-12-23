@@ -1,11 +1,12 @@
-// The schemas of VS Code's own files: manifests, themes and languages of
-// extensions. They are made where VS Code makes them, by loading the modules
-// that declare them, and are written once per build.
+// The schemas of VS Code's own files: settings, tasks, manifests, themes and
+// languages of extensions. They are made where VS Code makes them, by loading
+// the modules that declare them. This is done again when something changed.
 import { build } from 'esbuild';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { source } from './code-oss.mjs';
+import { sha256, source } from './code-oss.mjs';
 
 const extensions = 'workbench/services/extensions/common/extensionsRegistry';
 // Every module here adds a part of "contributes" or a file of its own.
@@ -41,8 +42,29 @@ const modules = [
   'workbench/services/themes/common/iconExtensionPoint',
   'workbench/services/themes/common/tokenClassificationExtensionPoint',
 ];
+// The parts of the workbench that add settings, and keys for "when".
+const parts = [
+  'editor/common/config/editorConfigurationSchema',
+  'platform/list/browser/listService',
+  'platform/request/common/request',
+  'platform/update/common/update.config.contribution',
+  'workbench/browser/parts/editor/breadcrumbs',
+  'workbench/browser/workbench.contribution',
+  'workbench/browser/workbench.zenMode.contribution',
+  'workbench/contrib/accessibilitySignals/browser/accessibilitySignal.contribution',
+  'workbench/contrib/extensions/common/extensionsFileTemplate',
+  'workbench/contrib/mcp/browser/mcp.contribution',
+  'workbench/contrib/tasks/browser/task.contribution',
+  'workbench/services/themes/common/themeConfiguration',
+  ...['accessibility', 'codeActions', 'codeEditor', 'comments', 'customEditor', 'debug', 'dropOrPasteInto', 'emmet', 'extensions',
+    'externalTerminal', 'files', 'folding', 'format', 'inlineCompletions', 'keybindings', 'languageDetection', 'localHistory', 'markers',
+    'mergeEditor', 'multiDiffEditor', 'notebook', 'outline', 'output', 'preferences', 'remote', 'sash', 'scm', 'scrollLocking', 'search',
+    'searchEditor', 'snippets', 'terminal', 'testing', 'themes', 'timeline', 'webview', 'workspace', 'workspaces',
+  ].map(name => `workbench/contrib/${name}/browser/${name}.contribution`),
+];
 // These wait until the workbench asks for them.
 const calls = {
+  'workbench/contrib/tasks/common/jsonSchema_v2': ['updateProblemMatchers'],
   'workbench/services/themes/common/themeExtensionPoints': [
     'registerColorThemeExtensionPoint', 'registerFileIconThemeExtensionPoint', 'registerProductIconThemeExtensionPoint'],
   'workbench/services/themes/common/colorThemeSchema': ['registerColorThemeSchemas'],
@@ -50,7 +72,9 @@ const calls = {
   'workbench/services/themes/common/productIconThemeSchema': ['registerProductIconThemeSchemas'],
 };
 const names = ['vscode-extensions', 'language-configuration', 'color-theme', 'textmate-colors', 'workbench-colors', 'token-styling',
-  'icon-theme', 'product-icon-theme', 'icons'];
+  'icon-theme', 'product-icon-theme', 'icons', 'extensions', 'global-snippets', 'launch', 'mcp', 'snippets', 'tasks'];
+// This editor doesn't have what these settings are for.
+const foreign = /^(agents?|agentsVoice|chat|github|inlineChat|telemetry)\./;
 
 // A page for modules that look at one while they load. Everything in it can be
 // read and called, and nothing happens.
@@ -74,6 +98,9 @@ for (const name of ['window', 'document', 'localStorage', 'matchMedia', 'Mutatio
 export async function buildSchemas() {
   const schemas = resolve('dist/schemas');
   const script = resolve('dist/schemas.cjs');
+  const state = resolve(schemas, 'state.txt');
+  const wanted = sha256 + createHash('sha256').update(readFileSync(new URL(import.meta.url))).digest('hex');
+  if (existsSync(state) && readFileSync(state, 'utf8') === wanted) return;
   rmSync(schemas, { recursive: true, force: true });
   mkdirSync(schemas, { recursive: true });
   const loaded = Object.entries(calls);
@@ -81,23 +108,40 @@ export async function buildSchemas() {
     stdin: {
       resolveDir: import.meta.dirname, loader: 'js',
       contents: `
-        ${modules.map(name => `import 'vs/${name}.js';`).join('\n')}
+        ${[...modules, ...parts].map(name => `import 'vs/${name}.js';`).join('\n')}
         ${loaded.map(([name, list]) => `import { ${list.join(', ')} } from 'vs/${name}.js';`).join('\n')}
         import { Registry } from 'vs/platform/registry/common/platform.js';
         import { Extensions } from 'vs/platform/jsonschemas/common/jsonContributionRegistry.js';
+        import { Extensions as Settings } from 'vs/platform/configuration/common/configurationRegistry.js';
+        import { RawContextKey } from 'vs/platform/contextkey/common/contextkey.js';
+        import { CommandsRegistry } from 'vs/platform/commands/common/commands.js';
         import { writeFileSync } from 'node:fs';
+        const write = (name, value) => writeFileSync(process.argv[2] + '/' + name + '.json', JSON.stringify(value));
         for (const add of [${loaded.flatMap(([, list]) => list).join(', ')}]) add();
         const all = Registry.as(Extensions.JSONContribution).getSchemaContributions().schemas;
         for (const name of ${JSON.stringify(names)}) {
           const schema = all['vscode://schemas/' + name];
           if (!schema) throw new Error('VS Code no longer declares the schema ' + name);
-          writeFileSync(process.argv[2] + '/' + name + '.json', JSON.stringify(schema));
+          write(name, schema);
         }
+        const settings = Registry.as(Settings.Configuration).getConfigurationProperties();
+        write('all-settings', Object.fromEntries(Object.entries(settings).filter(([key]) => !${foreign}.test(key)).map(([key, schema]) => {
+          const { section, defaultDefaultValue, agentsWindow, restricted, policy, tags, experiment, source, ...rest } = schema;
+          return [key, rest];
+        })));
+        write('context-keys', [...new Map([...RawContextKey.all()].map(({ key, type, description }) => [key, { key, type, description }])).values()]
+          .sort((a, b) => a.key < b.key ? -1 : 1));
+        // What a shortcut can pass to a command.
+        write('arguments', Object.fromEntries([...CommandsRegistry.getCommands()].flatMap(([id, { metadata }]) => {
+          const [first, ...others] = metadata?.args ?? [];
+          return first?.schema && !others.length ? [[id, first.schema]] : [];
+        })));
         process.exit(0);`,
     },
     bundle: true, outfile: script, format: 'cjs', platform: 'node', target: 'node24', logLevel: 'error',
     alias: { vs: resolve(source, 'src/vs') }, banner: { js: page },
-    loader: { '.css': 'empty', '.sh': 'text', '.zsh': 'text' },
+    loader: { '.css': 'empty', '.sh': 'text', '.zsh': 'text', '.fish': 'text', '.ps1': 'text', '.psm1': 'text', '.html': 'text',
+      '.png': 'empty', '.svg': 'empty', '.mp3': 'empty' },
     tsconfigRaw: { compilerOptions: { experimentalDecorators: true, useDefineForClassFields: false } },
     plugins: [{
       name: 'packages', setup({ onResolve }) {
@@ -108,4 +152,5 @@ export async function buildSchemas() {
   });
   try { execFileSync(process.execPath, [script, schemas], { stdio: ['ignore', 'ignore', 'inherit'] }); }
   finally { rmSync(script, { force: true }); }
+  writeFileSync(state, wanted);
 }

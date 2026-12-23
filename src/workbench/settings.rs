@@ -147,6 +147,7 @@ mod defaults;
 mod editor;
 mod language;
 mod others;
+mod schemas;
 mod storage;
 pub(super) mod toc;
 use contents::Contents;

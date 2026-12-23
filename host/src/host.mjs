@@ -38,6 +38,8 @@ import { movementCommands, moveCursor } from './cursor-move.mjs';
 import { foldingCommands } from './folding.mjs';
 import { hierarchyCommands } from './hierarchies.mjs';
 import { createMenus } from './menus.mjs';
+import { createSchemas } from './schemas.mjs';
+import { createScriptDebugger, needsScriptDebugger } from './script-debugger.mjs';
 import { createThemes } from './themes.mjs';
 import { createTabs } from './tabs.mjs';
 import { createBrowserTabs } from './browser-tabs.mjs';
@@ -138,7 +140,7 @@ function request(message, token) {
 const [workspaceArg, ...roots] = process.argv.slice(2);
 if (!workspaceArg) throw new Error('Expected a workspace path followed by extension roots');
 const workspace = resolve(workspaceArg);
-const { info, inactive, builtins, builtinCommands, preferences, settingDefaults, views, containers, welcome, viewActions, icons, customEditors, init, configuration, languages, storage, settings, profileStorage, dataDir } = await setup(workspace, roots, report);
+const { info, inactive, builtins, builtinCommands, preferences, settingDefaults, schemaSources, views, containers, welcome, viewActions, icons, customEditors, init, configuration, languages, storage, settings, profileStorage, dataDir } = await setup(workspace, roots, report);
 
 const toMain = new Emitter();
 const toHost = new Emitter();
@@ -236,6 +238,14 @@ const menus = createMenus({
   timelineChanged: () => timeline.refreshMenus(), toolsChanged: languageModelTools.refresh,
   commentsChanged: () => reviews.refresh(),
 });
+const schemas = createSchemas({
+  ...schemaSources, menuKeys: menus.contextKeys, commandIds: () => services.MainThreadCommands.$getCommands(),
+  async parts(keys) {
+    const { ok, value } = await request({ type: 'schemaParts', keys });
+    return ok ? value : { settings: [], themes: [], commands: {}, keys: [] };
+  },
+});
+const debugScript = createScriptDebugger({ ask: ui.services.MainThreadMessageService.$showMessage, execute });
 const share = createShare({ ext, menus, request, send, ui, docs, notebooks, diff, custom, workspace: init.workspace, configuration });
 const power = createPower({
   ext, send, request, enabled: process.env.CODE_GPUI_NATIVE_POWER === '1'
@@ -567,6 +577,8 @@ async function execute(id, args = [], current) {
     }
     return id === getLayout ? value : undefined;
   }
+  if (id === '_workbench.configurationSchemas') return schemas.all();
+  if (id === 'getContextKeyInfo') return schemas.contextKeys();
   // ExtHostQuickOpen sends a single [options] tuple as the command argument.
   if (id === '_workbench.pickWorkspaceFolder') return pickWorkspaceFolder(init.workspace, request, args[0]?.[0]);
   if (windowCommands.has(id)) return void send({ type: 'window', ...windowCommands.get(id)(...args) });
@@ -585,6 +597,7 @@ async function execute(id, args = [], current) {
     const editor = custom.focused();
     return editor?.model ? editor.model.run('save') : docs.save(editor?.path);
   }
+  if (id === 'workbench.action.browser.open' && args[0]) return browsers.open(args[0]);
   if (id === 'vscode.openWith' || id === '_workbench.openWith') {
     if (args[0]?.scheme !== 'file' && args[1] === 'default') return docs.show(args[0], args[2]);
     return custom.open({ path: filePath(args[0]), viewType: args[1], options: args[2] });
@@ -649,6 +662,7 @@ async function execute(id, args = [], current) {
   }
   await activate('onCommand:' + id);
   if (current && !current()) return;
+  if (needsScriptDebugger(id) && !commands.has(id)) return debugScript();
   return ext.ExtHostCommands.$executeContributedCommand(id, ...args);
 }
 
@@ -714,7 +728,7 @@ const services = {
   MainThreadCommands: {
     $registerCommand(id) { commands.add(id); typing.registered(id); },
     $unregisterCommand(id) { commands.delete(id); typing.registered(id); },
-    $getCommands: () => [...new Set([...commands, ...declared, '_workbench.downloadResource', ...runtime.commands.keys(), ...outputCommands.keys(), ...inlineActions.keys(),
+    $getCommands: () => [...new Set([...commands, ...declared, '_workbench.downloadResource', 'getContextKeyInfo', ...runtime.commands.keys(), ...outputCommands.keys(), ...inlineActions.keys(),
       ...timelineCommands, ...providerCommands, ...reviews.commands.keys(), ...notebooks.commands.keys(), 'workbench.action.selectProductIconTheme', 'workbench.action.previewColorTheme', '_workbench.pickWorkspaceFolder',
       ...tasks.commands.keys(), ...testing.commands.keys(), 'scm.openChanges', 'workbench.action.editor.nextChange', 'workbench.action.editor.previousChange',
       ...[...views.values()].map(view => 'workbench.view.extension.' + view.container),

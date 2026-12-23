@@ -8,6 +8,11 @@ To turn one off, right-click it in the list and choose **Disable**, or open its 
 | --- | --- |
 | `vscode.merge-conflict` | [Actions and colors for conflicts](#conflicts-in-a-file) in an ordinary file |
 | `vscode.references-view` | [A view with references and calls](#references-and-calls) |
+| `vscode.npm` | [Scripts of a `package.json`](#scripts-of-a-packagejson) in a view, as tasks and in hovers |
+| `vscode.gulp`, `vscode.grunt`, `vscode.jake` | [Their tasks](#gulp-grunt-and-jake) in the list of tasks |
+| `vscode.configuration-editing` | [Help with settings, shortcuts, tasks and launch files](#settings-and-other-configuration-files) |
+| `vscode.debug-server-ready` | [Opens the page of a server](debugging.md#open-the-page-of-a-server) when it is ready |
+| `vscode.debug-auto-launch` | [Auto Attach](#auto-attach) for the extension JavaScript Debugger |
 | `vscode.extension-editing` | [Help with the files of an extension](#files-of-an-extension) |
 | `vscode.git-base` | Languages for commit messages, `git-rebase-todo` and `.gitignore`, with colors and folding |
 | `vscode.search-result` | Colors, links and an outline for `.code-search` files that you open as text |
@@ -44,6 +49,52 @@ A view opens in the side bar. References are listed below their files. Calls and
 Click an entry to go there. **F4** and **Shift+F4** go to the next and the previous one. The cross of an entry removes it from the list. **Clear** in the title empties the view and shows your earlier searches. Click one of them to run it again.
 
 Set `references.preferredLocation` to `view` to open this view from the actions above a function too, such as **4 references**. The default, `peek`, shows the places [below the line](definitions.md).
+
+## Scripts of a package.json
+
+The view **NPM Scripts** lists the scripts of every `package.json` in the folder. It is hidden at first. Right-click the title of the Explorer and choose it there.
+
+Click a script to see it in its file. The buttons of a row run it or debug it. A script runs as a [task](tasks.md), and you see the command before it starts. Right-click a `package.json` in the view for **Run Install**.
+
+To debug a script you need the extension JavaScript Debugger. Without it, a message offers to show it in the Extensions view.
+
+Rest the mouse on the name of a script in a `package.json` for **Run Script** and **Debug Script**. The scripts are also in the list of **Tasks: Run Task**.
+
+Rest the mouse on the name of a dependency to see what the package does and its latest version. The editor asks your package registry for this, and for names and versions while you type. Turn off `npm.fetchOnlinePackageInfo` to stop all of these requests.
+
+| Setting | What it does |
+| --- | --- |
+| `npm.packageManager` | Who installs packages: `auto`, `npm`, `yarn`, `pnpm` or `bun`. `auto` looks at the lock file. |
+| `npm.scriptRunner` | Who runs scripts. `node` is possible, too. |
+| `npm.scriptExplorerAction` | Set it to `run` to run a script with a click |
+| `npm.scriptExplorerExclude` | Patterns for scripts that the view leaves out |
+| `npm.exclude` | Patterns for folders without scripts |
+| `npm.autoDetect` | `off` finds no scripts at all |
+| `npm.runSilent` | Run with `--silent` |
+| `npm.enableRunFromFolder` | Add **Run NPM Script in Folder…** to the menu of folders in the Explorer |
+| `npm.scriptHover` | Turn off to have no links on the names of scripts |
+
+## Gulp, Grunt and Jake
+
+Set `gulp.autoDetect`, `grunt.autoDetect` or `jake.autoDetect` to `on`, and **Tasks: Run Task** lists the tasks of these programs. To find them, the editor runs the program in your folder.
+
+## Settings and other configuration files
+
+You get names, descriptions, values and problems while you write in these files:
+
+- `settings.json` for you, a profile, a workspace or a folder. All settings of the editor and of your extensions are there. Settings that only work for you as a user are marked in the files of a folder.
+- `keybindings.json`, with all commands, their arguments, and the names for `when`.
+- `launch.json`, with the debuggers of your extensions and their templates.
+- `tasks.json`, with the kinds of tasks and the problem matchers of your extensions.
+- `extensions.json`, `mcp.json`, snippets and `.code-workspace` files.
+
+Type `${` in a task or a launch configuration for the list of variables.
+
+**Preferences: Import Profile** can also read a profile from a gist on GitHub. Choose **GitHub** and enter the ID of the gist.
+
+## Auto Attach
+
+With the extension JavaScript Debugger there is the command **Debug: Toggle Auto Attach**. It attaches the debugger to Node programs that you start in the terminal. The status bar shows when it is on. Without that extension the command is not there.
 
 ## Files of an extension
 
