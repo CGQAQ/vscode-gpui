@@ -7,7 +7,7 @@ import { URI } from 'vs/base/common/uri.js';
 import { ExecutableDebugAdapter } from 'vs/workbench/contrib/debug/node/debugAdapter.js';
 import { filePath } from '../documents.mjs';
 import { childConfiguration, launchPicker } from './configuration.mjs';
-import { chooseDataPoint, validDataPoint } from './data.mjs';
+import { chooseDataPoint, dataRows, findDataPoint, memoryDataPoint, validDataPoint } from './data.mjs';
 import { exceptionFilters } from './exceptions.mjs';
 import { cursorLocation } from './cursor.mjs';
 import { breakpointModes } from './modes.mjs';
@@ -73,8 +73,8 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
       const common = { verified: result?.verified, message: result?.message, enabled, condition, hitCondition, logMessage, mode };
       if (bp.type === 'function') functions.push({ id, functionName, ...common });
       else if (bp.type === 'data') {
-        const { debugType, label, dataId, accessType, canPersist } = bp;
-        data.push({ id, debugType, label, dataId, accessType, canPersist, ...common });
+        const { debugType, label, dataId, address, bytes, accessType, canPersist } = bp;
+        data.push({ id, debugType, label, dataId, address, bytes, accessType, canPersist, ...common });
       } else if (bp.generated) {
         virtual.push({ id, uri: bp.generated.uri, session: bp.owner, title: bp.generated.info.title,
           line: generated.resolvedLine(bp, result), requested: line + 1, ...common });
@@ -102,7 +102,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
     if (path instanceof GeneratedSource && !path.live(session)) return;
     const token = {};
     syncing.set(path, token);
-    const enabled = [];
+    let enabled = [];
     for (const point of breakpoints.values()) {
       if (pointGroup(point) !== path) continue;
       if (!point.enabled || !files.activated || files.waits(session, point)) {
@@ -137,11 +137,16 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
         }
       } else if (path === DATA ? session.supportsData : session.supportsFunctions) {
         const data = path === DATA;
+        let rows = enabled.map(({ functionName: name, condition, hitCondition }) => ({ name, condition, hitCondition }));
+        if (data) {
+          const all = await dataRows(session, enabled);
+          if (session.stopping || syncing.get(path) !== token) return;
+          for (const { point, row, message } of all) if (!row) results.set(point.id, { verified: false, message });
+          rows = all.flatMap(({ row }) => row ?? []);
+          enabled = all.filter(({ row }) => row).map(({ point }) => point);
+        }
         try {
-          result = await session.request(data ? 'setDataBreakpoints' : 'setFunctionBreakpoints', {
-            breakpoints: enabled.map(({ dataId, accessType, functionName: name, condition, hitCondition }) => data
-              ? { dataId, accessType, condition, hitCondition } : { name, condition, hitCondition }),
-          });
+          result = await session.request(data ? 'setDataBreakpoints' : 'setFunctionBreakpoints', { breakpoints: rows });
         } catch (error) {
           if (session.stopping || syncing.get(path) !== token) return;
           // A rejected breakpoint must not tear down an otherwise valid
@@ -586,13 +591,24 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
         const bp = await chooseDataPoint(session, event, request, send);
         if (!bp || !validDataPoint(bp) || session !== active || !session.supportsData || event.context !== session.context) return;
         if (!bp.canPersist) bp.owner = session.id;
-        const previous = [...breakpoints.values()].find(item => item.type === 'data' && item.owner === bp.owner &&
-          item.debugType === bp.debugType && item.dataId === bp.dataId && item.accessType === bp.accessType);
+        const previous = findDataPoint([...breakpoints.values()], bp);
         if (previous) {
           if (previous.enabled) return;
           return action({ action: 'data', id: previous.id, field: 'enabled' });
         }
         return change([bp], []);
+      }
+      case 'memoryPoint': {
+        const session = active;
+        if (!session?.supportsDataBytes) return;
+        const bp = await memoryDataPoint(session, event, request, send);
+        const old = event.id && breakpoints.get(event.id);
+        if (!bp || !validDataPoint(bp) || (event.id && old?.type !== 'data')) return;
+        const twin = findDataPoint([...breakpoints.values()], bp);
+        if (twin && twin !== old) return twin.enabled ? undefined : action({ action: 'data', id: twin.id, field: 'enabled' });
+        // Another place in memory is another breakpoint, but it stops for the same reason.
+        const { condition, hitCondition, enabled = true } = old || {};
+        return change([{ ...bp, condition, hitCondition, enabled }], old ? [old.id] : []);
       }
       case 'restoreData': {
         const added = event.data.filter(bp => bp.canPersist === true && validDataPoint(bp) && !breakpoints.has(bp.id))

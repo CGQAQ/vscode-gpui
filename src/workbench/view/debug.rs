@@ -1000,6 +1000,7 @@ impl Workbench {
             point.debug_type, point.label
         );
         let menu_id = point.id.clone();
+        let has_address = point.address.is_some();
         let toggle = DataEdit::at(&point.id, DataField::Enabled);
         let remove = DataEdit::at(&point.id, DataField::Remove);
         row()
@@ -1044,7 +1045,7 @@ impl Workbench {
                     .child(icon(icons::ELLIPSIS, 15., colors.sidebar_text))
                     .on_click(move |_, w, cx| {
                         cx.stop_propagation();
-                        data_menu(&menu_id).show(w.mouse_position(), w, cx);
+                        data_menu(&menu_id, has_address).show(w.mouse_position(), w, cx);
                     }),
             )
             .child(

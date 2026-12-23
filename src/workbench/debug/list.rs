@@ -15,7 +15,7 @@ pub(in crate::workbench) const MODE: &str = "debug.editBreakpointMode";
 pub(super) fn handles(id: &str) -> bool {
     matches!(
         id,
-        SWITCH | REMOVE | SIDE | EDIT | FUNCTION | FUNCTION_HITS | MODE
+        SWITCH | REMOVE | SIDE | EDIT | FUNCTION | FUNCTION_HITS | MODE | memory_range::EDIT
     )
 }
 
@@ -256,6 +256,7 @@ impl Workbench {
                 self.change_points(&Change::remove(ids), cx);
             }
             (MODE, row) => self.edit_mode(row, cx),
+            (memory_range::EDIT, row @ Row::Data(_)) => self.ask_memory(Some(row), window, cx),
             (REMOVE, Row::Function(id) | Row::Data(id) | Row::Generated(id) | Row::Source(id)) => {
                 let is_chosen = self.debug.list.chosen.as_ref() == Some(row);
                 let at = self.debug.rows().iter().position(|other| other == row);

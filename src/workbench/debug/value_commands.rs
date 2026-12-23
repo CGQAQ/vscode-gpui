@@ -1,6 +1,7 @@
 //! What can be done with a value in Variables and Watch.
 use super::*;
 use gpui::OperatingSystem;
+use host::debug::AccessType;
 use values::{Pane, ValueRow};
 
 const COPY: &str = "workbench.debug.viewlet.action.copyValue";
@@ -12,6 +13,9 @@ const RENAME: &str = "debug.renameWatchExpression";
 const REMOVE: &str = "debug.removeWatchExpression";
 const COPY_WATCHED: &str = "debug.copyWatchExpression";
 const COPY_ALL: &str = "workbench.debug.viewlet.action.copyAllWatchExpressions";
+const ON_READ: &str = "debug.breakWhenValueIsRead";
+const ON_CHANGE: &str = "debug.breakWhenValueChanges";
+const ON_ACCESS: &str = "debug.breakWhenValueIsAccessed";
 const CLOSE_VARIABLES: &str = "variables.collapse";
 const CLOSE_WATCHED: &str = "watch.collapse";
 
@@ -26,6 +30,9 @@ pub(super) fn handles(id: &str) -> bool {
             | REMOVE
             | COPY_WATCHED
             | COPY_ALL
+            | ON_READ
+            | ON_CHANGE
+            | ON_ACCESS
             | CLOSE_VARIABLES
             | CLOSE_WATCHED
     )
@@ -94,10 +101,12 @@ impl Debugger {
                 menu = menu.menu(title, Box::new(Cmd(id)));
             }
         }
-        if let Some(target) = self.data_target(row.parent, row.item) {
+        if self.data_target(row.parent, row.item).is_some() {
             menu = menu
                 .separator()
-                .menu("Add Data Breakpoint…", Box::new(target));
+                .menu("Break on Value Read", Box::new(Cmd(ON_READ)))
+                .menu("Break on Value Change", Box::new(Cmd(ON_CHANGE)))
+                .menu("Break on Value Access", Box::new(Cmd(ON_ACCESS)));
         }
         menu
     }
@@ -171,6 +180,19 @@ impl Workbench {
         };
         let (parent, name) = (row.parent, row.item.name.clone());
         let expression = row.item.evaluate_name.clone();
+        let access = match id {
+            ON_READ => Some(AccessType::Read),
+            ON_CHANGE => Some(AccessType::Write),
+            ON_ACCESS => Some(AccessType::ReadWrite),
+            _ => None,
+        };
+        if access.is_some() {
+            if let Some(mut target) = self.debug.data_target(parent, row.item) {
+                target.access = access;
+                self.add_data(&target, window, cx);
+            }
+            return;
+        }
         match id {
             COPY => self.copy_value(pane, cx),
             COPY_EXPRESSION => {

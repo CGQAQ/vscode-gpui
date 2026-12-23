@@ -1006,8 +1006,8 @@ impl Workbench {
         let mut notice = Notice::new(Level::Info, text).with_buttons(vec![
             button("Install", "install"),
             button("Show Recommendations", "show"),
-            button("Don't Show Again for this Repository", "never"),
         ]);
+        notice.more = vec![button("Don't Show Again for this Repository", "never")];
         notice.sticky = true;
         notice.owner = owner;
         self.post(notice, cx);

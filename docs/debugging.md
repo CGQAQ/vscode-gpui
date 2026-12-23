@@ -55,6 +55,12 @@ While a program runs or is paused, some debuggers can name the places on a line 
 
 When the program stops at an exception, a box below its line has the message and the stack trace. Click a file or a page in it to open it. The button **Copy** takes all of the text. Press Escape to close the box. It comes back when you select the first frame in **Call Stack** again.
 
+### Stop when a value changes
+
+Some debuggers can stop when the program reads or changes a value. While the program is paused, right-click a value in **Variables** or **Watch** and choose **Break on Value Read**, **Break on Value Change** or **Break on Value Access**. If your debugger can't do that for this value, a message says so.
+
+If your debugger can watch any part of the memory, **Breakpoints** has the button **Add Data Breakpoint at Address**. Type the start and the end, such as `0x1234 - 0x1300`, or the start and the number of bytes, such as `0x1234 + 0xff`. Then choose what stops the program. **Edit Address…** in the menu of the row moves the breakpoint to another place.
+
 ### Choose how the debugger stops
 
 Some debuggers can stop in more than one way, such as in hardware. Then **Edit Mode…** in the menu of a breakpoint or an exception lets you choose, and so does the row **Mode…** below the input for a breakpoint. The list shows the name of the mode.

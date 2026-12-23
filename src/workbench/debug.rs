@@ -9,6 +9,7 @@ mod functions;
 mod inline;
 pub(crate) mod links;
 pub(crate) mod list;
+pub(crate) mod memory_range;
 mod modes;
 mod points;
 mod presentation;
@@ -110,6 +111,8 @@ pub(super) struct Debugger {
     pub functions: Vec<FunctionBreakpoint>,
     pub data: Vec<DataBreakpoint>,
     pub supports_data: bool,
+    /// Breakpoints can be for any part of the memory.
+    pub supports_bytes: bool,
     pub exceptions: Vec<host::debug::ExceptionFilter>,
     pub exception_settings: Vec<host::debug::ExceptionSetting>,
     /// The program that has these filters. It can be over.
@@ -333,6 +336,7 @@ impl Debugger {
         self.generated.clear();
         self.session_id = None;
         self.supports_data = false;
+        self.supports_bytes = false;
         self.exceptions.clear();
         self.data.retain(|bp| bp.can_persist);
         for point in &mut self.data {
@@ -430,6 +434,7 @@ impl Workbench {
                     self.debug.clear_threads();
                     self.debug.clear_stack();
                     self.debug.supports_data = false;
+                    self.debug.supports_bytes = false;
                     self.debug.exceptions.clear();
                 }
                 self.debug.session_id = selected;
@@ -503,8 +508,9 @@ impl Workbench {
                 line,
                 columns,
             } => self.debug.receive_places(&session, &path, line, columns),
-            Update::DataSupport { supported } => {
+            Update::DataSupport { supported, bytes } => {
                 self.debug.supports_data = supported;
+                self.debug.supports_bytes = bytes;
                 return;
             }
             Update::Points {

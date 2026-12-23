@@ -59,6 +59,7 @@ export class Session {
   #variables = new Map();
   #scopes = new Set();
   #watches = new Map();
+  #memoryIds = new Map();
 
   // Adapter references and frame IDs can be reused at the very next stop.
   // An editor opened before stepping must never write into a later frame.
@@ -77,6 +78,7 @@ export class Session {
   get detaches() { return this.attached || this.#capabilities.supportTerminateDebuggee === true; }
   get suspends() { return this.detaches && this.#capabilities.supportSuspendDebuggee === true; }
   get supportsData() { return !!this.#capabilities.supportsDataBreakpoints; }
+  get supportsDataBytes() { return this.supportsData && this.#capabilities.supportsDataBreakpointBytes === true; }
   get supportsFunctions() { return !!this.#capabilities.supportsFunctionBreakpoints; }
   get supportsLocations() { return this.configured && !!this.#capabilities.supportsBreakpointLocationsRequest; }
 
@@ -205,7 +207,7 @@ export class Session {
   async focus() {
     this.#state(this.status, this.reason);
     this.exceptions.publish();
-    this.publish({ kind: 'dataSupport', supported: this.supportsData });
+    this.#publishDataSupport();
     await this.api.$acceptStackFrameFocus(undefined);
     if (!this.focused() || this.#stopping) return;
     await this.api.$acceptDebugSessionActiveChanged(this.#started ? this.wire : undefined);
@@ -254,7 +256,7 @@ export class Session {
     this.registerModes(this.#capabilities.breakpointModes);
     this.exceptions.capabilities(this.#capabilities);
     this.loaded.capability(this.#capabilities.supportsLoadedSourcesRequest === true);
-    this.publish({ kind: 'dataSupport', supported: this.supportsData });
+    this.#publishDataSupport();
     if (this.#stopping) return false;
     this.#started = true;
     await this.api.$acceptDebugSessionStarted(this.wire);
@@ -346,8 +348,8 @@ export class Session {
       case 'module': break;
       case 'breakpoint': return this.exceptions.breakpoint(body) || this.breakpointEvent(body);
       case 'capabilities': {
-        const changed = ['supportsDataBreakpoints', 'supportsFunctionBreakpoints', 'supportsConditionalBreakpoints',
-          'supportsHitConditionalBreakpoints', 'supportsLogPoints'].some(key =>
+        const changed = ['supportsDataBreakpoints', 'supportsDataBreakpointBytes', 'supportsFunctionBreakpoints',
+          'supportsConditionalBreakpoints', 'supportsHitConditionalBreakpoints', 'supportsLogPoints'].some(key =>
           body.capabilities?.[key] !== undefined && this.#capabilities[key] !== body.capabilities[key]);
         const hadInfo = this.#capabilities.supportsExceptionInfoRequest === true;
         if (body.capabilities?.supportsEvaluateForHovers !== undefined &&
@@ -378,7 +380,7 @@ export class Session {
         }
         this.loaded.capability(this.#capabilities.supportsLoadedSourcesRequest === true);
         if (changed) {
-          this.publish({ kind: 'dataSupport', supported: this.supportsData });
+          this.#publishDataSupport();
           if (!this.supportsData) this.#dataSource?.cancel();
         }
         const filtersChanged = ['exceptionBreakpointFilters', 'supportsExceptionFilterOptions', 'supportsConfigurationDoneRequest']
@@ -747,6 +749,24 @@ export class Session {
     token.editable = item.editable;
     token.evaluated = item.evaluated;
     this.publish({ kind: 'watch', context, item });
+  }
+
+  #publishDataSupport() {
+    this.publish({ kind: 'dataSupport', supported: this.supportsData, bytes: this.supportsDataBytes });
+  }
+
+  /** The ID of some bytes stays the same while the program runs. */
+  memoryInfo(address, bytes) {
+    if (!this.supportsDataBytes) return Promise.reject(new Error('Session does not support breakpoints with bytes'));
+    const key = address + '+' + bytes;
+    let info = this.#memoryIds.get(key);
+    if (!info) {
+      info = this.request('dataBreakpointInfo', { name: address, bytes, asAddress: true });
+      this.#memoryIds.set(key, info);
+      const forget = () => this.#memoryIds.delete(key);
+      info.then(info => { if (!info?.dataId) forget(); }, forget);
+    }
+    return info;
   }
 
   async dataInfo({ context, parent, name }) {

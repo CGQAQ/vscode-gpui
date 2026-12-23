@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.467.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.468.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -36,7 +36,7 @@ The protocol totals above say what an extension can call. They don't cover every
 <!-- parity:start -->
 | Code OSS 1.150.0 | Known by name | Missing |
 | --- | ---: | ---: |
-| Commands | 1182/1587 (74.5%) | 405 |
+| Commands | 1187/1587 (74.8%) | 400 |
 | Settings | 662/905 (73.1%) | 243 |
 <!-- parity:end -->
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.468** · [Breakpoints for values and memory](docs/debugging.md) stop when a value is read, changed or both.
 - [x] **0.467** · [The changes of several files](docs/comparisons.md) in one tab, when an extension opens them.
 - [x] **0.466** · [Git repositories](docs/repositories.md) below, around and beside your folders are found, and you decide which ones to open.
 - [x] **0.465** · [The lists of extensions](docs/extensions.md) are views that you close, move and hide.

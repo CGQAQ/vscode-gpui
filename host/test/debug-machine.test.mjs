@@ -85,3 +85,66 @@ test('one command picks the exception filters that are on, also after the progra
   await stop();
   await h.stop();
 });
+
+test('a command chooses how a value stops the program', async t => {
+  const { h, action, until, start, stop, requests, seen } = await setup(t);
+  const { context } = await start();
+  const { parent } = await until('variables', u => u.parent === 1);
+  action('dataInfo', { context, parent, name: 'a', accessType: 'readWrite' });
+  const [point] = (await until('points', u => u.data[0]?.verified)).data;
+  assert.deepEqual([point.label, point.accessType, point.dataId], ['a', 'readWrite', '0x2000']);
+  assert.deepEqual((await requests('setDataBreakpoints')).at(-1).breakpoints, [{ dataId: '0x2000', accessType: 'readWrite' }]);
+  action('continue');
+  await until('state', u => u.reason === 'data breakpoint');
+  assert.equal(seen.find(update => update.kind === 'dataSupport').bytes, true);
+  await stop();
+  await h.stop();
+});
+
+test('a breakpoint for memory gets a new ID in each program and can move', async t => {
+  const { h, action, until, start, stop, requests } = await setup(t);
+  await start();
+  action('memoryPoint', { address: '0x2000', bytes: 4 });
+  const pick = await h.next('pick');
+  assert.equal(pick.placeholder, 'Select the access type to monitor');
+  assert.deepEqual(pick.items.map(item => [item.label, item.description]),
+    [['read', 'Break on Value Read'], ['write', 'Break on Value Change'], ['readWrite', 'Break on Value Access']]);
+  h.result(pick, 1);
+  const [point] = (await until('points', u => u.data[0]?.verified)).data;
+  assert.deepEqual([point.label, point.address, point.bytes, point.accessType, point.canPersist], ['0x2000', '0x2000', 4, 'write', true]);
+  action('data', { id: point.id, field: 'condition', value: 'a > 5' });
+  await until('points', u => u.data[0]?.condition && u.data[0].verified);
+  action('continue');
+  await until('state', u => u.reason === 'data breakpoint');
+  const found = await requests('dataBreakpointInfo', 'setDataBreakpoints');
+  assert.equal(found.filter(args => args.asAddress).length, 1);
+  assert.deepEqual(found.at(-1).breakpoints, [{ dataId: '0x2000+4', accessType: 'write', condition: 'a > 5' }]);
+
+  // No memory: the old one stays.
+  action('memoryPoint', { id: point.id, address: '0x99', bytes: 1 });
+  const { text } = await h.next('error');
+  assert.equal(text, 'Failed to set data breakpoint at 0x99: No memory at 0x99');
+  action('memoryPoint', { id: point.id, address: '0x2004', bytes: 2 });
+  h.result(await h.next('pick'), 2);
+  const { data } = await until('points', u => u.data[0]?.address === '0x2004' && u.data[0].verified);
+  assert.equal(data.length, 1);
+  assert.deepEqual([data[0].bytes, data[0].accessType, data[0].condition], [2, 'readWrite', 'a > 5']);
+  await stop();
+
+  await start();
+  const again = await requests('dataBreakpointInfo', 'setDataBreakpoints');
+  assert.deepEqual(again[0], { name: '0x2004', bytes: 2, asAddress: true });
+  assert.deepEqual(again.at(-1).breakpoints, [{ dataId: '0x2004+2', accessType: 'readWrite', condition: 'a > 5' }]);
+  await stop();
+  await h.stop();
+});
+
+test('a debugger without breakpoints for bytes says so', async t => {
+  const { h, action, start, stop, seen } = await setup(t, { caps: { supportsDataBreakpointBytes: false } });
+  action('restoreData', { data: [{ id: 'm', debugType: 'machine', label: '0x2000', dataId: '0x2000', address: '0x2000', bytes: 4, canPersist: true, enabled: true }] });
+  await start();
+  const { data } = seen.findLast(update => update.kind === 'points');
+  assert.equal(data[0].message, 'Session does not support breakpoints with bytes');
+  await stop();
+  await h.stop();
+});

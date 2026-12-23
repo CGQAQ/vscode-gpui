@@ -1,5 +1,6 @@
 //! A program of a small machine that traps: the box below the line, the
-//! filters for exceptions, modes, and breakpoints as a tree.
+//! filters for exceptions, modes, breakpoints as a tree, and breakpoints for
+//! values and memory.
 use super::{debug::list::Row, *};
 use gpui::{
     AnyWindowHandle, AsyncApp, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput,
@@ -288,7 +289,133 @@ pub(super) async fn exercise(
     };
     key(cx, remove);
     assert_eq!(view.read_with(cx, |app, _| app.debug.points.len()), 2);
+
+    // The input for a breakpoint can change its mode and keeps what was typed.
+    let write = |cx: &mut AsyncApp, text: &'static str| {
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.query.update(cx, |q, cx| q.replace_all(text, w, cx));
+            })
+            .unwrap();
+        draw(cx, "");
+    };
+    command(cx, "workbench.debug.viewlet.action.removeAllBreakpoints");
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            let place = Pos {
+                line: 0,
+                character: 0,
+            };
+            app.open_file(&base.join("demo.machine"), Some(place), w, cx);
+            app.focus_editor(w, cx);
+        })
+        .unwrap();
+    draw(cx, "");
+    command(cx, "debug.condition");
+    wait_for!(|app: &Workbench, _: &App| app.picker.is_some());
+    write(cx, "a == 0");
+    draw(cx, "breakpoint-input-mode");
+    key(cx, "up");
+    key(cx, "enter");
+    wait_for!(choice("Hardware"));
+    key(cx, "down");
+    key(cx, "enter");
+    wait_for!(|app: &Workbench, _: &App| {
+        app.debug.points.first().is_some_and(|point| {
+            point.condition.as_deref() == Some("a == 0")
+                && point.mode.as_deref() == Some("hardware")
+        })
+    });
+
+    // A value stops the program when it changes, and then a part of the memory.
+    key(cx, "f5");
+    wait_for!(choice("Demo"));
+    key(cx, "enter");
+    wait_for!(stopped(1));
+    let has_value = |name: &'static str, value: &'static str| {
+        move |app: &Workbench, _: &App| {
+            let words = app.debug.variables.get(&1).into_iter().flatten();
+            words
+                .into_iter()
+                .any(|item| item.name == name && item.value == value)
+        }
+    };
+    wait_for!(has_value("a", "0"));
+    command(cx, "workbench.debug.action.focusVariablesView");
+    key(cx, "down");
+    draw(cx, "");
+    command(cx, "debug.breakWhenValueChanges");
+    wait_for!(|app: &Workbench, _: &App| {
+        app.debug.data.first().is_some_and(|point| {
+            point.verified == Some(true)
+                && point.access_type == Some(host::debug::AccessType::Write)
+        })
+    });
+    let on_data = |app: &Workbench, _: &App| {
+        app.debug.status == Status::Paused && app.debug.reason.as_deref() == Some("data breakpoint")
+    };
+    key(cx, "f5");
+    wait_for!(on_data);
+    wait_for!(has_value("a", "5"));
+    command(
+        cx,
+        "workbench.debug.viewlet.action.addDataBreakpointOnAddress",
+    );
+    wait_for!(|app: &Workbench, _: &App| app.picker.is_some());
+    write(cx, "0x2008 - 0x2004");
+    draw(cx, "data-address-mistake");
+    key(cx, "enter");
+    assert!(view.read_with(cx, |app, _| app.picker.is_some()));
+    write(cx, "0x2004 + 4");
+    key(cx, "enter");
+    wait_for!(choice("readWrite"));
+    draw(cx, "data-address-access");
+    key(cx, "down");
+    key(cx, "down");
+    key(cx, "enter");
+    wait_for!(|app: &Workbench, _: &App| {
+        app.debug.data.get(1).is_some_and(|point| {
+            point.verified == Some(true) && point.address.as_deref() == Some("0x2004")
+        })
+    });
+    draw(cx, "data-breakpoints-list");
+    let ids = view.read_with(cx, |app, _| {
+        let points = app.debug.data.iter();
+        points.map(|point| point.id.clone()).collect::<Vec<_>>()
+    });
+    choose(cx, Row::Data(ids[0].clone()));
+    key(cx, remove);
+    wait_for!(|app: &Workbench, _: &App| app.debug.data.len() == 1);
+    key(cx, "f5");
+    wait_for!(on_data);
+    wait_for!(has_value("b", "1"));
+    wait_for!(on_data);
+    // It moves to the other word, which the line after the trap reads.
+    choose(cx, Row::Data(ids[1].clone()));
+    command(
+        cx,
+        "workbench.debug.viewlet.action.editDataBreakpointOnAddress",
+    );
+    let typed = view.read_with(cx, |app, cx| app.query.read(cx).value().to_string());
+    assert_eq!(typed, "0x2004 + 4");
+    write(cx, "0x2000 - 0x2004");
+    key(cx, "enter");
+    wait_for!(choice("readWrite"));
+    key(cx, "enter");
+    wait_for!(|app: &Workbench, _: &App| {
+        app.debug.data.len() == 1
+            && app.debug.data[0].address.as_deref() == Some("0x2000")
+            && app.debug.data[0].verified == Some(true)
+    });
+    key(cx, "f5");
+    wait_for!(|app: &Workbench, _: &App| app.debug.exception_box.is_some());
+    key(cx, "f5");
+    wait_for!(on_data);
+    wait_for!(stopped(5));
+    key(cx, "shift-f5");
+    wait_for!(|app: &Workbench, _: &App| app.debug.status == Status::Idle);
+    assert!(view.read_with(cx, |app, _| app.debug.data[0].can_persist));
     println!(
-        "Verified a box for an exception with its keys and copy, filters after the program, modes, and breakpoints as a tree."
+        "Verified a box for an exception, filters after the program, modes, breakpoints as a tree, and breakpoints for values and memory."
     );
 }

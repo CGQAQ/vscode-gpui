@@ -5091,6 +5091,23 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     (
+        "workbench.debug.viewlet.action.addDataBreakpointOnAddress",
+        "Debug: Add Data Breakpoint at Address…",
+        "",
+    ),
+    (
+        "workbench.debug.viewlet.action.editDataBreakpointOnAddress",
+        "Breakpoints: Edit Address…",
+        "",
+    ),
+    ("debug.breakWhenValueIsRead", "Break on Value Read", ""),
+    ("debug.breakWhenValueChanges", "Break on Value Change", ""),
+    (
+        "debug.breakWhenValueIsAccessed",
+        "Break on Value Access",
+        "",
+    ),
+    (
         "debug.toggleExceptionBreakpoints",
         "Debug: Toggle Exception Breakpoints",
         "",

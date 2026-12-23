@@ -1,9 +1,10 @@
 //! The breakpoints in Run and Debug.
 use super::*;
-use crate::workbench::debug::{glyph, list, list::Row, tree};
+use crate::workbench::debug::{glyph, list, list::Row, memory_range, tree};
 use gpui::ClickEvent;
 
 static PRESENTATION: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{eb86}').unwrap());
+static MEMORY: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{ebb8}').unwrap());
 static ACTIVATE: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{ea97}').unwrap());
 
 /// The number of the line, after the name of the mode if there is one.
@@ -15,8 +16,13 @@ fn badge(mode: Option<&str>, place: String) -> String {
 }
 
 /// The entries for one breakpoint, and then the ones for all of them.
-fn row_menu(row: &Row, has_modes: bool) -> NativeMenu {
+fn row_menu(row: &Row, has_modes: bool, has_address: bool) -> NativeMenu {
     let edits: &[(&str, &'static str)] = match row {
+        Row::Data(_) if has_address => &[
+            ("Edit Address…", memory_range::EDIT),
+            ("Edit Condition…", "debug.editBreakpoint"),
+            ("Edit Hit Count…", "debug.editFunctionBreakpointHitCount"),
+        ],
         Row::Function(_) => &[
             ("Edit Function Condition…", "debug.editFunctionBreakpoint"),
             ("Edit Hit Count…", "debug.editFunctionBreakpointHitCount"),
@@ -87,6 +93,15 @@ impl Workbench {
                 icons::ADD,
                 cx,
             ))
+            .when(self.debug.supports_bytes, |s| {
+                s.child(header_button(
+                    memory_range::ADD,
+                    "Add Data Breakpoint at Address",
+                    self.product_icons
+                        .get("watch-expressions-add-data-breakpoint", &MEMORY),
+                    cx,
+                ))
+            })
             .child(
                 header_button(
                     "workbench.debug.viewlet.action.toggleBreakpointsActivatedAction",
@@ -317,7 +332,12 @@ impl Workbench {
                 cx.listener(move |app, _, w, cx| {
                     cx.stop_propagation();
                     app.choose_point(right.clone(), w, cx);
-                    row_menu(&right, app.debug.has_modes(&right)).show(w.mouse_position(), w, cx);
+                    row_menu(
+                        &right,
+                        app.debug.has_modes(&right),
+                        app.debug.has_address(&right),
+                    )
+                    .show(w.mouse_position(), w, cx);
                 }),
             )
             .on_mouse_down(

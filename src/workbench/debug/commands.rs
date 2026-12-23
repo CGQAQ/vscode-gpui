@@ -32,6 +32,7 @@ pub(in crate::workbench) fn handles(id: &str) -> bool {
             | PREVIOUS
             | SWITCH_LINE
             | PRESENTATION
+            | memory_range::ADD
             | exception_box::CLOSE
     ) || list::handles(id)
         || value_commands::handles(id)
@@ -332,6 +333,7 @@ impl Workbench {
                 self.editor_point("trigger", window, cx);
             }
             PRESENTATION => self.switch_presentation(cx),
+            memory_range::ADD => self.ask_memory(None, window, cx),
             exception_box::CLOSE => self.close_exception(window, cx),
             NEXT | PREVIOUS => self.go_to_point(id == NEXT, window, cx),
             EDIT | INLINE | SWITCH_LINE => self.cursor_point(id, window, cx),

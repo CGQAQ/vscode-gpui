@@ -114,6 +114,11 @@ pub struct DataBreakpoint {
     pub debug_type: String,
     pub data_id: String,
     pub label: String,
+    /// A part of the memory instead of a variable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bytes: Option<u64>,
     pub can_persist: bool,
     pub enabled: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -405,6 +410,8 @@ pub enum Update {
     },
     DataSupport {
         supported: bool,
+        #[serde(default)]
+        bytes: bool,
     },
     ExceptionInfo {
         session: String,

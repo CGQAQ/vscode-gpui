@@ -26,6 +26,7 @@ impl DataBreakpoint {
 pub(in crate::workbench) enum DataField {
     Condition,
     HitCondition,
+    Address,
     Enabled,
     Remove,
 }
@@ -49,7 +50,7 @@ impl DataEdit {
         match self.field {
             DataField::Condition => "Data Breakpoint Condition — Leave empty to clear",
             DataField::HitCondition => "Hit Count — Leave empty to clear",
-            DataField::Enabled | DataField::Remove => unreachable!(),
+            DataField::Address | DataField::Enabled | DataField::Remove => unreachable!(),
         }
     }
 
@@ -57,21 +58,25 @@ impl DataEdit {
         match self.field {
             DataField::Condition => "Expression that must evaluate to true",
             DataField::HitCondition => "Hit count or expression supported by your debugger",
-            DataField::Enabled | DataField::Remove => unreachable!(),
+            DataField::Address | DataField::Enabled | DataField::Remove => unreachable!(),
         }
     }
 }
 
-pub(in crate::workbench) fn data_menu(id: &str) -> NativeMenu {
-    NativeMenu::new()
-        .menu(
-            "Breakpoint Condition…",
-            Box::new(DataEdit::at(id, DataField::Condition)),
-        )
-        .menu(
-            "Hit Count…",
-            Box::new(DataEdit::at(id, DataField::HitCondition)),
-        )
+pub(in crate::workbench) fn data_menu(id: &str, address: bool) -> NativeMenu {
+    let mut menu = NativeMenu::new();
+    if address {
+        let edit = DataEdit::at(id, DataField::Address);
+        menu = menu.menu("Edit Address…", Box::new(edit));
+    }
+    menu.menu(
+        "Breakpoint Condition…",
+        Box::new(DataEdit::at(id, DataField::Condition)),
+    )
+    .menu(
+        "Hit Count…",
+        Box::new(DataEdit::at(id, DataField::HitCondition)),
+    )
 }
 
 #[derive(Clone, Debug, PartialEq, gpui::Action)]
@@ -80,6 +85,8 @@ pub(in crate::workbench) struct DataTarget {
     parent: Option<i64>,
     name: String,
     context: String,
+    /// The debugger asks which one if there is none.
+    pub(super) access: Option<AccessType>,
 }
 
 impl Debugger {
@@ -124,6 +131,7 @@ impl Debugger {
                 parent,
                 name: item.name.clone(),
                 context: self.context.clone()?,
+                access: None,
             })
         } else {
             None
@@ -157,7 +165,7 @@ impl Workbench {
             self.debug.collapsed[2] = false;
             self.send(
                 json!({"type":"debug","action":"dataInfo","context":target.context,
-                "parent":target.parent, "name":target.name}),
+                "parent":target.parent, "name":target.name, "accessType":target.access}),
             );
             cx.notify();
         }
@@ -172,13 +180,16 @@ impl Workbench {
         if !self.require_trust(cx) {
             return;
         }
+        if action.field == DataField::Address {
+            return self.ask_memory(Some(&list::Row::Data(action.id.clone())), w, cx);
+        }
         let Some(bp) = self.debug.data.iter().find(|bp| bp.id == action.id) else {
             return;
         };
         let query = match action.field {
             DataField::Condition => bp.condition.clone().unwrap_or_default(),
             DataField::HitCondition => bp.hit_condition.clone().unwrap_or_default(),
-            DataField::Enabled | DataField::Remove => {
+            _ => {
                 self.change_data(action, "", cx);
                 return;
             }
@@ -206,6 +217,7 @@ impl Workbench {
                 DataField::Remove => {
                     self.debug.data.remove(ix);
                 }
+                DataField::Address => {}
             }
         }
         cx.notify();

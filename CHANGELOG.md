@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.468.0
+
+Adds **Break on Value Read**, **Break on Value Change** and **Break on Value Access** to the menu of a value in Variables and Watch, in place of one entry that asked. If the debugger can't do it for a value, a message says so.
+
+Adds breakpoints for a part of the memory, for debuggers that support it: a button above Breakpoints and `Debug: Add Data Breakpoint at Address…` take a range such as `0x1234 - 0x1300` or `0x1234 + 0xff`, and name mistakes while you type.
+
+**Edit Address…** moves such a breakpoint and keeps its condition and hit count. Each program gets the breakpoint again, also after a restart.
+
 ## 0.467.0
 
 Shows the changes of several files in one tab, one below the other, when an extension opens them with `vscode.changes`, as VS Code does. Each file has a header with its icon, name and folder, the number of added and removed lines, and a sign for new, deleted and renamed files.
