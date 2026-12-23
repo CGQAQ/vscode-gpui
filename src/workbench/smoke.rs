@@ -402,7 +402,9 @@ pub(crate) fn run(cx: &mut App) {
         let launch = peek_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
-    if std::env::var_os("CODE_GPUI_BREAKPOINTS_PROBE").is_some() {
+    if std::env::var_os("CODE_GPUI_BREAKPOINTS_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_DEBUG_VALUES_PROBE").is_some()
+    {
         let launch = breakpoints_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
@@ -1398,6 +1400,8 @@ mod coverage_probe;
 mod custom_navigation_probe;
 #[path = "smoke/debug_terminal.rs"]
 mod debug_terminal_probe;
+#[path = "smoke/debug_values.rs"]
+mod debug_values_probe;
 #[path = "smoke/edit_sequence.rs"]
 mod edit_sequence_probe;
 #[path = "smoke/editor_commands.rs"]
@@ -2119,6 +2123,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_BREAKPOINTS_PROBE").is_some() {
         breakpoints_probe::exercise(handle, &view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_DEBUG_VALUES_PROBE").is_some() {
+        debug_values_probe::exercise(handle, &view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_SUGGESTIONS_PROBE").is_some() {
@@ -5793,7 +5801,7 @@ async fn exercise(
         wait_for!(|app: &Workbench, _: &App| app.debug.context.is_some());
         key(cx, "cmd-k");
         key(cx, "cmd-i");
-        wait_for!(|app: &Workbench, _: &App| value(app, "count = 0"));
+        wait_for!(|app: &Workbench, _: &App| value(app, "count: number = 0"));
         draw(cx, "debug-hover");
         key(cx, "f10");
         wait_for!(
@@ -5803,7 +5811,7 @@ async fn exercise(
         view.downgrade()
             .update_in(cx, |app, w, cx| app.command(&Cmd("debug.showHover"), w, cx))
             .unwrap();
-        wait_for!(|app: &Workbench, _: &App| value(app, "count = 2"));
+        wait_for!(|app: &Workbench, _: &App| value(app, "count: number = 2"));
         key(cx, "shift-f5");
         wait_for!(
             |app: &Workbench, _: &App| app.debug.status == host::debug::Status::Idle

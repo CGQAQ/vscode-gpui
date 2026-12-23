@@ -139,7 +139,8 @@ exports.activate = () => {
     const show = all => all.map(bp => [bp.id, bp.location.range.start.line, bp.location.range.start.character, bp.enabled]);
     window.showInformationMessage(JSON.stringify([show(added), show(removed), show(changed)]));
   });
-  const names = ['allowBreakpointsEverywhere', 'gutterMiddleClickAction', 'showBreakpointsInOverviewRuler', 'showInlineBreakpointCandidates'];
+  const names = ['allowBreakpointsEverywhere', 'gutterMiddleClickAction', 'showBreakpointsInOverviewRuler', 'showInlineBreakpointCandidates',
+    'showVariableTypes', 'autoExpandLazyVariables'];
   const config = workspace.getConfiguration('debug');
   window.showInformationMessage(JSON.stringify(names.map(name => config.inspect(name).defaultValue)));
 };
@@ -147,7 +148,7 @@ exports.activate = () => {
   const h = await launch(t, info, info.dir);
   const send = (action, data) => h.send({ type: 'debug', action, ...data });
   const { path } = info;
-  assert.deepEqual(await h.message(), [false, 'logpoint', false, true]);
+  assert.deepEqual(await h.message(), [false, 'logpoint', false, true, false, 'auto']);
   const row = { id: 'a', path, line: 2, column: 4, enabled: true };
   send('points', { added: [row, { id: 'b', path, line: 1, enabled: true }] });
   assert.deepEqual(await h.message(), [[['a', 1, 3, true], ['b', 0, 0, true]], [], []]);

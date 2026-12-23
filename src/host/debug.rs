@@ -196,6 +196,14 @@ pub struct Variable {
     pub failed: bool,
     #[serde(default)]
     pub evaluated: bool,
+    #[serde(rename = "type")]
+    pub kind: Option<String>,
+    /// The expression that names it in the program.
+    #[serde(rename = "evaluateName")]
+    pub evaluate_name: Option<String>,
+    /// The debugger finds the value only when the user asks for it.
+    #[serde(default)]
+    pub lazy: bool,
 }
 
 #[derive(Debug, Default, PartialEq, Eq, Deserialize)]
@@ -365,6 +373,12 @@ pub enum Update {
     Variables {
         parent: i64,
         items: Vec<Variable>,
+    },
+    AddWatch {
+        expression: String,
+    },
+    Copy {
+        text: String,
     },
     Output {
         session: String,

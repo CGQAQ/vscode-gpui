@@ -207,13 +207,8 @@ fn main() -> Result<()> {
                 };
                 bind(&key, id, Some("Explorer"), cx);
             }
-            for (id, key) in workbench::debug::list::keys(os) {
-                bind(
-                    &key.replace("cmd-", "secondary-"),
-                    id,
-                    Some("Breakpoints"),
-                    cx,
-                );
+            for (id, key, list) in workbench::debug::keys(os) {
+                bind(&key.replace("cmd-", "secondary-"), id, Some(list), cx);
             }
             for (id, key, context) in workbench::search_keys(os) {
                 let key = if os == gpui::OperatingSystem::Mac {

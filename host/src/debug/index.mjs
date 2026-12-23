@@ -244,11 +244,21 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
     });
   }
 
+  function setting(key) {
+    const { defaults, userLocal, workspace } = configuration;
+    return defaults.merge(userLocal, workspace).getValue(key);
+  }
+
+  // Nothing tells this program about a screen reader, only the setting does.
+  function showsLazy() {
+    const mode = setting('debug.autoExpandLazyVariables');
+    return mode === 'on' || (mode === 'auto' && setting('editor.accessibilitySupport') === 'on');
+  }
+
   function updateSession(session, update) {
     if (update.kind === 'revealDebugView') {
       if (session !== active || session.dto.configuration.noDebug || groups.get(session)?.presentation.suppressDebugView) return;
-      const { defaults, userLocal, workspace } = configuration;
-      const mode = defaults.merge(userLocal, workspace).getValue('debug.openDebug') ?? 'openOnDebugBreak';
+      const mode = setting('debug.openDebug') ?? 'openOnDebugBreak';
       if (update.breakpoint ? mode === 'openOnDebugBreak' :
         mode === 'openOnSessionStart' || (firstSession && mode === 'openOnFirstSessionStart')) {
         publish({ kind: 'revealDebugView' });
@@ -390,8 +400,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
     }
     notifySessions();
     if (!sessions.size) {
-      const { defaults, userLocal, workspace } = configuration;
-      if (defaults.merge(userLocal, workspace).getValue('debug.console.closeOnEnd') === true) {
+      if (setting('debug.console.closeOnEnd') === true) {
         publish({ kind: 'hideConsole' });
       }
       publish({ kind: 'state', name: session.dto.name, status: 'idle' });
@@ -424,6 +433,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
           breakpointEvent: body => breakpointEvent(session, body),
           syncSource: key => sync(session, key),
           pointHit: (ids, frame) => files.hit(session, ids, frame),
+          showsLazy,
           configure: () => resend(session),
           ended: launched => ended(session, group, launched, event.file),
         });
@@ -582,6 +592,8 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
       case 'resetVisualization': return visualizers.reset(event);
       case 'watch': return active?.watch(event);
       case 'setValue': return active?.setValue(event);
+      case 'lazy': return active?.showLazy(event);
+      case 'copyValue': return active?.copyValue(event);
       case 'loadedSources':
         if (active && !active.stopping && ['paused', 'running'].includes(active.status)) return active.loaded.pick();
         return send({ type: 'message', level: 'info', text: 'Start a debug session to browse loaded sources.' });
@@ -649,6 +661,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
   return {
     action, commands, refreshLanguages: files.refreshLanguages,
     hover: (...args) => active?.hover(...args),
+    addWatch: expression => publish({ kind: 'addWatch', expression }),
     cancelReviews() { reviews.cancel(); terminals.reset(); },
     shutdown() { reviews.shutdown(); return stop(); },
     service: {

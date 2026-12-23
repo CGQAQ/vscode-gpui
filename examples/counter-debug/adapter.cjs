@@ -7,6 +7,7 @@ function send(message) {
   process.stdout.write('Content-Length: ' + Buffer.byteLength(body) + '\r\n\r\n' + body);
 }
 const event = (event, body) => send({ type: 'event', event, body });
+const LOCALS = 1, PROGRAM = 2, NEXT = 3;
 
 let config, lines, line = 1, count = 0, timer;
 // The programs can stop before an instruction and before its number is read.
@@ -14,6 +15,33 @@ const places = text => {
   const operand = /^(\s*(?:add|sub) )-?\d+\s*$/.exec(text);
   return operand ? [1, operand[1].length + 1] : [1];
 };
+// What a client can show and evaluate. The next instruction is found only on
+// request, like a getter of an object.
+const values = {
+  count: () => ({ value: String(count), type: 'number', variablesReference: 0 }),
+  program: () => ({ value: '{…}', type: 'object', variablesReference: PROGRAM }),
+  'program.line': () => ({ value: String(line), type: 'number', variablesReference: 0 }),
+  'program.next': () => ({ value: lines[line - 1].trim(), type: 'string', variablesReference: 0 }),
+};
+function children(reference) {
+  const read = expression => ({ name: expression.split('.').pop(), evaluateName: expression, ...values[expression]() });
+  const readOnly = expression => ({ ...read(expression), presentationHint: { attributes: ['readOnly'] } });
+  switch (reference) {
+    case LOCALS: return [read('count'), readOnly('program')];
+    case PROGRAM: return [readOnly('program.line'),
+      { name: 'next', value: '(...)', variablesReference: NEXT, presentationHint: { lazy: true } }];
+    case NEXT: return [readOnly('program.next')];
+    default: return [];
+  }
+}
+function evaluate({ expression, context }) {
+  const found = Object.hasOwn(values, expression) && values[expression]();
+  if (!found) return;
+  // A copy has the whole object. The list only says that there is one.
+  const whole = expression === 'program' && context === 'clipboard';
+  const { value, ...rest } = found;
+  return { ...rest, result: whole ? JSON.stringify({ line, next: lines[line - 1].trim() }, null, 2) : value };
+}
 // Store the pre-instruction count, any actual breakpoint stop, and only
 // the hit counters changed since the previous instruction.
 const history = [];
@@ -101,7 +129,7 @@ function handle({ seq: request_seq, command, arguments: args }) {
         supportsCompletionsRequest: true, supportsConfigurationDoneRequest: true, supportsConditionalBreakpoints: true,
         supportsHitConditionalBreakpoints: true, supportsLogPoints: true, supportsFunctionBreakpoints: true,
         supportsEvaluateForHovers: true, supportsStepBack: true, supportsDataBreakpoints: true, supportsSetVariable: true, supportsSetExpression: true,
-        supportsBreakpointLocationsRequest: true,
+        supportsBreakpointLocationsRequest: true, supportsClipboardContext: true,
       });
       case 'breakpointLocations':
         return respond({ breakpoints: args.source.path === config.program && args.line <= lines.length
@@ -113,7 +141,7 @@ function handle({ seq: request_seq, command, arguments: args }) {
         respond();
         return event('initialized');
       case 'dataBreakpointInfo':
-        return respond((args.variablesReference === 1 || args.frameId === 7) && args.name === 'count'
+        return respond((args.variablesReference === LOCALS || args.frameId === 7) && args.name === 'count'
           ? { dataId: 'counter:count', description: 'count', accessTypes: ['write', 'read', 'readWrite'], canPersist: true }
           : { dataId: null, description: 'Only count can be monitored' });
       case 'setDataBreakpoints':
@@ -151,14 +179,12 @@ function handle({ seq: request_seq, command, arguments: args }) {
       case 'stackTrace': return respond({ stackFrames: [
         { id: 7, name: 'main', source: { path: config.program }, line, column: 1 },
       ] });
-      case 'scopes': return respond({ scopes: [{ name: 'Locals', variablesReference: 1, expensive: false }] });
-      case 'variables': return respond({ variables: [
-        { name: 'count', value: String(count), type: 'number', variablesReference: 0 },
-      ] });
+      case 'scopes': return respond({ scopes: [{ name: 'Locals', variablesReference: LOCALS, expensive: false }] });
+      case 'variables': return respond({ variables: children(args.variablesReference) });
       case 'setVariable':
       case 'setExpression': {
         const target = command === 'setVariable'
-          ? args.variablesReference === 1 && args.name === 'count'
+          ? args.variablesReference === LOCALS && args.name === 'count'
           : args.frameId === 7 && args.expression === 'count';
         if (!target || !/^-?\d+$/.test(args.value) || !Number.isSafeInteger(Number(args.value))) {
           return respond({}, 'Set count to a safe integer');
@@ -172,8 +198,10 @@ function handle({ seq: request_seq, command, arguments: args }) {
         return respond({ targets: args.frameId === 7 && 'count'.startsWith(prefix) ?
           [{ label: 'count', type: 'variable', detail: 'Counter value', length: prefix.length }] : [] });
       }
-      case 'evaluate': return args.expression === 'count'
-        ? respond({ result: String(count), variablesReference: 0 }) : respond({}, 'Only count is available');
+      case 'evaluate': {
+        const found = evaluate(args);
+        return found ? respond(found) : respond({}, 'Only count and program are available');
+      }
       case 'stepBack': case 'reverseContinue':
         if (!history.length) return respond({}, 'Already at the start of the program');
         respond();

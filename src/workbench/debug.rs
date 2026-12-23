@@ -10,11 +10,15 @@ pub(crate) mod list;
 mod points;
 mod presentation;
 pub(super) use presentation::Toolbar;
+mod selection;
+pub(crate) mod stack;
+mod value_commands;
+pub(crate) mod values;
 mod watch;
 use super::*;
 use change::Change;
-pub(crate) use commands::in_editor;
 pub(super) use commands::{handles, hidden};
+pub(crate) use commands::{in_editor, keys};
 pub(super) use data::{DataEdit, DataField, data_menu};
 pub(super) use edit::BreakpointEdit;
 use edit::generated_menu;
@@ -29,7 +33,12 @@ use host::debug::{
     Status, Update, Variable,
 };
 pub(super) use points::glyph;
-use std::{borrow::Cow, collections::HashMap, ops::Range, rc::Rc};
+use std::{
+    borrow::Cow,
+    collections::{HashMap, HashSet},
+    ops::Range,
+    rc::Rc,
+};
 pub(super) use watch::DebugInput;
 
 // GPUI's editor draws gutter icons by asset path.
@@ -75,7 +84,14 @@ pub(super) struct Debugger {
     /// Languages with a debugger, once the extensions are there.
     pub languages: Option<Vec<String>>,
     pub places: inline::Places,
-    pub list: list::List,
+    pub list: list::List<list::Row>,
+    pub values: values::Tree,
+    pub watch: values::Tree,
+    /// The list of values that a command without a target means.
+    pub last_pane: values::Pane,
+    pub stack: list::List<stack::StackRow>,
+    /// Values that the debugger was asked for since the last step.
+    asked: HashSet<i64>,
     pub generated: Vec<GeneratedBreakpoint>,
     pub functions: Vec<FunctionBreakpoint>,
     pub data: Vec<DataBreakpoint>,
@@ -101,13 +117,6 @@ pub(super) struct RestartFrame {
     context: String,
 }
 
-impl RestartFrame {
-    pub(super) fn menu(&self) -> gpui_kit::component::native_menu::NativeMenu {
-        gpui_kit::component::native_menu::NativeMenu::new()
-            .menu("Restart Frame", Box::new(self.clone()))
-    }
-}
-
 /// Marks for lines, and whether there is a column for icons.
 struct Markers(Vec<LineDecoration>, bool);
 impl LineDecorationProvider for Markers {
@@ -126,10 +135,10 @@ impl LineDecorationProvider for Markers {
 impl Debugger {
     pub(super) fn new(cx: &mut App) -> Self {
         Self {
-            list: list::List {
-                focus: Some(cx.focus_handle().tab_stop(true)),
-                ..Default::default()
-            },
+            list: list::List::new(cx),
+            values: values::Tree::new(cx),
+            watch: values::Tree::new(cx),
+            stack: list::List::new(cx),
             ..Self::default()
         }
     }
@@ -311,6 +320,7 @@ impl Debugger {
             point.message = None;
         }
         self.clear_stack();
+        self.forget_open_values();
         for point in &mut self.functions {
             point.verified = None;
             point.message = None;
@@ -564,21 +574,10 @@ impl Workbench {
                     };
                     self.open_file_as(path, Some(pos), false, placement, window, cx);
                 }
-                if reveal && let Some(index) = frames.iter().position(|frame| frame.id == selected)
-                {
+                self.debug.stack.chosen = Some(stack::StackRow::Frame(selected));
+                if reveal {
                     self.debug.collapsed[1] = false;
-                    // The summary and all preceding thread headers are
-                    // siblings of the first frame in the scroll container.
-                    let threads = &self.debug.threads;
-                    let headers = if threads.len() > 1 {
-                        threads
-                            .iter()
-                            .position(|t| Some(t.id) == self.debug.thread_id)
-                            .map_or(0, |i| i + 1)
-                    } else {
-                        0
-                    };
-                    self.debug.scroll.scroll_to_item(1 + headers + index);
+                    self.debug.stack.reveal.set(true);
                 }
                 self.repl.configure(None, None);
                 self.debug.frames = frames;
@@ -590,12 +589,14 @@ impl Workbench {
             }
             Update::Watch { context, item } => {
                 self.debug.accept_watch(context, item);
-                return;
+                return self.reopen_values();
             }
             Update::Variables { parent, items } => {
-                self.debug.replace_variables(parent, Some(items));
-                return;
+                self.debug.receive_variables(parent, items);
+                return self.reopen_values();
             }
+            Update::AddWatch { expression } => return self.watch_text(&expression, window, cx),
+            Update::Copy { text } => return self.copy_text(text, cx),
             Update::Output {
                 session,
                 console,
@@ -696,6 +697,7 @@ impl Workbench {
             "watchRefresh" => self.refresh_watches(),
             "watchClear" => {
                 self.debug.watches.clear();
+                self.debug.watch.list.chosen = None;
                 cx.notify();
             }
             "toggleConsole" if self.bottom == Bottom::Debug && self.bottom_visible => {

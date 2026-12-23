@@ -2115,6 +2115,18 @@ const SETTINGS: &[Setting] = &[
         values: &["auto", "on", "off"],
     },
     Setting {
+        key: "debug.showVariableTypes",
+        title: "Debug · Show Variable Types",
+        help: "Show the type of each value in Variables and Watch.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "debug.autoExpandLazyVariables",
+        title: "Debug · Auto Expand Lazy Variables",
+        help: "Show values that a debugger finds only when asked, such as getters. Auto does so when the editor is set up for a screen reader.",
+        values: &["auto", "on", "off"],
+    },
+    Setting {
         key: "debug.allowBreakpointsEverywhere",
         title: "Debug · Allow Breakpoints Everywhere",
         help: "Set breakpoints in any file. Otherwise the language of the file needs a debugger.",

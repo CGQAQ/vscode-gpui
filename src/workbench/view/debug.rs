@@ -1,10 +1,14 @@
 mod exception;
 mod points;
+mod values;
 use super::*;
 use crate::workbench::debug::{
     DataEdit, DataField, FunctionEdit, FunctionField, Toolbar, data_menu, function_menu,
+    stack::StackRow, values::Pane,
 };
-use std::sync::LazyLock;
+use gpui::{ScrollHandle, canvas};
+use gpui_kit::component::native_menu::NativeMenu;
+use std::{cell::Cell, rc::Rc, sync::LazyLock};
 static GRIP: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{eb04}').unwrap());
 static DATA: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{eaa9}').unwrap());
 static RESTART_FRAME: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{eb90}').unwrap());
@@ -61,6 +65,44 @@ fn section(
         .child(title)
 }
 
+/// In the chosen row of a list: scrolls it into view once after a key.
+fn in_view(reveal: &Rc<Cell<bool>>, scroll: &ScrollHandle) -> impl IntoElement {
+    let (reveal, scroll) = (reveal.clone(), scroll.clone());
+    canvas(
+        move |bounds, w, _| {
+            let view = scroll.bounds();
+            let above = view.top() - bounds.top();
+            let below = bounds.bottom() - view.bottom();
+            if reveal.take() && (above > px(0.) || below > px(0.)) {
+                let mut offset = scroll.offset();
+                offset.y += if above > px(0.) { above } else { -below };
+                scroll.set_offset(offset);
+                w.request_animation_frame();
+            }
+        },
+        |_, (), _, _| {},
+    )
+    .absolute()
+    .inset_0()
+}
+
+/// A button in the header of a section.
+fn header_button(
+    id: &'static str,
+    title: &'static str,
+    glyph: &[u8],
+    cx: &mut Context<Workbench>,
+) -> Stateful<Div> {
+    let colors = theme::palette(cx);
+    tool_button(id, title, cx)
+        .size(px(19.))
+        .child(icon(glyph, 14., colors.sidebar_text))
+        .on_click(cx.listener(move |app, _, w, cx| {
+            cx.stop_propagation();
+            app.command(&Cmd(id), w, cx);
+        }))
+}
+
 fn control(
     id: &'static str,
     content: impl IntoElement,
@@ -94,6 +136,7 @@ impl Workbench {
         let revision = self.debug.thread_revision;
         let session = self.debug.session_id.clone();
         let id = thread.id;
+        let is_chosen = self.debug.stack.chosen == Some(StackRow::Thread(id));
         let tip = format!(
             "{} (#{}): {}",
             thread.name,
@@ -102,6 +145,7 @@ impl Workbench {
         );
         row()
             .id(("debug-thread", index))
+            .relative()
             .h(px(23.))
             .px(px(8.))
             .gap(px(5.))
@@ -121,11 +165,16 @@ impl Workbench {
                         13.,
                         colors.sidebar_text,
                     ))
-                    .on_click(cx.listener(move |app, _, _, _| {
+                    .on_click(cx.listener(move |app, _, w, cx| {
+                        app.choose_stack_row(StackRow::Thread(id), w, cx);
                         if app.debug.session_id == session {
                             app.debug_thread_action("thread", id, revision);
                         }
                     }))
+            })
+            .when(is_chosen, |s| {
+                s.bg(rgb(colors.hover))
+                    .child(in_view(&self.debug.stack.reveal, &self.debug.scroll))
             })
             .when(!thread.paused, |s| s.child(div().w(px(13.))))
             .child(
@@ -193,6 +242,9 @@ impl Workbench {
         let colors = theme::palette(cx);
         for (i, frame) in self.debug.frames.iter().enumerate() {
             let id = frame.id;
+            let is_chosen = self.debug.stack.chosen == Some(StackRow::Frame(id));
+            let is_selected = Some(id) == self.debug.selected;
+            let restart = self.debug.restart_target(frame);
             let context = self.debug.context.clone();
             let location = frame
                 .path
@@ -206,20 +258,33 @@ impl Workbench {
                 })
                 .unwrap_or_default();
             body = body.child(
-                list_row(i, Some(id) == self.debug.selected, colors)
+                list_row(i, is_selected, colors)
                     .group("debug-frame")
+                    .relative()
                     .flex_shrink_0()
                     .pl(px(indent))
+                    .when(is_chosen, |s| {
+                        s.when(!is_selected, |s| s.bg(rgb(colors.hover)))
+                            .child(in_view(&self.debug.stack.reveal, &self.debug.scroll))
+                    })
                     .child(div().truncate().child(frame.name.clone()))
                     .child(spacer())
                     .child(div().truncate().text_color(rgb(colors.dim)).child(location))
-                    .when_some(self.debug.restart_target(frame), |s, target| {
-                        let action = target.clone();
-                        s.on_mouse_down(MouseButton::Right, move |event, w, cx| {
+                    .on_mouse_down(MouseButton::Right, {
+                        let restart = restart.clone();
+                        cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
                             cx.stop_propagation();
-                            target.menu().show(event.position, w, cx);
+                            app.choose_stack_row(StackRow::Frame(id), w, cx);
+                            let mut menu = NativeMenu::new();
+                            if let Some(target) = &restart {
+                                menu = menu.menu("Restart Frame", Box::new(target.clone()));
+                            }
+                            menu.menu("Copy Call Stack", Box::new(Cmd("debug.copyStackTrace")))
+                                .show(event.position, w, cx);
                         })
-                        .child(
+                    })
+                    .when_some(restart, |s, action| {
+                        s.child(
                             tool_button(("restart-frame", i), "Restart Frame", cx)
                                 .size(px(17.))
                                 .invisible()
@@ -231,7 +296,8 @@ impl Workbench {
                                 })),
                         )
                     })
-                    .on_click(cx.listener(move |this, _, _, _| {
+                    .on_click(cx.listener(move |this, _, w, cx| {
+                        this.choose_stack_row(StackRow::Frame(id), w, cx);
                         if this.debug.context == context {
                             this.select_debug_frame(id);
                         }
@@ -240,10 +306,16 @@ impl Workbench {
         }
         body.when(self.debug.more_frames, |s| {
             let context = self.debug.context.clone();
+            let is_chosen = self.debug.stack.chosen == Some(StackRow::More);
             s.child(
                 list_row(self.debug.frames.len(), false, colors)
+                    .relative()
                     .flex_shrink_0()
                     .pl(px(indent))
+                    .when(is_chosen, |s| {
+                        s.bg(rgb(colors.hover))
+                            .child(in_view(&self.debug.stack.reveal, &self.debug.scroll))
+                    })
                     .text_color(rgb(colors.link))
                     .child("Load More Stack Frames…")
                     .on_click(cx.listener(move |app, _, w, cx| {
@@ -616,10 +688,19 @@ impl Workbench {
         if let Some(info) = &self.debug.exception_info {
             body = body.child(exception::section_view(info, exception_closed, cx));
         }
-        body = body.child(section(0, "VARIABLES", variables_closed, cx));
-        let mut variables = Vec::new();
+        body = body.child(
+            section(0, "VARIABLES", variables_closed, cx)
+                .child(spacer())
+                .pr(px(5.))
+                .child(header_button(
+                    "variables.collapse",
+                    "Collapse All",
+                    icons::COLLAPSE,
+                    cx,
+                )),
+        );
         if !variables_closed {
-            self.variable_rows(Some(0), 0, 0, &mut variables, cx);
+            body = body.child(self.value_list(Pane::Variables, cx));
         }
         let mut header = section(3, "WATCH", watches_closed, cx)
             .child(spacer())
@@ -632,26 +713,15 @@ impl Workbench {
                 "Refresh Watch Expressions",
             ),
             ("debug.watchClear", icons::TRASH, "Remove All Expressions"),
+            ("watch.collapse", icons::COLLAPSE, "Collapse All"),
         ] {
-            header = header.child(
-                tool_button(action, title, cx)
-                    .size(px(19.))
-                    .child(icon(glyph, 14., colors.sidebar_text))
-                    .on_click(cx.listener(move |app, _, w, cx| {
-                        cx.stop_propagation();
-                        app.command(&Cmd(action), w, cx);
-                    })),
-            );
+            header = header.child(header_button(action, title, glyph, cx));
         }
-        let mut watches = Vec::new();
+        body = body.child(header);
         if !watches_closed {
-            self.variable_rows(None, 0, 500, &mut watches, cx);
+            body = body.child(self.value_list(Pane::Watch, cx));
         }
-        body = body
-            .children(variables)
-            .child(header)
-            .children(watches)
-            .child(section(1, "CALL STACK", stack_closed, cx));
+        body = body.child(section(1, "CALL STACK", stack_closed, cx));
         let mut body = col()
             .id("debug-body")
             .flex_1()
@@ -660,17 +730,27 @@ impl Workbench {
             .track_scroll(&self.debug.scroll)
             .child(body);
         if !stack_closed {
+            let mut stack = col()
+                .id("call-stack")
+                .w_full()
+                .flex_shrink_0()
+                .key_context("CallStack")
+                .on_key_down(cx.listener(|app, event, w, cx| app.stack_key(event, w, cx)))
+                .when_some(self.debug.stack.focus.as_ref(), |s, focus| {
+                    s.track_focus(focus)
+                });
             if self.debug.threads.len() > 1 {
                 for (index, thread) in self.debug.threads.iter().enumerate() {
                     let selected = self.debug.thread_id == Some(thread.id);
-                    body = body.child(self.thread_row(index, thread, selected, cx));
+                    stack = stack.child(self.thread_row(index, thread, selected, cx));
                     if selected {
-                        body = self.frame_rows(body, 33., cx);
+                        stack = self.frame_rows(stack, 33., cx);
                     }
                 }
             } else {
-                body = self.frame_rows(body, 18., cx);
+                stack = self.frame_rows(stack, 18., cx);
             }
+            body = body.child(stack);
         }
         body = body.child(self.points_header(points_closed, cx));
         if !points_closed {
@@ -930,191 +1010,5 @@ impl Workbench {
                         app.edit_data(&remove, w, cx);
                     })),
             )
-    }
-
-    fn variable_rows(
-        &self,
-        parent: Option<i64>,
-        depth: usize,
-        offset: usize,
-        rows: &mut Vec<Stateful<Div>>,
-        cx: &mut Context<Self>,
-    ) {
-        let colors = theme::palette(cx);
-        if depth >= 8 {
-            return;
-        }
-        let items = match parent {
-            Some(id) => {
-                let Some(items) = self.debug.variables.get(&id) else {
-                    return;
-                };
-                items
-            }
-            None => &self.debug.watches,
-        };
-        for item in items {
-            if rows.len() >= 500 {
-                return;
-            }
-            let id = item.reference;
-            let expandable = id > 0 || (id < 0 && item.visualization == Some(id));
-            let expanded = expandable && self.debug.variables.contains_key(&id);
-            let index = rows.len() + offset;
-            let tip = if item.value.is_empty() {
-                item.name.clone()
-            } else {
-                format!("{}: {}", item.name, item.value)
-            };
-            rows.push(
-                row()
-                    .id(("variable", index))
-                    .group("debug-value")
-                    .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
-                    .pl(px(11. + 12. * depth as f32))
-                    .pr(px(5.))
-                    .gap(px(4.))
-                    .h(px(22.))
-                    .flex_shrink_0()
-                    .when(expandable, |s| {
-                        s.cursor_pointer()
-                            .hover(|s| s.bg(rgb(colors.hover)))
-                            .child(icon(
-                                if expanded {
-                                    icons::CHEVRON_DOWN
-                                } else {
-                                    icons::CHEVRON_RIGHT
-                                },
-                                13.,
-                                colors.sidebar_text,
-                            ))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                if !this.debug.replace_variables(id, None) {
-                                    this.variable_action("variables", id);
-                                }
-                                cx.notify()
-                            }))
-                    })
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_color(rgb(colors.link))
-                            .child(item.name.clone()),
-                    )
-                    .child(
-                        div()
-                            .min_w_0()
-                            .font_family(fonts::mono(cx))
-                            .text_size(px(12.))
-                            .when(item.failed, |s| s.text_color(rgb(0xef7777)))
-                            .truncate()
-                            .child(item.value.clone()),
-                    )
-                    .child(spacer())
-                    .when_some(item.visualizer, |s, handle| {
-                        s.child(
-                            tool_button(("visualize", index), "Visualize Variable…", cx)
-                                .size(px(17.))
-                                .invisible()
-                                .group_hover("debug-value", |s| s.visible())
-                                .child(icon(icons::PREVIEW, 15., colors.sidebar_text))
-                                .on_click(cx.listener(move |app, _, _, cx| {
-                                    cx.stop_propagation();
-                                    app.variable_action("visualize", handle);
-                                })),
-                        )
-                    })
-                    .when_some(
-                        item.visualization.filter(|_| parent.is_some_and(|p| p > 0)),
-                        |s, handle| {
-                            s.child(
-                                tool_button(
-                                    ("reset-visualization", index),
-                                    "Show Original Variable",
-                                    cx,
-                                )
-                                .size(px(17.))
-                                .invisible()
-                                .group_hover("debug-value", |s| s.visible())
-                                .child(icon(icons::ARROW_LEFT, 15., colors.sidebar_text))
-                                .on_click(cx.listener(
-                                    move |app, _, _, cx| {
-                                        cx.stop_propagation();
-                                        app.variable_action("resetVisualization", handle);
-                                    },
-                                )),
-                            )
-                        },
-                    )
-                    .when_some(self.debug.data_target(parent, item), |s, target| {
-                        let action = target.clone();
-                        s.on_mouse_down(MouseButton::Right, move |event, w, cx| {
-                            cx.stop_propagation();
-                            target.menu().show(event.position, w, cx);
-                        })
-                        .child(
-                            tool_button(("add-data", index), "Add Data Breakpoint…", cx)
-                                .size(px(17.))
-                                .invisible()
-                                .group_hover("debug-value", |s| s.visible())
-                                .child(icon(&DATA, 15., colors.sidebar_text))
-                                .on_click(cx.listener(move |app, _, w, cx| {
-                                    cx.stop_propagation();
-                                    app.add_data(&action, w, cx);
-                                })),
-                        )
-                    })
-                    .when(item.editable, |s| {
-                        let name = item.name.clone();
-                        let visualization = item.visualization;
-                        s.child(
-                            tool_button(("set-value", index), "Set Value…", cx)
-                                .size(px(17.))
-                                .invisible()
-                                .group_hover("debug-value", |s| s.visible())
-                                .child(icon(icons::ELLIPSIS, 15., colors.sidebar_text))
-                                .on_click(cx.listener(move |app, _, w, cx| {
-                                    cx.stop_propagation();
-                                    if let Some(handle) = visualization {
-                                        app.variable_action("editVisualization", handle);
-                                    } else {
-                                        app.edit_debug_value(parent, &name, w, cx);
-                                    }
-                                })),
-                        )
-                    })
-                    .when(parent.is_none(), |s| {
-                        let expression = item.name.clone();
-                        let remove = expression.clone();
-                        s.child(
-                            tool_button(("edit-watch", index), "Edit Watch Expression…", cx)
-                                .size(px(17.))
-                                .invisible()
-                                .group_hover("debug-value", |s| s.visible())
-                                .child(icon(EDIT, 14., colors.sidebar_text))
-                                .on_click(cx.listener(move |app, _, w, cx| {
-                                    cx.stop_propagation();
-                                    app.edit_watch(Some(&expression), w, cx);
-                                })),
-                        )
-                        .child(
-                            tool_button(("remove-watch", index), "Remove Expression", cx)
-                                .size(px(17.))
-                                .invisible()
-                                .group_hover("debug-value", |s| s.visible())
-                                .child(icon(icons::CLOSE, 14., colors.sidebar_text))
-                                .on_click(cx.listener(move |app, _, _, cx| {
-                                    cx.stop_propagation();
-                                    app.debug.watches.retain(|watch| watch.name != remove);
-                                    cx.notify();
-                                })),
-                        )
-                    }),
-            );
-            if expanded {
-                self.variable_rows(Some(id), depth + 1, offset, rows, cx);
-            }
-        }
     }
 }

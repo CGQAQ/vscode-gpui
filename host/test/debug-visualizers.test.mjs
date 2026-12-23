@@ -40,7 +40,7 @@ test('debug visualizers activate on demand, execute a command and resolve an edi
   h.result(await choose(), 1);
   assert.deepEqual(await h.message(), {
     active: true, frameId: 7, threadId: 1,
-    variable: { name: 'count', value: '0', type: 'number', variablesReference: 0 },
+    variable: { name: 'count', evaluateName: 'count', value: '0', type: 'number', variablesReference: 0 },
   });
   h.result(await choose(), 0);
   const root = await first(1);

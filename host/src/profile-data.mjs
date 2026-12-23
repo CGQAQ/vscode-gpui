@@ -50,6 +50,7 @@ const toggles = new Set([
   'zenMode.fullScreen', 'zenMode.centerLayout', 'zenMode.hideStatusBar', 'zenMode.hideActivityBar',
   'zenMode.hideLineNumbers', 'zenMode.restore', 'zenMode.silentNotifications',
   'debug.enableStatusBarColor', 'debug.console.closeOnEnd', 'debug.allowBreakpointsEverywhere',
+  'debug.showVariableTypes',
   'debug.showBreakpointsInOverviewRuler', 'debug.showInlineBreakpointCandidates',
   'search.searchOnType', 'search.smartCase', 'search.showLineNumbers', 'search.useReplacePreview',
   'search.quickOpen.includeHistory', 'search.quickOpen.includeSymbols', 'search.quickAccess.preserveInput',
@@ -227,6 +228,7 @@ const variants = new Map([
   ['scm.defaultViewMode', ['list', 'tree']], ['scm.defaultViewSortKey', ['path', 'name', 'status']],
   ['scm.countBadge', ['all', 'focused', 'off']], ['scm.providerCountBadge', ['hidden', 'auto', 'visible']],
   ['debug.inlineValues', ['off', 'on', 'auto']],
+  ['debug.autoExpandLazyVariables', ['auto', 'on', 'off']],
   ['debug.toolBarLocation', ['floating', 'docked', 'commandCenter', 'hidden']],
   ['debug.gutterMiddleClickAction', ['logpoint', 'conditionalBreakpoint', 'triggeredBreakpoint', 'none']],
 ]);

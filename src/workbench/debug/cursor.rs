@@ -66,6 +66,9 @@ impl Workbench {
         mut menu: NativeMenu,
         cx: &App,
     ) -> NativeMenu {
+        if self.debug.status != Status::Idle {
+            menu = selection::menu(menu);
+        }
         if self.debug.status == Status::Paused
             && let Some(target) = self.cursor_target(false, cx)
         {
@@ -73,6 +76,8 @@ impl Workbench {
             if let Some(target) = self.cursor_target(true, cx) {
                 menu = menu.menu("Jump to Cursor", Box::new(target));
             }
+        }
+        if self.debug.status != Status::Idle {
             menu = menu.separator();
         }
         menu

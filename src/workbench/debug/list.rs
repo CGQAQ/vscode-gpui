@@ -16,7 +16,7 @@ pub(super) fn handles(id: &str) -> bool {
 }
 
 /// The keys of the list, with Ctrl as `cmd-` like in the other tables.
-pub(crate) fn keys(os: OperatingSystem) -> impl Iterator<Item = (&'static str, &'static str)> {
+pub(super) fn keys(os: OperatingSystem) -> impl Iterator<Item = (&'static str, &'static str)> {
     let remove = if os == OperatingSystem::Mac {
         "cmd-backspace"
     } else {
@@ -41,16 +41,40 @@ pub(in crate::workbench) enum Row {
     Source(String),
 }
 
-#[derive(Default)]
-pub(in crate::workbench) struct List {
+/// A list in Run and Debug that works with the keyboard.
+pub(in crate::workbench) struct List<T> {
     pub focus: Option<FocusHandle>,
-    pub chosen: Option<Row>,
+    pub chosen: Option<T>,
     /// Bring the chosen row into view when it is drawn next.
     pub reveal: Rc<Cell<bool>>,
 }
 
+impl<T> Default for List<T> {
+    fn default() -> Self {
+        Self {
+            focus: None,
+            chosen: None,
+            reveal: Rc::default(),
+        }
+    }
+}
+
+impl<T> List<T> {
+    pub(super) fn new(cx: &mut App) -> Self {
+        Self {
+            focus: Some(cx.focus_handle().tab_stop(true)),
+            ..Self::default()
+        }
+    }
+
+    pub(in crate::workbench) fn is_focused(&self, window: &Window) -> bool {
+        let focus = self.focus.as_ref();
+        focus.is_some_and(|focus| focus.is_focused(window))
+    }
+}
+
 /// Where a key leads from a row.
-fn step(count: usize, at: Option<usize>, key: &str) -> Option<usize> {
+pub(super) fn step(count: usize, at: Option<usize>, key: &str) -> Option<usize> {
     let last = count.checked_sub(1)?;
     Some(match (key, at) {
         ("home", _) | ("down", None) => 0,
@@ -107,16 +131,16 @@ impl Workbench {
     }
 
     /// The names that a shortcut can ask for.
-    pub(in crate::workbench) fn point_context(&self, window: &Window) -> [(&'static str, bool); 2] {
+    pub(in crate::workbench) fn point_context(&self, window: &Window) -> [(&'static str, bool); 3] {
         [
             ("breakpointsFocused", self.points_focused(window)),
             ("breakpointsExist", self.debug.has_points()),
+            ("watchExpressionsExist", !self.debug.watches.is_empty()),
         ]
     }
 
     pub(in crate::workbench) fn points_focused(&self, window: &Window) -> bool {
-        let focus = self.debug.list.focus.as_ref();
-        focus.is_some_and(|focus| focus.is_focused(window))
+        self.debug.list.is_focused(window)
     }
 
     pub(in crate::workbench) fn point_list_key(

@@ -241,7 +241,7 @@ export function createLanguage({
         (!before || sameSelections(before, selections(next)));
     };
     const reply = { type: 'lookup', id, ask, feature, path, version };
-    const lookup = !autoInsert && feature !== 'renameSymbol' && feature !== 'codeAction';
+    const lookup = !autoInsert && feature !== 'renameSymbol' && feature !== 'codeAction' && feature !== 'watchExpression';
     const source = id != null ? new CancellationTokenSource() : undefined;
     if (source) {
       previews.get(feature)?.source.cancel();
@@ -265,9 +265,16 @@ export function createLanguage({
         const selection = { before: [position, position], after: [after, after] };
         return edit(path, version, [{ range: Range.fromPositions(pos), text: result.text }], { selection });
       }
-      const handles = providers(registries[feature], doc);
       const uri = URI.file(path);
       const pos = asPosition(position);
+      if (feature === 'watchExpression') {
+        const found = await debugExpression(doc, pos, providers(registries.evaluatableExpression, doc), handle =>
+          features.$provideEvaluatableExpression(handle, uri, pos, token));
+        if (!current()) return;
+        if (found) return debug.addWatch(found.expression);
+        return send({ type: 'message', level: 'info', text: 'Place the cursor on a name or select the text to watch.' });
+      }
+      const handles = providers(registries[feature], doc);
       if (!lookup) {
         const versions = new Map([...docs].map(([path, d]) => [path, d.version]));
         if (feature === 'renameSymbol') return renameSuggestions.run(handles, uri, pos, current, versions, doc);

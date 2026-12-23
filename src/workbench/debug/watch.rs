@@ -58,6 +58,7 @@ impl Debugger {
     pub(super) fn clear_values(&mut self) {
         self.context = None;
         self.variables.clear();
+        self.asked.clear();
         for item in &mut self.watches {
             *item = Variable::pending(std::mem::take(&mut item.name));
         }
@@ -73,7 +74,7 @@ impl Debugger {
 }
 
 impl Workbench {
-    fn request_watch(&self, expression: &str) {
+    pub(super) fn request_watch(&self, expression: &str) {
         if let Some(context) = &self.debug.context {
             self.send(
                 json!({"type":"debug","action":"watch","expression":expression,"context":context}),
@@ -157,26 +158,20 @@ impl Workbench {
             DebugInput::Exception(edit) => self.change_exception(&edit, Some(query)),
             DebugInput::Function(action) => self.change_function(&action, query, cx),
             DebugInput::Watch(previous) => {
+                let Some(name) = previous else {
+                    return self.add_watch(query, cx);
+                };
                 let expression = query.trim();
-                if expression.is_empty()
-                    || self
-                        .debug
-                        .watches
-                        .iter()
-                        .any(|watch| watch.name == expression)
-                {
+                let mut watches = self.debug.watches.iter_mut();
+                if expression.is_empty() || watches.any(|watch| watch.name == expression) {
                     return;
                 }
-                let new = Variable::pending(expression.to_owned());
-                if let Some(name) = previous {
-                    let Some(watch) = self.debug.watches.iter_mut().find(|row| row.name == name)
-                    else {
-                        return;
-                    };
-                    *watch = new;
-                } else {
-                    self.debug.watches.push(new);
-                }
+                let mut watches = self.debug.watches.iter_mut();
+                let Some(watch) = watches.find(|row| row.name == name) else {
+                    return;
+                };
+                *watch = Variable::pending(expression.to_owned());
+                self.debug.watch.list.chosen = Some(vec![expression.to_owned()]);
                 self.request_watch(expression);
                 cx.notify();
             }

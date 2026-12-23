@@ -8,7 +8,7 @@
   "contributes": {
     "debugVisualizers": [
       { "id": "numbers", "when": "debugType == counter && variableType == number && variableName == count && !variableIsReadonly && !canViewMemory" },
-      { "id": "skip", "when": "variableName == other || variableEvaluateNamePresent" }
+      { "id": "skip", "when": "variableName == other || !variableEvaluateNamePresent" }
     ]
   }
 }

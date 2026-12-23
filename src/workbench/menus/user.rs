@@ -195,6 +195,9 @@ pub(in crate::workbench) struct Keys {
     step_back: bool,
     debug_console: bool,
     point_type: &'static str,
+    /// The kinds of the chosen rows in Watch and Call Stack.
+    debug_types: [&'static str; 2],
+    debug_view: Option<&'static str>,
     terminal_editor: bool,
     terminals: terminals::commands::Keys,
     terminal_editor_focus: bool,
@@ -308,6 +311,8 @@ impl Keys {
             debug_console: wb.console_focused(window, cx),
             point_type: wb.debug.chosen_type(),
             terminals: wb.terminal_keys(window, cx),
+            debug_types: wb.debug.chosen_types(),
+            debug_view: wb.debug.focused_view(window),
             terminal_editor: matches!(tab, Some(Tab::Terminal(_))),
             terminal_editor_focus: matches!(tab,Some(Tab::Terminal(page)) if wb.editor_terminal(page).is_some_and(|t| t.focus_handle(cx).is_focused(window))),
             notebook,
@@ -393,6 +398,13 @@ impl Keys {
             "inDebugMode" => self.debug_state.is_some(),
             "inDebugRepl" => self.debug_console,
             "breakpointItemType" => return Some(self.point_type),
+            "watchItemType" => return Some(self.debug_types[0]),
+            "callStackItemType" => return Some(self.debug_types[1]),
+            "focusedView" => return self.debug_view,
+            "variablesFocused" => self.debug_view == Some("workbench.debug.variablesView"),
+            "watchExpressionsFocused" => {
+                self.debug_view == Some("workbench.debug.watchExpressionsView")
+            }
             "debugState" => return Some(self.debug_state.unwrap_or("inactive")),
             "stepBackSupported" => self.step_back,
             "isMac" => cfg!(target_os = "macos"),

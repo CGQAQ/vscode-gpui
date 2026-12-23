@@ -576,6 +576,8 @@ export async function setup(workspace, roots, report) {
   defaults['debug.enableStatusBarColor'] = true;
   defaults['debug.console.closeOnEnd'] = false;
   defaults['debug.allowBreakpointsEverywhere'] = false;
+  defaults['debug.showVariableTypes'] = false;
+  defaults['debug.autoExpandLazyVariables'] = 'auto';
   defaults['debug.gutterMiddleClickAction'] = 'logpoint';
   defaults['debug.showBreakpointsInOverviewRuler'] = false;
   defaults['debug.showInlineBreakpointCandidates'] = true;

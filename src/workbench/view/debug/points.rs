@@ -1,8 +1,7 @@
 //! The breakpoints in Run and Debug.
 use super::*;
 use crate::workbench::debug::{glyph, list::Row};
-use gpui::{ClickEvent, canvas};
-use gpui_kit::component::native_menu::NativeMenu;
+use gpui::ClickEvent;
 
 static ACTIVATE: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{ea97}').unwrap());
 
@@ -60,27 +59,17 @@ impl Workbench {
     pub(super) fn points_header(&self, collapsed: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let colors = theme::palette(cx);
         let is_off = self.debug.is_inactive;
-        let button =
-            |id: &'static str, title: &'static str, glyph: &[u8], cx: &mut Context<Self>| {
-                tool_button(id, title, cx)
-                    .size(px(19.))
-                    .child(icon(glyph, 14., colors.sidebar_text))
-                    .on_click(cx.listener(move |app, _, w, cx| {
-                        cx.stop_propagation();
-                        app.command(&Cmd(id), w, cx);
-                    }))
-            };
         section(2, "BREAKPOINTS", collapsed, cx)
             .child(spacer())
             .pr(px(5.))
-            .child(button(
+            .child(header_button(
                 "debug.functionAdd",
                 "Add Function Breakpoint",
                 icons::ADD,
                 cx,
             ))
             .child(
-                button(
+                header_button(
                     "workbench.debug.viewlet.action.toggleBreakpointsActivatedAction",
                     "Toggle Activate Breakpoints",
                     &ACTIVATE,
@@ -88,7 +77,7 @@ impl Workbench {
                 )
                 .when(is_off, |s| s.bg(rgb(colors.selected))),
             )
-            .child(button(
+            .child(header_button(
                 "workbench.debug.viewlet.action.removeAllBreakpoints",
                 "Remove All Breakpoints",
                 icons::close_all(),
@@ -201,25 +190,8 @@ impl Workbench {
             .w_full()
             .flex_shrink_0()
             .when(is_chosen, |s| {
-                let (reveal, scroll) = (self.debug.list.reveal.clone(), self.debug.scroll.clone());
-                s.bg(rgb(colors.selected)).child(
-                    canvas(
-                        move |bounds, w, _| {
-                            let view = scroll.bounds();
-                            let above = view.top() - bounds.top();
-                            let below = bounds.bottom() - view.bottom();
-                            if reveal.take() && (above > px(0.) || below > px(0.)) {
-                                let mut offset = scroll.offset();
-                                offset.y += if above > px(0.) { above } else { -below };
-                                scroll.set_offset(offset);
-                                w.request_animation_frame();
-                            }
-                        },
-                        |_, (), _, _| {},
-                    )
-                    .absolute()
-                    .inset_0(),
-                )
+                s.bg(rgb(colors.selected))
+                    .child(in_view(&self.debug.list.reveal, &self.debug.scroll))
             })
             .child(inner)
             .on_click(cx.listener(move |app, event: &ClickEvent, w, cx| {

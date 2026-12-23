@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.385.0
+
+Variables and Watch work with the keyboard. Walk through the values with the arrow keys, open one with the right arrow, change it with F2, and copy it with Ctrl+C. What you opened stays open after a step. The [debugging guide](docs/debugging.md) has all keys.
+
+Right-click a value for **Copy as Expression**, which copies how to reach it in the program, or for **Add to Watch**. **Copy Value** now has the whole value if the debugger can give it.
+
+Select text in the editor while the program is paused, right-click it and choose **Evaluate in Debug Console** or **Add to Watch**.
+
+**Copy Call Stack** in the menu of a row copies all lines of the call stack as text.
+
+Turn on `debug.showVariableTypes` to see the type of each value. Values that a debugger only reads on request now show an eye, and `debug.autoExpandLazyVariables` reads them at once.
+
+Four new commands, such as **Run and Debug: Focus on Watch View**, open a list and move the keyboard to it.
+
 ## 0.384.0
 
 Changes can be shown as a tree. Open the **…** menu above the list and choose **View & Sort**, then **View as Tree**. A folder that holds nothing but another folder shares its row. As a list, changes can be sorted by path, name or status. The window remembers your choice.

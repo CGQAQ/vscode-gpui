@@ -3670,6 +3670,64 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     ("debug.watchRefresh", "Debug: Refresh Watch Expressions", ""),
+    (
+        "editor.debug.action.selectionToWatch",
+        "Debug: Add to Watch",
+        "",
+    ),
+    (
+        "editor.debug.action.selectionToRepl",
+        "Debug: Evaluate in Debug Console",
+        "",
+    ),
+    (
+        "workbench.debug.action.focusVariablesView",
+        "Run and Debug: Focus on Variables View",
+        "",
+    ),
+    (
+        "workbench.debug.action.focusWatchView",
+        "Run and Debug: Focus on Watch View",
+        "",
+    ),
+    (
+        "workbench.debug.action.focusCallStackView",
+        "Run and Debug: Focus on Call Stack View",
+        "",
+    ),
+    (
+        "workbench.debug.action.focusBreakpointsView",
+        "Run and Debug: Focus on Breakpoints View",
+        "",
+    ),
+    (
+        "workbench.debug.viewlet.action.copyValue",
+        "Variables: Copy Value",
+        "",
+    ),
+    (
+        "debug.copyEvaluatePath",
+        "Variables: Copy as Expression",
+        "",
+    ),
+    ("debug.addToWatchExpressions", "Variables: Add to Watch", ""),
+    ("debug.setVariable", "Variables: Set Value…", ""),
+    ("variables.collapse", "Variables: Collapse All", ""),
+    ("debug.setWatchExpression", "Watch: Set Value…", ""),
+    ("debug.renameWatchExpression", "Watch: Edit Expression…", ""),
+    (
+        "debug.removeWatchExpression",
+        "Watch: Remove Expression",
+        "",
+    ),
+    ("debug.copyWatchExpression", "Watch: Copy Expression", ""),
+    (
+        "workbench.debug.viewlet.action.copyAllWatchExpressions",
+        "Watch: Copy All",
+        "",
+    ),
+    ("watch.collapse", "Watch: Collapse All", ""),
+    ("debug.copyStackTrace", "Call Stack: Copy Call Stack", ""),
     ("debug.showHover", "Debug: Show Hover", ""),
     ("debug.evaluate", "Debug: Evaluate Expression…", ""),
     (
@@ -4466,7 +4524,7 @@ impl Workbench {
                 }
             }
             id if hierarchy::command(id).is_some() => self.hierarchy_command(id, window, cx),
-            id if debug::handles(id) => self.breakpoint_command(id, window, cx),
+            id if debug::handles(id) => self.debug_list_command(id, window, cx),
             id if id.starts_with("debug.") => self.debug_action(&id[6..], window, cx),
             id if windows::handles(id) => self.windows_command(id, window, cx),
             "more" => self

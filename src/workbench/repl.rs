@@ -334,6 +334,46 @@ impl Workbench {
             && self.repl.input.focus_handle(cx).is_focused(window)
     }
 
+    fn submit_console(&mut self, expression: &str, cx: &mut Context<Self>) -> bool {
+        if expression.trim().is_empty() || !self.require_trust(cx) {
+            return false;
+        }
+        self.send(
+            json!({"type":"debug","action":"repl","sessionId":self.debug.session_id,
+            "context":self.repl.context,"expression":expression}),
+        );
+        if let Some(item) = self.repl.consoles.current_mut() {
+            item.history.record(expression);
+            item.scroll.scroll_to_bottom();
+        }
+        true
+    }
+
+    /// Evaluate text of an editor. The focus stays there.
+    pub(super) fn evaluate_in_console(
+        &mut self,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.repl.consoles.selected != self.repl.consoles.focused {
+            self.repl
+                .consoles
+                .selected
+                .clone_from(&self.repl.consoles.focused);
+            self.repl.bind_input(window, cx);
+        }
+        self.bottom = Bottom::Debug;
+        self.bottom_visible = true;
+        self.sync_terminal_selection();
+        if self.repl.enabled() {
+            self.submit_console(text, cx);
+        } else {
+            self.message("info", "The program can't evaluate text right now.", cx);
+        }
+        cx.notify();
+    }
+
     fn dismiss_console_items(&mut self, cx: &mut Context<Self>) {
         if let Some(request) = self.repl.menu.take() {
             if request.sent && request.items.is_empty() {
@@ -533,15 +573,7 @@ impl Workbench {
             }
             "enter" => {
                 self.dismiss_console_items(cx);
-                if !expression.trim().is_empty() && self.require_trust(cx) {
-                    self.send(
-                        json!({"type":"debug","action":"repl","sessionId":self.debug.session_id,
-                        "context":self.repl.context,"expression":expression.as_ref()}),
-                    );
-                    if let Some(item) = self.repl.consoles.current_mut() {
-                        item.history.record(&expression);
-                        item.scroll.scroll_to_bottom();
-                    }
+                if self.submit_console(&expression, cx) {
                     self.repl
                         .input
                         .update(cx, |q, cx| q.set_value("", window, cx));

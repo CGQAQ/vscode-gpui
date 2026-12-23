@@ -1,0 +1,284 @@
+//! The call stack: the chosen row, its keys and its text.
+use super::*;
+use gpui::KeyDownEvent;
+use list::step;
+
+const COPY: &str = "debug.copyStackTrace";
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum StackRow {
+    Thread(i64),
+    Frame(i64),
+    /// Load more frames of the thread.
+    More,
+}
+
+/// The commands that move into a part of Run and Debug, with its section.
+const PARTS: [(&str, usize); 4] = [
+    ("workbench.debug.action.focusVariablesView", 0),
+    ("workbench.debug.action.focusCallStackView", 1),
+    ("workbench.debug.action.focusBreakpointsView", 2),
+    ("workbench.debug.action.focusWatchView", 3),
+];
+
+pub(super) fn handles(id: &str) -> bool {
+    id == COPY || is_part(id)
+}
+
+pub(super) fn is_part(id: &str) -> bool {
+    PARTS.iter().any(|(part, _)| *part == id)
+}
+
+impl Debugger {
+    pub(super) fn stack_rows(&self) -> Vec<StackRow> {
+        let frames = || {
+            let frames = self.frames.iter().map(|frame| StackRow::Frame(frame.id));
+            frames.chain(self.more_frames.then_some(StackRow::More))
+        };
+        if self.threads.len() < 2 {
+            return frames().collect();
+        }
+        let mut rows = vec![];
+        for thread in &self.threads {
+            rows.push(StackRow::Thread(thread.id));
+            if self.thread_id == Some(thread.id) {
+                rows.extend(frames());
+            }
+        }
+        rows
+    }
+
+    /// One line for each frame, like Code - OSS writes them.
+    fn stack_text(&self) -> String {
+        let lines = self.frames.iter().map(|frame| {
+            let source = match (&frame.path, &frame.source_name) {
+                (Some(path), _) => path.display().to_string(),
+                (None, Some(name)) => name.clone(),
+                (None, None) => return frame.name.clone(),
+            };
+            format!("{} ({source}:{})", frame.name, frame.line)
+        });
+        let end = if cfg!(windows) { "\r\n" } else { "\n" };
+        lines.collect::<Vec<_>>().join(end)
+    }
+
+    /// The view that has the focus, by the name that extensions know.
+    pub(in crate::workbench) fn focused_view(&self, window: &Window) -> Option<&'static str> {
+        let views = [
+            (
+                self.values.list.is_focused(window),
+                "workbench.debug.variablesView",
+            ),
+            (
+                self.watch.list.is_focused(window),
+                "workbench.debug.watchExpressionsView",
+            ),
+            (
+                self.stack.is_focused(window),
+                "workbench.debug.callStackView",
+            ),
+            (
+                self.list.is_focused(window),
+                "workbench.debug.breakPointsView",
+            ),
+        ];
+        let mut views = views.into_iter();
+        views.find(|(is_focused, _)| *is_focused).map(|(_, id)| id)
+    }
+
+    /// What Code - OSS calls the kind of the chosen row in Watch and Call Stack.
+    pub(in crate::workbench) fn chosen_types(&self) -> [&'static str; 2] {
+        let watched = match self.watch.list.chosen.as_ref().map(Vec::len) {
+            None => "",
+            Some(1) => "expression",
+            Some(_) => "variable",
+        };
+        let called = match self.stack.chosen {
+            Some(StackRow::Thread(_)) => "thread",
+            Some(StackRow::Frame(_)) => "stackFrame",
+            _ => "",
+        };
+        [watched, called]
+    }
+}
+
+impl Workbench {
+    pub(in crate::workbench) fn choose_stack_row(
+        &mut self,
+        row: StackRow,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.debug.stack.chosen = Some(row);
+        if let Some(focus) = &self.debug.stack.focus {
+            window.focus(focus, cx);
+        }
+        cx.notify();
+    }
+
+    pub(in crate::workbench) fn open_stack_row(
+        &mut self,
+        row: &StackRow,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match row {
+            StackRow::Thread(id) => {
+                let mut threads = self.debug.threads.iter();
+                if threads.any(|thread| thread.id == *id && thread.paused) {
+                    self.debug_thread_action("thread", *id, self.debug.thread_revision);
+                }
+            }
+            StackRow::Frame(id) => self.select_debug_frame(*id),
+            StackRow::More => self.debug_action("callStackMore", window, cx),
+        }
+    }
+
+    pub(in crate::workbench) fn stack_key(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.debug.stack.is_focused(window) || event.keystroke.modifiers != Default::default() {
+            return;
+        }
+        let rows = self.debug.stack_rows();
+        let chosen = self.debug.stack.chosen.as_ref();
+        let at = rows.iter().position(|row| Some(row) == chosen);
+        let key = event.keystroke.key.as_str();
+        if matches!(key, "enter" | "space") {
+            if let Some(at) = at {
+                self.open_stack_row(&rows[at], window, cx);
+            }
+        } else if let Some(next) = step(rows.len(), at, key) {
+            self.debug.stack.chosen = Some(rows[next].clone());
+            self.debug.stack.reveal.set(true);
+            cx.notify();
+        } else {
+            return;
+        }
+        cx.stop_propagation();
+    }
+
+    pub(super) fn stack_command(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((_, section)) = PARTS.iter().find(|(part, _)| *part == id) {
+            self.focus_debug_part(*section, window, cx);
+        } else if !self.debug.frames.is_empty() {
+            self.copy_text(self.debug.stack_text(), cx);
+        }
+    }
+
+    fn focus_debug_part(&mut self, section: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_side(Sidebar::Debug, window, cx);
+        if !self.trust.trusted {
+            return;
+        }
+        self.debug.collapsed[section] = false;
+        let focus = match section {
+            0 | 3 => {
+                let pane = match section {
+                    0 => values::Pane::Variables,
+                    _ => values::Pane::Watch,
+                };
+                if self.debug.chosen_value(pane).is_none() {
+                    let first = self.debug.value_rows(pane).into_iter().next();
+                    let first = first.map(|row| row.trail);
+                    self.debug.tree_mut(pane).list.chosen = first;
+                }
+                self.debug.last_pane = pane;
+                let list = &self.debug.tree(pane).list;
+                list.reveal.set(true);
+                list.focus.clone()
+            }
+            1 => {
+                let rows = self.debug.stack_rows();
+                let list = &mut self.debug.stack;
+                if !list.chosen.as_ref().is_some_and(|row| rows.contains(row)) {
+                    list.chosen = rows.into_iter().next();
+                }
+                list.reveal.set(true);
+                list.focus.clone()
+            }
+            _ => {
+                let rows = self.debug.rows();
+                let list = &mut self.debug.list;
+                if !list.chosen.as_ref().is_some_and(|row| rows.contains(row)) {
+                    list.chosen = rows.into_iter().next();
+                }
+                list.reveal.set(true);
+                list.focus.clone()
+            }
+        };
+        if let Some(focus) = focus {
+            window.focus(&focus, cx);
+        }
+        cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn frame(id: i64, name: &str, path: Option<&str>, source: Option<&str>) -> Frame {
+        Frame {
+            can_restart: false,
+            uri: None,
+            source_name: source.map(str::to_owned),
+            id,
+            name: name.into(),
+            path: path.map(Into::into),
+            line: 4,
+            column: 1,
+        }
+    }
+
+    fn thread(id: i64) -> host::debug::Thread {
+        host::debug::Thread {
+            id,
+            name: format!("Thread {id}"),
+            paused: true,
+            reason: None,
+        }
+    }
+
+    #[test]
+    fn the_text_names_each_frame_with_its_place() {
+        let debug = Debugger {
+            frames: vec![
+                frame(1, "add", Some("a.js"), None),
+                frame(2, "eval", None, Some("made.js")),
+                frame(3, "native", None, None),
+            ],
+            ..Default::default()
+        };
+        let lines = ["add (a.js:4)", "eval (made.js:4)", "native"];
+        let text = debug.stack_text().replace("\r\n", "\n");
+        assert_eq!(text, lines.join("\n"));
+    }
+
+    #[test]
+    fn frames_stand_below_the_thread_that_they_belong_to() {
+        let mut debug = Debugger {
+            frames: vec![frame(1, "add", None, None)],
+            more_frames: true,
+            threads: vec![thread(8)],
+            thread_id: Some(8),
+            ..Default::default()
+        };
+        assert_eq!(debug.stack_rows(), [StackRow::Frame(1), StackRow::More]);
+        debug.threads.insert(0, thread(7));
+        debug.threads.push(thread(9));
+        assert_eq!(
+            debug.stack_rows(),
+            [
+                StackRow::Thread(7),
+                StackRow::Thread(8),
+                StackRow::Frame(1),
+                StackRow::More,
+                StackRow::Thread(9)
+            ]
+        );
+    }
+}

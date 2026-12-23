@@ -1,0 +1,258 @@
+//! The rows of Variables and Watch.
+use super::*;
+use crate::workbench::debug::values::{Pane, Trail, ValueRow};
+use gpui::ClickEvent;
+
+static EYE: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{ea70}').unwrap());
+
+impl Workbench {
+    pub(super) fn value_list(&self, pane: Pane, cx: &mut Context<Self>) -> Stateful<Div> {
+        let (id, context) = match pane {
+            Pane::Variables => ("variable-list", "Variables"),
+            Pane::Watch => ("watch-list", "Watch"),
+        };
+        let rows = self.debug.value_rows(pane).into_iter().enumerate();
+        let rows: Vec<_> = rows
+            .map(|(index, row)| self.value_row(pane, index, &row, cx))
+            .collect();
+        col()
+            .id(id)
+            .w_full()
+            .flex_shrink_0()
+            .key_context(context)
+            .on_key_down(cx.listener(move |app, event, w, cx| {
+                app.value_list_key(pane, event, w, cx);
+            }))
+            .when_some(self.debug.tree(pane).list.focus.as_ref(), |s, focus| {
+                s.track_focus(focus)
+            })
+            .children(rows)
+    }
+
+    fn shows_types(&self) -> bool {
+        self.settings.get("debug.showVariableTypes", "") == true
+    }
+
+    /// The name, the type if it is wanted, and the value.
+    fn value_text(&self, item: &host::debug::Variable, cx: &gpui::App) -> [Stateful<Div>; 3] {
+        let colors = theme::palette(cx);
+        let shows_type = self.shows_types();
+        let kind = item.kind.as_ref().filter(|_| shows_type);
+        let part = |id: &'static str| div().id(id).min_w_0().truncate();
+        [
+            part("name")
+                .flex_shrink_0()
+                .max_w(gpui::relative(0.6))
+                .text_color(rgb(colors.link))
+                .child(match kind {
+                    Some(_) => format!("{}:", item.name),
+                    None => item.name.clone(),
+                }),
+            part("type")
+                .text_color(rgb(colors.dim))
+                .when_some(kind, |s, kind| s.child(format!("{kind} ="))),
+            part("value")
+                .font_family(fonts::mono(cx))
+                .text_size(px(12.))
+                .when(item.failed, |s| s.text_color(rgb(0xef7777)))
+                .child(item.value.clone()),
+        ]
+    }
+
+    fn value_row(
+        &self,
+        pane: Pane,
+        index: usize,
+        row_: &ValueRow,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let colors = theme::palette(cx);
+        let ValueRow {
+            trail,
+            parent,
+            item,
+            is_open,
+            ..
+        } = row_;
+        let (parent, expands) = (*parent, item.expands());
+        let mut tip = item.name.clone();
+        if !item.value.is_empty() {
+            tip = format!("{tip}: {}", item.value);
+        }
+        if let Some(kind) = &item.kind {
+            tip = format!("{tip}\n{kind}");
+        }
+        let list = &self.debug.tree(pane).list;
+        let is_chosen = list.chosen.as_ref() == Some(trail);
+        let [name, kind, value] = self.value_text(item, cx);
+        let has_kind = item.kind.is_some() && self.shows_types();
+        let click = trail.clone();
+        let menu = trail.clone();
+        let mut line = row()
+            .id(("variable", index))
+            .group("debug-value")
+            .relative()
+            .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+            .pl(px(11. + 12. * (trail.len() - 1) as f32))
+            .pr(px(5.))
+            .gap(px(4.))
+            .h(px(22.))
+            .flex_shrink_0()
+            .cursor_pointer()
+            .when(is_chosen, |s| {
+                s.bg(rgb(colors.selected))
+                    .child(in_view(&list.reveal, &self.debug.scroll))
+            })
+            .when(!is_chosen, |s| s.hover(|s| s.bg(rgb(colors.hover))))
+            // Names line up, with an arrow before them or not.
+            .child(div().flex_none().w(px(13.)).when(expands, |s| {
+                let glyph = match is_open {
+                    true => icons::CHEVRON_DOWN,
+                    false => icons::CHEVRON_RIGHT,
+                };
+                s.child(icon(glyph, 13., colors.sidebar_text))
+            }))
+            .child(name)
+            .when(has_kind, |s| s.child(kind))
+            .child(value)
+            .on_click(cx.listener(move |app, event: &ClickEvent, w, cx| {
+                app.click_value(pane, &click, event.click_count(), w, cx);
+            }))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |app, _, w, cx| {
+                    cx.stop_propagation();
+                    app.choose_value(pane, menu.clone(), w, cx);
+                    let rows = app.debug.value_rows(pane);
+                    if let Some(row) = rows.iter().find(|row| row.trail == menu) {
+                        let menu = app.debug.value_menu(pane, row);
+                        if !menu.is_empty() {
+                            menu.show(w.mouse_position(), w, cx);
+                        }
+                    }
+                }),
+            );
+        if item.lazy
+            && let Some(parent) = parent
+        {
+            let place = row_.index;
+            line = line.child(
+                tool_button("show-lazy", "Click to expand", cx)
+                    .size(px(17.))
+                    .child(icon(&EYE, 15., colors.sidebar_text))
+                    .on_click(cx.listener(move |app, _, _, cx| {
+                        cx.stop_propagation();
+                        app.show_lazy(parent, place);
+                    })),
+            );
+        }
+        // The buttons cover the end of the text only while they are visible.
+        let buttons = row()
+            .absolute()
+            .top_0()
+            .right_0()
+            .h_full()
+            .pl(px(4.))
+            .pr(px(5.))
+            .gap(px(4.))
+            .invisible()
+            .group_hover("debug-value", |s| s.visible())
+            .bg(rgb(match is_chosen {
+                true => colors.selected,
+                false => colors.hover,
+            }))
+            .children(self.value_buttons(pane, row_, cx));
+        line.child(buttons)
+    }
+
+    /// What a pointer over the row brings up.
+    fn value_buttons(
+        &self,
+        pane: Pane,
+        row: &ValueRow,
+        cx: &mut Context<Self>,
+    ) -> Vec<Stateful<Div>> {
+        let colors = theme::palette(cx);
+        let item = row.item;
+        let button = |id: &'static str, title: &'static str, glyph: &[u8], cx: &gpui::App| {
+            tool_button(id, title, cx)
+                .size(px(17.))
+                .child(icon(glyph, 15., colors.sidebar_text))
+        };
+        let act = |button: Stateful<Div>, action, handle, cx: &mut Context<Self>| {
+            button.on_click(cx.listener(move |app, _, _, cx| {
+                cx.stop_propagation();
+                app.variable_action(action, handle);
+            }))
+        };
+        // A button works on its own row, whichever one was chosen before.
+        let run = |button: Stateful<Div>, id, cx: &mut Context<Self>| {
+            let trail = row.trail.clone();
+            button.on_click(cx.listener(move |app, _, w, cx| {
+                cx.stop_propagation();
+                app.choose_value(pane, trail.clone(), w, cx);
+                app.command(&Cmd(id), w, cx);
+            }))
+        };
+        let mut buttons = vec![];
+        if let Some(handle) = item.visualizer {
+            let button = button("visualize", "Visualize Variable…", icons::PREVIEW, cx);
+            buttons.push(act(button, "visualize", handle, cx));
+        }
+        if let Some(handle) = item.visualization
+            && row.parent.is_some_and(|parent| parent > 0)
+        {
+            let title = "Show Original Variable";
+            let button = button("reset-visualization", title, icons::ARROW_LEFT, cx);
+            buttons.push(act(button, "resetVisualization", handle, cx));
+        }
+        if let Some(target) = self.debug.data_target(row.parent, item) {
+            let button = button("add-data", "Add Data Breakpoint…", &DATA, cx);
+            buttons.push(button.on_click(cx.listener(move |app, _, w, cx| {
+                cx.stop_propagation();
+                app.add_data(&target, w, cx);
+            })));
+        }
+        if item.editable {
+            let id = match pane {
+                Pane::Variables => "debug.setVariable",
+                Pane::Watch => "debug.setWatchExpression",
+            };
+            let button = button("set-value", "Set Value…", icons::ELLIPSIS, cx);
+            buttons.push(run(button, id, cx));
+        }
+        if row.parent.is_none() {
+            let edit = button("edit-watch", "Edit Expression…", EDIT, cx);
+            buttons.push(run(edit, "debug.renameWatchExpression", cx));
+            let remove = button("remove-watch", "Remove Expression", icons::CLOSE, cx);
+            buttons.push(run(remove, "debug.removeWatchExpression", cx));
+        }
+        buttons
+    }
+
+    /// One click opens or closes the value, two clicks change it.
+    fn click_value(
+        &mut self,
+        pane: Pane,
+        trail: &Trail,
+        clicks: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.choose_value(pane, trail.clone(), window, cx);
+        let rows = self.debug.value_rows(pane);
+        let Some(row) = rows.iter().find(|row| row.trail == *trail) else {
+            return;
+        };
+        let edit = match pane {
+            Pane::Watch if row.parent.is_none() => Some("debug.renameWatchExpression"),
+            Pane::Watch if row.item.editable => Some("debug.setWatchExpression"),
+            Pane::Variables if row.item.editable => Some("debug.setVariable"),
+            _ => None,
+        };
+        match edit.filter(|_| clicks == 2) {
+            Some(id) => self.command(&Cmd(id), window, cx),
+            None => self.toggle_value(pane, trail, cx),
+        }
+    }
+}

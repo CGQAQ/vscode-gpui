@@ -82,12 +82,6 @@ pub(in crate::workbench) struct DataTarget {
     context: String,
 }
 
-impl DataTarget {
-    pub(in crate::workbench) fn menu(&self) -> NativeMenu {
-        NativeMenu::new().menu("Add Data Breakpoint…", Box::new(self.clone()))
-    }
-}
-
 impl Debugger {
     pub(in crate::workbench) fn persisted_data(&self) -> Vec<DataBreakpoint> {
         self.data

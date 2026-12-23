@@ -1,6 +1,6 @@
 //! Commands for breakpoints, and what a click beside a line does.
 use super::*;
-use gpui::Modifiers;
+use gpui::{Modifiers, OperatingSystem};
 use points::Target;
 
 const TOGGLE_ALL: &str = "workbench.debug.viewlet.action.toggleBreakpointsActivatedAction";
@@ -30,11 +30,25 @@ pub(in crate::workbench) fn handles(id: &str) -> bool {
             | PREVIOUS
             | SWITCH_LINE
     ) || list::handles(id)
+        || value_commands::handles(id)
+        || selection::handles(id)
+        || stack::handles(id)
 }
 
 /// Commands that work for a chosen row or have no name in Code - OSS.
 pub(in crate::workbench) fn hidden(id: &str) -> bool {
-    id == SWITCH_LINE || list::handles(id)
+    id == SWITCH_LINE
+        || list::handles(id)
+        || value_commands::handles(id)
+        || (stack::handles(id) && !stack::is_part(id))
+}
+
+/// The keys in the lists of Run and Debug, with the list that each belongs to.
+pub(crate) fn keys(
+    os: OperatingSystem,
+) -> impl Iterator<Item = (&'static str, &'static str, &'static str)> {
+    let points = list::keys(os).map(|(id, key)| (id, key, "Breakpoints"));
+    points.chain(value_commands::keys(os))
 }
 
 /// Commands that work in an editor only.
@@ -298,7 +312,7 @@ impl Workbench {
         self.change_points(&change, cx);
     }
 
-    pub(in crate::workbench) fn breakpoint_command(
+    pub(in crate::workbench) fn debug_list_command(
         &mut self,
         id: &str,
         window: &mut Window,
@@ -315,6 +329,9 @@ impl Workbench {
             }
             NEXT | PREVIOUS => self.go_to_point(id == NEXT, window, cx),
             EDIT | INLINE | SWITCH_LINE => self.cursor_point(id, window, cx),
+            _ if value_commands::handles(id) => self.value_command(id, window, cx),
+            _ if selection::handles(id) => self.selection_command(id, window, cx),
+            _ if stack::handles(id) => self.stack_command(id, window, cx),
             _ => self.point_list_command(id, window, cx),
         }
     }

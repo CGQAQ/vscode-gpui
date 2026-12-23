@@ -42,7 +42,9 @@ The sample compound sets `stopAll` to `true`, so **⇧F5** ends both members and
 
 ## Watch and change a value
 
-Use **+** beside **Watch** to add `count`. It follows the selected frame while you step through the program. While paused, hover over `count` in **Watch** or **Variables**, click **…** and enter another integer. Both rows update and the program resumes with the new value. The workspace remembers the expression across runs and clears the value when execution resumes.
+Use **+** beside **Watch** to add `count`. It follows the selected frame while you step through the program. While paused, double-click `count` in **Variables** and enter another integer. Both rows update and the program resumes with the new value. The workspace remembers the expression across runs and clears the value when execution resumes.
+
+Open `program` in **Variables** to see the current line. The next instruction shows an eye, because the adapter only reads it on request. Click the eye to see it. Right-click `program` and choose **Copy Value** to copy both as JSON.
 
 ## Break on a function
 

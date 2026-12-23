@@ -9,6 +9,7 @@ import { completionArgs, consoleItems, consoleTriggers } from './console.mjs';
 import { Threads } from './threads.mjs';
 import { inlineScopes } from './inline-values.mjs';
 import { hoverMarkdown } from './hover.mjs';
+import { describe, isReadOnly, resolveLazy, visibleValues } from './values.mjs';
 import { sourceInfo } from './source.mjs';
 import { cursorLocation, RunToCursor } from './cursor.mjs';
 import { pickDebugTarget } from './step-target.mjs';
@@ -90,7 +91,7 @@ export class Session {
     if (point.logMessage && !this.#capabilities.supportsLogPoints) return 'logpoints';
   }
 
-  constructor({ api, visualizers, terminals, generated, handle, config, folderUri, scope, publish, focused, setInlineFrame, startChild, configure, syncSource, breakpointEvent, pointHit, revealSource, createLoadedSources, createExceptions, ended }) {
+  constructor({ api, visualizers, terminals, generated, handle, config, folderUri, scope, publish, focused, setInlineFrame, startChild, showsLazy, configure, syncSource, breakpointEvent, pointHit, revealSource, createLoadedSources, createExceptions, ended }) {
     this.api = api;
     this.terminals = terminals;
     this.generated = generated;
@@ -105,6 +106,7 @@ export class Session {
     this.cursor = new RunToCursor(syncSource);
     this.breakpointEvent = breakpointEvent;
     this.pointHit = pointHit;
+    this.showsLazy = showsLazy;
     this.revealSource = revealSource;
     this.loaded = createLoadedSources(this);
     this.ended = ended;
@@ -644,13 +646,47 @@ export class Session {
   async variables(reference, context) {
     if (!this.#pauseId || !reference || (context != null && context !== this.context)) return;
     const epoch = this.#epoch;
-    const { variables = [] } = await this.request('variables', { variablesReference: reference });
+    const { variables } = await this.request('variables', { variablesReference: reference });
+    let visible = visibleValues(variables);
     if (epoch !== this.#epoch) return;
-    const visible = variables.slice(0, 500);
+    if (this.showsLazy()) {
+      visible = await Promise.all(visible.map(v => resolveLazy(this.#ask, v).catch(() => v)));
+      if (epoch !== this.#epoch) return;
+    }
+    this.#publishValues(reference, visible);
+  }
+
+  #ask = (command, args) => this.request(command, args);
+
+  /** The user wants to see one value that takes the debugger an extra step. */
+  async showLazy({ context, parent, index }) {
+    const values = context && context === this.context && this.#variables.get(parent);
+    const value = values && values[index];
+    if (!value) return;
+    const real = await resolveLazy(this.#ask, value);
+    // Another answer for the same values can have come first.
+    if (context !== this.context || this.#variables.get(parent)?.[index] !== value) return;
+    this.#publishValues(parent, this.#variables.get(parent).with(index, real));
+  }
+
+  /** A debugger that can prepares the whole value for the clipboard. */
+  async copyValue({ context, view, expression, value }) {
+    if (!context || context !== this.context || typeof expression !== 'string') return;
+    let text = value;
+    try {
+      const reply = await this.request('evaluate', { expression, frameId: this.#frame,
+        context: this.#capabilities.supportsClipboardContext ? 'clipboard' : view === 'watch' ? 'watch' : 'variables' });
+      if (typeof reply?.result === 'string') text = reply.result;
+    } catch {
+      // The text in the list is still worth copying.
+    }
+    this.publish({ kind: 'copy', text });
+  }
+
+  #publishValues(reference, visible) {
     this.#variables.set(reference, visible);
     const items = visible.map(v => ({
-      name: v.name, value: String(v.value), reference: v.variablesReference || 0,
-      editable: !!this.#variableRequest(reference, v),
+      name: v.name, ...describe(v), editable: !!this.#variableRequest(reference, v),
     }));
     if (this.focused()) this.visualizers.decorate(this, reference, items, visible, this.#thread,
       this.#scopes.has(reference), this.#capabilities.supportsReadMemoryRequest);
@@ -658,7 +694,7 @@ export class Session {
   }
 
   #variableRequest(parent, variable) {
-    if (!variable || variable.presentationHint?.attributes?.includes('readOnly')) return;
+    if (!variable || isReadOnly(variable.presentationHint)) return;
     if (this.#capabilities.supportsSetVariable) {
       return ['setVariable', { variablesReference: parent, name: variable.name }];
     }
@@ -673,11 +709,11 @@ export class Session {
     this.#watches.set(expression, token);
     let item;
     try {
-      const response = await this.request('evaluate', { expression, frameId: this.#frame, context: 'watch' });
+      const response = await resolveLazy(this.#ask,
+        await this.request('evaluate', { expression, frameId: this.#frame, context: 'watch' }));
       item = {
-        name: expression, value: String(response.result), reference: response.variablesReference || 0, evaluated: true,
-        editable: !!this.#capabilities.supportsSetExpression &&
-          !response.presentationHint?.attributes?.includes('readOnly'),
+        name: expression, ...describe({ ...response, evaluateName: undefined }), evaluated: true,
+        editable: !!this.#capabilities.supportsSetExpression && !isReadOnly(response.presentationHint),
       };
     } catch (error) {
       item = { name: expression, value: error.message, reference: 0, failed: true };
