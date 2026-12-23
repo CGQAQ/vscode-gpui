@@ -253,7 +253,7 @@ pub(super) fn gap(handle: Option<u64>, options: &Options, cx: &mut Context<Workb
 
 /// Markdown as formatted text. It cannot run commands or load anything from
 /// the network, and only a click opens a page in the browser.
-pub(super) fn markdown(cell: &Cell, cx: &mut Context<Workbench>) -> Div {
+pub(super) fn markdown(cell: &Cell, find: Option<&find::Find>, cx: &mut Context<Workbench>) -> Div {
     let colors = crate::theme::palette(cx);
     if cell.sent.trim().is_empty() {
         return div()
@@ -261,10 +261,7 @@ pub(super) fn markdown(cell: &Cell, cx: &mut Context<Workbench>) -> Div {
             .text_color(rgb(colors.dim))
             .child("Empty markdown cell, double-click or press enter to edit.");
     }
-    let state = (cell.formatted).get_or_init(|| {
-        let text = cell.sent.clone();
-        cx.new(|cx| TextViewState::markdown(&text, cx))
-    });
+    let state = &cell.formatted_text(cx);
     let link = crate::theme::named_color(cx, "textLink.foreground", colors.panel);
     let view = TextView::new(state)
         .selectable(false)
@@ -277,10 +274,27 @@ pub(super) fn markdown(cell: &Cell, cx: &mut Context<Workbench>) -> Div {
                 cx.open_url(&url);
             }
         });
+    let seek = find.map(|find| find.seek.clone());
+    let view = view.on_reveal(move |place, _, _| {
+        if let Some(seek) = &seek {
+            seek.at(place);
+        }
+    });
     div()
         .w_full()
         .text_color(rgb(link.unwrap_or(colors.link)))
         .child(view)
+}
+
+impl Cell {
+    /// The parsed text of a Markdown cell.
+    pub(super) fn formatted_text(&self, cx: &mut App) -> Entity<TextViewState> {
+        let state = self.formatted.get_or_init(|| {
+            let text = self.sent.clone();
+            cx.new(|cx| TextViewState::markdown(&text, cx))
+        });
+        state.clone()
+    }
 }
 
 /// A line that stands for something hidden, and shows it again.
@@ -394,6 +408,7 @@ impl Workbench {
                 .update(cx, |state, cx| state.set_line_number(lines, w, cx));
         }
         self.sync_pictures(ix, cx);
+        self.sync_find(ix, cx);
         self.sync_pages(id, w, cx);
     }
 }

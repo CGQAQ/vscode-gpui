@@ -186,6 +186,7 @@ const diff = createDiff({ docs, request, configuration });
 const custom = createCustomEditors({
   ext, activate, request, send, docs, panels: ui.panels, contributions: customEditors, folders: init.workspace.folders,
   storage: URI.joinPath(init.environment.workspaceStorageHome, init.workspace.id).fsPath,
+  notebooks: { typesOf: path => notebooks.typesOf(path), isOpen: path => notebooks.isOpen(path), open: (...args) => notebooks.openFile(...args) },
 });
 const notebooks = createNotebooks({
   execute, saveAsPrompt: ui.saveAsPrompt,

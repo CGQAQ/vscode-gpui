@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.442.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.443.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -36,8 +36,8 @@ The protocol totals above say what an extension can call. They don't cover every
 <!-- parity:start -->
 | Code OSS 1.150.0 | Known by name | Missing |
 | --- | ---: | ---: |
-| Commands | 1090/1587 (68.7%) | 497 |
-| Settings | 637/905 (70.4%) | 268 |
+| Commands | 1095/1587 (69.0%) | 492 |
+| Settings | 638/905 (70.5%) | 267 |
 <!-- parity:end -->
 
 Known means this editor refers to the name. The behavior can still differ, and some workflows here use other names. The gap is large, so the [next milestones](#next-milestones) start with the parts used most while editing. Run `npm run parity --prefix host` to update the table and the [list of missing names](host/protocol/parity.md).
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.443** · [Find and replace in all cells of a notebook](docs/notebooks.md), and **New File…** for every kind of file.
 - [x] **0.442** · [Move views](docs/window.md) between the panel and the side bars, alone or with everything in their container.
 - [x] **0.441** · [All color themes and file icons of VS Code](docs/themes.md), high contrast, and themes that follow the system.
 - [x] **0.440** · [Boxes in front of colors, and a picker](docs/colors.md) that changes them in the text.

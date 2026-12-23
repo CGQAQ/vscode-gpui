@@ -164,6 +164,7 @@ impl Workbench {
                 selection_layer::Marked {
                     hovered: self.hovers.marked(state),
                     names: self.linked_names(state).to_vec(),
+                    found: None,
                 },
             ))
             .child(hover_card::listen(state, cx.weak_entity()))

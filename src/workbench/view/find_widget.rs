@@ -365,7 +365,7 @@ impl Finder {
     /// The options alone, for a moment after a key has changed one of them.
     fn options_box(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let options = [finder::CASE, finder::WORD, finder::REGEX];
-        self.frame("find-options", cx)
+        frame("find-options", cx)
             .mt(px(1.))
             .p(px(4.))
             .child(
@@ -378,28 +378,29 @@ impl Finder {
                 false => finder.flash(cx),
             }))
     }
+}
 
-    fn frame(&self, id: &'static str, cx: &App) -> Stateful<Div> {
-        let colors = theme::palette(cx);
-        let back = theme::named_color(cx, "editorWidget.background", colors.editor)
-            .unwrap_or(colors.picker);
-        let named = |key, other| theme::named_color(cx, key, back).unwrap_or(other);
-        div()
-            .id(id)
-            .relative()
-            .occlude()
-            .bg(rgb(back))
-            .text_color(rgb(named("editorWidget.foreground", colors.text)))
-            .border_1()
-            .border_color(rgb(named("widget.border", colors.input_border)))
-            .rounded(px(6.))
-            .shadow_md()
-            .on_mouse_down(MouseButton::Left, |_, w, cx| {
-                // The keyboard stays where it is.
-                w.prevent_default();
-                cx.stop_propagation();
-            })
-    }
+/// The box around the fields of a find widget.
+pub(in crate::workbench) fn frame(id: &'static str, cx: &App) -> Stateful<Div> {
+    let colors = theme::palette(cx);
+    let back =
+        theme::named_color(cx, "editorWidget.background", colors.editor).unwrap_or(colors.picker);
+    let named = |key, other| theme::named_color(cx, key, back).unwrap_or(other);
+    div()
+        .id(id)
+        .relative()
+        .occlude()
+        .bg(rgb(back))
+        .text_color(rgb(named("editorWidget.foreground", colors.text)))
+        .border_1()
+        .border_color(rgb(named("widget.border", colors.input_border)))
+        .rounded(px(6.))
+        .shadow_md()
+        .on_mouse_down(MouseButton::Left, |_, w, cx| {
+            // The keyboard stays where it is.
+            w.prevent_default();
+            cx.stop_propagation();
+        })
 }
 
 impl Render for Finder {
@@ -502,7 +503,7 @@ impl Render for Finder {
                 .border_color(ink("inputValidation.errorBorder", 0xbe1100, 0xbe1100))
                 .child("This regular expression is not valid.")
         });
-        self.frame("find-widget", cx)
+        frame("find-widget", cx)
             .key_context("EditorFind")
             .w(px(fit.width))
             .h(px(height(self, cx)))

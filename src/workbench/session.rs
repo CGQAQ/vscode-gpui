@@ -36,6 +36,9 @@ struct Entry {
     /// The file is shown as a picture.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     image: Option<media::zoom::View>,
+    /// An extension reads the file again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    notebook: bool,
     path: Option<PathBuf>,
     // The first saved view of a model carries the draft. Later views point
     // to its (pane, slot), including for untitled editors without a path.
@@ -573,13 +576,19 @@ impl Workbench {
                         let tab = self.tabs.get(ix)?;
                         // Only an explicitly saved search's path is persisted.
                         // Never store query text or matching source lines here.
-                        if let Tab::Search(page) = tab {
-                            let path = page.path()?.to_owned();
+                        // The unsaved text of a notebook is not kept either.
+                        let search = matches!(tab, Tab::Search(_));
+                        let path = match tab {
+                            Tab::Search(page) => Some(page.path()?),
+                            tab => tab.notebook_path(),
+                        };
+                        if let Some(path) = path {
                             slots[ix] = Some(next);
                             next += 1;
                             return Some(Entry {
-                                path: Some(path),
-                                search: true,
+                                path: Some(path.to_owned()),
+                                search,
+                                notebook: !search,
                                 selected: self.groups.selected(group) == Some(ix),
                                 pinned: slot < self.groups.pinned_count(group),
                                 preview: self.groups.preview(group) == Some(ix),
@@ -617,6 +626,7 @@ impl Workbench {
                         Some(Entry {
                             search: false,
                             image: None,
+                            notebook: false,
                             path: doc.path.clone(),
                             linked,
                             detached,
@@ -914,6 +924,13 @@ impl Workbench {
                         continue;
                     };
                     let ix = self.add_image(path, view, w, cx);
+                    (ix, ix)
+                } else if let Some(path) = entry.path.as_deref()
+                    && entry.notebook
+                    && self.can_restore_notebook(path)
+                {
+                    let why = unopened::Why::Notebook(None);
+                    let ix = self.add_unopened(path.to_owned(), why, w, cx);
                     (ix, ix)
                 } else if let Some(source) = entry.linked {
                     // Refer to saved slots, not compacted pane or tab indices.
@@ -1738,6 +1755,7 @@ mod tests {
         Entry {
             search: false,
             path,
+            notebook: false,
             linked: None,
             detached: None,
             part: None,

@@ -6,6 +6,10 @@ A file that ends in `.ipynb` opens as a notebook. The app reads and writes it wi
 
 To run cells, load an extension that has a kernel for Jupyter. The app has none of its own.
 
+**File → New File… → Jupyter Notebook** starts a new one.
+
+**View: Reopen Editor With…** switches between the notebook and the text of its file. After a restart, a notebook opens as a notebook again.
+
 Set `codeGPUI.notebooks.enabled` to `false` to open these files as text. In Restricted Mode they open as text too, because no extension runs there. A search result or a link with a line number also opens the text.
 
 The number of the last run stands in brackets before a cell, such as `[3]`. A cell that a kernel could count but that never ran has `[ ]`.
@@ -27,7 +31,7 @@ cargo run --locked -- "$scratch" "$scratch/notes.gpnb" --extension examples/note
 3. Use **+ Code** or **+ Markdown** to insert a cell below the current cell. **Delete** removes a cell. **⌘S** saves through the extension serializer. The editor checks for external modifications before replacing the file.
 4. Choose **File → Save As…** and give the copy a new name matching the same notebook type, such as `results.gpnb`. The copy takes the original tab’s place and keeps the selected cell ranges. Subsequent saves update the copy. The original file remains unchanged.
 
-To start from scratch, run **Notebook: New Notebook…**. If several notebook types are available, pick one. Add a cell and save to choose a destination. Cancelling the dialog leaves the draft open. Extensions can create a draft with `workspace.openNotebookDocument(type, data)` or omit the data for an empty notebook.
+To start from scratch, choose **File → New File…**, which has an entry for each kind of notebook, or run **Notebook: New Notebook…**. If several notebook types are available, pick one. Add a cell and save to choose a destination. Cancelling the dialog leaves the draft open. Extensions can create a draft with `workspace.openNotebookDocument(type, data)` or omit the data for an empty notebook.
 
 Finish running cells before using Save As. Choose an existing folder on a filesystem that supports hard links. This lets the host publish the complete file without overwriting a destination created while the serializer was running. If the notebook changes while saving, the original stays open.
 
@@ -123,6 +127,25 @@ The other commands are in the command palette under **Notebook**. Among them are
 
 Joining and splitting are one step to undo, from the list or from the text. Undo in the list does not take back typing or a change of the language.
 
+## Find and replace
+
+Press **Ctrl+F** (⌘F) to search all cells of a notebook. In the text of a cell, the box starts with the selected text or the word at the cursor. **Enter** and **F3** go to the next match, **Shift+Enter** and **Shift+F3** to the one before. **Escape** closes the box. **Up** and **Down** in the box bring back earlier searches.
+
+The filter button chooses where to look:
+
+| Filter | What it searches |
+| --- | --- |
+| **Markdown Source** | The text of Markdown cells as it is written |
+| **Rendered Markdown** | Their formatted text |
+| **Code Cell Source** | The text of code cells |
+| **Code Cell Output** | Printed text, errors and Markdown in outputs |
+
+If both kinds of Markdown are on, the app searches the one that a cell shows. A match in the source of a formatted cell opens the cell for editing until you close the box. Matches in a folded section unfold it. HTML, SVG and images in outputs are not searched, and neither are lines that a shortened output leaves out.
+
+**Find in Selection** stays in the selected cells, or in the selected lines of one cell.
+
+Press **Ctrl+H** (⌥⌘F) to replace. Only the source of cells can change, so **Replace** does nothing on a match in formatted text or an output. **Replace All** needs all matches to be in the source. Turn off the other filters for that. **Undo** in the list takes back all replacements at once.
+
 ## Markdown cells
 
 A Markdown cell shows its text formatted. Press **Enter** or double-click to edit it. **Escape** or **Ctrl+Enter** formats it again. Attachments of the cell and PNG and JPEG files in the folder of the notebook or in the workspace are shown. Images from the web and HTML are not. Links open in the browser if they start with `https`.
@@ -148,6 +171,7 @@ A heading starts a section, which goes on to the next heading of the same or a h
 | `notebook.consolidatedOutputButton` | `true` | The **…** button beside an output |
 | `notebook.displayOrder` | `[]` | Which form of an output to show if it has several, such as `["text/plain"]` |
 | `notebook.confirmDeleteRunningCell` | `true` | Ask before a running cell is deleted |
+| `notebook.find.filters` | all `true` | Where a search looks at first: `markupSource`, `markupPreview`, `codeSource` and `codeOutput` |
 
 A longer text shows its first and last lines, with links to scroll through all of it or to open it as a file.
 

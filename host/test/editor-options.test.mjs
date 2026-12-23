@@ -527,6 +527,7 @@ test('notebook settings have the defaults of VS Code', async t => {
     'scrolling.revealNextCellOnExecute': 'fullCell', 'output.textLineLimit': 30, 'output.scrolling': false,
     'output.wordWrap': false, 'output.linkifyFilePaths': true, 'output.minimalErrorRendering': false,
     consolidatedOutputButton: true, displayOrder: [], confirmDeleteRunningCell: true,
+    'find.filters': { markupSource: true, markupPreview: true, codeSource: true, codeOutput: true },
   };
   const p = project(t);
   mkdirSync(join(p.root, '.vscode'));

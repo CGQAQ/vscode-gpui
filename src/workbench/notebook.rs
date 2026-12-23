@@ -4,6 +4,7 @@ mod ansi;
 mod arrange;
 mod commands;
 mod context;
+mod find;
 mod folding;
 mod keys;
 mod links;
@@ -23,6 +24,9 @@ use selection::Selection;
 mod view;
 pub(super) use commands::{Copied, handles};
 pub(super) use context::State;
+#[cfg(feature = "smoke")]
+pub(super) use find::Filter;
+pub(super) use find::is_local;
 pub use keys::bind;
 pub(super) use keys::{Pressed, key_of, listed};
 pub(super) use preferences::preferences;
@@ -76,6 +80,7 @@ pub(super) struct Notebook {
     in_text: bool,
     folded: BTreeSet<u64>,
     history: arrange::History,
+    find: Option<Box<find::Find>>,
     /// Cells that undo can bring back.
     retired: BTreeMap<u64, Cell>,
     last_failed: Option<u64>,
@@ -240,6 +245,8 @@ impl Workbench {
             EditorState::new(window, cx)
                 .language(document::highlighter(language).to_owned())
                 .auto_close(false)
+                // The notebook has one find box for all cells.
+                .searchable(false)
                 .tab_size(tab_size)
                 .line_number(false)
                 .soft_wrap(markup)
@@ -341,6 +348,7 @@ impl Workbench {
         }
         let cell = &mut book.cells[index];
         cell.look.editing = cell.markup;
+        cell.look.by_find = false;
         cell.look.input = false;
         let mut events = book.look_events();
         if book.selection.ranges != old {
@@ -358,7 +366,14 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if find::handles(command) {
+            self.find_in_notebook(command, window, cx);
+            return;
+        }
         match command {
+            "newNotebook" if self.host.is_none() && self.builtin_languages().notebooks => {
+                self.start_notebooks_with(json!({"type":"notebook","op":"new"}), window, cx);
+            }
             "openNotebook" | "newNotebook" if self.host.is_none() => {
                 self.message("info", "Load a notebook extension first.", cx)
             }
@@ -370,6 +385,9 @@ impl Workbench {
             "openNotebook" => self.prompt(command, window, cx),
             "asNotebook" => {
                 if let Some(path) = self.active_path().map(Path::to_owned) {
+                    if self.is_notebook_file(&path) {
+                        return self.switch_notebook(&path, true, window, cx);
+                    }
                     self.open_notebook(&path, window, cx);
                 } else {
                     self.message("info", "Select a saved file first.", cx);
@@ -697,6 +715,7 @@ impl Workbench {
                 in_text: false,
                 folded: BTreeSet::new(),
                 history: Default::default(),
+                find: None,
                 retired: BTreeMap::new(),
                 last_failed: None,
                 picked: None,
@@ -951,6 +970,7 @@ mod tests {
             in_text: false,
             folded: BTreeSet::new(),
             history: Default::default(),
+            find: None,
             retired: BTreeMap::new(),
             last_failed: None,
             picked: None,

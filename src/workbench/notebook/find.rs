@@ -1,0 +1,420 @@
+//! Find and replace in a notebook. One box looks through the text of all
+//! cells, the formatted Markdown, and what the cells have printed.
+mod hits;
+mod run;
+mod view;
+
+use super::{options::Options, outputs::Words, *};
+use crate::workbench::{
+    finder::{
+        self,
+        matches::{self, MOST, Matcher},
+    },
+    search::history::Field,
+};
+use gpui::{Bounds, HighlightStyle, Pixels, px, rgba};
+use gpui_kit::component::{
+    input::InputState,
+    text::{RangeHighlight, RenderedText},
+};
+use hits::{Area, Filters, Hit};
+pub(super) use run::handles;
+pub(in crate::workbench) use run::is_local;
+use std::{cell::Cell as Slot, ops::Range, rc::Rc};
+#[cfg(feature = "smoke")]
+pub(in crate::workbench) use view::Filter;
+
+/// The part of the notebook that a search stays in.
+enum Scope {
+    Cells(Vec<u64>),
+    /// Parts of the text of one cell.
+    Text(u64, Vec<Range<usize>>),
+}
+
+/// What was searched in a cell, and what was found.
+#[derive(Default)]
+struct Seen {
+    text: Option<SharedString>,
+    formatted: Option<RenderedText>,
+    outputs: Vec<Option<Words>>,
+    hits: Vec<(Area, Range<usize>)>,
+}
+
+/// Whether two texts are the same one, without a look at their letters.
+fn is_same(a: &SharedString, b: &SharedString) -> bool {
+    a.as_ptr() == b.as_ptr() && a.len() == b.len()
+}
+
+impl Seen {
+    fn is_current(&self, other: &Self) -> bool {
+        let text = match (&self.text, &other.text) {
+            (Some(a), Some(b)) => is_same(a, b),
+            (a, b) => a.is_none() && b.is_none(),
+        };
+        let same = |(a, b): (&Option<Words>, &Option<Words>)| match (a, b) {
+            (Some(a), Some(b)) => a.is(b),
+            (a, b) => a.is_none() && b.is_none(),
+        };
+        text && self.formatted == other.formatted
+            && self.outputs.len() == other.outputs.len()
+            && self.outputs.iter().zip(&other.outputs).all(same)
+    }
+
+    /// Find all matches, in the text only in some areas.
+    fn search(&mut self, matcher: &Matcher, areas: &[Range<usize>]) {
+        let mut hits = Vec::new();
+        let mut look = |area, text: &str, areas: &[Range<usize>]| {
+            let found = matcher.find(text, areas, MOST);
+            // An expression can match nothing between two letters.
+            let found = found.into_iter().filter(|hit| !hit.is_empty());
+            hits.extend(found.map(|range| (area, range)));
+        };
+        if let Some(text) = &self.text {
+            look(Area::Text, text, areas);
+        }
+        let whole = |text: &str| std::iter::once(0..text.len()).collect::<Vec<_>>();
+        if let Some(text) = &self.formatted {
+            let text = text.as_str();
+            look(Area::Formatted, text, &whole(text));
+        }
+        for (index, words) in self.outputs.iter().enumerate() {
+            if let Some(words) = words {
+                let text = words.text();
+                look(Area::Output(index), text, &whole(text));
+            }
+        }
+        self.hits = hits;
+    }
+}
+
+/// Where the current match was drawn. The page scrolls there in the frames
+/// after a step, because a cell can only then have opened.
+#[derive(Clone, Default)]
+pub(super) struct Seek(Rc<(Slot<u8>, Place)>);
+
+type Place = Slot<Option<Bounds<Pixels>>>;
+
+impl Seek {
+    const FRAMES: u8 = 4;
+
+    fn start(&self) {
+        self.0.0.set(Self::FRAMES);
+        self.0.1.set(None);
+    }
+
+    pub(super) fn is_on(&self) -> bool {
+        self.0.0.get() > 0
+    }
+
+    pub(super) fn at(&self, place: Bounds<Pixels>) {
+        self.0.1.set(Some(place));
+    }
+
+    fn next(&self) -> Option<Bounds<Pixels>> {
+        self.0.0.set(self.0.0.get().saturating_sub(1));
+        self.0.1.take()
+    }
+}
+
+type Marks = Vec<(Range<usize>, bool)>;
+
+pub(super) struct Find {
+    query: Entity<InputState>,
+    replacement: Entity<InputState>,
+    pub visible: bool,
+    replacing: bool,
+    options: matches::Options,
+    filters: Filters,
+    /// The filters of the settings.
+    usual: Filters,
+    scope: Option<Scope>,
+    text: String,
+    separators: String,
+    matcher: Option<Matcher>,
+    invalid: bool,
+    seen: BTreeMap<u64, Seen>,
+    hits: Vec<Hit>,
+    current: Option<usize>,
+    /// What is marked in formatted Markdown.
+    marked: BTreeMap<u64, (RenderedText, Marks)>,
+    pub seek: Seek,
+    settle: Option<Task<()>>,
+    _events: [Subscription; 2],
+}
+
+impl Find {
+    fn current(&self) -> Option<&Hit> {
+        self.hits.get(self.current?)
+    }
+
+    fn marks(&self, cell: u64, area: Area) -> Marks {
+        let current = self
+            .current()
+            .filter(|hit| (hit.cell, hit.area) == (cell, area));
+        let hits = self.seen.get(&cell).into_iter().flat_map(|seen| &seen.hits);
+        hits.filter(|(place, _)| *place == area)
+            .map(|(_, range)| {
+                (
+                    range.clone(),
+                    current.is_some_and(|hit| hit.range == *range),
+                )
+            })
+            .collect()
+    }
+
+    /// The matches in an output, and which of them is the current one.
+    pub(super) fn in_output(&self, cell: u64, index: usize) -> Marks {
+        match self.visible {
+            true => self.marks(cell, Area::Output(index)),
+            false => Vec::new(),
+        }
+    }
+
+    /// What the editor of a cell shows of the search.
+    pub(super) fn in_text(&self, cell: u64) -> Option<view::Found> {
+        if !self.visible {
+            return None;
+        }
+        let marks = self.marks(cell, Area::Text);
+        let current = marks.iter().find(|(_, is_current)| *is_current);
+        let current = current.map(|(range, _)| range.clone());
+        Some(view::Found {
+            text: self.text.clone().into(),
+            current,
+            all: marks.into_iter().map(|(range, _)| range).collect(),
+            scopes: match &self.scope {
+                Some(Scope::Text(handle, ranges)) if *handle == cell => ranges.clone(),
+                _ => Vec::new(),
+            },
+        })
+    }
+
+    /// Whether the search stays in some cells and this is one of them.
+    pub(super) fn has_in_scope(&self, cell: u64) -> bool {
+        matches!(&self.scope, Some(Scope::Cells(cells)) if cells.contains(&cell))
+    }
+
+    /// The parts of a cell to search. Nothing means that it is left out.
+    fn parts(&self, cell: &Cell, options: &Options, cx: &mut App) -> Option<Seen> {
+        let whole = match &self.scope {
+            None => true,
+            Some(Scope::Cells(cells)) if cells.contains(&cell.handle) => true,
+            Some(Scope::Text(handle, _)) if *handle == cell.handle => false,
+            _ => return None,
+        };
+        let formatted = cell.is_formatted();
+        let mut seen = Seen::default();
+        if !whole || self.filters.text(cell.markup, formatted) {
+            seen.text = Some(cell.sent.clone());
+        }
+        if whole && formatted && self.filters.formatted {
+            seen.formatted = Some(cell.formatted_text(cx).read(cx).rendered_text());
+        }
+        if whole && self.filters.outputs && cell.has_output() && !cell.look.output {
+            let scrolls = cell.look.is_scrolling(options);
+            let parts = cell.rendered.iter();
+            seen.outputs = parts.map(|part| part.words(options, scrolls)).collect();
+        }
+        Some(seen)
+    }
+}
+
+/// How a match looks outside of editors.
+pub(super) fn mark(is_current: bool, cx: &App) -> HighlightStyle {
+    HighlightStyle {
+        background_color: Some(color(is_current, cx)),
+        ..Default::default()
+    }
+}
+
+fn color(is_current: bool, cx: &App) -> gpui::Hsla {
+    let color = match is_current {
+        true => crate::theme::ink(cx, "editor.findMatchBackground", 0x515c6aff, 0xa8ac94ff),
+        false => crate::theme::ink(
+            cx,
+            "editor.findMatchHighlightBackground",
+            0xea5c0055,
+            0xea5c0055,
+        ),
+    };
+    rgba(color).into()
+}
+
+/// Scroll so far that a place is on the screen, below what lies over the page.
+/// Returns whether that moved something.
+fn scroll_to(scroll: &ScrollHandle, place: Bounds<Pixels>, covered: Pixels) -> bool {
+    let view = scroll.bounds();
+    if place.top() >= view.top() + covered && place.bottom() <= view.bottom() {
+        return false;
+    }
+    let offset = scroll.offset();
+    let to = offset.y + view.center().y - place.center().y;
+    let to = to.clamp(-scroll.max_offset().y, px(0.));
+    scroll.set_offset(gpui::point(offset.x, to));
+    to != offset.y
+}
+
+impl Notebook {
+    /// Search what has changed since the last time, or everything. Returns
+    /// whether the page looks different now.
+    fn research(&mut self, options: &Options, anew: bool, cx: &mut App) -> bool {
+        let Some(find) = self.find.as_deref_mut().filter(|find| find.visible) else {
+            return false;
+        };
+        let mut old = std::mem::take(&mut find.seen);
+        let order: Vec<_> = self.cells.iter().map(|cell| cell.handle).collect();
+        let mut changed = anew;
+        let last = find.current().cloned();
+        for cell in &self.cells {
+            let Some(mut seen) = find.parts(cell, options, cx) else {
+                continue;
+            };
+            match old.remove(&cell.handle) {
+                Some(old) if !anew && old.is_current(&seen) => seen.hits = old.hits,
+                _ => {
+                    changed = true;
+                    if let Some(matcher) = &find.matcher {
+                        seen.search(matcher, &find.areas(&cell.sent));
+                    }
+                }
+            }
+            find.seen.insert(cell.handle, seen);
+        }
+        // Cells that moved have the same matches in another order.
+        let hits = order.iter().flat_map(|&cell| {
+            let hits = find.seen.get(&cell).into_iter().flat_map(|seen| &seen.hits);
+            hits.map(move |(area, range)| Hit {
+                cell,
+                area: *area,
+                range: range.clone(),
+            })
+        });
+        let hits: Vec<_> = hits.take(MOST).collect();
+        if !changed && hits == find.hits {
+            return false;
+        }
+        find.hits = hits;
+        find.current = hits::nearest(&find.hits, &order, last.as_ref(), self.selection.focus);
+        true
+    }
+
+    /// Mark the matches in formatted Markdown.
+    fn mark_formatted(&mut self, cx: &mut App) -> bool {
+        let Some(find) = self.find.as_deref_mut() else {
+            return false;
+        };
+        let mut changed = false;
+        for cell in &self.cells {
+            let Some(state) = cell.formatted.get() else {
+                find.marked.remove(&cell.handle);
+                continue;
+            };
+            let wanted = match find.visible && cell.is_formatted() {
+                true => find.marks(cell.handle, Area::Formatted),
+                false => Vec::new(),
+            };
+            let text = state.read(cx).rendered_text();
+            let is_done = match find.marked.get(&cell.handle) {
+                Some((old, marks)) => *old == text && *marks == wanted,
+                None => wanted.is_empty(),
+            };
+            if is_done {
+                continue;
+            }
+            changed = true;
+            let marks: Vec<_> = wanted
+                .iter()
+                .map(|(range, is_current)| {
+                    RangeHighlight::new(range.clone(), color(*is_current, cx))
+                })
+                .collect();
+            // Text that was parsed meanwhile is searched in the next frame.
+            state.update(cx, |state, cx| _ = state.set_range_highlights(marks, cx));
+            find.marked.insert(cell.handle, (text, wanted));
+        }
+        changed
+    }
+
+    /// Scroll to the current match. Returns whether it can take another frame.
+    fn seek(&self, cx: &App) -> bool {
+        let Some(find) = self.find.as_deref().filter(|find| find.seek.is_on()) else {
+            return false;
+        };
+        let place = find.seek.next();
+        let cell = find.current().and_then(|hit| {
+            let cell = self.cells.iter().find(|cell| cell.handle == hit.cell)?;
+            Some((hit, cell))
+        });
+        let Some((hit, cell)) = cell else {
+            return false;
+        };
+        let place = match hit.area {
+            Area::Text => cell.editor.read(cx).range_to_bounds(&hit.range),
+            _ => place,
+        };
+        let Some(place) = place else {
+            return find.seek.is_on();
+        };
+        // An output can scroll inside of the page.
+        let inner = match hit.area {
+            Area::Output(index) => cell.rendered.get(index).map(|part| &part.scroll),
+            _ => None,
+        };
+        let inner = inner.filter(|inner| inner.max_offset().y > px(0.));
+        if !inner.is_some_and(|inner| scroll_to(inner, place, px(0.))) {
+            scroll_to(&self.scroll, place, px(view::height(find)));
+        }
+        find.seek.is_on()
+    }
+}
+
+#[cfg(feature = "smoke")]
+impl Notebook {
+    /// The number of the current match and of all, and where it is.
+    pub(in crate::workbench) fn found(&self, cx: &App) -> String {
+        let Some(find) = self.find.as_deref() else {
+            return String::new();
+        };
+        let count = find.hits.len();
+        let Some(hit) = find.current() else {
+            return format!("0 of {count}");
+        };
+        let index = self.cells.iter().position(|cell| cell.handle == hit.cell);
+        let index = index.unwrap();
+        let cell = &self.cells[index];
+        let seen = &find.seen[&hit.cell];
+        let text = match hit.area {
+            Area::Text => cell.editor.read(cx).value().to_string(),
+            Area::Formatted => seen.formatted.as_ref().unwrap().as_str().to_owned(),
+            Area::Output(at) => seen.outputs[at].as_ref().unwrap().text().to_owned(),
+        };
+        let number = find.current.unwrap() + 1;
+        let (area, text) = (hit.area, &text[hit.range.clone()]);
+        format!("{number} of {count}: {index} {area:?} {text}")
+    }
+
+    /// Type into the field of the box that has the keyboard.
+    pub(in crate::workbench) fn write_in_find_box(&self, text: &str, w: &mut Window, cx: &mut App) {
+        let find = self.find.as_deref().unwrap();
+        let field = find.focused(w, cx).unwrap();
+        find.field(field).clone().update(cx, |state, cx| {
+            state.select_all(w, cx);
+            state.replace(text.to_owned(), w, cx);
+        });
+    }
+
+    /// Where a button of the box is, counted from its right edge.
+    pub(in crate::workbench) fn find_button_at(&self, index: usize) -> gpui::Point<Pixels> {
+        let corner = self.scroll.bounds().top_right();
+        corner + gpui::point(px(-32. - 24. * index as f32), px(18.))
+    }
+
+    /// Whether the cell of the current match is on the screen.
+    pub(in crate::workbench) fn shows_match(&self) -> bool {
+        let hit = self.find.as_deref().and_then(Find::current).unwrap();
+        let index = self.cells.iter().position(|cell| cell.handle == hit.cell);
+        let place = self.place_of(index.unwrap()).unwrap();
+        let view = self.scroll.bounds();
+        place.top() < view.bottom() && place.bottom() > view.top()
+    }
+}

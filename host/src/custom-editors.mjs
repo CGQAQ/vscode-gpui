@@ -180,7 +180,7 @@ function customDocument({ api, uri, viewType, id, send, editable, recovery, requ
   } };
 }
 
-export function createCustomEditors({ ext, activate, request, send, docs, panels, contributions, folders, storage }) {
+export function createCustomEditors({ ext, activate, request, send, docs, panels, contributions, folders, storage, notebooks }) {
   const api = ext.ExtHostCustomEditors;
   const navigation = createCustomNavigation({ api, docs, panels, send });
   const providers = new Map();
@@ -215,18 +215,20 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
     const defaults = matchesPath.filter(({ priority }) =>
       !['option', 'explicit'].includes(typeof priority === 'string' ? priority : priority?.textEditor));
     const native = nativeEditors.filter(item => matches(path, item));
-    const known = wanted === 'default' || contributions.some(item => item.viewType === wanted);
+    const books = notebooks.typesOf(path);
+    const known = wanted === 'default' || [...contributions, ...books].some(item => item.viewType === wanted);
     if (auto && known) viewType = wanted;
     if (auto && viewType === 'default') viewType = undefined;
     else if (!viewType && !pick && defaults.length === 1) viewType = defaults[0].viewType;
+    if (!viewType && !pick && !auto && !toggle && !defaults.length && books.length) return notebooks.open(path, options);
     if (toggle) {
-      shown ??= editors.get(path)?.viewType ?? (readError ? undefined : 'default');
-      const all = [...[...matchesPath, ...native].map(item => [rank(item), item.viewType]), [2, 'default']];
+      shown ??= editors.get(path)?.viewType ?? (notebooks.isOpen(path) ? books[0]?.viewType : readError ? undefined : 'default');
+      const all = [...[...matchesPath, ...books, ...native].map(item => [rank(item), item.viewType]), [2, 'default']];
       viewType = all.sort(([a], [b]) => b - a).find(([, id]) => id !== shown)?.[1];
       if (!viewType) return;
     }
     if (pick || (!viewType && defaults.length > 1 && wanted !== 'default')) {
-      const choices = [...matchesPath, ...native, textEditor];
+      const choices = [...matchesPath, ...books, ...native, textEditor];
       if (pick && readError && choices.length === 1) return send({ type: 'noEditor', path, text: true });
       const response = await request({
         type: 'pick', placeholder: 'Select editor for ' + basename(path),
@@ -237,6 +239,9 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
       if (!response.ok) return;
       viewType = choices[response.value]?.viewType;
     }
+    // The workbench has only one editor for a notebook and its text.
+    if (books.some(book => book.viewType === viewType)) return send({ type: 'reopenAs', path, notebook: true });
+    if (viewType === 'default' && notebooks.isOpen(path)) return send({ type: 'reopenAs', path, notebook: false });
     // Native code shows what is wrong with a file that is no text, or the
     // text that can be made of it.
     if (readError && viewType === 'default') return send({ type: 'noEditor', path, text: true });

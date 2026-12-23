@@ -400,6 +400,14 @@ pub(crate) fn run(cx: &mut App) {
         let launch = images_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_NOTEBOOK_FILES_PROBE").is_some() {
+        let launch = notebook_files_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
+    if std::env::var_os("CODE_GPUI_NOTEBOOK_FIND_PROBE").is_some() {
+        let launch = notebook_find_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_UNOPENED_PROBE").is_some() {
         let launch = unopened_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1736,6 +1744,10 @@ mod move_containers_probe;
 mod multi_highlight_probe;
 #[path = "smoke/notebook_cells.rs"]
 mod notebook_cells_probe;
+#[path = "smoke/notebook_files.rs"]
+mod notebook_files_probe;
+#[path = "smoke/notebook_find.rs"]
+mod notebook_find_probe;
 #[path = "smoke/offline_rollback.rs"]
 mod offline_rollback;
 #[path = "smoke/output_views.rs"]
@@ -2447,6 +2459,14 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_IMAGES_PROBE").is_some() {
         images_probe::exercise(&view, cx, &root, draw, key, modified_click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_NOTEBOOK_FILES_PROBE").is_some() {
+        notebook_files_probe::exercise(&view, cx, &root, draw).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_NOTEBOOK_FIND_PROBE").is_some() {
+        notebook_find_probe::exercise(&view, cx, &root, draw, click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_UNOPENED_PROBE").is_some() {

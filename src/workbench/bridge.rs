@@ -119,7 +119,13 @@ impl Workbench {
                 || enabled("codeGPUI.html.enabled", "CODE_GPUI_EMMET_PROBE")
                 || enabled("codeGPUI.html.enabled", "CODE_GPUI_LINKED_EDITING_PROBE")
                 || enabled("codeGPUI.html.enabled", "CODE_GPUI_TEXTS_PROBE"),
-            notebooks: enabled("codeGPUI.notebooks.enabled", "CODE_GPUI_JUPYTER_PROBE"),
+            notebooks: [
+                "CODE_GPUI_JUPYTER_PROBE",
+                "CODE_GPUI_NOTEBOOK_FILES_PROBE",
+                "CODE_GPUI_NOTEBOOK_FIND_PROBE",
+            ]
+            .iter()
+            .any(|probe| enabled("codeGPUI.notebooks.enabled", probe)),
             bundled: self.bundled_extensions(),
         }
     }
@@ -1458,6 +1464,7 @@ impl Workbench {
             }
             Event::NoEditor { path, view: Some(_), .. } => self.show_as_image(&path, window, cx),
             Event::NoEditor { path, text, .. } => self.no_editor(&path, text, window, cx),
+            Event::ReopenAs { path, notebook } => self.switch_notebook(&path, notebook, window, cx),
             Event::CustomBackup { request_id, id, revision, draft } => {
                 let result = self.checkpoint_custom(&id, revision, *draft);
                 let ok = matches!(result, Ok(true));

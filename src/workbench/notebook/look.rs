@@ -12,6 +12,8 @@ const FIRST_LINE: Pixels = px(64.);
 pub(super) struct Look {
     /// Whether a Markdown cell shows its source.
     pub editing: bool,
+    /// Whether that is only because of a search.
+    pub by_find: bool,
     /// Whether the text or the outputs are collapsed.
     pub input: bool,
     pub output: bool,

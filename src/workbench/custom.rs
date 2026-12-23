@@ -149,7 +149,11 @@ impl Workbench {
     }
 
     pub(super) fn choose_editor(&mut self, cx: &mut Context<Self>) {
-        if let Some(path) = self.tabs.get(self.active).and_then(Tab::path)
+        let path = match self.tabs.get(self.active) {
+            Some(Tab::Notebook(book)) => book.path.as_deref(),
+            tab => tab.and_then(Tab::path),
+        };
+        if let Some(path) = path
             && self.host.is_some()
         {
             let mut event = json!({"type":"openEditor", "path":path,"pick":true});

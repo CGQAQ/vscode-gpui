@@ -3,7 +3,7 @@
 use super::*;
 use crate::host::notebook::Preview;
 use base64::prelude::*;
-use gpui::{FontWeight, HighlightStyle, RenderImage, StyledText, px};
+use gpui::{FontWeight, HighlightStyle, RenderImage, px};
 use image::{ImageDecoder, ImageFormat, ImageReader};
 use std::{
     io::Cursor,
@@ -134,6 +134,8 @@ fn decode(data: Vec<u8>, format: ImageFormat, budget: &Budget) -> Option<Raster>
 pub(super) struct RichText {
     text: String,
     runs: Vec<(Range<usize>, HighlightStyle)>,
+    /// The text once all of it is there.
+    whole: SharedString,
 }
 
 impl RichText {
@@ -146,7 +148,8 @@ impl RichText {
         let root = markdown::to_mdast(&source, &Default::default()).ok()?;
         let mut result = Self::default();
         result.append(&root, Default::default());
-        (!result.text.trim().is_empty()).then_some(result)
+        result.whole = std::mem::take(&mut result.text).into();
+        (!result.whole.trim().is_empty()).then_some(result)
     }
 
     fn append(&mut self, node: &markdown::mdast::Node, mut style: HighlightStyle) {
@@ -187,8 +190,12 @@ impl RichText {
         }
     }
 
-    pub(super) fn styled(&self) -> StyledText {
-        StyledText::new(self.text.clone()).with_highlights(self.runs.clone())
+    pub(super) fn text(&self) -> SharedString {
+        self.whole.clone()
+    }
+
+    pub(super) fn runs(&self) -> &[(Range<usize>, HighlightStyle)] {
+        &self.runs
     }
 }
 
@@ -397,8 +404,8 @@ mod tests {
     fn markdown_is_inert_bounded_and_styles_utf8_ranges() {
         let data=BASE64_STANDARD.encode("# **Hello 😀**\n\n[link](command:x) ![alt](file:///etc/passwd)\n\n<script>oops()</script>");
         let doc = RichText::parse(&data).unwrap();
-        assert_eq!(doc.text.trim(), "Hello 😀\nlink alt");
-        assert_eq!(&doc.text[doc.runs[0].0.clone()], "Hello 😀");
+        assert_eq!(doc.whole.trim(), "Hello 😀\nlink alt");
+        assert_eq!(&doc.whole[doc.runs[0].0.clone()], "Hello 😀");
         assert!(RichText::parse(&BASE64_STANDARD.encode("x".repeat(MAX_MARKDOWN + 1))).is_none());
         assert!(RichText::parse(&BASE64_STANDARD.encode(">".repeat(1024))).is_none());
         assert!(RichText::parse(&BASE64_STANDARD.encode([0xff, 0xfe])).is_none());

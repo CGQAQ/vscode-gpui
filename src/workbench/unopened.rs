@@ -305,8 +305,20 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> usize {
+        let ix = self.add_unopened(path, why, w, cx);
+        self.place_tab(ix, placement, w, cx)
+    }
+
+    /// The tab of the page for a file. The caller has to place a new one.
+    pub(super) fn add_unopened(
+        &mut self,
+        path: PathBuf,
+        why: Why,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> usize {
         let watch = matches!(why, Why::Missing { .. }).then(|| watch(path.clone(), w, cx));
-        let ix = if let Some(ix) = self.unopened_index(&path) {
+        if let Some(ix) = self.unopened_index(&path) {
             if let Tab::Unopened(page) = &mut self.tabs[ix] {
                 page.why = why;
                 page._watch = watch;
@@ -323,8 +335,7 @@ impl Workbench {
                 _watch: watch,
             })));
             self.tabs.len() - 1
-        };
-        self.place_tab(ix, placement, w, cx)
+        }
     }
 
     /// An editor opened the file.
@@ -479,6 +490,8 @@ fn watch(path: PathBuf, w: &mut Window, cx: &mut Context<Workbench>) -> Task<()>
 
 #[derive(Default)]
 pub(super) struct State {
+    /// What the extension host does with notebooks as soon as it runs.
+    pub first: Option<Value>,
     last: u64,
     asked: BTreeMap<PathBuf, Asked>,
     /// The large file that is being opened although it is large.

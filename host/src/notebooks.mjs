@@ -322,12 +322,18 @@ export function createNotebooks({ ext, execute, activate, send, request, saveAsP
     send(display(book));
   }
 
-  async function load(path, cell, copy) {
+  /** The types of notebooks that a file name can have. */
+  function typesOf(path) {
     const matches = pattern => typeof pattern === 'string' &&
       (matchesGlob(basename(path), pattern) || matchesGlob(path, pattern));
-    const applicable = type => selectors(type).some(s => matches(s.include) && !matches(s.exclude));
-    const viewType = copy && (applicable(copy.book.viewType) || !selectors(copy.book.viewType).length) ? copy.book.viewType
-      : [...types.map(t => t.type), ...serializers.keys()].find(applicable);
+    const all = new Set([...types.map(t => t.type), ...serializers.keys()]);
+    return [...all].filter(type => selectors(type).some(s => matches(s.include) && !matches(s.exclude)));
+  }
+
+  async function load(path, cell, copy) {
+    const applicable = typesOf(path);
+    const viewType = copy && (applicable.includes(copy.book.viewType) || !selectors(copy.book.viewType).length)
+      ? copy.book.viewType : applicable[0];
     if (!viewType) throw new Error('No contributed notebook type matches ' + basename(path));
     const serializer = await serializerFor(viewType);
     if (copy && copy.book.serializer !== serializer) {
@@ -704,6 +710,13 @@ export function createNotebooks({ ext, execute, activate, send, request, saveAsP
   }
 
   return {
+    typesOf: path => typesOf(path).map(viewType => ({ viewType,
+      displayName: types.find(({ type }) => type === viewType)?.displayName })),
+    isOpen: path => !!byPath(path)?.attached,
+    async openFile(path, options) {
+      const [position, opts] = Array.isArray(options) ? options : [options?.position, options];
+      await show(URI.file(path), undefined, { ...opts, position });
+    },
     settingsChanged() {
       if (outputs.reorder()) for (const book of books.values()) if (book.attached) refreshPreloads(book);
     },

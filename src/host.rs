@@ -1832,6 +1832,11 @@ pub enum Event {
         /// Why a notebook could not be read.
         error: Option<String>,
     },
+    /// The user chose the notebook or the text of a file.
+    ReopenAs {
+        path: PathBuf,
+        notebook: bool,
+    },
     CustomState {
         id: String,
         revision: u64,

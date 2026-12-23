@@ -118,6 +118,9 @@ impl Workbench {
         if !handles(id) {
             return false;
         }
+        if self.find_in_notebook(id, w, cx) {
+            return true;
+        }
         let Some(finder) = self.finder(w, cx) else {
             return false;
         };
@@ -205,6 +208,9 @@ impl Workbench {
     ) {
         let in_editor = self.binding_focus(w, cx) == 0
             || self.find_field(w, cx).is_some()
+            || self
+                .notebook_state(w, cx)
+                .is_some_and(|s| s.list || s.text || s.in_box)
             || self.focus.is_focused(w);
         if !in_editor || !self.find_in_editor(FIND, &Value::Null, w, cx) {
             cx.propagate();
@@ -234,8 +240,15 @@ impl Workbench {
         cx: &App,
     ) -> impl Iterator<Item = (&'static str, bool)> + use<> {
         let field = self.find_field(w, cx);
+        let book = match self.tabs.get(self.active) {
+            Some(Tab::Notebook(book)) => book.finds(),
+            _ => false,
+        };
         [
-            ("findWidgetVisible", self.active_finder(cx).is_some()),
+            (
+                "findWidgetVisible",
+                book || self.active_finder(cx).is_some(),
+            ),
             ("findWidgetFocused", field.is_some()),
             ("findInputFocussed", field == Some(Field::Query)),
             ("replaceInputFocussed", field == Some(Field::Replacement)),

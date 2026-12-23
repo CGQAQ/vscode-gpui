@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { launch, project } from './helpers.mjs';
+import { fileUri, fsPath, launch, project } from './helpers.mjs';
 
 const esc = '\u001b';
 const kernel = resolve('test/jupyter-kernel-fixture');
@@ -187,6 +187,44 @@ test('a new Jupyter notebook has one empty cell and a place to be saved', async 
   // Interactive windows are no files, so there is nothing to choose from.
   h.send({ type: 'notebook', op: 'new' });
   assert.equal((await h.next('notebook')).event.viewType, 'jupyter-notebook');
+  await h.stop();
+});
+
+test('New File… offers a notebook, and a notebook can be opened as text', async t => {
+  const p = project(t);
+  p.env = { CODE_GPUI_BUILTIN_NOTEBOOKS: '1' };
+  const path = join(p.root, 'a.ipynb');
+  writeFileSync(path, JSON.stringify(file([code('1')]), null, 1));
+  const h = await launch(t, p);
+  const [entry, ...others] = (await h.next('menus')).create;
+  assert.deepEqual([entry.id, entry.group, entry.title, others], ['ipynb.newUntitledIpynb', 'notebook', 'Jupyter Notebook', []]);
+  const uri = { $mid: 1, scheme: 'file', path: decodeURIComponent(new URL(fileUri(path)).pathname) };
+  const run = (id, ...args) => h.send({ type: 'command', id, args: [uri, ...args] });
+  const reopened = async notebook =>
+    assert.deepEqual(await h.next('reopenAs'), { type: 'reopenAs', path: fsPath(path), notebook });
+
+  // Without a tab for the notebook, its text is a file like others.
+  run('vscode.openWith', 'default');
+  const text = await h.next('open');
+  assert.equal(text.path, fsPath(path));
+  h.send({ type: 'document', path, languageId: 'json', active: true, dirty: false, text: readFileSync(path, 'utf8'), version: 1 });
+  h.result(text);
+  run('vscode.openWith', 'jupyter-notebook');
+  await reopened(true);
+  run('vscode.open');
+  const opened = await h.next('notebook');
+  assert.deepEqual([opened.event.op, opened.event.path], ['opened', fsPath(path)]);
+  if (opened.requestId !== undefined) h.result(opened);
+  const pick = async label => {
+    h.send({ type: 'openEditor', path, pick: true });
+    const { items, ...rest } = await h.next('pick');
+    assert.deepEqual(items.map(item => item.label), ['Jupyter Notebook', 'Text Editor']);
+    h.result(rest, items.find(item => item.label === label).handle);
+  };
+  await pick('Text Editor');
+  await reopened(false);
+  await pick('Jupyter Notebook');
+  await reopened(true);
   await h.stop();
 });
 

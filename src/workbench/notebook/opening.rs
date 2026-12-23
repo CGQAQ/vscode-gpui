@@ -10,7 +10,90 @@ impl Notebook {
     }
 }
 
+impl Tab {
+    /// The file of a notebook, also while an extension reads it.
+    pub(in crate::workbench) fn notebook_path(&self) -> Option<&Path> {
+        match self {
+            Self::Notebook(book) => book.path.as_deref(),
+            Self::Unopened(page) if matches!(page.why, Why::Notebook(_)) => Some(&page.path),
+            _ => None,
+        }
+    }
+}
+
 impl Workbench {
+    /// Whether a notebook of the last session can open again. Otherwise its
+    /// text does.
+    pub(in crate::workbench) fn can_restore_notebook(&self, path: &Path) -> bool {
+        let is_jupyter = path
+            .extension()
+            .is_some_and(|end| end.eq_ignore_ascii_case("ipynb"));
+        let reads = self.trust.trusted
+            && !self.disable_extensions
+            && (!is_jupyter || self.builtin_languages().notebooks);
+        reads
+            && self.unopened_index(path).is_none()
+            && path.is_file()
+            && workspace::canonicalize(path).is_ok_and(|real| real == path)
+    }
+
+    /// Start the extension host for something that a notebook extension does.
+    pub(in crate::workbench) fn start_notebooks_with(
+        &mut self,
+        event: Value,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.unopened.first = Some(event);
+        if !self.start_host(w, cx) {
+            self.unopened.first = None;
+        }
+    }
+
+    /// The user chose the notebook or the text of a file. It takes the place
+    /// of the other one.
+    pub(in crate::workbench) fn switch_notebook(
+        &mut self,
+        path: &Path,
+        notebook: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let find = |app: &Self, notebook: bool| {
+            if notebook {
+                app.notebook_index(path)
+            } else {
+                app.index(path)
+            }
+        };
+        if let Some(ix) = find(self, notebook) {
+            return self.activate(ix, w, cx);
+        }
+        let old = find(self, !notebook).filter(|&ix| self.sibling_view(ix).is_none());
+        if let Some(ix) = old {
+            if self.tabs[ix].dirty() {
+                let text = format!("Save {} before you open it in another editor.", name(path));
+                return self.message("warn", text, cx);
+            }
+            self.activate(ix, w, cx);
+        }
+        if notebook {
+            let kept = host::Placement {
+                preview: Some(false),
+                ..Default::default()
+            };
+            self.open_as_notebook(path.to_owned(), kept, w, cx);
+        } else {
+            self.open_notebook_text(path, w, cx);
+        }
+        if old.is_some()
+            && let Some(ix) = find(self, !notebook)
+        {
+            let next = self.discard_tab(ix, w, cx);
+            self.activate(next, w, cx);
+        }
+    }
+
     /// Whether the file opens as a notebook without being asked to.
     pub(in crate::workbench) fn is_notebook_file(&self, path: &Path) -> bool {
         let ends = |end| {
@@ -60,6 +143,9 @@ impl Workbench {
         }
         for path in paths {
             self.ask_for_notebook(&path);
+        }
+        if let Some(event) = self.unopened.first.take() {
+            self.send(event);
         }
     }
 

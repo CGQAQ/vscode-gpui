@@ -36,9 +36,49 @@ pub(super) struct Face<'a> {
     pub options: &'a Options,
     pub printed: &'a fonts::Text,
     pub markup: &'a fonts::Text,
+    pub find: Option<&'a find::Find>,
     /// The space that a cell has.
     pub width: f32,
 }
+
+/// The text that an output shows.
+pub(super) enum Words {
+    Printed(std::rc::Rc<Shown>),
+    Rich(SharedString),
+}
+
+impl Words {
+    pub(super) fn text(&self) -> &str {
+        match self {
+            Self::Printed(shown) => &shown.text,
+            Self::Rich(text) => text,
+        }
+    }
+
+    /// Whether both are the same text, not only equal ones.
+    pub(super) fn is(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Printed(a), Self::Printed(b)) => std::rc::Rc::ptr_eq(a, b),
+            (Self::Rich(a), Self::Rich(b)) => a.as_ptr() == b.as_ptr() && a.len() == b.len(),
+            _ => false,
+        }
+    }
+}
+
+fn wish(options: &Options, scrolls: bool) -> Wish {
+    Wish {
+        lines: options.text_lines,
+        scrolls,
+        files: options.links_files,
+    }
+}
+
+/// The stack below the message of a short error.
+const DETAILS: Wish = Wish {
+    lines: 1000,
+    scrolls: false,
+    files: false,
+};
 
 /// An output and its place in a cell.
 #[derive(Clone)]
@@ -60,6 +100,25 @@ impl Part {
             Output::Page(page) => page.is_picture(),
             _ => false,
         }
+    }
+
+    /// The text that is on the page. Pictures and web pages have none that can
+    /// be searched here.
+    pub(super) fn words(&self, options: &Options, scrolls: bool) -> Option<Words> {
+        let wish = wish(options, self.scrolls.unwrap_or(scrolls));
+        let shown = match &self.output {
+            Output::Error(header, stack) if options.short_errors && !header.is_empty() => {
+                self.open.then(|| stack.shown(DETAILS))?
+            }
+            Output::Text(text) | Output::Error(_, text) => text.shown(wish),
+            Output::Markdown(text) => return Some(Words::Rich(text.text())),
+            Output::Page(page) => match page.live {
+                Live::Crowded | Live::Failed => page.text.shown(wish),
+                _ => return None,
+            },
+            Output::Raster(_) => return None,
+        };
+        Some(Words::Printed(shown))
     }
 
     /// The commands in the menu of the output. An empty name is a line.
@@ -110,6 +169,39 @@ fn opens(line: Stateful<Div>, place: &Place, cx: &mut Context<Workbench>) -> Sta
     }))
 }
 
+/// Mark what a search has found in an output. Returns also where the current
+/// match starts.
+fn found(
+    styles: Vec<(std::ops::Range<usize>, HighlightStyle)>,
+    place: &Place,
+    face: &Face,
+    cx: &App,
+) -> (Vec<(std::ops::Range<usize>, HighlightStyle)>, Option<usize>) {
+    let find = face
+        .find
+        .map(|find| find.in_output(place.handle, place.index));
+    let Some(marks) = find.filter(|marks| !marks.is_empty()) else {
+        return (styles, None);
+    };
+    let current = marks.iter().find(|(_, is_current)| *is_current);
+    let current = current.map(|(range, _)| range.start);
+    let marks = marks.into_iter();
+    let marks = marks.map(|(range, is_current)| (range, find::mark(is_current, cx)));
+    (combine_highlights(styles, marks).collect(), current)
+}
+
+/// Tell the search where the current match is. This comes after its text.
+fn marks_match(text: gpui::TextLayout, at: usize, face: &Face) -> impl IntoElement + use<> {
+    let seek = face.find.map(|find| find.seek.clone());
+    let line = px(face.printed.line);
+    let mark = move |_, _: &mut Window, _: &mut App| {
+        if let (Some(seek), Some(at)) = (&seek, text.position_for_index(at)) {
+            seek.at(gpui::Bounds::new(at, gpui::size(px(1.), line)));
+        }
+    };
+    gpui::canvas(mark, |_, _, _, _| {}).absolute().size_0()
+}
+
 /// Text with its colors and links.
 fn lines(
     shown: &std::rc::Rc<Shown>,
@@ -135,8 +227,10 @@ fn lines(
     };
     let ranges: Vec<_> = shown.links.iter().map(|(range, _)| range.clone()).collect();
     let marks = ranges.iter().map(|range| (range.clone(), marked));
-    let text = StyledText::new(shown.text.clone())
-        .with_highlights(combine_highlights(styles, marks).collect::<Vec<_>>());
+    let styles = combine_highlights(styles, marks).collect::<Vec<_>>();
+    let (styles, current) = found(styles, place, face, cx);
+    let text = StyledText::new(shown.text.clone()).with_highlights(styles);
+    let mark = current.map(|at| marks_match(text.layout().clone(), at, face));
     let text = if ranges.is_empty() {
         text.into_any_element()
     } else {
@@ -150,7 +244,8 @@ fn lines(
     };
     let lines = (face.printed.clone())
         .style(div().id(place.id("printed")))
-        .child(text);
+        .child(text)
+        .children(mark);
     if face.options.wraps {
         return lines;
     }
@@ -169,11 +264,7 @@ fn printed(
     scrolls: bool,
     cx: &mut Context<Workbench>,
 ) -> Div {
-    let shown = text.shown(Wish {
-        lines: face.options.text_lines,
-        scrolls,
-        files: face.options.links_files,
-    });
+    let shown = text.shown(wish(face.options, scrolls));
     let text = lines(&shown, place, face, cx);
     if scrolls {
         let most = face.printed.line * face.options.text_lines as f32 + 2.;
@@ -256,12 +347,7 @@ fn short_error(
         .child(head.children(origin).child(header.clone()))
         .child(row().py(px(4.)).text_size(px(12.)).child(details))
         .when(part.open, |column| {
-            let shown = stack.shown(Wish {
-                lines: 1000,
-                scrolls: false,
-                files: false,
-            });
-            column.child(lines(&shown, place, face, cx))
+            column.child(lines(&stack.shown(DETAILS), place, face, cx))
         })
 }
 
@@ -287,7 +373,14 @@ fn output(
             short_error((header, stack), part, place, face, cx)
         }
         Output::Error(_, stack) => printed(stack, part, place, face, scrolls, cx),
-        Output::Markdown(text) => face.markup.clone().style(div()).child(text.styled()),
+        Output::Markdown(text) => {
+            let (styles, current) = found(text.runs().to_vec(), place, face, cx);
+            let text = StyledText::new(text.text()).with_highlights(styles);
+            let mark = current.map(|at| marks_match(text.layout().clone(), at, face));
+            (face.markup.clone().style(div()))
+                .child(text)
+                .children(mark)
+        }
         Output::Raster(raster) => {
             let scale = ((face.width - MARGIN) / raster.width).clamp(0.01, 1.);
             div().child(

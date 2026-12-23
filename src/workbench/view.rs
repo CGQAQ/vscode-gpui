@@ -1645,7 +1645,7 @@ impl Workbench {
             .child(div().text_size(px(18.)).mb(px(8.)).child("Start"));
         for (id, symbol, text) in [
             (
-                "new",
+                new_file::LIST,
                 self.product_icons.get("new-file", icons::NEW_FILE),
                 "New File…",
             ),

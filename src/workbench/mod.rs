@@ -4176,6 +4176,14 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Notebook: Go to Most Recently Failed Cell",
         "",
     ),
+    ("notebook.find", "Notebook: Find in Notebook", ""),
+    ("notebook.hideFind", "Notebook: Hide Find in Notebook", ""),
+    ("notebook.findNext.fromWidget", "Notebook: Find Next", ""),
+    (
+        "notebook.findPrevious.fromWidget",
+        "Notebook: Find Previous",
+        "",
+    ),
     (
         "notebook.cell.insertCodeCellAbove",
         "Notebook: Insert Code Cell Above",

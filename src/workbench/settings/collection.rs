@@ -104,6 +104,20 @@ pub(in crate::workbench) fn percent_schema(names: &[&str]) -> Box<PreferenceColl
     })
 }
 
+/// A map with fixed names that are on or off.
+pub(in crate::workbench) fn switch_schema(names: &[&str]) -> Box<PreferenceCollection> {
+    let field = |name: &&str| Preference {
+        key: (*name).into(),
+        kind: "boolean".into(),
+        choices: vec![json!(true), json!(false)],
+        ..Default::default()
+    };
+    Box::new(PreferenceCollection {
+        fields: names.iter().map(field).collect(),
+        ..Default::default()
+    })
+}
+
 /// A map of texts.
 pub(in crate::workbench) fn text_schema() -> Box<PreferenceCollection> {
     Box::new(PreferenceCollection {

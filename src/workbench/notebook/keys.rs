@@ -22,6 +22,7 @@ const LIST: When = |s| s.list;
 const CELL: When = |s| s.list && s.cell;
 const TEXT: When = |s| s.text;
 const BOTH: When = |s| s.cell;
+const FINDING: When = |s| s.finding;
 const ONE_PLACE: When = |s| s.text && !s.selection && !s.cursors;
 
 type Row = (&'static str, &'static str, When);
@@ -31,7 +32,16 @@ fn table(os: OperatingSystem) -> Vec<Row> {
     let mac = os == OperatingSystem::Mac;
     let windows = os == OperatingSystem::Windows;
     let key = |on_mac, elsewhere| if mac { on_mac } else { elsewhere };
+    let replace = key("cmd-alt-f", "ctrl-h");
     let mut rows: Vec<Row> = vec![
+        ("escape", "notebook.hideFind", FINDING),
+        ("cmd-f", "notebook.find", LIST),
+        ("cmd-f", finder::FIND, |s| s.text || s.in_box),
+        (replace, finder::REPLACE, |s| s.list || s.text || s.in_box),
+        ("f3", "notebook.findNext.fromWidget", FINDING),
+        ("shift-f3", "notebook.findPrevious.fromWidget", FINDING),
+        ("f3", finder::NEXT, TEXT),
+        ("shift-f3", finder::PREVIOUS, TEXT),
         ("enter", "notebook.cell.edit", CELL),
         ("escape", ONE, |s| s.list && s.several),
         ("escape", "notebook.cell.quitEdit", ONE_PLACE),
@@ -109,9 +119,13 @@ fn table(os: OperatingSystem) -> Vec<Row> {
     ];
     if mac {
         rows.extend([
+            ("cmd-g", "notebook.findNext.fromWidget", FINDING),
+            ("cmd-shift-g", "notebook.findPrevious.fromWidget", FINDING),
+            ("cmd-g", finder::NEXT, TEXT),
+            ("cmd-shift-g", finder::PREVIOUS, TEXT),
             ("cmd-enter", "notebook.cell.insertCodeCellBelow", CELL),
             ("ctrl-l", "notebook.centerActiveCell", BOTH),
-        ] as [Row; 2]);
+        ] as [Row; 6]);
     }
     if windows {
         rows.extend([
@@ -145,6 +159,7 @@ pub(in crate::workbench) fn key_of(id: &str, cx: &App) -> Option<&'static str> {
 fn is_for_text(key: &str, os: OperatingSystem) -> bool {
     let at = |end| State {
         text: true,
+        finding: true,
         cell: true,
         first_row: true,
         last_row: true,
@@ -196,11 +211,15 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let state = self.notebook_state(w, cx).filter(|s| s.list || s.text);
+        let state = self.notebook_state(w, cx);
+        let state = state.filter(|s| s.list || s.text || s.in_box);
         let os = cx.platform_info().os;
         let row = state.and_then(|state| {
             table(os).into_iter().find(|(key, id, when)| {
-                *key == pressed.0 && when(&state) && !self.is_removed(id, key, w, cx)
+                *key == pressed.0
+                    && when(&state)
+                    && (!state.in_box || find::handles(id))
+                    && !self.is_removed(id, key, w, cx)
             })
         });
         match row {
@@ -296,7 +315,10 @@ mod tests {
                 let own = [DOWN, UP, EXTEND_DOWN, EXTEND_UP, ALL, ONE];
                 let editor = ["undo", "redo", "cursorBottom", "cursorTop"];
                 assert!(
-                    own.contains(&id) || editor.contains(&id) || commands::handles(id),
+                    own.contains(&id)
+                        || editor.contains(&id)
+                        || commands::handles(id)
+                        || find::handles(id),
                     "{id}"
                 );
             }

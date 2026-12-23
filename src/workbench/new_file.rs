@@ -8,6 +8,8 @@ use std::cmp::Ordering;
 pub(super) const LIST: &str = "welcome.showNewFileEntries";
 pub(super) const CREATE: &str = "workbench.action.files.newFile";
 const TEXT: &str = "workbench.action.files.newUntitledFile";
+/// The command of the built-in extension for Jupyter notebooks.
+const JUPYTER: &str = "ipynb.newUntitledIpynb";
 const BUILT_IN: &str = "Built-In";
 
 #[derive(Clone, Debug, PartialEq)]
@@ -110,6 +112,13 @@ impl Workbench {
                 })
             }));
         }
+        if self.host.is_none() && self.builtin_languages().notebooks {
+            // It starts the extension.
+            entries.push(Entry {
+                group: "notebook".into(),
+                ..Entry::own(JUPYTER, "Jupyter Notebook".into())
+            });
+        }
         entries.sort_by(order);
         entries
     }
@@ -173,6 +182,10 @@ impl Workbench {
         match id.as_str() {
             CREATE => self.create_new_file(&json!({ "fileName": name }), w, cx),
             TEXT => self.new_file(w, cx),
+            JUPYTER if self.host.is_none() => {
+                let event = json!({ "type": "command", "id": id, "args": [] });
+                self.start_notebooks_with(event, w, cx);
+            }
             id => self.execute(id),
         }
     }

@@ -121,6 +121,7 @@ impl Notebook {
             return;
         };
         cell.look.editing = cell.markup;
+        cell.look.by_find = false;
         cell.look.input = false;
         if caret != Caret::Stay {
             cell.editor.update(cx, |state, cx| {
@@ -133,7 +134,7 @@ impl Notebook {
         }
     }
 
-    fn entries(&self) -> Vec<Entry> {
+    pub(super) fn entries(&self) -> Vec<Entry> {
         let cells = self.cells.iter();
         cells.map(|cell| Entry::Old(cell.handle)).collect()
     }

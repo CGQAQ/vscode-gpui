@@ -603,7 +603,13 @@ impl Echoes {
         self.1.replace(selections.map(|made| (editor, made)));
     }
 
-    fn sync(&self, state: &Entity<EditorState>, mut rule: Option<Rule>, cx: &mut App) {
+    fn sync(
+        &self,
+        state: &Entity<EditorState>,
+        mut rule: Option<Rule>,
+        searched: Option<&str>,
+        cx: &mut App,
+    ) {
         let editor = state.read(cx);
         if let Some(rule) = &mut rule
             && self.has_words(state.entity_id(), &editor.selections())
@@ -621,7 +627,7 @@ impl Echoes {
             let session = editor.search_session();
             let found = match &finder {
                 Some(finder) => finder.read(cx).shown_text(),
-                None => session.is_active().then_some(session.query.as_str()),
+                None => searched.or(session.is_active().then_some(session.query.as_str())),
             };
             Needle::selected(editor, rule, found)
         });
@@ -668,6 +674,16 @@ impl Echoes {
 pub(in crate::workbench) struct Marked {
     pub hovered: Option<Range<usize>>,
     pub names: Vec<Range<usize>>,
+    /// The search of a notebook, whose cells have no find widget of their own.
+    pub found: Option<Found>,
+}
+
+/// What a search shows in an editor.
+pub(in crate::workbench) struct Found {
+    pub text: SharedString,
+    pub all: Vec<Range<usize>>,
+    pub current: Option<Range<usize>>,
+    pub scopes: Vec<Range<usize>>,
 }
 
 /// Place this in front of the editor, so that it is behind the text.
@@ -680,8 +696,9 @@ pub(in crate::workbench) fn layer(
 ) -> impl IntoElement + use<> {
     let (editor, state) = (state.clone(), state.clone());
     let (update, echoes) = (echoes.clone(), echoes.clone());
+    let searched = marked.found.as_ref().map(|found| found.text.clone());
     canvas(
-        move |_, _, cx| update.sync(&editor, style.echo, cx),
+        move |_, _, cx| update.sync(&editor, style.echo, searched.as_deref(), cx),
         move |_, _, w, cx| paint(&state, &letters, style, &echoes, &marked, w, cx),
     )
     .absolute()
@@ -694,25 +711,31 @@ fn paint(
     letters: &Letters,
     style: Style,
     echoes: &Echoes,
-    Marked { hovered, names }: &Marked,
+    marked: &Marked,
     w: &mut Window,
     cx: &App,
 ) {
+    let Marked {
+        hovered,
+        names,
+        found: other,
+    } = marked;
     let editor = state.read(cx);
     let finder = finder::of(state.entity_id(), cx);
     let finder = finder.as_ref().map(|finder| finder.read(cx));
-    // Notebook cells have the find box of the component.
     let session = editor.search_session();
     let theirs = session.matcher.matched_ranges();
     let (found, current) = match finder {
         Some(finder) => finder.found(),
+        None if let Some(other) = other => (&other.all[..], other.current.as_ref()),
         None if session.is_active() => {
             let current = session.matcher.current();
             (&theirs[..], current.and_then(|index| theirs.get(index)))
         }
         None => (&[][..], None),
     };
-    let scopes = finder.map_or(&[][..], Finder::scopes);
+    let others = other.as_ref().map_or(&[][..], |found| &found.scopes);
+    let scopes = finder.map_or(others, Finder::scopes);
     let selections = editor.selections();
     let is_empty = selections.iter().all(|(range, _)| range.is_empty());
     let is_plain = found.is_empty() && scopes.is_empty() && names.is_empty();
@@ -731,7 +754,7 @@ fn paint(
         for scope in scopes {
             rows.paint_lines(scope, layout.clip, colors.scope, w);
         }
-        if let Some(current) = current.filter(|_| finder.is_some()) {
+        if let Some(current) = current.filter(|_| finder.is_some() || other.is_some()) {
             rows.paint_lines(current, layout.clip, colors.line, w);
         }
         let echoes = echoes.shown(state.entity_id());

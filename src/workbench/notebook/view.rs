@@ -46,7 +46,9 @@ impl Notebook {
         } else if selected.len() > 1 {
             format!("{} of {} selected", selected.len(), self.cells.len())
         } else {
-            format!("{}   ·   {} cells", self.view_type, self.cells.len())
+            let count = self.cells.len();
+            let unit = if count == 1 { "cell" } else { "cells" };
+            format!("{}   ·   {count} {unit}", self.view_type)
         };
         let kernel = &self.kernel;
         let show_selector = !self.disconnected && width >= 430.;
@@ -140,6 +142,13 @@ impl Notebook {
         let notebook = self.id.clone();
         let hidden = self.hidden();
         let mut sections = self.all_sections();
+        let find = self.find.as_deref();
+        let searched = crate::theme::ink(
+            cx,
+            "editor.findRangeHighlightBackground",
+            0x3a3d4166,
+            0xb4b4b44d,
+        );
         let list = div()
             .id(SharedString::from(self.id.clone()))
             .track_scroll(&self.scroll)
@@ -313,7 +322,10 @@ impl Notebook {
                                 letters.clone(),
                                 app.settings.selection_style(path, &cell.language),
                                 &app.echoes,
-                                Default::default(),
+                                selection_layer::Marked {
+                                    found: find.and_then(|find| find.in_text(handle)),
+                                    ..Default::default()
+                                },
                             ))
                             .children(
                                 (app.control_letters.is_shown(cell.editor.entity_id()))
@@ -362,7 +374,7 @@ impl Notebook {
                     Some(text) => text.into_any_element(),
                     None if cell.look.input => parts::collapsed_text(cell, cx).into_any_element(),
                     None => {
-                        let view = markup.clone().style(parts::markdown(cell, cx));
+                        let view = markup.clone().style(parts::markdown(cell, find, cx));
                         parts::selects(div().id(("formatted", handle)), handle, cx)
                             .px(px(11.))
                             .py(px(4.))
@@ -380,6 +392,7 @@ impl Notebook {
                         options: &options,
                         printed: &printed,
                         markup: &markup,
+                        find,
                         // Without the space around the list and the frame.
                         width: width - 54.,
                     };
@@ -388,6 +401,10 @@ impl Notebook {
                 let frame = div()
                     .border_l_2()
                     .border_color(rgb(color))
+                    .when(
+                        find.is_some_and(|find| find.has_in_scope(handle)),
+                        |frame| frame.bg(gpui::rgba(searched)),
+                    )
                     .pl(px(12.))
                     .child(tools)
                     .child(text_box)
@@ -419,6 +436,7 @@ impl Notebook {
             .text_size(px(13.))
             .key_context("Notebook")
             .on_action(cx.listener(Workbench::notebook_key))
+            .on_action(cx.listener(Workbench::filter_find))
             .children(self.list.as_ref().map(|list| {
                 let run = |id| {
                     move |app: &mut Workbench, w: &mut Window, cx: &mut Context<Workbench>| {
@@ -439,7 +457,16 @@ impl Notebook {
                     .on_action(cx.listener(move |app, _: &input::SelectAll, w, cx| all(app, w, cx)))
             }))
             .when(options.toolbar, |page| page.child(toolbar))
-            .child(list)
+            .child(
+                div()
+                    .relative()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .child(list)
+                    .children(app.find_box(self, width, cx)),
+            )
             .on_children_prepainted(cx.processor(
                 move |app, _: Vec<gpui::Bounds<gpui::Pixels>>, w, cx| {
                     app.sync_notebook_viewport(&notebook);

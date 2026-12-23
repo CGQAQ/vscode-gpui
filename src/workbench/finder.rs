@@ -20,7 +20,7 @@ use template::Template;
 
 pub(super) mod matches;
 mod owner;
-mod template;
+pub(super) mod template;
 
 pub(crate) const FIND: &str = "actions.find";
 pub(crate) const REPLACE: &str = "editor.action.startFindReplaceAction";
@@ -151,6 +151,18 @@ pub(super) struct Rules {
 }
 
 impl Rules {
+    pub fn separators(&self) -> &str {
+        &self.separators
+    }
+
+    /// What an editor suggests to look for.
+    pub fn suggestion(&self, editor: &Entity<EditorState>, cx: &App) -> Option<String> {
+        match self.seed {
+            Seed::Never => None,
+            seed => selected_text(editor, false, seed == Seed::Always, cx),
+        }
+    }
+
     pub fn read(
         settings: &settings::Settings,
         path: Option<&Path>,
@@ -209,6 +221,12 @@ struct Registry {
 }
 impl Global for Registry {}
 
+/// Earlier texts. Editors and notebooks share them.
+pub(super) fn with_history<T>(cx: &mut App, change: impl FnOnce(&mut History) -> T) -> T {
+    let memory = &cx.default_global::<Registry>().memory;
+    change(&mut memory.borrow_mut().history)
+}
+
 pub(super) fn of(editor: EntityId, cx: &App) -> Option<Entity<Finder>> {
     let registry = cx.try_global::<Registry>()?;
     registry.finders.get(&editor)?.upgrade()
@@ -219,7 +237,6 @@ pub(super) fn matches_case(editor: &Entity<EditorState>, cx: &App) -> bool {
     if let Some(finder) = of(editor.entity_id(), cx) {
         return finder.read(cx).options.case;
     }
-    // Notebook cells have the box of the component.
     let registry = cx.try_global::<Registry>();
     !editor.read(cx).search_session().case_insensitive
         || registry.is_some_and(|registry| registry.memory.borrow().options.case)
@@ -567,20 +584,8 @@ impl Finder {
         cx.notify();
     }
 
-    /// What the selection or the cursor suggests to look for.
     fn selected_text(&self, many_lines: bool, words: bool, cx: &App) -> Option<String> {
-        let text = self.editor.read(cx).text();
-        let range = self.selection(cx);
-        if range.is_empty() {
-            let row = text.offset_to_point(range.start).row;
-            let start = text.line_start_offset(row);
-            let line = text.slice(start..text.line_end_offset(row)).to_string();
-            let word = multi_cursor::word(&line, range.start - start);
-            return (words && !word.is_empty()).then(|| line[word].to_owned());
-        }
-        let is_line = !text.slice(range.clone()).chars().any(|c| c == '\n');
-        let fits = range.len() < LONGEST && (many_lines || is_line);
-        fits.then(|| text.slice(range).to_string())
+        selected_text(&self.editor, many_lines, words, cx)
     }
 
     /// The same for the field, where a regular expression means itself.
@@ -926,11 +931,6 @@ impl Finder {
         }
     }
 
-    fn fill(&self, text: &str, template: &Template, groups: &matches::Groups) -> String {
-        let texts = groups.iter().map(|group| Some(&text[group.clone()?]));
-        template.fill(&texts.collect::<Vec<_>>(), self.options.keep_case)
-    }
-
     /// Replace the match that is selected, or select the next one.
     fn replace_one(&mut self, cx: &mut Context<Self>) -> Outcome {
         self.research(false, cx);
@@ -950,7 +950,7 @@ impl Finder {
             self.select(hit, cx);
             return Outcome::Done;
         };
-        let new = self.fill(&text, &self.template(cx), &groups);
+        let new = fill(&text, &self.template(cx), &groups, self.options.keep_case);
         let end = hit.start + new.len();
         Outcome::Edit(Edit {
             edits: Tracked::new([(hit.clone(), new.len())]),
@@ -970,24 +970,9 @@ impl Finder {
         let Some(all) = matcher.groups(&text, &self.areas(&text)) else {
             return Outcome::Slow;
         };
-        let mut edits = Vec::with_capacity(all.len());
-        let mut next = String::with_capacity(text.len());
-        let mut done = 0;
-        for groups in &all {
-            let Some(hit) = groups[0].clone() else {
-                continue;
-            };
-            let new = self.fill(&text, &template, groups);
-            next.push_str(&text[done..hit.start]);
-            next.push_str(&new);
-            done = hit.end;
-            edits.push((hit, new.len()));
-        }
-        next.push_str(&text[done..]);
-        if next == text || next.len() > editor_commands::LIMIT.max(text.len()) {
+        let Some((edits, next)) = replaced(&text, &all, &template, self.options.keep_case) else {
             return Outcome::Done;
-        }
-        let edits = Tracked::new(edits);
+        };
         let ranges = edits.follow(&self.editor.read(cx).selections());
         Outcome::Edit(Edit {
             edits,
@@ -1189,8 +1174,66 @@ pub(super) fn make_room(editor: &Entity<EditorState>, old: usize, new: usize, cx
     });
 }
 
+/// The text of the selection, or the word at the cursor.
+fn selected_text(
+    editor: &Entity<EditorState>,
+    many_lines: bool,
+    words: bool,
+    cx: &App,
+) -> Option<String> {
+    let state = editor.read(cx);
+    let (text, range) = (state.text(), state.selected_range());
+    if range.is_empty() {
+        let row = text.offset_to_point(range.start).row;
+        let start = text.line_start_offset(row);
+        let line = text.slice(start..text.line_end_offset(row)).to_string();
+        let word = multi_cursor::word(&line, range.start - start);
+        return (words && !word.is_empty()).then(|| line[word].to_owned());
+    }
+    let is_line = !text.slice(range.clone()).chars().any(|c| c == '\n');
+    let fits = range.len() < LONGEST && (many_lines || is_line);
+    fits.then(|| text.slice(range).to_string())
+}
+
+/// What takes the place of a match.
+pub(super) fn fill(
+    text: &str,
+    template: &Template,
+    groups: &matches::Groups,
+    keep_case: bool,
+) -> String {
+    let texts = groups.iter().map(|group| Some(&text[group.clone()?]));
+    template.fill(&texts.collect::<Vec<_>>(), keep_case)
+}
+
+/// A text with all matches replaced. None if that changes nothing or makes it
+/// too long.
+pub(super) fn replaced(
+    text: &str,
+    all: &[matches::Groups],
+    template: &Template,
+    keep_case: bool,
+) -> Option<(Tracked, String)> {
+    let mut edits = Vec::with_capacity(all.len());
+    let mut next = String::with_capacity(text.len());
+    let mut done = 0;
+    for groups in all {
+        let Some(hit) = groups[0].clone() else {
+            continue;
+        };
+        let new = fill(text, template, groups, keep_case);
+        next.push_str(&text[done..hit.start]);
+        next.push_str(&new);
+        done = hit.end;
+        edits.push((hit, new.len()));
+    }
+    next.push_str(&text[done..]);
+    let fits = next.len() <= editor_commands::LIMIT.max(text.len());
+    (fits && next != text).then(|| (Tracked::new(edits), next))
+}
+
 /// Open the folds around a place, and scroll there if it is out of sight.
-fn reveal(editor: &Entity<EditorState>, range: &Range<usize>, cx: &mut App) {
+pub(super) fn reveal(editor: &Entity<EditorState>, range: &Range<usize>, cx: &mut App) {
     let text = editor.read(cx).text();
     let (start, end) = (Pos::at(text, range.start), Pos::at(text, range.end));
     editor.update(cx, |state, cx| {

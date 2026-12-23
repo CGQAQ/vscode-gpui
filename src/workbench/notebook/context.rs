@@ -7,6 +7,9 @@ pub(in crate::workbench) struct State {
     /// Whether the list of cells or the text of one has the keyboard.
     pub list: bool,
     pub text: bool,
+    /// Whether the find box is open, and whether it has the keyboard.
+    pub finding: bool,
+    pub in_box: bool,
     pub view_type: String,
     pub language: String,
     pub cell: bool,
@@ -74,7 +77,8 @@ impl State {
                     None => "inherit",
                 });
             }
-            "notebookEditorFocused" => s.list || s.text,
+            "notebookEditorFocused" => s.list || s.text || s.in_box,
+            "notebookFindWidgetFocused" => s.in_box,
             "notebookCellListFocused" | "notebookCellFocused" => s.cell && (s.list || s.text),
             "notebookCellEditorFocused" => s.cell && s.text,
             "notebookEditable" => true,
@@ -114,6 +118,8 @@ impl Workbench {
         let running = book.cells.iter().any(|cell| cell.running);
         let mut state = State {
             list: book.list.as_ref().is_some_and(|list| list.is_focused(w)),
+            finding: book.finds(),
+            in_box: book.in_find_box(w, cx),
             view_type: book.view_type.clone(),
             several: book.selection.indices().len() > 1,
             any_outputs: book.cells.iter().any(Cell::has_output),

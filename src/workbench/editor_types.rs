@@ -15,7 +15,9 @@ impl Workbench {
     pub(super) fn editor_type_available(&self) -> bool {
         let tab = self.tabs.get(self.active);
         let kind = match tab {
-            Some(Tab::Doc(_) | Tab::Linked(_) | Tab::Custom(_) | Tab::Image(_)) => true,
+            Some(
+                Tab::Doc(_) | Tab::Linked(_) | Tab::Custom(_) | Tab::Image(_) | Tab::Notebook(_),
+            ) => true,
             Some(Tab::Unopened(page)) => {
                 matches!(page.why, unopened::Why::Binary | unopened::Why::Encoding)
             }

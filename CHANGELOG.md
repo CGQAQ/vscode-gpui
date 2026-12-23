@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.443.0
+
+**File → New File…** starts a text file, a Jupyter notebook, or what else extensions offer. Type a name to make a file with that name.
+
+**View: Reopen Editor With…** switches between a notebook and the text of its file. Notebooks open again after a restart.
+
+**Find** and **Replace** work in notebooks. One box looks through the source of all cells, formatted Markdown, printed text and errors. It has case, whole word, regular expressions, preserve case, find in selection and filters for the kinds of text.
+
+**Replace All** changes all cells in one step to undo.
+
+`notebook.find.filters` sets where a search looks at first.
+
 ## 0.442.0
 
 Each part of the window can show almost every view. Put the terminal in a side bar, Explorer in the panel, or Problems beside the terminal.
@@ -155,21 +167,33 @@ Set `accessibility.signalOptions.volume` for the volume, and `accessibility.sign
 ## 0.431.0
 
 **Developer: Inspect Editor Tokens and Scopes** opens a card at the cursor. It has the language, colors and contrast of a token, what extensions say about it, its TextMate scopes with the rule of the theme, and its place in the syntax tree.
+
 **Developer: Inspect Context Keys** lists what `when` conditions can ask for in the part of the window that you click.
+
 **Developer: Toggle Keyboard Shortcuts Troubleshooting** logs which shortcut each key found, under which condition and from where.
+
 **Developer: Toggle Screencast Mode** shows keys, commands and mouse clicks over the window. Six `screencastMode.*` settings change the text, its size and place, how long it stays and the circle around the mouse.
+
 **Developer: Log Storage Database Contents** and **Developer: Log Working Copies** list what is stored for extensions and which files have changes. Stored values stay out of the log.
+
 **Developer: Startup Performance** is now a document that covers the window and the extension host, with a table of what each extension took.
+
 The guide to [tools for extension authors](docs/developer-tools.md) explains them.
 
 ## 0.430.0
 
 The status bar shows the project of a JavaScript or TypeScript file and the version of TypeScript behind `{}`. Open the project's file or choose another version there.
+
 **TypeScript: Select TypeScript Version...** can use the TypeScript of your workspace. It only runs in a trusted workspace after you chose or allowed it.
+
 New commands restart the server, reload projects, open the server's log and go to `tsconfig.json`.
+
 **Find File References** in Explorer lists the files that import a file. **Go to Source Definition** leads to the code behind a file with types.
+
 The closing tag appears as you finish a tag in JSX and TSX files.
+
 Each `tsconfig.json` has tasks to build and to watch the project, without a `tasks.json`. Their problems include files that aren't open.
+
 Settings give the server more memory, turn on its log, and choose how it watches files. Types are only downloaded after you turn on `js/ts.tsserver.automaticTypeAcquisition.enabled`.
 
 ## 0.429.0
@@ -193,11 +217,17 @@ The [guide to windows](docs/window.md) has the details.
 ## 0.428.0
 
 `.ipynb` files open as notebooks. The app uses the `ipynb` extension of Code - OSS to read and save them, so ids of cells, metadata, attachments and the indentation of a file stay as they are. Set `codeGPUI.notebooks.enabled` to `false` to open them as text.
+
 A file that can't be read shows why, with **Try Again** and **Open in Text Editor**.
+
 Printed text and errors have their colors. Web addresses, files, and the lines in the stack of an error are links.
+
 HTML, SVG and JavaScript outputs run in pages of their own if you trust the workspace. PNG and JPEG images can be larger than before, and a cell shows up to 500 outputs.
+
 The **…** button beside an output, or a right-click, copies it, opens it in an editor, saves an image, or shows another form of it. **Notebook: Save Mimetype Display Order** keeps your choices for all notebooks.
+
 `notebook.output.minimalErrorRendering` shows only the name and message of an error until you ask for more. `notebook.output.linkifyFilePaths`, `notebook.consolidatedOutputButton` and `notebook.displayOrder` are new too.
+
 Cells show the number of their last run, and Markdown cells show attached and local images.
 
 ## 0.427.0

@@ -126,6 +126,20 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
             scope: "window".into(),
             ..Default::default()
         }, Preference {
+            key: "notebook.find.filters".into(),
+            title: "Notebook · Find Filters".into(),
+            help: "Where to look for text at first: in the source and the formatted text of Markdown cells, in the source of code cells and in outputs. With both kinds of Markdown, the text that a cell shows is searched.".into(),
+            default: json!({"markupSource": true, "markupPreview": true, "codeSource": true, "codeOutput": true}),
+            kind: "object".into(),
+            collection: Some(settings::collection::switch_schema(&[
+                "markupSource",
+                "markupPreview",
+                "codeSource",
+                "codeOutput",
+            ])),
+            scope: "window".into(),
+            ..Default::default()
+        }, Preference {
             key: "notebook.displayOrder".into(),
             title: "Notebook · Display Order".into(),
             help: "Which form of an output to show if it has several, such as text/plain. The first ones are preferred.".into(),
