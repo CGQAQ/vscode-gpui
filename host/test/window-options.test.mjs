@@ -39,6 +39,24 @@ test('extensions read what a click does in lists', async t => {
   await h.stop();
 });
 
+test('extensions read what breadcrumbs show', async t => {
+  const p = project(t);
+  writeFileSync(join(p.dir, 'package.json'), JSON.stringify({
+    name: 'crumbs', publisher: 'local', version: '1.0.0', engines: { vscode: '^1.110.0' },
+    main: 'test.cjs', activationEvents: ['*'],
+  }));
+  writeFileSync(join(p.dir, 'test.cjs'), "const v = require('vscode'); exports.activate = " + (async () => {
+    const all = v.workspace.getConfiguration('breadcrumbs');
+    const names = ['enabled', 'filePath', 'symbolPath', 'symbolSortOrder', 'icons', 'symbolPathSeparator'];
+    const values = names.map(name => all.inspect(name).defaultValue);
+    const kinds = Object.entries(all).filter(([name, value]) => name.startsWith('show') && value === true);
+    await v.window.showInformationMessage(JSON.stringify([...values, kinds.length]));
+  }).toString());
+  const h = await launch(t, p, p.dir);
+  assert.deepEqual(await h.message(), [true, 'on', 'on', 'position', true, '.', 26]);
+  await h.stop();
+});
+
 test('pages of extensions hear about reduced motion', () => {
   const classes = new Set();
   const style = { setProperty() {}, removeProperty() {} };

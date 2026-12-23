@@ -106,6 +106,30 @@ impl Tree {
         &self.items[index].id
     }
 
+    /// The symbols around a position from the outside in. The first one of a
+    /// hidden kind ends the way.
+    pub fn path_at(&self, position: Pos, hidden: &dyn Fn(u32) -> bool) -> Vec<usize> {
+        let mut path = vec![];
+        let mut level = &self.roots;
+        while let Some(index) = level.iter().copied().find(|index| {
+            let (start, end) = self.items[*index].symbol.extent();
+            start <= position && position <= end
+        }) {
+            if hidden(self.items[index].symbol.kind) {
+                break;
+            }
+            path.push(index);
+            level = &self.items[index].children;
+        }
+        path
+    }
+
+    /// The symbols that this one is in.
+    pub fn above(&self, index: usize) -> impl Iterator<Item = &str> {
+        std::iter::successors(self.items[index].parent, |above| self.items[*above].parent)
+            .map(|above| self.id(above))
+    }
+
     /// Every symbol that others are in.
     pub fn branches(&self) -> impl Iterator<Item = &str> {
         self.items
@@ -288,6 +312,23 @@ mod tests {
             turned,
             start_open: true,
         }
+    }
+
+    #[test]
+    fn a_position_has_symbols_around_it() {
+        let zoo = zoo();
+        let at = |line, hidden: u32| {
+            let path = zoo.path_at(pos(line, 1), &|kind| kind == hidden);
+            let names = path.iter().map(|ix| zoo.item(*ix).symbol.name.as_str());
+            names.collect::<Vec<_>>().join(" ")
+        };
+        assert_eq!(at(5, 99), "Zoo Count2 inner");
+        assert_eq!(at(5, 6), "Zoo");
+        assert_eq!(at(9, 99), "Zoo");
+        assert_eq!(at(12, 4), "");
+        assert_eq!(at(30, 99), "");
+        let inner = *zoo.path_at(pos(5, 1), &|_| false).last().unwrap();
+        assert_eq!(zoo.above(inner).count(), 2);
     }
 
     #[test]

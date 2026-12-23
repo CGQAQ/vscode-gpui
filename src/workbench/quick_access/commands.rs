@@ -161,6 +161,7 @@ impl Workbench {
             || list_commands::handles(id)
             || (id == timeline::COMPARE && !self.timeline.comparable())
             || (local_history::handles(id) && !self.history_available(id))
+            || (crumbs::handles(id) && !self.offers_crumbs(id))
             || id.starts_with("workbench.statusBar.")
             || keys::list_only(id)
             || completions::keys::list_only(id)

@@ -176,6 +176,12 @@ impl Workbench {
                 for (title, command) in group {
                     menu = menu.menu(title, Box::new(TabAction::File(id.clone(), command)));
                 }
+                if group[0].1 == file_commands::COPY_PATH
+                    && ix == self.active
+                    && self.offers_crumbs(crumbs::COPY)
+                {
+                    menu = menu.menu("Copy Breadcrumbs Path", Box::new(Cmd(crumbs::COPY)));
+                }
                 menu = menu.separator();
             }
         }

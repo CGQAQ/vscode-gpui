@@ -1898,6 +1898,8 @@ pub enum Event {
         path: PathBuf,
         version: u64,
         items: Vec<Symbol>,
+        #[serde(default)]
+        crumbs: bool,
     },
     StickyOutline {
         session: u64,

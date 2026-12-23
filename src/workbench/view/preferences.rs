@@ -21,6 +21,18 @@ macro_rules! outline_kind {
     };
 }
 
+/// Whether breadcrumbs show one kind of symbol.
+macro_rules! crumb_kind {
+    ($key:literal, $kind:literal) => {
+        Setting {
+            key: $key,
+            title: concat!("Breadcrumbs · Show ", $kind),
+            help: "Show symbols of this kind in breadcrumbs. Hiding a kind also hides what is in it.",
+            values: &["true", "false"],
+        }
+    };
+}
+
 /// Whether suggestions of one kind are in the list.
 macro_rules! suggest_kind {
     ($key:literal, $kind:literal) => {
@@ -479,6 +491,68 @@ const SETTINGS: &[Setting] = &[
     outline_kind!("outline.showEvents", "Events"),
     outline_kind!("outline.showOperators", "Operators"),
     outline_kind!("outline.showTypeParameters", "Type Parameters"),
+    Setting {
+        key: "breadcrumbs.enabled",
+        title: "Breadcrumbs · Enabled",
+        help: "Show the folders of a file and the symbols around the cursor above the editor.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "breadcrumbs.filePath",
+        title: "Breadcrumbs · File Path",
+        help: "Show the folders and the file, only the file, or neither.",
+        values: &["on", "last", "off"],
+    },
+    Setting {
+        key: "breadcrumbs.symbolPath",
+        title: "Breadcrumbs · Symbol Path",
+        help: "Show all symbols around the cursor, only the innermost one, or none.",
+        values: &["on", "last", "off"],
+    },
+    Setting {
+        key: "breadcrumbs.symbolSortOrder",
+        title: "Breadcrumbs · Symbol Sort Order",
+        help: "Sort the list of symbols by their place in the file, by name or by kind.",
+        values: &["position", "name", "type"],
+    },
+    Setting {
+        key: "breadcrumbs.icons",
+        title: "Breadcrumbs · Icons",
+        help: "Show icons in front of files and symbols.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "breadcrumbs.symbolPathSeparator",
+        title: "Breadcrumbs · Symbol Path Separator",
+        help: "The text between symbols that Copy Breadcrumbs Path puts on the clipboard.",
+        values: &[".", "::", "/", "#"],
+    },
+    crumb_kind!("breadcrumbs.showFiles", "Files"),
+    crumb_kind!("breadcrumbs.showModules", "Modules"),
+    crumb_kind!("breadcrumbs.showNamespaces", "Namespaces"),
+    crumb_kind!("breadcrumbs.showPackages", "Packages"),
+    crumb_kind!("breadcrumbs.showClasses", "Classes"),
+    crumb_kind!("breadcrumbs.showMethods", "Methods"),
+    crumb_kind!("breadcrumbs.showProperties", "Properties"),
+    crumb_kind!("breadcrumbs.showFields", "Fields"),
+    crumb_kind!("breadcrumbs.showConstructors", "Constructors"),
+    crumb_kind!("breadcrumbs.showEnums", "Enums"),
+    crumb_kind!("breadcrumbs.showInterfaces", "Interfaces"),
+    crumb_kind!("breadcrumbs.showFunctions", "Functions"),
+    crumb_kind!("breadcrumbs.showVariables", "Variables"),
+    crumb_kind!("breadcrumbs.showConstants", "Constants"),
+    crumb_kind!("breadcrumbs.showStrings", "Strings"),
+    crumb_kind!("breadcrumbs.showNumbers", "Numbers"),
+    crumb_kind!("breadcrumbs.showBooleans", "Booleans"),
+    crumb_kind!("breadcrumbs.showArrays", "Arrays"),
+    crumb_kind!("breadcrumbs.showObjects", "Objects"),
+    crumb_kind!("breadcrumbs.showKeys", "Keys"),
+    crumb_kind!("breadcrumbs.showNull", "Null"),
+    crumb_kind!("breadcrumbs.showEnumMembers", "Enum Members"),
+    crumb_kind!("breadcrumbs.showStructs", "Structs"),
+    crumb_kind!("breadcrumbs.showEvents", "Events"),
+    crumb_kind!("breadcrumbs.showOperators", "Operators"),
+    crumb_kind!("breadcrumbs.showTypeParameters", "Type Parameters"),
     Setting {
         key: "terminal.explorerKind",
         title: "Terminal · Explorer Kind",

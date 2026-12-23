@@ -149,6 +149,24 @@ test('the Outline view gets every symbol with its depth and range', async t => {
   await h.stop();
 });
 
+test('breadcrumbs of each group get symbols beside the Outline view', async t => {
+  const { h, doc } = await setup(t);
+  const outline = { type: 'outline', path: doc.path, version: 1, session: 3 };
+  const crumbs = { ...outline, type: 'crumbs' };
+  h.send(outline);
+  const { items } = await h.next('outline');
+  h.send(crumbs);
+  assert.deepEqual(await h.next('outline'), { ...outline, crumbs: true, items });
+  h.send({ ...crumbs, session: 4 });
+  assert.deepEqual(await h.next('outline'), { ...outline, crumbs: true, items, session: 4 });
+  h.send({ type: 'dismissCrumbs', session: 3 });
+  h.send({ type: 'dismissOutline' });
+  h.command('test.removeSymbols');
+  const { session, items: left } = await h.next('outline');
+  assert.deepEqual([session, left.length], [4, 1]);
+  await h.stop();
+});
+
 test('sticky outlines cancel on dismissal, edit and provider removal', async t => {
   const { h, doc } = await setup(t);
   for (const [session, change] of [

@@ -297,6 +297,7 @@ impl Workbench {
         self.explorer.cancel_pending();
         self.timeline = timeline::Timeline::new(cx);
         self.outline.disconnect();
+        self.crumbs.disconnect();
         #[cfg(target_os = "macos")]
         self.proxy_tunnel.take();
         self.host = None;
@@ -1233,7 +1234,8 @@ impl Workbench {
                 Err(e) => self.reply(request_id,false,json!(format!("{e:#}"))),
             },
             Event::EditorZoom { id } => self.zoom_editor(&id, cx),
-            Event::Outline { session, path, version, items } => self.receive_outline(session, &path, version, items, cx),
+            Event::Outline { session, path, version, items, crumbs: true } => self.receive_crumbs(session, &path, version, items, cx),
+            Event::Outline { session, path, version, items, .. } => self.receive_outline(session, &path, version, items, cx),
             Event::StickyOutline { session, path, version, ranges } => self.receive_sticky_outline(session, &path, version, ranges, cx),
             Event::NativeCommand { request_id, id, arg } => {
                 let ok = self.native_command(&id, &arg, window, cx);

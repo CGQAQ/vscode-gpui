@@ -75,6 +75,8 @@ enum List {
     Search,
     Calls,
     Problems,
+    /// The list below a part of the breadcrumbs.
+    Crumbs,
     /// The tree of an extension.
     Tree(usize),
 }
@@ -162,6 +164,8 @@ impl Workbench {
             && self.bottom == Bottom::Problems
         {
             Some(List::Problems)
+        } else if self.crumbs.list.is_some() && self.crumbs.focus.is_focused(w) {
+            Some(List::Crumbs)
         } else {
             self.focused_tree(w).map(List::Tree)
         }
@@ -225,6 +229,13 @@ impl Workbench {
                 });
                 (lines.collect(), tree.selected)
             }
+            List::Crumbs => self.crumbs.list.as_ref().map_or((vec![], None), |list| {
+                let lines = list.lines().into_iter();
+                (
+                    lines.map(|(depth, open)| line(depth, open)).collect(),
+                    list.selected,
+                )
+            }),
             List::Tree(ix) => {
                 let tree = &self.trees[ix].0;
                 let lines = tree.rows.iter().map(|row| {
@@ -245,6 +256,7 @@ impl Workbench {
             List::Search => &self.found.scroll,
             List::Calls => &self.hierarchy.as_ref()?.scroll,
             List::Problems => &self.problem_view.scroll,
+            List::Crumbs => &self.crumbs.list.as_ref()?.scroll,
             List::Tree(ix) => &self.trees[ix].1,
         })
     }
@@ -268,6 +280,11 @@ impl Workbench {
                 }
             }
             List::Problems => self.problem_view.select(row, &self.problems),
+            List::Crumbs => {
+                if let Some(list) = &mut self.crumbs.list {
+                    list.select(row);
+                }
+            }
             List::Tree(ix) => self.go_in_tree(ix, row, false),
         }
         if let Some(scroll) = self.scroll_of(list) {
@@ -287,6 +304,7 @@ impl Workbench {
                 List::Outline => self.outline.turn(row, false),
                 List::Search => self.toggle_row(row),
                 List::Problems => self.problem_view.toggle(row, &self.problems),
+                List::Crumbs => self.turn_crumb_row(row),
                 _ => {}
             }
         }
@@ -310,7 +328,9 @@ impl Workbench {
                 self.outline_command(outline::COLLAPSE, w, cx);
                 return true;
             }
-            List::Search | List::Problems => self.close_lines(list, &lines, 0..lines.len()),
+            List::Search | List::Problems | List::Crumbs => {
+                self.close_lines(list, &lines, 0..lines.len());
+            }
         }
         if let Some(at) = at {
             self.go_to_line(list, top(&lines, at));
@@ -357,6 +377,7 @@ impl Workbench {
             List::Search => self.search_key(&event, w, cx),
             List::Calls => self.hierarchy_key(&event, w, cx),
             List::Problems => self.problem_key(&event.keystroke, w, cx),
+            List::Crumbs => self.crumb_list_key(&event, w, cx),
             List::Tree(_) => self.tree_key(&event, w, cx),
             List::Timeline => {
                 self.timeline_key(&event, w, cx);

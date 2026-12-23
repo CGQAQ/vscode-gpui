@@ -327,12 +327,11 @@ impl Workbench {
         &self,
         merge: Option<&MergeEditor>,
         area: Div,
-        path: Div,
         editor: Div,
         cx: &mut Context<Self>,
     ) -> Div {
         let Some(merge) = merge else {
-            return area.child(path).child(editor);
+            return area.child(editor);
         };
         let [under, over] = self.layers_of(merge, RESULT, cx);
         let result = col().flex_1().relative().overflow_hidden();

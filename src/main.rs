@@ -210,6 +210,13 @@ fn main() -> Result<()> {
                     bind(&key, id, Some(context), cx);
                 }
             }
+            // Breadcrumbs come before Replace with Next Value, as in VS Code.
+            bind(
+                "secondary-shift-.",
+                workbench::PICK_CRUMBS,
+                Some("CodeTextEditor > Input"),
+                cx,
+            );
             for (id, key) in workbench::selecting::COLUMN_KEYS {
                 bind(key, id, Some("ColumnSelection > Input"), cx);
             }

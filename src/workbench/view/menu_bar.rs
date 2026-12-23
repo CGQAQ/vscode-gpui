@@ -514,6 +514,9 @@ impl Workbench {
             zen::TOGGLE => self.zen_active(),
             centered::TOGGLE => self.centered.enabled,
             minimap::TOGGLE => self.settings.get("editor.minimap.enabled", "") != false,
+            crate::workbench::crumbs::TOGGLE => {
+                self.settings.get("breadcrumbs.enabled", "") != false
+            }
             sticky::TOGGLE => self.settings.get("editor.stickyScroll.enabled", "") != false,
             control_letters::TOGGLE => self.settings.get(control_letters::KEY, "") != false,
             frame::FULL_SCREEN => w.is_fullscreen(),

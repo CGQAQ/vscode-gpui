@@ -526,6 +526,8 @@ The [guide to files in Explorer](docs/explorer.md) lists the commands, shortcuts
 
 The [guide to lists and trees](docs/lists.md) has the keys that all lists share, and settings for what a click does in them.
 
+The [guide to breadcrumbs](docs/breadcrumbs.md) explains the row above the text. It leads to the folders of a file, the files beside it and the symbols in it.
+
 An extension can suggest changes such as updating imports when you rename a file. Choose **Inspect Proposed Edits…** to see the locations and replacement text. Return to the review to apply the edits, continue without them or cancel the file operation. Accepted edits open in text tabs.
 
 ### Copy or move a selection

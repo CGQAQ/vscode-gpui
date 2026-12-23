@@ -2,7 +2,7 @@
 //! once. The extension host keeps what is selected and open, and answers.
 use super::*;
 use gpui::{ClickEvent, KeyDownEvent, Modifiers};
-use host::{Tree, TreeRow};
+use host::Tree;
 use type_ahead::TypeAhead;
 
 #[derive(Default)]
@@ -12,22 +12,23 @@ pub(super) struct TreeKeys {
 }
 
 #[derive(Debug, PartialEq)]
-enum Step {
+pub(super) enum Step {
     Focus(usize),
     Fold(bool),
 }
 
-/// Right opens a row and then goes inside. Left does the opposite.
-fn sideways(rows: &[TreeRow], at: usize, right: bool) -> Option<Step> {
-    let row = &rows[at];
-    if row.branch && row.expanded != right {
+/// Right opens a row and then goes inside. Left does the opposite. A row is
+/// its depth and whether it is open.
+pub(super) fn sideways(rows: &[(usize, Option<bool>)], at: usize, right: bool) -> Option<Step> {
+    let (depth, open) = *rows.get(at)?;
+    if open == Some(!right) {
         return Some(Step::Fold(right));
     }
     let next = if right {
-        let inside = |next: &TreeRow| next.depth > row.depth;
+        let inside = |next: &(usize, _)| next.0 > depth;
         rows.get(at + 1).is_some_and(inside).then_some(at + 1)
     } else {
-        rows[..at].iter().rposition(|above| above.depth < row.depth)
+        rows[..at].iter().rposition(|above| above.0 < depth)
     };
     next.map(Step::Focus)
 }
@@ -35,6 +36,14 @@ fn sideways(rows: &[TreeRow], at: usize, right: bool) -> Option<Step> {
 impl Tree {
     pub(super) fn row(&self, handle: &str) -> Option<usize> {
         self.rows.iter().position(|row| row.handle == handle)
+    }
+
+    fn lines(&self) -> Vec<(usize, Option<bool>)> {
+        let line = |row: &host::TreeRow| {
+            let open = row.branch.then_some(row.expanded);
+            (row.depth as usize, open)
+        };
+        self.rows.iter().map(line).collect()
     }
 
     /// The row with the focus.
@@ -170,7 +179,7 @@ impl Workbench {
                 let Some(row) = at else {
                     return true;
                 };
-                match sideways(&tree.rows, row, key == "right") {
+                match sideways(&tree.lines(), row, key == "right") {
                     Some(Step::Focus(row)) => self.go_in_tree(ix, row, false),
                     Some(Step::Fold(open)) => {
                         self.act_on_tree(ix, at, "fold", json!({"open":open}))
@@ -236,7 +245,7 @@ mod tests {
             ("c", 1, None),
             ("d", 0, Some(true)),
         ];
-        let rows = tree(0, "a", &rows).rows;
+        let rows = tree(0, "a", &rows).lines();
         for (at, right, step) in [
             (0, true, Some(Step::Focus(1))),
             (0, false, Some(Step::Fold(false))),

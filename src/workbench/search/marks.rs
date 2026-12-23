@@ -103,8 +103,8 @@ fn lines(group: &[Match]) -> Vec<Range<usize>> {
 impl Workbench {
     pub(in crate::workbench) fn sync_search_marks(&mut self, cx: &mut Context<Self>) {
         let shown = self.side_visible(Sidebar::Search);
-        let visible = shown || self.quick.preview.active() || self.problems_visible();
-        self.sync_shown_match(visible, cx);
+        let previews = self.quick.preview.active() || self.crumbs.previews();
+        self.sync_shown_match(shown || previews || self.problems_visible(), cx);
         if !shown || self.search.matches.is_empty() {
             if self.found.marks.state.take().is_some() {
                 self.found.marks.clear(cx);

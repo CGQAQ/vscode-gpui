@@ -1124,6 +1124,7 @@ impl Workbench {
         } else if key == "escape" && self.language_status.anchor.is_some() {
             self.language_status.dismiss();
         } else if self.sticky_key(event, window, cx)
+            || self.crumb_key(event, window, cx)
             || self.list_shortcut(event, window, cx)
             || self.hierarchy_key(event, window, cx)
             || self.explorer_key(event, window, cx)

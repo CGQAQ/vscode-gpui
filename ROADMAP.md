@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.402.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.403.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -36,7 +36,7 @@ The protocol totals above say what an extension can call. They don't cover every
 <!-- parity:start -->
 | Code OSS 1.150.0 | Known by name | Missing |
 | --- | ---: | ---: |
-| Commands | 970/1587 (61.1%) | 617 |
+| Commands | 983/1587 (61.9%) | 604 |
 | Settings | 543/905 (60.0%) | 362 |
 <!-- parity:end -->
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.403** · [Go through folders and symbols](docs/breadcrumbs.md) from the row above the text.
 - [x] **0.402** · [Choose where terminals start](docs/terminal.md#choose-where-terminals-start), and close them by leaving the shell.
 - [x] **0.401** · [Set up Search Editors](docs/search.md#set-up-search-editors): how they open results, and what a new one starts with.
 - [x] **0.400** · [Read test results](docs/testing.md#read-the-results) in a view of their own or below the line of a test, with expected and actual values side by side.

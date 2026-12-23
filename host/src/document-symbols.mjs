@@ -98,9 +98,10 @@ export function createDocumentSymbols({ ext, docs, active, activate, providers, 
   let pending;
   // Visible editors observe outlines independently of the navigation picker.
   // A split may continue to be visible after its sibling takes focus. The
-  // Outline view observes one more, with every symbol in it.
+  // Outline view observes one more, with every symbol in it, and so do the
+  // breadcrumbs of each group.
   const outlines = new Map();
-  const observer = ({ view, session }) => view ? 'view' : session;
+  const observer = ({ view, session }) => view === 'crumbs' ? 'crumbs' + session : view ? 'view' : session;
 
   async function query(doc, state) {
     await activate('onLanguage:' + doc.languageId);
@@ -200,7 +201,7 @@ export function createDocumentSymbols({ ext, docs, active, activate, providers, 
     } catch {
       // Native folds and indentation remain available if activation fails.
     } finally {
-      if (valid()) send(view ? { type: 'outline', session, path, version, items } : { type: 'stickyOutline', session, path, version, ranges });
+      if (valid()) send(view ? { type: 'outline', session, path, version, items, crumbs: view === 'crumbs' || undefined } : { type: 'stickyOutline', session, path, version, ranges });
     }
   }
 

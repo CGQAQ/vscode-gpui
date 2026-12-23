@@ -214,6 +214,7 @@ impl Workbench {
         self.refresh_folder_tasks(cx);
         self.refresh_zen(cx);
         self.outline.configure();
+        self.crumbs.configure();
         self.names = tab_names::Names::read(&self.settings);
         self.navigation.read(&self.settings);
         self.tab_focus.read(&self.settings);

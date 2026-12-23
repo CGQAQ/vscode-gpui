@@ -1,0 +1,231 @@
+//! The row above the text of a file, and the list below one of its parts.
+use super::*;
+use crate::workbench::crumbs::{List, Pane, Part, Rows};
+
+const ROW: f32 = 22.;
+
+impl Workbench {
+    /// `more` comes between the icon and the name of the file.
+    pub(super) fn crumbs_view(
+        &self,
+        group: usize,
+        title: &str,
+        more: Vec<Div>,
+        cx: &mut Context<Self>,
+    ) -> Option<Stateful<Div>> {
+        let colors = theme::palette(cx);
+        let line = row()
+            .id(("crumbs", group))
+            .h(px(23.))
+            .flex_shrink_0()
+            .pl(px(14.))
+            .gap(px(4.))
+            .text_size(px(12.))
+            .text_color(rgb(colors.dim));
+        let Some(pane) = self.crumbs.pane(group) else {
+            // A new file has no place yet, only a name.
+            return (self.settings.get("breadcrumbs.enabled", "") != false).then(|| {
+                line.pr(px(14.))
+                    .overflow_hidden()
+                    .children(more)
+                    .child(title.to_owned())
+            });
+        };
+        if !pane.shown() {
+            return (!more.is_empty()).then(|| line.pr(px(14.)).overflow_hidden().children(more));
+        }
+        let mut more = Some(more);
+        let mut line = line.overflow_x_scroll().track_scroll(&pane.scroll);
+        for (ix, part) in pane.parts.iter().enumerate() {
+            if ix > 0 {
+                let glyph = self
+                    .product_icons
+                    .get("chevron-right", icons::CHEVRON_RIGHT);
+                line = line.child(icon(glyph, 14., colors.dim).flex_shrink_0());
+            }
+            let more = match part {
+                Part::File(_) => more.take().unwrap_or_default(),
+                _ => vec![],
+            };
+            line = line.child(self.crumb(group, pane, (ix, part), title, more, cx));
+        }
+        Some(
+            line.children(more.unwrap_or_default())
+                .when(pane.parts.is_empty(), |s| s.child("no elements"))
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .w(px(10.))
+                        .when(self.groups.focused() == group, |s| {
+                            s.track_focus(&self.crumbs.focus)
+                        }),
+                ),
+        )
+    }
+
+    fn crumb(
+        &self,
+        group: usize,
+        pane: &Pane,
+        (ix, part): (usize, &Part),
+        title: &str,
+        more: Vec<Div>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let colors = theme::palette(cx);
+        let here = self.groups.focused() == group;
+        let active = here && self.crumbs.at == Some(ix);
+        let list = (self.crumbs.list.as_ref()).filter(|list| here && list.part == ix);
+        let icons = pane.options().is_some_and(|options| options.icons);
+        let (image, text) = match part {
+            Part::Folder { name, .. } => (None, name.clone()),
+            Part::File(path) => {
+                let image = icons.then(|| self.file_icons.file(path, &pane.language, cx));
+                (image, title.to_owned())
+            }
+            Part::Symbol(item) => {
+                let symbol = &pane.tree.item(*item).symbol;
+                let glyph = symbol.glyph().unwrap_or(icons::INFO);
+                let image = icons
+                    .then(|| icon(glyph, 14., symbol.color(colors.dim, cx)).into_any_element());
+                (image, symbol.name.clone())
+            }
+            Part::Symbols => (None, "…".into()),
+        };
+        row()
+            .id(("crumb", ix))
+            .relative()
+            .flex_shrink_0()
+            .whitespace_nowrap()
+            .gap(px(4.))
+            .rounded(px(3.))
+            .cursor_pointer()
+            .hover(move |s| s.text_color(rgb(colors.text)))
+            .when(active, |s| {
+                s.text_color(rgb(colors.text)).bg(rgb(colors.selected))
+            })
+            .children(image)
+            .children(more)
+            .child(text)
+            // The part that is open must not lose the keyboard before the
+            // click on it.
+            .on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default())
+            .on_click(cx.listener(move |app, _, w, cx| app.click_crumb(group, ix, w, cx)))
+            .when_some(list, |s, list| s.child(self.crumb_list(list, cx)))
+    }
+
+    fn crumb_list(&self, list: &List, cx: &mut Context<Self>) -> Div {
+        let colors = theme::palette(cx);
+        let room = self.crumbs.room;
+        let wide = f32::from(room.width) - 8.;
+        let width = (wide / 4.17).max(240.).min(wide);
+        let most = (f32::from(room.height) * 0.7).min(300.) - 16.;
+        let height = (list.len() as f32 * ROW + 4.).min(most);
+        div().absolute().left_0().top(relative(1.)).child(
+            gpui::deferred(
+                gpui::anchored().snap_to_window_with_margin(px(4.)).child(
+                    div()
+                        .id("crumb-list")
+                        .occlude()
+                        .children(webview_cutout(cx))
+                        .mt(px(2.))
+                        .w(px(width))
+                        .h(px(height))
+                        .py(px(1.))
+                        .bg(rgb(colors.picker))
+                        .border_1()
+                        .border_color(rgb(colors.input_border))
+                        .rounded(px(3.))
+                        .shadow_lg()
+                        .text_size(px(13.))
+                        .text_color(rgb(colors.sidebar_text))
+                        .on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default())
+                        .child(
+                            uniform_list(
+                                "crumb-rows",
+                                list.len(),
+                                cx.processor(|app, range: std::ops::Range<usize>, _, cx| {
+                                    range.filter_map(|row| app.crumb_row(row, cx)).collect()
+                                }),
+                            )
+                            .size_full()
+                            .track_scroll(&list.scroll),
+                        ),
+                ),
+            )
+            .with_priority(2),
+        )
+    }
+
+    fn crumb_row(&self, index: usize, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        let colors = theme::palette(cx);
+        let list = self.crumbs.list.as_ref()?;
+        let line = |depth: usize, open: Option<bool>, cx: &mut Context<Self>| {
+            let chevron = open.map(|open| {
+                let glyph = match open {
+                    true => self.product_icons.get("chevron-down", icons::CHEVRON_DOWN),
+                    false => (self.product_icons).get("chevron-right", icons::CHEVRON_RIGHT),
+                };
+                div()
+                    .id("chevron")
+                    .child(icon(glyph, 16., colors.sidebar_text))
+                    .on_click(cx.listener(move |app, _, _, cx| {
+                        cx.stop_propagation();
+                        app.turn_crumb_row(index);
+                        cx.notify();
+                    }))
+            });
+            list_row(index, list.selected == Some(index), colors)
+                .pl(px(8. + 12. * depth as f32))
+                .map(|s| match chevron {
+                    Some(chevron) => s.child(chevron),
+                    None => s.child(div().w(px(16.)).flex_shrink_0()),
+                })
+                .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
+                    app.click_crumb_row(index, event, w, cx)
+                }))
+        };
+        let text = |text: String| div().min_w_0().truncate().child(text);
+        Some(match &list.rows {
+            Rows::Files { rows, folder, .. } => {
+                let row = rows.get(index)?;
+                let root = folder.is_none() && row.depth == 0;
+                let image = match row.open {
+                    Some(open) => (self.file_icons.folder(&row.path, root, open, cx))
+                        .map(IntoElement::into_any_element),
+                    None => {
+                        let language = document::language(&row.path);
+                        Some(self.file_icons.file(&row.path, language, cx))
+                    }
+                };
+                let title = match root {
+                    true => (self.workspace.project.relative(&row.path))
+                        .to_string_lossy()
+                        .into_owned(),
+                    false => name(&row.path),
+                };
+                line(row.depth, row.open, cx)
+                    .children(image)
+                    .child(text(title))
+            }
+            Rows::Symbols { rows, .. } => {
+                let row = rows.get(index)?;
+                let pane = self.crumbs.pane(self.groups.focused())?;
+                let symbol = &pane.tree.item(row.item).symbol;
+                let icons = self.settings.get("outline.icons", "") != false;
+                let glyph = symbol.glyph().unwrap_or(icons::INFO);
+                line(row.depth, row.open, cx)
+                    .when(icons, |s| {
+                        s.child(icon(glyph, 16., symbol.color(colors.sidebar_text, cx)))
+                    })
+                    .child(text(symbol.name.clone()).when(symbol.deprecated, |s| s.line_through()))
+                    .child(
+                        text(symbol.detail.clone().unwrap_or_default())
+                            .flex_1()
+                            .text_size(px(11.))
+                            .text_color(rgb(colors.dim)),
+                    )
+            }
+        })
+    }
+}

@@ -1,6 +1,7 @@
 //! The explorer reads only expanded folders. Quick Open and Search walk the
 //! full workspace in background tasks with their own ignore rules.
 
+pub mod beside;
 mod excludes;
 pub mod kept;
 pub mod names;

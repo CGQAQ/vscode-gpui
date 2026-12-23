@@ -314,6 +314,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = lists_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_CRUMBS_PROBE").is_some() {
+        let launch = crumbs_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_VIEW_CONTAINERS_PROBE").is_some() {
         let launch = view_containers_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
@@ -1464,6 +1468,8 @@ mod control_letters_probe;
 mod copying_probe;
 #[path = "smoke/coverage.rs"]
 mod coverage_probe;
+#[path = "smoke/crumbs.rs"]
+mod crumbs_probe;
 #[path = "smoke/custom_navigation.rs"]
 mod custom_navigation_probe;
 #[path = "smoke/debug_terminal.rs"]
@@ -2141,6 +2147,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_LISTS_PROBE").is_some() {
         lists_probe::exercise(&view, cx, draw, key, modified_click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_CRUMBS_PROBE").is_some() {
+        crumbs_probe::exercise(&view, cx, draw, key, modified_click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_VIEW_CONTAINERS_PROBE").is_some() {

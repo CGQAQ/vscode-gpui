@@ -298,6 +298,7 @@ impl Keys {
                 .chain(wb.message_context(window, cx))
                 .chain(wb.list_context(window))
                 .chain(wb.merge_context())
+                .chain(wb.crumb_context(window))
                 .collect(),
             merge_layout: wb.merge_layout(),
             diff: wb.diff_uri().is_some(),

@@ -915,6 +915,8 @@ const events = {
   dismissStickyOutline: docs.documentSymbols.removeOutline,
   outline(event) { dispatch(docs.documentSymbols.observe({ ...event, view: true })); },
   dismissOutline() { docs.documentSymbols.removeOutline({ view: true }); },
+  crumbs(event) { dispatch(docs.documentSymbols.observe({ ...event, view: 'crumbs' })); },
+  dismissCrumbs({ session }) { docs.documentSymbols.removeOutline({ session, view: 'crumbs' }); },
   signature(event) { dispatch(docs.signatures.request(event)); },
   dismissSignature: docs.signatures.dismiss,
   inlineCompletions(event) { dispatch(docs.inline.complete(event)); },

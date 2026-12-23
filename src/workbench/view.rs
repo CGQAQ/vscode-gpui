@@ -3,6 +3,7 @@ mod change_marks;
 pub(super) mod comment_gutter;
 mod comment_threads_view;
 pub(super) mod control_layer;
+mod crumbs;
 pub(super) mod cursor_layer;
 mod debug;
 pub(super) mod drop_area;
@@ -1542,39 +1543,16 @@ impl Workbench {
                 let editor = tab.editor().unwrap();
                 let linked = matches!(tab, Tab::Linked(_));
                 let target = editor.entity_id();
-                let mut crumbs = row()
-                    .h(px(23.))
-                    .flex_shrink_0()
-                    .px(px(14.))
-                    .gap(px(4.))
-                    .overflow_hidden()
-                    .text_size(px(12.))
-                    .text_color(rgb(colors.dim));
-                if let Some(path) = &doc.path {
-                    let relative = self.workspace.project.relative(path);
-                    if let Some(dir) = relative.parent() {
-                        for part in dir.iter() {
-                            crumbs = crumbs
-                                .child(part.to_string_lossy().into_owned())
-                                .child(icon(
-                                    self.product_icons
-                                        .get("chevron-right", icons::CHEVRON_RIGHT),
-                                    14.,
-                                    colors.dim,
-                                ));
-                        }
-                    }
-                    crumbs = crumbs.child(self.file_icons.file(path, doc.language(), cx));
-                }
+                let mut tests = vec![];
                 if !linked && self.coverage.editor_filter(doc) {
-                    crumbs = crumbs.child(tool(
+                    tests.push(div().child(tool(
                         coverage::FILTER_EDITOR,
                         testing::FILTER,
                         "Filter Coverage by Test in This Editor",
                         cx,
-                    ));
+                    )));
                     if let Some(test) = self.coverage.filtered_test() {
-                        crumbs = crumbs.child(
+                        tests.push(
                             div()
                                 .max_w(px(150.))
                                 .truncate()
@@ -1584,8 +1562,13 @@ impl Workbench {
                     }
                 }
                 if !linked && let Some(hit) = self.coverage.label(doc, cx) {
-                    crumbs = crumbs.child(div().text_color(rgb(colors.link)).child(hit));
+                    tests.push(div().text_color(rgb(colors.link)).child(hit));
                 }
+                let merge = self.merge_for(doc).filter(|_| !linked);
+                let area = match merge {
+                    Some(_) => area,
+                    None => area.children(self.crumbs_view(group, &doc.title, tests, cx)),
+                };
                 let text = {
                     div()
                         .flex_1()
@@ -1651,7 +1634,6 @@ impl Workbench {
                                 .children(self.define_overlay(doc, cx))
                         })
                 };
-                let merge = self.merge_for(doc).filter(|_| !linked);
                 let path = doc.path.as_deref();
                 let aside = if merge.is_some() {
                     0.
@@ -1665,7 +1647,7 @@ impl Workbench {
                     width
                 };
                 let text = self.with_finder(editor, (width, aside), text, cx);
-                self.with_merge(merge, area, crumbs.child(doc.title.clone()), text, cx)
+                self.with_merge(merge, area, text, cx)
             }
         }
     }
@@ -2530,6 +2512,7 @@ impl Render for Workbench {
         self.sync_lookalikes(cx);
         self.sync_control_letters(cx);
         self.sync_line_ends(window, cx);
+        self.sync_crumbs(window, cx);
         self.sync_search_marks(cx);
         self.sync_walked_problem(cx);
         self.sync_output(window, cx);

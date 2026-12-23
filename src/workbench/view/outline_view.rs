@@ -7,7 +7,7 @@ use crate::workbench::{
 
 impl host::Symbol {
     /// Kinds without a color of their own look like other text.
-    fn color(&self, text: u32, cx: &gpui::App) -> u32 {
+    pub(super) fn color(&self, text: u32, cx: &gpui::App) -> u32 {
         let (key, dark, light) = match self.kind {
             4 => ("class", 0xee9d28, 0xd67e00),
             5 => ("method", 0xb180d7, 0x652d90),

@@ -363,6 +363,14 @@ export async function setup(workspace, roots, report) {
     'problems.sortOrder': 'severity', 'problems.showCurrentInStatus': false,
   });
   defaults['output.smartScroll.enabled'] = true;
+  // Breadcrumbs know the same kinds of symbols.
+  for (const key of Object.keys(outline)) {
+    if (key.startsWith('outline.show')) defaults[key.replace('outline', 'breadcrumbs')] = true;
+  }
+  Object.assign(defaults, {
+    'breadcrumbs.enabled': true, 'breadcrumbs.filePath': 'on', 'breadcrumbs.symbolPath': 'on',
+    'breadcrumbs.symbolSortOrder': 'position', 'breadcrumbs.icons': true, 'breadcrumbs.symbolPathSeparator': '.',
+  });
   defaults['files.enableTrash'] = true;
   defaults['terminal.explorerKind'] = 'integrated';
   defaults['terminal.sourceControlRepositoriesKind'] = 'integrated';

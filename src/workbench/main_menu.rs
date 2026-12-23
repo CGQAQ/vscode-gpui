@@ -241,6 +241,7 @@ fn view(mac: bool) -> Menu {
             "Editor Appearance",
             [
                 item("Minimap", minimap::TOGGLE),
+                item("Breadcrumbs", crumbs::TOGGLE),
                 item("Sticky Scroll", sticky::TOGGLE),
                 submenu(
                     "Render Whitespace",

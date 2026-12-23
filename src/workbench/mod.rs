@@ -12,6 +12,7 @@ pub(crate) mod code_actions;
 mod completions;
 mod control_letters;
 mod coverage;
+mod crumbs;
 mod cursor_motion;
 mod custom;
 mod custom_navigation;
@@ -100,6 +101,7 @@ pub mod quick_diff;
 mod quick_input;
 mod readonly;
 pub use completions::keys::trigger_keys;
+pub(crate) use crumbs::PICK as PICK_CRUMBS;
 pub(crate) use diff::commands::key_context as diff_key_context;
 pub use notebook::bind as bind_notebook_keys;
 pub use readonly::Reason as ReadonlyReason;
@@ -2528,6 +2530,39 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     ("wrap", "View: Toggle Word Wrap", "alt-z"),
     (minimap::TOGGLE, "View: Toggle Minimap", "cmd-k shift-m"),
+    (crumbs::TOGGLE, "View: Toggle Breadcrumbs", ""),
+    (crumbs::PICK, "Focus and Select Breadcrumbs", "cmd-shift-."),
+    (crumbs::FOCUS, "Focus Breadcrumbs", "cmd-shift-;"),
+    (crumbs::COPY, "View: Copy Breadcrumbs Path", ""),
+    ("breadcrumbs.toggleToOn", "Breadcrumbs: Turn On", ""),
+    ("breadcrumbs.focusNext", "Breadcrumbs: Focus Next", ""),
+    (
+        "breadcrumbs.focusPrevious",
+        "Breadcrumbs: Focus Previous",
+        "",
+    ),
+    (
+        "breadcrumbs.focusNextWithPicker",
+        "Breadcrumbs: Open Next List",
+        "",
+    ),
+    (
+        "breadcrumbs.focusPreviousWithPicker",
+        "Breadcrumbs: Open Previous List",
+        "",
+    ),
+    ("breadcrumbs.selectFocused", "Breadcrumbs: Open List", ""),
+    ("breadcrumbs.revealFocused", "Breadcrumbs: Go to Part", ""),
+    (
+        "breadcrumbs.revealFocusedFromTreeAside",
+        "Breadcrumbs: Open Row to the Side",
+        "",
+    ),
+    (
+        "breadcrumbs.selectEditor",
+        "Breadcrumbs: Back to Editor",
+        "",
+    ),
     (
         control_letters::TOGGLE,
         "View: Toggle Control Characters",
@@ -4458,6 +4493,7 @@ pub struct Workbench {
     sections: explorer::sections::Sections,
     open_editors: open_editors::OpenEditors,
     outline: outline::Outline,
+    crumbs: crumbs::Crumbs,
     timeline: timeline::Timeline,
     local_history: local_history::Memory,
     contributions: menus::Contributions,
@@ -4681,6 +4717,7 @@ impl Workbench {
             sections: explorer::sections::Sections::load(),
             open_editors: open_editors::OpenEditors::new(cx),
             outline: outline::Outline::new(window, cx),
+            crumbs: crumbs::Crumbs::new(cx),
             timeline: timeline::Timeline::new(cx),
             local_history: local_history::Memory::new(window, cx),
             contributions: menus::Contributions::new(window, cx),
@@ -5118,6 +5155,7 @@ impl Workbench {
             id if outline::handles(id) => self.outline_command(id, window, cx),
             id if tree_find::handles(id) => self.find_command(id, window, cx),
             id if list_commands::handles(id) => self.run_list_command(id, window, cx),
+            id if crumbs::handles(id) => self.crumb_command(id, window, cx),
             open_editors::FOCUS => self.focus_open_editors(window, cx),
             id if explorer::sections::toggled(id).is_some() => {
                 self.toggle_section(explorer::sections::toggled(id).unwrap(), window, cx)

@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.403.0
+
+The row above the text now also names the symbols around the cursor, such as a class and a method in it, when an extension provides symbols.
+
+Click a folder, the file or a symbol in that row to open a list of what is beside it. Folders open in place, a click on a file opens it, and a click on a symbol goes there. While you move through the symbols with the keyboard the editor shows each one, and Escape brings you back.
+
+**Ctrl+Shift+.** opens the list of the last part and **Ctrl+Shift+;** goes to the row without opening a list. From there the arrows go from part to part, Enter opens a list and Space goes to the symbol. As in VS Code, **Ctrl+Shift+.** no longer runs **Replace with Next Value** in files with breadcrumbs.
+
+**View: Copy Breadcrumbs Path** copies the names of the symbols, such as `Robin.sing`. The menu of the active tab has it too.
+
+Hide breadcrumbs with **View: Toggle Breadcrumbs**, or choose with the `breadcrumbs.*` settings whether folders, symbols and icons show, which kinds of symbols count, and how the list of symbols is sorted.
+
 ## 0.402.0
 
 Choose where terminals start with `terminal.integrated.cwd`, for example in a folder inside the workspace. A split starts in the folder of the other shell, and `terminal.integrated.splitCwd` changes that.
