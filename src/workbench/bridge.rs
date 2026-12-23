@@ -232,6 +232,9 @@ impl Workbench {
         } else if !self.disable_extensions {
             paths.extend(self.installed.iter().cloned());
         }
+        self.developer.marks.forget(developer::startup::READY);
+        self.developer.marks.forget(developer::startup::HOST);
+        self.developer.marks.set(developer::startup::HOST);
         let (host, events) = match Host::start(
             &self.workspace,
             &paths,
@@ -814,6 +817,12 @@ impl Workbench {
                     self.bracket_pairs.remove(&language_id);
                 }
             }
+            Event::TokenInfo(info) => self.receive_token_info(info, cx),
+            Event::ContextKeys { values } => self.receive_context_keys(values, cx),
+            Event::StoredKeys { items } => self.receive_stored_keys(items, cx),
+            Event::StartupInfo { marks, extensions } => {
+                self.receive_startup(marks, extensions, window, cx);
+            }
             Event::ExtensionRuntime(runtime) => {
                 self.extension_runtime.insert(runtime.id.to_ascii_lowercase(), runtime);
             }
@@ -833,6 +842,7 @@ impl Workbench {
                 if self.finish_install(Some((&extensions, &inactive)), window, cx) {
                     return Ok(());
                 }
+                self.developer.marks.set(developer::startup::READY);
                 if let Some(host) = &mut self.host {
                     host.publish_roots(&extensions);
                 }

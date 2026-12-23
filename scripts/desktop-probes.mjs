@@ -454,6 +454,8 @@ export const probes = [
     'Verified the question about recommended extensions, their lists in folders and the workspace file, ignored ones and one reviewed installation.'],
   ['extensions', 'EXTENSION_CHECKS', 'smoke/extension_checks.rs',
     'Verified a quiet check for extension updates that only the user can turn on, and extension pages that close with their view.'],
+  ['extensions', 'DEVELOPER', 'smoke/developer.rs',
+    'Verified the inspectors for tokens and context keys, the log of shortcuts, screencast mode with its settings, stored data, working copies and the startup report.'],
   ['extensions', 'EXTENSION_RUNTIME', 'smoke.rs',
     'Verified extension activation, the running extensions picker and host startup timings.'],
   ['extensions', 'EXTENSION_VERSIONS', 'smoke/versions.rs',

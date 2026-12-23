@@ -180,7 +180,21 @@ async function tokenize({ scope, text, overlay, builtin, longest }) {
   if (applied) return rows;
 }
 
+async function inspect({ scope, text, line, character }) {
+  const grammar = await registry.loadGrammar(scope);
+  const rows = text.split(/\r\n?|\n/);
+  if (!grammar || line >= rows.length) return;
+  let state = tm.INITIAL;
+  for (let row = 0; row < line; ++row) state = grammar.tokenizeLine(rows[row], state, 200).ruleStack;
+  const { tokens } = grammar.tokenizeLine(rows[line], state, 200);
+  const token = tokens.findLast(({ startIndex }) => startIndex <= character);
+  if (!token) return;
+  const { scopes, startIndex: start, endIndex } = token;
+  return { scopes, start, end: Math.min(rows[line].length, endIndex), kind: classify(scopes)[1] };
+}
+
 parentPort.on('message', async message => {
-  try { parentPort.postMessage(await (message.scopes ? scopeRows : tokenize)(message)); }
+  const work = message.line !== undefined ? inspect : message.scopes ? scopeRows : tokenize;
+  try { parentPort.postMessage(await work(message)); }
   catch { parentPort.postMessage(undefined); }
 });

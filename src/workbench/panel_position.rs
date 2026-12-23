@@ -110,7 +110,7 @@ pub(super) struct Layout {
 }
 
 impl Layout {
-    fn fit(
+    pub fn fit(
         position: Position,
         visible: bool,
         mut origin: [f32; 2],
@@ -152,7 +152,7 @@ impl Layout {
     }
 
     /// Side bars next to the editors that the panel goes along.
-    fn between(mut self, bars: [f32; 2]) -> Self {
+    pub fn between(mut self, bars: [f32; 2]) -> Self {
         self.origin[0] += bars[0];
         self.editor[0] = (self.editor[0] - bars[0] - bars[1]).max(0.);
         self

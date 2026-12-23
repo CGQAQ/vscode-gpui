@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { profileFile, replaceState } from './profile-files.mjs';
+import { storedKeys } from './inspect.mjs';
 
 export function createStorage(stateFile, extensions) {
   const installed = new Map(extensions.map(e => [e.identifier.value, e.version]));
@@ -26,7 +27,7 @@ export function createStorage(stateFile, extensions) {
   }
 
   return {
-    profile: { selections, watched },
+    profile: { selections, watched, list: () => storedKeys(stateFile, installed.keys()) },
     service: {
       $initializeExtensionStorage(shared, extension) {
         if (shared && installed.has(extension)) watched.add(extension);

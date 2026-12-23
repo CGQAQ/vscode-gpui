@@ -182,6 +182,7 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
         }
       }
       return {
+        values,
         getValue(key) {
           if (scope?.review && key === 'commentIsEmpty') return index === 0;
           if (scope && Object.hasOwn(scope.values, key)) return scope.values[key];
@@ -420,6 +421,8 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
       debug = { inDebugMode: debugState !== 'inactive', debugState, stepBackSupported };
       refresh();
     },
+    /** What extensions ask for in their conditions, as far as it has a name. */
+    contexts: () => ({ ...workbenchContext?.values, shareProviderCount, ...Object.fromEntries(custom) }),
     setShareProviderCount(count) {
       shareProviderCount = count;
       refresh();

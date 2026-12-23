@@ -24,6 +24,14 @@ fn role(name: &str) -> Option<u32> {
     ROLES.iter().position(|&r| r == name).map(|i| i as u32)
 }
 
+/// How the text of a token looks that has this color name.
+pub fn named_style(
+    name: &str,
+    resolve: impl Fn(&str) -> Option<gpui::HighlightStyle>,
+) -> Option<gpui::HighlightStyle> {
+    syntax::textmate_style(name, &resolve).or_else(|| resolve(ROLES[role(name)? as usize]))
+}
+
 // Input deltas count UTF-16 code units, GPUI counts Unicode scalar values.
 // Decode relative to the last input and encode relative to the last *emitted*
 // token, so dropping a custom type never shifts the rest of a line.

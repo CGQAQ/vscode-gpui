@@ -18,6 +18,7 @@ use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use serde_json::Value;
 use std::{
+    collections::BTreeMap,
     env,
     io::{BufRead, BufReader},
     path::{Path, PathBuf},
@@ -571,6 +572,72 @@ pub struct ExtensionRuntime {
     pub event: Option<String>,
     pub total: Option<u64>,
     pub errors: u64,
+}
+
+/// What grammars and extensions say about the text at one place.
+#[derive(Debug, Default, Deserialize)]
+pub struct TokenInfo {
+    pub session: u64,
+    pub grammar: Option<GrammarToken>,
+    /// The name of its color.
+    pub color: Option<String>,
+    pub semantic: Option<SemanticToken>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct GrammarToken {
+    /// The scope of the file first.
+    pub scopes: Vec<String>,
+    pub start: usize,
+    pub end: usize,
+    pub kind: u8,
+    pub rule: Option<TokenRule>,
+}
+
+/// The rule of the theme that colors a token.
+#[derive(Debug, Deserialize)]
+pub struct TokenRule {
+    pub scope: String,
+    pub settings: Value,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SemanticToken {
+    pub start: usize,
+    pub end: usize,
+    pub kind: String,
+    pub modifiers: Vec<String>,
+}
+
+/// The names and sizes of what an extension keeps in all windows or here.
+#[derive(Debug, Deserialize)]
+pub struct StoredKeys {
+    pub id: String,
+    pub shared: bool,
+    pub path: PathBuf,
+    pub bytes: u64,
+    pub keys: Vec<(String, u64)>,
+}
+
+/// When the extension host did something, in milliseconds since 1970.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Mark {
+    pub name: String,
+    pub start_time: f64,
+}
+
+/// What an extension took to start, in milliseconds.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Activation {
+    pub id: String,
+    pub startup: bool,
+    pub load: Option<f64>,
+    pub call: Option<f64>,
+    pub resolve: Option<f64>,
+    pub event: Option<String>,
+    pub requester: Option<String>,
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Deserialize)]
@@ -1368,6 +1435,17 @@ pub enum Event {
     Formatters(Formatters),
     SelectProductIconTheme,
     ExtensionRuntime(ExtensionRuntime),
+    TokenInfo(TokenInfo),
+    ContextKeys {
+        values: BTreeMap<String, Value>,
+    },
+    StoredKeys {
+        items: Vec<StoredKeys>,
+    },
+    StartupInfo {
+        marks: Vec<Mark>,
+        extensions: Vec<Activation>,
+    },
     Ready {
         #[serde(default)]
         icons: Vec<ContributedIcon>,

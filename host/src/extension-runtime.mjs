@@ -49,8 +49,7 @@ export function createExtensionRuntime({ extensions, ext, request, send, report 
 
   async function pick(placeholder, items) {
     if (!items.length) {
-      send({ type: 'message', level: 'info', text: placeholder === 'Running Extensions'
-        ? 'No extensions have activated yet.' : 'Extension host startup measurements are not yet available.' });
+      send({ type: 'message', level: 'info', text: 'No extensions have activated yet.' });
       return;
     }
     const { ok, value } = await request({
@@ -83,14 +82,17 @@ export function createExtensionRuntime({ extensions, ext, request, send, report 
       .map(([label, description]) => ({ label, description })));
   }
 
-  async function showPerformance() {
-    const start = marks[0]?.startTime;
-    await pick('Extension Host Startup Performance', marks.map(({ name, startTime }) => ({
-      label: name, description: '+' + ms(duration(startTime - start)),
-    })));
+  /** For Startup Performance: when the host did what, and what extensions took. */
+  function startup() {
+    send({
+      type: 'startupInfo', marks,
+      extensions: Array.from(running.values(), ({ extension, startup, load, call, resolve, event, requester }) =>
+        ({ id: extension.identifier.value, startup: startup === true, load, call, resolve, event, requester })),
+    });
   }
 
   return {
+    startup,
     unexpected(error) {
       const previous = attributed;
       attributed = undefined;
@@ -99,7 +101,6 @@ export function createExtensionRuntime({ extensions, ext, request, send, report 
     },
     commands: new Map([
       ['workbench.action.showRuntimeExtensions', showRuntime],
-      ['perfview.show', showPerformance],
     ]),
     service: {
       $getExtension: id => registry.get(id.toLowerCase()),

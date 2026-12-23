@@ -95,14 +95,16 @@ test('browser URIs preserve the original origin for non-file resources and strip
   await h.stop();
 });
 
-test('startup diagnostics replace and sort performance snapshots with relative times', async t => {
+test('startup information carries sorted marks and what each extension took', async t => {
   const { h, run } = await start(t);
   run('marks');
   assert.equal(await h.message(), true);
-  h.command('perfview.show');
-  const marks = await h.next('pick');
-  assert.deepEqual(marks.items.map(i => [i.label, i.description]), [['first', '+0 ms'], ['last', '+4 ms']]);
-  h.result(marks, undefined, false);
+  h.send({ type: 'startupInfo' });
+  const { marks, extensions } = await h.next('startupInfo');
+  assert.deepEqual(marks.map(mark => [mark.name, mark.startTime]), [['first', 1200], ['last', 1204]]);
+  const [{ load, call, resolve, ...driver }] = extensions;
+  assert.deepEqual(driver, { id: 'sample.driver', startup: false, event: 'onCommand:driver.run', requester: 'sample.driver' });
+  assert.ok([load, call, resolve].every(Number.isFinite));
   await h.stop();
 });
 

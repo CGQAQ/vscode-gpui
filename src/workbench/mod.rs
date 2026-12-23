@@ -28,6 +28,7 @@ mod comment_threads;
 pub(crate) mod decorations;
 mod detached;
 mod details;
+pub(crate) mod developer;
 mod diagnostics;
 mod diff;
 mod document_links;
@@ -3740,7 +3741,29 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Developer: Show Running Extensions",
         "",
     ),
-    ("perfview.show", "Developer: Startup Performance", ""),
+    (developer::STARTUP, "Developer: Startup Performance", ""),
+    (
+        developer::TOKENS,
+        "Developer: Inspect Editor Tokens and Scopes",
+        "",
+    ),
+    (developer::KEYS, "Developer: Inspect Context Keys", ""),
+    (
+        developer::KEY_LOG,
+        "Developer: Toggle Keyboard Shortcuts Troubleshooting",
+        "",
+    ),
+    (
+        developer::SCREENCAST,
+        "Developer: Toggle Screencast Mode",
+        "",
+    ),
+    (
+        developer::STORAGE,
+        "Developer: Log Storage Database Contents",
+        "",
+    ),
+    (developer::COPIES, "Developer: Log Working Copies", ""),
     ("complete", "Trigger Suggest", "ctrl-space"),
     ("inline.trigger", "Trigger Inline Suggestion", ""),
     ("signature", "Trigger Parameter Hints", "cmd-shift-space"),
@@ -4958,6 +4981,7 @@ pub struct Workbench {
     contributions: menus::Contributions,
     color_themes: color_themes::State,
     formatters: host::Formatters,
+    developer: developer::Developer,
     contributed_themes: Vec<theme::ColorTheme>,
     themes: Vec<theme::ColorTheme>,
     file_icons: file_icons::FileIcons,
@@ -5029,6 +5053,7 @@ impl Workbench {
     ) -> Self {
         let profiles = profiles::Current::start(&launch.project, ask, cx);
         let keys = profiles.file(profiles::Part::Keys);
+        let developer = developer::Developer::new();
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let query = cx.new(|cx| InputState::new(window, cx));
@@ -5209,6 +5234,7 @@ impl Workbench {
             contributions: menus::Contributions::new(keys, window, cx),
             color_themes: Default::default(),
             formatters: Default::default(),
+            developer,
             contributed_themes: Vec::new(),
             themes: theme::builtins(),
             file_icons: Default::default(),
@@ -5314,6 +5340,7 @@ impl Workbench {
             }
         }
         this.await_cli_providers(cx);
+        this.developer.marks.set(developer::startup::MADE);
         #[cfg(any(target_os = "macos", target_os = "linux", windows))]
         this.start_routing(cx);
         this
@@ -5717,7 +5744,8 @@ impl Workbench {
                     self.execute(cmd.0);
                 }
             }
-            "workbench.action.showRuntimeExtensions" | "perfview.show" => {
+            id if developer::handles(id) => self.developer_command(id, window, cx),
+            "workbench.action.showRuntimeExtensions" => {
                 if self.host.is_some() {
                     self.execute(cmd.0);
                 } else {

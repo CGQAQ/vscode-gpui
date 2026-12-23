@@ -775,3 +775,15 @@ test('per-file indentation stays in sync with VS Code, formatter options and nat
   assert.deepEqual(await h.message(), { current: [2,2,true], events: [[path,2,2,true]] });
   await h.stop();
 });
+
+test('extensions read the defaults of screencast mode', async t => {
+  const h = await run(t, project(t), async () => {
+    const settings = v.workspace.getConfiguration('screencastMode');
+    const names = ['verticalOffset', 'fontSize', 'keyboardOverlayTimeout', 'mouseIndicatorColor', 'mouseIndicatorSize'];
+    await v.window.showInformationMessage(JSON.stringify([...names.map(name => settings.inspect(name).defaultValue),
+      settings.get('keyboardOptions')]));
+  });
+  assert.deepEqual(await h.message(), [20, 56, 800, '#FF0000', 20, { showKeys: true, showKeybindings: true,
+    showCommands: true, showCommandGroups: false, showSingleEditorCursorMoves: true }]);
+  await h.stop();
+});

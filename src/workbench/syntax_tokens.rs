@@ -314,6 +314,99 @@ pub(super) fn at_position(language: &str, source: &str, pos: Pos) -> Option<Valu
     })
 }
 
+/// What the parser and its query say about one place.
+#[derive(Debug, PartialEq)]
+pub(super) struct Found {
+    /// The place of the token in its line, in bytes.
+    pub range: Range<usize>,
+    /// The name of its color, or nothing.
+    pub name: String,
+    pub kind: u8,
+    /// The kinds of the nodes around it, the innermost first.
+    pub nodes: Vec<String>,
+    /// The text of the innermost node.
+    pub text: String,
+}
+
+/// The nodes at a place, also those of an embedded language.
+fn nodes(grammar: &Grammar, text: &str, at: usize, embedded: bool) -> Option<Found> {
+    let deadline = Instant::now() + Duration::from_millis(500);
+    let mut progress = |_: &ParseState| match Instant::now() < deadline {
+        true => ControlFlow::Continue(()),
+        false => ControlFlow::Break(()),
+    };
+    let mut parser = Parser::new();
+    parser
+        .set_language(grammar.config.language.as_ref()?)
+        .ok()?;
+    let tree = parser.parse_with_options(
+        &mut |i, _| &text.as_bytes()[i..],
+        None,
+        Some(ParseOptions::new().progress_callback(&mut progress)),
+    )?;
+    let next = at + text.get(at..)?.chars().next().map_or(0, char::len_utf8);
+    let leaf = tree.root_node().descendant_for_byte_range(at, next)?;
+    let mut nodes = vec![];
+    let mut node = Some(leaf);
+    while let Some(one) = node {
+        nodes.push(one.kind().to_owned());
+        node = one.parent();
+    }
+    let mut found = Found {
+        range: 0..0,
+        name: String::new(),
+        kind: 0,
+        nodes,
+        text: text[leaf.byte_range()].to_owned(),
+    };
+    if !embedded {
+        return Some(found);
+    }
+    let mut cursor = QueryCursor::new();
+    cursor.set_match_limit(4096);
+    cursor.set_byte_range(at..next.max(at + 1));
+    let mut matches = cursor.matches(&grammar.query, tree.root_node(), text.as_bytes());
+    while let Some(m) = matches.next() {
+        if grammar.query.start_byte_for_pattern(m.pattern_index) < grammar.config.injections.len()
+            && let Some((language, range)) = injection(&grammar.query, m, text)
+            && range.contains(&at)
+            && let Some(child) = self::grammar(&language)
+            && let Some(part) = text.get(range.clone())
+            && let Some(inner) = self::nodes(&child, part, at - range.start, false)
+        {
+            let outer = std::mem::replace(&mut found, inner);
+            found.nodes.extend(outer.nodes);
+            break;
+        }
+    }
+    Some(found)
+}
+
+/// Describes the token at a byte of a text.
+pub(super) fn inspect(language: &str, source: &str, at: usize) -> Option<Found> {
+    let start = source.get(..at)?.rfind('\n').map_or(0, |at| at + 1);
+    let end = at + source[at..].find('\n').unwrap_or(source.len() - at);
+    let end = start + source[start..end].trim_end_matches('\r').len();
+    // The end of a line belongs to its last token.
+    let at = match at >= end && end > start {
+        true => source[..end].char_indices().next_back()?.0,
+        false => at,
+    };
+    let mut token = (0..0, String::new(), 0);
+    let mut column = 0;
+    visit(language, source, start..end, |span, name, kind| {
+        let next = column + span.len();
+        if column <= at - start {
+            token = (column..next, name.to_owned(), kind);
+        }
+        column = next;
+        Some(())
+    })?;
+    let mut found = nodes(&*grammar(language)?, source, at, true)?;
+    (found.range, found.name, found.kind) = token;
+    Some(found)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -405,6 +498,36 @@ mod tests {
                 .unwrap()
                 .contains(&(5, "keyword".into()))
         );
+    }
+
+    #[test]
+    fn a_place_has_its_token_and_the_nodes_around_it() {
+        let source = "let a = 1;\nconst s = \"🐈\";\r\n";
+        let found = inspect("javascript", source, source.find("const").unwrap() + 2).unwrap();
+        assert_eq!((found.range, found.name.as_str()), (0..5, "keyword"));
+        assert_eq!(found.nodes, ["const", "lexical_declaration", "program"]);
+        assert_eq!(found.text, "const");
+        // Before the end of the line is the semicolon.
+        let end = inspect("javascript", source, source.len() - 2).unwrap();
+        assert_eq!(end.nodes[0], ";");
+        let found = inspect("javascript", source, source.find("🐈").unwrap()).unwrap();
+        assert_eq!((found.name.as_str(), found.kind), ("string", 2));
+        assert_eq!(inspect("gpui-unknown", source, 0), None);
+        assert!(inspect("javascript", "", 0).is_some());
+    }
+
+    #[test]
+    fn embedded_text_has_the_nodes_of_both_languages() {
+        let source = "<p></p><script>\nconst re = /x/g;\n</script>";
+        let at = source.find("const").unwrap();
+        let found = inspect("html", source, at).unwrap();
+        assert_eq!((found.range, found.name.as_str()), (0..5, "keyword"));
+        assert_eq!(found.text, "const");
+        assert_eq!(
+            found.nodes[..4],
+            ["const", "lexical_declaration", "program", "raw_text"]
+        );
+        assert_eq!(found.nodes.last().unwrap(), "document");
     }
 
     #[test]

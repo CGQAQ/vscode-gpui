@@ -3,7 +3,7 @@ use std::collections::HashSet;
 
 // GPUI input actions and aliases supplement the workbench command palette.
 // This list is shared with the dispatcher's native removal check.
-pub(in crate::workbench::menus::user) fn extra_keys(
+pub(in crate::workbench::menus) fn extra_keys(
     os: OperatingSystem,
 ) -> impl Iterator<Item = (&'static str, &'static str)> {
     let mac = os == OperatingSystem::Mac;

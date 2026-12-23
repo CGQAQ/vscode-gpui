@@ -101,7 +101,7 @@ fn spacer() -> Div {
 
 // A WebView2 child window needs to yield the pixels under a GPUI overlay.
 // Measure the actual overlay after layout, before any browser is painted.
-fn webview_cutout(_cx: &Context<Workbench>) -> Option<gpui::AnyElement> {
+pub(super) fn webview_cutout(_cx: &Context<Workbench>) -> Option<gpui::AnyElement> {
     #[cfg(windows)]
     {
         let workbench = _cx.weak_entity();
@@ -2542,6 +2542,7 @@ impl Render for Workbench {
         self.sync_timeline_context(window);
         self.sync_hover(window, cx);
         self.sync_lightbulb(window, cx);
+        self.sync_developer(cx);
         let size = window.viewport_size();
         self.sync_file_decorations(f32::from(size.height));
         self.clamp_parts(window);
@@ -2891,6 +2892,7 @@ impl Render for Workbench {
             )
             .children(self.hover_overlay(cx))
             .children(self.linked_editors(window, cx))
+            .children(self.developer_overlays(window, cx))
             .child(self.motion.finish())
     }
 }

@@ -2,6 +2,7 @@ import { createRequire } from 'node:module';
 import { Worker } from 'node:worker_threads';
 import { CancellationToken } from 'vs/base/common/cancellation.js';
 import { Limiter } from 'vs/base/common/async.js';
+import { findMatchingThemeRule } from 'vs/workbench/services/textMate/common/TMHelper.js';
 import { roles } from './themes.mjs';
 
 const scopeName = s => typeof s === 'string' && /^[\w.+-]{1,256}$/.test(s);
@@ -77,7 +78,21 @@ export function createGrammars(extensions) {
     const active = theme;
     const grammar = languages.get(language) ?? ((active.length || scopes) && builtins.has(language)
       ? { scope: builtins.get(language), builtin: true } : undefined);
-    if (!grammar || !text || text.length > 2 * 1024 * 1024 ||
+    return grammar && ask({ ...grammar, text, scopes, longest: longest > 0 ? longest : usualLine }, token);
+  }
+
+  /** The scopes at one place, also where the native parser colors the text. */
+  async function inspect(language, text, line, character) {
+    const scope = languages.get(language)?.scope ?? builtins.get(language);
+    const found = scope && await ask({ scope, text, line, character });
+    if (!found) return;
+    const rule = findMatchingThemeRule({ tokenColors: theme }, found.scopes, false);
+    return { ...found, rule: rule ? { scope: rule.rawSelector, settings: rule.settings } : undefined };
+  }
+
+  async function ask(message, token = CancellationToken.None) {
+    const active = theme, { text } = message;
+    if (!text || text.length > 2 * 1024 * 1024 ||
         Buffer.byteLength(text) > 2 * 1024 * 1024 || jobs.size > 12) return;
     return jobs.queue(async () => {
       if (token.isCancellationRequested || active !== theme) return;
@@ -93,11 +108,11 @@ export function createGrammars(extensions) {
           };
           timer = setTimeout(stop, 1500);
           cancellation = token.onCancellationRequested(stop);
-          listener = rows => resolve(active === theme ? rows : undefined);
+          listener = reply => resolve(active === theme ? reply : undefined);
           w.once('message', listener);
           stopped = () => resolve();
           w.once('exit', stopped);
-          w.postMessage({ ...grammar, text, scopes, longest: longest > 0 ? longest : usualLine });
+          w.postMessage(message);
         });
       } finally {
         clearTimeout(timer);
@@ -108,7 +123,7 @@ export function createGrammars(extensions) {
       }
     }).catch(() => undefined);
   }
-  return { get enabled() { return !!(languages.size || theme.length); }, setTheme, tokenize };
+  return { get enabled() { return !!(languages.size || theme.length); }, setTheme, tokenize, inspect };
 }
 
 // Higher-priority semantic tokens win. Keep both uncovered ends of any

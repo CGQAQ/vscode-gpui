@@ -44,6 +44,20 @@ function nativeTokens({ legend, data }, positions, range) {
   return { legend: names, data: result };
 }
 
+/** The token that covers a UTF-16 position of an encoded document. */
+export function tokenAt({ data }, line, character) {
+  let row = 0, column = 0;
+  for (let i = 0; i + 4 < data.length; i += 5) {
+    row += data[i];
+    if (row > line) return;
+    column = (data[i] ? 0 : column) + data[i + 1];
+    const end = column + data[i + 2];
+    if (row === line && column <= character && character < end) {
+      return { start: column, end, type: data[i + 3], flags: data[i + 4] };
+    }
+  }
+}
+
 export function createSemanticTokens({ ext, docs, activate, providers, send, configuration, grammars }) {
   const features = ext.ExtHostLanguageFeatures;
   const full = new Map(), ranged = new Map(), legends = new Map(), events = new Map();
@@ -118,6 +132,28 @@ export function createSemanticTokens({ ext, docs, activate, providers, send, con
     if (legendOnly && current()) return { legend: legends.get(handles[0]) };
   }
 
+  /** What an extension says about one place, and the name of its color. */
+  async function inspect(doc, line, character) {
+    const positions = new EditPositions(doc.text);
+    const range = new Range(line + 1, 1, line + 1, positions.getLineLength(line + 1) + 1);
+    const [result, rows] = await Promise.all([
+      enabled(doc) ? query(doc, range, CancellationToken.None) : undefined,
+      grammars.tokenize(doc.languageId, doc.text),
+    ]);
+    const shown = combineTokens(rows, result && nativeTokens(result, positions, range), range);
+    const color = shown && tokenAt(shown, line, character);
+    const token = result && tokenAt(result, line, character);
+    const { tokenTypes, tokenModifiers } = result?.legend ?? {};
+    return {
+      color: color && shown.legend[color.type],
+      semantic: token && {
+        start: token.start, end: token.end,
+        kind: tokenTypes[token.type] || 'not in legend (ignored)',
+        modifiers: (tokenModifiers ?? []).filter((_, bit) => token.flags & 1 << bit),
+      },
+    };
+  }
+
   function request({ session, path, version, start, end }) {
     const reply = { type: 'semanticTokens', session, path, version, legend: [], data: [] };
     return queries.request(reply, async (doc, token) => {
@@ -154,7 +190,7 @@ export function createSemanticTokens({ ext, docs, activate, providers, send, con
       for (const [event, owner] of events) if (owner === handle) events.delete(event);
       refresh();
     },
-    request, cancel, refresh, api, setTheme: grammars.setTheme,
+    request, inspect, cancel, refresh, api, setTheme: grammars.setTheme,
     dismiss, invalidate,
     async execute(id, resource, range) {
       const uri = URI.revive(resource);

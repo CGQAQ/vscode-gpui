@@ -2,6 +2,7 @@
 //! bind arbitrary commands to the user's keystrokes.
 use super::*;
 use gpui::KeyBindingContextPredicate as Predicate;
+mod names;
 pub(in crate::workbench) mod shortcuts;
 
 #[derive(Default)]
@@ -638,6 +639,22 @@ impl Bindings {
             .rev()
             .find(|r| !r.remove && matches(&r.shortcut.strokes) && r.applies(ctx))
             .map(|r| &r.shortcut)
+    }
+
+    /// The shortcut that `matched` finds, with its condition.
+    pub(super) fn matched_rule(
+        &self,
+        ctx: &Keys,
+        matches: impl Fn(&[KeybindingKeystroke]) -> bool,
+    ) -> Option<(&Shortcut, Option<&Predicate>)> {
+        let found = self.matched(ctx, matches)?;
+        let rule = self.0.iter().find(|r| std::ptr::eq(&r.shortcut, found))?;
+        Some((found, rule.when.as_ref()))
+    }
+
+    pub(super) fn count(&self, matches: impl Fn(&[KeybindingKeystroke]) -> bool) -> usize {
+        let rules = self.0.iter().filter(|r| !r.remove);
+        rules.filter(|r| matches(&r.shortcut.strokes)).count()
     }
 
     pub(super) fn removed(&self, ctx: &Keys, shortcut: &Shortcut) -> bool {

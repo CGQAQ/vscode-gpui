@@ -5,6 +5,7 @@ use super::*;
 use gpui::{App, EntityId, WeakEntity};
 use gpui_kit::component::input::{DocumentColorProvider, InlayHintProvider, Rope, RopeExt};
 use lsp_types::{ColorInformation, InlayHint, Position};
+pub(super) use semantic::named_style;
 use std::{collections::HashMap, ops::Range, rc::Rc};
 
 struct Request<T> {

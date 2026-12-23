@@ -71,7 +71,7 @@ pub(super) enum Part {
 
 impl Part {
     /// The order in which F6 goes around the window.
-    const RING: [Self; 6] = [
+    pub const RING: [Self; 6] = [
         Self::Editor,
         Self::Panel,
         Self::Secondary,
@@ -238,7 +238,7 @@ pub(super) enum Container {
 }
 
 impl Workbench {
-    fn part_visible(&self, part: Part) -> bool {
+    pub(super) fn part_visible(&self, part: Part) -> bool {
         match part {
             Part::Editor => !self.panel_maximized(),
             Part::Panel => self.bottom_visible,

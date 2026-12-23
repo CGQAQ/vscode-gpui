@@ -1,6 +1,9 @@
 //! All built-in and contributed keys in the form of keybindings.json.
 use super::*;
-use std::collections::{BTreeSet, HashMap};
+use std::{
+    collections::{BTreeSet, HashMap},
+    sync::LazyLock,
+};
 
 /// Commands that are known by another name in VS Code.
 const NAMES: &str = "\
@@ -88,15 +91,18 @@ fn padded(key: &str) -> String {
     format!("{:<24}", json!(key).to_string() + ",")
 }
 
+/// The name of a native command in VS Code.
+pub(in crate::workbench) fn known_name(id: &str) -> &str {
+    static ALL: LazyLock<HashMap<&str, &str>> = LazyLock::new(|| {
+        (NAMES.split_whitespace())
+            .filter_map(|name| Some((alias(name)?, name)))
+            .collect()
+    });
+    ALL.get(id).copied().unwrap_or(id)
+}
+
 fn document(rows: &[Row], os: OperatingSystem) -> String {
-    let names: HashMap<_, _> = (NAMES.split_whitespace())
-        .filter_map(|name| Some((alias(name)?, name)))
-        .collect();
-    let name = |id: &'_ str| {
-        names
-            .get(id)
-            .map_or_else(|| id.to_owned(), |name| name.to_string())
-    };
+    let name = |id: &str| known_name(id).to_owned();
     let indent = " ".repeat(37);
     let mut keys = vec![];
     let mut bound = BTreeSet::new();

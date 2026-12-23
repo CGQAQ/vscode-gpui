@@ -456,6 +456,12 @@ export async function setup(workspace, roots, report) {
   defaults['workbench.tips.enabled'] = true;
   defaults['workbench.reduceMotion'] = 'auto';
   defaults['workbench.editor.openPositioning'] = 'right';
+  Object.assign(defaults, {
+    'screencastMode.verticalOffset': 20, 'screencastMode.fontSize': 56, 'screencastMode.keyboardOverlayTimeout': 800,
+    'screencastMode.keyboardOptions': { showKeys: true, showKeybindings: true, showCommands: true,
+      showCommandGroups: false, showSingleEditorCursorMoves: true },
+    'screencastMode.mouseIndicatorColor': '#FF0000', 'screencastMode.mouseIndicatorSize': 20,
+  });
   defaults['zenMode.fullScreen'] = true;
   defaults['zenMode.centerLayout'] = true;
   defaults['zenMode.showTabs'] = 'multiple';

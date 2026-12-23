@@ -175,6 +175,22 @@ impl Workbench {
         query.selected_range() == (end..end)
     }
 
+    /// What an open list does with a key, for the tools that explain keys.
+    pub(in crate::workbench) fn key_in_list(
+        &self,
+        key: &Keystroke,
+        cx: &App,
+    ) -> Option<&'static str> {
+        let mac = cx.platform_info().os == OperatingSystem::Mac;
+        self.picker.as_ref()?;
+        if key.key == "escape" && !key.modifiers.modified() {
+            return Some("quickInput.hide");
+        }
+        command(key, mac).filter(|id| {
+            *id != "quickInput.acceptInBackground" || self.at_text_end(cx) && self.stays_open()
+        })
+    }
+
     /// Keys that lists know. The others follow later.
     pub(in crate::workbench) fn quick_key(
         &mut self,

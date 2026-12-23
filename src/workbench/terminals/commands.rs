@@ -762,6 +762,10 @@ impl Workbench {
 pub(in crate::workbench) struct Keys(Vec<(&'static str, String)>);
 
 impl Keys {
+    pub fn all(&self) -> &[(&'static str, String)] {
+        &self.0
+    }
+
     pub fn get(&self, key: &str) -> Option<&str> {
         let found = self.0.iter().find(|(name, _)| *name == key);
         found.map(|(_, value)| value.as_str())

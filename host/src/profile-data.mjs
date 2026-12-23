@@ -140,6 +140,8 @@ const ranges = new Map([
   ['scm.repositories.visible', [0, 100]], ['scm.graph.pageSize', [1, 1000]],
   ['debug.console.maximumLines', [1, 1000000]],
   ['git.inputValidationLength', [0, 65535]], ['git.inputValidationSubjectLength', [0, 65535]],
+  ['screencastMode.verticalOffset', [0, 90]], ['screencastMode.fontSize', [20, 100]],
+  ['screencastMode.keyboardOverlayTimeout', [500, 5000]], ['screencastMode.mouseIndicatorSize', [20, 100]],
   ['notebook.output.fontSize', [0, 100]], ['notebook.output.lineHeight', [0, 100]],
   ['notebook.markup.fontSize', [0, 100]], ['notebook.markdown.lineHeight', [0, 100]],
   ['notebook.output.textLineLimit', [1, 10000]],

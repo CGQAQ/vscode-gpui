@@ -23,6 +23,7 @@ import { createDocumentHighlights } from './document-highlights.mjs';
 import { createDocumentColors } from './document-colors.mjs';
 import { createGrammars } from './textmate.mjs';
 import { createSemanticTokens } from './semantic-tokens.mjs';
+import { createTokenInspector } from './inspect.mjs';
 import { createSyntaxTokens } from './syntax-tokens.mjs';
 import { createFolding } from './folding.mjs';
 import { createCodeLenses } from './code-lenses.mjs';
@@ -298,6 +299,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
       return docs.get(uri.fsPath) ?? diffDocuments.get(uri.fsPath);
     },
   });
+  const inspectTokens = createTokenInspector({ docs: texts, grammars, semanticTokens, send });
   const folding = createFolding(context);
   const codeLenses = createCodeLenses({ ...context, configuration, execute });
   const inlayHints = createInlayHints({ ...context, configuration });
@@ -1007,7 +1009,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     },
     save, open, completions, inline, signatures, documentSymbols, workspaceSymbols,
     documentColors,
-    semanticTokens,
+    semanticTokens, inspectTokens,
     folding, codeLenses, syntaxScopes,
     selectionRanges, inlayHints, documentHighlights, documentLinks, snippetCommands, language, cancelLookup, hovers, codeActions, hierarchies, renameSuggestions, linkedEditing, api, runApi,
     cancelQueries() {

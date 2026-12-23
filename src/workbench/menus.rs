@@ -1,6 +1,7 @@
 //! Native commands and shortcuts contributed by Code - OSS extensions.
 mod explorer;
 mod notebook_toolbar;
+pub(super) mod pressed;
 mod scm;
 mod title;
 mod tree;
@@ -183,6 +184,11 @@ impl Contributions {
                 return;
             }
             let _ = owner.update(cx, |wb, cx| {
+                if wb.developer_key(event, window, cx) {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    return;
+                }
                 // A recorder must consume the chord before text input, user
                 // rules, extension commands or the global keymap can see it.
                 let written = shifted::written(&event.keystroke, cx);

@@ -14,8 +14,9 @@ mod profile;
 mod rows;
 mod transfer;
 mod view;
+pub(in crate::workbench) use defaults::known_name;
 pub(in crate::workbench) use define::{DEFINE, Define};
-pub(super) use rows::extra_keys;
+pub(in crate::workbench::menus) use rows::extra_keys;
 
 pub(in crate::workbench) const OPEN: &str = "workbench.action.openGlobalKeybindings";
 

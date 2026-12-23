@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.431.0
+
+**Developer: Inspect Editor Tokens and Scopes** opens a card at the cursor. It has the language, colors and contrast of a token, what extensions say about it, its TextMate scopes with the rule of the theme, and its place in the syntax tree.
+**Developer: Inspect Context Keys** lists what `when` conditions can ask for in the part of the window that you click.
+**Developer: Toggle Keyboard Shortcuts Troubleshooting** logs which shortcut each key found, under which condition and from where.
+**Developer: Toggle Screencast Mode** shows keys, commands and mouse clicks over the window. Six `screencastMode.*` settings change the text, its size and place, how long it stays and the circle around the mouse.
+**Developer: Log Storage Database Contents** and **Developer: Log Working Copies** list what is stored for extensions and which files have changes. Stored values stay out of the log.
+**Developer: Startup Performance** is now a document that covers the window and the extension host, with a table of what each extension took.
+The guide to [tools for extension authors](docs/developer-tools.md) explains them.
+
 ## 0.430.0
 
 The status bar shows the project of a JavaScript or TypeScript file and the version of TypeScript behind `{}`. Open the project's file or choose another version there.

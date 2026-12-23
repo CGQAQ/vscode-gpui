@@ -74,10 +74,11 @@ fn text_of(value: &Value) -> String {
 }
 
 impl Workbench {
-    fn show_text(
+    pub(in crate::workbench) fn show_text(
         &mut self,
         uri: &str,
         title: &str,
+        language: &str,
         text: String,
         w: &mut Window,
         cx: &mut Context<Self>,
@@ -99,7 +100,7 @@ impl Workbench {
             writable: false,
             request_id: None,
             label,
-            language_id: "jsonc".into(),
+            language_id: language.into(),
             text,
             version,
             anchor: None,
@@ -115,12 +116,12 @@ impl Workbench {
             .collect();
         toc::sort(&mut items, "");
         let text = settings(&items);
-        self.show_text(SETTINGS, "defaultSettings.jsonc", text, w, cx);
+        self.show_text(SETTINGS, "defaultSettings.jsonc", "jsonc", text, w, cx);
     }
 
     pub(super) fn show_default_keys(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let text = self.default_shortcuts(cx);
-        self.show_text(KEYS, "Default Keybindings", text, w, cx);
+        self.show_text(KEYS, "Default Keybindings", "jsonc", text, w, cx);
     }
 }
 

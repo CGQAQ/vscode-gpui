@@ -353,6 +353,25 @@ impl Store {
     }
 }
 
+impl Store {
+    /// The names and kinds of what has a draft in the recovery files.
+    pub(super) fn backups(&self) -> Vec<(String, &'static str)> {
+        let snapshot: Option<Snapshot> =
+            (fs::read(&self.path).ok()).and_then(|bytes| serde_json::from_slice(&bytes).ok());
+        let entries = snapshot.iter().flat_map(|all| all.panes.iter().flatten());
+        let drafts =
+            (entries.filter(|entry| entry.draft.is_some())).map(|entry| match &entry.path {
+                Some(path) => (path.display().to_string(), "files"),
+                None => ("Untitled".to_owned(), "untitled"),
+            });
+        let custom = self.custom_drafts().unwrap_or_default();
+        let custom = custom
+            .iter()
+            .map(|d| (d.path.display().to_string(), "custom"));
+        drafts.chain(custom).collect()
+    }
+}
+
 // Provider IDs can contain private data. Never put them in the workspace,
 // tab history, or ordinary session snapshots. Reuse the exclusive session
 // lock and commit each checkpoint before the provider retires its old copy.

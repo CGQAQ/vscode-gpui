@@ -401,6 +401,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = editor_windows_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_DEVELOPER_PROBE").is_some() {
+        let launch = developer_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_TAB_FOCUS_PROBE").is_some() {
         let launch = tab_focus_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1583,6 +1587,8 @@ mod debug_session_probe;
 mod debug_terminal_probe;
 #[path = "smoke/debug_values.rs"]
 mod debug_values_probe;
+#[path = "smoke/developer.rs"]
+mod developer_probe;
 #[path = "smoke/edit_sequence.rs"]
 mod edit_sequence_probe;
 #[path = "smoke/editor_commands.rs"]
@@ -2376,6 +2382,10 @@ async fn exercise(
         editor_windows_probe::exercise(&view, cx, &root, draw, key).await;
         return;
     }
+    if std::env::var_os("CODE_GPUI_DEVELOPER_PROBE").is_some() {
+        developer_probe::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
     if std::env::var_os("CODE_GPUI_TAB_FOCUS_PROBE").is_some() {
         tab_focus_probe::exercise(&view, cx, &root, draw, key).await;
         return;
@@ -2654,9 +2664,12 @@ async fn exercise(
             Some(Picker::Extension{items:Some(items), ..}) if items.iter().any(|r| r.label == "Code loading")));
         key(cx, "escape");
         command(cx, "perfview.show");
-        wait_until!(view, cx, |app: &Workbench, _: &App| matches!(&app.picker,
-            Some(Picker::Extension{items:Some(items), ..}) if items.iter().any(|r| r.label == "code/extHost/ready")));
-        key(cx, "escape");
+        wait_until!(
+            view,
+            cx,
+            |app: &Workbench, _: &App| matches!(app.tabs.get(app.active),
+            Some(Tab::Virtual(doc)) if doc.text.contains("code/extHost/ready") && doc.text.contains(id))
+        );
         println!(
             "Verified extension activation, the running extensions picker and host startup timings."
         );
