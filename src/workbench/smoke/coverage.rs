@@ -34,11 +34,14 @@ pub(super) async fn exercise(
             && app.coverage.probe(cx)
                 == Some((
                     vec![(0, 7, false), (1, 0, true), (2, 1, true), (3, 2, false)],
-                    2,
+                    if app.coverage.inline { 5 } else { 0 },
                 ))
     };
     command(cx, "testing.coverageAll");
     wait_until!(view, cx, unit);
+    draw(cx, "test-coverage-lines");
+    command(cx, coverage::INLINE);
+    view.read_with(cx, |app, cx| assert!(app.coverage.inline && unit(app, cx)));
     draw(cx, "test-coverage");
     for (id, line) in [
         (coverage::NEXT, 1),
@@ -124,14 +127,14 @@ pub(super) async fn exercise(
     }
     wait_until!(view, cx, |app: &Workbench, cx: &App| app.coverage.rows
         == [0, 1]
-        && app.coverage.probe(cx) == Some((vec![(2, 4, false)], 0))
+        && app.coverage.probe(cx) == Some((vec![(2, 4, false)], 1))
         && app
             .output
             .iter()
             .any(|s| s.contains("\"testCancelled\":true")));
     select(cx, "Unit", &file.with_file_name("other.js"));
     wait_until!(view, cx, |app: &Workbench, cx: &App| app.coverage.probe(cx)
-        == Some((vec![(0, 6, false)], 0)));
+        == Some((vec![(0, 6, false)], 1)));
     command(cx, coverage::FILTER_EDITOR);
     view.read_with(cx, |app, _| {
         assert_eq!(app.choices.len(), 2);
@@ -140,7 +143,7 @@ pub(super) async fn exercise(
     key(cx, "escape");
     select(cx, "Unit", file);
     wait_until!(view, cx, |app: &Workbench, cx: &App| app.coverage.probe(cx)
-        == Some((vec![(2, 4, false)], 0)));
+        == Some((vec![(2, 4, false)], 1)));
     command(cx, coverage::FILTER);
     for ch in ["a", "l", "l", "enter"] {
         key(cx, ch);
@@ -148,7 +151,7 @@ pub(super) async fn exercise(
     wait_until!(view, cx, unit);
     select(cx, "Integration", file);
     wait_until!(view, cx, |app: &Workbench, cx: &App| app.coverage.probe(cx)
-        == Some((vec![(1, 0, true)], 0)));
+        == Some((vec![(1, 0, true)], 1)));
     select(cx, "Unit", file);
     wait_until!(view, cx, unit);
     command(cx, coverage::FILTER);

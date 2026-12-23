@@ -113,6 +113,17 @@ fn the_tree_has_the_newest_run_and_older_ones_below() {
     assert_eq!(rows(&tree), newest);
     assert_eq!(tree.subject(4, &runs), Some(message("a", "one", 0)));
     assert_eq!(tree.subject(1, &runs), Some(message("a", "two", 0)));
+    // Coverage has a row of its own, once the task is done.
+    let task = |running| json!([{"name": "Node tests", "running": running, "coverage": true}]);
+    for (running, shown) in [(true, false), (false, true)] {
+        runs.apply(
+            vec![patch(json!({"running": false, "tasks": task(running)}))],
+            &[],
+        );
+        tree.rebuild(&runs);
+        assert_eq!(rows(&tree)[1].1 == "coverage-a/0", shown);
+    }
+    runs.apply(vec![patch(json!({"running": false}))], &[]);
 
     // A new run takes the place at the top.
     runs.apply(

@@ -8,6 +8,8 @@ pub(in crate::workbench) enum Kind {
     Older(usize),
     Run(usize),
     Task(usize, usize),
+    /// Opens or closes the coverage of the newest run.
+    Coverage,
     /// A test with one message takes only one row.
     Test {
         run: usize,
@@ -96,6 +98,15 @@ impl Tree {
                     depth: 0,
                     open: Some(open),
                 });
+                let done = &runs[ix].tasks[task];
+                if open && done.coverage && !done.running {
+                    rows.push(Row {
+                        kind: Kind::Coverage,
+                        key: format!("coverage-{key}"),
+                        depth: 1,
+                        open: None,
+                    });
+                }
                 if open {
                     self.tests(runs, ix, task, 1, &mut rows);
                 }
@@ -254,7 +265,7 @@ impl Tree {
     /// a test than its output.
     pub fn subject(&self, ix: usize, runs: &[Run]) -> Option<Subject> {
         let (run, task, test, message) = match self.rows.get(ix)?.kind {
-            Kind::Older(_) => return None,
+            Kind::Older(_) | Kind::Coverage => return None,
             Kind::Run(run) => (run, 0, None, None),
             Kind::Task(run, task) => (run, task, None, None),
             Kind::Test {

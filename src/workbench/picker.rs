@@ -32,6 +32,7 @@ pub(super) enum Picker {
     Breakpoint(debug::BreakpointEdit),
     Debug(debug::DebugInput),
     Coverage(coverage::Menu),
+    CoverageOrder,
     Modes(Vec<String>),
     Encoding(encoding::Menu),
     Settings(Box<settings::commands::Menu>),
@@ -132,6 +133,7 @@ impl Picker {
             Self::Breakpoint(edit) => edit.prompt(),
             Self::Debug(input) => input.prompt(),
             Self::Coverage(_) => "Filter Coverage by Test",
+            Self::CoverageOrder => "Sort the Test Coverage view...",
             Self::Encoding(menu) => menu.prompt(),
             Self::Settings(menu) => menu.prompt(),
             Self::Eol(_) => "Select End of Line Sequence",
@@ -624,6 +626,11 @@ impl Workbench {
                 }
             }
             Picker::Coverage(menu) => menu.choices(add),
+            Picker::CoverageOrder => {
+                for (index, (_, name, detail)) in coverage::Order::ALL.iter().enumerate() {
+                    add(index, name, detail);
+                }
+            }
             Picker::DebugConsoles(items) => {
                 for (index, (_, label, detail)) in items.iter().enumerate() {
                     add(index, label, detail);
@@ -753,6 +760,7 @@ impl Workbench {
         self.choices = list;
         let active = match picker {
             Picker::Coverage(_) if query.is_empty() => Some(self.coverage.active_choice()),
+            Picker::CoverageOrder if query.is_empty() => Some(self.coverage.order.index()),
             Picker::TerminalProfile(menu) if query.is_empty() => menu.current(),
             Picker::Encoding(menu) if query.is_empty() => menu.current(),
             Picker::Eol(menu) if query.is_empty() => Some(menu.current()),
@@ -1051,6 +1059,11 @@ impl Workbench {
             Picker::Coverage(menu) => {
                 if let Some(index) = item {
                     self.choose_coverage_test(menu, index, cx);
+                }
+            }
+            Picker::CoverageOrder => {
+                if let Some(index) = item {
+                    self.sort_coverage(index, cx);
                 }
             }
             Picker::DebugConsoles(items) => {

@@ -19,26 +19,45 @@ function position(line, column) {
   }
 }
 
+function place(loc) {
+  if (!loc || typeof loc !== 'object') return;
+  const range = 'startLineNumber' in loc;
+  const start = range ? position(loc.startLineNumber, loc.startColumn) : position(loc.lineNumber, loc.column);
+  const end = range ? position(loc.endLineNumber, loc.endColumn) : start;
+  if (!start || !end || end.line < start.line || (end.line === start.line && end.character < start.character)) return;
+  return { start, end };
+}
+
+function sums(value) {
+  const covered = hits(value?.covered);
+  const total = hits(value?.total);
+  if (covered !== undefined && total !== undefined && covered <= total) return { covered, total };
+}
+
 function entries(details) {
   if (!Array.isArray(details) || details.length > 50_000) return;
   const result = [];
   let branches = 0;
   for (const detail of details) {
     if (detail?.type !== DetailType.Statement && detail?.type !== DetailType.Declaration) continue;
-    const loc = detail.location;
+    const where = place(detail.location);
     const count = hits(detail.count);
-    if (!loc || typeof loc !== 'object' || count === undefined) continue;
-    const range = 'startLineNumber' in loc;
-    const start = range ? position(loc.startLineNumber, loc.startColumn) : position(loc.lineNumber, loc.column);
-    const end = range ? position(loc.endLineNumber, loc.endColumn) : start;
-    if (!start || !end || end.line < start.line || (end.line === start.line && end.character < start.character)) continue;
-    let missedBranches = 0;
+    if (!where || count === undefined) continue;
+    const declaration = detail.type === DetailType.Declaration;
+    const arms = [];
     if (Array.isArray(detail.branches)) {
       branches += detail.branches.length;
       if (branches > 200_000) return;
-      for (const branch of detail.branches) if (hits(branch?.count) === 0) missedBranches++;
+      for (const branch of detail.branches) {
+        const count = hits(branch?.count);
+        if (count === undefined) continue;
+        // Without a place of its own, a branch belongs to the end.
+        const own = place(branch.location);
+        arms.push({ ...own ?? { start: where.end, end: where.end, point: true }, count });
+      }
     }
-    result.push({ start, end, count, declaration: detail.type === DetailType.Declaration, missedBranches });
+    result.push({ ...where, count, declaration, missedBranches: arms.filter(arm => !arm.count).length, arms,
+      ...declaration && { name: String(detail.name ?? '').slice(0, 256).replace(/[\x00-\x1f]/g, ' ').toWellFormed() } });
   }
   return result;
 }
@@ -76,18 +95,30 @@ function testIndex(result) {
 
 export function editorCoverage({ api, send, controllers, history }) {
   let run;
-  let pending;
-  function cancel() {
-    const previous = pending;
-    pending = undefined;
+  // The editor waits for one file. Each file that is open in the view waits
+  // on its own.
+  const pending = new Map();
+  function cancel(slot = '') {
+    const previous = pending.get(slot);
+    pending.delete(slot);
     previous?.source.dispose(true);
     clearTimeout(previous?.timer);
   }
+  function hide() {
+    for (const slot of [...pending.keys()]) cancel(slot);
+    if (run?.shown) send({ type: 'testCoverage', files: [] });
+    if (run) run.shown = false;
+  }
   function clear() {
-    cancel();
-    const visible = run?.published;
+    hide();
     run = undefined;
-    if (visible) send({ type: 'testCoverage', files: [] });
+  }
+  function show() {
+    reconcile();
+    if (!run?.published || run.shown) return Boolean(run?.shown);
+    run.shown = true;
+    send({ type: 'testCoverage', files: run.published.files, tests: run.published.tests });
+    return true;
   }
   function begin(id, options) {
     clear();
@@ -108,9 +139,8 @@ export function editorCoverage({ api, send, controllers, history }) {
     const uri = URI.revive(coverage.uri);
     if (uri?.scheme !== 'file' || uri.authority || uri.query || uri.fragment) return;
     const path = uri.fsPath;
-    const { covered, total } = coverage.statement ?? {};
-    if (!isAbsolute(path) || /[\x00-\x1f]/.test(path) || path.length > 4096 ||
-        hits(covered) === undefined || hits(total) === undefined || covered > total) return;
+    const statements = sums(coverage.statement);
+    if (!isAbsolute(path) || /[\x00-\x1f]/.test(path) || path.length > 4096 || !statements) return;
     const key = JSON.stringify([task, path]);
     const previous = run.reports.get(key);
     if (!previous && (run.reports.size >= 4096 || run.bytes + path.length > 512_000)) return;
@@ -134,8 +164,9 @@ export function editorCoverage({ api, send, controllers, history }) {
     run.linkBytes += linkBytes;
     run.reports.set(key, { coverageId: coverage.id, testIds, linkBytes, file: {
       id: randomUUID(), path, task: String(name ?? '').slice(0, 128).toWellFormed(),
-      covered: Number(covered), total: Number(total),
+      ...statements, branches: sums(coverage.branch), functions: sums(coverage.declaration),
     } });
+    return true;
   }
   function finish(id, cancelled) {
     reconcile();
@@ -150,35 +181,37 @@ export function editorCoverage({ api, send, controllers, history }) {
       files.push({ ...file, tests: included });
     }
     run.reports.clear();
-    run.published = true;
+    run.published = { files, tests };
     run.testIds = ids;
-    send({ type: 'testCoverage', files, tests });
+    show();
   }
-  async function load(id, request, test) {
+  async function load(id, request, test, view = false) {
     reconcile();
-    const file = run?.files.get(id);
+    const file = run?.shown && run.files.get(id);
     if (!file || !Number.isSafeInteger(request) || request < 0) return;
     if (test != null && !file.included.has(test)) return;
     const testId = test == null ? undefined : run.testIds[test];
-    cancel();
+    const slot = view ? id : '';
+    cancel(slot);
     const source = new CancellationTokenSource();
-    const current = pending = { source };
+    const current = { source };
+    pending.set(slot, current);
     const reply = (items, error) => {
-      if (pending !== current) return;
-      pending = undefined;
+      if (pending.get(slot) !== current) return;
+      pending.delete(slot);
       clearTimeout(current.timer);
       source.dispose(Boolean(error));
-      send({ type: 'testCoverageDetails', id, request, test, entries: items ?? [], error });
+      send({ type: 'testCoverageDetails', id, request, test, view, entries: items ?? [], error });
     };
     current.timer = setTimeout(() => reply(undefined, 'Coverage provider timed out.'), 30000);
     try {
       const details = await api.$getCoverageDetails(file.coverageId, testId, source.token);
-      if (pending !== current) return;
+      if (pending.get(slot) !== current) return;
       const items = entries(details ?? []);
       reply(items, items ? undefined : 'Coverage details exceed the editor limit.');
     } catch {
       reply(undefined, 'The extension could not load coverage for this file.');
     }
   }
-  return { begin, report, finish, reconcile, load, cancel, clear };
+  return { begin, report, finish, reconcile, load, cancel, clear, hide, show };
 }

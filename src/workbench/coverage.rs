@@ -1,16 +1,23 @@
 //! File summaries are cheap. Resolve one matching task's details only while
 //! a clean native source editor is active. Tie every response to that exact
 //! run, document version and request, independently of Test Explorer history.
+mod commands;
 mod filter;
 mod hits;
+mod sums;
+mod tree;
 use super::*;
+pub(super) use commands::{handles, needs_coverage};
 use document::Stamp;
 pub(super) use filter::Menu;
 use gpui::App;
-use gpui_kit::component::input::{LineDecorationCollection, TextDecorationCollection};
-use hits::Hits;
-use host::testing::{CoverageDetails, CoverageFile, CoverageTest};
+use gpui_kit::component::input::TextDecorationCollection;
+pub(super) use hits::{Hits, Part, Place, tint};
+use host::testing::{CoverageCount, CoverageDetails, CoverageEntry, CoverageFile, CoverageTest};
 use std::rc::Rc;
+pub(super) use sums::{Grade, Limits, Method, Sums, part, percent};
+use tree::Functions;
+pub(super) use tree::{Kind, Order, Row, Tree};
 
 pub(super) const OPEN: &str = "testing.openCoverage";
 pub(super) const FILTER: &str = "testing.coverageFilterToTest";
@@ -19,6 +26,12 @@ pub(super) const CLEAR_FILTER: &str = "testing.clearCoverageFilter";
 pub(super) const CLOSE: &str = "testing.coverage.close";
 pub(super) const NEXT: &str = "testing.coverage.goToNextMissedLine";
 pub(super) const PREVIOUS: &str = "testing.coverage.goToPreviousMissedLine";
+pub(super) const INLINE: &str = "testing.toggleInlineCoverage";
+pub(super) const VIEW: &str = "workbench.view.testCoverage.focus";
+pub(super) const SORT: &str = "testing.coverageViewChangeSorting";
+pub(super) const COLLAPSE: &str = "testing.coverageViewCollapseAll";
+pub(super) const EXPLORER: &str = "testing.toggleCoverageInExplorer";
+pub(super) const TOOLBAR: &str = "testing.coverageToggleToolbar";
 
 pub(super) struct Report {
     pub file: CoverageFile,
@@ -38,12 +51,6 @@ struct Selection {
 #[cfg(feature = "smoke")]
 type ProbeHits = Vec<(usize, u64, bool)>;
 
-struct Overlay {
-    lines: LineDecorationCollection,
-    text: TextDecorationCollection,
-    hits: Rc<Hits>,
-}
-
 #[derive(Default)]
 pub(super) struct Coverage {
     pub files: Vec<Report>,
@@ -53,7 +60,16 @@ pub(super) struct Coverage {
     pub message: Option<String>,
     preferred: Option<String>,
     selection: Option<Selection>,
-    overlay: Option<Overlay>,
+    /// What ran in the file of the selection.
+    hits: Option<Rc<Hits>>,
+    /// Whether the text itself has colors too, and not only its lines.
+    pub inline: bool,
+    pub tree: Tree,
+    pub order: Order,
+    pub focus: Option<FocusHandle>,
+    pub scroll: UniformListScrollHandle,
+    /// Whether only the header of the view is shown.
+    pub closed: bool,
     loading: Option<Task<()>>,
     layers: BTreeMap<gpui::WeakEntity<EditorState>, TextDecorationCollection>,
     sequence: u64,
@@ -76,30 +92,75 @@ fn local_stamp(path: &Path) -> Option<Stamp> {
 }
 
 impl Coverage {
+    pub fn new(cx: &mut Context<Workbench>) -> Self {
+        Self {
+            focus: Some(cx.focus_handle().tab_stop(true)),
+            ..Default::default()
+        }
+    }
+
     pub fn selected(&self, id: &str) -> bool {
         self.selection.as_ref().is_some_and(|s| s.id == id)
     }
 
+    fn shows(&self, doc: &Document) -> bool {
+        self.selection.as_ref().is_some_and(|current| {
+            doc.version == current.version
+                && doc.editor.downgrade() == current.editor
+                && doc.path.as_ref() == Some(&current.path)
+        })
+    }
+
     pub fn label(&self, doc: &Document, cx: &App) -> Option<String> {
-        let current = self.selection.as_ref()?;
-        if doc.version != current.version
-            || doc.editor.downgrade() != current.editor
-            || doc.path.as_ref() != Some(&current.path)
-        {
-            return None;
-        }
+        let hits = self.hits.as_ref().filter(|_| self.shows(doc))?;
         let line = doc.current_selection(cx).1.line;
-        Some(self.overlay.as_ref()?.hits.lines.get(&line)?.label())
+        Some(hits.lines.get(&line)?.label())
+    }
+
+    /// What ran in an editor, if it shows that.
+    pub fn hits(&self, editor: &Entity<EditorState>) -> Option<&Rc<Hits>> {
+        let own = self.selection.as_ref()?.editor == editor.downgrade();
+        self.hits.as_ref().filter(|_| own)
+    }
+
+    /// The report of a document that shows its coverage.
+    pub fn report(&self, doc: &Document) -> Option<&CoverageFile> {
+        let id = &self.selection.as_ref().filter(|_| self.shows(doc))?.id;
+        let report = self.files.iter().find(|r| r.file.id == *id)?;
+        Some(&report.file)
+    }
+
+    pub fn is_open(&self) -> bool {
+        !self.files.is_empty()
+    }
+
+    /// Color the text or take the colors away.
+    pub(super) fn paint(&mut self, cx: &mut App) {
+        let Some(selection) = &self.selection else {
+            return;
+        };
+        let old = self.layers.get(&selection.editor);
+        let Some(hits) = self.hits.as_ref().filter(|_| self.inline) else {
+            if let Some(layer) = old {
+                layer.clear(cx);
+            }
+            return;
+        };
+        let marks = hits.highlights(cx);
+        if let Some(layer) = old {
+            layer.set(marks, cx);
+        } else if let Some(editor) = selection.editor.upgrade() {
+            let layer = editor.update(cx, |e, cx| e.create_decorations_collection(marks, cx));
+            self.layers.insert(selection.editor.clone(), layer);
+        }
     }
 
     fn hide(&mut self, cx: &mut App) {
         self.message = None;
+        self.hits = None;
+        self.paint(cx);
         self.selection = None;
         self.loading = None;
-        if let Some(overlay) = self.overlay.take() {
-            overlay.lines.dispose(cx);
-            overlay.text.clear(cx);
-        }
         self.layers.retain(|editor, _| editor.upgrade().is_some());
     }
 
@@ -107,6 +168,7 @@ impl Coverage {
         self.hide(cx);
         self.files.clear();
         self.rows.clear();
+        self.tree = Tree::default();
         self.tests = Rc::default();
         self.filter = None;
         self.preferred = None;
@@ -116,6 +178,7 @@ impl Coverage {
         let before = self.files.len();
         self.files.retain(|r| r.file.path != path);
         if before != self.files.len() {
+            self.tree.count(&self.files);
             self.update_rows();
         }
         if self.selection.as_ref().is_some_and(|s| s.path == path) {
@@ -128,20 +191,19 @@ impl Coverage {
 
     #[cfg(feature = "smoke")]
     pub fn probe_text(&self) -> TextDecorationCollection {
-        self.overlay.as_ref().unwrap().text.clone()
+        self.layers[&self.selection.as_ref().unwrap().editor].clone()
     }
 
     #[cfg(feature = "smoke")]
     pub fn probe(&self, cx: &App) -> Option<(ProbeHits, usize)> {
-        let overlay = self.overlay.as_ref()?;
+        let lines = &self.hits.as_ref()?.lines;
+        let layer = self.layers.get(&self.selection.as_ref()?.editor);
         Some((
-            overlay
-                .hits
-                .lines
+            lines
                 .iter()
                 .map(|(&i, l)| (i, l.hits, l.uncovered()))
                 .collect(),
-            overlay.text.get_ranges(cx).len(),
+            layer.map_or(0, |layer| layer.get_ranges(cx).len()),
         ))
     }
 }
@@ -178,6 +240,7 @@ impl Workbench {
                 }
                 app.coverage.files = reports;
                 app.coverage.tests = tests.into();
+                app.coverage.tree.count(&app.coverage.files);
                 app.coverage.update_rows();
                 app.sync_coverage(cx);
                 cx.notify();
@@ -248,6 +311,9 @@ impl Workbench {
     }
 
     pub(super) fn coverage_details(&mut self, details: CoverageDetails, cx: &mut Context<Self>) {
+        if details.view {
+            return self.coverage_functions(details, cx);
+        }
         let Some(current) = &self.coverage.selection else {
             return;
         };
@@ -319,24 +385,9 @@ impl Workbench {
                         return;
                     }
                 };
-                let editor = doc.editor.clone();
-                let lines = editor.update(cx, |e, cx| {
-                    e.create_line_decorations_collection(hits.clone(), cx)
-                });
-                let marks = hits.highlights(cx);
-                let text = if let Some(layer) = app.coverage.layers.get(&editor.downgrade()) {
-                    layer.set(marks, cx);
-                    layer.clone()
-                } else {
-                    let layer =
-                        editor.update(cx, |e, cx| e.create_decorations_collection(marks, cx));
-                    app.coverage
-                        .layers
-                        .insert(editor.downgrade(), layer.clone());
-                    layer
-                };
                 app.coverage.message = None;
-                app.coverage.overlay = Some(Overlay { lines, text, hits });
+                app.coverage.hits = Some(hits);
+                app.coverage.paint(cx);
             });
         }));
     }
@@ -372,49 +423,5 @@ impl Workbench {
             );
         }
         cx.notify();
-    }
-
-    pub(super) fn coverage_command(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
-        if matches!(id, FILTER | FILTER_EDITOR) {
-            return self.pick_coverage_test(id == FILTER_EDITOR, w, cx);
-        }
-        if id == CLEAR_FILTER {
-            return self.set_coverage_test(None, cx);
-        }
-        if id == CLOSE {
-            self.coverage.clear(cx);
-            self.test_action("closeCoverage", None, cx);
-            return;
-        }
-        if id == OPEN {
-            self.show_side(Sidebar::Testing, w, cx);
-            let first = self.coverage.visible().next().map(|r| r.file.id.clone());
-            if let Some(id) = first {
-                self.open_coverage(&id, w, cx);
-            } else if self.coverage.filter.is_some() {
-                self.message(
-                    "info",
-                    "No files remain for this test. Clear the coverage filter.",
-                    cx,
-                );
-            } else {
-                self.message("info", "Run tests with coverage first.", cx);
-            }
-            return;
-        }
-        let Some(overlay) = &self.coverage.overlay else {
-            return;
-        };
-        let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc) else {
-            return;
-        };
-        let row = doc.current_selection(cx).1.line;
-        if let Some(line) = overlay.hits.next(row, id == NEXT) {
-            let pos = Pos { line, character: 0 };
-            self.set_selection(self.active, pos, pos, cx);
-            self.focus_editor(w, cx);
-        } else {
-            self.message("info", "No uncovered lines in this file.", cx);
-        }
     }
 }

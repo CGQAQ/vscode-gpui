@@ -31,6 +31,7 @@ impl Coverage {
             })
             .map(|(index, _)| index)
             .collect();
+        self.list_rows();
     }
 
     pub(super) fn visible(&self) -> impl Iterator<Item = &Report> {
@@ -139,30 +140,36 @@ impl Workbench {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
-    fn sample() -> Coverage {
+    pub(in crate::workbench::coverage) fn report(id: &str, tests: Vec<usize>) -> Report {
         let stamp = Stamp::read(
             Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("Cargo.toml")
                 .as_path(),
         )
         .unwrap();
+        Report {
+            file: CoverageFile {
+                id: id.into(),
+                path: id.into(),
+                task: "Unit".into(),
+                covered: 3,
+                total: 4,
+                branches: None,
+                functions: None,
+                tests,
+            },
+            stamp,
+        }
+    }
+
+    fn sample() -> Coverage {
         let mut state = Coverage {
             files: [("one", vec![0, 2]), ("two", vec![1, 2]), ("other", vec![])]
                 .into_iter()
-                .map(|(id, tests)| Report {
-                    file: CoverageFile {
-                        id: id.into(),
-                        path: id.into(),
-                        task: "Unit".into(),
-                        covered: 3,
-                        total: 4,
-                        tests,
-                    },
-                    stamp,
-                })
+                .map(|(id, tests)| report(id, tests))
                 .collect(),
             tests: (0..3)
                 .map(|i| CoverageTest {

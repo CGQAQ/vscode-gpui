@@ -3969,7 +3969,30 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Test: Run All Tests with Coverage",
         "cmd-; cmd-shift-a",
     ),
+    (
+        "testing.coverageLastRun",
+        "Test: Rerun Last Run with Coverage",
+        "cmd-; cmd-shift-l",
+    ),
     (coverage::OPEN, "Test: Open Coverage", ""),
+    (
+        coverage::VIEW,
+        "Test Coverage: Focus on Test Coverage View",
+        "",
+    ),
+    (
+        coverage::INLINE,
+        "Test: Toggle Inline Coverage",
+        "cmd-; cmd-shift-i",
+    ),
+    (coverage::TOOLBAR, "Test: Toggle Test Coverage Toolbar", ""),
+    (coverage::EXPLORER, "Test: Toggle Coverage in Explorer", ""),
+    (coverage::SORT, "Test Coverage: Change Sort Order", ""),
+    (
+        coverage::COLLAPSE,
+        "Test Coverage: Collapse All Coverage",
+        "",
+    ),
     (coverage::FILTER, "Test: Filter Coverage by Test", ""),
     (
         coverage::FILTER_EDITOR,
@@ -3978,11 +4001,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     (coverage::CLEAR_FILTER, "Test: Clear Coverage Filter", ""),
     (coverage::CLOSE, "Test: Close Test Coverage", ""),
-    (coverage::NEXT, "Test: Go to Next Uncovered Line", ""),
+    (coverage::NEXT, "Test: Go to Next Uncovered Line", "alt-f9"),
     (
         coverage::PREVIOUS,
         "Test: Go to Previous Uncovered Line",
-        "",
+        "shift-alt-f9",
     ),
     ("testing.refreshTests", "Test: Refresh Tests", "cmd-; cmd-r"),
     (test_filter::FOCUS, "Test: Filter Tests", ""),
@@ -4653,6 +4676,7 @@ impl Workbench {
                 this.refresh_layer(|l| &mut l.tokens, true, cx);
             }
             this.repaint_gutters(cx);
+            this.coverage.paint(cx);
             this.refresh_highlights(true, cx);
             this.send_color_theme(cx);
             cx.notify();
@@ -4744,7 +4768,7 @@ impl Workbench {
             repl: repl::Repl::new(window, cx),
             comments: Default::default(),
             testing: Default::default(),
-            coverage: Default::default(),
+            coverage: coverage::Coverage::new(cx),
             git_task: None,
             explorer: explorer::Explorer::new(window, cx),
             tree_scroll: Default::default(),
@@ -4965,6 +4989,7 @@ impl Workbench {
                     | "failed"
                     | "debugAgain"
                     | "debugFailed"
+                    | "coverageAgain"
             ) {
                 self.coverage.clear(cx);
             }
@@ -5256,6 +5281,7 @@ impl Workbench {
             | "testing.reRunFailedFromLastRun"
             | "testing.debugLastRun"
             | "testing.debugFailedFromLastRun"
+            | "testing.coverageLastRun"
             | "testing.refreshTests" => {
                 self.show_side(Sidebar::Testing, window, cx);
                 let op = match cmd.0 {
@@ -5268,17 +5294,12 @@ impl Workbench {
                     "testing.reRunFailedFromLastRun" => "failed",
                     "testing.debugLastRun" => "debugAgain",
                     "testing.debugFailedFromLastRun" => "debugFailed",
+                    "testing.coverageLastRun" => "coverageAgain",
                     _ => "refresh",
                 };
                 self.test_action(op, None, cx);
             }
-            coverage::OPEN
-            | coverage::CLOSE
-            | coverage::NEXT
-            | coverage::PREVIOUS
-            | coverage::FILTER
-            | coverage::FILTER_EDITOR
-            | coverage::CLEAR_FILTER => self.coverage_command(cmd.0, window, cx),
+            id if coverage::handles(id) => self.coverage_command(id, window, cx),
             id if test_results::handles(id) => self.result_command(id, window, cx),
             test_filter::FOCUS => self.focus_test_filter(window, cx),
             "testing.clearTestResults" => self.test_action("clear", None, cx),

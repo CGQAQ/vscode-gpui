@@ -1,4 +1,4 @@
-# Test results
+# Test results and coverage
 
 Shortcuts are for Windows unless noted. On macOS use **⌘** for **Ctrl**. **Ctrl+; A** means: press **Ctrl+;**, let go, then press **A**.
 
@@ -15,6 +15,7 @@ Tests come from extensions. Open Testing with the flask in the Activity Bar. The
 | Ctrl+; Ctrl+L | Debug the last run |
 | Ctrl+; E | Rerun the tests that failed |
 | Ctrl+; Ctrl+E | Debug the tests that failed |
+| Ctrl+; Ctrl+Shift+L | Rerun the last run with coverage |
 | Ctrl+; Ctrl+X | Cancel the run |
 
 ## Read the results
@@ -61,6 +62,24 @@ The button next to the field adds and removes the words with `@`. It also has **
 
 While the filter has text, **Run All Tests** and its relatives run only the tests that it finds. A group that is closed stays closed, so open it to see its tests. The filter is kept with the window.
 
+## See what the tests ran
+
+Run tests with coverage to open **Test Coverage** below the tests. It lists the folders and files of the report. Each row shows how much of the code ran, in percent, and a bar each for statements, functions and branches. Rest the mouse on a row to read the numbers.
+
+Open a file with its arrow to see its functions. The ones that never ran are faint. Click a file or a function to go to it. The arrow keys, **Home**, **End** and **Enter** work here too.
+
+The buttons above the list show the files of one test, sort by location, by coverage or by name, and close all rows. The order is kept with the window. To close the coverage, use the last button, or **Close Test Coverage** in Test Results. **View Test Coverage** at the same place brings it back until you run tests again.
+
+The line numbers of a covered file are green for code that ran and red for code that didn't. Lines with both have stripes. The minimap shows this too, and the line above the text says how often the current line ran.
+
+| Key | Action |
+| --- | --- |
+| Ctrl+; Ctrl+Shift+I | Color the code itself too, or stop that |
+| Alt+F9 | Go to the next line that didn't run |
+| Shift+Alt+F9 | Go to the previous one |
+
+While coverage is open, Explorer shows the percentage of files and folders. **Test: Toggle Coverage in Explorer** hides it. **Test: Toggle Test Coverage Toolbar** adds a bar with all of these actions above covered files.
+
 ## Settings
 
 | Setting | Effect |
@@ -69,7 +88,14 @@ While the filter has text, **Run All Tests** and its relatives run only the test
 | `testing.automaticallyOpenPeekView` | Show a message in the code as soon as a test fails: `failureInVisibleDocument` only in files you see, `failureAnywhere` in any file. The default is `never` |
 | `testing.automaticallyOpenPeekViewDuringAutoRun` | Do this during a continuous run too |
 | `testing.resultsView.layout` | Put the list on the right with `treeRight` or on the left with `treeLeft` |
+| `testing.showCoverageInExplorer` | Show coverage in Explorer. On by default |
+| `testing.displayedCoveragePercent` | What the percentage counts: `totalCoverage` for statements, functions and branches together, `statement` for statements only, or `minimum` for the lowest of the three |
+| `testing.coverageBarThresholds` | From how many percent on a bar is `red`, `yellow` or `green`. The defaults are 0, 60 and 90 |
+| `testing.coverageToolbarEnabled` | Show the toolbar above covered files. Off by default |
+| `testing.coverageMinimapEnabled` | Show coverage in the minimap. On by default |
 
 ## Limits
 
 Each task of a run keeps the last megabyte of its output. The panel shows its last 3,000 lines. A message with more than 400 lines is cut, and a link opens all of it. A message in the code does not move when you add lines above it.
+
+Coverage colors the active editor only. It goes away for a file that you change, so run the tests again after saving. A file that several tasks report has a row for each of them, and the totals of folders and of Explorer count all of them.

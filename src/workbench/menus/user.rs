@@ -306,6 +306,7 @@ impl Keys {
                 .chain(wb.list_context(window))
                 .chain(wb.merge_context())
                 .chain(wb.crumb_context(window))
+                .chain(wb.coverage_context())
                 .collect(),
             merge_layout: wb.merge_layout(),
             diff: wb.diff_uri().is_some(),

@@ -76,7 +76,7 @@ impl Results {
     pub fn acts(&self, kind: Kind, spot: Spot) -> Vec<Act> {
         let mut acts = Vec::new();
         match kind {
-            Kind::Older(_) => {}
+            Kind::Older(_) | Kind::Coverage => {}
             Kind::Task(run, task) => {
                 let run = &self.runs[run];
                 acts.push(Act::Output);
@@ -251,6 +251,14 @@ impl Workbench {
             return;
         };
         tree.selected = Some(key.to_owned());
+        if tree.rows[ix].kind == Kind::Coverage {
+            let id = if self.coverage.is_open() {
+                coverage::CLOSE
+            } else {
+                coverage::OPEN
+            };
+            return self.coverage_command(id, window, cx);
+        }
         let subject = tree.subject(ix, runs);
         let group = !matches!(tree.rows[ix].kind, Kind::Test { .. } | Kind::Message { .. });
         if group {

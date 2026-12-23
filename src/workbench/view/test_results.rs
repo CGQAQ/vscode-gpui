@@ -27,11 +27,12 @@ const DOWN: char = '\u{ea9a}';
 const COLLAPSE: char = '\u{eac5}';
 const CLEAR: char = '\u{eabf}';
 const TREE: char = '\u{ebf4}';
+const REPORT: char = '\u{ec2e}';
 
 static MARKS: LazyLock<BTreeMap<char, Vec<u8>>> = LazyLock::new(|| {
     let all = [
         ERRORED, FAILED, PASSED, QUEUED, SKIPPED, UNSET, RERUN, DEBUG, OUTPUT, GO_TO, PLAY, HALT,
-        UP, DOWN, COLLAPSE, CLEAR, TREE,
+        UP, DOWN, COLLAPSE, CLEAR, TREE, REPORT,
     ];
     (all.into_iter())
         .filter_map(|ch| Some((ch, icons::codicon(ch)?)))
@@ -463,7 +464,10 @@ impl Workbench {
         let selected = tree.selected.as_ref() == Some(&row.key);
         let mut state = None;
         let mut past = false;
+        let open = self.coverage.is_open();
         let (label, description) = match row.kind {
+            Kind::Coverage if open => ("Close Test Coverage".to_owned(), String::new()),
+            Kind::Coverage => ("View Test Coverage".to_owned(), String::new()),
             Kind::Older(1) => ("1 older result".to_owned(), String::new()),
             Kind::Older(count) => (format!("{count} older results"), String::new()),
             Kind::Run(run) => {
@@ -533,6 +537,10 @@ impl Workbench {
                         })),
                 )
                 .children(state.map(|state| self.state_mark(state, cx)))
+                .when(row.kind == Kind::Coverage, |s| {
+                    let glyph = if open { icons::CLOSE } else { mark(REPORT) };
+                    s.child(icon(glyph, 16., colors.text))
+                })
                 .child(
                     div()
                         .flex_shrink_0()

@@ -153,6 +153,8 @@ fn main() -> Result<()> {
                         || id == "testing.toggleTestingPeekHistory"
                     {
                         Some("TestPeek")
+                    } else if id.starts_with("testing.coverage.goTo") {
+                        Some("CodeTextEditor")
                     } else if let Some(context) = workbench::diff_key_context(id) {
                         Some(context)
                     } else if id.starts_with("workbench.action.browser.") {

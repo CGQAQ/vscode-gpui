@@ -211,6 +211,7 @@ impl Workbench {
             })
             .when(entry.is_dir, |s| s.children(self.found_badge(&path, cx)))
             .map(|s| self.decorate_file_row(s, &path, "explorer", cx))
+            .children(self.coverage_badge(&path, cx))
             .when_some(badge, |s, text| {
                 s.child(label(text.to_string()).text_color(rgb(color)))
             })

@@ -2545,6 +2545,36 @@ const SETTINGS: &[Setting] = &[
         values: &["treeRight", "treeLeft"],
     },
     Setting {
+        key: "testing.showCoverageInExplorer",
+        title: "Testing · Show Coverage in Explorer",
+        help: "Show how much of each file and folder the tests ran in Explorer.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "testing.displayedCoveragePercent",
+        title: "Testing · Displayed Coverage Percent",
+        help: "Count statements, functions and branches together, only statements, or the lowest of the three.",
+        values: &["totalCoverage", "statement", "minimum"],
+    },
+    Setting {
+        key: THRESHOLDS,
+        title: "Testing · Coverage Bar Thresholds",
+        help: "From how many percent on the bars of test coverage are red, yellow and green.",
+        values: &[],
+    },
+    Setting {
+        key: "testing.coverageToolbarEnabled",
+        title: "Testing · Coverage Toolbar Enabled",
+        help: "Show a toolbar above files with test coverage.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "testing.coverageMinimapEnabled",
+        title: "Testing · Coverage Minimap Enabled",
+        help: "Show in the minimap which lines the tests ran.",
+        values: &["true", "false"],
+    },
+    Setting {
         key: "debug.openDebug",
         title: "Debug · Open Debug",
         help: "Choose when the Run and Debug view opens automatically.",
@@ -2847,6 +2877,7 @@ use settings::{Action, Page, Scope};
 
 /// Its value has one choice for each kind of text.
 const QUICK: &str = "editor.quickSuggestions";
+const THRESHOLDS: &str = "testing.coverageBarThresholds";
 
 pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
     SETTINGS
@@ -2880,6 +2911,7 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
                         "editor.unicodeHighlight.allowedLocales" => {
                             json!({"_os": true, "_vscode": true})
                         }
+                        THRESHOLDS => json!({"red": 0, "yellow": 60, "green": 90}),
                         _ => json!({}),
                     }),
                 kind: if choices.is_empty() {
@@ -2895,6 +2927,9 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
                             &["other", "comments", "strings"],
                             &["on", "inline", "off", "offWhenInlineCompletions"],
                         ),
+                        THRESHOLDS => {
+                            settings::collection::percent_schema(&["red", "yellow", "green"])
+                        }
                         _ => settings::collection::exclude_schema(),
                     }
                 }),

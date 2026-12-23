@@ -30,6 +30,8 @@ pub struct RunPatch {
 pub struct Task {
     pub name: String,
     pub running: bool,
+    #[serde(default)]
+    pub coverage: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -141,6 +143,12 @@ pub struct Item {
     pub duration: Option<f64>,
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+pub struct CoverageCount {
+    pub covered: u64,
+    pub total: u64,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct CoverageFile {
     pub id: String,
@@ -148,6 +156,10 @@ pub struct CoverageFile {
     pub task: String,
     pub covered: u64,
     pub total: u64,
+    #[serde(default)]
+    pub branches: Option<CoverageCount>,
+    #[serde(default)]
+    pub functions: Option<CoverageCount>,
     #[serde(default)]
     pub tests: Vec<usize>,
 }
@@ -165,7 +177,23 @@ pub struct CoverageEntry {
     pub end: crate::document::Pos,
     pub count: u64,
     pub declaration: bool,
+    /// Only declarations have one.
+    #[serde(default)]
+    pub name: String,
     pub missed_branches: u32,
+    #[serde(default)]
+    pub arms: Vec<CoverageArm>,
+}
+
+/// One branch of a statement.
+#[derive(Debug, Deserialize)]
+pub struct CoverageArm {
+    pub start: crate::document::Pos,
+    pub end: crate::document::Pos,
+    pub count: u64,
+    /// The report doesn't have its place, only the end of the statement.
+    #[serde(default)]
+    pub point: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -173,6 +201,9 @@ pub struct CoverageDetails {
     pub id: String,
     pub request: u64,
     pub test: Option<usize>,
+    /// Whether the Test Coverage view asked, and not the editor.
+    #[serde(default)]
+    pub view: bool,
     pub entries: Vec<CoverageEntry>,
     pub error: Option<String>,
 }

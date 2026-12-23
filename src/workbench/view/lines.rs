@@ -351,6 +351,32 @@ pub(in crate::workbench) fn over(
     .size_full()
 }
 
+/// Where the numbers are.
+pub(super) fn column(
+    editor: &EditorState,
+    lines: &Lines,
+    letters: &Letters,
+    w: &Window,
+) -> Option<(Pixels, Pixels)> {
+    let offset = editor.text_origin_offset()?;
+    if lines.numbers == LineNumbers::Off {
+        return None;
+    }
+    let style = TextStyle {
+        font_family: letters.font.family.clone(),
+        font_features: letters.font.features.clone(),
+        font_fallbacks: letters.font.fallbacks.clone(),
+        font_weight: letters.font.weight,
+        font_size: letters.size.into(),
+        ..Default::default()
+    };
+    let wanted = digits(editor.text().lines_len()).max(lines.least);
+    let (width, _) = GutterStyle::default().measure_line_numbers(wanted, &style, w);
+    let fold = if lines.folding { FOLD_COLUMN } else { 0. };
+    let right = editor.input_bounds().left() + offset - px(GAP + fold);
+    Some((right - width, right))
+}
+
 fn labels(
     editor: &EditorState,
     lines: &Lines,

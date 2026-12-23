@@ -339,4 +339,8 @@ export const nativeCommands = new Set([
   'workbench.scm.action.graph.revealCurrentHistoryItem', 'workbench.scm.action.graph.refresh',
   'workbench.scm.action.graph.setListViewMode', 'workbench.scm.action.graph.setTreeViewMode',
   'git.copyCommitId', 'git.copyCommitMessage',
+  'workbench.view.testCoverage.focus', 'testing.openCoverage', 'testing.coverage.close',
+  'testing.coverage.goToNextMissedLine', 'testing.coverage.goToPreviousMissedLine', 'testing.toggleInlineCoverage',
+  'testing.coverageViewChangeSorting', 'testing.coverageViewCollapseAll', 'testing.toggleCoverageInExplorer',
+  'testing.coverageToggleToolbar',
 ]);

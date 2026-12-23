@@ -3,6 +3,7 @@ mod change_marks;
 pub(super) mod comment_gutter;
 mod comment_threads_view;
 pub(super) mod control_layer;
+mod coverage_view;
 mod crumbs;
 pub(super) mod cursor_layer;
 mod debug;
@@ -1545,22 +1546,10 @@ impl Workbench {
                 let linked = matches!(tab, Tab::Linked(_));
                 let target = editor.entity_id();
                 let mut tests = vec![];
-                if !linked && self.coverage.editor_filter(doc) {
-                    tests.push(div().child(tool(
-                        coverage::FILTER_EDITOR,
-                        testing::FILTER,
-                        "Filter Coverage by Test in This Editor",
-                        cx,
-                    )));
-                    if let Some(test) = self.coverage.filtered_test() {
-                        tests.push(
-                            div()
-                                .max_w(px(150.))
-                                .truncate()
-                                .text_color(rgb(colors.link))
-                                .child(test.label.clone()),
-                        );
-                    }
+                let mut covered = None;
+                if !linked {
+                    tests = self.coverage_buttons(doc, cx);
+                    covered = self.coverage_toolbar(doc, cx);
                 }
                 if !linked && let Some(hit) = self.coverage.label(doc, cx) {
                     tests.push(div().text_color(rgb(colors.link)).child(hit));
@@ -1568,7 +1557,9 @@ impl Workbench {
                 let merge = self.merge_for(doc).filter(|_| !linked);
                 let area = match merge {
                     Some(_) => area,
-                    None => area.children(self.crumbs_view(group, &doc.title, tests, cx)),
+                    None => area
+                        .children(self.crumbs_view(group, &doc.title, tests, cx))
+                        .children(covered),
                 };
                 let text = {
                     div()

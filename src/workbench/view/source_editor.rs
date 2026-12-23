@@ -151,6 +151,7 @@ impl Workbench {
             .size_full()
             .when(review.is_some(), |s| s.pl(px(comment_gutter::WIDTH)))
             .child(lines::under(state, lines, !cursor.is_native()))
+            .children(self.coverage_gutter(state, lines, letters.clone()))
             .child(selection_layer::layer(
                 state,
                 letters.clone(),

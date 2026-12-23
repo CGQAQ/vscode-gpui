@@ -639,6 +639,11 @@ export async function setup(workspace, roots, report) {
   defaults['testing.automaticallyOpenPeekView'] = 'never';
   defaults['testing.automaticallyOpenPeekViewDuringAutoRun'] = false;
   defaults['testing.resultsView.layout'] = 'treeRight';
+  defaults['testing.showCoverageInExplorer'] = true;
+  defaults['testing.displayedCoveragePercent'] = 'totalCoverage';
+  defaults['testing.coverageBarThresholds'] = { red: 0, yellow: 60, green: 90 };
+  defaults['testing.coverageToolbarEnabled'] = false;
+  defaults['testing.coverageMinimapEnabled'] = true;
   defaults['debug.inlineValues'] = 'auto';
   defaults['debug.internalConsoleOptions'] = 'openOnFirstSessionStart';
   defaults['debug.openDebug'] = 'openOnDebugBreak';

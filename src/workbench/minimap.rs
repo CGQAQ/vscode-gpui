@@ -176,7 +176,11 @@ impl Workbench {
             })
             .unwrap_or(0);
         let changes = local
-            .map(|doc| self.gutters.minimap(doc, cx))
+            .map(|doc| {
+                let mut rows = self.coverage_minimap(&doc.editor, cx);
+                rows.extend(self.gutters.minimap(doc, cx));
+                rows
+            })
             .unwrap_or_default();
         let mut issues = Vec::new();
         if let Some(path) = path {

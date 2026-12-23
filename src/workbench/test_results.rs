@@ -161,6 +161,8 @@ pub(super) struct Memory {
     pub split: f32,
     pub filter: String,
     pub fuzzy: bool,
+    /// How the Test Coverage view is sorted.
+    pub coverage_order: coverage::Order,
 }
 
 impl Default for Memory {
@@ -170,6 +172,7 @@ impl Default for Memory {
             split: 0.5,
             filter: String::new(),
             fuzzy: false,
+            coverage_order: Default::default(),
         }
     }
 }

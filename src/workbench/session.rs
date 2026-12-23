@@ -729,6 +729,7 @@ impl Workbench {
             self.workspace.recall(memory, open_only);
         }
         self.sections.recall(state.sections);
+        self.coverage.order = state.testing.coverage_order;
         self.results.memory = state.testing;
         self.set_test_filter(&self.results.memory.filter.clone(), w, cx);
         self.recall_search(state.search);

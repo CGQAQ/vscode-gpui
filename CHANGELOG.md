@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.411.0
+
+**Test Coverage** now lists folders, files and functions instead of files only. Each row has its percentage and a bar for statements, functions and branches. Open a file to see its functions, and click one to go to it. Sort by location, coverage or name.
+
+The line numbers of a covered file are green for code that ran and red for code that didn't, and the minimap shows the same. Before, the code itself was always colored. **Ctrl+; Ctrl+Shift+I** colors it when you want that.
+
+Explorer shows the coverage of files and folders. An optional toolbar above the code has the totals of the file, the uncovered lines and the filter for one test.
+
+**Alt+F9** and **Shift+Alt+F9** go through the lines that didn't run. **Ctrl+; Ctrl+Shift+L** repeats the last run with coverage.
+
+You can close coverage and open it again from Test Results, until the next run.
+
+Coverage works with tools that count past the end of a line. Such code was left out before.
+
 ## 0.410.0
 
 **File > New File…** lists everything that you can create: a text file, and the kinds that extensions add. You can also type a name such as `notes.md` and choose its folder.

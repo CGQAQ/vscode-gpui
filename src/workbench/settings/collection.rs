@@ -89,6 +89,21 @@ pub(in crate::workbench) fn choice_schema(
     })
 }
 
+/// A map with fixed names and a number up to 100 for each.
+pub(in crate::workbench) fn percent_schema(names: &[&str]) -> Box<PreferenceCollection> {
+    let field = |name: &&str| Preference {
+        key: (*name).into(),
+        kind: "number".into(),
+        minimum: Some(0.),
+        maximum: Some(100.),
+        ..Default::default()
+    };
+    Box::new(PreferenceCollection {
+        fields: names.iter().map(field).collect(),
+        ..Default::default()
+    })
+}
+
 /// A map of texts.
 pub(in crate::workbench) fn text_schema() -> Box<PreferenceCollection> {
     Box::new(PreferenceCollection {

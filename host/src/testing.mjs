@@ -179,24 +179,26 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, s
     ['testing.startContinuousRunFromExtension', 'apiStart'], ['testing.stopContinuousRunFromExtension', 'apiStop'],
     ['testing.showHistory', 'history'],
     ['testing.clearTestResults', 'clear'], ['testing.reRunLastRun', 'rerun'], ['testing.debugLastRun', 'debugAgain'],
+    ['testing.coverageLastRun', 'coverageAgain'],
     ['testing.reRunFailedFromLastRun', 'failed'], ['testing.debugFailedFromLastRun', 'debugFailed'],
     ['testing.cancelRun', 'cancel'], ['testing.refreshTests', 'refresh'],
     ['testing.configureProfile', 'configureProfile'], ['testing.selectDefaultTestProfiles', 'defaultProfiles'],
   ]);
   const groups = new Map([['run', Group.Run], ['debug', Group.Debug], ['coverage', Group.Coverage]]);
 
-  async function action({ op, id, args, request: sequence, test }) {
-    if (op === 'coverageDetails') return editor.load(id, sequence, test);
+  async function action({ op, id, args, request: sequence, test, view }) {
+    if (op === 'coverageDetails') return editor.load(id, sequence, test, view === true);
     if (op === 'filterCoverage' || op === 'filterCoverageEditor') {
       return send({ type: 'testCoverageFilter', inEditor: op === 'filterCoverageEditor' });
     }
     if (op === 'cancelCoverage') return editor.cancel();
-    if (op === 'closeCoverage') return editor.clear();
+    if (op === 'closeCoverage') return editor.hide();
+    if (op === 'openCoverage') return editor.show() || report('Run tests with coverage first.');
     if (op === 'apiStart' || op === 'apiStop') return continuous.fromExtension(op, args);
     if (op === 'unwatch') return continuous.stop(id);
     if (op === 'history') {
       await history.pick();
-      if (history.selected) editor.clear();
+      if (history.selected) editor.hide();
       return;
     }
     if (op === 'live') return history.live();
@@ -239,13 +241,13 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, s
       return runProfiles.pick(op === 'configureProfile', args?.[0]);
     }
     const debug = op === 'debugAgain' || op === 'debugFailed';
-    if (debug || op === 'rerun' || op === 'failed') {
+    if (debug || op === 'rerun' || op === 'failed' || op === 'coverageAgain') {
       if (runs.size) return;
       const key = id ?? args?.[0];
       const previous = key ? history.byId(key) : history.latest;
       history.live();
       if (!previous) return report('No previous test run.');
-      const group = debug ? Group.Debug : previous.request.group;
+      const group = debug ? Group.Debug : op === 'coverageAgain' ? Group.Coverage : previous.request.group;
       const same = group === previous.request.group;
       const failed = [...previous.states].filter(([, r]) => r.state === State.Failed || r.state === State.Errored)
         .map(([id]) => id);
@@ -409,10 +411,10 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, s
     $appendCoverage(id, task, coverage) {
       const run = runs.get(id);
       if (!run) return;
-      editor.report(id, task, coverage, run.result.tasks.find(t => t.id === task)?.name);
+      const kept = editor.report(id, task, coverage, run.result.tasks.find(t => t.id === task)?.name);
       if (!run.coverage.has(task)) run.coverage.set(task, new Map());
       run.coverage.get(task).set(URI.revive(coverage.uri).toString(), coverage.id);
-      feed.covered(id, task);
+      if (kept) feed.covered(id, task);
       changed();
     },
     $getCoverageDetails: history.details,
