@@ -661,6 +661,7 @@ impl Workbench {
         let edits = doc.edits.clone();
         let old = std::mem::replace(&mut doc.text, text);
         self.publish_change(ix, &spans, window, cx);
+        self.merge_edited(ix, is_replayed, cx);
         self.names_edited(ix, &old, &edits, is_replayed, window, cx);
         self.edited_line_ends(ix, is_replayed, window, cx);
     }
@@ -688,9 +689,6 @@ impl Workbench {
         let Some(doc) = self.tabs[ix].doc_mut() else {
             return;
         };
-        if let Some(merge) = self.git_merges.get_mut(&doc.editor.entity_id().as_u64()) {
-            merge.changed(&doc.text);
-        }
         self.decorations.edited(doc, cx);
         self.version += 1;
         doc.version = self.version;

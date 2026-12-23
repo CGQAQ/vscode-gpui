@@ -103,6 +103,7 @@ pub use completions::keys::trigger_keys;
 pub(crate) use diff::commands::key_context as diff_key_context;
 pub use notebook::bind as bind_notebook_keys;
 pub use readonly::Reason as ReadonlyReason;
+pub(crate) use source_control::merge::key_context as merge_key_context;
 mod recent;
 mod reduced_motion;
 mod reload;
@@ -1394,24 +1395,90 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     (
-        source_control::merge::INPUTS,
-        "Merge Editor: Compare Current with Incoming",
+        source_control::merge::NEXT_OPEN,
+        "Merge Editor: Go to Next Unhandled Conflict",
         "",
     ),
     (
-        source_control::merge::BASE_CURRENT,
-        "Merge Editor: Compare Current with Base",
+        source_control::merge::PREVIOUS_OPEN,
+        "Merge Editor: Go to Previous Unhandled Conflict",
         "",
     ),
     (
-        source_control::merge::BASE_INCOMING,
-        "Merge Editor: Compare Incoming with Base",
+        source_control::merge::TOGGLE_LEFT,
+        "Merge Editor: Toggle Current Conflict from Left",
+        "",
+    ),
+    (
+        source_control::merge::TOGGLE_RIGHT,
+        "Merge Editor: Toggle Current Conflict from Right",
+        "",
+    ),
+    (
+        source_control::merge::ALL_LEFT,
+        "Merge Editor: Accept All Incoming Changes from Left",
+        "",
+    ),
+    (
+        source_control::merge::ALL_RIGHT,
+        "Merge Editor: Accept All Current Changes from Right",
+        "",
+    ),
+    (
+        source_control::merge::ALL_COMBINED,
+        "Merge Editor: Accept All Combination",
+        "",
+    ),
+    (
+        source_control::merge::RESET,
+        "Merge Editor: Reset Result",
+        "",
+    ),
+    (
+        source_control::merge::COMPARE_LEFT,
+        "Merge Editor: Compare Input 1 With Base",
+        "",
+    ),
+    (
+        source_control::merge::COMPARE_RIGHT,
+        "Merge Editor: Compare Input 2 With Base",
+        "",
+    ),
+    (
+        source_control::merge::SWITCH,
+        "Merge Editor: Toggle Between Merge Editor Inputs",
+        "cmd-shift-t",
+    ),
+    (
+        source_control::merge::MIXED,
+        "Merge Editor: Mixed Layout",
+        "",
+    ),
+    (
+        source_control::merge::COLUMNS,
+        "Merge Editor: Column Layout",
+        "",
+    ),
+    (source_control::merge::BASE, "Merge Editor: Show Base", ""),
+    (
+        source_control::merge::BASE_TOP,
+        "Merge Editor: Show Base Top",
+        "",
+    ),
+    (
+        source_control::merge::BASE_CENTER,
+        "Merge Editor: Show Base Center",
+        "",
+    ),
+    (
+        source_control::merge::ALL_CHANGES,
+        "Merge Editor: Show Non-Conflicting Changes",
         "",
     ),
     (
         source_control::merge::ACCEPT,
         "Merge Editor: Complete Merge…",
-        "",
+        "cmd-enter",
     ),
     (
         source_control::merge::ABORT,

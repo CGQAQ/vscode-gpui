@@ -30,19 +30,22 @@ fn unchanged(root: &Path) {
 fn conflict_three_inputs_and_partial_acceptance_publish_one_path() -> Result<()> {
     let (_temp, root, merge) = sample("diff3");
     let inputs = merge.inputs()?;
+    for (side, name) in [(Side::Current, "main"), (Side::Incoming, "other")] {
+        let commit = merge.commit(side).unwrap();
+        let (hash, branch) = commit.split_once(" • ").unwrap();
+        assert_eq!((hash.len(), branch), (7, name));
+    }
+    assert!(!merge.is_stash() && !merge.rebasing());
     for (i, label) in ["base", "current", "incoming"].iter().enumerate() {
         assert!(inputs[i].as_ref().unwrap().starts_with(label));
     }
-    let blocks = markers::parse(merge.original(), 7)?;
-    assert_eq!(blocks.len(), 2);
-    let one = blocks[0].apply(merge.original(), true, false);
+    assert_eq!(markers::count(merge.original(), 7)?, 2);
+    let (_, rest) = merge.original().split_once("alpha\n").unwrap();
+    let one = format!("current one\nalpha\n{rest}");
+    assert_eq!(markers::count(&one, 7)?, 1);
     assert!(merge.prepare(&one).is_err());
-    let next = markers::parse(&one, 7)?[0].apply(&one, false, true);
-    assert_eq!(
-        next,
-        "current one\nalpha\nbravo\ncharlie\ndelta\nincoming two\n"
-    );
-    let result = merge.prepare(&next)?.publish()?.unwrap();
+    let next = "current one\nalpha\nbravo\ncharlie\ndelta\nincoming two\n";
+    let result = merge.prepare(next)?.publish()?.unwrap();
     assert_eq!(result.1.original.as_ref(), next);
     assert_eq!(run(&root, &["show", ":notes[1].txt"]), next.trim_end());
     assert_eq!(fs::read_to_string(merge.path())?, next);

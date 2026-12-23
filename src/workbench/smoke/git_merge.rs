@@ -55,12 +55,12 @@ pub(super) async fn exercise(
     wait_until!(view, cx, |app: &Workbench, _: &App| app
         .active_merge()
         .is_some());
-    command(cx, merge::BASE_CURRENT);
-    command(cx, merge::BASE_INCOMING);
-    command(cx, merge::INPUTS);
     command(cx, merge::BOTH);
     assert!(result(cx).starts_with("current one\nincoming one\n"));
     key(cx, "cmd-s");
+    wait_until!(view, cx, |app: &Workbench, _: &App| app
+        .git_update
+        .is_none());
     unchanged();
     for cancel in [true, false] {
         command(cx, merge::ABORT);
@@ -77,6 +77,7 @@ pub(super) async fn exercise(
     key(cx, "f7");
     command(cx, merge::INCOMING);
     assert!(result(cx).ends_with("incoming two\n"));
+    key(cx, "f7");
     command(cx, merge::CURRENT);
     assert_eq!(
         result(cx),
@@ -123,6 +124,7 @@ pub(super) async fn file_choices(
     root: &Path,
     file: &Path,
     cx: &mut gpui::AsyncApp,
+    draw: impl Fn(&mut gpui::AsyncApp, &str),
     key: impl Fn(&mut gpui::AsyncApp, &'static str),
 ) {
     cx.update(modal::install);
@@ -152,6 +154,7 @@ pub(super) async fn file_choices(
     wait_until!(view, cx, needs_choice);
     command(cx, merge::KEEP);
     command(cx, merge::DELETE);
+    draw(cx, "merge-delete");
     command(cx, merge::ACCEPT);
     wait_until!(view, cx, |app: &Workbench, _: &App| app
         .git_update
@@ -180,6 +183,7 @@ pub(super) async fn file_choices(
             command(cx, merge::CURRENT);
             view.read_with(cx, |app, _| assert!(!app.merge_available(merge::ACCEPT)));
             command(cx, merge::INCOMING_MODE);
+            draw(cx, "merge-mode");
         } else {
             command(cx, merge::KEEP);
         }

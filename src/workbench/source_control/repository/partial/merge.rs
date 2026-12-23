@@ -175,6 +175,39 @@ impl MergeReview {
         self.snapshot.disk
     }
 
+    /// While commits are moved, "current" is the branch they move to.
+    pub fn rebasing(&self) -> bool {
+        let running = |name| self.snapshot.git_dir.join(name).is_dir();
+        running("rebase-merge") || running("rebase-apply")
+    }
+
+    /// The commit of a side and its branches, if Git knows them.
+    pub fn commit(&self, side: Side) -> Option<String> {
+        let name = match side {
+            Side::Current => "HEAD",
+            Side::Incoming if self.rebasing() => "REBASE_HEAD",
+            Side::Incoming => "MERGE_HEAD",
+        };
+        let mut log = git(&self.snapshot.change.repo);
+        log.args(["log", "-1", "--abbrev=7", "--format=%h%x00%D", name, "--"]);
+        let text = String::from_utf8(output(&mut log, 65536).ok()?).ok()?;
+        let (hash, names) = text.trim_end().split_once('\0')?;
+        let names = names.strip_prefix("HEAD -> ").unwrap_or(names);
+        let names = names.strip_prefix("HEAD").unwrap_or(names);
+        let names = names.trim_start_matches(", ");
+        Some(match names {
+            "" => hash.to_owned(),
+            names => format!("{hash} • {names}"),
+        })
+    }
+
+    /// Whether the other side was put away with `git stash`.
+    pub fn is_stash(&self) -> bool {
+        let marker = ">".repeat(self.marker_size);
+        let labels = |line: &str| Some(line.strip_prefix(&marker)?.trim() == "Stashed changes");
+        self.disk.lines().find_map(labels) == Some(true)
+    }
+
     pub fn deleted(&self) -> Option<Side> {
         if self.stages[1].is_none() {
             Some(Side::Current)
@@ -268,7 +301,7 @@ impl MergeReview {
             );
         } else {
             ensure!(
-                markers::parse(text, self.marker_size)?.is_empty(),
+                markers::count(text, self.marker_size)? == 0,
                 "Resolve all remaining conflict markers before completing the merge."
             );
         }

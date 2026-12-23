@@ -13,6 +13,7 @@ mod regions;
 mod revert;
 mod rows;
 mod toolbar;
+pub(super) use advanced::{Hunk, Mark, Spot};
 pub(super) use model::Rules;
 pub(super) use partial::Selection;
 use std::sync::Arc;
@@ -38,6 +39,11 @@ use std::{
 
 pub(super) fn line_changes(before: String, after: String) -> Vec<[usize; 4]> {
     Model::new(before, after).line_changes()
+}
+
+/// The changed lines of two texts and what differs in them. Whitespace counts.
+pub(super) fn hunks(before: &[&str], after: &[&str]) -> Vec<Hunk> {
+    advanced::compare(before, after, false, 0, false).hunks
 }
 
 const LINE: f32 = 20.;
@@ -73,7 +79,7 @@ pub(super) struct DiffEditor {
     pub version: u64,
     pub git: Option<(std::path::PathBuf, bool)>,
     pub timeline_path: Option<std::path::PathBuf>,
-    pub merge_labels: Option<(&'static str, &'static str)>,
+    pub merge_labels: Option<(String, String)>,
     pub history: Option<Rc<super::local_history::Shown>>,
     /// The file that could not be saved, because it has other changes.
     pub conflict: Option<std::path::PathBuf>,

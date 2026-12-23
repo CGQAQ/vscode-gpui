@@ -1,74 +1,34 @@
 //! Merge inputs are immutable file or index snapshots. The editable result is a
 //! regular, untitled GPUI document, so typing, undo and cancellation have
 //! no effects on the conflicted file until completion is confirmed.
+mod actions;
+mod align;
+mod commands;
 mod complete;
+mod layout;
 mod local;
+mod model;
+mod paint;
+mod panes;
+#[cfg(feature = "smoke")]
+mod probe;
 mod rename;
+#[cfg(test)]
+mod tests;
 mod view;
 use super::*;
+use crate::document::{Encoding, FileContents};
+use crate::workbench::diff::Hunk;
+use actions::Act;
+use align::{BASE as BASE_PANE, RESULT};
+pub(crate) use commands::key_context;
+pub(in crate::workbench) use commands::*;
+use gpui_kit::component::input::RopeExt;
+use layout::Layout;
+use model::{Model, SIDES, State};
+use panes::Panes;
 use repository::partial::merge::{MergeReview, Resolution, Side, markers};
-use std::sync::Arc;
-
-pub(in crate::workbench) const OPEN: &str = "git.openMergeEditor";
-pub(in crate::workbench) const ACCEPT: &str = "mergeEditor.acceptMerge";
-pub(in crate::workbench) const ABORT: &str = "mergeEditor.abort";
-pub(in crate::workbench) const KEEP: &str = "mergeEditor.keepFile";
-pub(in crate::workbench) const DELETE: &str = "mergeEditor.acceptDeletion";
-pub(in crate::workbench) const CURRENT_MODE: &str = "mergeEditor.useCurrentMode";
-pub(in crate::workbench) const INCOMING_MODE: &str = "mergeEditor.useIncomingMode";
-pub(in crate::workbench) const CURRENT: &str = "merge-conflict.accept.current";
-pub(in crate::workbench) const INCOMING: &str = "merge-conflict.accept.incoming";
-pub(in crate::workbench) const BOTH: &str = "merge-conflict.accept.both";
-pub(in crate::workbench) const NEXT: &str = "merge-conflict.next";
-pub(in crate::workbench) const PREVIOUS: &str = "merge-conflict.previous";
-pub(in crate::workbench) const INPUTS: &str = "mergeEditor.showInputs";
-pub(in crate::workbench) const BASE_CURRENT: &str = "mergeEditor.compareCurrentWithBase";
-pub(in crate::workbench) const BASE_INCOMING: &str = "mergeEditor.compareIncomingWithBase";
-
-pub(in crate::workbench) fn handles(id: &str) -> bool {
-    matches!(
-        id,
-        OPEN | ACCEPT
-            | ABORT
-            | KEEP
-            | DELETE
-            | CURRENT_MODE
-            | INCOMING_MODE
-            | CURRENT
-            | INCOMING
-            | BOTH
-            | NEXT
-            | PREVIOUS
-            | INPUTS
-            | BASE_CURRENT
-            | BASE_INCOMING
-    )
-}
-
-type Pane = (&'static str, &'static str, diff::Prepared);
-
-fn panes(base: Option<String>, current: String, incoming: String) -> Vec<Pane> {
-    named_panes(base, current, incoming, "Current", "Incoming")
-}
-
-fn named_panes(
-    base: Option<String>,
-    current: String,
-    incoming: String,
-    left: &'static str,
-    right: &'static str,
-) -> Vec<Pane> {
-    let mut views = vec![(
-        left,
-        right,
-        diff::Prepared::new(current.clone(), incoming.clone()),
-    )];
-    if let Some(base) = base {
-        views.push(("Base", left, diff::Prepared::new(base.clone(), current)));
-        views.push(("Base", right, diff::Prepared::new(base, incoming)));
-    }
-    views
-}
+use std::{rc::Rc, sync::Arc};
 
 enum Review {
     Git(Box<MergeReview>),
@@ -89,6 +49,7 @@ impl Review {
             Self::Local(review) => review.path(),
         }
     }
+
     fn marker_size(&self) -> usize {
         match self {
             Self::Git(review) => review.marker_size,
@@ -97,12 +58,94 @@ impl Review {
     }
 }
 
+/// What a merge starts with. Reading and comparing it takes a moment.
+struct Start {
+    model: Model,
+    /// The result before anybody has changed it.
+    draft: FileContents,
+    /// Which one is on the left and on the right.
+    sides: [Side; 2],
+    titles: [String; 2],
+    details: [String; 2],
+}
+
+/// The first text of a result, with the encoding and line ends of a file.
+fn draft(text: &str, style: &FileContents) -> FileContents {
+    let raw = document::serialized(text, style, style.crlf, style.format());
+    let mut draft = FileContents::from_disk(raw, Encoding::Utf8, None);
+    draft.crlf = style.crlf;
+    draft
+}
+
+fn normal(text: &str) -> String {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    text.replace("\r\n", "\n")
+}
+
+impl Start {
+    fn git(review: &MergeReview) -> anyhow::Result<Self> {
+        let [base, current, incoming] = review.inputs()?;
+        // The changes that come from elsewhere are on the left.
+        let sides = if review.rebasing() {
+            [Side::Current, Side::Incoming]
+        } else {
+            [Side::Incoming, Side::Current]
+        };
+        let input = |side| {
+            let text = match side {
+                Side::Current => &current,
+                Side::Incoming => &incoming,
+            };
+            normal(text.as_deref().unwrap_or_default())
+        };
+        let mut model = Model::new(normal(&base.unwrap_or_default()), sides.map(input));
+        let style = FileContents::from_disk(review.original().to_owned(), Encoding::Utf8, None);
+        let marker = "<".repeat(review.marker_size);
+        let deleted = review.deleted().is_some();
+        // Somebody may have worked on a file without markers.
+        if deleted || !style.text.lines().any(|line| line.starts_with(&marker)) {
+            model.open(style.text.to_string());
+        }
+        if deleted {
+            // Whether to keep the file is the only question.
+            for ix in 0..model.blocks.len() {
+                model.mark(ix, [true; 2]);
+            }
+        }
+        Ok(Self {
+            draft: draft(model.result.raw(), &style),
+            model,
+            sides,
+            titles: sides.map(|side| match side {
+                Side::Current => "Current".into(),
+                Side::Incoming if review.is_stash() => "Stashed Changes".into(),
+                Side::Incoming => "Incoming".into(),
+            }),
+            details: sides.map(|side| {
+                let state = match review.side(side) {
+                    Resolution::Delete => Some("Deleted"),
+                    Resolution::Keep { executable: true } => Some("Executable"),
+                    Resolution::Keep { .. } => review.needs_choice().then_some("Regular"),
+                };
+                let parts = [review.commit(side), state.map(str::to_owned)];
+                parts.into_iter().flatten().collect::<Vec<_>>().join(" • ")
+            }),
+        })
+    }
+}
+
 pub(in crate::workbench) struct MergeEditor {
     review: Arc<Review>,
     choice: Option<Side>,
-    panes: Vec<diff::DiffEditor>,
-    pane: usize,
-    conflicts: anyhow::Result<Vec<markers::Conflict>>,
+    sides: [Side; 2],
+    titles: Rc<[String; 2]>,
+    details: [String; 2],
+    layout: Layout,
+    panes: Panes,
+    /// The place that a command has chosen, until the cursor moves.
+    picked: Option<usize>,
+    /// Compares the result with the base again after a change.
+    compare: Option<Task<()>>,
 }
 
 impl MergeEditor {
@@ -120,11 +163,13 @@ impl MergeEditor {
         matches!(self.review.as_ref(), Review::Local(_))
     }
 
-    pub(in crate::workbench) fn changed(&mut self, text: &str) {
-        self.conflicts = markers::parse(text, self.review.marker_size());
-        if self.deleting() {
-            self.choice = None;
-        }
+    fn model(&self) -> &Model {
+        &self.panes.sight.model
+    }
+
+    /// Whether the side is on the left or on the right.
+    fn side(&self, side: Side) -> usize {
+        usize::from(self.sides[0] != side)
     }
 
     fn deleting(&self) -> bool {
@@ -133,21 +178,22 @@ impl MergeEditor {
             .is_some_and(|git| git.resolve(self.choice) == Some(Resolution::Delete))
     }
 
-    fn ready(&self) -> bool {
-        self.deleting()
-            || (self
-                .review
-                .git()
-                .is_none_or(|git| git.resolve(self.choice).is_some())
-                && self.conflicts.as_ref().is_ok_and(Vec::is_empty))
+    /// Whether it is clear what happens to the file and its mode.
+    fn has_choice(&self) -> bool {
+        let git = self.review.git();
+        git.is_none_or(|git| git.resolve(self.choice).is_some())
     }
 
-    fn at(&self, cursor: usize) -> Option<&markers::Conflict> {
-        self.conflicts
-            .as_ref()
-            .ok()?
-            .iter()
-            .find(|b| b.full.contains(&cursor))
+    /// The place that commands work with.
+    fn active(&self) -> Option<usize> {
+        let count = self.model().blocks.len();
+        let panes = &self.panes;
+        (self.picked.filter(|ix| *ix < count))
+            .or_else(|| panes.sight.at(panes.last.get(), panes.line.get()))
+    }
+
+    fn refresh(&mut self, cx: &mut gpui::App) {
+        self.panes.refresh(self.layout, cx);
     }
 }
 
@@ -159,31 +205,13 @@ impl Workbench {
         self.git_merges.get(&doc.editor.entity_id().as_u64())
     }
 
-    pub(in crate::workbench) fn active_merge(&self) -> Option<&MergeEditor> {
-        self.merge_for(self.tabs.get(self.active)?.doc()?)
+    /// The name of the file that a document is the merged text of.
+    pub(in crate::workbench) fn merge_name(&self, doc: &Document) -> Option<String> {
+        Some(name(self.merge_for(doc)?.review.path()))
     }
 
-    pub(in crate::workbench) fn merge_available(&self, id: &str) -> bool {
-        if !handles(id) {
-            return true;
-        }
-        if id == OPEN {
-            return !self.active_merge().is_some_and(MergeEditor::is_local)
-                && self.git.changes.iter().any(|c| c.conflict);
-        }
-        self.active_merge().is_some_and(|m| match id {
-            BASE_CURRENT | BASE_INCOMING => m.panes.len() == 3,
-            ACCEPT => m.ready(),
-            KEEP | DELETE => m.review.git().is_some_and(|git| git.deleted().is_some()),
-            CURRENT_MODE | INCOMING_MODE => m
-                .review
-                .git()
-                .is_some_and(|git| git.deleted().is_none() && git.needs_choice()),
-            CURRENT | INCOMING | BOTH | NEXT | PREVIOUS => {
-                m.conflicts.as_ref().is_ok_and(|v| !v.is_empty())
-            }
-            _ => true,
-        })
+    pub(in crate::workbench) fn active_merge(&self) -> Option<&MergeEditor> {
+        self.merge_for(self.tabs.get(self.active)?.doc()?)
     }
 
     pub(super) fn open_merge(&mut self, change: Change, w: &mut Window, cx: &mut Context<Self>) {
@@ -210,24 +238,8 @@ impl Workbench {
         let root = self.git_root().to_owned();
         let load = cx.background_spawn(async move {
             let review = MergeReview::open_file(&change, &root, rename)?;
-            let [base, current, incoming] = review.inputs()?;
-            let label = |side| match (side, review.side(side)) {
-                (Side::Current, Resolution::Delete) => "Current · Deleted",
-                (Side::Incoming, Resolution::Delete) => "Incoming · Deleted",
-                (Side::Current, Resolution::Keep { executable: true }) => "Current · 100755",
-                (Side::Incoming, Resolution::Keep { executable: true }) => "Incoming · 100755",
-                (Side::Current, _) => "Current · 100644",
-                (Side::Incoming, _) => "Incoming · 100644",
-            };
-            let (current, incoming) = (current.unwrap_or_default(), incoming.unwrap_or_default());
-            let views = named_panes(
-                base,
-                current,
-                incoming,
-                label(Side::Current),
-                label(Side::Incoming),
-            );
-            anyhow::Ok((review, views))
+            let start = Start::git(&review)?;
+            anyhow::Ok((review, start))
         });
         self.git_diff = Some(cx.spawn_in(w, async move |this, cx| {
             let result = load.await;
@@ -235,7 +247,7 @@ impl Workbench {
                 if !app.require_trust(cx) {
                     return;
                 }
-                let (review, panes) = match result {
+                let (review, start) = match result {
                     Ok(pair) => pair,
                     Err(e) => {
                         return app.message("warn", format!("Cannot open Merge Editor. {e}"), cx);
@@ -247,12 +259,7 @@ impl Workbench {
                 {
                     return;
                 }
-                let saved = document::FileContents::from_disk(
-                    review.original().to_owned(),
-                    document::Encoding::Utf8,
-                    None,
-                );
-                app.show_merge(Review::Git(Box::new(review)), panes, saved, w, cx);
+                app.show_merge(Review::Git(Box::new(review)), start, w, cx);
             });
         }));
     }
@@ -269,8 +276,8 @@ impl Workbench {
                 .background_spawn(async move { local::Local::open(paths) })
                 .await;
             let _ = this.update_in(cx, |app, w, cx| match result {
-                Ok((review, views, draft)) => {
-                    app.show_merge(Review::Local(Box::new(review)), views, draft, w, cx)
+                Ok((review, start)) => {
+                    app.show_merge(Review::Local(Box::new(review)), start, w, cx)
                 }
                 Err(error) => {
                     app.cli_wait = None;
@@ -281,14 +288,7 @@ impl Workbench {
         .detach();
     }
 
-    fn show_merge(
-        &mut self,
-        review: Review,
-        panes: Vec<Pane>,
-        saved: document::FileContents,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn show_merge(&mut self, review: Review, start: Start, w: &mut Window, cx: &mut Context<Self>) {
         let local = matches!(review, Review::Local(_));
         if !self.merge_target_ready(&review, cx) {
             if local {
@@ -296,179 +296,372 @@ impl Workbench {
             }
             return;
         }
-        let panes = panes
-            .into_iter()
-            .map(|(left, right, prepared)| {
-                let mut diff =
-                    diff::DiffEditor::new(String::new(), String::new(), String::new(), prepared);
-                diff.merge_labels = Some((left, right));
-                diff
+        let path = review.path().to_owned();
+        let lang = document::language(&path).to_owned();
+        let tabs = self.settings.tab_size(Some(&path), &lang);
+        let Start {
+            model,
+            draft,
+            sides,
+            titles,
+            details,
+        } = start;
+        let pane = |text: &str, w: &mut Window, cx: &mut Context<Self>| {
+            cx.new(|cx| {
+                let mut state = EditorState::new(w, cx)
+                    .language(document::highlighter(&lang))
+                    .indent_guides(false)
+                    .auto_close(false)
+                    .folding(false)
+                    .soft_wrap(self.wrap)
+                    .tab_size(tabs)
+                    .default_value(text.to_owned());
+                state.set_readonly(true, cx);
+                state
             })
-            .collect();
-        let conflicts = markers::parse(&saved.text, review.marker_size());
-        let first = conflicts
-            .as_ref()
-            .ok()
-            .and_then(|list| list.first())
-            .map(|b| b.full.start);
+        };
+        let left = pane(model.inputs[0].raw(), w, cx);
+        let right = pane(model.inputs[1].raw(), w, cx);
+        let base = pane(model.base.raw(), w, cx);
         self.untitled += 1;
-        let ix = self.add_doc(None, saved, w, cx);
+        let ix = self.add_doc(None, draft, w, cx);
         let doc = self.tabs[ix].doc_mut().unwrap();
-        doc.title = format!("Merge Result · {}", name(review.path()));
+        doc.title = format!("Merging: {}", name(&path));
         let editor = doc.editor.clone();
-        let lang = document::language(review.path()).to_owned();
+        let layout = Layout::load();
+        let conflicts = || model.blocks.iter().enumerate();
+        let first = (conflicts().find(|(ix, _)| !model.done(*ix)))
+            .or_else(|| conflicts().find(|(_, block)| block.conflicting()))
+            .map(|(ix, _)| ix);
+        let panes = Panes::new(
+            [left, right, editor.clone(), base],
+            Rc::new(model),
+            layout,
+            w,
+            cx,
+        );
         self.git_merges.insert(
             editor.entity_id().as_u64(),
             MergeEditor {
                 review: Arc::new(review),
                 choice: None,
+                sides,
+                titles: Rc::new(titles),
+                details,
+                layout,
                 panes,
-                pane: 0,
-                conflicts,
+                picked: first,
+                compare: None,
             },
         );
         self.set_mode(ix, lang, false, cx);
         self.activate(ix, w, cx);
-        if let Some(offset) = first {
-            editor.update(cx, |s, cx| s.set_selected_range(offset..offset, cx));
+        if let Some(merge) = self.active_merge()
+            && let Some(first) = first
+        {
+            merge.panes.start_at(first);
         }
         if local && let Some(wait) = &mut self.cli_wait {
             wait.merge_opened(editor.entity_id().as_u64());
         }
     }
 
-    pub(in crate::workbench) fn merge_command(
+    /// Open the conflict in front or the only one.
+    fn open_selected_merge(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.active_merge().is_some_and(MergeEditor::is_local) {
+            return;
+        }
+        let conflicts = self.git.changes.iter().filter(|c| c.conflict);
+        let active = self
+            .active_path()
+            .or_else(|| self.active_merge().map(|m| m.review.path()));
+        let selected = conflicts
+            .clone()
+            .find(|c| Some(c.path.as_path()) == active)
+            .or_else(|| {
+                let mut groups = conflicts.filter(|c| self.git.visible_change(c));
+                let first = groups.next()?;
+                groups.next().is_none().then_some(first)
+            });
+        if let Some(change) = selected.cloned() {
+            self.open_merge(change, w, cx);
+        } else {
+            self.show_side(Sidebar::Git, w, cx);
+            self.message("info", "Select a conflicted file in Source Control.", cx);
+        }
+    }
+
+    fn choose_merge_file(&mut self, id: &str, cx: &mut Context<Self>) {
+        if self.git_update.is_some() || !self.merge_available(id) {
+            return;
+        }
+        let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc) else {
+            return;
+        };
+        let key = doc.editor.entity_id().as_u64();
+        if id == DELETE && doc.dirty() {
+            return self.message(
+                "warn",
+                "Undo or save the draft elsewhere before choosing deletion.",
+                cx,
+            );
+        }
+        let Some(merge) = self.git_merges.get_mut(&key) else {
+            return;
+        };
+        let deleted = merge.review.git().and_then(MergeReview::deleted);
+        merge.choice = match id {
+            DELETE => deleted,
+            KEEP if deleted == Some(Side::Current) => Some(Side::Incoming),
+            KEEP | CURRENT_MODE => Some(Side::Current),
+            _ => Some(Side::Incoming),
+        };
+        cx.notify();
+    }
+
+    /// All merges look the same, also those that are opened later.
+    fn arrange_merges(&mut self, layout: Layout, cx: &mut Context<Self>) {
+        for merge in self.git_merges.values_mut() {
+            merge.layout = layout;
+            merge.refresh(cx);
+        }
+        if let Err(error) = layout.store() {
+            self.message(
+                "warn",
+                format!("Could not keep the layout of the merge editor. {error:#}"),
+                cx,
+            );
+        }
+        cx.notify();
+    }
+
+    fn go_to_conflict(&mut self, next: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get(self.active).and_then(Tab::doc) else {
+            return;
+        };
+        let key = tab.editor.entity_id().as_u64();
+        let Some(merge) = self.git_merges.get_mut(&key) else {
+            return;
+        };
+        let (panes, model) = (&merge.panes, merge.model());
+        let pane = panes.last.get();
+        let (places, line) = (&panes.sight.places[pane], panes.line.get());
+        let mut open = (0..places.len()).filter(|&ix| !model.done(ix));
+        let found = if next {
+            let first = open.clone().next();
+            open.find(|&ix| places[ix].start > line).or(first)
+        } else {
+            let last = open.clone().next_back();
+            open.rfind(|&ix| places[ix].end < line).or(last)
+        };
+        let Some(ix) = found else {
+            return self.message(
+                "info",
+                "All conflicts are handled. The merge can be completed now.",
+                cx,
+            );
+        };
+        let place = places[ix].clone();
+        let editor = panes.editors[pane].clone();
+        w.focus(&editor.focus_handle(cx), cx);
+        editor.update(cx, |state, cx| {
+            let text = state.text();
+            let line = place.start.min(text.lines_len().saturating_sub(1));
+            let start = text.line_start_offset(line);
+            let blank = |ch: &char| matches!(ch, ' ' | '\t');
+            let indent = text.slice_line(line).chars().take_while(blank).count();
+            state.set_selected_range(start + indent..start + indent, cx);
+        });
+        panes::reveal(&editor, place, 0.2, cx);
+        panes.keep_line(cx);
+        merge.picked = Some(ix);
+        cx.notify();
+    }
+
+    fn resolve_conflict(
         &mut self,
-        id: &str,
+        ix: usize,
+        state: State,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if id == OPEN {
-            if self.active_merge().is_some_and(MergeEditor::is_local) {
-                return;
-            }
-            let conflicts = self.git.changes.iter().filter(|c| c.conflict);
-            let active = self
-                .active_path()
-                .or_else(|| self.active_merge().map(|m| m.review.path()));
-            let selected = conflicts
-                .clone()
-                .find(|c| Some(c.path.as_path()) == active)
-                .or_else(|| {
-                    let mut groups = conflicts.filter(|c| self.git.visible_change(c));
-                    let first = groups.next()?;
-                    groups.next().is_none().then_some(first)
-                });
-            if let Some(change) = selected.cloned() {
-                self.open_merge(change, w, cx);
-            } else {
-                self.show_side(Sidebar::Git, w, cx);
-                self.message("info", "Select a conflicted file in Source Control.", cx);
-            }
-            return;
-        }
-        let Some(merge) = self.active_merge() else {
-            return;
-        };
-        let ix = self.active;
-        let doc = self.tabs[ix].doc().unwrap();
-        let editor = doc.editor.clone();
-        let key = editor.entity_id().as_u64();
-        if matches!(id, KEEP | DELETE | CURRENT_MODE | INCOMING_MODE) {
-            let Some(git) = merge.review.git() else {
-                return;
-            };
-            if self.git_update.is_some() || !self.merge_available(id) {
-                return;
-            }
-            if id == DELETE && doc.dirty() {
-                return self.message(
-                    "warn",
-                    "Undo or save the draft elsewhere before choosing deletion.",
-                    cx,
-                );
-            }
-            let choice = match id {
-                DELETE => git.deleted(),
-                KEEP if git.deleted() == Some(Side::Current) => Some(Side::Incoming),
-                KEEP | CURRENT_MODE => Some(Side::Current),
-                _ => Some(Side::Incoming),
-            };
-            self.git_merges.get_mut(&key).unwrap().choice = choice;
+        self.edit_merge(|model| model.set(&[(ix, state)]), w, cx);
+        self.pick_conflict(ix, cx);
+    }
+
+    fn pick_conflict(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let doc = self.tabs.get(self.active).and_then(Tab::doc);
+        if let Some(key) = doc.map(|doc| doc.editor.entity_id().as_u64())
+            && let Some(merge) = self.git_merges.get_mut(&key)
+        {
+            merge.picked = Some(ix);
             cx.notify();
+        }
+    }
+
+    /// Another editor has the focus, or one has to scroll with the others.
+    fn merge_drawn(&mut self, key: u64, focused: Option<usize>, cx: &mut Context<Self>) {
+        if let Some(focused) = focused
+            && let Some(merge) = self.git_merges.get_mut(&key)
+        {
+            merge.panes.last.set(focused);
+            merge.panes.keep_line(cx);
+            merge.picked = None;
+        }
+        cx.notify();
+    }
+
+    /// Change the result in one step that can be undone.
+    fn edit_merge(
+        &mut self,
+        change: impl FnOnce(&mut Model),
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let ix = self.active;
+        let Some(doc) = self.tabs.get(ix).and_then(Tab::doc) else {
             return;
-        }
-        if matches!(id, ACCEPT | ABORT) {
-            return self.finish_merge(id == ABORT, w, cx);
-        }
-        if matches!(id, INPUTS | BASE_CURRENT | BASE_INCOMING) {
-            let pane = match id {
-                BASE_CURRENT => 1,
-                BASE_INCOMING => 2,
-                _ => 0,
-            };
-            if pane < merge.panes.len() {
-                self.git_merges.get_mut(&key).unwrap().pane = pane;
-                cx.notify();
-            }
-            return;
-        }
-        let state = editor.read(cx);
-        if state.is_composing() || state.value() != doc.text || !state.is_editable() {
-            return;
-        }
-        let cursor = state.selected_range().start;
-        let blocks = match &merge.conflicts {
-            Ok(list) if !list.is_empty() => list,
-            Ok(_) => return self.message("info", "No remaining conflict markers.", cx),
-            Err(e) => return self.message("warn", e.to_string(), cx),
         };
-        if id == NEXT || id == PREVIOUS {
-            let block = if id == NEXT {
-                blocks
-                    .iter()
-                    .find(|c| c.full.start > cursor)
-                    .unwrap_or(&blocks[0])
-            } else {
-                blocks
-                    .iter()
-                    .rev()
-                    .find(|c| c.full.start < cursor)
-                    .unwrap_or(blocks.last().unwrap())
-            };
-            let start = block.full.start;
-            editor.update(cx, |s, cx| s.set_selected_range(start..start, cx));
-        } else {
-            let Some(block) = merge.at(cursor) else {
-                return self.message(
-                    "info",
-                    "Place the cursor inside a conflict or press F7.",
-                    cx,
-                );
-            };
-            let next = match merge.review.as_ref() {
-                Review::Local(review) => {
-                    review.accept(block, &doc.text, id != INCOMING, id != CURRENT)
-                }
-                Review::Git(_) => block.apply(&doc.text, id != INCOMING, id != CURRENT),
-            };
-            let offset = block.full.start.min(next.len());
-            let target = markers::parse(&next, merge.review.marker_size())
-                .ok()
-                .and_then(|remaining| {
-                    remaining
-                        .iter()
-                        .find(|b| b.full.start >= offset)
-                        .or_else(|| remaining.first())
-                        .map(|b| b.full.start)
-                })
-                .unwrap_or(offset);
-            let edits = document::Tracked::between(&doc.text, &next);
-            let (ranges, keep) = (vec![(target..target, false)], tracked::Keep::Reveal);
+        let (editor, old) = (doc.editor.clone(), doc.text.clone());
+        let key = editor.entity_id().as_u64();
+        let state = editor.read(cx);
+        if state.is_composing() || state.value() != old || !state.is_editable() {
+            return;
+        }
+        let selections = state.selections();
+        let Some(merge) = self.git_merges.get_mut(&key) else {
+            return;
+        };
+        merge.panes.edit(change);
+        let next = merge.model().result.raw().to_owned();
+        if next != old.as_ref() {
+            let edits = document::Tracked::between(&old, &next);
+            let ranges = edits.follow(&selections);
+            let keep = tracked::Keep::Offset;
             self.edit_text(&editor, &edits, &next, ranges, keep, w, cx);
             self.changed(ix, w, cx);
         }
-        self.focus_editor(w, cx);
+        if let Some(merge) = self.git_merges.get_mut(&key) {
+            merge.refresh(cx);
+            merge.panes.keep_line(cx);
+        }
         cx.notify();
+    }
+
+    /// The text of a result is different now, by typing or by a command.
+    pub(in crate::workbench) fn merge_edited(
+        &mut self,
+        ix: usize,
+        replayed: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(doc) = self.tabs.get(ix).and_then(Tab::doc) else {
+            return;
+        };
+        let (key, text) = (doc.editor.entity_id().as_u64(), doc.text.clone());
+        let Some(merge) = self.git_merges.get_mut(&key) else {
+            return;
+        };
+        if merge.model().result.raw() != text.as_ref() {
+            merge
+                .panes
+                .edit(|model| model.edited(text.to_string(), replayed));
+        }
+        if merge.deleting() {
+            merge.choice = None;
+        }
+        merge.refresh(cx);
+        merge.compare = Some(cx.spawn(async move |owner, cx| {
+            let pause = Duration::from_millis(60);
+            cx.background_executor().timer(pause).await;
+            let texts = owner.update(cx, |app, _| {
+                let model = app.git_merges.get(&key)?.model();
+                Some((model.base.clone(), model.result.clone()))
+            });
+            let Ok(Some((base, result))) = texts else {
+                return;
+            };
+            let compare = async move { (model::compare(&base, &result), result) };
+            let (found, result) = cx.background_spawn(compare).await;
+            let _ = owner.update(cx, |app, cx| {
+                if let Some(merge) = app.git_merges.get_mut(&key)
+                    && merge.model().result.raw() == result.raw()
+                {
+                    merge.panes.edit(|model| model.compared(found));
+                    merge.refresh(cx);
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
+    /// Something in a row above a place was clicked.
+    fn run_merge_action(
+        &mut self,
+        key: u64,
+        model: &std::rc::Weak<Model>,
+        ix: usize,
+        act: Act,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let doc = self.tabs.get(self.active).and_then(Tab::doc);
+        if doc.is_none_or(|doc| doc.editor.entity_id().as_u64() != key) {
+            return;
+        }
+        let Some(merge) = self.git_merges.get_mut(&key) else {
+            return;
+        };
+        // The row was for an earlier text.
+        let same = |old: Rc<Model>| Rc::ptr_eq(&old, &merge.panes.sight.model);
+        if !model.upgrade().is_some_and(same) {
+            return;
+        }
+        match act {
+            Act::Set(state) => self.resolve_conflict(ix, state, w, cx),
+            Act::Ignore(side) => {
+                let mut handled = merge.model().handled[ix];
+                handled[side] = true;
+                merge.panes.edit(|model| model.mark(ix, handled));
+                merge.refresh(cx);
+                self.pick_conflict(ix, cx);
+            }
+        }
+    }
+
+    fn compare_with_base(&mut self, side: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(merge) = self.active_merge() else {
+            return;
+        };
+        let path = merge.review.path();
+        let Ok(file) = url::Url::from_file_path(path) else {
+            return self.message("error", "Cannot compare this file path.", cx);
+        };
+        let uri = |scheme: &str| file.as_str().replacen("file:", scheme, 1);
+        let title = &merge.titles[side];
+        let model = merge.model();
+        let texts = [&model.base, &model.inputs[side]].map(|text| text.raw().to_owned());
+        let line = merge.panes.editors[side].read(cx).cursor_position().line;
+        let labels = ("Base".to_owned(), title.clone());
+        let name = format!("{} (Base ↔ {title})", name(path));
+        let scheme = ["code-gpui-merge-left:", "code-gpui-merge-right:"][side];
+        let (original, modified) = (uri("code-gpui-merge-base:"), uri(scheme));
+        let rules = self.diff_rules(path);
+        let [base, input] = texts;
+        let prepare = cx.background_spawn(async move { diff::Prepared::with(base, input, rules) });
+        cx.spawn_in(w, async move |this, cx| {
+            let prepared = prepare.await;
+            let _ = this.update_in(cx, |app, w, cx| {
+                let mut editor = diff::DiffEditor::new(name, original, modified, prepared);
+                editor.merge_labels = Some(labels);
+                let ix = app.show_diff(editor, Default::default(), w, cx);
+                if let Some(Tab::Diff(diff, _)) = app.tabs.get(ix) {
+                    let line = line as usize;
+                    let at = document::Pos { line, character: 0 };
+                    diff.reveal(at, at, 2);
+                }
+            });
+        })
+        .detach();
     }
 }

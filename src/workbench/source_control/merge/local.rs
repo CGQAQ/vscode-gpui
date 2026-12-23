@@ -1,6 +1,5 @@
 //! Standalone CLI merges never read a repository or stage a result. All
 //! paths are fixed at startup and every side is checked again before publish.
-mod plan;
 use super::*;
 use crate::{
     cli::MergePaths,
@@ -91,7 +90,7 @@ pub(super) struct Local {
 }
 
 impl Local {
-    pub(super) fn open(paths: MergePaths) -> Result<(Self, Vec<Pane>, FileContents)> {
+    pub(super) fn open(paths: MergePaths) -> Result<(Self, Start)> {
         let source = |path: &Path| {
             Snapshot::read(path).with_context(|| format!("Cannot read {}", path.display()))
         };
@@ -105,27 +104,28 @@ impl Local {
         let [current, incoming, base] = sources
             .each_ref()
             .map(|snapshot| snapshot.file.text.as_ref());
-        let views = panes(
-            Some(base.to_owned()),
-            current.to_owned(),
-            incoming.to_owned(),
-        );
-        let merged = plan::merge(base, current, incoming, &views);
-        check_text(&merged)?;
+        let model = Model::new(base.into(), [current.into(), incoming.into()]);
+        check_text(model.result.raw())?;
         let style = &destination.as_ref().unwrap_or(&sources[0]).file;
-        let raw = document::serialized(&merged, style, style.crlf, style.format());
-        let mut draft = FileContents::from_disk(raw, Encoding::Utf8, None);
-        draft.crlf = style.crlf;
-        Ok((
-            Self {
-                paths,
-                sources,
-                destination,
-                parent,
-            },
-            views,
+        let draft = draft(model.result.raw(), style);
+        let mut titles = [&paths.current, &paths.incoming].map(|path| name(path));
+        if titles[0] == titles[1] {
+            titles = ["Current".into(), "Incoming".into()];
+        }
+        let start = Start {
+            model,
             draft,
-        ))
+            sides: [Side::Current, Side::Incoming],
+            titles,
+            details: Default::default(),
+        };
+        let review = Self {
+            paths,
+            sources,
+            destination,
+            parent,
+        };
+        Ok((review, start))
     }
     pub(super) fn path(&self) -> &Path {
         &self.paths.result
@@ -141,32 +141,6 @@ impl Local {
             .iter()
             .zip(&self.sources)
             .all(|(input, source)| *input != path || doc.saved.same_bytes(&source.file))
-    }
-
-    // A generated marker line needs its own LF even when the original
-    // side ends without one. Strip that delimiter only for the final block.
-    pub(super) fn accept(
-        &self,
-        block: &markers::Conflict,
-        text: &str,
-        current: bool,
-        incoming: bool,
-    ) -> String {
-        let mut result = block.apply(text, current, incoming);
-        if block.full.end == text.len()
-            && text.ends_with(">>>>>>> Incoming")
-            && result.len() > block.full.start
-        {
-            let selected = if incoming && !text.ends_with("=======\n>>>>>>> Incoming") {
-                1
-            } else {
-                0
-            };
-            if !self.sources[selected].file.text.ends_with('\n') && result.ends_with('\n') {
-                result.pop();
-            }
-        }
-        result
     }
 
     fn validate(&self) -> Result<()> {
@@ -188,7 +162,7 @@ impl Local {
 
     pub(super) fn prepare(&self, text: &str) -> Result<Pending> {
         ensure!(
-            !text.contains('\r') && markers::parse(text, 7)?.is_empty(),
+            !text.contains('\r') && markers::count(text, 7)? == 0,
             "Resolve all conflict markers first."
         );
         check_text(text)?;
@@ -276,10 +250,11 @@ mod tests {
         let (_tmp, paths) = fixture()?;
         let initial = "\u{feff}previous\r\n";
         fs::write(&paths.result, initial)?;
-        let (review, views, draft) = Local::open(paths)?;
-        assert_eq!(views.len(), 3);
+        let (review, Start { model, draft, .. }) = Local::open(paths)?;
+        assert_eq!((model.open_count(), draft.text.as_ref()), (1, "base\n"));
         assert!(draft.bom && draft.crlf);
-        assert!(review.prepare(&draft.text).is_err());
+        let markers = "<<<<<<< a\nleft\n=======\nright\n>>>>>>> b\n";
+        assert!(review.prepare(markers).is_err());
         drop(review.prepare("manual edit\n")?);
         assert_eq!(fs::read_to_string(review.path())?, initial);
         let patch = review.prepare("resolved\nresult\n")?;
@@ -300,16 +275,27 @@ mod tests {
     #[test]
     fn auto_merge_can_create_a_new_result_without_git_or_a_final_newline() -> Result<()> {
         let (_tmp, paths) = fixture()?;
-        fs::write(&paths.current, "\u{feff}first\r\nlast")?;
-        fs::write(&paths.incoming, "before\nend")?;
-        fs::write(&paths.base, "before\nlast")?;
-        let (review, _, draft) = Local::open(paths)?;
-        assert_eq!(draft.text.as_ref(), "first\nend");
+        fs::write(&paths.current, "\u{feff}first\r\nsame\r\nlast")?;
+        fs::write(&paths.incoming, "other\nsame\nend")?;
+        fs::write(&paths.base, "before\nsame\nlast")?;
+        let (
+            review,
+            Start {
+                mut model, draft, ..
+            },
+        ) = Local::open(paths)?;
+        assert_eq!(draft.text.as_ref(), "before\nsame\nend");
+        model.set(&[(0, State::One(0))]);
+        assert_eq!(model.result.raw(), "first\nsame\nend");
+        let draft = super::draft(model.result.raw(), &draft);
         let patch = review.prepare(&draft.text)?;
         assert!(!review.path().exists());
         let (before, _) = review.publish(patch)?;
         assert!(before.is_none());
-        assert_eq!(fs::read_to_string(review.path())?, "\u{feff}first\r\nend");
+        assert_eq!(
+            fs::read_to_string(review.path())?,
+            "\u{feff}first\r\nsame\r\nend"
+        );
         Ok(())
     }
 
@@ -325,11 +311,12 @@ mod tests {
             let (_tmp, paths) = fixture()?;
             fs::write(&paths.current, left)?;
             fs::write(&paths.incoming, right)?;
-            let (review, _, draft) = Local::open(paths)?;
-            let blocks = markers::parse(&draft.text, 7)?;
-            assert_eq!(blocks.len(), 1);
-            assert_eq!(review.accept(&blocks[0], &draft.text, true, false), left);
-            assert_eq!(review.accept(&blocks[0], &draft.text, false, true), right);
+            let (_, Start { mut model, .. }) = Local::open(paths)?;
+            assert_eq!(model.blocks.len(), 1);
+            for (side, text) in [(0, left), (1, right)] {
+                model.set(&[(0, State::One(side))]);
+                assert_eq!(model.result.raw(), text);
+            }
         }
         Ok(())
     }
@@ -338,7 +325,7 @@ mod tests {
     fn changed_or_linked_drafts_never_replace_the_result() -> Result<()> {
         let (_tmp, paths) = fixture()?;
         fs::write(&paths.result, "original")?;
-        let (review, _, _) = Local::open(paths)?;
+        let (review, _) = Local::open(paths)?;
         let pending = review.prepare("reviewed")?;
         fs::write(pending.temp.path(), "modified")?;
         assert!(review.publish(pending).is_err());
@@ -356,7 +343,7 @@ mod tests {
             if side != 4 {
                 fs::write(&paths.result, "before")?;
             }
-            let (review, _, _) = Local::open(paths)?;
+            let (review, _) = Local::open(paths)?;
             let prepared = review.prepare("draft\n")?;
             let changed = review.inputs().get(side).copied().unwrap_or(review.path());
             fs::write(changed, "external edit")?;

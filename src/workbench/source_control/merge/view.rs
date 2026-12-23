@@ -1,204 +1,421 @@
-use super::*;
-use crate::theme;
-use gpui::{Div, div, prelude::*, px, rgb};
+use super::{paint::Pane, *};
+use crate::{theme, workbench::icons};
+use gpui::{
+    ClickEvent, Div, FontWeight, Stateful, canvas, div, prelude::*, px, relative, rgb, svg,
+};
+use gpui_kit::component::tooltip::Tooltip;
+
+const CHECK_ALL: char = '\u{ebb1}';
+const COMPARE_ICON: char = '\u{eafd}';
+const DISCARD: char = '\u{eae2}';
+const UP: char = '\u{eaa1}';
+const DOWN: char = '\u{ea9a}';
+const HEADER: f32 = 30.;
+
+fn row() -> Div {
+    div().flex().flex_row().items_center()
+}
+
+fn col() -> Div {
+    div().flex().flex_col().min_w_0().min_h_0()
+}
+
+/// Run a command for the merge that a button belongs to.
+fn on_command(
+    key: u64,
+    id: &'static str,
+    cx: &mut Context<Workbench>,
+) -> impl Fn(&ClickEvent, &mut Window, &mut gpui::App) + 'static {
+    cx.listener(move |app, _, w, cx| {
+        let doc = app.tabs.get(app.active).and_then(Tab::doc);
+        if doc.is_some_and(|doc| doc.editor.entity_id().as_u64() == key) {
+            app.merge_command(id, w, cx);
+        }
+    })
+}
+
+fn tool(
+    key: u64,
+    id: &'static str,
+    title: &'static str,
+    glyph: char,
+    cx: &mut Context<Workbench>,
+) -> Stateful<Div> {
+    let colors = theme::palette(cx);
+    row()
+        .id((id, key as usize))
+        .size(px(22.))
+        .flex_shrink_0()
+        .justify_center()
+        .cursor_pointer()
+        .rounded(px(3.))
+        .hover(move |s| s.bg(rgb(colors.hover)))
+        .tooltip(move |w, cx| Tooltip::new(title).build(w, cx))
+        .child(
+            svg()
+                .data(&icons::codicon(glyph).unwrap_or_default())
+                .text_color(rgb(colors.text))
+                .size(px(16.)),
+        )
+        .on_click(on_command(key, id, cx))
+}
+
+fn button(
+    key: u64,
+    id: &'static str,
+    title: &'static str,
+    active: bool,
+    cx: &mut Context<Workbench>,
+) -> Stateful<Div> {
+    let colors = theme::palette(cx);
+    row()
+        .id((id, key as usize))
+        .h(px(22.))
+        .px(px(8.))
+        .flex_shrink_0()
+        .rounded(px(3.))
+        .cursor_pointer()
+        .text_size(px(12.))
+        .text_color(rgb(colors.text))
+        .when(active, |d| {
+            d.bg(rgb(colors.button)).text_color(rgb(colors.button_text))
+        })
+        .hover(move |s| {
+            s.bg(rgb(if active {
+                colors.button_hover
+            } else {
+                colors.hover
+            }))
+        })
+        .child(title)
+        .on_click(on_command(key, id, cx))
+}
 
 impl MergeEditor {
-    pub(in crate::workbench) fn render(
-        &self,
-        doc: &Document,
-        hide_numbers: bool,
-        cx: &mut Context<Workbench>,
-    ) -> Div {
+    fn header(&self, title: &str, detail: &str, cx: &gpui::App) -> Div {
         let colors = theme::palette(cx);
-        let key = doc.editor.entity_id().as_u64();
-        let version = doc.version;
-        let cursor = doc.editor.read(cx).selected_range().start;
+        row()
+            .h(px(HEADER))
+            .flex_shrink_0()
+            .px(px(10.))
+            .gap(px(6.))
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .text_size(px(13.))
+            .text_color(rgb(colors.text))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(title.to_owned()),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(12.))
+                    .text_color(rgb(colors.dim))
+                    .child(detail.to_owned()),
+            )
+    }
+
+    /// Questions about the file itself and not about its lines.
+    fn bars(&self, key: u64, cx: &mut Context<Workbench>) -> Vec<Div> {
+        let Some(git) = self.review.git() else {
+            return Vec::new();
+        };
+        let colors = theme::palette(cx);
         let bar = || {
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
+            row()
                 .h(px(29.))
                 .flex_shrink_0()
                 .gap(px(5.))
-                .px(px(8.))
+                .px(px(10.))
                 .overflow_hidden()
                 .text_size(px(12.))
                 .text_color(rgb(colors.dim))
                 .border_b_1()
                 .border_color(rgb(colors.border))
         };
-        let button =
-            |id: &'static str, title: &'static str, active: bool, cx: &mut Context<Workbench>| {
-                div()
-                    .id((id, key as usize))
-                    .px(px(6.))
-                    .py(px(2.))
-                    .flex_shrink_0()
-                    .rounded(px(3.))
-                    .cursor_pointer()
-                    .text_color(rgb(colors.text))
-                    .when(active, |d| {
-                        d.bg(rgb(colors.button)).text_color(rgb(colors.button_text))
-                    })
-                    .hover(move |s| {
-                        if active {
-                            s.bg(rgb(colors.button_hover))
-                        } else {
-                            s.bg(rgb(colors.hover))
-                        }
-                    })
-                    .child(title)
-                    .on_click(cx.listener(move |app, _, w, cx| {
-                        if app
-                            .tabs
-                            .get(app.active)
-                            .and_then(Tab::doc)
-                            .is_some_and(|d| {
-                                d.editor.entity_id().as_u64() == key && d.version == version
-                            })
-                        {
-                            app.merge_command(id, w, cx);
-                        }
-                    }))
-            };
-        let mut controls = bar().child(button(INPUTS, "Current ↔ Incoming", self.pane == 0, cx));
-        if self.panes.len() == 3 {
-            controls = controls
-                .child(button(BASE_CURRENT, "Base ↔ Current", self.pane == 1, cx))
-                .child(button(BASE_INCOMING, "Base ↔ Incoming", self.pane == 2, cx));
-        } else {
-            controls = controls.child("No common base");
+        let mut bars = Vec::new();
+        if let Some(rename) = &git.rename {
+            bars.push(
+                bar()
+                    .child("Rename / Delete")
+                    .child(div().min_w_0().truncate().child(rename.label(git.root()))),
+            );
         }
-        let mut inputs = div().flex_1().min_w_0().truncate();
-        if let Review::Local(local) = self.review.as_ref() {
-            let [current, incoming, base] = local.inputs();
-            let (left, right) = match self.pane {
-                1 => (base, current),
-                2 => (base, incoming),
-                _ => (current, incoming),
-            };
-            inputs = inputs.child(format!(
-                "{} ↔ {}",
-                name(left).escape_debug(),
-                name(right).escape_debug()
-            ));
-        }
-        controls = controls
-            .child(inputs)
-            .child(button(ABORT, "Abort…", false, cx));
-        let options = self.review.git().and_then(|git| {
-            if let Some(side) = git.deleted() {
-                let keep = if git.stamp().is_some() {
-                    "Keep Result"
-                } else {
-                    "Create File"
-                };
-                Some(
-                    bar()
-                        .child(match side {
-                            Side::Current => "Deleted in Current",
-                            Side::Incoming => "Deleted in Incoming",
-                        })
-                        .child(button(
-                            KEEP,
-                            keep,
-                            self.choice.is_some() && !self.deleting(),
-                            cx,
-                        ))
-                        .child(button(DELETE, "Delete File", self.deleting(), cx)),
-                )
-            } else if git.needs_choice() {
-                let executable = git.side(Side::Current) == Resolution::Keep { executable: true };
-                Some(
-                    bar()
-                        .child("File Mode")
-                        .child(button(
-                            CURRENT_MODE,
-                            if executable {
-                                "Current · Executable"
-                            } else {
-                                "Current · Regular"
-                            },
-                            self.choice == Some(Side::Current),
-                            cx,
-                        ))
-                        .child(button(
-                            INCOMING_MODE,
-                            if executable {
-                                "Incoming · Regular"
-                            } else {
-                                "Incoming · Executable"
-                            },
-                            self.choice == Some(Side::Incoming),
-                            cx,
-                        )),
-                )
+        if let Some(side) = git.deleted() {
+            let keep = if git.stamp().is_some() {
+                "Keep Result"
             } else {
-                None
-            }
-        });
-        let mut result = bar().child("Result");
-        match &self.conflicts {
-            _ if self.deleting() => {
-                result = result
-                    .child("File will be deleted")
-                    .child(div().flex_1())
-                    .child(button(ACCEPT, "Confirm Deletion…", true, cx))
-            }
-            Ok(v) if v.is_empty() && !self.ready() => {
-                result = result.child(
-                    if self.review.git().is_some_and(|git| git.deleted().is_some()) {
-                        "Choose whether to keep this file"
-                    } else {
-                        "Choose a file mode"
-                    },
-                )
-            }
-            Err(_) => result = result.child("Incomplete markers · Edit the result manually"),
-            Ok(v) if v.is_empty() => {
-                result = result
-                    .child("No remaining conflicts")
-                    .child(div().flex_1())
-                    .child(button(ACCEPT, "Complete Merge…", true, cx))
-            }
-            Ok(v) => {
-                result = result
-                    .child(format!("{} remaining", v.len()))
-                    .child(button(PREVIOUS, "↑", false, cx))
-                    .child(button(NEXT, "↓", false, cx));
-                if self.at(cursor).is_some() {
-                    result = result
-                        .child("Accept")
-                        .child(button(CURRENT, "Current", false, cx))
-                        .child(button(INCOMING, "Incoming", false, cx))
-                        .child(button(BOTH, "Both", false, cx));
-                } else {
-                    result = result.child("Press F7 to select a conflict");
-                }
-            }
+                "Create File"
+            };
+            let kept = self.choice.is_some() && !self.deleting();
+            bars.push(
+                bar()
+                    .child(match side {
+                        Side::Current => "Deleted in Current",
+                        Side::Incoming => "Deleted in Incoming",
+                    })
+                    .child(button(key, KEEP, keep, kept, cx))
+                    .child(button(key, DELETE, "Delete File", self.deleting(), cx)),
+            );
+        } else if git.needs_choice() {
+            let executable = git.side(Side::Current) == Resolution::Keep { executable: true };
+            let titles = if executable {
+                ["Current · Executable", "Incoming · Regular"]
+            } else {
+                ["Current · Regular", "Incoming · Executable"]
+            };
+            let [current, incoming] = [Side::Current, Side::Incoming];
+            let on = |side| self.choice == Some(side);
+            bars.push(
+                bar()
+                    .child("File Mode")
+                    .child(button(key, CURRENT_MODE, titles[0], on(current), cx))
+                    .child(button(key, INCOMING_MODE, titles[1], on(incoming), cx)),
+            );
         }
+        bars
+    }
+
+    fn result_header(&self, key: u64, path: String, cx: &mut Context<Workbench>) -> Div {
+        let colors = theme::palette(cx);
+        let open = self.model().open_count();
+        let (state, hint) = if self.deleting() {
+            ("File will be deleted".to_owned(), "")
+        } else if !self.has_choice() {
+            let deleted = self.review.git().is_some_and(|git| git.deleted().is_some());
+            let question = if deleted {
+                "Choose whether to keep this file"
+            } else {
+                "Choose a file mode"
+            };
+            (question.to_owned(), "")
+        } else if open == 0 {
+            (
+                "0 Conflicts Remaining".to_owned(),
+                "All conflicts handled, the merge can be completed now.",
+            )
+        } else {
+            let count = if open == 1 {
+                "1 Conflict Remaining".to_owned()
+            } else {
+                format!("{open} Conflicts Remaining")
+            };
+            (count, "Go to next conflict")
+        };
+        let state = div()
+            .id(("merge-count", key as usize))
+            .flex_shrink_0()
+            .text_size(px(12.))
+            .text_color(rgb(colors.dim))
+            .when(!hint.is_empty(), |s| {
+                s.tooltip(move |w, cx| Tooltip::new(hint).build(w, cx))
+            })
+            .when(open > 0, |s| {
+                s.cursor_pointer()
+                    .hover(move |s| s.text_color(rgb(colors.link)))
+                    .on_click(on_command(key, NEXT_OPEN, cx))
+            })
+            .child(state);
+        self.header("Result", &path, cx)
+            .child(state)
+            .child(tool(
+                key,
+                PREVIOUS_OPEN,
+                "Go to Previous Unhandled Conflict",
+                UP,
+                cx,
+            ))
+            .child(tool(
+                key,
+                NEXT_OPEN,
+                "Go to Next Unhandled Conflict",
+                DOWN,
+                cx,
+            ))
+            .child(tool(key, RESET, "Reset", DISCARD, cx))
+            .child(button(key, ABORT, "Abort…", false, cx))
+    }
+}
+
+impl Workbench {
+    /// What is drawn in front of and behind the lines of an editor.
+    fn layers_of(
+        &self,
+        merge: &MergeEditor,
+        ix: usize,
+        cx: &mut Context<Self>,
+    ) -> [gpui::AnyElement; 2] {
+        let path = merge.review.path();
+        let language = document::language(path);
+        let size = self.metrics(Some(path), language).font;
+        let last = merge.panes.last.get();
+        let pane = Pane {
+            key: merge.panes.editors[RESULT].entity_id().as_u64(),
+            ix,
+            editor: merge.panes.editors[ix].clone(),
+            sight: merge.panes.sight.clone(),
+            active: merge.active(),
+            against: (last < RESULT).then_some(last),
+            titles: merge.titles.clone(),
+            font: self.settings.lens_font(Some(path), language, size, cx),
+        };
+        let under = pane.clone().under().into_any_element();
+        [under, pane.over(cx.weak_entity()).into_any_element()]
+    }
+
+    fn merge_pane(&self, merge: &MergeEditor, ix: usize, cx: &mut Context<Self>) -> Div {
+        let path = merge.review.path();
+        let editor = &merge.panes.editors[ix];
+        let [under, over] = self.layers_of(merge, ix, cx);
+        let language = document::language(path);
+        let content = self.source_editor_content(editor, Some(path), language, None, true, cx);
         div()
-            .flex()
-            .flex_col()
             .flex_1()
             .min_h_0()
+            .min_w_0()
+            .pl(px(10.))
+            .relative()
             .overflow_hidden()
-            .when_some(
-                self.review
-                    .git()
-                    .and_then(|git| git.rename.as_ref().map(|r| r.label(git.root()))),
-                |s, paths| {
-                    s.child(
-                        bar()
-                            .child("Rename / Delete")
-                            .child(div().min_w_0().truncate().child(paths)),
-                    )
-                },
-            )
-            .child(controls)
-            .child(self.panes[self.pane].render(hide_numbers, cx))
-            .children(options)
+            .child(under)
+            .child(content)
+            .child(over)
+    }
+
+    fn merge_side(&self, merge: &MergeEditor, ix: usize, cx: &mut Context<Self>) -> Div {
+        let key = merge.panes.editors[RESULT].entity_id().as_u64();
+        let (all, title, compare) = match ix {
+            0 => (
+                ALL_LEFT,
+                "Accept All Incoming Changes from Left",
+                COMPARE_LEFT,
+            ),
+            _ => (
+                ALL_RIGHT,
+                "Accept All Current Changes from Right",
+                COMPARE_RIGHT,
+            ),
+        };
+        let header = merge
+            .header(&merge.titles[ix], &merge.details[ix], cx)
+            .child(tool(key, all, title, CHECK_ALL, cx))
+            .child(tool(key, compare, "Compare With Base", COMPARE_ICON, cx));
+        col()
+            .flex_1()
+            .h_full()
+            .child(header)
+            .child(self.merge_pane(merge, ix, cx))
+    }
+
+    fn merge_base(&self, merge: &MergeEditor, cx: &mut Context<Self>) -> Div {
+        let detail = match merge.panes.last.get() {
+            side if side < RESULT => format!("Comparing with {}", merge.titles[side]),
+            _ => String::new(),
+        };
+        col()
+            .child(merge.header("Base", &detail, cx))
+            .child(self.merge_pane(merge, BASE_PANE, cx))
+    }
+
+    /// A text editor below its path, or as the result of a merge.
+    pub(in crate::workbench) fn with_merge(
+        &self,
+        merge: Option<&MergeEditor>,
+        area: Div,
+        path: Div,
+        editor: Div,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let Some(merge) = merge else {
+            return area.child(path).child(editor);
+        };
+        let [under, over] = self.layers_of(merge, RESULT, cx);
+        let result = col().flex_1().relative().overflow_hidden();
+        let result = result.child(under).child(editor).child(over);
+        area.child(self.merge_view(merge, result, cx))
+    }
+
+    /// The editors of a merge, with its result.
+    fn merge_view(&self, merge: &MergeEditor, result: Div, cx: &mut Context<Self>) -> Div {
+        let colors = theme::palette(cx);
+        let key = merge.panes.editors[RESULT].entity_id().as_u64();
+        let layout = merge.layout;
+        let side = |d: Div| d.border_l_1().border_color(rgb(colors.border));
+        let below = |d: Div| d.border_t_1().border_color(rgb(colors.border));
+        let path = self.workspace.project.relative(merge.review.path());
+        let path = path.to_string_lossy().into_owned();
+        let complete = merge.has_choice().then(|| {
+            let title = if merge.deleting() {
+                "Confirm Deletion…"
+            } else {
+                "Complete Merge"
+            };
+            div()
+                .absolute()
+                .right(px(28.))
+                .bottom(px(16.))
+                .occlude()
+                .child(button(key, ACCEPT, title, true, cx).h(px(26.)).shadow_md())
+        });
+        let result = col()
+            .flex_1()
+            .relative()
+            .child(merge.result_header(key, path, cx))
             .child(result)
+            .children(complete);
+        let top = layout.show_base && (layout.columns || layout.base_at_top);
+        let mut area = col().flex_1().key_context("MergeEditor");
+        for bar in merge.bars(key, cx) {
+            area = area.child(bar);
+        }
+        let mut editors = col().flex_1();
+        if top {
+            let part = if layout.columns { 0.4 } else { 38. / 138. };
+            let base = self.merge_base(merge, cx);
+            editors = editors.child(base.flex_shrink_0().h(relative(part)));
+        }
+        let mut sides = row().items_stretch().min_h_0();
+        sides = sides.child(self.merge_side(merge, 0, cx));
+        if layout.columns {
+            sides = sides.child(side(result).h_full());
+            sides = sides.child(side(self.merge_side(merge, 1, cx)));
+            sides = sides.flex_1();
+            editors = editors.child(if top { below(sides) } else { sides });
+        } else {
+            if layout.center() {
+                sides = sides.child(side(self.merge_base(merge, cx)).flex_1().h_full());
+            }
+            sides = sides.child(side(self.merge_side(merge, 1, cx)));
+            let part = if top { 38. / 138. } else { 0.38 };
+            sides = sides.flex_shrink_0().h(relative(part));
+            editors = editors.child(if top { below(sides) } else { sides });
+            editors = editors.child(below(result));
+        }
+        // All editors have their lines when this is reached.
+        let scroll = merge.panes.scroll.clone();
+        let (editors_now, last) = (merge.panes.editors.clone(), merge.panes.last.get());
+        let owner = cx.weak_entity();
+        let settle = canvas(
+            move |_, w, cx| {
+                let more = scroll.borrow_mut().settle(cx);
+                let focused = |editor: &Entity<EditorState>| editor.focus_handle(cx).is_focused(w);
+                let focused = editors_now.iter().position(focused);
+                let focused = focused.filter(|&editor| editor != last);
+                if more || focused.is_some() {
+                    // Nothing can ask for a frame while one is drawn.
+                    w.defer(cx, move |_, cx| {
+                        let _ = owner.update(cx, |app, cx| app.merge_drawn(key, focused, cx));
+                    });
+                }
+            },
+            |_, _, _, _| {},
+        );
+        area.child(editors)
+            .child(settle.absolute().size_0().into_any_element())
     }
 }

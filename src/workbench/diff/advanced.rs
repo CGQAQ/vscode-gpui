@@ -12,20 +12,20 @@ pub(super) mod moves;
 
 /// A line and a character column, both counted from zero.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub(super) struct Spot {
+pub(in crate::workbench) struct Spot {
     pub line: usize,
     pub column: usize,
 }
 
 /// Characters replaced by others. One of the ranges can be empty.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub(super) struct Mark {
+pub(in crate::workbench) struct Mark {
     pub old: Range<Spot>,
     pub new: Range<Spot>,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub(super) struct Hunk {
+pub(in crate::workbench) struct Hunk {
     pub old: Range<usize>,
     pub new: Range<usize>,
     pub marks: Vec<Mark>,

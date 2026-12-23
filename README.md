@@ -46,7 +46,7 @@ If no matching window exists, Code GPUI starts a new one. If a recipient rejects
 
 ### Merge files from the shell
 
-Run `code-gpui --wait --merge current.txt incoming.txt base.txt result.txt` to review a three-way merge. The short form is `-w -m`. The window opens in the result’s parent folder. Resolve any markers and choose **Complete Merge…**, then **Save Result**. Only the result file is written. The command leaves the Git index alone.
+Run `code-gpui --wait --merge current.txt incoming.txt base.txt result.txt` to review a three-way merge. The short form is `-w -m`. The window opens in the result’s parent folder. Resolve the conflicts and choose **Complete Merge**, then **Save Result**. Only the result file is written. The command leaves the Git index alone.
 
 The result can be new. An existing result supplies its line endings and UTF-8 format. The draft comes from the three inputs. Each file and the draft must be UTF-8 text with consistent LF or CRLF endings, up to 4 MiB and 100,000 lines. Use a distinct output path without a symbolic link.
 
@@ -954,9 +954,15 @@ Save the file first. These actions require a tracked, modified, regular UTF-8 fi
 
 ### Resolve a merge conflict
 
-Open a conflicted text file in Source Control or run **Git: Open Merge Editor**. Compare **Current** and **Incoming** or switch either comparison to **Base**. The editable result starts with the conflicted file. Use **F7** and **Shift+F7** to move between blocks, accept the current change, the incoming change or both, or edit the result yourself. Undo works in the result.
+Open a conflicted text file in Source Control or run **Git: Open Merge Editor**. The incoming and the current version are next to each other, and the editable result is below them. It already has every change that only one side made. Use **F7** and **Shift+F7** to go to the conflicts. Click **Accept Incoming**, **Accept Current** or **Accept Combination** above one, or edit the result yourself. Undo works in the result.
 
-**Complete Merge** or **⌘S** on macOS and **Ctrl+S** on Windows opens a confirmation to save and stage this file. Resolve any remaining markers first. **Abort** discards this file’s draft after confirmation. It leaves the repository merge in progress and preserves unrelated staged and unstaged changes.
+The [guide to the merge editor](docs/merging.md) explains how to:
+
+- [Resolve a conflict](docs/merging.md#resolve-a-conflict), or accept all changes of one side.
+- [Choose a layout](docs/merging.md#choose-a-layout) with columns or the base.
+- [Finish](docs/merging.md#finish) with or without open conflicts.
+
+**Complete Merge** or **⌘S** on macOS and **Ctrl+S** on Windows opens a confirmation to save and stage this file. **Abort** discards this file’s draft after confirmation. It leaves the repository merge in progress and preserves unrelated staged and unstaged changes.
 
 The editor handles regular UTF-8 text with consistent line endings. Each side can contain up to 4 MiB and 100,000 lines. Use Git directly for binary files, custom filters, symlinks, ambiguous rename conflicts or to abort the entire repository merge.
 

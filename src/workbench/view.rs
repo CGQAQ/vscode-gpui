@@ -1348,7 +1348,7 @@ impl Workbench {
 
     fn group_content(&self, group: usize, tab: &Tab, width: f32, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
-        let mut area = col().flex_1().min_h_0().min_w_0().overflow_hidden();
+        let area = col().flex_1().min_h_0().min_w_0().overflow_hidden();
         match tab {
             Tab::Diff(editor, id) => area.child(editor.render_in_tab(
                 diff::Place {
@@ -1540,9 +1540,6 @@ impl Workbench {
                 let doc = self.tabs[self.model_index(ix).unwrap()].doc().unwrap();
                 let editor = tab.editor().unwrap();
                 let linked = matches!(tab, Tab::Linked(_));
-                if !linked && let Some(merge) = self.merge_for(doc) {
-                    area = area.child(merge.render(doc, self.zen_option("hideLineNumbers"), cx));
-                }
                 let target = editor.entity_id();
                 let mut crumbs = row()
                     .h(px(23.))
@@ -1650,10 +1647,21 @@ impl Workbench {
                         ))
                         .when(!linked, |el| el.children(self.lens_layer(doc, cx)))
                 };
+                let merge = self.merge_for(doc).filter(|_| !linked);
                 let path = doc.path.as_deref();
-                let aside = self.minimap_room(path, doc.language(), Some(doc), width);
-                area.child(crumbs.child(doc.title.clone()))
-                    .child(self.with_finder(editor, (width, aside), text, cx))
+                let aside = if merge.is_some() {
+                    0.
+                } else {
+                    self.minimap_room(path, doc.language(), Some(doc), width)
+                };
+                // The result of a merge can be one of three columns.
+                let width = if merge.is_some_and(|merge| merge.columns()) {
+                    width / 3.
+                } else {
+                    width
+                };
+                let text = self.with_finder(editor, (width, aside), text, cx);
+                self.with_merge(merge, area, crumbs.child(doc.title.clone()), text, cx)
             }
         }
     }

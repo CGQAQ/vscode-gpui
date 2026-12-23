@@ -235,18 +235,15 @@ pub(crate) fn window(args: &[OsString], reply: Reply, cx: &mut App) {
                         command(cx, action);
                         view.read_with(cx, |app, _| {
                             assert!(app.active_merge().is_some_and(|m| m.is_local()));
-                            assert!(
-                                app.git_update.is_none() && !app.merge_available(merge::ACCEPT)
-                            );
+                            assert!(app.git_update.is_none());
                         });
                     }
-                    command(cx, merge::BASE_CURRENT);
-                    command(cx, merge::BASE_INCOMING);
-                    command(cx, merge::INPUTS);
+                    // The conflict is still open, so this asks and is canceled.
                     key(cx, "cmd-s");
-                    view.read_with(cx, |app, _| {
-                        assert!(app.cli_wait.is_some() && app.git_update.is_none())
-                    });
+                    wait_until!(view, cx, |app: &Workbench, _: &App| app
+                        .git_update
+                        .is_none());
+                    view.read_with(cx, |app, _| assert!(app.cli_wait.is_some()));
                     assert_eq!(fs::read_to_string(&output).unwrap(), existing);
                     if case == "merge-close" {
                         key(cx, "cmd-w");

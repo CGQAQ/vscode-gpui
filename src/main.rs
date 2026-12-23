@@ -116,7 +116,7 @@ fn main() -> Result<()> {
             gpui_kit::init(cx);
             theme::builtins()[0].apply(cx);
             for &(id, _, key) in COMMANDS {
-                if !key.is_empty() {
+                if !key.is_empty() && workbench::merge_key_context(id).is_none() {
                     if id == "recent" {
                         // Ctrl+R belongs to shell history when a terminal has focus.
                         cx.bind_keys([KeyBinding::new(key, Cmd(id), Some("!Terminal"))]);
@@ -187,6 +187,17 @@ fn main() -> Result<()> {
                 bind(&key, id, Some("CodeTextEditor > Input"), cx);
             }
             workbench::bind_notebook_keys(cx);
+            // These come after the keys of an editor, to win over them.
+            for &(id, _, key) in COMMANDS {
+                if let Some(context) = workbench::merge_key_context(id) {
+                    let key = if os == gpui::OperatingSystem::Mac {
+                        key.to_owned()
+                    } else {
+                        key.replace("cmd-", "ctrl-")
+                    };
+                    bind(&key, id, Some(context), cx);
+                }
+            }
             for (id, key) in workbench::selecting::COLUMN_KEYS {
                 bind(key, id, Some("ColumnSelection > Input"), cx);
             }

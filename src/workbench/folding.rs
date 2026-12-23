@@ -279,7 +279,11 @@ impl Workbench {
                 let Tab::Doc(doc) = self.tabs.get(self.groups.selected(group)?)? else {
                     return None;
                 };
-                Some((doc.as_ref(), Options::for_doc(doc, &self.settings)))
+                let mut options = Options::for_doc(doc, &self.settings);
+                // Its lines stay next to those of the other editors.
+                let key = doc.editor.entity_id().as_u64();
+                options.enabled &= !self.git_merges.contains_key(&key);
+                Some((doc.as_ref(), options))
             })
             .collect::<Vec<_>>();
         self.folding.visible.retain(|s| {

@@ -70,10 +70,10 @@ fn control(
 }
 
 impl DiffEditor {
-    fn left_label(&self) -> &'static str {
+    fn left_label(&self) -> &str {
         if crate::workbench::local_history::is_entry(&self.original) {
             "Local History"
-        } else if let Some((left, _)) = self.merge_labels {
+        } else if let Some((left, _)) = &self.merge_labels {
             left
         } else if self.original.starts_with("code-gpui-ours:") {
             "Ours"
@@ -84,13 +84,13 @@ impl DiffEditor {
         }
     }
 
-    fn right_label(&self) -> &'static str {
+    fn right_label(&self) -> &str {
         match &self.git {
             Some((_, true)) => "Index",
             Some((_, false)) => "Working Tree",
             None if crate::workbench::local_history::is_entry(&self.modified) => "Local History",
             None if self.history.is_some() => "Current File",
-            None => self.merge_labels.map_or("Modified", |(_, right)| right),
+            None => (self.merge_labels.as_ref()).map_or("Modified", |(_, right)| right),
         }
     }
 
@@ -140,12 +140,12 @@ impl DiffEditor {
                 .text_color(rgb(colors.added))
                 .child(format!("+{}", model.added));
             // The side that commands work with stands out.
-            let side = |side: Side, label: &'static str| {
+            let side = |side: Side, label: &str| {
                 div()
                     .when(tab && state.side.get() == side, |s| {
                         s.text_color(rgb(colors.text))
                     })
-                    .child(label)
+                    .child(label.to_owned())
             };
             if style.layout == Layout::Split {
                 left = Some(

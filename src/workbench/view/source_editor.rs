@@ -35,12 +35,17 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Div {
         let content = self.source_editor_content(state, path, language, local, readonly, cx);
+        // The editors of a merge have none of these.
+        if local.is_some_and(|doc| self.merge_for(doc).is_some()) {
+            return content;
+        }
         let content = self.with_quick_diff(state, content, cx);
         let content = self.with_minimap(state, path, language, local, content, cx);
         self.with_letter_banner(state, content, cx)
     }
 
-    pub(super) fn source_editor_content(
+    /// An editor without a minimap.
+    pub(in crate::workbench) fn source_editor_content(
         &self,
         state: &Entity<EditorState>,
         path: Option<&Path>,
@@ -58,8 +63,10 @@ impl Workbench {
                 .map(|doc| doc.line_numbers)
                 .unwrap_or_else(|| self.settings.line_numbers(path, language))
         };
-        let folding =
-            local.is_none() || self.settings.at(path, "editor.folding", language) != false;
+        let folding = local.is_none_or(|doc| {
+            self.merge_for(doc).is_none()
+                && self.settings.at(path, "editor.folding", language) != false
+        });
         let colors = theme::palette(cx);
         let owner = cx.weak_entity();
         let mut lines = self.settings.lines(path, language, readonly);

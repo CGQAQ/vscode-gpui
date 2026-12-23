@@ -153,13 +153,15 @@ impl Workbench {
                 cx,
             );
         }
-        if !abort && !editor.ready() {
+        let markers = markers::count(&text, review.marker_size());
+        if !abort && !delete && !matches!(markers, Ok(0)) {
             return self.message(
                 "warn",
                 "Resolve all conflict markers in the result first.",
                 cx,
             );
         }
+        let unhandled = !abort && !delete && editor.model().open_count() > 0;
         if !self.same_result(&review, choice, version, cx)
             || (!abort && (doc.saved.format() != doc.format() || doc.saved.crlf != doc.crlf))
         {
@@ -210,7 +212,18 @@ impl Workbench {
             )
         };
         let path = review.path().to_owned();
-        let mut detail = format!("{}\n{body}", path.to_string_lossy().escape_debug());
+        let own = format!("Do you want to complete the merge of {}?", name(&path));
+        let (question, action) = if unhandled {
+            (own.as_str(), "Complete with Conflicts")
+        } else {
+            (question, action)
+        };
+        let warning = if unhandled {
+            "The file contains unhandled conflicts.\n"
+        } else {
+            ""
+        };
+        let mut detail = format!("{}\n{warning}{body}", path.to_string_lossy().escape_debug());
         if !abort && let Some(rename) = review.git().and_then(|git| git.rename.as_ref()) {
             detail.push_str(&format!("\nRename/delete conflict\n{}", rename.detail()));
         }

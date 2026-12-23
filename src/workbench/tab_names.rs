@@ -215,6 +215,7 @@ impl Workbench {
             }
         } else if self.names.first_line
             && let Some(doc) = self.model_index(ix).and_then(|ix| self.tabs[ix].doc())
+            && self.merge_for(doc).is_none()
             && let Some(name) = first_line(&doc.text)
         {
             return name;
@@ -225,6 +226,9 @@ impl Workbench {
     /// What Save As offers for a document without a file.
     pub(super) fn new_file_name(&self, ix: usize) -> Option<String> {
         let doc = self.tabs[ix].doc().filter(|doc| doc.path.is_none())?;
+        if let Some(name) = self.merge_name(doc) {
+            return Some(name);
+        }
         let language = doc.language();
         file_name(&self.tab_name(ix), language).or_else(|| file_name(&doc.title, language))
     }

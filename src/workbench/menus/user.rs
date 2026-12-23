@@ -171,6 +171,7 @@ pub(in crate::workbench) struct Keys {
     last_group: bool,
     // Whether Go Back and similar commands lead anywhere.
     navigation: Vec<(&'static str, bool)>,
+    merge_layout: Option<&'static str>,
     diff: bool,
     conflict: bool,
     snippet: bool,
@@ -293,7 +294,9 @@ impl Keys {
                 .chain(wb.point_context(window))
                 .chain(wb.message_context(window, cx))
                 .chain(wb.list_context(window))
+                .chain(wb.merge_context())
                 .collect(),
+            merge_layout: wb.merge_layout(),
             diff: wb.diff_uri().is_some(),
             conflict: wb.active_conflict().is_some(),
             snippet: doc.is_some_and(|d| d.snippet.is_some()),
@@ -364,6 +367,7 @@ impl Keys {
             return Some(value);
         }
         let yes = match key {
+            "mergeEditorLayout" => return self.merge_layout,
             // Dots are written like this in conditions, see `normalized`.
             "activeEditor" if self.notebook.is_some() => {
                 return Some("workbench_dot_editor_dot_notebook");

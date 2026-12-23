@@ -71,6 +71,9 @@ pub(super) fn install_for(cx: &mut App, port: Option<u16>) {
             }
             (None, n) if std::env::var_os("CODE_GPUI_MERGE_CLI_PROBE").is_some() => {
                 let action = match text {
+                    "Do you want to complete the merge of merge result.txt?" => {
+                        "Complete with Conflicts"
+                    }
                     "Save this merge result?" => "Save Result",
                     "Discard this merge draft?" => "Discard Draft",
                     _ => panic!("Unexpected CLI merge question: {text}"),
@@ -85,7 +88,10 @@ pub(super) fn install_for(cx: &mut App, port: Option<u16>) {
                 );
                 assert!(buttons[0].is_cancel());
                 assert_eq!(buttons[1], PromptButton::new(action));
-                usize::from(n > 0)
+                usize::from(n > 1)
+            }
+            (None, n) if std::env::var_os("CODE_GPUI_MERGE_EDITOR_PROBE").is_some() => {
+                merge_editor_probe::answer(n, text, detail.unwrap_or_default(), buttons)
             }
             (None, n) if std::env::var_os("CODE_GPUI_SAVING_PROBE").is_some() => {
                 saving_probe::answer(n, text)
@@ -162,8 +168,12 @@ pub(super) fn install_for(cx: &mut App, port: Option<u16>) {
             }
             (None, n) if std::env::var_os("CODE_GPUI_GIT_MERGE_PROBE").is_some() => {
                 let (question, action) = match n {
-                    0 | 1 => ("Discard this merge draft?", "Discard Draft"),
-                    2 | 3 => ("Complete this file's merge?", "Save and Stage"),
+                    0 => (
+                        "Do you want to complete the merge of notes.txt?",
+                        "Complete with Conflicts",
+                    ),
+                    1 | 2 => ("Discard this merge draft?", "Discard Draft"),
+                    3 | 4 => ("Complete this file's merge?", "Save and Stage"),
                     _ => panic!("Unexpected merge question"),
                 };
                 assert_eq!(text, question);
@@ -177,7 +187,7 @@ pub(super) fn install_for(cx: &mut App, port: Option<u16>) {
                 );
                 assert!(buttons[0].is_cancel());
                 assert_eq!(buttons[1], PromptButton::new(action));
-                n % 2
+                usize::from(n > 0 && n % 2 == 0)
             }
             (None, n) if std::env::var_os("CODE_GPUI_OFFLINE_ROLLBACK_PROBE").is_some() => {
                 let (expected, action) = match n {

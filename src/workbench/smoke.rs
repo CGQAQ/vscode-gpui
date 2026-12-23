@@ -266,6 +266,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = git_merge_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_MERGE_EDITOR_PROBE").is_some() {
+        let launch = merge_editor_probe::launch(&root, &file);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_GIT_PARTIAL_PROBE").is_some() {
         let launch = git_partial_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
@@ -1512,6 +1516,8 @@ mod local_history_probe;
 mod lookalikes_probe;
 #[path = "smoke/map_headers.rs"]
 mod map_headers_probe;
+#[path = "smoke/merge_editor.rs"]
+mod merge_editor_probe;
 #[path = "smoke/minimap.rs"]
 mod minimap_probe;
 #[path = "smoke/multi_highlight.rs"]
@@ -2053,12 +2059,16 @@ async fn exercise(
         menus::shortcuts::probe::exercise(&view, cx, draw, key);
         return;
     }
+    if std::env::var_os("CODE_GPUI_MERGE_EDITOR_PROBE").is_some() {
+        merge_editor_probe::exercise(&view, &root, &file, cx, draw, key, click).await;
+        return;
+    }
     if std::env::var_os("CODE_GPUI_GIT_RENAME_PROBE").is_some() {
         git_merge_probe::renames(&view, &root, &file, cx, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_GIT_MERGE_DELETE_PROBE").is_some() {
-        git_merge_probe::file_choices(&view, &root, &file, cx, key).await;
+        git_merge_probe::file_choices(&view, &root, &file, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_GIT_MERGE_PROBE").is_some() {

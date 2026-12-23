@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.398.0
+
+The merge editor is new. It shows the incoming and the current version next to each other, with the result below. The result starts with every change that only one side made. A border marks each conflict, and the row above it has **Accept Incoming**, **Accept Current**, **Accept Combination** and **Ignore**.
+
+All editors of a merge scroll together, and the same lines are at the same height. Choose **Column Layout** in the **…** menu to have the result between both sides, or show the base at the top or in the center. New merges start with your last layout.
+
+**Accept Combination** joins what both sides changed in the same lines. New commands accept all changes of one side, combine all conflicts, toggle one side of a conflict, or start the result again.
+
+Press F7 and Shift+F7 to go to the conflicts that are left. The header counts them, and the scroll bars show them. **Show Non-Conflicting Changes** also marks changes that only one side made.
+
+You can now complete a merge while conflicts are left. The question says so before anything is saved. Ctrl+Enter completes the merge, and Ctrl+Shift+T goes from one side to the other.
+
+Each side has a button that compares it with the base. The headers name the commits and branches. The [guide to the merge editor](docs/merging.md) explains everything.
+
 ## 0.397.0
 
 Output has a filter. Type words to find, separate them with commas, and put `!` before words that you do not want to see. In a log you can also hide messages by level. A window remembers its filter.

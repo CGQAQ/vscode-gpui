@@ -60,4 +60,4 @@ Set `diffEditor.renderGutterMenu` to `false` to have the button only in two colu
 - Comparisons do not have code lenses or syntax colors.
 - Each side can have up to 16 MB and 100,000 lines, whatever `diffEditor.maxFileSize` says.
 - Git can stage single hunks and lines only while the file is saved.
-- Comparisons inside the merge editor and other views do not use these settings.
+- The [merge editor](merging.md) and comparisons inside other views do not use these settings.

@@ -197,6 +197,8 @@ export const probes = [
     'Verified diff navigation, hunk and line staging, unstaging, cancelled and confirmed revert, and editor reload.'],
   ['git', 'GIT_MERGE', 'smoke/git_merge.rs',
     'Verified three-way conflict review, acceptance, abort, manual editing and confirmed single-file completion.'],
+  ['git', 'MERGE_EDITOR', 'smoke/merge_editor.rs',
+    'Verified layouts of the merge editor, aligned lines, common scrolling, actions at conflicts, their commands and keys, undo and completing with conflicts.'],
   ['git', 'GIT_MERGE_DELETE', 'smoke/git_merge.rs',
     'Verified explicit delete approval, keeping the surviving file, independent mode and text choices and unrelated changes.'],
   ['git', 'GIT_RENAME', 'smoke/git_merge.rs',

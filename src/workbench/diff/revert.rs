@@ -79,7 +79,7 @@ impl DiffEditor {
             version: 0,
             git: self.git.clone(),
             timeline_path: self.timeline_path.clone(),
-            merge_labels: self.merge_labels,
+            merge_labels: self.merge_labels.clone(),
             history: self.history.clone(),
             conflict: self.conflict.clone(),
             // Git needs a saved file.
