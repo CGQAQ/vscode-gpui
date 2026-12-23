@@ -72,6 +72,10 @@ impl DiffEditor {
             horizontal: state.horizontal.clone(),
             current: state.current.clone(),
             side: state.side.clone(),
+            height: state.height.clone(),
+            cursors: state.cursors.clone(),
+            colors: Default::default(),
+            strips: Default::default(),
         };
         next.replace(model);
         Self {
@@ -87,6 +91,8 @@ impl DiffEditor {
             conflict: self.conflict.clone(),
             // Git needs a saved file.
             partial: None,
+            known: [None, None],
+            texts: None,
             state: Rc::new(next),
         }
     }

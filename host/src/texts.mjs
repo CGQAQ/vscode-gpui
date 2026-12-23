@@ -3,8 +3,15 @@ import { URI } from 'vs/base/common/uri.js';
 import { score } from 'vs/editor/common/languageSelector.js';
 
 // Requests name a text by its key: a file by its path, everything else by
-// its URI. New files without a name are `untitled:Untitled-1`.
-export const resourceOf = key => isAbsolute(key) ? URI.file(key) : URI.parse(key, true);
+// its URI. New files without a name are `untitled:Untitled-1`. Each side of a
+// comparison has a key of its own, since its text can also be in an editor.
+const side = /^comparison:\d+:(?:old|new):/;
+export const sideKey = (version, name, key) => `comparison:${version}:${name}:${key}`;
+export const isSide = key => side.test(key ?? '');
+export const resourceOf = key => {
+  const text = key.replace(side, '');
+  return isAbsolute(text) ? URI.file(text) : URI.parse(text, true);
+};
 export const keyOf = uri => uri.scheme === 'file' ? uri.fsPath : uri.toString();
 export const isUntitled = key => !!key?.startsWith('untitled:');
 export const isFile = key => !!key && isAbsolute(key);
@@ -14,8 +21,9 @@ export const rank = (selector, doc) => score(selector, doc.uri ?? resourceOf(doc
   doc.notebook?.uri, doc.notebook?.type);
 
 // Finds every open text by its key, whoever owns it. `files` has the texts
-// that belong to the editor, `virtual` those that extensions supply.
-export function createTexts(files, virtual) {
+// that belong to the editor, `virtual` those that extensions supply, and
+// `compared` finds the sides of comparisons.
+export function createTexts(files, virtual, compared) {
   const views = new WeakMap();
 
   // Extensions' documents change in place. What asks about one compares the
@@ -34,7 +42,7 @@ export function createTexts(files, virtual) {
     return next;
   }
 
-  const get = key => files.get(key) ?? view(virtual.get(key));
+  const get = key => files.get(key) ?? compared?.(key) ?? view(virtual.get(key));
   const shown = () => virtual.shown().map(view).filter(Boolean);
   return {
     get, has: key => !!get(key),

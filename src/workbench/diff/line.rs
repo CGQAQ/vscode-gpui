@@ -1,18 +1,26 @@
 //! One row of a comparison: line numbers, signs, and text with its changes.
 use super::{
     LINE, Layout, Model, State,
-    model::{Row, Side},
+    colors::{Colored, line_range, merge, within},
+    model::{Row, Side, Source},
     row,
+    sides::Marks,
+    strips::{self, Strip},
 };
 use crate::theme::Palette;
 use gpui::{
-    AnyElement, App, Div, FontId, HighlightStyle, LineFragment, LineWrapper, LineWrapperHandle,
-    Pixels, SharedString, StyledText, div, font, pattern_slash, prelude::*, px, rgb, rgba,
+    AnyElement, App, Div, FontId, HighlightStyle, Hsla, LineFragment, LineWrapper,
+    LineWrapperHandle, Pixels, SharedString, StyledText, TextLayout, UnderlineStyle, div, font,
+    pattern_slash, prelude::*, px, rgb, rgba,
 };
-use std::ops::Range;
+use gpui_kit::component::highlighter::HighlightTheme;
+use std::{ops::Range, rc::Rc, sync::Arc};
 
 pub(super) const TEXT: f32 = 13.;
 pub(super) const SIGN: f32 = 20.;
+
+/// A part of a wrapped line and how far it is indented.
+type Part = (Range<usize>, usize);
 
 /// Breaks lines at words like the text editors do.
 pub(super) struct Wrapper {
@@ -40,7 +48,7 @@ impl Wrapper {
     }
 
     /// The parts of a text and how far each one is indented.
-    pub fn parts(&mut self, text: &str) -> Vec<(Range<usize>, usize)> {
+    pub fn parts(&mut self, text: &str) -> Vec<Part> {
         if !self.breaks(text.len()) {
             return vec![(0..text.len(), 0)];
         }
@@ -60,7 +68,7 @@ fn parts(
     text: &str,
     width: Pixels,
     adjustment: gpui::IndentAdjustment,
-) -> Vec<(Range<usize>, usize)> {
+) -> Vec<Part> {
     let mut parts = Vec::new();
     let (mut start, mut indent) = (0, 0);
     for boundary in wrapper.wrap_line(&[LineFragment::text(text)], width, adjustment) {
@@ -71,8 +79,106 @@ fn parts(
     parts
 }
 
+/// What the text of a comparison in a tab has besides its changes.
+pub(super) struct Paint {
+    pub state: Rc<State>,
+    pub marks: [Marks; 2],
+    pub theme: Arc<HighlightTheme>,
+    pub hover: Hsla,
+    /// The color of the cursor while the comparison has the focus.
+    pub cursor: Option<Hsla>,
+    /// Whether the mouse looks like over other text.
+    pub typed: bool,
+}
+
+impl Paint {
+    /// The styles of a displayed line, what the hover is about, and the cursor.
+    fn line(&self, side: Side, line: usize, source: &Source) -> Look {
+        let marks = &self.marks[side.index()];
+        let Some(mut range) = line_range(&marks.text, line) else {
+            return Look::default();
+        };
+        let cursor = marks
+            .cursor
+            .filter(|at| (range.start..=range.end).contains(at));
+        let cursor = cursor.map(|at| source.display_offset(line, at - range.start));
+        range.end = range.start + source.shown_len(line);
+        let colors = &self.state.colors[side.index()];
+        let mut layers = vec![
+            colors
+                .borrow_mut()
+                .line(line, range.clone(), &self.theme)
+                .to_vec(),
+        ];
+        let link = HighlightStyle {
+            underline: Some(UnderlineStyle {
+                thickness: px(1.),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let links = marks.links.iter().map(|at| (at.clone(), link)).collect();
+        layers.push(within(links, &range));
+        // Problems can be inside of each other.
+        let problems = marks.problems.iter().cloned();
+        layers.extend(problems.map(|problem| within(vec![problem], &range)));
+        let hover = HighlightStyle {
+            background_color: Some(self.hover),
+            ..Default::default()
+        };
+        let hovered = marks.hovered.clone().map(|at| (at, hover));
+        let show = |mut styles: Vec<Colored>| {
+            for (range, _) in &mut styles {
+                range.start = source.display_offset(line, range.start);
+                range.end = source.display_offset(line, range.end);
+            }
+            styles
+        };
+        Look {
+            styles: show(merge(&layers)),
+            hovered: show(within(hovered.into_iter().collect(), &range)),
+            cursor: self.cursor.and(cursor),
+        }
+    }
+}
+
+#[derive(Default)]
+struct Look {
+    styles: Vec<Colored>,
+    hovered: Vec<Colored>,
+    cursor: Option<usize>,
+}
+
+impl Look {
+    fn part(self, part: Option<&Part>) -> Self {
+        let Some((range, indent)) = part else {
+            return Self::default();
+        };
+        let cut = |styles| {
+            let mut styles = within(styles, range);
+            for (at, _) in &mut styles {
+                *at = at.start + indent..at.end + indent;
+            }
+            styles
+        };
+        // A cursor between two parts belongs to the second one.
+        let cursor = self
+            .cursor
+            .filter(|at| range.contains(at) || *at == range.end);
+        Self {
+            styles: cut(self.styles),
+            hovered: cut(self.hovered),
+            cursor: cursor.map(|at| at - range.start + indent),
+        }
+    }
+}
+
 /// What one pane shows in one row of the list.
 struct Shown {
+    side: Side,
+    line: usize,
+    part: Part,
+    look: Look,
     text: String,
     marks: Vec<Range<usize>>,
     /// The sign and color of a changed line.
@@ -152,6 +258,7 @@ impl Style {
         index: usize,
         part: usize,
         mut wrapper: Option<&mut Wrapper>,
+        paint: Option<&Paint>,
     ) -> Div {
         let item = model.row(index, self.layout);
         let [old, new] = self.sides(&item);
@@ -171,11 +278,30 @@ impl Style {
                     Side::Old => ("−", self.removed),
                     Side::New => ("+", self.colors.added),
                 });
+                let mut look =
+                    paint.map_or_else(Look::default, |paint| paint.line(side, i, source));
+                let mut place = (0..text.len(), 0);
                 let (text, marks) = match wrapper.as_mut() {
-                    Some(wrapper) => piece(&text, &marks, wrapper.parts(&text).get(part)),
+                    Some(wrapper) => {
+                        let parts = wrapper.parts(&text);
+                        let is_last = part + 1 >= parts.len();
+                        look = look.part(parts.get(part));
+                        if !is_last && look.cursor == Some(parts[part].0.len() + parts[part].1) {
+                            look.cursor = None;
+                        }
+                        place = parts
+                            .get(part)
+                            .cloned()
+                            .unwrap_or((text.len()..text.len(), 0));
+                        piece(&text, &marks, parts.get(part))
+                    }
                     None => (text, marks),
                 };
                 Shown {
+                    side,
+                    line: i,
+                    part: place,
+                    look,
                     text,
                     marks,
                     change,
@@ -188,7 +314,7 @@ impl Style {
         let old_no =
             |number: Option<usize>, gutter| self.number(number.filter(|_| part == 0), gutter);
         let line = if self.layout == Layout::Split {
-            line.child(self.pane(old_no(item.old, self.gutter), old))
+            line.child(self.pane(old_no(item.old, self.gutter), old, paint))
                 .child(
                     div()
                         .w(px(1.))
@@ -196,7 +322,7 @@ impl Style {
                         .h_full()
                         .bg(rgb(self.colors.border)),
                 )
-                .child(self.pane(old_no(item.new, self.gutter), new))
+                .child(self.pane(old_no(item.new, self.gutter), new, paint))
         } else {
             let removed = old.is_some();
             let left = item.old.filter(|_| !item.insertion);
@@ -207,6 +333,7 @@ impl Style {
                         .child(old_no(left, self.old_gutter))
                         .child(old_no(right, self.gutter)),
                     old.or(new),
+                    paint,
                 ),
             )
         };
@@ -245,7 +372,7 @@ impl Style {
         ))
     }
 
-    fn pane(&self, numbers: Div, shown: Option<Shown>) -> Div {
+    fn pane(&self, numbers: Div, shown: Option<Shown>, paint: Option<&Paint>) -> Div {
         let pane = row().flex_1().min_w_0().h_full().overflow_hidden();
         let Some(shown) = shown else {
             return self.hatched(pane);
@@ -262,15 +389,42 @@ impl Style {
             }
             None => pane,
         };
-        pane.child(numbers).child(sign).child(
-            row().flex_1().min_w_0().overflow_hidden().child(
-                row()
-                    .relative()
-                    .left(-self.x)
-                    .flex_shrink_0()
-                    .children(code(shown.text, shown.marks, color)),
-            ),
-        )
+        let caret = paint.and_then(|paint| paint.cursor).unwrap_or_default();
+        let (code, pieces) = code(shown.text, shown.marks, shown.look, color, caret);
+        let pane = pane.child(numbers).child(sign).child(
+            row()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .overflow_hidden()
+                .when(paint.is_some_and(|paint| paint.typed), |text| {
+                    text.cursor_text()
+                })
+                .child(
+                    row()
+                        .relative()
+                        .left(-self.x)
+                        .flex_shrink_0()
+                        .children(code),
+                ),
+        );
+        let Some(paint) = paint else { return pane };
+        let state = paint.state.clone();
+        let (side, line, x) = (shown.side, shown.line, self.x);
+        let (part, indent) = shown.part;
+        let pieces = std::cell::Cell::new(pieces);
+        pane.on_children_prepainted(move |bounds, _, _| {
+            let Some(text) = bounds.last() else { return };
+            state.strips.borrow_mut().push(Strip {
+                side,
+                line,
+                part: part.clone(),
+                indent,
+                area: strips::area(*text),
+                left: text.left() - x,
+                pieces: pieces.take(),
+            });
+        })
     }
 
     /// A label for one side in a row of its own.
@@ -295,11 +449,7 @@ impl Style {
 }
 
 /// Cut a wrapped line, and move its marks along.
-fn piece(
-    text: &str,
-    marks: &[Range<usize>],
-    part: Option<&(Range<usize>, usize)>,
-) -> (String, Vec<Range<usize>>) {
+fn piece(text: &str, marks: &[Range<usize>], part: Option<&Part>) -> (String, Vec<Range<usize>>) {
     let Some((range, indent)) = part else {
         return (String::new(), Vec::new());
     };
@@ -318,42 +468,55 @@ fn piece(
     (" ".repeat(*indent) + &text[range.clone()], marks)
 }
 
-// A mark without characters is a thin line between two pieces of text.
-fn code(text: String, marks: Vec<Range<usize>>, color: u32) -> Vec<AnyElement> {
-    let strong = rgba(color << 8 | 0x52);
-    let mut pieces = Vec::new();
-    let mut start = 0;
-    let ends = marks
+// A mark without characters is a thin line between two pieces of text, and so
+// is the cursor.
+fn code(
+    text: String,
+    marks: Vec<Range<usize>>,
+    look: Look,
+    color: u32,
+    caret: Hsla,
+) -> (Vec<AnyElement>, Vec<(usize, TextLayout)>) {
+    let strong = HighlightStyle {
+        background_color: Some(rgba(color << 8 | 0x52).into()),
+        ..Default::default()
+    };
+    let changed = |mark: &Range<usize>| (!mark.is_empty()).then(|| (mark.clone(), strong));
+    let changes = marks.iter().filter_map(changed).collect();
+    let styles = merge(&[look.styles, changes, look.hovered]);
+    let mut ends: Vec<_> = marks
         .iter()
         .filter(|mark| mark.is_empty())
-        .map(|mark| Some(mark.start))
-        .chain([None])
-        .collect::<Vec<_>>();
-    for end in ends {
-        let stop = end.unwrap_or(text.len());
-        let highlights = marks
-            .iter()
-            .filter(|mark| !mark.is_empty() && mark.start < stop && mark.end > start)
-            .map(|mark| {
-                let range = mark.start.max(start) - start..mark.end.min(stop) - start;
-                let style = HighlightStyle {
-                    background_color: Some(strong.into()),
-                    ..Default::default()
-                };
-                (range, style)
-            })
-            .collect::<Vec<_>>();
+        .map(|empty| (empty.start, mark(color)))
+        .chain(look.cursor.map(|at| (at.min(text.len()), cursor(caret))))
+        .collect();
+    ends.sort_by_key(|(at, _)| *at);
+    let ends = ends.into_iter().map(|(at, bar)| (at, Some(bar)));
+    let (mut elements, mut pieces) = (Vec::new(), Vec::new());
+    let mut start = 0;
+    for (stop, bar) in ends.chain([(text.len(), None)]) {
         if stop > start {
-            let piece = StyledText::new(text[start..stop].to_owned());
-            pieces.push(piece.with_highlights(highlights).into_any_element());
+            let piece = StyledText::new(text[start..stop].to_owned())
+                .with_highlights(within(styles.clone(), &(start..stop)));
+            pieces.push((start, piece.layout().clone()));
+            elements.push(piece.into_any_element());
         }
-        if end.is_some() {
-            let bar = div().relative().flex_shrink_0().w(px(0.)).h(px(LINE - 4.));
-            pieces.push(bar.child(mark(color)).into_any_element());
+        if let Some(bar) = bar {
+            let line = div().relative().flex_shrink_0().w(px(0.)).h(px(LINE - 4.));
+            elements.push(line.child(bar).into_any_element());
         }
         start = stop;
     }
-    pieces
+    (elements, pieces)
+}
+
+fn cursor(color: Hsla) -> Div {
+    div()
+        .absolute()
+        .top(px(-1.))
+        .w(px(2.))
+        .h(px(LINE - 2.))
+        .bg(color)
 }
 
 fn mark(color: u32) -> Div {
@@ -383,9 +546,44 @@ mod tests {
 
     #[test]
     fn empty_marks_split_the_text_without_changing_it() {
-        assert_eq!(code("call(a)".into(), vec![0..4, 6..6], 0).len(), 3);
-        let one = |text: &str, mark: Range<usize>| code(text.into(), Vec::from([mark]), 0).len();
-        assert_eq!(one("call(a)", 0..4), 1);
-        assert_eq!(one("", 0..0), 1);
+        let code = |text: &str, marks: Vec<Range<usize>>, cursor| {
+            let look = Look {
+                cursor,
+                ..Default::default()
+            };
+            let (elements, pieces) = code(text.into(), marks, look, 0, gpui::black());
+            let starts: Vec<_> = pieces.into_iter().map(|(start, _)| start).collect();
+            (elements.len(), starts)
+        };
+        assert_eq!(code("call(a)", vec![0..4, 6..6], None), (3, vec![0, 6]));
+        let one = |mark: Range<usize>| Vec::from([mark]);
+        assert_eq!(code("call(a)", one(0..4), None), (1, vec![0]));
+        assert_eq!(code("", one(0..0), None), (1, vec![]));
+        // The cursor does the same.
+        assert_eq!(
+            code("call(a)", vec![0..4, 6..6], Some(2)),
+            (5, vec![0, 2, 6])
+        );
+        assert_eq!(code("", vec![], Some(0)), (1, vec![]));
+    }
+
+    #[test]
+    fn wrapped_parts_keep_their_colors_and_the_cursor() {
+        let bold = HighlightStyle {
+            font_weight: Some(gpui::FontWeight::BOLD),
+            ..Default::default()
+        };
+        let look = |cursor| Look {
+            styles: vec![(4..13, bold)],
+            hovered: vec![(11..12, bold)],
+            cursor: Some(cursor),
+        };
+        let second = look(12).part(Some(&(10..16, 4)));
+        assert_eq!(second.styles, [(4..7, bold)]);
+        assert_eq!(second.hovered, [(5..6, bold)]);
+        assert_eq!(second.cursor, Some(6));
+        let first = look(12).part(Some(&(0..10, 0)));
+        assert_eq!((first.styles, first.cursor), (vec![(4..10, bold)], None));
+        assert!(look(0).part(None).styles.is_empty());
     }
 }

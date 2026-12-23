@@ -18,7 +18,7 @@ fn lines(source: &Source, range: Range<usize>, sign: char, out: &mut Vec<String>
 impl DiffEditor {
     /// The removed and added lines of each change with the place of the
     /// change, and which one the comparison shows.
-    pub(in crate::workbench) fn texts(&self) -> (Vec<(String, String)>, usize) {
+    pub(in crate::workbench) fn plain_texts(&self) -> (Vec<(String, String)>, usize) {
         let state = &self.state;
         let model = state.model();
         let texts = model.changes.iter().map(|change| {

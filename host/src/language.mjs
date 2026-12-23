@@ -12,7 +12,7 @@ import { createEditorProviders } from './editor-providers.mjs';
 import { createCodeActions } from './code-actions.mjs';
 import { createHovers, definitionHover, hoverPart } from './hovers.mjs';
 import { provider as snippetActions, withSnippetActions } from './snippet-actions.mjs';
-import { resourceOf } from './texts.mjs';
+import { isSide, resourceOf } from './texts.mjs';
 
 const none = CancellationToken.None;
 const asPosition = p => ({ lineNumber: p.line + 1, column: p.character + 1 });
@@ -259,7 +259,7 @@ export function createLanguage({
     const current = () => {
       const next = docs.get(path);
       // The mouse can be over an editor that is not the active one.
-      return (active() === path || feature === 'hover' && !debugContext) && next && doc && next.version === version &&
+      return (active() === path || isSide(path) || feature === 'hover' && !debugContext) && next && doc && next.version === version &&
         next.model === doc.model && next.languageId === doc.languageId && next.text === doc.text &&
         (!before || sameSelections(before, selections(next)));
     };

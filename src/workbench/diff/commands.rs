@@ -142,7 +142,7 @@ impl Workbench {
         }
     }
 
-    fn comparison_language(&self, uri: &str) -> (Option<PathBuf>, &str) {
+    pub(super) fn comparison_language(&self, uri: &str) -> (Option<PathBuf>, &str) {
         let path = place(uri);
         let open = path
             .as_deref()
@@ -290,6 +290,9 @@ impl Workbench {
                 if let Some(change) = model.changes.get(state.current.get()) {
                     let (old, new) = change.ranges();
                     self.signal(Signal::of_change(&old, &new), cx);
+                }
+                if let Some(diff) = self.comparison(version) {
+                    diff.follow_change(cx);
                 }
             }
             COLLAPSE_ALL | SHOW_ALL => {

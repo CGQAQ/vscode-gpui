@@ -366,10 +366,18 @@ impl Workbench {
         };
         let ix = self.tabs.iter().position(shows)?;
         let doc = match &self.tabs[ix] {
-            Tab::Notebook(_) => self.text_in(editor.entity_id())?,
+            Tab::Notebook(_) | Tab::Diff(..) => self.text_in(editor.entity_id())?,
             _ => self.text_of(ix)?,
         };
         doc.key().is_some().then_some((ix, doc))
+    }
+
+    /// Where the text is on the screen, to notice when it moves.
+    fn scrolled(&self, editor: &Entity<EditorState>, cx: &App) -> Point<Pixels> {
+        match self.pane_of(editor) {
+            Some(pane) => pane.scrolled(),
+            None => editor.read(cx).scroll_offset(),
+        }
     }
 
     pub(super) fn hover_options(&self, editor: &Entity<EditorState>) -> Option<Options> {
@@ -490,7 +498,10 @@ impl Workbench {
         let anchor = match (self.hovers.covers(mouse.at), swatch) {
             (true, _) => None,
             (false, Some(start)) => Some(start..start),
-            (false, None) => letter_at(mouse.editor.read(cx), mouse.at),
+            (false, None) => match self.pane_of(&mouse.editor) {
+                Some(pane) => pane.letter(mouse.editor.read(cx).text(), mouse.at),
+                None => letter_at(mouse.editor.read(cx), mouse.at),
+            },
         };
         let want = Want::mouse(mouse.at, false);
         let Some(card) = &mut self.hovers.card else {
@@ -585,7 +596,7 @@ impl Workbench {
                 }
             })
         });
-        let scroll = editor.read(cx).scroll_offset();
+        let scroll = self.scrolled(&editor, cx);
         let at_once = timer.is_none();
         self.hovers.asked = Some(Ask {
             id,
@@ -760,9 +771,11 @@ impl Workbench {
             return self.hide_hover(cx);
         };
         let text = editor.read(cx).text().clone();
-        let mine = |problem: &&Problem| Some(problem.path.as_path()) == doc.key();
+        let key = doc.key().map(diff::sides::subject);
+        let mine = |problem: &&Problem| Some(problem.path.as_path()) == key;
+        let known_as = self.problem_version(doc);
         let known = self.problems.iter().chain(&self.quiet_problems);
-        let mut parts = problems_at(known.filter(mine), version, &text, &anchor);
+        let mut parts = problems_at(known.filter(mine), known_as, &text, &anchor);
         if let Some(picker) = color {
             parts.push(Part {
                 range: picker.read(cx).range.clone(),
@@ -940,7 +953,7 @@ impl Workbench {
             self.hovered(editor).is_none_or(|(ix, doc)| {
                 doc.version != version
                     || !self.groups.visible(ix)
-                    || editor.read(cx).scroll_offset() != place
+                    || self.scrolled(editor, cx) != place
             })
         });
         if stale {
@@ -970,11 +983,10 @@ impl Workbench {
             self.hovers.wants_focus = true;
             return cx.notify();
         }
-        let editor = self
-            .tabs
-            .get(self.active)
-            .and_then(Tab::text_editor)
-            .cloned();
+        let editor = match self.tabs.get(self.active) {
+            Some(tab @ Tab::Diff(..)) => tab.read_text().map(|doc| doc.editor.clone()),
+            tab => tab.and_then(Tab::text_editor).cloned(),
+        };
         let Some(editor) = editor.filter(|editor| self.hovered(editor).is_some()) else {
             return self.message("info", "Open a saved document first.", cx);
         };

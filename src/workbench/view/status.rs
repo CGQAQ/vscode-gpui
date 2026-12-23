@@ -341,6 +341,14 @@ impl Workbench {
                 cx,
             );
         }
+        let tab = self.tabs.get(self.active);
+        let compared = tab.filter(|tab| matches!(tab, Tab::Diff(..)));
+        if let Some(doc) = compared.and_then(Tab::read_text) {
+            let pos = doc.current_selection(cx).1;
+            let place = format!("Ln {}, Col {}", pos.line + 1, pos.character + 1);
+            let tip = "Go to Line/Column";
+            push(100.5, "cursor", div().child(place), tip, "line", cx);
+        }
         if let Some(doc) = self.tabs.get(self.active).and_then(Tab::text) {
             let position = match &self.tabs[self.active] {
                 Tab::Custom(editor) if editor.navigation.is_some() => editor

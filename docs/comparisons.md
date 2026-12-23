@@ -23,6 +23,20 @@ Press **Alt+F5** and **Shift+Alt+F5**, or use the arrows in the header. **F7** a
 
 A click chooses the side that commands work with. Its name in the header stands out. **Diff Editor: Switch Side** goes to the other one, and **Open Active Diff Side** (Ctrl+K Shift+O) opens its file. When both sides are files, **Compare: Swap Left and Right Editor Side** exchanges them.
 
+## Ask about the code
+
+Both sides have the colors of their language. The language of the modified file also works in the comparison:
+
+- Move the mouse over a name to see what it is, or over an underlined mistake to read the problem.
+- Click a name to put the cursor there, and press **F12** for its definition or **Shift+F12** for its references. **Ctrl** and a click do the same as F12. A right-click has these commands, too.
+- **Ctrl** and a click also open an underlined link.
+
+A place in the modified file stays in the comparison. Other places open in their own tab, and several places open in a list. The status bar shows the line and column of the cursor. Click it to go to a line of the modified side.
+
+The original side works in the same way when the language knows its text. CSS and HTML also know texts from Git, but JavaScript and TypeScript only know files on your computer. Extensions decide for themselves.
+
+If you have changed the modified file in another tab since, that side has only its colors. Save the file and open the comparison again, or undo the changes.
+
 ## Compare texts without files
 
 **File: Compare New Untitled Text Files** opens two empty documents and their comparison beside them. Paste or type a text into each one. The comparison follows a moment later.
@@ -62,8 +76,8 @@ Set `diffEditor.renderGutterMenu` to `false` to have the button only in two colu
 
 ## Limits
 
-- You cannot type in a comparison. Open the file or the untitled document to edit it.
-- Comparisons do not have code lenses or syntax colors.
+- You cannot type or select text in a comparison. Open the file or the untitled document to edit it, to rename something or to fix a problem.
+- Comparisons do not have code lenses, inlay hints or colored brackets.
 - Each side can have up to 16 MB and 100,000 lines, whatever `diffEditor.maxFileSize` says.
 - Git can stage single hunks and lines only while the file is saved.
 - The [merge editor](merging.md) and comparisons inside other views do not use these settings.

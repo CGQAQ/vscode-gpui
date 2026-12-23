@@ -117,10 +117,11 @@ fn new_diff_documents<'a>(
         if sent.contains(&diff.version) {
             return None;
         }
-        let text = diff.local_document()?;
+        let (before, text) = diff.both_texts();
         Some(
-            json!({"type":"diffDocument","tabId":tab.tab_id(),"modified":diff.modified,
-            "version":diff.version,"text":text,"encoding":diff.encoding.id()}),
+            json!({"type":"diffDocument","tabId":tab.tab_id(),"original":diff.original,
+            "modified":diff.modified,"version":diff.version,"before":before,"text":text,
+            "encoding":diff.encoding.id()}),
         )
     })
 }
@@ -845,7 +846,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn local_diff_documents_follow_snapshots_across_moves_refresh_and_host_restart() {
+    fn compared_texts_follow_snapshots_across_moves_refresh_and_host_restart() {
         let comparison = |id, version, uri: &str| {
             let mut editor = DiffEditor::new(
                 "Changes".into(),
@@ -857,24 +858,19 @@ mod tests {
             Tab::Diff(Box::new(editor), id)
         };
         let file = "file:///tmp/a%20b.txt";
-        let tabs = [
-            comparison(2, 2, "mem:/a"),
-            comparison(3, 3, file),
-            comparison(4, 4, "file:///tmp/a?ref=HEAD"),
-            comparison(5, 5, "file://server/b"),
-            comparison(6, 6, "file:///tmp/a#view"),
-        ];
+        let tabs = [comparison(2, 2, "mem:/a"), comparison(3, 3, file)];
         let previous = json!({"tabs": tabs.iter().map(Tab::tab_snapshot).collect::<Vec<_>>()});
-        let expected = |version| {
-            json!({"type":"diffDocument","tabId":"diff:3","modified":file,
-            "version":version,"encoding":"utf8","text":"draft 😀\r\n"})
+        let sent = |id, version, uri| {
+            json!({"type":"diffDocument","tabId":id,"original":"history:/old","modified":uri,
+            "version":version,"encoding":"utf8","before":"before","text":"draft 😀\r\n"})
         };
+        let expected = |version| sent("diff:3", version, file);
         assert_eq!(
             new_diff_documents(&tabs, None).collect::<Vec<_>>(),
-            [expected(3)]
+            [sent("diff:2", 2, "mem:/a"), expected(3)]
         );
         assert!(
-            new_diff_documents(&tabs[1..], Some(&previous))
+            new_diff_documents(&tabs[..], Some(&previous))
                 .next()
                 .is_none()
         );

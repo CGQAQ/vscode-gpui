@@ -256,7 +256,11 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     announce: delta => ext.ExtHostDocumentsAndEditors.$acceptDocumentsAndEditorsDelta(delta),
     inWorkspace: path => !!containingFolder(folders, path), log: error => console.error(error),
   });
-  const diffDocuments = createDiffDocuments({ docs, quiet, add: addDocument, update: updateDocument });
+  const diffDocuments = createDiffDocuments({ docs, quiet, add: addDocument, update: updateDocument, send,
+    provided(key) {
+      const doc = virtual.get(key);
+      return doc?.expired ? undefined : doc;
+    } });
   const snippetContext = (positions, path, ...offsets) => {
     const { languageId, indentation } = texts.get(path) ?? {}, context = positions.snippetContext(path, ...offsets);
     const currentWord = lookup.word(languageId, context.currentLine, context.column)?.word;
@@ -266,12 +270,15 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     composeEdits(source, edits, eol, path, snippetContext, currentCrlf, tracking);
   const activating = new Set();
   const virtual = createVirtualDocuments({ ext, activate, change, modelChanges, send, request, applyEdits, labels,
-    configuration, languages, activateLanguage, saveAsPrompt, invalidate: () => apiQueries.invalidate() });
+    configuration, languages, activateLanguage, saveAsPrompt, compared: diffDocuments, invalidate() {
+      diffDocuments.refresh();
+      apiQueries.invalidate();
+    } });
   // Tabs of extensions' documents are called `virtual:` and the URI, which
   // is also the key of the document.
   const editorKey = id => id?.startsWith('virtual:') ? id.slice(8) : id;
   const virtualEditor = id => id ? virtual.get(editorKey(id)) : undefined;
-  const texts = createTexts(docs, virtual);
+  const texts = createTexts(docs, virtual, diffDocuments.side);
   const cells = createCellTexts({ docs, added: known, changed(last, next) {
     completions.changed(next.path, () => modelChanges(last, next));
     if (last.languageId !== next.languageId && next.path === active) languageStatus.select(next);
@@ -339,6 +346,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   };
   const queries = [...Object.values(background), inline];
   function invalidateQueries() {
+    diffDocuments.refresh();
     invalidateLookup();
     for (const query of queries) query.invalidate();
   }
@@ -517,7 +525,10 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
       }
       layout = undefined;
     }
-    return focus(selected, delta);
+    await focus(selected, delta);
+    // Languages start for the texts of the comparisons on the screen.
+    const compared = (groups ?? []).map(group => diffViews.get(editors[group.active])).filter(Boolean);
+    for (const id of new Set(compared.flatMap(diffDocuments.languages))) await known(id);
   }
 
   async function acceptVisibleRanges(event) {
@@ -699,7 +710,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     if (uri.scheme === 'file' || docs.has(key)) return key;
   }
 
-  const opens = uri => !!ownKey(uri) || !!virtual.get(uri.toString()) || virtual.supports(uri.scheme);
+  const opens = uri => !!ownKey(uri) || !!virtual.get(uri.toString()) || virtual.supports(uri.scheme) || !!diffDocuments.get(keyOf(uri));
 
   async function openFile(resource, show, options) {
     const path = ownKey(resource) ?? filePath(resource);
@@ -1139,7 +1150,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
       MainThreadDocuments: {
         $tryCreateDocument: options => virtual.createDraft(options),
         async $tryOpenDocument(uri, options) {
-          if (uri.scheme !== 'file') return ownKey(uri) ? uri : virtual.open(uri, options);
+          if (uri.scheme !== 'file') return ownKey(uri) || diffDocuments.get(keyOf(URI.revive(uri))) ? uri : virtual.open(uri, options);
           const encoding = openEncoding(options?.encoding);
           const path = filePath(uri);
           // The window reads a file in another encoding than its usual one.

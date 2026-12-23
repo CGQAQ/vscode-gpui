@@ -152,7 +152,7 @@ impl Workbench {
         if self.accessible_topic(w, cx) == Topic::Diff
             && let Some(diff) = self.active_comparison()
         {
-            let (texts, current) = diff.texts();
+            let (texts, current) = diff.plain_texts();
             let pages = texts
                 .into_iter()
                 .map(|(place, text)| page(format!("Change at {place}"), text));

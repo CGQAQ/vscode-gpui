@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.457.0
+
+Comparisons now have the colors of their language on both sides, with the semantic colors of extensions.
+
+Move the mouse over a name in a comparison to see what it is. Mistakes have their wavy lines, and the hover says what is wrong. Links are underlined.
+
+A click puts a cursor into the text, on either side. F12 goes to the definition and Shift+F12 lists the references. Ctrl and a click follow a name or a link. These commands are also in a new right-click menu. A place in the modified file stays in the comparison.
+
+The status bar shows the line and column in a comparison, and **Go to Line** works on its modified side.
+
+Extensions see both texts of a comparison as documents. A text from Git has the address that the Git extension of VS Code gives it.
+
 ## 0.456.0
 
 Shift+Tab in the panel or in the secondary side bar goes to the names at the top. The arrow keys, Home and End choose another name, and Enter opens it. **Additional Views** is the last item if some names have no room.

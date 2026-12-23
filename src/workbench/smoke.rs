@@ -360,6 +360,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = comparisons_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_COMPARISON_TEXTS_PROBE").is_some() {
+        let launch = comparison_texts_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_CHANGES_VIEW_PROBE").is_some() {
         let launch = changes_view_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1678,6 +1682,8 @@ mod color_themes_probe;
 mod colors_probe;
 #[path = "smoke/comments_view.rs"]
 mod comments_view_probe;
+#[path = "smoke/comparison_texts.rs"]
+mod comparison_texts_probe;
 #[path = "smoke/comparisons.rs"]
 mod comparisons_probe;
 #[path = "smoke/composing.rs"]
@@ -2512,6 +2518,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_COMPARISONS_PROBE").is_some() {
         comparisons_probe::exercise(&view, cx, &root, draw, key, click_count).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_COMPARISON_TEXTS_PROBE").is_some() {
+        comparison_texts_probe::exercise(handle, &view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_CHANGES_VIEW_PROBE").is_some() {

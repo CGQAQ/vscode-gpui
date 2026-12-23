@@ -1,6 +1,11 @@
 use super::*;
+use gpui::HighlightStyle;
 use gpui_kit::component::input::DocumentRangeSemanticTokensProvider;
-use gpui_kit::component::{ActiveTheme, highlighter::LanguageRegistry, input::TextDecoration};
+use gpui_kit::component::{
+    ActiveTheme,
+    highlighter::{HighlightTheme, LanguageRegistry},
+    input::TextDecoration,
+};
 use lsp_types::{SemanticToken, SemanticTokenType, SemanticTokens, SemanticTokensLegend};
 
 // GPUI takes its legend before it starts the asynchronous query. Map each
@@ -81,6 +86,64 @@ fn translate_with(
         previous = start;
     }
     tokens
+}
+
+/// The semantic tokens of a text that no editor paints. They stay the same when
+/// the colors change.
+#[derive(Default)]
+pub(in crate::workbench) struct Spans {
+    names: Vec<String>,
+    /// The places in their order, each with the number of its name.
+    list: Vec<(Range<usize>, usize)>,
+}
+
+impl Spans {
+    /// Ask about all of a text. The answer is empty if another question or a
+    /// change came between.
+    pub(in crate::workbench) fn ask(
+        owner: &WeakEntity<Workbench>,
+        editor: &Entity<EditorState>,
+        cx: &mut App,
+    ) -> Option<Task<Option<Self>>> {
+        let text = editor.read(cx).text().clone();
+        let range = Some((Pos::default(), Pos::at(&text, text.len())));
+        let id = editor.entity_id();
+        let rx = query(owner, id, |layers| &mut layers.tokens, range, cx)?;
+        Some(cx.background_executor().spawn(async move {
+            let (names, data) = rx.recv().await.ok()?;
+            Some(Self::read(&text, names, &data))
+        }))
+    }
+
+    fn read(text: &Rope, names: Vec<String>, data: &[u32]) -> Self {
+        let mut list = Vec::new();
+        translate_with(text, data, |name, start, end| {
+            let range = text.position_to_offset(&start)..text.position_to_offset(&end);
+            list.push((range, name));
+            None
+        });
+        Self { names, list }
+    }
+
+    /// What the theme says about the tokens in a part of the text.
+    pub(in crate::workbench) fn styles(
+        &self,
+        part: &Range<usize>,
+        theme: &HighlightTheme,
+    ) -> impl Iterator<Item = (Range<usize>, HighlightStyle)> {
+        let resolve = |name: &str| theme.style.syntax.style(name);
+        let first = self
+            .list
+            .partition_point(|(range, _)| range.end <= part.start);
+        let rest = self.list[first..].iter();
+        rest.take_while(|(range, _)| range.start < part.end)
+            .filter_map(move |(range, name)| {
+                let name = self.names.get(*name)?;
+                let style = syntax::textmate_style(name, resolve)
+                    .or_else(|| resolve(ROLES[role(name)? as usize]))?;
+                Some((range.clone(), style))
+            })
+    }
 }
 
 impl DocumentRangeSemanticTokensProvider for Provider {
@@ -189,6 +252,26 @@ mod tests {
         assert_eq!(decorations[0], 2..6);
         assert_eq!(tokens.data.len(), 2);
         assert_eq!(tokens.data[1].delta_start, 3);
+    }
+
+    #[test]
+    fn tokens_of_a_whole_text_are_found_by_their_place() {
+        let text = Rope::from("a🐈bc\n猫d");
+        let names = ["method", "custom"].map(str::to_string).to_vec();
+        let data = [0, 0, 3, 0, 0, 0, 3, 1, 1, 0, 1, 1, 1, 0, 0];
+        let spans = Spans::read(&text, names, &data);
+        assert_eq!(spans.list, [(0..5, 0), (5..6, 1), (11..12, 0)]);
+        let theme = HighlightTheme::default_dark();
+        let places = |part: Range<usize>| -> Vec<_> {
+            spans
+                .styles(&part, &theme)
+                .map(|(range, _)| range)
+                .collect()
+        };
+        let one = |range: Range<usize>| Vec::from([range]);
+        assert_eq!(places(0..7), one(0..5));
+        assert_eq!(places(8..12), one(11..12));
+        assert!(places(5..11).is_empty());
     }
 
     #[test]

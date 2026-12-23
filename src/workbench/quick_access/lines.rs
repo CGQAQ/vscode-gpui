@@ -138,7 +138,11 @@ impl Workbench {
         let typed = text.strip_prefix(':').unwrap_or(text);
         let tab = self.tabs.get(self.active);
         let target = tab.and_then(|tab| {
-            let editor = tab.editor()?.read(cx);
+            let editor = match tab {
+                Tab::Diff(diff, _) => diff.modified_text().map(|doc| &doc.editor),
+                tab => tab.editor(),
+            };
+            let editor = editor?.read(cx);
             let text = Text {
                 text: &editor.value(),
                 crlf: tab.doc().is_some_and(|doc| doc.crlf),

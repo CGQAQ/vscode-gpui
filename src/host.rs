@@ -1174,6 +1174,14 @@ pub struct ProblemCode {
     pub target: Option<String>,
 }
 
+/// A side of a comparison.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ComparedText {
+    pub path: PathBuf,
+    pub language_id: String,
+}
+
 /// Another place that has to do with a problem.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -1467,6 +1475,11 @@ pub enum Event {
         secondary: Vec<(Pos, Pos)>,
         anchor: Pos,
         active_position: Pos,
+    },
+    /// Which sides of a comparison languages can be asked about.
+    Comparison {
+        version: u64,
+        texts: [Option<ComparedText>; 2],
     },
     DiffReveal {
         tab_id: String,

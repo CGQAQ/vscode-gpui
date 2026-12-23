@@ -70,14 +70,38 @@ impl Tab {
         !matches!(self, Self::Virtual(doc) if !doc.writable)
     }
 
-    /// All texts of this tab, which are several in a notebook.
+    /// All texts of this tab, which are several in a notebook and in a
+    /// comparison.
     pub(super) fn texts(&self) -> impl Iterator<Item = &Document> {
         let cells = match self {
             Self::Notebook(book) => Some(book.texts()),
             _ => None,
         };
+        let sides = match self {
+            Self::Diff(diff, _) => Some(diff.texts()),
+            _ => None,
+        };
         let own = if cells.is_none() { self.text() } else { None };
-        cells.into_iter().flatten().chain(own)
+        (cells.into_iter().flatten())
+            .chain(sides.into_iter().flatten())
+            .chain(own)
+    }
+
+    /// The text that the user reads here. Questions about it work, but not
+    /// commands that change it: a comparison also has one.
+    pub(super) fn read_text(&self) -> Option<&Document> {
+        match self {
+            Self::Diff(diff, _) => diff.chosen_text(),
+            tab => tab.text(),
+        }
+    }
+
+    /// The text of this editor.
+    pub(super) fn text_of_mut(&mut self, editor: &Entity<EditorState>) -> Option<&mut Document> {
+        match self {
+            Self::Diff(diff, _) => diff.text_of_mut(editor),
+            tab => tab.text_mut(),
+        }
     }
 
     /// The editor in which the user works with the text of this tab.
@@ -178,7 +202,7 @@ impl Workbench {
     pub(super) fn text_at(&self, key: &Path) -> Option<&Document> {
         let tab = &self.tabs[self.key_index(key)?];
         match tab {
-            Tab::Notebook(book) => book.texts().find(|doc| doc.key() == Some(key)),
+            Tab::Notebook(_) | Tab::Diff(..) => tab.texts().find(|doc| doc.key() == Some(key)),
             tab => tab.text(),
         }
     }

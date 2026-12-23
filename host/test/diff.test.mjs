@@ -230,7 +230,7 @@ test('local comparisons share the newest retained snapshot across reorder, hidin
   await h.stop();
 });
 
-test('only matching local tab IDs, modified file URIs and generations can supply comparison documents', async t => {
+test('only matching tab IDs, modified URIs and generations can supply comparison documents', async t => {
   const p = project(t);
   const h = await launch(t, p, fixture);
   const tab = comparison(resolve(p.root, 'review #2.js'), 'review', 5);
@@ -241,7 +241,7 @@ test('only matching local tab IDs, modified file URIs and generations can supply
     layout(h, [tab]);
     assert.deepEqual((await inspect(h)).documents, []);
   }
-  for (const modified of [tab.modified + '?rev=1', tab.modified + '#line', 'file://remote/test.js', 'saved:/test.js']) {
+  for (const modified of [tab.modified + '?rev=1', tab.modified + '#line', 'file://remote/test.js']) {
     const unsupported = { ...tab, modified };
     snapshot(h, unsupported, 'unsupported');
     layout(h, [unsupported]);

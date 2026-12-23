@@ -20,7 +20,7 @@ function validate(text) {
 }
 
 export function createVirtualDocuments({ ext, activate, change, modelChanges, send, request, applyEdits, invalidate, labels,
-  configuration, languages, activateLanguage, saveAsPrompt }) {
+  configuration, languages, activateLanguage, saveAsPrompt, compared }) {
   const providers = new Map();
   const fileSystems = new Map();
   const documents = new Map();
@@ -54,6 +54,8 @@ export function createVirtualDocuments({ ext, activate, change, modelChanges, se
       if (value.byteLength > 16 * 1024 * 1024) throw new Error('Virtual document exceeds 16 MiB');
       return decodeText(value.buffer).text;
     }
+    // Nobody provides the scheme, but a comparison has the text.
+    return compared.get(uri.toString())?.text;
   }
 
   async function ensureProvider(uri) {
@@ -137,10 +139,13 @@ export function createVirtualDocuments({ ext, activate, change, modelChanges, se
     documents.set(uri.toString(), {
       version: 1, pending: 0, revision: 0, model: ++model, ...doc,
     });
-    await ext.ExtHostDocumentsAndEditors.$acceptDocumentsAndEditorsDelta({ addedDocuments: [{
+    // A comparison may have shown this text to extensions before.
+    const removedDocuments = compared.take(uri.toString()) && [uri];
+    await ext.ExtHostDocumentsAndEditors.$acceptDocumentsAndEditorsDelta({ removedDocuments, addedDocuments: [{
       uri, versionId: 1, lines: text.split(/\r\n|\r|\n/), EOL: crlf ? '\r\n' : '\n',
       languageId, isDirty: dirty, isReadonly: !writable, encoding: draft?.encoding ?? file?.encoding ?? 'utf8',
     }] });
+    invalidate();
   }
 
   async function adopt(uri, text, diff = false, file, debug) {
@@ -453,8 +458,10 @@ export function createVirtualDocuments({ ext, activate, change, modelChanges, se
   async function release(key, doc) {
     if (documents.get(key) !== doc) return;
     documents.delete(key);
+    const delta = { removedDocuments: [doc.uri] };
+    compared.restore(key, delta);
     invalidate();
-    await ext.ExtHostDocumentsAndEditors.$acceptDocumentsAndEditorsDelta({ removedDocuments: [doc.uri] });
+    await ext.ExtHostDocumentsAndEditors.$acceptDocumentsAndEditorsDelta(delta);
   }
 
   return {

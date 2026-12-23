@@ -81,7 +81,7 @@ impl Source {
     }
 
     // Compare line content and the presence of a terminator, ignoring its spelling.
-    fn line(&self, i: usize) -> (&str, bool) {
+    pub(super) fn line(&self, i: usize) -> (&str, bool) {
         Self::content(&self.text[self.ends[i]..self.ends[i + 1]])
     }
 
@@ -109,13 +109,18 @@ impl Source {
     }
 
     /// Where a byte of a line is in its displayed text.
-    fn display_offset(&self, i: usize, byte: usize) -> usize {
+    pub(super) fn display_offset(&self, i: usize, byte: usize) -> usize {
         let line = self.line(i).0;
         let end = line.floor_char_boundary(byte.min(DISPLAY_BYTES));
         end + 3 * line.as_bytes()[..end]
             .iter()
             .filter(|&&c| c == b'\t')
             .count()
+    }
+
+    /// The bytes of a line that are displayed.
+    pub(super) fn shown_len(&self, i: usize) -> usize {
+        self.line(i).0.floor_char_boundary(DISPLAY_BYTES)
     }
 
     /// No less than the bytes of the displayed line.

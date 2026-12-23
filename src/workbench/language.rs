@@ -165,6 +165,9 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.reveal_compared(&target.path, target.start, cx) {
+            return;
+        }
         // The file that the user comes from stays open. The one that they
         // only look at makes room for the next.
         if self.active_key() != Some(target.path.as_path())

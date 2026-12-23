@@ -372,6 +372,8 @@ export const probes = [
     'Verified sounds and announcements for the cursor, saving, formatting, code actions, comparisons, terminals, notebooks, tasks, debugging and progress, their settings, delays and lists.'],
   ['editor', 'CELL_TEXTS', 'smoke/cell_texts.rs',
     'Verified language features in the cells of a notebook: problems, hints, lenses, links, fixes, places and names across cells, linked names, suggestions and the save.'],
+  ['editor', 'COMPARISON_TEXTS', 'smoke/comparison_texts.rs',
+    'Verified language features in both sides of a comparison: colors, hovers, problems, links, places in both files, the cursor, unsaved changes, wrapped lines and one column.'],
   ['editor', 'CONTROL_LETTERS', 'smoke/control_letters.rs',
     'Verified labels of control characters in files, a separate window and cells, while typing, with the setting, its command and a value for one language.'],
   ['editor', 'LINE_ENDS', 'smoke/line_ends.rs',

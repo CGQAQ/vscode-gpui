@@ -1423,6 +1423,8 @@ impl Workbench {
                     width,
                     insets: &self.insets,
                     tab: *id,
+                    focused: self.groups.focused() == group,
+                    workbench: self,
                 },
                 cx,
             )),
@@ -2592,6 +2594,7 @@ impl Render for Workbench {
         self.sync_quick_diff(window, cx);
         self.sync_commit_box(window, cx);
         self.sync_folding(window, cx);
+        self.sync_compared_texts(window, cx);
         self.sync_sticky(cx);
         self.sync_lenses(cx);
         self.sync_symbols(cx);

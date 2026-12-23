@@ -285,8 +285,6 @@ impl Workbench {
         let Some(doc) = self.tabs.get(self.active).and_then(Tab::text) else {
             return;
         };
-        let key = "editor.definitionLinkOpensInPeek";
-        let peek = !side && self.settings.at(doc.path.as_deref(), key, doc.language()) == true;
         let state = doc.editor.read(cx);
         let Some(InputHitArea::Text { offset, .. }) = state.hit_test(point).map(|hit| hit.area)
         else {
@@ -296,6 +294,17 @@ impl Workbench {
         if !side {
             self.set_selection(self.active, at, at, cx);
         }
+        self.go_to_name(offset, side, cx);
+    }
+
+    /// Follow the name at a place of the text in front.
+    pub(super) fn go_to_name(&mut self, offset: usize, side: bool, cx: &mut Context<Self>) {
+        let Some(doc) = self.tabs.get(self.active).and_then(Tab::read_text) else {
+            return;
+        };
+        let key = "editor.definitionLinkOpensInPeek";
+        let peek = !side && self.settings.at(doc.path.as_deref(), key, doc.language()) == true;
+        let at = Pos::at(doc.editor.read(cx).text(), offset);
         let way = Way {
             id: "",
             kind: Kind::Definition,
@@ -337,7 +346,7 @@ impl Workbench {
         at: Option<Pos>,
         cx: &mut Context<Self>,
     ) {
-        let doc = self.tabs.get(self.active).and_then(Tab::text);
+        let doc = self.tabs.get(self.active).and_then(Tab::read_text);
         let (Some(doc), Some(path), Some(_)) = (doc, doc.and_then(Document::key), &self.host)
         else {
             if !way.quiet {
@@ -376,7 +385,7 @@ impl Workbench {
         else {
             return;
         };
-        let Some(doc) = self.tabs.get(self.active).and_then(Tab::text) else {
+        let Some(doc) = self.tabs.get(self.active).and_then(Tab::read_text) else {
             return;
         };
         let adds_cursor = asked.way.side && asked.way.id.is_empty();
@@ -405,7 +414,7 @@ impl Workbench {
             self.set_selection(self.active, asked.at, asked.at, cx);
         }
         if places.list.len() == 1
-            && places.at(&result.path, asked.at).is_some()
+            && (places.at(diff::sides::subject(&result.path), asked.at)).is_some()
             && let Some(other) = other
             && !before.contains(&other.id)
         {
@@ -530,6 +539,9 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if !side && self.reveal_compared(&place.path, at, cx) {
+            return true;
+        }
         if !side {
             self.keep_origin(&place.path, cx);
         }

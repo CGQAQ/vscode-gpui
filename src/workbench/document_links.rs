@@ -68,7 +68,7 @@ impl Workbench {
     pub(super) fn sync_document_links(&mut self, cx: &mut Context<Self>) {
         let mut fresh = Vec::new();
         let mut kept = BTreeSet::new();
-        for doc in self.shown_texts() {
+        for doc in self.shown_texts().chain(self.compared_on_screen()) {
             let path = doc.path.as_deref();
             if doc.key().is_none()
                 || self.settings.at(path, "editor.links", doc.language()) == false
@@ -94,7 +94,7 @@ impl Workbench {
 
     fn ask_links(&mut self, editor: &Entity<EditorState>, cx: &mut Context<Self>) {
         let index = self.text_editor_index(editor);
-        if let Some(doc) = index.and_then(|ix| self.tabs[ix].text_mut()) {
+        if let Some(doc) = index.and_then(|ix| self.tabs[ix].text_of_mut(editor)) {
             let Some(path) = doc.key().map(Path::to_owned) else {
                 return;
             };
@@ -165,6 +165,32 @@ impl Workbench {
             .map(|r| r.start.byte(text)..r.end.byte(text))
             .collect();
         session.decorate(ranges, cx);
+        // No editor paints the texts of comparisons.
+        cx.notify();
+    }
+
+    /// The links in a text, as far as they are known.
+    pub(super) fn links_of(&self, doc: &Document) -> &[Range<usize>] {
+        let session = self.links.visible.iter().find(|s| s.matches(doc));
+        session.map_or(&[], |session| &session.ranges)
+    }
+
+    /// Open the link at a place, if there is one.
+    pub(super) fn open_link_at(
+        &mut self,
+        editor: &Entity<EditorState>,
+        offset: usize,
+        beside: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let doc = self.text_in(editor.entity_id());
+        let link = doc.and_then(|doc| self.link_at(doc, offset));
+        let Some((id, index)) = link.map(|(session, index)| (session.id, index)) else {
+            return false;
+        };
+        self.follow_link(id, index, beside, w, cx);
+        true
     }
 
     fn link_at(&self, doc: &Document, offset: usize) -> Option<(&Session, usize)> {
@@ -187,7 +213,11 @@ impl Workbench {
     }
 
     fn cursor_link(&self, cx: &App) -> Option<(&Session, usize)> {
-        let doc = self.tabs.get(self.active)?.open_text()?;
+        let tab = self.tabs.get(self.active)?;
+        let doc = match tab {
+            Tab::Diff(..) => tab.read_text()?,
+            tab => tab.open_text()?,
+        };
         let state = doc.editor.read(cx);
         let selection = state.selected_range();
         self.link_at(doc, selection.start)

@@ -98,7 +98,11 @@ impl Workbench {
                     "codeGPUI.typescript.enabled",
                     "CODE_GPUI_TYPESCRIPT_PROJECTS_PROBE",
                 )
-                || enabled("codeGPUI.typescript.enabled", "CODE_GPUI_CELL_TEXTS_PROBE"),
+                || enabled("codeGPUI.typescript.enabled", "CODE_GPUI_CELL_TEXTS_PROBE")
+                || enabled(
+                    "codeGPUI.typescript.enabled",
+                    "CODE_GPUI_COMPARISON_TEXTS_PROBE",
+                ),
             json: enabled("codeGPUI.json.enabled", "CODE_GPUI_JSON_PROBE")
                 || enabled("codeGPUI.json.enabled", "CODE_GPUI_TEXTS_PROBE")
                 || enabled("codeGPUI.json.enabled", "CODE_GPUI_EXTENSION_EDITING_PROBE")
@@ -341,6 +345,7 @@ impl Workbench {
 
     pub(super) fn clear_host(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.sticky.clear();
+        self.forget_compared_texts();
         self.folder_changes.host_revision = 0;
         if self.session.is_some() {
             self.pending_webviews = self.webview_drafts();
@@ -507,6 +512,7 @@ impl Workbench {
                     super::multi_cursor::set(&doc.editor, (anchor,active_position), &secondary, cx);
                 }
             }
+            Event::Comparison { version, texts } => self.compared_texts(version, texts, cx),
             Event::DiffReveal { tab_id, modified, version, start, end, kind } => {
                 if start <= end && kind <= 3 {
                     for group in 0..self.groups.len() {

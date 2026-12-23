@@ -99,3 +99,53 @@ impl DiffEditor {
             .then(|| (f32::from(origin.x) + x, f32::from(origin.y + y)))
     }
 }
+
+impl DiffEditor {
+    /// Whether languages answer about the texts.
+    pub(in crate::workbench) fn known(&self) -> [bool; 2] {
+        self.known.each_ref().map(Option::is_some)
+    }
+
+    /// The middle of a letter in one of the texts, if it is in view.
+    pub(in crate::workbench) fn letter(
+        &self,
+        old: bool,
+        line: usize,
+        byte: usize,
+    ) -> Option<Point<Pixels>> {
+        let side = if old { Side::Old } else { Side::New };
+        let start = self.state.place(side, line, byte)?;
+        let end = self.state.place(side, line, byte + 1)?;
+        Some(gpui::point(
+            (start.x + end.x.max(start.x)) / 2.,
+            start.y + px(LINE / 2.),
+        ))
+    }
+
+    /// The side with the cursor and its place there.
+    pub(in crate::workbench) fn cursor(&self, cx: &gpui::App) -> (bool, Pos) {
+        let doc = self.chosen_text().unwrap();
+        let old = self.state.side.get() == Side::Old;
+        (old, doc.current_selection(cx).1)
+    }
+
+    /// The colored parts of a line.
+    pub(in crate::workbench) fn colors(
+        &self,
+        old: bool,
+        line: usize,
+        cx: &gpui::App,
+    ) -> Vec<(Range<usize>, gpui::Hsla)> {
+        let side = usize::from(!old);
+        let text = self.texts().nth(side).unwrap().editor.read(cx).text();
+        let range = colors::line_range(text, line).unwrap();
+        let theme = &cx.theme().highlight_theme;
+        let styles = self.state.colors[side]
+            .borrow_mut()
+            .line(line, range, theme);
+        let parts = styles.iter();
+        parts
+            .filter_map(|(at, style)| Some((at.clone(), style.color?)))
+            .collect()
+    }
+}

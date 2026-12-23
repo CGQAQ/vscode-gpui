@@ -1,0 +1,592 @@
+//! The two texts of a comparison, as languages know them. Each one has a
+//! document that nobody paints. It has the key, the version and the cursor of
+//! the side, so features find it like the text of any other tab.
+use super::*;
+use crate::{
+    document::{Document, FileContents},
+    host::{self, Problem},
+    workbench::{COMMANDS, Cmd, EditorState, Tab, layers::Spans},
+};
+use gpui::{App, Bounds, Entity, HighlightStyle, MouseButton, MouseDownEvent, UnderlineStyle};
+use gpui::{Window, rgba};
+use gpui_kit::component::{
+    input::{Rope, RopeExt},
+    native_menu::NativeMenu,
+};
+
+/// Longer texts have only the colors of their grammar.
+const MOST_LINES: usize = 20_000;
+
+pub(super) struct Texts {
+    docs: [Document; 2],
+    /// Which answer of the extension host the colors of a side belong to.
+    colored: [Option<(usize, String)>; 2],
+}
+
+impl Side {
+    pub(super) const BOTH: [Self; 2] = [Self::Old, Self::New];
+
+    pub(super) fn index(self) -> usize {
+        usize::from(self == Self::New)
+    }
+}
+
+/// What only the workbench knows about the text of one side.
+#[derive(Default)]
+pub(super) struct Marks {
+    pub text: Rope,
+    pub links: Vec<Range<usize>>,
+    pub problems: Vec<(Range<usize>, HighlightStyle)>,
+    pub hovered: Option<Range<usize>>,
+    pub cursor: Option<usize>,
+}
+
+/// One side of a comparison in place of an editor.
+pub(in crate::workbench) struct Pane<'a> {
+    diff: &'a DiffEditor,
+    side: Side,
+}
+
+impl Pane<'_> {
+    /// The letter under the mouse.
+    pub(in crate::workbench) fn letter(
+        &self,
+        text: &Rope,
+        at: Point<Pixels>,
+    ) -> Option<Range<usize>> {
+        let hit = self
+            .diff
+            .state
+            .hit(at)
+            .filter(|hit| hit.side == self.side)?;
+        let start = line_start(text, hit.line)?;
+        let letter = hit.letter?;
+        Some(start + letter.start..start + letter.end)
+    }
+
+    /// The upper left corner of a letter, if it is on the screen.
+    pub(in crate::workbench) fn place(&self, text: &Rope, offset: usize) -> Option<Point<Pixels>> {
+        let point = text.offset_to_point(offset);
+        self.diff.state.place(self.side, point.row, point.column)
+    }
+
+    pub(in crate::workbench) fn area(&self) -> Bounds<Pixels> {
+        self.diff.state.area(self.side)
+    }
+
+    pub(in crate::workbench) fn line_height(&self) -> Pixels {
+        px(LINE)
+    }
+
+    /// Changes whenever the text moves on the screen.
+    pub(in crate::workbench) fn scrolled(&self) -> Point<Pixels> {
+        let state = &self.diff.state;
+        let y = state.scroll.0.borrow().base_handle.offset().y;
+        gpui::point(state.horizontal.get(), y)
+    }
+}
+
+fn line_start(text: &Rope, line: usize) -> Option<usize> {
+    (line < text.lines_len()).then(|| text.line_start_offset(line))
+}
+
+/// The key of a side without the comparison that it is in.
+pub(in crate::workbench) fn subject(key: &Path) -> &Path {
+    let bare = || {
+        let rest = key.to_str()?.strip_prefix("comparison:")?;
+        let (version, rest) = rest.split_once(':')?;
+        version.parse::<u64>().ok()?;
+        rest.strip_prefix("old:").or(rest.strip_prefix("new:"))
+    };
+    bare().map_or(key, Path::new)
+}
+
+impl DiffEditor {
+    /// The texts of both sides, once the comparison has been on the screen.
+    pub(in crate::workbench) fn texts(&self) -> impl Iterator<Item = &Document> {
+        self.texts.iter().flat_map(|texts| &texts.docs)
+    }
+
+    /// The text of the side that the user works with.
+    pub(in crate::workbench) fn chosen_text(&self) -> Option<&Document> {
+        let texts = self.texts.as_ref()?;
+        Some(&texts.docs[self.state.side.get().index()])
+    }
+
+    pub(in crate::workbench) fn modified_text(&self) -> Option<&Document> {
+        self.text(Side::New)
+    }
+
+    pub(in crate::workbench) fn text_of_mut(
+        &mut self,
+        editor: &Entity<EditorState>,
+    ) -> Option<&mut Document> {
+        let mut docs = self.texts.iter_mut().flat_map(|texts| &mut texts.docs);
+        docs.find(|doc| doc.editor == *editor)
+    }
+
+    fn text(&self, side: Side) -> Option<&Document> {
+        Some(&self.texts.as_ref()?.docs[side.index()])
+    }
+
+    /// The extension host has these texts for the sides, or something else.
+    fn name_texts(&mut self) {
+        let Some(texts) = &mut self.texts else { return };
+        for (doc, known) in texts.docs.iter_mut().zip(&self.known) {
+            doc.address = known.as_ref().map(|known| known.path.clone());
+            if let Some(known) = known {
+                doc.mode = Some(known.language_id.clone());
+            }
+        }
+    }
+
+    /// Put the cursor somewhere in one of the texts.
+    fn set_cursor(&self, side: Side, offset: usize, cx: &mut App) {
+        if let Some(doc) = self.text(side) {
+            doc.editor.update(cx, |state, cx| {
+                let offset = offset.min(state.text().len());
+                let at = Pos::at(state.text(), offset);
+                self.state.cursors[side.index()].set(Some(at));
+                state.set_selected_range_with_direction(offset..offset, false, cx);
+            });
+        }
+    }
+
+    /// What the frame shows in the texts besides their changes.
+    pub(super) fn paint(&self, place: &Place, cx: &App) -> Paint {
+        let app = place.workbench;
+        let hover = crate::theme::ink(
+            cx,
+            "editor.hoverHighlightBackground",
+            0x264f7840,
+            0xadd6ff26,
+        );
+        Paint {
+            state: self.state.clone(),
+            marks: Side::BOTH.map(|side| app.side_marks(self, side, cx)),
+            theme: cx.theme().highlight_theme.clone(),
+            hover: rgba(hover).into(),
+            cursor: place.focused.then(|| cx.theme().caret),
+            // A click on a row of Git chooses the change.
+            typed: self.partial.is_none(),
+        }
+    }
+
+    /// Follows the mouse for hovers.
+    pub(super) fn listen(&self, cx: &mut Context<Workbench>) -> Option<impl IntoElement + use<>> {
+        let texts = self.texts.as_ref()?;
+        let editors = [0, 1].map(|side: usize| texts.docs[side].editor.clone());
+        let state = self.state.clone();
+        let owner = cx.weak_entity();
+        let listen = gpui::canvas(
+            |bounds, w, _| w.insert_hitbox(bounds, gpui::HitboxBehavior::Normal),
+            move |_, hitbox, w, _| {
+                w.on_mouse_event(move |event: &gpui::MouseMoveEvent, phase, w, cx| {
+                    if !phase.bubble() {
+                        return;
+                    }
+                    let at = event.position;
+                    let hit = state.half(at).or_else(|| Some(state.hit(at)?.side));
+                    let side = hit.filter(|_| hitbox.is_hovered(w));
+                    let _ = owner.update(cx, |app, cx| {
+                        // The side that the mouse left comes first.
+                        let mut sides = Side::BOTH;
+                        sides.sort_by_key(|own| side == Some(*own));
+                        for own in sides {
+                            let over = side == Some(own);
+                            app.hover_mouse(&editors[own.index()], over, event, w, cx);
+                        }
+                    });
+                });
+            },
+        );
+        Some(listen.absolute().inset_0())
+    }
+
+    /// Put the cursor at the start of the change that was gone to.
+    pub(super) fn follow_change(&self, cx: &mut App) {
+        let state = &self.state;
+        let model = state.model();
+        let Some(change) = model.changes.get(state.current.get()) else {
+            return;
+        };
+        let (old, new) = change.ranges();
+        for (side, lines) in Side::BOTH.into_iter().zip([old, new]) {
+            if let Some(doc) = self.text(side) {
+                let start = line_start(doc.editor.read(cx).text(), lines.start);
+                self.set_cursor(side, start.unwrap_or(usize::MAX), cx);
+            }
+        }
+    }
+}
+
+impl Workbench {
+    /// Keep the texts of the comparisons on the screen ready for languages.
+    pub(in crate::workbench) fn sync_compared_texts(
+        &mut self,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let shown = (0..self.groups.len()).filter_map(|group| self.groups.selected(group));
+        for ix in shown.collect::<Vec<_>>() {
+            let Some(Tab::Diff(diff, _)) = self.tabs.get(ix) else {
+                continue;
+            };
+            let version = diff.version;
+            if diff.texts.is_none() {
+                self.make_compared_texts(ix, w, cx);
+            }
+            for side in Side::BOTH {
+                self.color_side(version, side, cx);
+            }
+        }
+    }
+
+    /// The texts of the comparisons that the user sees.
+    pub(in crate::workbench) fn compared_on_screen(&self) -> impl Iterator<Item = &Document> {
+        let tabs = (0..self.groups.len()).filter_map(|group| self.groups.selected(group));
+        tabs.flat_map(|ix| match self.tabs.get(ix) {
+            Some(tab @ Tab::Diff(..)) => Some(tab.texts()),
+            _ => None,
+        })
+        .flatten()
+    }
+
+    fn make_compared_texts(&mut self, ix: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let Tab::Diff(diff, _) = &self.tabs[ix] else {
+            return;
+        };
+        let (version, title) = (diff.version, diff.title.clone());
+        let sources = [diff.state.old.clone(), diff.state.new.clone()];
+        let languages =
+            [&diff.original, &diff.modified].map(|uri| self.comparison_language(uri).1.to_owned());
+        let docs = [0, 1].map(|side| {
+            let text = gpui::SharedString::from(plain(&sources[side].text));
+            // Another part of the comparison has the colors.
+            let editor = self.new_text_editor(text.clone(), "text", w, cx);
+            let saved = FileContents {
+                text,
+                ..Default::default()
+            };
+            let mut doc = self.new_text(None, title.clone(), "text", saved, editor.clone(), w, cx);
+            // Nobody types here, and the cursor belongs to the comparison.
+            doc._subscriptions.clear();
+            doc.address = None;
+            doc.version = version;
+            doc.mode = Some(languages[side].clone());
+            editor.update(cx, |state, cx| {
+                state.set_readonly(true, cx);
+                let lsp = state.lsp_mut();
+                lsp.semantic_tokens_provider = None;
+                lsp.document_color_provider = None;
+                lsp.inlay_hint_provider = None;
+                lsp.definition_provider = None;
+            });
+            doc
+        });
+        if let Tab::Diff(diff, _) = &mut self.tabs[ix] {
+            diff.texts = Some(Box::new(Texts {
+                docs,
+                colored: [None, None],
+            }));
+            diff.name_texts();
+            match diff.state.cursors.each_ref().map(Cell::get) {
+                [Some(old), Some(new)] => {
+                    for (side, at) in Side::BOTH.into_iter().zip([old, new]) {
+                        let doc = diff.text(side).unwrap();
+                        let offset = at.byte(doc.editor.read(cx).text());
+                        diff.set_cursor(side, offset, cx);
+                    }
+                }
+                _ => diff.follow_change(cx),
+            }
+        }
+    }
+
+    /// The extension host tells which sides it knows.
+    pub(in crate::workbench) fn compared_texts(
+        &mut self,
+        version: u64,
+        known: [Option<host::ComparedText>; 2],
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(diff) = self.comparison_mut(version) {
+            diff.known = known;
+            diff.name_texts();
+            cx.notify();
+        }
+    }
+
+    /// The host has stopped.
+    pub(in crate::workbench) fn forget_compared_texts(&mut self) {
+        for tab in &mut self.tabs {
+            if let Tab::Diff(diff, _) = tab {
+                diff.known = [None, None];
+                diff.name_texts();
+            }
+        }
+    }
+
+    fn comparison_mut(&mut self, version: u64) -> Option<&mut DiffEditor> {
+        self.tabs.iter_mut().find_map(|tab| match tab {
+            Tab::Diff(diff, _) if diff.version == version => Some(&mut **diff),
+            _ => None,
+        })
+    }
+
+    /// Read the code of a side, and ask extensions about its colors.
+    fn color_side(&mut self, version: u64, side: Side, cx: &mut Context<Self>) {
+        let round = self.layers.tokens.round;
+        let Some(diff) = self.comparison_mut(version) else {
+            return;
+        };
+        let state = diff.state.clone();
+        let Some(texts) = &mut diff.texts else { return };
+        let doc = &texts.docs[side.index()];
+        let text = doc.editor.read(cx).text().clone();
+        let mut colors = state.colors[side.index()].borrow_mut();
+        if let Some(parse) = colors.parse(doc.language(), &text) {
+            let work = cx.background_spawn(async move { parse.run() });
+            cx.spawn(async move |this, cx| {
+                let done = work.await;
+                let _ = this.update(cx, |app, cx| {
+                    if let Some(diff) = app.comparison(version) {
+                        diff.state.colors[side.index()].borrow_mut().parsed(done);
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+        }
+        let wanted = doc.key().map(|_| (round, doc.language().to_owned()));
+        if texts.colored[side.index()] == wanted || text.lines_len() > MOST_LINES {
+            return;
+        }
+        texts.colored[side.index()] = wanted.clone();
+        if wanted.is_none() {
+            colors.set_spans(Spans::default());
+            return;
+        }
+        let editor = doc.editor.clone();
+        cx.spawn(async move |this, cx| {
+            let Some(spans) = cx.update(|cx| Spans::ask(&this, &editor, cx)) else {
+                return;
+            };
+            let spans = spans.await;
+            let _ = this.update(cx, |app, cx| {
+                if let Some(diff) = app.comparison(version)
+                    && let Some(texts) = &diff.texts
+                    && texts.colored[side.index()] == wanted
+                    && let Some(spans) = spans
+                {
+                    diff.state.colors[side.index()]
+                        .borrow_mut()
+                        .set_spans(spans);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// The side of a comparison whose text is in this editor.
+    pub(in crate::workbench) fn pane_of(&self, editor: &Entity<EditorState>) -> Option<Pane<'_>> {
+        self.tabs.iter().find_map(|tab| {
+            let Tab::Diff(diff, _) = tab else { return None };
+            let index = diff.texts().position(|doc| doc.editor == *editor)?;
+            let side = Side::BOTH[index];
+            Some(Pane { diff, side })
+        })
+    }
+
+    /// The version that problems of this text have.
+    pub(in crate::workbench) fn problem_version(&self, doc: &Document) -> u64 {
+        let key = doc.key().map(|key| (key, subject(key)));
+        key.filter(|(key, subject)| key != subject)
+            .and_then(|(_, subject)| self.text_at(subject))
+            .map_or(doc.version, |open| open.version)
+    }
+
+    /// What to show in the text of a side besides its colors.
+    pub(super) fn side_marks(&self, diff: &DiffEditor, side: Side, cx: &App) -> Marks {
+        let Some(doc) = diff.text(side) else {
+            return Marks::default();
+        };
+        let editor = doc.editor.read(cx);
+        let text = editor.text().clone();
+        let mut marks = Marks {
+            hovered: self.hovers.marked(&doc.editor),
+            links: self.links_of(doc).to_vec(),
+            cursor: (diff.state.side.get() == side).then(|| editor.cursor()),
+            ..Default::default()
+        };
+        if let Some(key) = doc.key() {
+            let version = self.problem_version(doc);
+            let mine = |problem: &&Problem| problem.path == subject(key);
+            let mut problems: Vec<_> = (self.problems.iter())
+                .filter(mine)
+                .filter_map(|problem| {
+                    let range = problem.bytes(version, &text)?;
+                    Some((problem.severity.as_str(), range))
+                })
+                .collect();
+            // The worst one is on top.
+            problems.sort_by_key(|(severity, _)| match *severity {
+                "error" => 3,
+                "warn" => 2,
+                "info" => 1,
+                _ => 0,
+            });
+            let status = &cx.theme().highlight_theme.style.status;
+            marks.problems = (problems.into_iter())
+                .map(|(severity, range)| {
+                    let color = match severity {
+                        "error" => status.error(cx),
+                        "warn" => status.warning(cx),
+                        "info" => status.info(cx),
+                        _ => status.hint(cx),
+                    };
+                    (range, wave(color))
+                })
+                .collect();
+        }
+        marks.text = text;
+        marks
+    }
+
+    /// The mouse goes down in a comparison.
+    pub(super) fn comparison_pressed(
+        &mut self,
+        version: u64,
+        event: &MouseDownEvent,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(diff) = self.comparison(version) else {
+            return;
+        };
+        let state = diff.state.clone();
+        let hit = state.hit(event.position);
+        let side = hit.as_ref().map(|hit| hit.side);
+        if let Some(side) = side.or_else(|| state.half(event.position)) {
+            state.side.set(side);
+            cx.notify();
+        }
+        // The rest is about the editor in front.
+        let is_mine = |tab: &Tab| matches!(tab, Tab::Diff(diff, _) if diff.version == version);
+        match self.tabs.iter().position(is_mine) {
+            Some(ix) if ix != self.active => self.activate(ix, w, cx),
+            _ => self.focus_editor(w, cx),
+        }
+        let Some(hit) = hit else { return };
+        let Some(diff) = self.comparison(version) else {
+            return;
+        };
+        let Some(doc) = diff.text(hit.side) else {
+            return;
+        };
+        let text = doc.editor.read(cx).text();
+        let Some(start) = line_start(text, hit.line) else {
+            return;
+        };
+        let (offset, letter) = (start + hit.cursor, hit.letter);
+        let editor = doc.editor.clone();
+        diff.set_cursor(hit.side, offset, cx);
+        let modifiers = event.modifiers;
+        if event.button == MouseButton::Left
+            && modifiers.secondary(cx)
+            && !modifiers.shift
+            && let Some(letter) = letter
+        {
+            let beside = modifiers.alt;
+            let at = start + letter.start;
+            if !self.open_link_at(&editor, at, beside, w, cx) {
+                self.go_to_name(offset, beside, cx);
+            }
+        }
+        if event.button == MouseButton::Right {
+            let entries = self.compared_text_menu(version, cx).into_iter();
+            let menu = entries.fold(NativeMenu::new(), |menu, (title, id)| {
+                menu.menu(title, Box::new(Cmd(id)))
+            });
+            menu.show(event.position, w, cx);
+        }
+    }
+
+    /// Go to a place in the comparison in front, if its modified side is that
+    /// file, as VS Code does.
+    pub(in crate::workbench) fn reveal_compared(
+        &mut self,
+        path: &Path,
+        at: Pos,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let doc = match self.tabs.get(self.active) {
+            Some(Tab::Diff(diff, _)) => diff.modified_text(),
+            _ => None,
+        };
+        doc.and_then(Document::key)
+            .is_some_and(|key| subject(key) == path)
+            && self.reveal_modified(at, cx)
+    }
+
+    /// Put the cursor somewhere in the modified side of the comparison in
+    /// front.
+    pub(in crate::workbench) fn reveal_modified(
+        &mut self,
+        at: Pos,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(Tab::Diff(diff, _)) = self.tabs.get(self.active) else {
+            return false;
+        };
+        let Some(doc) = diff.modified_text() else {
+            return false;
+        };
+        let offset = at.byte(doc.editor.read(cx).text());
+        diff.state.side.set(Side::New);
+        diff.set_cursor(Side::New, offset, cx);
+        diff.reveal(at, at, 2);
+        cx.notify();
+        true
+    }
+
+    /// The titles and commands of the menu for the text of a side.
+    pub(in crate::workbench) fn compared_text_menu(
+        &self,
+        version: u64,
+        cx: &App,
+    ) -> Vec<(&'static str, &'static str)> {
+        let doc = self.comparison(version).and_then(DiffEditor::chosen_text);
+        let ids: &[&str] = match doc.and_then(Document::key) {
+            Some(_) => &["definition", "references"],
+            None => &[],
+        };
+        let link = ("Open Link", "editor.action.openLink");
+        let mut menu = Vec::from_iter(self.link_at_cursor(cx).then_some(link));
+        for id in ids.iter().chain(&[commands::OPEN_SIDE]) {
+            let command = COMMANDS.iter().find(|entry| entry.0 == *id);
+            menu.extend(command.map(|(_, title, _)| (*title, *id)));
+        }
+        menu
+    }
+}
+
+fn wave(color: gpui::Hsla) -> HighlightStyle {
+    HighlightStyle {
+        underline: Some(UnderlineStyle {
+            thickness: px(1.),
+            color: Some(color),
+            wavy: true,
+        }),
+        ..Default::default()
+    }
+}
+
+/// All line endings of a comparison count the same. Editors have line feeds.
+fn plain(text: &str) -> String {
+    match text.contains('\r') {
+        true => text.replace("\r\n", "\n").replace('\r', "\n"),
+        false => text.to_owned(),
+    }
+}

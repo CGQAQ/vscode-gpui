@@ -6,7 +6,7 @@ use crate::host::colors::Found;
 use gpui::{App, EntityId, WeakEntity};
 use gpui_kit::component::input::{DocumentColorProvider, InlayHintProvider, Rope, RopeExt};
 use lsp_types::{ColorInformation, InlayHint, Position};
-pub(super) use semantic::named_style;
+pub(super) use semantic::{Spans, named_style};
 use std::{collections::HashMap, ops::Range, rc::Rc};
 
 struct Request<T> {
@@ -20,6 +20,8 @@ pub(super) struct Queries<T> {
     request: &'static str,
     dismiss: &'static str,
     pub(super) enabled: bool,
+    /// Counts how often everything has to be asked again.
+    pub(super) round: usize,
     sequence: u64,
     pending: HashMap<PathBuf, Request<T>>,
 }
@@ -58,6 +60,7 @@ impl<T> Queries<T> {
             request,
             dismiss,
             enabled: false,
+            round: 0,
             sequence: 0,
             pending: HashMap::new(),
         }
@@ -70,6 +73,59 @@ impl<T> Queries<T> {
             host.send(json!({"type":self.dismiss,"session":previous.session}));
         }
     }
+}
+
+/// Ask the extension host about the text of an editor.
+fn query<T>(
+    owner: &WeakEntity<Workbench>,
+    editor: EntityId,
+    layer: fn(&mut Layers) -> &mut Queries<T>,
+    range: Option<(Pos, Pos)>,
+    cx: &mut App,
+) -> Option<async_channel::Receiver<T>> {
+    owner
+        .update(cx, |wb, _| {
+            let host = wb.host.as_ref()?;
+            let queries = layer(&mut wb.layers);
+            if !queries.enabled {
+                return None;
+            }
+            let mut texts = wb.tabs.iter().flat_map(Tab::texts);
+            let doc = texts.find(|doc| doc.editor.entity_id() == editor)?;
+            let path = doc.key()?;
+            let version = doc.version;
+            queries.cancel(path, Some(host));
+            queries.sequence += 1;
+            let session = queries.sequence;
+            let (tx, rx) = async_channel::bounded(1);
+            let mut event =
+                json!({"type":queries.request,"session":session,"path":path,"version":version});
+            let debug_context = if queries.request == "inlayHints" {
+                wb.debug.local_frame_context(path).map(str::to_owned)
+            } else {
+                None
+            };
+            if let Some(context) = &debug_context {
+                event["debugContext"] = json!(context);
+            }
+            queries.pending.insert(
+                path.to_owned(),
+                Request {
+                    session,
+                    version,
+                    debug_context,
+                    tx,
+                },
+            );
+            if let Some((start, end)) = range {
+                event["start"] = json!(start);
+                event["end"] = json!(end);
+            }
+            host.send(event);
+            Some(rx)
+        })
+        .ok()
+        .flatten()
 }
 
 struct Provider {
@@ -104,49 +160,7 @@ impl Provider {
         range: Option<(Pos, Pos)>,
         cx: &mut App,
     ) -> Option<async_channel::Receiver<T>> {
-        self.owner
-            .update(cx, |wb, _| {
-                let host = wb.host.as_ref()?;
-                let queries = layer(&mut wb.layers);
-                if !queries.enabled {
-                    return None;
-                }
-                let mut texts = wb.tabs.iter().flat_map(Tab::texts);
-                let doc = texts.find(|doc| doc.editor.entity_id() == self.editor)?;
-                let path = doc.key()?;
-                let version = doc.version;
-                queries.cancel(path, Some(host));
-                queries.sequence += 1;
-                let session = queries.sequence;
-                let (tx, rx) = async_channel::bounded(1);
-                let mut event =
-                    json!({"type":queries.request,"session":session,"path":path,"version":version});
-                let debug_context = if queries.request == "inlayHints" {
-                    wb.debug.local_frame_context(path).map(str::to_owned)
-                } else {
-                    None
-                };
-                if let Some(context) = &debug_context {
-                    event["debugContext"] = json!(context);
-                }
-                queries.pending.insert(
-                    path.to_owned(),
-                    Request {
-                        session,
-                        version,
-                        debug_context,
-                        tx,
-                    },
-                );
-                if let Some((start, end)) = range {
-                    event["start"] = json!(start);
-                    event["end"] = json!(end);
-                }
-                host.send(event);
-                Some(rx)
-            })
-            .ok()
-            .flatten()
+        query(&self.owner, self.editor, layer, range, cx)
     }
 }
 
@@ -267,6 +281,7 @@ impl Workbench {
             return;
         }
         queries.enabled = enabled;
+        queries.round += 1;
         for (_, request) in queries.pending.drain() {
             if let Some(host) = &self.host {
                 host.send(json!({"type":queries.dismiss,"session":request.session}));

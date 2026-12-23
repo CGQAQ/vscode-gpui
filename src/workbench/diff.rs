@@ -1,6 +1,7 @@
 //! Read-only snapshots. One virtualized list keeps the two panes aligned,
 //! including insertions and deletions that have no row in the other file.
 mod advanced;
+mod colors;
 pub(super) mod commands;
 mod insets;
 mod legacy;
@@ -14,11 +15,13 @@ pub(super) mod probe;
 mod regions;
 mod revert;
 mod rows;
+pub(super) mod sides;
+mod strips;
 mod toolbar;
 pub(super) use advanced::{Hunk, Mark, Spot};
 pub(super) use model::Rules;
 pub(super) use partial::Selection;
-use std::sync::Arc;
+use std::{path::Path, sync::Arc};
 
 use super::{Workbench, icons, view::viewport::clip};
 use crate::document::Pos;
@@ -28,7 +31,7 @@ use gpui::{
     svg, uniform_list,
 };
 use gpui_kit::component::{ActiveTheme, scroll::ScrollableElement, tooltip::Tooltip};
-use line::{Style, Wrapper};
+use line::{Paint, Style, Wrapper};
 use model::{Layout, Model, Side, Source};
 use options::Options;
 use regions::Region;
@@ -90,6 +93,9 @@ pub(super) struct DiffEditor {
     /// The file that could not be saved, because it has other changes.
     pub conflict: Option<std::path::PathBuf>,
     pub partial: Option<super::source_control::PartialReview>,
+    /// What the extension host knows the sides by, if it has the same texts.
+    known: [Option<crate::host::ComparedText>; 2],
+    texts: Option<Box<sides::Texts>>,
     state: Rc<State>,
 }
 
@@ -122,6 +128,12 @@ struct State {
     horizontal: Cell<Pixels>,
     current: Cell<usize>,
     side: Cell<Side>,
+    height: Cell<Pixels>,
+    /// Where the cursor is in each text, also for the comparison that follows.
+    cursors: [Cell<Option<Pos>>; 2],
+    colors: [RefCell<colors::Colors>; 2],
+    /// The texts on the screen, from the last frame.
+    strips: RefCell<Vec<strips::Strip>>,
 }
 
 #[derive(Default)]
@@ -137,6 +149,9 @@ pub(super) struct Place<'a> {
     pub width: f32,
     pub insets: &'a super::insets::Insets,
     pub tab: u64,
+    /// Whether the user works here.
+    pub focused: bool,
+    pub workbench: &'a Workbench,
 }
 
 impl State {
@@ -224,6 +239,8 @@ impl DiffEditor {
             history: None,
             conflict: None,
             partial: None,
+            known: [None, None],
+            texts: None,
             state: Rc::new(State {
                 viewport: Cell::new(None),
                 rows: RefCell::new(Rc::new(Rows::plain(model.clone(), Layout::Split))),
@@ -242,6 +259,10 @@ impl DiffEditor {
                 horizontal: Cell::new(px(0.)),
                 current: Cell::new(0),
                 side: Cell::new(Side::New),
+                height: Cell::new(px(0.)),
+                cursors: Default::default(),
+                colors: Default::default(),
+                strips: Default::default(),
             }),
         }
     }
@@ -276,6 +297,10 @@ impl DiffEditor {
             && uri.query().is_none()
             && uri.fragment().is_none())
         .then_some(self.state.new.text.as_str())
+    }
+
+    pub(super) fn both_texts(&self) -> (&str, &str) {
+        (&self.state.old.text, &self.state.new.text)
     }
 
     pub(super) fn viewport(&self) -> Option<Viewport> {
@@ -357,6 +382,8 @@ impl DiffEditor {
             // A paired replacement becomes two different actions in unified mode.
             state.selected.set(None);
         }
+        state.strips.borrow_mut().clear();
+        let paint = place.as_ref().map(|place| self.paint(place, cx));
         let key = Rc::as_ptr(state) as usize;
         let gutter = if hide_line_numbers {
             px(0.)
@@ -440,7 +467,8 @@ impl DiffEditor {
                                     .into_any_element();
                             }
                         };
-                        let mut line = style.line(&model, i, part, wrapper.as_mut());
+                        let mut line =
+                            style.line(&model, i, part, wrapper.as_mut(), paint.as_ref());
                         let change = model.change_at(i, layout);
                         if let Some(change) = change
                             && revert
@@ -501,7 +529,6 @@ impl DiffEditor {
         }));
         list.style().restrict_scroll_to_axis = Some(true);
         let resize = Rc::clone(state);
-        let sides = Rc::clone(state);
         let owner = cx.weak_entity();
         let body = div()
             .id(("diff-body", key))
@@ -511,23 +538,14 @@ impl DiffEditor {
             .flex_1()
             .min_h_0()
             .min_w_0()
-            .when(place.is_some() && layout == Layout::Split, |body| {
+            .when(place.is_some(), |body| {
                 // A click chooses the side, like the focus of an editor.
-                body.on_any_mouse_down(cx.listener(move |_, event, w, cx| {
-                    let event: &gpui::MouseDownEvent = event;
-                    if w.default_prevented() {
-                        return;
-                    }
-                    let middle = sides.origin.get().x + sides.width.get() / 2.;
-                    let side = if event.position.x < middle {
-                        Side::Old
-                    } else {
-                        Side::New
-                    };
-                    if sides.side.replace(side) != side {
-                        cx.notify();
+                body.on_any_mouse_down(cx.listener(move |app, event, w, cx| {
+                    if !w.default_prevented() {
+                        app.comparison_pressed(version, event, w, cx);
                     }
                 }))
+                .children(self.listen(cx))
             })
             .child(list)
             .children(overlay)
@@ -539,6 +557,7 @@ impl DiffEditor {
                 resize.origin.set(body.origin);
                 let size = body.size;
                 let width = size.width;
+                resize.height.set(size.height);
                 let top = -resize.scroll.0.borrow().base_handle.offset().y / px(LINE);
                 resize
                     .viewport

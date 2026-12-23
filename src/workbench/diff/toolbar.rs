@@ -172,9 +172,13 @@ impl DiffEditor {
                 ("Next Change", NEXT, true),
             ] {
                 let nav = Rc::clone(state);
+                let version = self.version;
                 right = right.child(button((label, key), label, glyph, 22., colors).on_click(
-                    cx.listener(move |_, _, _, cx| {
+                    cx.listener(move |app, _, _, cx| {
                         nav.navigate(next);
+                        if let Some(diff) = app.comparison(version) {
+                            diff.follow_change(cx);
+                        }
                         cx.notify();
                     }),
                 ));

@@ -2,34 +2,64 @@ import { isAbsolute, normalize } from 'node:path';
 import { URI } from 'vs/base/common/uri.js';
 import { languageOf } from './modes.mjs';
 import { openEncoding } from './text-encoding.mjs';
+import { keyOf, sideKey } from './texts.mjs';
+
+// The editor names what it reads from Git itself. Extensions know these texts
+// by the addresses that the Git extension of VS Code gives them.
+const revisions = {
+  'code-gpui-head': () => 'HEAD', 'code-gpui-index': side => side === 'old' ? '~' : '', 'code-gpui-commit': (_, uri) => uri.query,
+  'code-gpui-merge-base': () => ':1', 'code-gpui-merge-left': () => ':2', 'code-gpui-ours': () => ':2', 'code-gpui-merge-right': () => ':3',
+};
+
+function resource(address, side) {
+  const uri = URI.parse(address, true);
+  const ref = revisions[uri.scheme]?.(side, uri);
+  return ref === undefined ? uri : uri.with({ scheme: 'git', query: JSON.stringify({ path: uri.fsPath, ref }) });
+}
+
+const plain = text => text.includes('\r') ? text.replace(/\r\n?/g, '\n') : text;
 
 // A file comparison can outlive every normal editor for its modified side.
 // Keep the immutable snapshots outside the live model map used by edits,
 // file opens, saves, search and the next vscode.diff request.
-export function createDiffDocuments({ docs, quiet, add, update }) {
+export function createDiffDocuments({ docs, quiet, provided, add, update, send }) {
   const pending = new Map();
   const retained = new Map();
   const models = new Map();
+  // What languages can be asked about, by the key of the side.
+  const sides = new Map();
+  let shown = [];
 
-  function stage({ tabId, modified, version, text, encoding }) {
-    if (typeof tabId !== 'string' || !tabId || typeof modified !== 'string' || !modified.startsWith('file:///')
-      || /[?#]|%2f/i.test(modified) || !Number.isSafeInteger(version) || version < 0
-      || typeof text !== 'string' || Buffer.byteLength(text) > 16 * 1024 * 1024
+  function snapshot(side, address, text, { version, encoding }) {
+    if (typeof address !== 'string' || !address || typeof text !== 'string' || Buffer.byteLength(text) > 16 * 1024 * 1024
       || !text.isWellFormed() || text.includes('\0')) return;
+    if (address.startsWith('file:') && (!address.startsWith('file:///') || /[?#]|%2f/i.test(address))) return;
     let uri;
-    try { uri = URI.parse(modified, true); } catch { return; }
-    const path = uri.fsPath;
-    if (uri.authority || uri.query || uri.fragment || path.includes('\0') || !isAbsolute(path) || normalize(path) !== path
-      || URI.file(path).toString() !== uri.toString()) return;
-    pending.set(tabId, {
-      modified, path, uri, version, text, languageId: languageOf(path, text),
+    try { uri = resource(address, side); } catch { return; }
+    if (uri.scheme === 'file') {
+      const path = uri.fsPath;
+      if (uri.authority || uri.query || uri.fragment || path.includes('\0') || !isAbsolute(path) || normalize(path) !== path
+        || URI.file(path).toString() !== uri.toString()) return;
+    }
+    const path = keyOf(uri);
+    return {
+      side, address, path, uri, version, text, languageId: languageOf(uri.path, text),
       dirty: false, crlf: text.includes('\r\n'), encoding: openEncoding(encoding) ?? 'utf8',
-    });
+    };
   }
+
+  function stage({ tabId, original, modified, version, before, text, encoding }) {
+    if (typeof tabId !== 'string' || !tabId || !Number.isSafeInteger(version) || version < 0) return;
+    const old = snapshot('old', original, before, { version });
+    const next = snapshot('new', modified, text, { version, encoding });
+    if (old || next) pending.set(tabId, { version, original, modified, sides: [old, next] });
+  }
+
+  const owned = path => docs.has(path) || !!provided(path);
 
   function restore(path, delta) {
     const snapshot = retained.get(path);
-    if (!snapshot || docs.has(path) || models.has(path)) return;
+    if (!snapshot || owned(path) || models.has(path)) return;
     models.set(path, snapshot);
     if (quiet.take(path)) (delta.removedDocuments ??= []).push(snapshot.uri);
     (delta.addedDocuments ??= []).push(add(snapshot, true));
@@ -40,14 +70,16 @@ export function createDiffDocuments({ docs, quiet, add, update }) {
   // then the newest remaining comparison, including hidden tabs.
   async function sync(views, delta) {
     retained.clear();
-    for (const view of views.values()) {
+    shown = [...views.values()];
+    for (const view of shown) {
       const staged = pending.get(view.id);
       if (staged && staged.modified === view.modified && staged.version === view.diffVersion) {
-        view.snapshot ??= staged;
+        view.sides ??= staged.sides;
+        // The editor of a comparison shows its modified file.
+        if (view.uri.scheme === 'file') view.snapshot ??= staged.sides[1];
       }
-      const snapshot = view.snapshot;
-      if (snapshot && (retained.get(snapshot.path)?.version ?? -1) < snapshot.version) {
-        retained.set(snapshot.path, snapshot);
+      for (const snapshot of view.sides ?? []) {
+        if (snapshot && (retained.get(snapshot.path)?.version ?? -1) <= snapshot.version) retained.set(snapshot.path, snapshot);
       }
     }
     pending.clear();
@@ -65,6 +97,7 @@ export function createDiffDocuments({ docs, quiet, add, update }) {
       }
     }
     for (const path of retained.keys()) restore(path, delta);
+    refresh();
   }
 
   function take(path) {
@@ -73,5 +106,43 @@ export function createDiffDocuments({ docs, quiet, add, update }) {
     return snapshot;
   }
 
-  return { stage, sync, restore, take, get: path => models.get(path) };
+  // Languages answer about the text that extensions have for an address. That
+  // is the text of the comparison, unless its file has changed since then.
+  function live(side) {
+    const doc = docs.get(side.path) ?? provided(side.path) ?? models.get(side.path);
+    const last = side.last;
+    if (last?.doc !== doc || last?.version !== doc?.version) {
+      side.last = { doc, version: doc?.version, same: !!doc && plain(doc.text) === (side.plain ??= plain(side.text)) };
+    }
+    return side.last.same ? doc : undefined;
+  }
+
+  /** Bring what languages can be asked about in line with the open texts. */
+  function refresh() {
+    const gone = new Set(sides.keys());
+    for (const view of shown) {
+      if (!view.sides) continue;
+      let changed = !view.told;
+      const texts = view.sides.map(side => {
+        const doc = side && live(side);
+        if (!doc) return null;
+        const path = sideKey(side.version, side.side, side.path);
+        gone.delete(path);
+        if (sides.get(path)?.languageId !== doc.languageId) {
+          const { version, text, crlf, encoding } = side;
+          sides.set(path, { path, version, text, crlf, encoding, languageId: doc.languageId, readonly: true, writable: false });
+          changed = true;
+        }
+        return { path, languageId: doc.languageId };
+      });
+      changed ||= texts.some((text, i) => !text !== !view.told[i]);
+      if (changed) send({ type: 'comparison', version: view.diffVersion, texts });
+      view.told = texts;
+    }
+    for (const path of gone) sides.delete(path);
+  }
+
+  return { stage, sync, restore, take, refresh, get: path => models.get(path), side: path => sides.get(path),
+    /** The languages of the sides of a comparison. */
+    languages: view => (view?.sides ?? []).flatMap(side => side && live(side)?.languageId || []) };
 }

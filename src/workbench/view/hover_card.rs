@@ -379,13 +379,16 @@ impl Workbench {
     fn hover_place(&self, w: &Window, cx: &App) -> Option<(rules::Place, (f32, f32))> {
         let card = self.hovers.card.as_ref()?;
         let editor = card.editor.read(cx);
-        let area = editor.input_bounds();
-        let height = editor.line_height()?;
-        let at = |offset: usize| {
-            let bounds = editor.range_to_bounds(&(offset..offset))?;
-            Some(bounds.origin)
-        };
         let text = editor.text();
+        let pane = self.pane_of(&card.editor);
+        let (area, height) = match &pane {
+            Some(pane) => (pane.area(), pane.line_height()),
+            None => (editor.input_bounds(), editor.line_height()?),
+        };
+        let at = |offset: usize| match &pane {
+            Some(pane) => pane.place(text, offset),
+            None => Some(editor.range_to_bounds(&(offset..offset))?.origin),
+        };
         let row = text.offset_to_point(card.anchor.start).row;
         let anchor = at(card.anchor.start)?;
         let middle = anchor.y + height / 2.;
