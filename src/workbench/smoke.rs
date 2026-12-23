@@ -290,6 +290,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = selecting_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_COPYING_PROBE").is_some() {
+        let launch = copying_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_LINES_PROBE").is_some() {
         let launch = lines_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1267,6 +1271,8 @@ mod bulk_probe;
 mod cli_probe;
 #[path = "smoke/task_config.rs"]
 mod configure_task_probe;
+#[path = "smoke/copying.rs"]
+mod copying_probe;
 #[path = "smoke/coverage.rs"]
 mod coverage_probe;
 #[path = "smoke/custom_navigation.rs"]
@@ -1824,6 +1830,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_SELECTING_PROBE").is_some() {
         selecting_probe::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_COPYING_PROBE").is_some() {
+        copying_probe::exercise(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_LINES_PROBE").is_some() {
@@ -7175,8 +7185,7 @@ async fn exercise(
             .update_in(cx, |app, w, cx| {
                 assert!(!app.extension_paste.enabled);
                 app.extension_paste.enabled = true;
-                app.extension_paste.clipboard =
-                    Some(gpui::ClipboardItem::new_string("auto".into()));
+                clipboard::put(gpui::ClipboardItem::new_string("auto".into()), cx);
                 app.focus_editor(w, cx);
             })
             .unwrap();
@@ -7206,10 +7215,10 @@ async fn exercise(
             })
             .unwrap();
         key(cx, "cmd-c");
-        view.read_with(cx, |app, _| {
-            let item = app.extension_paste.clipboard.as_ref().unwrap();
+        view.read_with(cx, |_, cx| {
+            let item = clipboard::get(cx).unwrap();
             assert_eq!(item.text().as_deref(), Some("x"));
-            assert!(paste::copy_id(item).is_some());
+            assert!(clipboard::origin_of(&item).id.is_some());
         });
         key(cx, "cmd-v");
         wait_for!(|app: &Workbench, _: &App| app.tabs[app.active]
@@ -7223,7 +7232,7 @@ async fn exercise(
                     gpui::ImageFormat::Png,
                     crate::registry::details::TEST_PNG.to_vec(),
                 );
-                app.extension_paste.clipboard = Some(gpui::ClipboardItem::new_image(&image));
+                clipboard::put(gpui::ClipboardItem::new_image(&image), cx);
                 app.command(&Cmd("pasteAs"), w, cx);
             })
             .unwrap();

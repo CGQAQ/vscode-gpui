@@ -26,13 +26,13 @@ fn advance(column: usize, grapheme: &str, tab_size: usize) -> usize {
     column.saturating_add(width)
 }
 
-pub(super) fn visible(text: &str, tab_size: usize) -> usize {
+pub(in crate::workbench) fn visible(text: &str, tab_size: usize) -> usize {
     text.graphemes(true)
         .fold(0, |column, g| advance(column, g, tab_size.max(1)))
 }
 
 /// Resolve to the nearest caret position. Exact ties favor the left edge.
-pub(super) fn offset(text: &str, column: usize, tab_size: usize) -> (usize, usize) {
+pub(in crate::workbench) fn offset(text: &str, column: usize, tab_size: usize) -> (usize, usize) {
     let mut before = 0;
     for (start, g) in text.grapheme_indices(true) {
         let after = advance(before, g, tab_size.max(1));

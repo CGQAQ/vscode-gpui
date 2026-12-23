@@ -1,0 +1,38 @@
+# Copy and paste
+
+Copy a line without selecting it, give every cursor its own text, and paste columns as columns. The settings below apply to files, separate windows and notebook cells, except where noted. You can also choose them for one language.
+
+## Copy and cut lines
+
+If nothing is selected, **Copy** and **Cut** take the whole line. **Paste** then puts it above the line with the cursor, and the cursor stays where it is. If text is selected, the line replaces that text.
+
+Set `editor.emptySelectionClipboard` to `false` to copy and cut only selected text.
+
+## Paste with several cursors
+
+Copy with several cursors and paste with as many: each cursor gets its own part back. Text from another program works the same way if it has one line for each cursor. Otherwise, every cursor gets the full text.
+
+Set `editor.multiCursorPaste` to `full` to always give every cursor the full text from another program.
+
+## Paste columns
+
+Text that you copied with a [column selection](selecting.md#select-columns) stays in columns. The first part goes to the cursor and the others go below it. Code GPUI adds spaces to short lines, so the text after the columns stays aligned. It adds lines at the end of the file if there are too few.
+
+This needs one cursor and `editor.multiCursorPaste` set to `spread`, the default.
+
+## Indent pasted code
+
+Set `editor.autoIndentOnPaste` to `true` to give pasted lines the indentation of the code around them. The lines keep their indentation relative to each other. This works with one cursor, if `editor.autoIndent` is `full` and the language has indentation rules.
+
+Set `editor.autoIndentOnPasteWithinString` to `false` to leave text alone that you paste into a string.
+
+## Format pasted code
+
+Set `editor.formatOnPaste` to `true` to format pasted text in a saved file with an extension that can format part of a file. If you have several of them, set `editor.defaultFormatter`. The rest of the file does not change. Undo removes the formatting first, then the text.
+
+## Limits
+
+- Code GPUI copies plain text without colors, so `editor.copyWithSyntaxHighlighting` has no effect.
+- Pasted text is not indented or formatted in notebook cells and separate windows.
+- Like VS Code, indenting also moves the line in which the pasted text ends.
+- Other programs do not know which text is a column. Their columns are pasted as lines.

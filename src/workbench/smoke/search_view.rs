@@ -88,9 +88,8 @@ fn selection(app: &Workbench) -> Option<(String, Pos, Pos)> {
     Some((name, doc.selection.0, doc.selection.1))
 }
 
-fn copied(app: &Workbench) -> String {
-    let clipboard = app.extension_paste.clipboard.as_ref();
-    let text = clipboard.and_then(|item| item.text());
+fn copied(cx: &App) -> String {
+    let text = clipboard::get(cx).and_then(|item| item.text());
     text.unwrap_or_default().replace("\r\n", "\n")
 }
 
@@ -398,12 +397,12 @@ pub(super) async fn exercise(
     // Copies have places in front of the lines.
     go(cx, "1:7");
     key(cx, "cmd-c");
-    let clipboard = |cx: &mut AsyncApp| view.read_with(cx, |app, _| copied(app));
-    wait_until!(view, cx, |app: &Workbench, _: &App| copied(app)
+    let clipboard = |cx: &mut AsyncApp| view.read_with(cx, |_, cx| copied(cx));
+    wait_until!(view, cx, |_: &Workbench, cx: &App| copied(cx)
         == "1,7: const cat = 'tabby';");
     go(cx, "dog.ts 1");
     key(cx, "cmd-c");
-    wait_until!(view, cx, |app: &Workbench, _: &App| copied(app)
+    wait_until!(view, cx, |_: &Workbench, cx: &App| copied(cx)
         .ends_with("dog.ts\n  1,14: const dog = 'cat chaser';"));
     key(
         cx,
@@ -416,8 +415,8 @@ pub(super) async fn exercise(
     draw(cx, "");
     assert!(clipboard(cx).ends_with("dog.ts"), "{}", clipboard(cx));
     command(cx, "search.action.copyAll");
-    wait_until!(view, cx, |app: &Workbench, _: &App| {
-        let text = copied(app);
+    wait_until!(view, cx, |_: &Workbench, cx: &App| {
+        let text = copied(cx);
         text.split("\n\n").count() == 5 && text.contains("\n  3,3:   cat\n")
     });
 

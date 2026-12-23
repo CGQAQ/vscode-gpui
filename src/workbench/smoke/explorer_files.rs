@@ -283,11 +283,12 @@ pub(super) async fn exercise(
     // Files of another program are newer on the clipboard than that copy.
     let other = root.with_file_name("Other program");
     let outside = other.join("outside.txt");
-    view.update(cx, |app, _| {
+    view.update(cx, |_, cx| {
         let paths = ExternalPaths([outside.clone()].into_iter().collect());
-        app.extension_paste.clipboard = Some(ClipboardItem {
+        let item = ClipboardItem {
             entries: vec![ClipboardEntry::ExternalPaths(paths)],
-        });
+        };
+        clipboard::put(item, cx);
     });
     select(cx, ".vscode");
     let question = "Paste a copy of “outside.txt”?";

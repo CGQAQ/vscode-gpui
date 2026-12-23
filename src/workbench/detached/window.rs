@@ -27,6 +27,7 @@ pub(super) struct EditorWindow {
     trips: view::cursor_layer::Trips,
     /// How the mouse works, and how selections look.
     selecting: Option<(view::pointer::Mouse, view::selection_layer::Style)>,
+    copying: Option<clipboard::Rules>,
     pointer: view::pointer::Pointer,
     echoes: view::selection_layer::Echoes,
     turns: scrolling::Wheel,
@@ -142,6 +143,7 @@ impl EditorWindow {
             blink: Default::default(),
             trips: Default::default(),
             selecting: None,
+            copying: None,
             pointer: Default::default(),
             echoes: Default::default(),
             turns: Default::default(),
@@ -255,6 +257,11 @@ impl EditorWindow {
         ));
         if self.selecting != selecting {
             self.selecting = selecting;
+            w.refresh();
+        }
+        let copying = app.settings.clipboard(path, language, doc.indent.tab_size);
+        if self.copying != Some(copying) {
+            self.copying = Some(copying);
             w.refresh();
         }
         let guides = Some(app.settings.guides(path, language, Some(doc.indent)));
@@ -428,9 +435,13 @@ impl Render for EditorWindow {
             brackets: self.brackets.clone(),
             has_link: std::rc::Rc::new(|_, _| false),
         };
+        let area = view::pointer::keys(&self.pointer, input, div());
+        let area = match self.copying {
+            Some(rules) => clipboard::actions(area, input, &self.pointer, rules),
+            None => area,
+        };
         root.child(
-            view::pointer::keys(&self.pointer, input, div())
-                .relative()
+            area.relative()
                 .flex_1()
                 .min_h_0()
                 .pt(px(self.space.map_or(0., |space| space.top)))

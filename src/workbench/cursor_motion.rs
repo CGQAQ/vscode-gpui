@@ -1,7 +1,7 @@
 //! VS Code cursor commands run synchronously. Publish the final selections
 //! before acknowledging executeCommand, even for read-only provider text.
 pub(super) mod column_select;
-mod columns;
+pub(super) mod columns;
 mod rows;
 pub(super) mod words;
 

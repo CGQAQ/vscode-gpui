@@ -844,6 +844,7 @@ const events = {
   fileOperation: event => fileOperation(ext, event),
   colorTheme(event) { dispatch(themes.apply(event)); },
   format({ path, part }) { dispatch(docs.format(path, part)); },
+  formatPasted(event) { dispatch(docs.formatting.formatPasted(event)); },
   prepareSave(event) { dispatch(docs.saves.prepare(event)); },
   cancelSave: docs.saves.cancel,
   hierarchy(event) { dispatch(docs.hierarchies.browse(event)); },

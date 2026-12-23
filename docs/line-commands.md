@@ -46,10 +46,9 @@ This differs from VS Code in a few ways.
 - If the three auto closing settings differ, the strictest one decides which character may follow a new pair.
 - Languages that share a grammar, such as CSS, SCSS and Less, share their closing pairs.
 - Closing pairs that need certain text before them are left out.
-
-A closing bracket is not added if one [without a partner](brackets.md) already follows.
 - Scripts and styles inside HTML follow the HTML rules.
-- Pasted lines keep their indentation.
+
+A closing bracket is not added if one [without a partner](brackets.md) already follows. Pasted lines keep their indentation unless you turn on `editor.autoIndentOnPaste`. The [guide to copy and paste](copying.md#indent-pasted-code) explains it.
 
 ## Cursors and selections
 
@@ -89,7 +88,7 @@ The second call preserves trailing whitespace through each active cursor. Trimmi
 
 Extensions can also send text and scroll. These names have no prefix. The ones that type, paste, cut, undo or redo also accept `default:` in front.
 
-- `type`, `paste`, `replacePreviousChar` and `compositionType` insert text at every cursor. Typing `(` closes the bracket and opens suggestions as a key press does.
+- `type`, `paste`, `replacePreviousChar` and `compositionType` insert text at every cursor. Typing `(` closes the bracket and opens suggestions as a key press does. `paste` also takes `multicursorText`, `pasteOnNewLine` and `isBlock` for a [column](copying.md#paste-columns).
 - `editor.action.reindentlines` and `editor.action.reindentselectedlines` indent existing lines again.
 - `undo`, `redo`, `cut`, `deleteLeft`, `deleteRight`, `lineBreakInsert` and the `deleteWord…` family edit the text.
 - `cursorUndo`, `cursorRedo`, `cursorColumnSelect…`, `setSelection` and `expandLineSelection` change the selection.

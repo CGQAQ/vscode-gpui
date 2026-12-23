@@ -126,6 +126,27 @@ test('minimap and sticky scroll expose editor defaults and await native commands
   await h.stop();
 });
 
+test('copy and paste settings have the defaults of VS Code', async t => {
+  const expected = {
+    emptySelectionClipboard: true, multiCursorPaste: 'spread', autoIndentOnPaste: false, autoIndentOnPasteWithinString: true,
+    formatOnPaste: false,
+  };
+  const p = project(t);
+  mkdirSync(join(p.root, '.vscode'));
+  writeFileSync(join(p.root, '.vscode', 'settings.json'), JSON.stringify({ '[plaintext]': { 'editor.multiCursorPaste': 'full' } }));
+  writeFileSync(join(p.dir, 'names.json'), JSON.stringify(Object.keys(expected)));
+  const h = await run(t, p, async context => {
+    const names = require(context.asAbsolutePath('names.json'));
+    const config = v.workspace.getConfiguration('editor');
+    const defaults = Object.fromEntries(names.map(name => [name, config.inspect(name).defaultValue]));
+    const plain = v.workspace.getConfiguration('editor', { languageId: 'plaintext' });
+    const own = names.filter(name => plain.get(name) !== defaults[name]);
+    await v.window.showInformationMessage(JSON.stringify({ defaults, own }));
+  });
+  assert.deepEqual(await h.message(), { defaults: expected, own: ['multiCursorPaste'] });
+  await h.stop();
+});
+
 test('selection and mouse settings have the defaults of VS Code and two native commands', async t => {
   const expected = {
     multiCursorModifier: 'alt', multiCursorLimit: 10000, columnSelection: false, dragAndDrop: true,

@@ -14,7 +14,7 @@ use scroll::Scroll;
 use std::ops::Range;
 use words::Deletion;
 
-type Ranges = Vec<(Range<usize>, bool)>;
+pub(super) type Ranges = Vec<(Range<usize>, bool)>;
 const LIMIT: usize = 16 * 1024 * 1024;
 const SET_ANCHOR: &str = "editor.action.setSelectionAnchor";
 const GO_TO_ANCHOR: &str = "editor.action.goToSelectionAnchor";
@@ -89,11 +89,7 @@ enum Action {
         after: usize,
         delta: isize,
     },
-    Paste {
-        text: String,
-        each: Vec<String>,
-        whole_line: bool,
-    },
+    Paste(clipboard::Text),
     Key(Key),
     Columns,
     CursorUndo(bool),
@@ -163,16 +159,17 @@ impl Action {
             "lineBreakInsert" => Self::LineBreak,
             "editor.action.reindentlines" => Self::Reindent { selected: false },
             "editor.action.reindentselectedlines" => Self::Reindent { selected: true },
-            "paste" => Self::Paste {
-                text: text()?,
+            "paste" => Self::Paste(clipboard::Text {
+                text: text()?.replace("\r\n", "\n"),
                 each: args["multicursorText"]
                     .as_array()
                     .into_iter()
                     .flatten()
                     .map(|text| text.as_str().map(str::to_owned))
                     .collect::<Option<_>>()?,
-                whole_line: args["pasteOnNewLine"] == true,
-            },
+                line: args["pasteOnNewLine"] == true,
+                block: args["isBlock"] == true,
+            }),
             "undo" => Self::Key(Key::Undo),
             "redo" => Self::Key(Key::Redo),
             "editor.action.selectAll" => Self::Key(Key::SelectAll),
@@ -214,7 +211,7 @@ impl Action {
                 | Self::Reindent { .. }
                 | Self::Type(_)
                 | Self::Compose { .. }
-                | Self::Paste { .. }
+                | Self::Paste(_)
                 | Self::Key(Key::Undo | Key::Redo | Key::Backspace | Key::Delete | Key::Outdent)
         )
     }
@@ -332,6 +329,7 @@ impl Workbench {
             self.selection_input.command(&editor);
         }
         let ranges = editor.read(cx).selections();
+        let mut added = None;
         let change = match action {
             Action::Nothing => return true,
             Action::Scroll(scroll) => return self.scroll_editor(scroll, from_host, w, cx),
@@ -432,6 +430,9 @@ impl Workbench {
                         .collect(),
                 )
             }
+            Action::Edit(Edit::Cut) => {
+                clipboard::cut(&text, &ranges, self.clipboard_rules(&editor))
+            }
             Action::Edit(edit) => edit.apply(&text, &ranges),
             Action::LineBreak => {
                 let spans = ranges.iter().map(|(range, _)| range.clone());
@@ -446,22 +447,20 @@ impl Workbench {
                     None => return false,
                 }
             }
-            Action::Paste {
-                text: paste,
-                each,
-                whole_line,
-            } => {
-                if text.len() + paste.len().saturating_mul(ranges.len()) > LIMIT {
+            Action::Paste(new) => {
+                if text.len() + new.text.len().saturating_mul(ranges.len()) > LIMIT {
                     return false;
                 }
-                edits::paste(
-                    &text,
-                    &ranges,
-                    &paste.replace("\r\n", "\n"),
-                    &each,
-                    whole_line,
-                    self.overtypes_paste(&editor, cx),
-                )
+                let rules = self.clipboard_rules(&editor);
+                let over = self.overtypes_paste(&editor, cx);
+                let change = clipboard::pasted(&text, &ranges, &new, rules, over);
+                added = match change.edits.as_slice() {
+                    [(range, text)] if ranges.len() == 1 => {
+                        Some(range.start..range.start + text.len())
+                    }
+                    _ => None,
+                };
+                change
             }
             Action::Compose {
                 text: typed,
@@ -511,6 +510,9 @@ impl Workbench {
         apply(&editor, change, w, cx);
         w.focus(&editor.focus_handle(cx), cx);
         self.publish_command(changed, w, cx);
+        if let Some(added) = added {
+            self.tidy_paste(&editor, added, w, cx);
+        }
         true
     }
 

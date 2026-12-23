@@ -1,6 +1,7 @@
 //! Column (box) selection from the keyboard. It follows display rows and
 //! visible columns, so tabs, wide characters and wrapped lines keep a box.
 use super::*;
+use gpui::App;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Step {
@@ -143,6 +144,14 @@ impl Workbench {
     ) {
         let step = if on { Step::Stay } else { Step::Join };
         self.step_columns(step, window, cx);
+    }
+
+    /// Whether the selections of an editor are columns, from keys or the mouse.
+    pub(in crate::workbench) fn has_columns(&self, editor: &Entity<EditorState>, cx: &App) -> bool {
+        let tab = self.tabs.iter().find(|tab| tab.editor() == Some(editor));
+        let memory = tab.and_then(|tab| self.column_selections.get(&tab.tab_id()));
+        memory.is_some_and(|memory| memory.selections == editor.read(cx).selections())
+            || self.pointer.made_columns(editor, cx)
     }
 
     fn step_columns(&mut self, step: Step, window: &mut Window, cx: &mut Context<Self>) -> bool {

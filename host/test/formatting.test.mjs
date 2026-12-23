@@ -42,6 +42,18 @@ test('Format Selection normalizes a reversed selection and sends one versioned e
   await h.stop();
 });
 
+test('pasted text is formatted alone, without a question and only if nothing changed since', async t => {
+  const { h, doc, edit, command } = await setup(t);
+  const paste = { type: 'formatPasted', path: doc.path, version: 1, range: { start: pos(0, 0), end: pos(0, 8) } };
+  h.send({ ...paste, version: 0 });
+  h.send(paste);
+  const event = await edit('let x = 1; let y=2;\n');
+  // The cursors stay with the text around them.
+  assert.deepEqual(event.selection, { before: [pos(0, 17), pos(0, 9)], after: [pos(0, 19), pos(0, 11)] });
+  assert.deepEqual(await command('test.formattingCalls'), [['ranges', [0, 0, 0, 8], 4, true]]);
+  await h.stop();
+});
+
 test('extension command expands an empty selection to its current line excluding CRLF', async t => {
   const line = '/* 🐈 */ let y=2;';
   const caret = pos(1, 5);

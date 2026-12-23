@@ -579,7 +579,8 @@ impl Workbench {
                 .editor
                 .read(cx)
                 .context_menu_capabilities()
-                .code_editor(false);
+                .code_editor(false)
+                .selection(self.can_copy(&doc.editor, cx));
             if self.host.is_some() {
                 if self.link_at_cursor(cx) {
                     menu = menu.menu("Open Link", Box::new(Cmd("editor.action.openLink")));
@@ -610,7 +611,8 @@ impl Workbench {
                 .editor
                 .read(cx)
                 .context_menu_capabilities()
-                .code_editor(false);
+                .code_editor(false)
+                .selection(self.can_copy(&doc.editor, cx));
             input::default_context_menu(menu, capabilities)
         } else {
             menu

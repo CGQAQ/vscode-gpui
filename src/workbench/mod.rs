@@ -4,6 +4,7 @@ mod brackets;
 mod bridge;
 mod browsers;
 mod centered;
+mod clipboard;
 mod closing;
 mod completions;
 mod coverage;

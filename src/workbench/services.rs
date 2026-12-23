@@ -125,11 +125,8 @@ impl Workbench {
         if smoke_test() {
             #[cfg(feature = "smoke")]
             if operation == "paste" && std::env::var_os("CODE_GPUI_PASTE_PROBE").is_some() {
-                let value = self
-                    .extension_paste
-                    .clipboard
-                    .as_ref()
-                    .map(|item| paste::clipboard_value(item, true))
+                let value = clipboard::get(cx)
+                    .map(|item| paste::clipboard_value(&item, true))
                     .unwrap_or_else(|| json!("name"));
                 self.reply(id, true, value);
                 return;
@@ -157,10 +154,7 @@ impl Workbench {
                         let Some(item) = cx.read_from_clipboard() else {
                             return (json!(""), None);
                         };
-                        let id = rich
-                            .then(|| paste::copy_id(&item))
-                            .flatten()
-                            .map(str::to_owned);
+                        let id = clipboard::origin_of(&item).id.filter(|_| rich);
                         (paste::clipboard_value(&item, rich), id)
                     } else {
                         cx.write_to_clipboard(gpui::ClipboardItem::new_string(

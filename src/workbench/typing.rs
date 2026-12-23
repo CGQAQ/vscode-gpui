@@ -116,7 +116,7 @@ impl Workbench {
             && self.extension_typed(editor, commands("\n", 0, None, false), cx)
     }
 
-    fn clipboard_editor(
+    pub(super) fn clipboard_editor(
         &self,
         target: gpui::EntityId,
         w: &Window,
@@ -146,7 +146,7 @@ impl Workbench {
         self.extension_command(&editor, "cut", &Value::Null)
     }
 
-    /// Paste through an extension's own command, or over the existing text.
+    /// Paste through an extension's own command, or with the settings.
     pub(super) fn take_paste(
         &mut self,
         target: gpui::EntityId,
@@ -156,14 +156,10 @@ impl Workbench {
         let Some(editor) = self.clipboard_editor(target, w, cx) else {
             return false;
         };
-        if !self.is_read(&editor, "paste") && !self.overtypes_paste(&editor, cx) {
-            return false;
-        }
-        let Some(text) = self.clipboard_text(cx).filter(|text| !text.is_empty()) else {
+        let Some(new) = clipboard::read(self.clipboard_rules(&editor), cx) else {
             return false;
         };
-        let args = json!({"text":text,"pasteOnNewLine":false,"multicursorText":null,"mode":null});
-        self.editor_command("paste", &args, false, w, cx)
+        self.editor_command("paste", &new.arguments(), false, w, cx)
     }
 
     fn overtypes(&self, editor: &Entity<EditorState>, cx: &App) -> bool {

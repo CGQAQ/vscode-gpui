@@ -243,8 +243,8 @@ pub(super) async fn run(
     compose(cx, &editor, &["ｎ", "に"], Some("日"));
     compose(cx, &editor, &["´"], None);
     expect!(editor, "ab(c)\n日´|on two\nthree\n");
-    view.update(cx, |app, _| {
-        app.extension_paste.clipboard = Some(gpui::ClipboardItem::new_string("P Q".into()));
+    view.update(cx, |_, cx| {
+        clipboard::put(gpui::ClipboardItem::new_string("P Q".into()), cx);
     });
     key(cx, "cmd-v");
     expect!(editor, "ab(c)\n日´P Q|on two\nthree\n");
@@ -335,8 +335,8 @@ pub(super) async fn run(
     expect!(editor, "y| abc\nxhree\n");
     compose(cx, &editor, &["ｎ"], Some("日"));
     expect!(editor, "y日|abc\nxhree\n");
-    view.update(cx, |app, _| {
-        app.extension_paste.clipboard = Some(gpui::ClipboardItem::new_string("é1".into()));
+    view.update(cx, |_, cx| {
+        clipboard::put(gpui::ClipboardItem::new_string("é1".into()), cx);
     });
     key(cx, "cmd-v");
     expect!(editor, "y日é1|c\nxhree\n");

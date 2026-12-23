@@ -65,26 +65,29 @@ impl Edit {
             Self::PreviousValue | Self::NextValue => {
                 step_value(text, ranges, self == Self::NextValue)
             }
-            Self::Cut => {
-                let cut = |(range, _): &(Range<usize>, bool)| {
-                    if !range.is_empty() {
-                        return range.clone();
-                    }
-                    let line = line(text, range.start);
-                    if line.end < text.len() {
-                        line.start..line.end + 1
-                    } else {
-                        line.start.saturating_sub(1)..line.end
-                    }
-                };
-                delete(ranges.iter().map(cut).collect())
-            }
+            Self::Cut => cut(text, ranges),
         }
     }
 }
 
+/// Without the selected text, and without the lines of other cursors.
+pub(in crate::workbench) fn cut(text: &str, ranges: &Ranges) -> Change {
+    let span = |(range, _): &(Range<usize>, bool)| {
+        if !range.is_empty() {
+            return range.clone();
+        }
+        let line = line(text, range.start);
+        if line.end < text.len() {
+            line.start..line.end + 1
+        } else {
+            line.start.saturating_sub(1)..line.end
+        }
+    };
+    delete(ranges.iter().map(span).collect())
+}
+
 /// The line around an offset, without its line break.
-pub(super) fn line(text: &str, at: usize) -> Range<usize> {
+pub(in crate::workbench) fn line(text: &str, at: usize) -> Range<usize> {
     let start = text[..at].rfind('\n').map_or(0, |i| i + 1);
     let end = text[at..].find('\n').map_or(text.len(), |i| at + i);
     start..end
@@ -107,7 +110,7 @@ fn next(text: &str, at: usize) -> usize {
 }
 
 /// Delete one span per cursor. Overlapping spans become one.
-pub(super) fn delete(spans: Vec<Range<usize>>) -> Change {
+pub(in crate::workbench) fn delete(spans: Vec<Range<usize>>) -> Change {
     let mut sorted = spans.clone();
     sorted.sort_by_key(|r| (r.start, r.end));
     let mut edits: Vec<(Range<usize>, String)> = Vec::new();
@@ -133,7 +136,7 @@ pub(super) fn delete(spans: Vec<Range<usize>>) -> Change {
 
 /// Replace each cursor's span with its own text. The caret goes after the
 /// new text, or stays in front of it.
-pub(super) fn insert(spans: Vec<(Range<usize>, String)>, after: bool) -> Change {
+pub(in crate::workbench) fn insert(spans: Vec<(Range<usize>, String)>, after: bool) -> Change {
     let mut order = (0..spans.len()).collect::<Vec<_>>();
     order.sort_by_key(|&i| (spans[i].0.start, spans[i].0.end));
     let mut ranges = vec![(0..0, false); spans.len()];
@@ -175,55 +178,6 @@ pub(in crate::workbench) fn overtype(text: &str, spans: &mut [(Range<usize>, Str
         let limit = next.map_or(text.len(), |&at| at.max(range.end));
         range.end = (range.end + end).min(limit);
     }
-}
-
-/// Insert text at every cursor. Text copied from as many places goes back one
-/// piece per cursor, and a copied whole line goes above the caret's line.
-pub(super) fn paste(
-    text: &str,
-    ranges: &Ranges,
-    paste: &str,
-    each: &[String],
-    whole_line: bool,
-    over: bool,
-) -> Change {
-    let whole_line = whole_line && paste.find('\n') == Some(paste.len().wrapping_sub(1));
-    let mut order = (0..ranges.len()).collect::<Vec<_>>();
-    order.sort_by_key(|&i| ranges[i].0.start);
-    let lines = paste
-        .strip_suffix('\n')
-        .unwrap_or(paste)
-        .split('\n')
-        .collect::<Vec<_>>();
-    let count = ranges.len();
-    let mut spans = vec![(0..0, String::new()); count];
-    let mut inside = vec![0; count];
-    for (place, i) in order.into_iter().enumerate() {
-        let range = &ranges[i].0;
-        spans[i] = if whole_line {
-            let start = line(text, range.start).start;
-            if range.is_empty() {
-                inside[i] = range.start - start;
-                (start..start, paste.to_owned())
-            } else {
-                (range.clone(), paste.to_owned())
-            }
-        } else if count > 1 && each.len() == count {
-            (range.clone(), each[place].clone())
-        } else if count > 1 && lines.len() == count {
-            (range.clone(), lines[place].to_owned())
-        } else {
-            (range.clone(), paste.to_owned())
-        };
-    }
-    if over && !whole_line {
-        overtype(text, &mut spans);
-    }
-    let mut change = insert(spans, true);
-    for ((range, _), inside) in change.ranges.iter_mut().zip(inside) {
-        *range = range.start + inside..range.end + inside;
-    }
-    change
 }
 
 /// Move the selected text past its neighbouring character on the same line.
@@ -578,23 +532,6 @@ mod tests {
         assert_eq!(number("0x10", true), None);
         assert_eq!(number("-1", true).as_deref(), Some("0"));
         assert_eq!(number("1e3", true).as_deref(), Some("1001"));
-    }
-
-    #[test]
-    fn pastes_spread_over_cursors_and_whole_lines_go_above() {
-        let run = |marked: &str, new: &str, each: &[&str], line| {
-            let (text, ranges) = parse(marked);
-            let each = each.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-            let change = paste(&text, &ranges, new, &each, line, false);
-            show(&write(&text, &change), &change.ranges)
-        };
-        assert_eq!(run("a|b", "x\ny", &[], false), "ax\ny|b");
-        assert_eq!(run("a|b|", "x\ny\n", &[], false), "ax|by|");
-        assert_eq!(run("a|b|", "x\ny", &["1", "2"], false), "a1|b2|");
-        assert_eq!(run("a|b|", "xy", &[], false), "axy|bxy|");
-        assert_eq!(run("a\nb|c", "x\n", &[], true), "a\nx\nb|c");
-        assert_eq!(run("a[b]c", "x\n", &[], true), "ax\n|c");
-        assert_eq!(run("a|", "x\ny\n", &[], true), "ax\ny\n|");
     }
 
     #[test]

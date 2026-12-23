@@ -762,7 +762,7 @@ impl Workbench {
         start: Pos,
         end: Pos,
         kind: u8,
-        cx: &mut Context<Self>,
+        cx: &mut gpui::App,
     ) {
         editor.update(cx, |state, cx| {
             let height = f64::from(f32::from(state.line_height().unwrap_or(gpui::px(20.))));

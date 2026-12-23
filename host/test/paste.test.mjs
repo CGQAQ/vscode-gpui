@@ -86,11 +86,17 @@ test('automatic paste advertises only matching files, uses kind preferences and 
   for (const [text, preferences, expected] of [
     ['test', [], 'automatic test'],
     ['test', ['missing', 'text.pair.ranges'], 'second test'],
-    ['test', ['text.plain'], 'test'],
-    ['plain', [], 'plain'],
-    ['stalled', [], 'stalled'],
+    ['test', ['text.plain']],
+    ['plain', []],
+    ['stalled', []],
   ]) {
     h.send({ ...event, type: 'automaticPaste', text, preferences });
+    if (!expected) {
+      // Without an edit from an extension, the editor pastes by itself.
+      const paste = await h.next('defaultPaste');
+      assert.deepEqual([paste.path, paste.version], [event.path, event.version]);
+      continue;
+    }
     const edit = await h.next('edit');
     assert.equal(edit.text, '😀 ' + expected + ' tail\r\n');
     h.result(edit);

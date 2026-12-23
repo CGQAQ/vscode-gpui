@@ -1846,7 +1846,7 @@ impl Workbench {
                         .key_context(self.editor_context(editor))
                         .capture_action(cx.listener(
                             move |app, _: &gpui_kit::component::input::Copy, window, cx| {
-                                app.prepare_copy(target, false, window, cx);
+                                app.copy_from_editor(target, false, window, cx);
                             },
                         ))
                         .capture_action(cx.listener(
@@ -1854,7 +1854,7 @@ impl Workbench {
                                 if app.extension_cut(target, window, cx) {
                                     cx.stop_propagation();
                                 } else {
-                                    app.prepare_copy(target, true, window, cx);
+                                    app.copy_from_editor(target, true, window, cx);
                                 }
                             },
                         ))

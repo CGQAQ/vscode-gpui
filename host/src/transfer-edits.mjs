@@ -63,7 +63,15 @@ export function createTransferEdits({ folders, ext, active, docs, providers, act
   function prepareCopy(event) {
     const doc = docs.get(active());
     if (!doc || doc.path !== event.path || doc.version !== event.version || !sameSelections(selections(doc), selections(event))) return;
-    const ranges = selections(doc).map(asRange).filter(range => !range.isEmpty()).sort(Range.compareRangesUsingStarts);
+    // A cursor without a selection copies its line, unless the editor says otherwise.
+    const positions = new EditPositions(doc.text), ranges = [];
+    let last;
+    for (const range of selections(doc).map(asRange).sort(Range.compareRangesUsingStarts)) {
+      const line = range.startLineNumber;
+      if (!range.isEmpty()) ranges.push(range);
+      else if (event.lines && line !== last) ranges.push(new Range(line, 1, line, positions.getLineLength(line) + 1));
+      last = line;
+    }
     const matching = providers(pasteSelectors, doc).map(handle => [handle, registrations.get(handle)])
       .filter(([, meta]) => meta.supportsCopy);
     copy.prepare(event, URI.file(doc.path), ranges, matching);
@@ -179,6 +187,8 @@ export function createTransferEdits({ folders, ext, active, docs, providers, act
         choice = items[result.value];
       }
       if (!current() || !choice) return;
+      // The editor knows more about its own text, such as columns.
+      if (automatic && choice.handle === undefined) return send({ type: 'defaultPaste', path, version });
       const { handle, edit } = choice;
       let resolved;
       if (registrations.get(handle)?.supportsResolve) {

@@ -4,6 +4,7 @@ import { TextEdit, TextReplacement } from 'vs/editor/common/core/edits/textEdit.
 import { Range } from 'vs/editor/common/core/range.js';
 import { EditPositions } from './text-edits.mjs';
 import { documentSettings } from './settings.mjs';
+import { trackSelection } from './tracked-edits.mjs';
 
 const documentCommand = '_executeFormatDocumentProvider';
 const rangeCommand = '_executeFormatRangeProvider';
@@ -193,6 +194,31 @@ export function createFormatting({ ext, docs, active, activate, providers, edit,
     }
   }
 
+  // The formatter to use when nobody can be asked.
+  function preferred(handles, settings) {
+    const owner = settings.getValue('editor.defaultFormatter')?.toLowerCase?.();
+    return owner ? handles.find(h => owners.get(h) === owner) : handles.length === 1 ? handles[0] : undefined;
+  }
+
+  // Any change since the paste makes its range useless.
+  async function formatPasted({ path, version, range: { start, end } }) {
+    const doc = docs.get(path);
+    if (doc?.version !== version) return;
+    await activate('onLanguage:' + doc.languageId);
+    if (!current(doc)) return;
+    const settings = documentSettings(configuration, doc);
+    const handle = preferred(ordered(doc, true), settings);
+    if (handle === undefined) return;
+    const target = new Range(start.line + 1, start.character + 1, end.line + 1, end.character + 1);
+    const edits = await provideRanges(handle, doc, [target], settings.getValue('editor'));
+    if (!edits?.length || !owners.has(handle) || !current(doc)) return;
+    const { anchor, activePosition } = docs.get(path);
+    const before = [anchor ?? activePosition, activePosition ?? anchor];
+    await edit(path, version, edits, before[0] && {
+      selection: { before, after: trackSelection(doc.text, before, edits) },
+    });
+  }
+
   // Saving a background tab must never prompt or focus a formatter picker.
   async function onSave(doc, settings, token) {
     const mode = settings.getValue('editor.formatOnSaveMode');
@@ -203,9 +229,7 @@ export function createFormatting({ ext, docs, active, activate, providers, edit,
       if (lines) targets = changedRanges(doc, lines);
     }
     const handles = ordered(doc, !!targets);
-    const preferred = settings.getValue('editor.defaultFormatter')?.toLowerCase?.();
-    const handle = preferred ? handles.find(h => owners.get(h) === preferred)
-      : handles.length === 1 ? handles[0] : undefined;
+    const handle = preferred(handles, settings);
     if (handle === undefined) {
       if (handles.length) send({ type: 'message', level: 'warning',
         text: 'Set editor.defaultFormatter to an available formatter for ' + doc.languageId + '.' });
@@ -243,7 +267,7 @@ export function createFormatting({ ext, docs, active, activate, providers, edit,
   const formatting = {
     // Source control replaces this once it is ready.
     modifiedLines: async () => null,
-    services, format, onSave, execute, api: new Set([documentCommand, rangeCommand]),
+    services, format, formatPasted, onSave, execute, api: new Set([documentCommand, rangeCommand]),
     unregister(handle) {
       documents.delete(handle);
       ranges.delete(handle);

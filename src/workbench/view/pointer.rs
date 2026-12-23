@@ -3,7 +3,7 @@
 use super::*;
 use editor_commands::edits::Change;
 use gpui::{
-    App, Bounds, CursorStyle, HitboxBehavior, Modifiers, MouseButton, MouseDownEvent,
+    App, Bounds, CursorStyle, EntityId, HitboxBehavior, Modifiers, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Point, WeakEntity, canvas, fill, point,
     rgba, size,
 };
@@ -112,6 +112,17 @@ pub(in crate::workbench) struct Pointer(Rc<State>);
 struct State {
     held: RefCell<Option<Held>>,
     replaying: Cell<bool>,
+    columns: RefCell<Columns>,
+}
+
+/// Selections that the component made from a box around them.
+#[derive(Default)]
+enum Columns {
+    #[default]
+    None,
+    /// The button is down in this editor.
+    Started(EntityId),
+    Made(EntityId, Vec<(Range<usize>, bool)>),
 }
 
 type HasLink = Rc<dyn Fn(usize, &App) -> bool>;
@@ -696,6 +707,48 @@ fn dragged(editor: &EditorState, offset: usize, at: Point<Pixels>) -> Option<Ran
     (!behind && at.y < bounds.bottom()).then_some(range)
 }
 
+impl Pointer {
+    /// Whether the mouse selected columns and nothing has changed since then.
+    pub(in crate::workbench) fn made_columns(
+        &self,
+        editor: &Entity<EditorState>,
+        cx: &App,
+    ) -> bool {
+        matches!(&*self.0.columns.borrow(), Columns::Made(id, selections)
+            if *id == editor.entity_id() && *selections == editor.read(cx).selections())
+    }
+
+    /// Note a button that goes to the component, where Alt selects columns.
+    fn watch(&self, editor: &Entity<EditorState>, event: &MouseDownEvent, swapped: bool, cx: &App) {
+        if !editor.read(cx).input_bounds().contains(&event.position) {
+            return;
+        }
+        let is_box = event.button == MouseButton::Left
+            && event.modifiers.alt
+            && (self.0.replaying.get() || !swapped);
+        *self.0.columns.borrow_mut() = match is_box {
+            true => Columns::Started(editor.entity_id()),
+            false => Columns::None,
+        };
+    }
+
+    fn keep_columns(&self, editor: &Entity<EditorState>, w: &mut Window, cx: &mut App) {
+        let id = editor.entity_id();
+        if !matches!(&*self.0.columns.borrow(), Columns::Started(started) if *started == id) {
+            return;
+        }
+        let (this, editor) = (self.clone(), editor.clone());
+        // The component has not seen the event yet.
+        w.defer(cx, move |_, cx| {
+            let selections = editor.read(cx).selections();
+            *this.0.columns.borrow_mut() = match selections.len() {
+                0 | 1 => Columns::None,
+                _ => Columns::Made(id, selections),
+            };
+        });
+    }
+}
+
 fn listen(pointer: &Pointer, state: &Entity<EditorState>, swapped: bool, w: &mut Window) {
     let (this, editor) = (pointer.clone(), state.clone());
     w.on_mouse_event(move |event: &MouseMoveEvent, phase, w, cx| {
@@ -707,14 +760,18 @@ fn listen(pointer: &Pointer, state: &Entity<EditorState>, swapped: bool, w: &mut
     w.on_mouse_event(move |event: &MouseUpEvent, phase, w, cx| {
         if phase.capture() && this.released(&editor, event, w, cx) {
             cx.stop_propagation();
+        } else if phase.capture() {
+            this.keep_columns(&editor, w, cx);
         }
     });
     // Any button ends the scrolling, wherever the mouse is.
     let (this, editor) = (pointer.clone(), state.clone());
-    w.on_mouse_event(move |_: &MouseDownEvent, phase, w, cx| {
+    w.on_mouse_event(move |event: &MouseDownEvent, phase, w, cx| {
         if phase.capture() && this.is_held(&editor) && this.cancel(cx) {
             w.prevent_default();
             cx.stop_propagation();
+        } else if phase.capture() {
+            this.watch(&editor, event, swapped, cx);
         }
     });
 }

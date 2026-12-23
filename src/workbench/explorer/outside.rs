@@ -15,7 +15,7 @@ impl Workbench {
     }
 
     pub(super) fn clipboard_files(&self, cx: &gpui::App) -> Vec<PathBuf> {
-        let Some(item) = self.clipboard_item(cx) else {
+        let Some(item) = clipboard::get(cx) else {
             return vec![];
         };
         item.entries()

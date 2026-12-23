@@ -776,6 +776,10 @@ An editor frames the current line and shows arrows to fold code when you move th
 
 Drag selected text to move it, click line numbers to select lines, or double-click beside a bracket to select what is inside. The editor marks other places that contain the selected text. The [guide to selections and the mouse](docs/selecting.md) shows how to select columns, add cursors with another key, and choose what the middle mouse button does.
 
+## Copy lines and paste columns
+
+Copy or cut without a selection to take the whole line. Every cursor gets its own text back when you paste, and columns stay columns. The [guide to copy and paste](docs/copying.md) shows how to change this, and how to indent or format code when you paste it.
+
 ## Choose how editors scroll
 
 Hold Alt while you turn the mouse wheel to scroll faster. The [scrolling guide](docs/scrolling.md) shows how to change the speed, animate scrolling, keep lines visible around the cursor, and set up scroll bars. Lists and terminals have their own speed.

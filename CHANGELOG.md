@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.358.0
+
+Copy or cut a line without selecting it. The next paste puts it above the line with the cursor. The [guide to copy and paste](docs/copying.md) lists all settings.
+
+Copy with several cursors, and each of them gets its own text back when you paste. Text from a column selection is pasted as columns, and short lines are filled with spaces.
+
+Pasted code can take the indentation of the code around it. An extension can also format it, without touching the rest of the file. Turn on `editor.autoIndentOnPaste` or `editor.formatOnPaste`.
+
+Notebook cells and separate windows copy and paste in the same way. A notebook cell now has room for all of its lines. Before, the first one scrolled out of view when you added a line.
+
 ## 0.357.0
 
 Move selected text by dragging it, or hold Ctrl to copy it. Click or drag line numbers to select whole lines, and double-click beside a bracket or a quote to select the text inside. The [guide to selections and the mouse](docs/selecting.md) lists all settings.

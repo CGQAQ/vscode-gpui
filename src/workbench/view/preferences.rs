@@ -1051,6 +1051,36 @@ const SETTINGS: &[Setting] = &[
         ],
     },
     Setting {
+        key: "editor.emptySelectionClipboard",
+        title: "Editor · Empty Selection Clipboard",
+        help: "Copy and cut the whole line if nothing is selected.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "editor.multiCursorPaste",
+        title: "Editor · Multi Cursor Paste",
+        help: "Whether each cursor gets one line if there are as many lines as cursors, or the full text. Columns stay below each other with spread.",
+        values: &["spread", "full"],
+    },
+    Setting {
+        key: "editor.autoIndentOnPaste",
+        title: "Editor · Auto Indent on Paste",
+        help: "Indent pasted lines like the code around them.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "editor.autoIndentOnPasteWithinString",
+        title: "Editor · Auto Indent on Paste Within String",
+        help: "Do the same if the text goes into a string.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "editor.formatOnPaste",
+        title: "Editor · Format on Paste",
+        help: "Format pasted text with an extension that can format a part of a file.",
+        values: &["false", "true"],
+    },
+    Setting {
         key: "editor.overtypeOnPaste",
         title: "Editor · Overtype On Paste",
         help: "Replace existing text when you paste in overtype mode.",

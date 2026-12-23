@@ -197,6 +197,8 @@ impl Workbench {
                 .language(document::highlighter(&data.language).to_owned())
                 .line_number(false)
                 .soft_wrap(data.markup)
+                // A cell is as tall as its text.
+                .scroll_beyond_last_line(Some(0))
                 .default_value(data.text)
         });
         let change = cx.subscribe_in(

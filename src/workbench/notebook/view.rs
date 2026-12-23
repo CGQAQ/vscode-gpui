@@ -1,7 +1,10 @@
 use super::*;
 use crate::workbench::view::{cursor_layer, lines, notebook_button, pointer, selection_layer};
 use gpui::{Div, Stateful, div, px, rgb};
-use gpui_kit::component::input::{Editor, Enter, RopeExt};
+use gpui_kit::component::{
+    Sizable,
+    input::{Editor, Enter, RopeExt},
+};
 use preview::Output;
 
 fn row() -> Div {
@@ -253,6 +256,7 @@ impl Notebook {
                 let cursor = app.cursor_shape(path, &cell.language, None);
                 let letters = app.letters(path, &cell.language, cx);
                 let mouse = app.settings.mouse(path, &cell.language);
+                let tab_size = app.settings.tab_size(path, &cell.language).tab_size;
                 let text = pointer::Text {
                     brackets: app.brackets.of(cell.editor.entity_id()).cloned(),
                     has_link: std::rc::Rc::new(|_, _| false),
@@ -274,35 +278,42 @@ impl Notebook {
                             .overflow_hidden()
                             .p(px(6.))
                             .child(
-                                pointer::keys(&app.pointer, &cell.editor, div())
-                                    .relative()
-                                    .size_full()
-                                    .child(lines::under(&cell.editor, look, !cursor.is_native()))
-                                    .child(selection_layer::layer(
-                                        &cell.editor,
-                                        letters.clone(),
-                                        app.settings.selection_style(path, &cell.language),
-                                        &app.echoes,
-                                    ))
-                                    .child(pointer::before(&app.pointer, &cell.editor, mouse))
-                                    .child(
-                                        Editor::new(&cell.editor)
-                                            .appearance(false)
-                                            .bordered(false)
-                                            .size_full()
-                                            .font(letters.font.clone())
-                                            .text_size(letters.size)
-                                            .line_height(px(metrics.height))
-                                            .text_color(rgb(colors.text)),
-                                    )
-                                    .child(pointer::after(&app.pointer, &cell.editor, mouse, text))
-                                    .children(cursor_layer::layer(
-                                        &cell.editor,
-                                        cursor,
-                                        &letters,
-                                        &app.cursor_blink,
-                                        &app.cursor_trips,
-                                    )),
+                                clipboard::actions(
+                                    pointer::keys(&app.pointer, &cell.editor, div()),
+                                    &cell.editor,
+                                    &app.pointer,
+                                    app.settings.clipboard(path, &cell.language, tab_size),
+                                )
+                                .relative()
+                                .size_full()
+                                .child(lines::under(&cell.editor, look, !cursor.is_native()))
+                                .child(selection_layer::layer(
+                                    &cell.editor,
+                                    letters.clone(),
+                                    app.settings.selection_style(path, &cell.language),
+                                    &app.echoes,
+                                ))
+                                .child(pointer::before(&app.pointer, &cell.editor, mouse))
+                                .child(
+                                    Editor::new(&cell.editor)
+                                        .appearance(false)
+                                        .bordered(false)
+                                        // The box around it has the space.
+                                        .xsmall()
+                                        .size_full()
+                                        .font(letters.font.clone())
+                                        .text_size(letters.size)
+                                        .line_height(px(metrics.height))
+                                        .text_color(rgb(colors.text)),
+                                )
+                                .child(pointer::after(&app.pointer, &cell.editor, mouse, text))
+                                .children(cursor_layer::layer(
+                                    &cell.editor,
+                                    cursor,
+                                    &letters,
+                                    &app.cursor_blink,
+                                    &app.cursor_trips,
+                                )),
                             ),
                     )
                     .when_some(

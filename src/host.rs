@@ -1516,6 +1516,10 @@ pub enum Event {
     },
     RefreshDocumentLinks,
     OpenDocumentLink,
+    DefaultPaste {
+        path: PathBuf,
+        version: u64,
+    },
     DocumentLinks {
         session: u64,
         path: PathBuf,

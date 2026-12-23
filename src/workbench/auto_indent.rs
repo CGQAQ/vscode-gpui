@@ -108,6 +108,15 @@ impl Source<'_> {
     }
 }
 
+impl Source<'_> {
+    fn is_string(&self, at: usize) -> bool {
+        match self.tree() {
+            Some(_) => self.continues(at),
+            None => self.language != "plaintext" && self.scan(at),
+        }
+    }
+}
+
 impl Syntax for Source<'_> {
     fn literal(&self, span: Range<usize>) -> bool {
         match self.tree() {
@@ -225,6 +234,41 @@ fn indent_rows(model: &Model, edits: Vec<(usize, String)>, ranges: &Ranges) -> C
             .collect(),
         edits,
     }
+}
+
+type Rows = Vec<(usize, String)>;
+type Run<'a> = &'a dyn Fn(&Model, &Source) -> Option<Rows>;
+
+/// Indent pasted lines: the first one after the lines above it, then the
+/// others after the first.
+fn pasted_rows(
+    text: &str,
+    span: &Range<usize>,
+    strings: bool,
+    with: impl Fn(&str, Run) -> Option<Rows>,
+) -> Option<Rows> {
+    let mut rows = with(text, &|model, source| {
+        let inside = |at| source.is_string(at);
+        if !strings && (inside(span.start) || inside(span.end)) {
+            return None;
+        }
+        model.first_pasted(span.start).ok()
+    })?;
+    let mut next = text.to_owned();
+    let mut start = span.start;
+    if let Some((_, indent)) = rows.first() {
+        let line = text[..start].rfind('\n').map_or(0, |at| at + 1);
+        let old = leading(&text[line..]).len();
+        next.replace_range(line..line + old, indent);
+        start = line;
+    }
+    let end = span.end + next.len() - text.len();
+    rows.extend(with(&next, &|model, _| {
+        // Also the line in which the text ends: what follows the cursor moves
+        // along with it.
+        Some(model.rest_pasted(model.row(start)..model.row(end) + 1))
+    })?);
+    Some(rows)
 }
 
 fn lines_of(model: &Model, range: &Range<usize>) -> Range<usize> {
@@ -643,6 +687,35 @@ impl Workbench {
             }
         }
         Some((text, ranges))
+    }
+
+    /// New indentation for text that was just pasted, if the settings ask
+    /// for it.
+    pub(super) fn indent_pasted(
+        &self,
+        editor: &Entity<EditorState>,
+        text: &str,
+        span: &Range<usize>,
+        ranges: &Ranges,
+    ) -> Option<Change> {
+        let target = self.typing_target(editor)?;
+        let get = |key| {
+            self.settings
+                .at(target.path.as_deref(), key, &target.language)
+        };
+        if get("editor.autoIndentOnPaste") != true || text[span.clone()].trim().is_empty() {
+            return None;
+        }
+        let strings = get("editor.autoIndentOnPasteWithinString") != false;
+        let change = pasted_rows(text, span, strings, |text, run| {
+            self.with_model(&target, text, |model, strategy, source| {
+                run((strategy == Strategy::Full).then_some(model)?, source)
+            })
+        })?;
+        let change = self.with_model(&target, text, |model, _, _| {
+            indent_rows(model, change, ranges)
+        });
+        (!change.edits.is_empty()).then_some(change)
     }
 
     /// "Reindent Lines", for the whole text or for the selected lines.

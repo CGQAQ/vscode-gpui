@@ -3,12 +3,7 @@
 use super::*;
 use gpui::{App, ClipboardItem};
 use ring::rand::{SecureRandom, SystemRandom};
-
-pub(super) fn copy_id(item: &ClipboardItem) -> Option<&str> {
-    item.metadata()?
-        .strip_prefix("code-gpui-copy:")
-        .filter(|id| id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()))
-}
+use std::ops::Range;
 
 // The read operation used by env.clipboard is text-only. Only the separate
 // Paste As prompt authorizes a file list or image for one transfer.
@@ -40,16 +35,28 @@ pub(super) fn clipboard_value(item: &ClipboardItem, rich: bool) -> Value {
             }
         }
     }
-    Value::String(item.text().unwrap_or_default())
+    let text = item.text().unwrap_or_default();
+    // An editor has other line breaks than the clipboard of Windows.
+    Value::String(if rich {
+        text.replace("\r\n", "\n")
+    } else {
+        text
+    })
 }
 
 #[derive(Default)]
 pub(super) struct ExtensionPaste {
     pub support: host::PasteSupport,
-    #[cfg(feature = "smoke")]
-    pub clipboard: Option<ClipboardItem>,
     pub enabled: bool,
     pub bypass: bool,
+    /// What the editor pastes itself if no extension has another idea.
+    waiting: Option<Waiting>,
+}
+
+struct Waiting {
+    path: PathBuf,
+    version: u64,
+    text: clipboard::Text,
 }
 
 impl Workbench {
@@ -121,99 +128,63 @@ impl Workbench {
         (!state.is_composing() && state.is_editable() && state.value() == doc.text).then_some(doc)
     }
 
-    pub(super) fn prepare_copy(
+    /// Copy or cut in the active editor. Without a selection, that is the line.
+    pub(super) fn copy_from_editor(
         &mut self,
         target: gpui::EntityId,
-        cut: bool,
-        window: &mut Window,
+        cuts: bool,
+        w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.extension_paste.support.can_copy {
-            cx.propagate();
-            return;
-        }
-        let Some(doc) = self.transfer_target(target, window, cx) else {
-            cx.propagate();
+        let Some(editor) = self.clipboard_editor(target, w, cx) else {
             return;
         };
-        let state = doc.editor.read(cx);
-        let mut selections = state.selections();
-        selections.retain(|(range, _)| !range.is_empty());
-        if !state.is_copyable()
-            || selections.is_empty()
-            || selections.iter().map(|(r, _)| r.len() + 1).sum::<usize>() > 1024 * 1024
+        let state = editor.read(cx);
+        let (text, ranges) = (state.value(), state.selections());
+        let rules = self.clipboard_rules(&editor);
+        let block = self.has_columns(&editor, cx);
+        let Some((new, mut origin)) = clipboard::copied(&text, &ranges, rules, block) else {
+            return;
+        };
+        if self.extension_paste.support.can_copy
+            && new.len() <= 1024 * 1024
+            && let Some(doc) = self.transfer_target(target, w, cx)
         {
-            cx.propagate();
-            return;
+            let mut bytes = [0u8; 16];
+            if SystemRandom::new().fill(&mut bytes).is_ok() {
+                let id = format!("{:032x}", u128::from_ne_bytes(bytes));
+                let ((anchor, active_position), secondary) =
+                    crate::document::selections(doc.editor.read(cx));
+                self.send(
+                    json!({"type":"prepareCopy", "copyId":id, "text":new, "path":doc.path,
+                    "version":doc.version, "anchor":anchor, "activePosition":active_position,
+                    "secondary":secondary, "lines":rules.copies_lines()}),
+                );
+                origin.id = Some(id);
+            }
         }
-        selections.sort_by_key(|(r, _)| r.start);
-        let text = selections
-            .iter()
-            .map(|(r, _)| &doc.text[r.clone()])
-            .collect::<Vec<_>>()
-            .join("\n");
-        let mut bytes = [0u8; 16];
-        if SystemRandom::new().fill(&mut bytes).is_err() {
-            cx.propagate();
-            return;
+        clipboard::write(&new, &origin, cx);
+        if cuts {
+            self.editor_command("cut", &Value::Null, true, w, cx);
         }
-        let id = format!("{:032x}", u128::from_ne_bytes(bytes));
-        let ((anchor, active_position), secondary) = crate::document::selections(state);
-        self.send(json!({"type":"prepareCopy", "copyId":id, "text":text, "path":doc.path,
-            "version":doc.version, "anchor":anchor, "activePosition":active_position, "secondary":secondary}));
-        let item = ClipboardItem::new_string_with_metadata(text, format!("code-gpui-copy:{id}"));
-        #[cfg(feature = "smoke")]
-        if services::smoke_test() {
-            self.extension_paste.clipboard = Some(item);
-            cx.stop_propagation();
-            return;
-        }
-        if cut {
-            // Let GPUI own deletion and undo for every selection. Tag only
-            // its completed clipboard write, never replace a different value.
-            cx.defer_in(window, move |_, _, cx| {
-                if cx.read_from_clipboard().is_some_and(|current| {
-                    current.text() == item.text() && current.metadata().is_none()
-                }) {
-                    cx.write_to_clipboard(item);
-                }
-            });
-            cx.propagate();
-        } else {
-            cx.write_to_clipboard(item);
-            cx.stop_propagation();
-        }
+        cx.stop_propagation();
     }
 
     pub(super) fn copy_text(&mut self, text: String, cx: &mut Context<Self>) {
-        let item = ClipboardItem::new_string(text);
-        #[cfg(feature = "smoke")]
-        if services::smoke_test() {
-            self.extension_paste.clipboard = Some(item);
-            return;
-        }
-        cx.write_to_clipboard(item);
+        clipboard::put(ClipboardItem::new_string(text), cx);
     }
 
     pub(super) fn clipboard_text(&self, cx: &App) -> Option<String> {
-        self.clipboard_item(cx)?.text()
-    }
-
-    // Desktop checks must not touch what the user copied.
-    pub(super) fn clipboard_item(&self, cx: &App) -> Option<ClipboardItem> {
-        #[cfg(feature = "smoke")]
-        if services::smoke_test() {
-            return self.extension_paste.clipboard.clone();
-        }
-        cx.read_from_clipboard()
+        Some(clipboard::text_of(&clipboard::get(cx)?)?.text)
     }
 
     pub(super) fn automatic_paste(
-        &self,
+        &mut self,
         target: gpui::EntityId,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        self.extension_paste.waiting = None;
         let paste = &self.extension_paste;
         if !paste.support.can_paste {
             return false;
@@ -223,29 +194,113 @@ impl Workbench {
         };
         let ((anchor, active_position), secondary) =
             crate::document::selections(doc.editor.read(cx));
-        let Some(item) = self.clipboard_item(cx) else {
+        let Some(item) = clipboard::get(cx) else {
             return false;
         };
-        let id = copy_id(&item);
+        let id = clipboard::origin_of(&item).id;
         if id.is_none() && !paste.support.plain {
             return false;
         }
         if !matches!(item.entries(), [gpui::ClipboardEntry::String(_)]) {
             return false;
         }
-        let Some(text) = item
-            .text()
-            .filter(|s| !s.is_empty() && s.len() <= 1024 * 1024)
+        let rules = self.clipboard_rules(&doc.editor);
+        let Some(new) = clipboard::read(rules, cx).filter(|new| new.text.len() <= 1024 * 1024)
         else {
             return false;
         };
+        let waiting = doc.path.clone().map(|path| Waiting {
+            path,
+            version: doc.version,
+            text: new.clone(),
+        });
+        let text = new.text;
         let preferences = self.settings.at(
             doc.path.as_deref(),
             "editor.pasteAs.preferences",
             doc.language(),
         );
-        host.sender.send(json!({"type":"automaticPaste", "text":text, "copyId":id,"path":doc.path,"version":doc.version,
-            "anchor":anchor,"activePosition":active_position,"secondary":secondary,"preferences":preferences})).is_ok()
+        let sent = host.sender.send(json!({"type":"automaticPaste", "text":text, "copyId":id,"path":doc.path,"version":doc.version,
+            "anchor":anchor,"activePosition":active_position,"secondary":secondary,"preferences":preferences})).is_ok();
+        self.extension_paste.waiting = waiting.filter(|_| sent);
+        sent
+    }
+
+    /// No extension changed the text that was sent to it.
+    pub(super) fn default_paste(
+        &mut self,
+        path: &Path,
+        version: u64,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(waiting) = self.extension_paste.waiting.take() else {
+            return;
+        };
+        let doc = self.tabs.get(self.active).and_then(Tab::doc);
+        if waiting.path == path
+            && waiting.version == version
+            && doc.is_some_and(|doc| doc.path.as_deref() == Some(path) && doc.version == version)
+        {
+            self.editor_command("paste", &waiting.text.arguments(), true, w, cx);
+        }
+    }
+
+    pub(super) fn clipboard_rules(&self, editor: &Entity<EditorState>) -> clipboard::Rules {
+        let tab = self.tabs.iter().find(|tab| tab.editor() == Some(editor));
+        let (path, language, tab_size) = match tab {
+            Some(Tab::Doc(doc)) => (doc.path.as_deref(), doc.language(), doc.indent.tab_size),
+            Some(Tab::Virtual(doc)) => {
+                let tab_size = self.settings.tab_size(None, &doc.language).tab_size;
+                (None, doc.language.as_str(), tab_size)
+            }
+            _ => (None, "", 4),
+        };
+        self.settings.clipboard(path, language, tab_size)
+    }
+
+    /// Copying a line needs no selection.
+    pub(super) fn can_copy(&self, editor: &Entity<EditorState>, cx: &App) -> bool {
+        self.clipboard_rules(editor).copies_lines() || editor.read(cx).is_copyable()
+    }
+
+    /// Indent and format pasted text if the settings ask for it.
+    pub(super) fn tidy_paste(
+        &mut self,
+        editor: &Entity<EditorState>,
+        mut added: Range<usize>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let state = editor.read(cx);
+        let (text, ranges) = (state.value(), state.selections());
+        if let Some(change) = self.indent_pasted(editor, &text, &added, &ranges) {
+            let grown = change.edits.iter().map(|(range, indent)| {
+                if range.start < added.end {
+                    indent.len() as isize - range.len() as isize
+                } else {
+                    0
+                }
+            });
+            added.end = added.end.saturating_add_signed(grown.sum());
+            editor_commands::apply(editor, change, w, cx);
+            self.publish_command(true, w, cx);
+        }
+        if let Some(Tab::Doc(doc)) = self.tabs.get(self.active)
+            && doc.editor == *editor
+            && let (Some(path), Some(host)) = (&doc.path, &self.host)
+            && self
+                .settings
+                .at(Some(path), "editor.formatOnPaste", doc.language())
+                == true
+        {
+            let text = editor.read(cx).text();
+            let (start, end) = (Pos::at(text, added.start), Pos::at(text, added.end));
+            host.send(
+                json!({"type":"formatPasted","path":path,"version":doc.version,
+                "range":{"start":start,"end":end}}),
+            );
+        }
     }
 }
 

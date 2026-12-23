@@ -297,9 +297,9 @@ pub(super) async fn run(
 
     // Compare with the clipboard and close without keeping the changes.
     edit(cx, &editor, "working\n");
-    view.update(cx, |app, _| {
+    view.update(cx, |_, cx| {
         let copied = gpui::ClipboardItem::new_string("copied\r\n".into());
-        app.extension_paste.clipboard = Some(copied);
+        clipboard::put(copied, cx);
     });
     key(cx, "cmd-k");
     key(cx, "c");

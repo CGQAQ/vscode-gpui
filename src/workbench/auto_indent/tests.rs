@@ -673,3 +673,60 @@ fn settings_choose_the_closing_pairs() {
     assert_eq!(pairs("plaintext", |_| DEFINED).0, "( [ {");
     assert_eq!(pairs(PLAIN, |_| DEFINED).0, "\" ' ( [ {");
 }
+
+fn pasted(language: &str, before: &str, new: &str, strings: bool) -> String {
+    let (text, ranges) = parse(before);
+    let start = ranges[0].0.start;
+    let change = editor_commands::edits::insert(vec![(ranges[0].0.clone(), new.into())], true);
+    let (text, ranges) = change.apply(&text);
+    let indent = || indent(true, 4);
+    let rows = pasted_rows(&text, &(start..start + new.len()), strings, |text, run| {
+        with(language, indent(), text, |model, source, _| {
+            run(model, source)
+        })
+    });
+    let change = with(language, indent(), &text, |model, _, _| {
+        indent_rows(model, rows.unwrap_or_default(), &ranges)
+    });
+    let (text, ranges) = change.apply(&text);
+    mark(&text, &ranges)
+}
+
+#[test]
+fn pasted_lines_take_the_indentation_of_their_new_place() {
+    let ts = |before: &str, new: &str| pasted("typescript", before, new, true);
+    let code = "if (a) {\n    b();\n\n}\n";
+    assert_eq!(
+        ts("function f() {\n|\n}", code),
+        "function f() {\n    if (a) {\n        b();\n    \n    }\n    |\n}"
+    );
+    // The line behind the text keeps its place.
+    assert_eq!(
+        ts("function f() {\n    |c();\n}", code),
+        "function f() {\n    if (a) {\n        b();\n    \n    }\n    |c();\n}"
+    );
+    // Text in front of it decides about the first line, not about the others.
+    assert_eq!(
+        ts("function f() {\n    const x = |;\n}", "{\ny: 1,\nz: 2,\n}"),
+        "function f() {\n    const x = {\n        y: 1,\n        z: 2,\n        }|;\n}"
+    );
+    for text in [
+        "/**\n * JSDoc\n */\nfunction a() {}",
+        "\nexport type A =\n    | B\n    | C;\n\nexport const enum D {\n    E,\n    F,\n}",
+        "/*----------------\n *  Copyright (c) \n *  Licensed under ...\n *-----------------*/",
+    ] {
+        assert_eq!(ts("|", text), format!("{text}|"));
+    }
+    let lines = "const handler = new Class(a, b, c,\n    d|)";
+    assert_eq!(ts(lines, ", null"), lines.replace('|', ", null|"));
+    let lines = "class A {\n    /**\n     * a\n     */\n    private b: ‹C›[];\n}";
+    assert_eq!(ts(lines, "D"), lines.replace("‹C›", "D|"));
+}
+
+#[test]
+fn text_pasted_into_a_string_can_keep_its_indentation() {
+    let before = "function f() {\n    const a = `\n|\n`;\n}";
+    let run = |strings| pasted("typescript", before, "b {\nc\n}", strings);
+    assert_eq!(run(false), before.replace('|', "b {\nc\n}|"));
+    assert_ne!(run(true), run(false));
+}

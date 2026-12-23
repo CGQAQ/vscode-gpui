@@ -551,9 +551,13 @@ impl<'a> Model<'a> {
             let indent = self.wanted(rows.start)?;
             Some(self.style.space_count(&indent) as isize - old)
         });
-        let Some(offset) = offset.filter(|&offset| offset != 0) else {
+        self.shifted(rows, offset.unwrap_or(0))
+    }
+
+    fn shifted(&self, rows: Range<usize>, offset: isize) -> Vec<(usize, String)> {
+        if offset == 0 {
             return Vec::new();
-        };
+        }
         rows.filter_map(|row| {
             let indent = leading(self.line(row));
             let columns = self.style.space_count(indent).saturating_add_signed(offset);
@@ -561,6 +565,46 @@ impl<'a> Model<'a> {
             (next != indent).then_some((row, next))
         })
         .collect()
+    }
+
+    /// The indentation for the first line of pasted text, if nothing is in
+    /// front of the text. An error ends it: the line is right and the others
+    /// have no rule to follow.
+    pub(super) fn first_pasted(&self, at: usize) -> Result<Vec<(usize, String)>, ()> {
+        let row = self.row(at);
+        let line = self.line(row);
+        let start = self.span(row).start;
+        let wanted = line[..at - start]
+            .trim()
+            .is_empty()
+            .then(|| self.wanted(row));
+        let Some(wanted) = wanted.flatten() else {
+            return Ok(Vec::new());
+        };
+        let old = self.style.space_count(leading(line)) as isize;
+        let offset = self.style.space_count(&wanted) as isize - old;
+        let line = self.processed(row);
+        let has_rule = self.rules.increases(&line)
+            || self.rules.decreases(&line)
+            || self.rules.indents_next(&line);
+        if offset == 0 && !has_rule {
+            return Err(());
+        }
+        Ok(self.shifted(row..row + 1, offset))
+    }
+
+    /// The other pasted lines move together with the first of them.
+    pub(super) fn rest_pasted(&self, rows: Range<usize>) -> Vec<(usize, String)> {
+        let mut others = rows.clone().skip(1);
+        let Some(row) = others.find(|&row| !self.line(row).trim().is_empty()) else {
+            return Vec::new();
+        };
+        let Some(wanted) = self.wanted(row) else {
+            return Vec::new();
+        };
+        let old = self.style.space_count(leading(self.line(row))) as isize;
+        let offset = self.style.space_count(&wanted) as isize - old;
+        self.shifted(row..rows.end, offset)
     }
 
     /// Indent these rows again from the first one that has rules.
