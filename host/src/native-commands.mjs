@@ -138,6 +138,7 @@ export const nativeCommands = new Set([
   'workbench.action.installCommandLine', 'workbench.action.uninstallCommandLine',
   'workbench.action.zoomOut', 'workbench.action.zoomReset', 'workbench.action.showAboutDialog',
   'workbench.action.toggleSidebarVisibility', 'workbench.action.togglePanel',
+  'views.moveViewUp', 'views.moveViewDown', 'views.moveViewLeft', 'views.moveViewRight',
   'workbench.action.moveView', 'workbench.action.moveFocusedView', 'workbench.action.resetViewLocations',
   'workbench.action.resetFocusedViewLocation', 'workbench.action.movePanelToSecondarySideBar',
   'workbench.action.moveSecondarySideBarToPanel', 'workbench.action.movePanelToSidePanel',

@@ -47,7 +47,7 @@ impl Workbench {
     /// Where the shown view is among the tabs.
     pub(super) fn secondary_tab(&self) -> Option<usize> {
         let shown = self.shown_place(Side::Secondary)?;
-        let places = self.places(Side::Secondary);
+        let places = self.bar(Side::Secondary);
         places.iter().position(|id| *id == shown)
     }
 
@@ -66,8 +66,7 @@ impl Workbench {
                 }
             } else {
                 let shown = self.shown_place(Side::Secondary);
-                let first = || self.places(Side::Secondary).into_iter().next();
-                if let Some(id) = shown.or_else(first) {
+                if let Some(id) = shown.or_else(|| self.first_place(Side::Secondary)) {
                     return self.show_stack(&id, w, cx);
                 }
             }

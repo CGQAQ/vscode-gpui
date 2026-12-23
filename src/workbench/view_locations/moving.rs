@@ -11,6 +11,10 @@ pub(in crate::workbench) const PANEL_TO_SECONDARY: &str =
     "workbench.action.movePanelToSecondarySideBar";
 pub(in crate::workbench) const SECONDARY_TO_PANEL: &str =
     "workbench.action.moveSecondarySideBarToPanel";
+pub(in crate::workbench) const MOVE_UP: &str = "views.moveViewUp";
+pub(in crate::workbench) const MOVE_DOWN: &str = "views.moveViewDown";
+pub(in crate::workbench) const MOVE_LEFT: &str = "views.moveViewLeft";
+pub(in crate::workbench) const MOVE_RIGHT: &str = "views.moveViewRight";
 
 /// What moves. The content of Explorer and the like goes with its container.
 #[derive(Clone, Debug, PartialEq)]
@@ -105,21 +109,6 @@ impl Workbench {
             .map(|kind| kind.container().to_owned())
     }
 
-    /// The containers of a part in the order of its bar.
-    pub(in crate::workbench) fn places(&self, side: Side) -> Vec<String> {
-        let builtin = self.view_locations.builtins_at(side);
-        let builtin = builtin.map(|kind| kind.container().to_owned());
-        let stacks = self.stacks(side).into_iter().map(|stack| stack.id);
-        match side {
-            Side::Panel => {
-                let (tabs, others): (Vec<_>, Vec<_>) =
-                    stacks.partition(|id| Bottom::named(id).is_some());
-                tabs.into_iter().chain(builtin).chain(others).collect()
-            }
-            _ => builtin.chain(stacks).collect(),
-        }
-    }
-
     pub(super) fn open_side(&mut self, side: Side, open: bool) {
         match side {
             Side::Primary => self.sidebar_visible = open,
@@ -193,7 +182,7 @@ impl Workbench {
             }
             let places = self.places(side);
             let kept = shown.filter(|id| places.contains(id));
-            let next = kept.or_else(|| places.into_iter().next());
+            let next = kept.or_else(|| self.first_place(side));
             let keyboard = self.side_focus(side).contains_focused(w, cx);
             self.choose_container(side, next.as_deref());
             if next.is_none() && !waits {
@@ -303,31 +292,63 @@ impl Workbench {
         match (subject, to) {
             (Subject::Container(id), To::New(side)) => self.move_container(id, *side, w, cx),
             (Subject::Container(_), To::Container(_)) => {}
-            (Subject::View(view), to) => self.move_view(view, to, w, cx),
+            (Subject::View(view), to) => {
+                self.move_views(std::slice::from_ref(view), to, &Spot::End, w, cx);
+            }
         }
     }
 
-    fn move_view(&mut self, id: &str, to: &To, w: &mut Window, cx: &mut Context<Self>) {
+    /// The views go to the same place, one after the other. `spot` is among
+    /// the containers of a bar or the views of a container.
+    pub(in crate::workbench) fn move_views(
+        &mut self,
+        views: &[String],
+        to: &To,
+        spot: &Spot,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let layout = &self.view_locations;
         let gone = matches!(to, To::Container(to) if !layout.takes_views(to));
-        let home = layout
-            .record(id)
-            .map(|record| layout.home(record).to_owned());
-        let Some(home) = home.filter(|_| !gone && !self.folder_changes.pending) else {
+        let homes: Option<Vec<_>> = (views.iter())
+            .map(|id| Some((id, layout.home(layout.record(id)?).to_owned())))
+            .collect();
+        let homes = homes.filter(|homes| !homes.is_empty());
+        let Some(homes) = homes.filter(|_| !gone && !self.folder_changes.pending) else {
             return self.message("info", "This view changed. Select it again.", cx);
         };
-        if !self.may_show(id, cx) {
+        if !views.iter().all(|id| self.may_show(id, cx)) {
             return;
         }
+        let usual = match to {
+            To::New(side) => self.usual_places(*side),
+            To::Container(id) => self.view_locations.stack(id).views,
+        };
         let change = |places: &mut Places| {
-            let to = match to {
+            let place = match to {
                 To::New(side) => places.make(*side),
                 To::Container(id) => id.clone(),
             };
-            places.move_view(id, &to, &home);
+            let mut spot = spot.clone();
+            for (id, home) in &homes {
+                places.move_view(id, &place, home);
+                if let To::Container(_) = to
+                    && spot != Spot::End
+                {
+                    places.sort(id, &place, &spot, &usual);
+                    spot = Spot::After(id.to_string());
+                }
+            }
+            if let To::New(side) = to {
+                places.put(&place, *side, &spot, &usual);
+            }
         };
         self.change_places(change, w, cx);
-        self.present_view(id, false, w, cx);
+        for id in &views[1..] {
+            self.hide_view(id, false, cx);
+            self.view_locations.collapse(id, false);
+        }
+        self.present_view(&views[0], false, w, cx);
     }
 
     /// Return a view to its own container.
@@ -366,8 +387,34 @@ impl Workbench {
         if self.folder_changes.pending || layout.container_side(id) == to {
             return;
         }
-        let usual = layout.usual_side(id);
-        self.change_places(|places| places.move_container(id, to, usual), w, cx);
+        self.put_container(id, to, None, w, cx);
+    }
+
+    /// Put a container among the others of a bar, and open it. Without a spot
+    /// it goes where VS Code puts it, or to where it was at first.
+    pub(in crate::workbench) fn put_container(
+        &mut self,
+        id: &str,
+        to: Side,
+        spot: Option<Spot>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.folder_changes.pending {
+            return;
+        }
+        let usual_side = self.view_locations.usual_side(id);
+        let usual = self.usual_places(to);
+        let ranks = self.view_locations.ranks();
+        let change = |places: &mut Places| {
+            places.move_container(id, to, usual_side);
+            match &spot {
+                Some(spot) => places.put(id, to, spot, &usual),
+                None if to == usual_side => places.unplace(id),
+                None => places.enter(id, to, &usual, &ranks),
+            }
+        };
+        self.change_places(change, w, cx);
         self.show_stack(id, w, cx);
     }
 
@@ -410,9 +457,15 @@ impl Workbench {
         }
         let shown = self.shown_place(from).filter(|_| self.side_open(from));
         let first = self.places(to).is_empty();
+        let bar = self.usual_places(to);
+        let ranks = self.view_locations.ranks();
         let change = |places: &mut Places| {
             for (id, usual) in &here {
                 places.move_container(id, to, *usual);
+                match *usual == to {
+                    true => places.unplace(id),
+                    false => places.enter(id, to, &bar, &ranks),
+                }
             }
         };
         self.change_places(change, w, cx);
@@ -524,6 +577,7 @@ impl Workbench {
                 let menu = Menu::Sources(self.sources());
                 self.pick(Picker::ViewLocation(Box::new(menu)), w, cx);
             }
+            MOVE_UP | MOVE_DOWN | MOVE_LEFT | MOVE_RIGHT => self.step_view(id, w, cx),
             FOCUSED | RESET_FOCUSED => match self.focused_subject(w, cx) {
                 None => self.message("info", "There is no view currently focused.", cx),
                 Some(subject) if id == FOCUSED => self.ask_place(subject, w, cx),

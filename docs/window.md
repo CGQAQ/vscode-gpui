@@ -168,7 +168,9 @@ In your own shortcuts, `view.` followed by the ID of a view and `.visible` tells
 
 Each part of the window can show almost every view. For example, put the terminal in a side bar, Explorer in the panel, or Problems beside the terminal.
 
-To move an icon or a tab with everything in it, right-click it and choose **Move To**, then **Primary Side Bar**, **Secondary Side Bar** or **Panel**. The arrow at the top of a side bar moves what is open to the other side bar.
+Drag an icon, a tab or the title of a side bar to another bar. A line shows where it goes. Drag it along its own bar to change the order. You can also drag the header of a view: onto a bar to give it a place of its own, or onto another view to put it before or after that one. An icon or a tab dropped on a view brings all its views along. Wait above an icon for a moment to open it while you drag.
+
+Without the mouse, right-click an icon or a tab and choose **Move To**, then **Primary Side Bar**, **Secondary Side Bar** or **Panel**. The arrow at the top of a side bar moves what is open to the other side bar.
 
 To move one view, run **View: Move View**, or **View: Move Focused View** for the one you work with. Choose a new entry in one of the parts, or an icon or tab that takes the view in. **Move View…** in the menu of a header does the same. Extensions takes no other views, and a view that comes from an extension or from the panel can move on its own. The parts of Explorer, Source Control and Run and Debug stay together.
 
@@ -181,7 +183,22 @@ To move one view, run **View: Move View**, or **View: Move Focused View** for th
 
 Moved views keep their content and their shortcuts. For example, the shortcut of the terminal opens it wherever it is. A part that has lost its last view closes.
 
-The places belong to your profile, so all its windows and folders share them. An open window follows at once.
+To change the order of views that share an icon or a tab, use these keys with the keyboard in one of them. On macOS, press ⌘K instead of Ctrl+K.
+
+| Keys | What they do |
+| --- | --- |
+| Ctrl+K, then Up or Left | Move the view one place towards the start |
+| Ctrl+K, then Down or Right | Move the view one place towards the end |
+
+The places and the order belong to your profile, so all its windows and folders share them. An open window follows at once.
+
+### Hide icons and numbers
+
+Right-click an icon or a tab and choose **Hide** to take it out of its bar. At least one stays. The views are still there: **View: Show** followed by the name opens them, and the icon is back as long as they are open. **Keep** in its menu makes it stay.
+
+A right-click anywhere on a bar lists everything that belongs there, with a check mark for what the bar shows. Choose an entry without a check mark to bring it back.
+
+**Hide Badge** in the same menu hides the number on an icon or a tab. **Show Badge** brings it back. **View: Reset View Locations** changes neither.
 
 ### Let Tab move the focus
 

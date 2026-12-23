@@ -12,11 +12,13 @@ impl Workbench {
     pub(super) fn stack_body(&self, stack: &Stack, side: Side, cx: &mut Context<Self>) -> Div {
         let layout = &self.view_locations;
         let shown = layout.shown(stack);
+        let across = self.side_across(side);
         if let [view] = shown.as_slice() {
-            return self.pane_body(view, cx);
+            let targets = self.pane_targets(&stack.id, Some(view), across, cx);
+            let body = self.pane_body(view, cx).relative().children(targets);
+            return body.children(self.noted(format!("alone-{view}")));
         }
         let open = layout.open(stack);
-        let across = self.side_across(side);
         let line = rgb(theme::palette(cx).border);
         let menu = stack.clone();
         let mut above: Option<&String> = None;
@@ -107,6 +109,7 @@ impl Workbench {
                 self.pane_header(view, open, cx).into_any_element()
             })
             .when(open, |s| s.child(self.pane_body(view, cx)))
+            .children(self.pane_targets(&self.view_locations.place(view), Some(view), across, cx))
     }
 
     /// The outside of a view. Its first edge sizes it and the one before.
@@ -136,6 +139,7 @@ impl Workbench {
         let edge = above.map(|above| gpui::deferred(self.pane_edge(above, view, across, cx)));
         col()
             .id(SharedString::from(format!("pane-{view}")))
+            .key_context("FocusedView")
             .relative()
             .overflow_hidden()
             .map(|s| match (across, open) {
@@ -219,7 +223,8 @@ impl Workbench {
                         )
                     })
                     .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
-                    .on_click(cx.listener(move |app, _, w, cx| app.toggle_pane(&click, w, cx))),
+                    .on_click(cx.listener(move |app, _, w, cx| app.toggle_pane(&click, w, cx)))
+                    .map(|s| self.carried_view(s, view, cx)),
             )
             .when(open && self.pane_tools(view), |s| {
                 s.child(self.view_actions(view, cx))
@@ -264,6 +269,7 @@ impl Workbench {
             .child(self.view_art(view, cx).draw(16., colors.text, true))
             .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
             .on_click(cx.listener(move |app, _, w, cx| app.toggle_pane(&click, w, cx)))
+            .map(|s| self.carried_view(s, view, cx))
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {

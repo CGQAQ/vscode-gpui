@@ -2008,6 +2008,10 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "View: Move Secondary Side Bar Views To Panel",
         "",
     ),
+    (view_locations::MOVE_UP, "Move View Up", "cmd-k up"),
+    (view_locations::MOVE_DOWN, "Move View Down", "cmd-k down"),
+    (view_locations::MOVE_LEFT, "Move View Left", "cmd-k left"),
+    (view_locations::MOVE_RIGHT, "Move View Right", "cmd-k right"),
     ("explorer.file", "Explorer: New File…", ""),
     ("explorer.folder", "Explorer: New Folder…", ""),
     ("explorer.cut", "Explorer: Cut", ""),
@@ -6062,7 +6066,11 @@ impl Workbench {
             | view_locations::RESET
             | view_locations::RESET_FOCUSED
             | view_locations::PANEL_TO_SECONDARY
-            | view_locations::SECONDARY_TO_PANEL => self.view_location_command(cmd.0, window, cx),
+            | view_locations::SECONDARY_TO_PANEL
+            | view_locations::MOVE_UP
+            | view_locations::MOVE_DOWN
+            | view_locations::MOVE_LEFT
+            | view_locations::MOVE_RIGHT => self.view_location_command(cmd.0, window, cx),
             "sidebar" => {
                 self.sidebar_visible = !self.sidebar_visible;
                 self.load_views();

@@ -187,6 +187,7 @@ impl Workbench {
             || self.terminal_command_hidden(id, cx)
             || !self.developer.offers(id)
             || id == linked_editing::CANCEL
+            || id.starts_with("views.moveView")
             || hovers::keys::card_only(id)
             || !self.color_command_listed(id)
             || (accessible_view::view_only(id) && !self.accessible_offers(id))

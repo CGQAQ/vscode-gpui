@@ -1,7 +1,7 @@
 use super::*;
 use arrangement::ActivityBar;
 use gpui_kit::component::native_menu::NativeMenu;
-use view_locations::{Loaded, Side};
+use view_locations::{Builtin, Loaded, Side, Stack};
 
 #[derive(Clone, Debug, PartialEq, gpui::Action)]
 #[action(no_json)]
@@ -17,7 +17,7 @@ impl Workbench {
         let native = self.secondary_builtin();
         let at_left = self.side_right();
         let place = self.activity_bar();
-        let count = self.places(Side::Secondary).len();
+        let count = self.bar(Side::Secondary).len();
         // The icons or the auto hide setting take the place of the names.
         let names = place == ActivityBar::Side && !self.hides_bar(count);
         let glyphs = names && !self.secondary_labels();
@@ -34,100 +34,15 @@ impl Workbench {
             .min_w_0()
             .overflow_x_scroll()
             .gap(px(14.));
-        for view in self.view_locations.builtins_at(Side::Secondary) {
-            let side = view.sidebar();
-            let selected = native == Some(side);
+        let open = self.shown_place(Side::Secondary);
+        for id in self.bar(Side::Secondary) {
+            let selected = open.as_ref() == Some(&id);
             if !names && !selected {
                 continue;
             }
-            let title = view.title();
-            let item = row()
-                .id(("secondary-native", view as usize))
-                .h_full()
-                .max_w(relative(1.))
-                .gap(px(6.))
-                .flex_shrink_0()
-                .cursor_pointer()
-                .text_size(px(11.))
-                .text_color(rgb(if selected {
-                    colors.sidebar_text
-                } else {
-                    colors.dim
-                }))
-                .when(selected && names, |s| {
-                    s.border_b_1().border_color(rgb(colors.accent))
-                })
-                .hover(|s| s.text_color(rgb(colors.bright)))
-                .child(div().min_w_0().truncate().child(title.to_uppercase()))
-                .when_some(self.side_badge(side), |s, count| {
-                    s.child(count_badge(count, colors))
-                })
-                .tooltip(move |w, cx| Tooltip::new(title).build(w, cx))
-                .on_click(cx.listener(move |app, _, w, cx| app.show_side(side, w, cx)));
-            let id = view.container().to_owned();
-            tabs = tabs.child(self.bar_item(item, id, Side::Secondary, cx));
+            tabs = tabs.child(self.secondary_name(id, selected, names, cx));
         }
-        for stack in self.stacks(Side::Secondary) {
-            let selected = shown.as_ref().is_some_and(|shown| shown.id == stack.id);
-            if !names && !(selected && native.is_none()) {
-                continue;
-            }
-            let label = self.stack_heading(&stack);
-            let owner = (stack.views.first())
-                .filter(|view| Bottom::of_view(view).is_none())
-                .and_then(|view| self.view_locations.contribution(view))
-                .map(|view| format!(" · {}", view.extension_id));
-            let mut tooltip = label.clone() + &owner.unwrap_or_default();
-            for badge in (stack.views.iter()).filter_map(|view| self.view_badge(view)) {
-                if !badge.tooltip.is_empty() {
-                    tooltip = format!("{tooltip} - {}", badge.tooltip);
-                }
-            }
-            let badge = Some(self.stack_badge(&stack)).filter(|count| *count > 0);
-            let description = match self.view_locations.shown(&stack).as_slice() {
-                [view] => self.view_description(view).cloned(),
-                _ => None,
-            };
-            let id = stack.id;
-            let place = id.clone();
-            let item = row()
-                .id(SharedString::from(format!("secondary-{id}")))
-                .h_full()
-                .max_w(relative(1.))
-                .gap(px(6.))
-                .flex_shrink_0()
-                .cursor_pointer()
-                .text_size(px(11.))
-                .text_color(rgb(if selected {
-                    colors.sidebar_text
-                } else {
-                    colors.dim
-                }))
-                .when(selected && names, |s| {
-                    s.border_b_1().border_color(rgb(colors.accent))
-                })
-                .hover(|s| s.text_color(rgb(colors.bright)))
-                .child(
-                    div()
-                        .min_w_0()
-                        .max_w(px(240.))
-                        .truncate()
-                        .child(label.to_uppercase()),
-                )
-                .when_some(badge, |s, count| s.child(count_badge(count, colors)))
-                .when_some(description, |s, text| {
-                    s.child(
-                        div()
-                            .max_w(px(110.))
-                            .truncate()
-                            .text_color(rgb(colors.dim))
-                            .child(text),
-                    )
-                })
-                .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
-                .on_click(cx.listener(move |app, _, w, cx| app.show_stack(&id, w, cx)));
-            tabs = tabs.child(self.bar_item(item, place, Side::Secondary, cx));
-        }
+        tabs = tabs.children(self.bar_rest(Side::Secondary, cx));
         let actions = match (native, &shown) {
             (Some(side), _) => self.sidebar_actions(side, Side::Secondary, cx),
             (None, Some(stack)) => self.stack_actions(stack, Side::Secondary, cx),
@@ -172,10 +87,9 @@ impl Workbench {
                 .child(self.stack_body(stack, Side::Secondary, cx));
         } else {
             body = body
-                .p(px(14.))
-                .text_color(rgb(colors.dim))
-                .text_size(px(12.))
-                .child("No views");
+                .flex()
+                .flex_col()
+                .child(self.empty_part(Side::Secondary, cx));
         }
         let content = col()
             .flex_1()
@@ -218,6 +132,79 @@ impl Workbench {
                 true => s.child(content).child(edge),
                 false => s.child(edge).child(content),
             })
+    }
+
+    fn secondary_name(
+        &self,
+        id: String,
+        selected: bool,
+        names: bool,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let colors = theme::palette(cx);
+        let kind = Builtin::named(&id);
+        let stack = self.stack_named(&id).unwrap_or_else(|| Stack::alone(&id));
+        let label = match kind {
+            Some(kind) => kind.title().to_owned(),
+            None => self.stack_heading(&stack),
+        };
+        let owner = (stack.views.first())
+            .filter(|view| kind.is_none() && Bottom::of_view(view).is_none())
+            .and_then(|view| self.view_locations.contribution(view))
+            .map(|view| format!(" · {}", view.extension_id));
+        let mut tooltip = label.clone() + &owner.unwrap_or_default();
+        for badge in (stack.views.iter()).filter_map(|view| self.view_badge(view)) {
+            if !badge.tooltip.is_empty() {
+                tooltip = format!("{tooltip} - {}", badge.tooltip);
+            }
+        }
+        let badge = match kind {
+            Some(kind) => self.side_badge(kind.sidebar()),
+            None => Some(self.stack_badge(&stack))
+                .filter(|count| *count > 0 && self.view_locations.counts(&id)),
+        };
+        let description = match self.view_locations.shown(&stack).as_slice() {
+            [view] if kind.is_none() => self.view_description(view).cloned(),
+            _ => None,
+        };
+        let open = id.clone();
+        let item = row()
+            .id(SharedString::from(format!("secondary-{id}")))
+            .h_full()
+            .max_w(relative(1.))
+            .gap(px(6.))
+            .flex_shrink_0()
+            .cursor_pointer()
+            .text_size(px(11.))
+            .text_color(rgb(if selected {
+                colors.sidebar_text
+            } else {
+                colors.dim
+            }))
+            .when(selected && names, |s| {
+                s.border_b_1().border_color(rgb(colors.accent))
+            })
+            .hover(|s| s.text_color(rgb(colors.bright)))
+            .child(
+                div()
+                    .min_w_0()
+                    .max_w(px(240.))
+                    .truncate()
+                    .child(label.to_uppercase()),
+            )
+            .when_some(badge, |s, count| s.child(count_badge(count, colors)))
+            .when_some(description, |s, text| {
+                s.child(
+                    div()
+                        .max_w(px(110.))
+                        .truncate()
+                        .text_color(rgb(colors.dim))
+                        .child(text),
+                )
+            })
+            .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
+            .on_click(cx.listener(move |app, _, w, cx| app.show_stack(&open, w, cx)));
+        self.bar_item(item, id, Side::Secondary, cx)
     }
 
     /// Takes a container from one side bar to the other.

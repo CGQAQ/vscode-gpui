@@ -237,6 +237,15 @@ pub(super) enum Container {
     Views(String),
 }
 
+impl Container {
+    pub fn of(id: String) -> Self {
+        match view_locations::Builtin::named(&id) {
+            Some(kind) => Self::Side(kind.sidebar()),
+            None => Self::Views(id),
+        }
+    }
+}
+
 impl Workbench {
     pub(super) fn part_visible(&self, part: Part) -> bool {
         match part {
@@ -451,12 +460,8 @@ impl Workbench {
 
     /// The views in the activity bar from top to bottom.
     pub(super) fn containers(&self) -> Vec<Container> {
-        let builtin = self.view_locations.builtins_at(Side::Primary);
-        let builtin = builtin.map(|kind| kind.sidebar());
         let hierarchy = self.hierarchy.as_ref().map(|_| Sidebar::Hierarchy);
-        let stacks = self.stacks(Side::Primary).into_iter();
-        (builtin.map(Container::Side))
-            .chain(stacks.map(|stack| Container::Views(stack.id)))
+        (self.bar(Side::Primary).into_iter().map(Container::of))
             .chain(hierarchy.map(Container::Side))
             .collect()
     }
@@ -512,7 +517,7 @@ impl Workbench {
                 }
             }
             _ => {
-                let places = self.places(Side::Secondary);
+                let places = self.bar(Side::Secondary);
                 if let Some(next) = turn(self.secondary_tab(), places.len(), back) {
                     self.show_stack(&places[next], w, cx);
                 }

@@ -15,6 +15,49 @@ pub(super) struct Places {
     containers: BTreeMap<String, Side>,
     /// Views in another container than their own.
     views: BTreeMap<String, String>,
+    /// Bars that have another order than the usual one.
+    order: BTreeMap<Side, Vec<String>>,
+    /// The same for the views in a container.
+    sorted: BTreeMap<String, Vec<String>>,
+    /// Containers without an icon or a name in their bar.
+    unpinned: BTreeSet<String>,
+    /// Containers that show no number.
+    quiet: BTreeSet<String>,
+}
+
+/// Where something goes among the others.
+#[derive(Clone, Debug, PartialEq)]
+pub(in crate::workbench) enum Spot {
+    End,
+    Before(String),
+    After(String),
+}
+
+impl Spot {
+    fn insert(&self, id: &str, list: &mut Vec<String>) {
+        list.retain(|other| other != id);
+        let find = |id: &String| list.iter().position(|other| other == id);
+        let at = match self {
+            Self::End => None,
+            Self::Before(other) => find(other),
+            Self::After(other) => find(other).map(|at| at + 1),
+        };
+        list.insert(at.unwrap_or(list.len()), id.to_owned());
+    }
+}
+
+/// A saved order may miss something, for example the views of an extension
+/// that is new. Each goes behind the one that usually precedes it.
+fn arranged(saved: &[String], usual: &[String]) -> Vec<String> {
+    let mut all = saved.to_vec();
+    for (ix, id) in usual.iter().enumerate() {
+        if !all.contains(id) {
+            let before = ix.checked_sub(1).map(|ix| &usual[ix]);
+            let at = all.iter().position(|other| Some(other) == before);
+            all.insert(at.map_or(0, |at| at + 1), id.clone());
+        }
+    }
+    all
 }
 
 fn made(container: &str) -> bool {
@@ -30,8 +73,9 @@ fn part(side: Side) -> &'static str {
 }
 
 impl Places {
+    /// Whether everything is where it belongs.
     pub fn is_empty(&self) -> bool {
-        *self == Self::default()
+        self.containers.is_empty() && self.views.is_empty()
     }
 
     pub fn side(&self, container: &str) -> Option<Side> {
@@ -66,11 +110,109 @@ impl Places {
             true => self.views.remove(view),
             false => self.views.insert(view.to_owned(), to.to_owned()),
         };
+        for list in self.sorted.values_mut() {
+            list.retain(|other| other != view);
+        }
+        // It joins the others at the end.
+        if let Some(list) = self.sorted.get_mut(to) {
+            list.push(view.to_owned());
+        }
         // Nobody needs an empty container again.
         if let Some(before) = before.filter(|id| made(id))
             && !self.views.values().any(|id| *id == before)
         {
             self.containers.remove(&before);
+            self.forget(&before);
+        }
+    }
+
+    /// Where a container was among the others says nothing about another bar.
+    pub fn unplace(&mut self, id: &str) {
+        for list in self.order.values_mut() {
+            list.retain(|other| other != id);
+        }
+        self.unpinned.remove(id);
+    }
+
+    fn forget(&mut self, id: &str) {
+        self.unplace(id);
+        self.sorted.remove(id);
+        self.quiet.remove(id);
+    }
+
+    /// Give a container its place in a bar. `usual` is the order that the bar
+    /// has without anybody's choice.
+    pub fn put(&mut self, id: &str, side: Side, spot: &Spot, usual: &[String]) {
+        self.unplace(id);
+        let list = self.order.entry(side).or_default();
+        *list = arranged(list, usual);
+        spot.insert(id, list);
+    }
+
+    /// Sort a container into a bar by its number. One without a number goes to
+    /// the end.
+    pub fn enter(
+        &mut self,
+        id: &str,
+        side: Side,
+        usual: &[String],
+        ranks: &BTreeMap<String, usize>,
+    ) {
+        let list = arranged(self.order.get(&side).map_or(&[], Vec::as_slice), usual);
+        let after = |own: &usize| {
+            let mut others = list.iter().filter(|other| *other != id);
+            others.find(|other| ranks.get(*other).is_none_or(|rank| rank >= own))
+        };
+        let spot = match ranks.get(id).and_then(after) {
+            Some(other) => Spot::Before(other.clone()),
+            None => Spot::End,
+        };
+        self.put(id, side, &spot, usual);
+    }
+
+    /// The same for a view in its container. `now` is the order of its views.
+    pub fn sort(&mut self, view: &str, container: &str, spot: &Spot, now: &[String]) {
+        let list = self.sorted.entry(container.to_owned()).or_default();
+        *list = arranged(list, now);
+        spot.insert(view, list);
+    }
+
+    /// The containers of a bar in the order that someone chose.
+    pub fn in_bar(&self, side: Side, usual: Vec<String>) -> Vec<String> {
+        Self::in_order(self.order.get(&side), usual)
+    }
+
+    /// The views of a container in the order that someone chose.
+    pub fn in_stack(&self, container: &str, usual: Vec<String>) -> Vec<String> {
+        Self::in_order(self.sorted.get(container), usual)
+    }
+
+    fn in_order(saved: Option<&Vec<String>>, usual: Vec<String>) -> Vec<String> {
+        let Some(saved) = saved else { return usual };
+        let mut all = arranged(saved, &usual);
+        all.retain(|id| usual.contains(id));
+        all
+    }
+
+    pub fn pinned(&self, container: &str) -> bool {
+        !self.unpinned.contains(container)
+    }
+
+    pub fn pin(&mut self, container: &str, pinned: bool) {
+        match pinned {
+            true => self.unpinned.remove(container),
+            false => self.unpinned.insert(container.to_owned()),
+        };
+    }
+
+    /// Whether a container shows a number.
+    pub fn counts(&self, container: &str) -> bool {
+        !self.quiet.contains(container)
+    }
+
+    pub fn toggle_count(&mut self, container: &str) {
+        if !self.quiet.remove(container) {
+            self.quiet.insert(container.to_owned());
         }
     }
 
@@ -86,8 +228,20 @@ impl Places {
         id
     }
 
+    /// Everything returns to its place. As in VS Code, this is not about the
+    /// order, or about what someone has hidden.
     pub fn clear(&mut self) {
-        *self = Self::default();
+        for id in std::mem::take(&mut self.containers).keys() {
+            match made(id) {
+                true => self.forget(id),
+                false => self.unplace(id),
+            }
+        }
+        for view in std::mem::take(&mut self.views).keys() {
+            for list in self.sorted.values_mut() {
+                list.retain(|other| other != view);
+            }
+        }
     }
 
     /// Nothing if nobody has moved anything yet.
@@ -207,6 +361,103 @@ mod tests {
         places.move_view("two", "box", "box");
         places.move_view("three", "box", "box");
         assert!(places.is_empty());
+    }
+
+    fn names<const N: usize>(names: [&str; N]) -> Vec<String> {
+        names.map(str::to_owned).to_vec()
+    }
+
+    #[test]
+    fn something_new_follows_the_one_that_usually_precedes_it() {
+        let saved = names(["c", "gone", "a"]);
+        let usual = names(["first", "a", "new", "newer", "c", "last"]);
+        let all = ["first", "c", "last", "gone", "a", "new", "newer"];
+        assert_eq!(arranged(&saved, &usual), all);
+        assert_eq!(arranged(&[], &usual), usual);
+        assert!(arranged(&[], &[]).is_empty());
+    }
+
+    #[test]
+    fn a_bar_keeps_its_order_and_what_is_hidden() {
+        let usual = || names(["files", "search", "tests"]);
+        let mut places = Places::default();
+        let side = Side::Primary;
+        assert_eq!(places.in_bar(side, usual()), usual());
+        places.pin("tests", false);
+        places.put("tests", side, &Spot::Before("files".into()), &usual());
+        // Something that moves gets its icon back.
+        assert!(places.pinned("tests"));
+        assert_eq!(places.in_bar(side, usual()), ["tests", "files", "search"]);
+        places.put("tests", side, &Spot::After("files".into()), &usual());
+        assert_eq!(places.in_bar(side, usual()), ["files", "tests", "search"]);
+        places.put("tests", side, &Spot::After("gone".into()), &usual());
+        assert_eq!(places.in_bar(side, usual()), usual());
+        places.put("files", side, &Spot::End, &usual());
+        // Another bar has its own order.
+        assert_eq!(places.in_bar(Side::Panel, usual()), usual());
+        places.pin("search", false);
+        places.toggle_count("search");
+        assert!(places.is_empty());
+        places.move_container("files", Side::Panel, side);
+        places.put("files", Side::Panel, &Spot::End, &names(["output"]));
+        assert_eq!(
+            places.in_bar(side, names(["search", "tests"])),
+            ["search", "tests"]
+        );
+        places.clear();
+        assert_eq!(places.in_bar(side, usual()), usual());
+        assert!(!places.pinned("search") && !places.counts("search"));
+        places.toggle_count("search");
+        assert!(places.counts("search"));
+    }
+
+    #[test]
+    fn a_container_enters_a_bar_by_its_number() {
+        let ranks = ["problems", "files", "output", "search", "box"];
+        let ranks = ranks.iter().zip([0, 0, 1, 1, 6]);
+        let ranks = ranks.map(|(id, rank)| (id.to_string(), rank)).collect();
+        let usual = names(["problems", "output", "box"]);
+        let mut places = Places::default();
+        for id in ["made", "search", "files"] {
+            places.enter(id, Side::Panel, &usual, &ranks);
+        }
+        let now = names(["problems", "output", "box", "made", "search", "files"]);
+        let bar = places.in_bar(Side::Panel, now.clone());
+        assert_eq!(
+            bar,
+            ["files", "problems", "search", "output", "box", "made"]
+        );
+        // Someone may have changed the order. It enters before the first one
+        // that has no lower number.
+        places.put("made", Side::Panel, &Spot::Before("problems".into()), &bar);
+        places.enter("search", Side::Panel, &usual, &ranks);
+        assert_eq!(
+            places.in_bar(Side::Panel, now),
+            ["files", "search", "made", "problems", "output", "box"]
+        );
+    }
+
+    #[test]
+    fn views_keep_their_order_until_they_leave() {
+        let usual = || names(["one", "two", "three"]);
+        let mut places = Places::default();
+        places.sort("three", "box", &Spot::Before("two".into()), &usual());
+        assert_eq!(places.in_stack("box", usual()), ["one", "three", "two"]);
+        places.move_view("three", "other", "box");
+        places.move_view("three", "box", "box");
+        assert_eq!(places.in_stack("box", usual()), usual());
+        let made = places.make(Side::Panel);
+        places.move_view("one", &made, "box");
+        places.sort("one", &made, &Spot::End, &names(["one"]));
+        places.put(&made, Side::Panel, &Spot::End, &names([&made]));
+        places.toggle_count(&made);
+        places.clear();
+        let kept = Places {
+            sorted: [("box".to_owned(), names(["two", "three"]))].into(),
+            order: [(Side::Panel, vec![])].into(),
+            ..Default::default()
+        };
+        assert_eq!(places, kept);
     }
 
     #[test]

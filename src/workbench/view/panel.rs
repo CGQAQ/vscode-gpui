@@ -34,6 +34,7 @@ impl Workbench {
             Some(id) => self.place_menu(id),
             None => NativeMenu::new(),
         };
+        menu = self.bar_list(Side::Panel, menu);
         let active = self.panel_position();
         for (label, id, side) in Position::MENU {
             menu = menu.menu_with_check(label, side == active, Box::new(Cmd(id)));
@@ -61,7 +62,7 @@ impl Workbench {
             Some(tab) if self.view_locations.plain(tab) => PanelTab::Own(tab),
             _ => PanelTab::Views(id),
         };
-        self.places(Side::Panel).into_iter().map(tab).collect()
+        self.bar(Side::Panel).into_iter().map(tab).collect()
     }
 
     pub(in crate::workbench) fn shown_panel_tab(&self) -> PanelTab {
@@ -81,8 +82,7 @@ impl Workbench {
             return self.show_view(&view, false, w, cx);
         }
         let shown = self.shown_place(Side::Panel);
-        let first = || self.places(Side::Panel).into_iter().next();
-        match shown.or_else(first) {
+        match shown.or_else(|| self.first_place(Side::Panel)) {
             Some(id) => self.show_stack(&id, w, cx),
             None => {
                 self.bottom_visible = true;
@@ -111,7 +111,14 @@ impl Workbench {
         }
     }
 
-    pub(super) fn panel_tab_badge(&self, tab: &PanelTab) -> Option<u64> {
+    pub(in crate::workbench) fn panel_tab_badge(&self, tab: &PanelTab) -> Option<u64> {
+        let id = match tab {
+            PanelTab::Own(tab) => tab.container(),
+            PanelTab::Views(id) => id,
+        };
+        if !self.view_locations.counts(id) {
+            return None;
+        }
         let count = match tab {
             PanelTab::Own(tab) => self.tab_badge(*tab),
             PanelTab::Views(id) => match Builtin::named(id) {
@@ -149,12 +156,18 @@ impl Workbench {
         }
         match self.shown_stack(Side::Panel) {
             Some(stack) => body.child(self.stack_body(&stack, Side::Panel, cx)),
-            None => body
-                .p(px(14.))
-                .text_color(rgb(theme::palette(cx).dim))
-                .text_size(px(12.))
-                .child("No views"),
+            None => body.child(self.empty_part(Side::Panel, cx)),
         }
+    }
+
+    /// Where a tab of the panel takes other views.
+    fn tab_targets(&self, cx: &mut Context<Self>) -> Vec<Div> {
+        let tab = self.bottom;
+        if tab == Bottom::Views {
+            return vec![];
+        }
+        let across = self.side_across(Side::Panel);
+        self.pane_targets(tab.container(), Some(tab.view()), across, cx)
     }
 
     /// The tab whose buttons are beside the names of the panel.
@@ -283,6 +296,7 @@ impl Workbench {
             labels = labels.child(self.bar_item(item, place, Side::Panel, cx));
         }
         tabs.child(labels.when(!rest.is_empty(), |s| s.child(self.strip_button(cx))))
+            .children(self.bar_rest(Side::Panel, cx))
     }
 
     pub(super) fn panel_header(&self, width: f32, actions: Div, cx: &mut Context<Self>) -> Div {
@@ -414,7 +428,9 @@ impl Workbench {
                     .min_h_0()
                     .min_w_0()
                     .overflow_hidden()
-                    .child(body),
+                    .relative()
+                    .child(body)
+                    .children(self.tab_targets(cx)),
             )
             .when(!layout.maximized, |s| s.child(edge))
     }

@@ -54,6 +54,8 @@ export const probes = [
     'Verified containers of extensions in the panel: tabs with badges, views side by side that size, close, hide and move, a page, conditions, quiet output and a restart.'],
   ['layout', 'MOVE_CONTAINERS', 'smoke/move_containers.rs',
     'Verified tabs of the panel beside each other and in the side bars, Explorer in the panel, whole parts that move and return, the keys of moved views and their places in the profile.'],
+  ['layout', 'DRAG_CONTAINERS', 'smoke/drag_containers.rs',
+    'Verified icons, names and headers of views that go to other bars, views and an empty panel with the mouse, a container that opens under them, their order with the keys, and containers without an icon or a number.'],
   ['layout', 'BUILTIN_VIEWS', 'smoke/builtin_views.rs',
     'Verified views of extensions in Explorer, Source Control, Run and Debug and Testing that open, share the room, hide, move alone or with their container, and return after a restart.'],
   ['layout', 'VIEWS_WELCOME', 'smoke/views_welcome.rs',

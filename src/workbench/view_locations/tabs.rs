@@ -18,6 +18,19 @@ impl Bottom {
         Self::RefactorPreview,
     ];
 
+    /// Its number in VS Code, which has no such place for tasks.
+    pub fn rank(self) -> Option<usize> {
+        Some(match self {
+            Self::Problems => 0,
+            Self::Output => 1,
+            Self::Debug => 2,
+            Self::Terminal | Self::TestResults => 3,
+            Self::Tasks => 4,
+            Self::Comments => 10,
+            Self::RefactorPreview | Self::Views => return None,
+        })
+    }
+
     pub fn title(self) -> &'static str {
         match self {
             Self::Problems => "Problems",
@@ -139,7 +152,7 @@ impl Workbench {
         let side = self.view_locations.container_side(&place);
         let alone = self.view_locations.stack(&place).views.len() < 2;
         if alone && self.shown_place(side).as_ref() == Some(&place) {
-            let next = self.places(side).into_iter().find(|id| *id != place);
+            let next = self.bar(side).into_iter().find(|id| *id != place);
             self.choose_container(side, next.as_deref());
         }
         self.sync_idle();

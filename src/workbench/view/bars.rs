@@ -21,6 +21,7 @@ impl Workbench {
         side: Side,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
+        let item = self.carried_item(item, &id, side, cx);
         item.on_mouse_down(
             MouseButton::Right,
             cx.listener(move |app, _, w, cx| {
@@ -35,7 +36,22 @@ impl Workbench {
 
     /// What can be done with a container.
     pub(super) fn place_menu(&self, id: &str) -> NativeMenu {
-        let now = self.view_locations.container_side(id);
+        let layout = &self.view_locations;
+        let now = layout.container_side(id);
+        let act = |make: fn(String) -> PaneAction| Box::new(make(id.to_owned()));
+        let name = self.place_name(id);
+        let menu = match layout.pinned(id) {
+            true => {
+                let last = !self.can_unpin(id);
+                let title = format!("Hide '{name}'");
+                NativeMenu::new().menu_with_disabled(title, last, act(PaneAction::Hide))
+            }
+            false => NativeMenu::new().menu(format!("Keep '{name}'"), act(PaneAction::Keep)),
+        };
+        let count = match layout.counts(id) {
+            true => "Hide Badge",
+            false => "Show Badge",
+        };
         let mut to = NativeMenu::new();
         for (side, name) in [
             (Side::Primary, "Primary Side Bar"),
@@ -47,14 +63,27 @@ impl Workbench {
                 to = to.menu(name, Box::new(action));
             }
         }
-        let menu = NativeMenu::new().submenu("Move To", to);
+        let menu = menu
+            .menu(count, act(PaneAction::Count))
+            .separator()
+            .submenu("Move To", to);
         let menu = match self.can_reset(id) {
-            true => menu.menu(
-                "Reset Location",
-                Box::new(PaneAction::ResetPlace(id.to_owned())),
-            ),
+            true => menu.menu("Reset Location", act(PaneAction::ResetPlace)),
             false => menu,
         };
         menu.separator()
+    }
+
+    /// All containers of a part. A hidden one has no check mark.
+    pub(super) fn bar_list(&self, side: Side, menu: NativeMenu) -> NativeMenu {
+        let places = self.places(side);
+        if places.is_empty() {
+            return menu;
+        }
+        let list = places.into_iter().fold(menu, |menu, id| {
+            let shown = self.view_locations.pinned(&id);
+            menu.menu_with_check(self.place_name(&id), shown, Box::new(PaneAction::List(id)))
+        });
+        list.separator()
     }
 }

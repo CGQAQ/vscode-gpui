@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.452.0
+
+Drag an icon, a tab or the title of a side bar to another bar, or along its own bar to change the order. A line shows where it goes.
+
+Drag the header of a view onto a bar to give the view a place of its own, or onto another view to put it before or after that one. An icon dropped on a view brings all its views along. Wait above an icon for a moment to open it while you drag.
+
+Right-click an icon or a tab and choose **Hide** to take it out of its bar. A right-click on a bar lists everything that belongs there, so you can bring it back. **Hide Badge** hides the number.
+
+**Ctrl+K** followed by an arrow key moves the view you work with before or after its neighbor. On macOS, press **⌘K** first.
+
+An empty panel or side bar says that you can drag a view there.
+
 ## 0.451.0
 
 PHP files have suggestions, parameters and descriptions for the functions of PHP. With PHP on your computer, a file is checked for mistakes when you save it or while you write.

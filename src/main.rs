@@ -187,6 +187,11 @@ fn main() -> Result<()> {
                         Some(context)
                     } else if workbench::in_message(id) {
                         Some("ScmInput > Input")
+                    } else if id.starts_with("workbench.action.moveActiveEditorGroup") {
+                        // The same keys move a view that has the keyboard.
+                        Some("!FocusedView")
+                    } else if id.starts_with("views.moveView") {
+                        Some("FocusedView")
                     } else if matches!(
                         id,
                         "editor.action.addSelectionToNextFindMatch"

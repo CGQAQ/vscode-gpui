@@ -187,7 +187,7 @@ Claude Code may ask you to trust the folder and sign in. Review the folder befor
 
 ### Move a built-in view
 
-Right-click an icon in the activity bar or a tab of the panel, choose **Move To**, then **Primary Side Bar**, **Secondary Side Bar** or **Panel**. The arrow at the top of a side bar moves what is open to the other side bar.
+Drag an icon in the activity bar or a tab of the panel to another place, or to another bar. You can also right-click it, choose **Move To**, then **Primary Side Bar**, **Secondary Side Bar** or **Panel**. The arrow at the top of a side bar moves what is open to the other side bar. **Hide** in the same menu takes an icon out of its bar.
 
 For example, move Search to the right and leave Explorer on the left, or put the terminal in a side bar. The search field keeps its text and the usual shortcut focuses it at the new place. Your profile remembers the arrangement for all folders. Use **View: Reset View Locations** to restore defaults. Temporary call and type hierarchies stay on the left.
 

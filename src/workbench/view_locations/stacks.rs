@@ -45,6 +45,10 @@ struct Drag {
 #[derive(Default)]
 pub(in crate::workbench) struct Panes {
     pub(super) focus: HashMap<String, Focus>,
+    /// What someone drags to another place.
+    pub carried: Option<Subject>,
+    /// The container under it, which opens after a moment.
+    pub(in crate::workbench) hover: Option<(String, gpui::Task<()>)>,
     /// The view under the pointer and the one with the keyboard.
     pub pointed: Option<String>,
     pub focused: Option<String>,
@@ -168,9 +172,10 @@ impl Locations {
         let used = |record: &&Record| !self.idle.contains(&record.key.id.as_str());
         let mut views: Vec<_> = (self.available.iter().filter(used).filter(here)).collect();
         views.sort_by_key(|record| self.home(record) != id);
+        let usual = views.iter().map(|record| record.key.id.clone()).collect();
         Stack {
             id: id.to_owned(),
-            views: views.iter().map(|record| record.key.id.clone()).collect(),
+            views: self.places.in_stack(id, usual),
         }
     }
 

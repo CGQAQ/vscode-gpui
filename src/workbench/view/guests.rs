@@ -10,8 +10,9 @@ impl Workbench {
         let layout = &self.view_locations;
         let stack = layout.guests(kind);
         let shown = layout.shown(&stack);
+        let targets = self.pane_targets(kind.container(), None, false, cx);
         if shown.is_empty() {
-            return content;
+            return content.relative().children(targets);
         }
         let line = rgb(theme::palette(cx).border);
         let own = kind.content().to_owned();
@@ -23,7 +24,8 @@ impl Workbench {
             .pane_box(&own, open, None, false, cx)
             .when(open, |s| s.min_h(px(120.)))
             .when(heading, |s| s.child(self.pane_header(&own, !closed, cx)))
-            .when(!closed, |s| s.child(content));
+            .when(!closed, |s| s.child(content))
+            .children(targets);
         let mut above = open.then_some(&own);
         let mut panes = vec![first];
         for view in &shown {

@@ -53,7 +53,7 @@ impl Strip {
 }
 
 impl Workbench {
-    fn tab_gap(&self) -> f32 {
+    pub(super) fn tab_gap(&self) -> f32 {
         if self.panel_labels() { 22. } else { 10. }
     }
 

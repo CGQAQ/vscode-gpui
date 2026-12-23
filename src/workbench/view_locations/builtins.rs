@@ -22,6 +22,18 @@ impl Builtin {
         Self::Testing,
     ];
 
+    /// Its number in VS Code. Remote Explorer would be 5.
+    pub fn rank(self) -> usize {
+        match self {
+            Self::Explorer => 0,
+            Self::Search => 1,
+            Self::Git => 2,
+            Self::Debug => 3,
+            Self::Extensions => 4,
+            Self::Testing => 6,
+        }
+    }
+
     pub fn title(self) -> &'static str {
         match self {
             Self::Explorer => "Explorer",

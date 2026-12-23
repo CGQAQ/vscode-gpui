@@ -2,6 +2,7 @@ mod accessible_view;
 mod activity_bar;
 mod app_icon;
 mod bars;
+mod carry;
 mod change_marks;
 mod color_picker;
 pub(super) mod comment_gutter;
@@ -460,11 +461,10 @@ impl Workbench {
             Sidebar::Views => ("", div()),
             Sidebar::Empty => (
                 "PRIMARY SIDE BAR",
-                col().flex_1().p(px(12.)).child("No views").child(button(
-                    view_locations::RESET,
-                    "Reset View Locations",
-                    cx,
-                )),
+                self.empty_part(Side::Primary, cx)
+                    .items_start()
+                    .gap(px(8.))
+                    .child(button(view_locations::RESET, "Reset View Locations", cx)),
             ),
             Sidebar::Explorer => ("EXPLORER", self.tree(cx)),
             Sidebar::Hierarchy => self.hierarchy_view(cx),
@@ -691,7 +691,17 @@ impl Workbench {
                     .pl(px(20.))
                     .pr(px(8.))
                     .gap(px(2.))
-                    .child(div().text_size(px(11.)).truncate().child(title))
+                    .child({
+                        let title = div()
+                            .id("side-title")
+                            .text_size(px(11.))
+                            .truncate()
+                            .child(title);
+                        match self.shown_place(Side::Primary) {
+                            Some(id) => self.carried_title(title, &id, cx),
+                            None => title,
+                        }
+                    })
                     .when_some(description, |s, text| {
                         s.child(
                             div()

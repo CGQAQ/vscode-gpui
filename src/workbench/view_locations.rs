@@ -13,10 +13,13 @@ mod context;
 mod guests;
 mod moving;
 pub(super) use moving::{
-    FOCUSED, MOVE, Menu, PANEL_TO_SECONDARY, RESET, RESET_FOCUSED, SECONDARY_TO_PANEL,
+    FOCUSED, MOVE, MOVE_DOWN, MOVE_LEFT, MOVE_RIGHT, MOVE_UP, Menu, PANEL_TO_SECONDARY, RESET,
+    RESET_FOCUSED, SECONDARY_TO_PANEL, Subject, To,
 };
+mod pins;
 mod places;
 use places::Places;
+pub(super) use places::Spot;
 mod stacks;
 pub(super) use stacks::{LEAST_WIDTH, Stack};
 use stacks::{Panes, Shape};
@@ -27,7 +30,7 @@ pub(super) mod probe;
 #[cfg(test)]
 mod tests;
 
-#[derive(Debug, Clone, Copy, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
 pub(super) enum Side {
     Primary,
     Secondary,

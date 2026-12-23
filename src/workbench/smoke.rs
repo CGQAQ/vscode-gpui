@@ -329,7 +329,7 @@ pub(crate) fn run(cx: &mut App) {
         let launch = view_containers_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
     }
-    if ["PANEL_CONTAINERS", "MOVE_CONTAINERS"]
+    if ["PANEL_CONTAINERS", "MOVE_CONTAINERS", "DRAG_CONTAINERS"]
         .iter()
         .any(|name| std::env::var_os(format!("CODE_GPUI_{name}_PROBE")).is_some())
     {
@@ -1692,6 +1692,8 @@ mod debug_terminal_probe;
 mod debug_values_probe;
 #[path = "smoke/developer.rs"]
 mod developer_probe;
+#[path = "smoke/drag_containers.rs"]
+mod drag_containers_probe;
 #[path = "smoke/edit_sequence.rs"]
 mod edit_sequence_probe;
 #[path = "smoke/editor_commands.rs"]
@@ -2445,6 +2447,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_MOVE_CONTAINERS_PROBE").is_some() {
         move_containers_probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_DRAG_CONTAINERS_PROBE").is_some() {
+        drag_containers_probe::exercise(handle, &view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_COMPOSING_PROBE").is_some() {

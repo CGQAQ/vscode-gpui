@@ -170,7 +170,7 @@ pub(super) async fn exercise(
     menu(cx, PaneAction::Place(EXPLORER.into(), Side::Panel));
     assert_eq!(
         tabs(cx),
-        "Output, Debug Console, Tasks, Explorer, Wide, Page Box"
+        "Explorer, Output, Debug Console, Tasks, Wide, Page Box"
     );
     view.read_with(cx, |app, _| {
         assert!(app.bottom == Bottom::Views && app.bottom_visible);

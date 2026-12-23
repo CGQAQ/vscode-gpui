@@ -80,7 +80,10 @@ impl Workbench {
             _ if tree => Art::Glyph(icons.get("folder-opened", icons::FOLDER_OPENED).into()),
             _ => Art::Glyph(icons.get("preview", icons::PREVIEW).into()),
         });
-        let badge = self.stack_badge(&stack);
+        let badge = match layout.counts(id) {
+            true => self.stack_badge(&stack),
+            false => 0,
+        };
         Look {
             title: self.with_badges(self.stack_heading(&stack), &stack),
             art,
@@ -183,6 +186,10 @@ impl Workbench {
 
     /// What a built-in container and the views of extensions in it count.
     pub(in crate::workbench) fn side_badge(&self, side: Sidebar) -> Option<u64> {
+        let kind = side.builtin();
+        if kind.is_some_and(|kind| !self.view_locations.counts(kind.container())) {
+            return None;
+        }
         let own = match side {
             Sidebar::Git => self.scm_count(),
             Sidebar::Extensions => self.outdated_count() as u64,
@@ -321,14 +328,15 @@ impl Workbench {
                     .min_w_0()
                     .overflow_x_scroll()
                     .track_scroll(&self.parts.activity.scroll)
-                    .children(views),
+                    .children(views)
+                    .children(self.bar_rest(Side::Primary, cx)),
             );
         Some(row.children(items.finish()))
     }
 
     /// The icons at the top or at the bottom of the secondary side bar.
     pub(super) fn secondary_row(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let count = self.places(Side::Secondary).len();
+        let count = self.bar(Side::Secondary).len();
         if !self.activity_bar().inside() || self.hides_bar(count) {
             return None;
         }
@@ -337,17 +345,12 @@ impl Workbench {
     }
 
     pub(super) fn secondary_icons(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        let builtin = self.view_locations.builtins_at(Side::Secondary);
-        let builtin: Vec<_> = builtin.map(|view| view.sidebar()).collect();
-        let stacks = self.stacks(Side::Secondary);
         let colors = theme::palette(cx);
         let inks = Inks::new(cx);
         let native = self.secondary_builtin();
         let shown = self.shown_stack(Side::Secondary).map(|stack| stack.id);
-        let views = (builtin.into_iter().map(Container::Side))
-            .chain(stacks.into_iter().map(|stack| Container::Views(stack.id)));
         let mut icons = vec![];
-        for view in views {
+        for view in self.bar_containers(Side::Secondary) {
             let active = match &view {
                 Container::Side(side) => native == Some(*side),
                 Container::Views(id) => shown.as_ref() == Some(id),
@@ -374,6 +377,7 @@ impl Workbench {
             .min_w_0()
             .overflow_x_scroll()
             .children(icons)
+            .children(self.bar_rest(Side::Secondary, cx))
     }
 
     fn icon_row(&self, side: Side, cx: &mut Context<Self>) -> Div {
@@ -428,6 +432,7 @@ impl Workbench {
     ) {
         let places = ActivityBar::MENU.map(|(label, id, _)| (label, id));
         let menu = place.map_or_else(NativeMenu::new, |id| self.place_menu(id));
+        let menu = self.bar_list(side, menu);
         let mut menu = menu.submenu("Activity Bar Position", self.checked_menu(places));
         let primary = side == Side::Primary;
         if primary && self.activity_bar() == ActivityBar::Side {
@@ -539,7 +544,8 @@ impl Workbench {
             .min_h_0()
             .overflow_y_scroll()
             .track_scroll(&self.parts.activity.scroll)
-            .children(views.into_iter().map(|view| view.flex_shrink_0()));
+            .children(views.into_iter().map(|view| view.flex_shrink_0()))
+            .children(self.bar_rest(Side::Primary, cx));
         rail.child(views).child(settings).children(items.finish())
     }
 }

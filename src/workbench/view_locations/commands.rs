@@ -15,6 +15,13 @@ pub(in crate::workbench) enum PaneAction {
     Place(String, Side),
     /// Return a container to the part where it belongs.
     ResetPlace(String),
+    /// Take a container out of its bar, or put it back.
+    Hide(String),
+    Keep(String),
+    /// The same in the list of a bar. What comes back opens.
+    List(String),
+    /// Show or hide the number of a container.
+    Count(String),
 }
 
 impl Workbench {
@@ -41,6 +48,18 @@ impl Workbench {
             PaneAction::Reset(view) => self.reset_view(view, w, cx),
             PaneAction::Place(id, side) => self.move_container(id, *side, w, cx),
             PaneAction::ResetPlace(id) => self.reset_container(id, w, cx),
+            PaneAction::Hide(id) => self.hide_container(id, w, cx),
+            PaneAction::Keep(id) => self.keep_container(id, w, cx),
+            PaneAction::List(id) if self.view_locations.pinned(id) => {
+                self.hide_container(id, w, cx);
+            }
+            PaneAction::List(id) => {
+                self.keep_container(id, w, cx);
+                self.show_stack(id, w, cx);
+            }
+            PaneAction::Count(id) => {
+                self.change_places(|places| places.toggle_count(id), w, cx);
+            }
         }
     }
 

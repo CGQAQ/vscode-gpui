@@ -57,7 +57,7 @@ fn accepts_files(types: &[String], paths: &[PathBuf]) -> bool {
             }))
 }
 
-struct Preview(String);
+pub(super) struct Preview(pub String);
 
 impl Render for Preview {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
