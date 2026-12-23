@@ -1008,6 +1008,18 @@ const SETTINGS: &[Setting] = &[
         values: &["languageDefined", "beforeWhitespace", "always", "never"],
     },
     Setting {
+        key: "editor.autoClosingOvertype",
+        title: "Editor · Auto Closing Overtype",
+        help: "Move over a closing bracket or quote when you type it: only one that the editor added, always, or never.",
+        values: &["auto", "always", "never"],
+    },
+    Setting {
+        key: "editor.autoClosingDelete",
+        title: "Editor · Auto Closing Delete",
+        help: "Delete both brackets or quotes when you delete the first one: only if the editor added the second one, always, or never.",
+        values: &["auto", "always", "never"],
+    },
+    Setting {
         key: "editor.autoSurround",
         title: "Editor · Auto Surround",
         help: "Put a typed bracket or quote around the selected text instead of replacing it.",

@@ -29,10 +29,6 @@ impl Typing {
     pub(super) fn is_overridden(&self, id: &str) -> bool {
         self.overrides.contains(id)
     }
-
-    fn intercepts(&self) -> bool {
-        self.overtype || self.is_overridden("type")
-    }
 }
 
 /// Text for an extension. Code OSS brackets composed text with two more
@@ -166,9 +162,21 @@ impl Workbench {
         self.typing.overtype && editor.read(cx).is_editable()
     }
 
+    /// Type a half of a pair, or any text in overtype mode. False leaves the
+    /// text to the editor.
+    pub(super) fn take_typed(
+        &mut self,
+        editor: &Entity<EditorState>,
+        typed: &str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.type_pair(editor, typed, w, cx) || self.overtype(editor, typed, w, cx)
+    }
+
     /// Replace the characters after each caret. False leaves the text to the
-    /// editor, which still inserts pairs in overtype mode.
-    pub(super) fn overtype(
+    /// editor.
+    fn overtype(
         &mut self,
         editor: &Entity<EditorState>,
         typed: &str,
@@ -193,9 +201,7 @@ impl Workbench {
                 .is_some(),
             _ => false,
         };
-        if surrounds && carets.iter().any(|(range, _)| !range.is_empty())
-            || self.closes_pair(&target, &text, &carets, typed)
-        {
+        if surrounds && carets.iter().any(|(range, _)| !range.is_empty()) {
             return false;
         }
         let mut spans = carets
@@ -203,6 +209,11 @@ impl Workbench {
             .map(|(range, _)| (range, typed.to_owned()))
             .collect::<Vec<_>>();
         edits::overtype(&text, &mut spans);
+        let mut replaced = spans
+            .iter()
+            .map(|(range, typed)| (range.clone(), typed.len()))
+            .collect::<Vec<_>>();
+        replaced.sort_by_key(|(range, _)| range.start);
         editor.update(cx, |state, cx| {
             if let [(range, _)] = spans.as_slice() {
                 let rope = state.text();
@@ -215,18 +226,8 @@ impl Workbench {
                 state.replace_text_in_range(None, typed, w, cx);
             }
         });
+        tracked::note(editor, document::Tracked::new(replaced), cx);
         true
-    }
-
-    /// Overtype mode covers pasted text as well, unless a setting says not to.
-    pub(super) fn overtypes_paste(&self, editor: &Entity<EditorState>, cx: &App) -> bool {
-        self.overtypes(editor, cx)
-            && self.typing_target(editor).is_some_and(|target| {
-                let path = target.path.as_deref();
-                self.settings
-                    .at(path, "editor.overtypeOnPaste", &target.language)
-                    != false
-            })
     }
 
     pub(super) fn toggle_overtype(&mut self, cx: &mut Context<Self>) {
@@ -243,7 +244,8 @@ struct Interceptor {
     owner: WeakEntity<Workbench>,
 }
 
-/// Text input for one editor, by way of an extension or overtype mode.
+/// Text input for one editor, by way of an extension, the rules for pairs or
+/// overtype mode.
 pub(super) fn interceptor(
     editor: &Entity<EditorState>,
     owner: WeakEntity<Workbench>,
@@ -263,25 +265,34 @@ impl Interceptor {
             .unwrap_or(false)
     }
 
-    /// Take back the text an input method shows while it is composing.
-    fn end_preview(&mut self, w: &mut Window, cx: &mut App) -> Option<String> {
+    /// The text an input method shows while it is composing.
+    fn preview(&mut self, w: &mut Window, cx: &mut App) -> Option<String> {
         let range = self.inner.marked_text_range(w, cx)?;
-        let text = self.inner.text_for_range(range, &mut None, w, cx);
+        self.inner.text_for_range(range, &mut None, w, cx)
+    }
+
+    /// Take back what an input method shows.
+    fn end_preview(&mut self, w: &mut Window, cx: &mut App) -> Option<String> {
+        let text = self.preview(w, cx);
+        self.inner.marked_text_range(w, cx)?;
         self.inner
             .replace_and_mark_text_in_range(None, "", None, w, cx);
         self.inner.unmark_text(w, cx);
         text
     }
 
-    fn overtypes(&self, cx: &App) -> bool {
+    /// Whether some text can do more than appear at the cursors.
+    fn is_special(&self, text: &str, cx: &App) -> bool {
         self.owner
-            .read_with(cx, |app, cx| app.overtypes(&self.editor, cx))
+            .read_with(cx, |app, cx| {
+                app.overtypes(&self.editor, cx) || app.is_half_of_pair(&self.editor, text)
+            })
             .unwrap_or(false)
     }
 
-    fn overtype(&self, text: &str, w: &mut Window, cx: &mut App) -> bool {
+    fn take(&self, text: &str, w: &mut Window, cx: &mut App) -> bool {
         self.owner
-            .update(cx, |app, cx| app.overtype(&self.editor, text, w, cx))
+            .update(cx, |app, cx| app.take_typed(&self.editor, text, w, cx))
             .unwrap_or(false)
     }
 
@@ -313,9 +324,9 @@ impl InputHandler for Interceptor {
             if self.send(commands(text, caret, replaced, composed), cx) {
                 return;
             }
-        } else if self.overtypes(cx) {
+        } else if self.is_special(text, cx) {
             let composed = self.end_preview(w, cx).is_some();
-            if (composed || range.is_none()) && self.overtype(text, w, cx) {
+            if (composed || range.is_none()) && self.take(text, w, cx) {
                 return;
             }
             let range = range.filter(|_| !composed);
@@ -346,12 +357,13 @@ impl InputHandler for Interceptor {
 
     fn unmark_text(&mut self, w: &mut Window, cx: &mut App) {
         let read = self.is_read(cx);
-        if (read || self.overtypes(cx))
+        let preview = self.preview(w, cx);
+        if preview.is_some_and(|text| read || self.is_special(&text, cx))
             && let Some(text) = self.end_preview(w, cx)
         {
             if read {
                 self.send(commands(&text, 0, None, true), cx);
-            } else if !self.overtype(&text, w, cx) {
+            } else if !self.take(&text, w, cx) {
                 self.inner.replace_text_in_range(None, &text, w, cx);
             }
             return;
@@ -442,31 +454,23 @@ impl InputHandler for Interceptor {
     }
 }
 
-impl Workbench {
-    /// Paint nothing, but take over text input after the editor asked for it.
-    /// GPUI gives the platform the handler that was registered last.
-    pub(super) fn typing_layer(
-        &self,
-        state: &Entity<EditorState>,
-        cx: &Context<Self>,
-    ) -> Option<impl IntoElement + use<>> {
-        if !self.typing.intercepts() {
-            return None;
-        }
-        let (editor, owner) = (state.clone(), cx.weak_entity());
-        Some(
-            gpui::canvas(
-                |_, _, _| (),
-                move |bounds, _, w, cx| {
-                    let bounds = editor.read(cx).text_bounds().unwrap_or(bounds);
-                    let handler = interceptor(&editor, owner, bounds);
-                    w.handle_input(&editor.focus_handle(cx), handler, cx);
-                },
-            )
-            .absolute()
-            .size_0(),
-        )
-    }
+/// Paint nothing, but take over text input after the editor asked for it. GPUI
+/// gives the platform the handler that was registered last.
+pub(super) fn layer(
+    editor: &Entity<EditorState>,
+    owner: WeakEntity<Workbench>,
+) -> impl IntoElement + use<> {
+    let editor = editor.clone();
+    gpui::canvas(
+        |_, _, _| (),
+        move |bounds, _, w, cx| {
+            let bounds = editor.read(cx).text_bounds().unwrap_or(bounds);
+            let handler = interceptor(&editor, owner, bounds);
+            w.handle_input(&editor.focus_handle(cx), handler, cx);
+        },
+    )
+    .absolute()
+    .size_0()
 }
 
 #[cfg(test)]

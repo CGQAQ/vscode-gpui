@@ -14,7 +14,7 @@ A bracket line replaces an indentation guide in the same place.
 
 ## Close a bracket once
 
-When you type an opening bracket, the closing one is added after the cursor. This does not happen if a later closing bracket has no partner yet. Typing `(` in front of a single `)` gives `()`, not `())`. Set `editor.autoClosingBrackets` to `always` to add one every time.
+When you type an opening bracket, the closing one is added after [every cursor](line-commands.md#indentation-and-brackets). This does not happen if a later closing bracket has no partner yet. Typing `(` in front of a single `)` gives `()`, not `())`. Set `editor.autoClosingBrackets` to `always` to add one every time.
 
 ## Settings
 

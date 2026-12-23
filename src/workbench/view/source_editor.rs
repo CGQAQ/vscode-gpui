@@ -156,7 +156,10 @@ impl Workbench {
             .child(pointer::after(&self.pointer, state, mouse, text))
             .child(self.motion.area(self.settings.editor_wheel(path, language)))
             .child(lines::over(state, lines, letters.clone()))
-            .children(self.typing_layer(state, cx))
+            .children(
+                self.typing_target(state)
+                    .map(|_| typing::layer(state, cx.weak_entity())),
+            )
             .children(review)
             .children(self.comment_layer(state, cx))
             .children(self.inset_layer(state, cx))

@@ -336,7 +336,7 @@ impl Workbench {
         self.comment_syntax.clear();
         self.bracket_pairs.clear();
         self.language_rules.set(Default::default());
-        self.refresh_closing_pairs(cx);
+        self.brackets.forget_rules();
         self.typing.set(Vec::new());
         self.contributions.set(None, cx);
         self.contributed_themes.clear();
@@ -734,7 +734,7 @@ impl Workbench {
                 } else {
                     self.comment_syntax.remove(&language_id);
                 }
-                self.refresh_closing_pairs(cx);
+                self.brackets.forget_rules();
             }
             Event::TypingOverrides { ids } => {
                 self.typing.set(ids);
@@ -751,7 +751,7 @@ impl Workbench {
             Event::LanguageRules { language_id, rules } => {
                 self.language_rules
                     .change(language_id, rules.map(|rules| *rules));
-                self.refresh_closing_pairs(cx);
+                self.brackets.forget_rules();
             }
             Event::LanguageBrackets { language_id, brackets } => {
                 if let Some(pairs) = brackets {
@@ -787,7 +787,7 @@ impl Workbench {
                 self.comment_syntax = comments;
                 self.bracket_pairs = brackets;
                 self.language_rules.set(rules);
-                self.refresh_closing_pairs(cx);
+                self.brackets.forget_rules();
                 if self.side_visible(Sidebar::Git) {
                     self.send(json!({"type":"scm", "op":"open"}));
                 }

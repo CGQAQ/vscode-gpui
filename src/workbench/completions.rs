@@ -45,7 +45,11 @@ pub(super) struct Typing {
 }
 
 impl CompletionProvider for Typing {
-    fn is_completion_trigger(&self, start: usize, text: &str, _: &mut App) -> bool {
+    fn is_completion_trigger(&self, start: usize, text: &str, cx: &mut App) -> bool {
+        let text = auto_indent::pairs::typed_part(text, cx);
+        if text.is_empty() {
+            return false;
+        }
         if let Some(last) = text.chars().last() {
             self.end.set(Some(last));
         }

@@ -400,10 +400,8 @@ impl Workbench {
                         continue;
                     }
                     let old = document::Before::editor(editor.read(cx));
-                    if !self.overtype(&editor, part, w, cx) {
-                        editor.update(cx, |state, cx| {
-                            state.replace_text_in_range(None, part, w, cx);
-                        });
+                    if !self.take_typed(&editor, part, w, cx) {
+                        self.type_plain(&editor, part, w, cx);
                     }
                     let mut chars = part.chars();
                     if let (Some(typed), None) = (chars.next(), chars.next()) {
@@ -424,18 +422,20 @@ impl Workbench {
                     .at(path, "editor.wordSeparators", language)
                     .as_str()
                     .unwrap_or(cursor_motion::words::DEFAULT_SEPARATORS);
-                edits::delete(
-                    ranges
-                        .iter()
-                        .map(|(range, _)| {
-                            if range.is_empty() {
-                                delete.range(&text, range.start, separators)
-                            } else {
-                                range.clone()
-                            }
-                        })
-                        .collect(),
-                )
+                let separators = separators.to_owned();
+                let deleted = |item: &(Range<usize>, bool)| {
+                    let caret = vec![item.clone()];
+                    let pair = delete
+                        .is_word_left()
+                        .then(|| self.pairs_to_delete(&editor, &caret, cx))
+                        .flatten();
+                    match pair.and_then(|pairs| pairs.into_iter().next()) {
+                        Some(pair) => pair,
+                        None if item.0.is_empty() => delete.range(&text, item.0.start, &separators),
+                        None => item.0.clone(),
+                    }
+                };
+                edits::delete(ranges.iter().map(deleted).collect())
             }
             Action::Edit(Edit::Cut) => {
                 clipboard::cut(&text, &ranges, self.clipboard_rules(&editor))
@@ -459,8 +459,7 @@ impl Workbench {
                     return false;
                 }
                 let rules = self.clipboard_rules(&editor);
-                let over = self.overtypes_paste(&editor, cx);
-                let change = clipboard::pasted(&text, &ranges, &new, rules, over);
+                let change = clipboard::pasted(&text, &ranges, &new, rules);
                 added = match change.edits.as_slice() {
                     [(range, text)] if ranges.len() == 1 => {
                         Some(range.start..range.start + text.len())

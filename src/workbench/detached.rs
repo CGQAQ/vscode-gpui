@@ -4,7 +4,6 @@
 use super::*;
 use gpui::{AnyWindowHandle, App, Bounds, Subscription, WindowBounds, WindowOptions, px, size};
 use linked::Position;
-use std::rc::Rc;
 
 mod placement;
 #[cfg(feature = "smoke")]
@@ -66,7 +65,7 @@ struct Link {
     // Last text known to be identical on both sides. Only one side may
     // advance independently. Never overwrite a pending IME or editor edit.
     shared: SharedString,
-    _changes: Subscription,
+    _changes: [Subscription; 2],
     _composition: Subscription,
     _source_composition: Subscription,
 }
@@ -319,23 +318,13 @@ impl Workbench {
                 }) else {
                     return false;
                 };
-                let typing = completions::Typing::attach(&input, cx);
-                let before = document::Before::editor;
-                let last = Rc::new(std::cell::RefCell::new(before(input.read(cx))));
-                let old = last.clone();
+                let (typing, edits) = auto_indent::Follower::attach(&input, cx);
                 let typed = typing.clone();
                 let changes =
                     cx.subscribe_in(&input, w, move |app, input, event: &InputEvent, w, cx| {
                         match event {
                             InputEvent::Change => {
-                                app.replayed(input, cx);
-                                app.take_line_break(input);
-                                let new = before(input.read(cx));
-                                let text = new.text.clone();
-                                let old = old.replace(new);
-                                if let Some((_, ch)) = typing.take() {
-                                    app.after_typing(input, &old, &text, ch, w, cx);
-                                }
+                                typing.changed(app, input, w, cx);
                                 app.pull_input(id, w, cx);
                             }
                             InputEvent::Blur => {
@@ -347,18 +336,12 @@ impl Workbench {
                 // Unmarking or cancelling an IME can finish without an
                 // additional text change. No string allocation on cursor blink.
                 let mut composing = false;
-                let mut selections = input.read(cx).selections();
                 let composition = cx.observe_in(&input, w, move |app, input, w, cx| {
                     let current = input.read(cx).is_composing();
                     if std::mem::replace(&mut composing, current) && !current {
                         app.pull_input(id, w, cx);
                     }
-                    if !current && selections != input.read(cx).selections() {
-                        selections = input.read(cx).selections();
-                        // A typed character still needs the state before it.
-                        if !typed.pending() {
-                            last.replace(before(input.read(cx)));
-                        }
+                    if typed.observed(&input, cx) {
                         app.sync_detached_selection(id, cx);
                     }
                 });
@@ -381,7 +364,7 @@ impl Workbench {
                     input,
                     shared,
                     active,
-                    _changes: changes,
+                    _changes: [edits, changes],
                     _composition: composition,
                     _source_composition: source_composition,
                 });

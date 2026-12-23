@@ -3,7 +3,7 @@ use crate::workbench::view::{cursor_layer, lines, notebook_button, pointer, sele
 use gpui::{Div, Stateful, div, px, rgb};
 use gpui_kit::component::{
     Sizable,
-    input::{Editor, Enter, RopeExt},
+    input::{self, Editor, RopeExt},
 };
 use preview::Output;
 
@@ -261,6 +261,37 @@ impl Notebook {
                     brackets: app.brackets.of(cell.editor.entity_id()).cloned(),
                     has_link: std::rc::Rc::new(|_, _| false),
                 };
+                let keys = pointer::keys(&app.pointer, &cell.editor, div())
+                    .capture_action({
+                        let enter = app.editor_key_handler(&cell.editor, Workbench::enter, cx);
+                        move |key: &input::Enter, w, cx| {
+                            if key.secondary {
+                                cx.propagate();
+                            } else {
+                                enter(key, w, cx);
+                            }
+                        }
+                    })
+                    .capture_action(app.editor_key_handler::<input::IndentInline>(
+                        &cell.editor,
+                        Workbench::tab,
+                        cx,
+                    ))
+                    .capture_action(app.editor_key_handler::<input::Backspace>(
+                        &cell.editor,
+                        Workbench::backspace,
+                        cx,
+                    ))
+                    .capture_action(app.editor_key_handler::<input::Undo>(
+                        &cell.editor,
+                        Workbench::replays,
+                        cx,
+                    ))
+                    .capture_action(app.editor_key_handler::<input::Redo>(
+                        &cell.editor,
+                        Workbench::replays,
+                        cx,
+                    ));
                 div()
                     .id(("cell", cell.handle))
                     .mb(px(14.))
@@ -279,10 +310,10 @@ impl Notebook {
                             .p(px(6.))
                             .child(
                                 clipboard::actions(
-                                    pointer::keys(&app.pointer, &cell.editor, div()),
+                                    keys,
                                     &cell.editor,
                                     &app.pointer,
-                                    app.settings.clipboard(path, &cell.language, tab_size),
+                                    app.clipboard(path, &cell.language, tab_size),
                                 )
                                 .relative()
                                 .size_full()
@@ -306,6 +337,7 @@ impl Notebook {
                                         .line_height(px(metrics.height))
                                         .text_color(rgb(colors.text)),
                                 )
+                                .child(typing::layer(&cell.editor, cx.weak_entity()))
                                 .child(pointer::after(&app.pointer, &cell.editor, mouse, text))
                                 .children(cursor_layer::layer(
                                     &cell.editor,
@@ -384,7 +416,7 @@ impl Notebook {
             .flex_1()
             .min_h_0()
             .text_size(px(13.))
-            .capture_action(cx.listener(|app, action: &Enter, window, cx| {
+            .capture_action(cx.listener(|app, action: &input::Enter, window, cx| {
                 if action.shift {
                     cx.stop_propagation();
                     window.prevent_default();

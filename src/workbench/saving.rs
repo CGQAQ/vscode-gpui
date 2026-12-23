@@ -177,7 +177,7 @@ impl Workbench {
 
     pub(super) fn apply_settings(&mut self, cx: &mut Context<Self>) {
         self.refresh_preferences(cx);
-        self.refresh_closing_pairs(cx);
+        self.brackets.forget_rules();
         self.refresh_blinking(cx);
         self.sync_debug_markers(cx);
         self.sync_diagnostics(cx);
@@ -245,6 +245,12 @@ impl Workbench {
                 Tab::Virtual(doc) => {
                     let size = self.settings.tab_size(None, &doc.language);
                     doc.editor.update(cx, |s, cx| s.set_tab_size(size, cx));
+                }
+                Tab::Notebook(book) => {
+                    for (cell, language) in book.code() {
+                        let size = self.settings.tab_size(book.path.as_deref(), language);
+                        cell.update(cx, |s, cx| s.set_tab_size(size, cx));
+                    }
                 }
                 _ => {}
             }

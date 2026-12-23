@@ -369,7 +369,6 @@ pub(super) async fn run(
     // The editor's own paste would read what the user copied.
     view.downgrade()
         .update_in(cx, |app, w, cx| {
-            assert!(!app.overtypes_paste(&editor, cx));
             assert!(app.editor_command("paste", &json!({"text":"é1"}), false, w, cx));
         })
         .unwrap();

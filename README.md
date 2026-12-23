@@ -744,7 +744,7 @@ Search the Command Palette for **Delete Word**, **Move Selected Text Left** and 
 
 New lines, closing brackets and moved lines take the indentation of the block they are in, following the [language's own rules](docs/line-commands.md#indentation-and-brackets). Press **Enter** inside `{}` to open the block, or inside a `/** */` comment to continue it. **Tab** on a blank line goes straight to the block's indentation, and **Backspace** in front of a line's text removes one step.
 
-Select some text and type a bracket or quote to surround it. To indent existing lines again, run **Reindent Lines** or **Reindent Selected Lines** from the Command Palette.
+An opening bracket or quote also gets its [other half](docs/line-commands.md#indentation-and-brackets) at every cursor. Select some text and type one to surround it. To indent existing lines again, run **Reindent Lines** or **Reindent Selected Lines** from the Command Palette.
 
 Search Settings for **Auto Indent**, **Auto Closing** or **Auto Surround** to change this. Set `editor.autoIndent` to `keep` to copy the line above, or to `none` to start every line at the margin.
 
@@ -752,7 +752,7 @@ Search Settings for **Auto Indent**, **Auto Closing** or **Auto Surround** to ch
 
 Press **Insert** on Windows and Linux or **⌘⌥O** on macOS to switch to overtype mode. Each character you type then replaces the next one, up to the end of the line. The status bar shows **OVR**. Click it or press the key again to go back. Pasting replaces text too, unless you set `editor.overtypeOnPaste` to `false`. **Enter** and new pairs such as `()` still insert.
 
-The cursor becomes a block in overtype mode. Search Settings for **Cursor** to choose another shape, a wider line or a cursor that does not blink. A [separate window](#move-a-file-into-another-window) keeps the usual cursor and always inserts.
+The cursor becomes a block in overtype mode, also in [separate windows](#move-a-file-into-another-window) and notebook cells. Search Settings for **Cursor** to choose another shape, a wider line or a cursor that does not blink.
 
 ## Navigate with the minimap
 

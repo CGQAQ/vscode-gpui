@@ -93,6 +93,34 @@ impl Tracked {
         Self(edits.collect())
     }
 
+    /// Replacements that follow one another, each in the text that the one
+    /// before has left. Those that touch become one.
+    pub fn sequence(edits: impl IntoIterator<Item = (Range<usize>, usize)>) -> Self {
+        let mut all = Vec::<Edit>::new();
+        for (range, length) in edits {
+            let first = all.partition_point(|edit| edit.new.end < range.start);
+            let last = all.partition_point(|edit| edit.new.start <= range.end);
+            let (mut old, mut new) = (range.clone(), range.clone());
+            if first < last {
+                let (a, b) = (&all[first], &all[last - 1]);
+                new = a.new.start.min(range.start)..b.new.end.max(range.end);
+                old = a.old.start - (a.new.start - new.start)..b.old.end + new.end - b.new.end;
+            } else if let Some(before) = first.checked_sub(1).map(|i| &all[i]) {
+                let back = |at: usize| before.old.end + at - before.new.end;
+                old = back(range.start)..back(range.end);
+            }
+            let shift = |at: usize| at + length - range.len();
+            new.end = shift(new.end);
+            for later in &mut all[last..] {
+                later.new = shift(later.new.start)..shift(later.new.end);
+            }
+            let stays = true;
+            all.splice(first..last, [Edit { old, new, stays }]);
+        }
+        all.retain(|edit| edit.old != edit.new || !edit.old.is_empty());
+        Self(all)
+    }
+
     /// Whether the text outside of the edits is the same.
     pub fn fits(&self, old: &str, new: &str) -> bool {
         let (mut last, mut last_new) = (0, 0);
@@ -164,6 +192,18 @@ impl Tracked {
             }
         });
         spans.collect()
+    }
+
+    /// How much longer the text is now.
+    pub fn growth(&self) -> isize {
+        let growth = |edit: &Edit| edit.new.len() as isize - edit.old.len() as isize;
+        self.0.iter().map(growth).sum()
+    }
+
+    /// How much text these edits replace and insert.
+    pub fn size(&self) -> usize {
+        let size = |edit: &Edit| edit.old.len() + edit.new.len();
+        self.0.iter().map(size).sum()
     }
 
     /// Everything between the first and the last edit.
@@ -369,6 +409,53 @@ mod tests {
             [1, 2, 3, 5, 6].map(|at| cursor(&removed, at)),
             [1, 2, 2, 2, 3]
         );
+    }
+
+    #[test]
+    fn edits_in_a_row_become_edits_of_the_first_text() {
+        let run =
+            |old: &str, edits: &[(Range<usize>, &str)], expected: &[(Range<usize>, usize)]| {
+                let mut new = old.to_owned();
+                for (range, text) in edits {
+                    new.replace_range(range.clone(), text);
+                }
+                let edits = edits
+                    .iter()
+                    .map(|(range, text)| (range.clone(), text.len()));
+                let tracked = Tracked::sequence(edits);
+                assert_eq!(tracked, Tracked::new(expected.to_vec()), "{old} to {new}");
+                assert!(tracked.fits(old, &new), "{old} to {new}");
+            };
+        // From the first to the last, and back.
+        run(
+            "a(x) b(x)",
+            &[(2..3, ""), (6..7, "")],
+            &[(2..3, 0), (7..8, 0)],
+        );
+        run(
+            "a(x) b(x)",
+            &[(7..8, ""), (2..3, "")],
+            &[(2..3, 0), (7..8, 0)],
+        );
+        // Letters that were typed one by one at two places.
+        run(
+            "ab",
+            &[(2..2, "x"), (1..1, "x"), (4..4, "y"), (2..2, "y")],
+            &[(1..1, 2), (2..2, 2)],
+        );
+        run(
+            "axybxy",
+            &[(5..6, ""), (2..3, ""), (3..4, ""), (1..2, "")],
+            &[(1..3, 0), (4..6, 0)],
+        );
+        // One that covers those before it, and one that takes them back.
+        run(
+            "abcdef",
+            &[(1..2, "XX"), (4..5, ""), (2..5, "-")],
+            &[(1..5, 2)],
+        );
+        run("abc", &[(1..1, "x"), (1..2, "")], &[]);
+        run("abc", &[], &[]);
     }
 
     #[test]

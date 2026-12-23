@@ -1,6 +1,6 @@
 //! Edit text without losing what belongs to it: every cursor, the folds, what
 //! extensions have decorated and the place in the file.
-use super::*;
+use super::{auto_indent::pairs, *};
 use document::{Ranges, Tracked};
 use gpui::{App, EntityId, Global, Pixels, WeakEntity};
 use gpui_kit::component::input::{FoldRange, InputEditsEvent, Rope, RopeExt};
@@ -27,7 +27,13 @@ pub(super) enum Keep {
 struct Trail(Option<(EntityId, Tracked, Rope)>);
 impl Global for Trail {}
 
+/// Say how the text of an editor just changed, before the editor reports it.
 pub(super) fn note(editor: &Entity<EditorState>, edits: Tracked, cx: &mut App) {
+    pairs::follow(editor, &edits, false, cx);
+    leave(editor, edits, cx);
+}
+
+fn leave(editor: &Entity<EditorState>, edits: Tracked, cx: &mut App) {
     let text = editor.read(cx).text().clone();
     cx.set_global(Trail(Some((editor.entity_id(), edits, text))));
 }
@@ -51,6 +57,8 @@ fn is_same(a: &Rope, b: &Rope) -> bool {
 struct Before {
     editor: EntityId,
     text: Rope,
+    /// The edits so far. The editor reports each cursor on its own.
+    edits: Vec<(Range<usize>, usize)>,
     folds: Folds,
     marks: decorations::Marks,
 }
@@ -121,14 +129,26 @@ pub(super) fn remember(
     });
 }
 
+/// Collect the edits of a step that is undone or redone. None if this is
+/// something else, and whether that was the last one.
+fn collect(editor: &Entity<EditorState>, event: &InputEditsEvent, cx: &mut App) -> Option<bool> {
+    let text = editor.read(cx).text().clone();
+    let step = cx.default_global::<Step>().0.as_mut();
+    let step = step.filter(|step| step.editor == editor.entity_id())?;
+    let edits = event.edits().iter().map(|(edit, _)| {
+        let old = edit.start_byte..edit.old_end_byte;
+        (old, edit.new_end_byte - edit.start_byte)
+    });
+    step.edits.extend(edits);
+    let last = event.edits().last();
+    Some(last.is_none_or(|(_, last)| is_same(last, &text)))
+}
+
 /// Put cursors and folds back after a step. Returns what it changed and the
 /// marks.
 fn settle(editor: &Entity<EditorState>, cx: &mut App) -> Option<(Tracked, decorations::Marks)> {
-    let step = cx.default_global::<Step>();
-    if step.0.as_ref()?.editor != editor.entity_id() {
-        return None;
-    }
-    let before = step.0.take()?;
+    const MOST_EDITS: usize = 4000;
+    let before = cx.default_global::<Step>().0.take()?;
     let (old, new) = (before.text.to_string(), editor.read(cx).value());
     if old == *new {
         return None;
@@ -136,7 +156,15 @@ fn settle(editor: &Entity<EditorState>, cx: &mut App) -> Option<(Tracked, decora
     let text = editor.read(cx).text().clone();
     let steps = cx.default_global::<Memory>();
     let ranges = steps.find(editor.entity_id(), &before.text, &text);
-    let edits = Tracked::between(&old, &new);
+    let mut edits = Tracked::between(&old, &new);
+    if before.edits.len() <= MOST_EDITS {
+        // The editor knows each place, unless it has replaced all of them at
+        // once.
+        let reported = Tracked::sequence(before.edits);
+        if reported.size() < edits.size() && reported.fits(&old, &new) {
+            edits = reported;
+        }
+    }
     editor.update(cx, |state, cx| {
         if let Some(ranges) = ranges {
             state.set_selections(ranges, cx);
@@ -356,12 +384,24 @@ impl Workbench {
         let before = Before {
             editor: editor.entity_id(),
             text: state.text().clone(),
+            edits: Vec::new(),
             folds: Folds::capture(state),
             marks: self.decorations.marks(editor, cx),
         };
         cx.set_global(Step(Some(before)));
         // There can be nothing to undo. Events of the editor come first.
         cx.defer(|cx| cx.defer(|cx| cx.set_global(Step::default())));
+    }
+
+    /// The same as a key handler, which leaves the key to the editor.
+    pub(super) fn replays(
+        &mut self,
+        editor: &Entity<EditorState>,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.before_replay(editor, cx);
+        false
     }
 
     /// Hear from the editor what it changed itself.
@@ -371,22 +411,31 @@ impl Workbench {
         event: &InputEditsEvent,
         cx: &mut App,
     ) {
-        if !self.replayed(editor, cx)
-            && !is_noted(editor, event, cx)
-            && let Some(edits) = reported(event)
-        {
-            note(editor, edits, cx);
+        if let Some(is_last) = collect(editor, event, cx) {
+            if is_last {
+                self.replayed(editor, cx);
+            }
+            return;
+        }
+        let last = event.edits().last().map(|(_, text)| text);
+        let is_followed = last.is_some_and(|text| pairs::is_followed(editor, text, cx));
+        if is_followed || is_noted(editor, event, cx) {
+            return;
+        }
+        if let Some(edits) = reported(event) {
+            pairs::follow(editor, &edits, true, cx);
+            leave(editor, edits, cx);
+        } else {
+            pairs::forget(editor, cx);
         }
     }
 
-    /// Put back what undoing or redoing a step has disturbed, if this was one.
-    pub(super) fn replayed(&mut self, editor: &Entity<EditorState>, cx: &mut App) -> bool {
-        let Some((edits, marks)) = settle(editor, cx) else {
-            return false;
-        };
-        self.decorations
-            .follow(editor, marks, &edits, &self.themes, cx);
-        true
+    /// Put back what undoing or redoing a step has disturbed.
+    fn replayed(&mut self, editor: &Entity<EditorState>, cx: &mut App) {
+        if let Some((edits, marks)) = settle(editor, cx) {
+            self.decorations
+                .follow(editor, marks, &edits, &self.themes, cx);
+        }
     }
 
     /// Edit a document, and keep what extensions have decorated in it. The

@@ -254,6 +254,7 @@ impl Workbench {
                 let mut state = EditorState::new(window, cx)
                     .language(document::highlighter(&language_id))
                     .indent_guides(false)
+                    .auto_close(false)
                     .soft_wrap(self.wrap)
                     .tab_size(self.settings.tab_size(None, &language_id))
                     .default_value(text.clone());
@@ -269,6 +270,7 @@ impl Workbench {
             let typing = completions::Typing::attach(&editor, cx);
             let typed = typing.clone();
             let observer = cx.observe(&editor, move |app, editor, cx| {
+                auto_indent::pairs::check(&editor, cx);
                 if let Some(ix) = app
                     .tabs
                     .iter()

@@ -290,6 +290,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = selecting_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_PAIRS_PROBE").is_some() {
+        let launch = pairs_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_TRACKING_PROBE").is_some() {
         let launch = tracking_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1327,6 +1331,8 @@ mod minimap_probe;
 mod multi_highlight_probe;
 #[path = "smoke/offline_rollback.rs"]
 mod offline_rollback;
+#[path = "smoke/pairs.rs"]
+mod pairs_probe;
 #[path = "smoke/panel_icon.rs"]
 mod panel_icon_probe;
 #[path = "smoke/places.rs"]
@@ -1836,6 +1842,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_SELECTING_PROBE").is_some() {
         selecting_probe::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_PAIRS_PROBE").is_some() {
+        pairs_probe::exercise(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_TRACKING_PROBE").is_some() {

@@ -14,7 +14,7 @@ const toggles = new Set([
   'editor.columnSelection', 'editor.dragAndDrop', 'editor.scrollOnMiddleClick', 'editor.doubleClickSelectsBlock',
   'editor.roundedSelection', 'editor.selectionHighlight', 'editor.selectionHighlightMultiline',
   'editor.smartSelect.selectLeadingAndTrailingWhitespace', 'editor.smartSelect.selectSubwords',
-  'editor.emptySelectionClipboard', 'editor.autoIndentOnPaste', 'editor.autoIndentOnPasteWithinString',
+  'editor.emptySelectionClipboard', 'editor.autoIndentOnPaste', 'editor.autoIndentOnPasteWithinString', 'editor.useTabStops',
   'editor.renderLineHighlightOnlyWhenFocus', 'editor.glyphMargin', 'editor.foldingHighlight', 'editor.foldingImportsByDefault',
   'editor.unfoldOnClickAfterEndOfLine', 'editor.showUnused', 'editor.showDeprecated',
   'editor.hideCursorInOverviewRuler', 'workbench.list.smoothScrolling', 'terminal.integrated.smoothScrolling', 'editor.mouseWheelZoom', 'terminal.integrated.mouseWheelZoom',
@@ -93,7 +93,12 @@ const ranges = new Map([
   ['editor.occurrencesHighlightDelay', [0, 10000]], ['editor.wordWrapColumn', [1, 1000]],
 ]);
 const weights = ['normal', 'bold', ...[1, 2, 3, 4, 5, 6, 7, 8, 9].flatMap(n => [n * 100, String(n * 100)])];
+const closing = ['always', 'languageDefined', 'beforeWhitespace', 'never'];
 const variants = new Map([
+  ['editor.autoIndent', ['none', 'keep', 'brackets', 'advanced', 'full']],
+  ['editor.autoClosingBrackets', closing], ['editor.autoClosingQuotes', closing], ['editor.autoClosingComments', closing],
+  ['editor.autoClosingOvertype', ['always', 'auto', 'never']], ['editor.autoClosingDelete', ['always', 'auto', 'never']],
+  ['editor.autoSurround', ['languageDefined', 'quotes', 'brackets', 'never']],
   ['editor.fontWeight', weights], ['terminal.integrated.fontWeight', weights], ['terminal.integrated.fontWeightBold', weights],
   ['editor.fontLigatures', [true, false]], ['editor.fontVariations', [true, false]],
   ['editor.lineNumbers', ['off', 'on', 'relative', 'interval']],

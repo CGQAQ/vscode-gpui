@@ -17,15 +17,18 @@ pub(super) struct Rules {
     lines: bool,
     /// Lines go to as many cursors, and columns stay columns.
     spread: bool,
+    /// Pasted text replaces what follows the cursor.
+    over: bool,
     tab_size: usize,
 }
 
-impl settings::Settings {
+impl Workbench {
     pub(super) fn clipboard(&self, path: Option<&Path>, language: &str, tab_size: usize) -> Rules {
-        let get = |key| self.at(path, key, language);
+        let get = |key| self.settings.at(path, key, language);
         Rules {
             lines: get("editor.emptySelectionClipboard") != false,
             spread: get("editor.multiCursorPaste") != "full",
+            over: self.typing.overtype && get("editor.overtypeOnPaste") != false,
             tab_size,
         }
     }
@@ -115,13 +118,13 @@ pub(super) fn cut(text: &str, ranges: &Ranges, rules: Rules) -> Change {
 
 /// Insert text at every cursor. Text copied from as many places goes back one
 /// piece per cursor, and a copied whole line goes above the caret's line.
-pub(super) fn pasted(text: &str, ranges: &Ranges, new: &Text, rules: Rules, over: bool) -> Change {
+pub(super) fn pasted(text: &str, ranges: &Ranges, new: &Text, rules: Rules) -> Change {
     let count = ranges.len();
     let lines = new.text.strip_suffix('\n').unwrap_or(&new.text);
     let lines = lines.split('\n').collect::<Vec<_>>();
     if let ([(range, _)], true, true) = (ranges.as_slice(), new.block, rules.spread) {
         let lines = new.text.split('\n').collect::<Vec<_>>();
-        return block(text, range, &lines, rules.tab_size, over);
+        return block(text, range, &lines, rules);
     }
     let is_own = count > 1 && new.each.len() == count;
     let is_line =
@@ -147,7 +150,7 @@ pub(super) fn pasted(text: &str, ranges: &Ranges, new: &Text, rules: Rules, over
         }
         spans[i] = (range, piece.to_owned());
     }
-    if over && !is_line {
+    if rules.over && !is_line {
         edits::overtype(text, &mut spans);
     }
     let mut change = edits::insert(spans, true);
@@ -159,7 +162,8 @@ pub(super) fn pasted(text: &str, ranges: &Ranges, new: &Text, rules: Rules, over
 
 /// The first line goes to the selection and the others below it. All of them
 /// become as wide as the widest, so that text behind them stays in line.
-fn block(text: &str, range: &Range<usize>, lines: &[&str], tab: usize, over: bool) -> Change {
+fn block(text: &str, range: &Range<usize>, lines: &[&str], rules: Rules) -> Change {
+    let tab = rules.tab_size;
     let first = edits::line(text, range.start).start;
     let column = columns::visible(&text[first..range.start], tab);
     let margin = " ".repeat(column);
@@ -190,7 +194,7 @@ fn block(text: &str, range: &Range<usize>, lines: &[&str], tab: usize, over: boo
         };
         spans.push((at..at, " ".repeat(gap) + &fill(line)));
     }
-    if over {
+    if rules.over {
         edits::overtype(text, &mut spans);
     }
     let mut change = edits::insert(spans, true);
@@ -321,7 +325,7 @@ pub(super) fn actions(
             if let Some(new) = read(rules, cx).filter(|_| is_open(&editor, cx)) {
                 let state = editor.read(cx);
                 let (text, ranges) = (state.value(), state.selections());
-                apply(&editor, pasted(&text, &ranges, &new, rules, false), w, cx);
+                apply(&editor, pasted(&text, &ranges, &new, rules), w, cx);
                 reveal(&editor, cx);
                 cx.stop_propagation();
             }
@@ -347,6 +351,7 @@ mod tests {
     const RULES: Rules = Rules {
         lines: true,
         spread: true,
+        over: false,
         tab_size: 4,
     };
 
@@ -432,7 +437,7 @@ mod tests {
                 line,
                 block: false,
             };
-            show(&text, pasted(&text, &ranges, &new, rules, false))
+            show(&text, pasted(&text, &ranges, &new, rules))
         };
         assert_eq!(run("a|b", "x\ny", &[], false, RULES), "ax\ny|b");
         assert_eq!(run("a|b|", "x\ny\n", &[], false, RULES), "ax|by|");
@@ -451,34 +456,32 @@ mod tests {
 
     #[test]
     fn columns_go_below_each_other() {
-        let run = |marked: &str, new: &str, rules, over| {
+        let run = |marked: &str, new: &str, rules| {
             let (text, ranges) = parse(marked);
             let new = Text {
                 text: new.into(),
                 block: true,
                 ..Default::default()
             };
-            show(&text, pasted(&text, &ranges, &new, rules, over))
+            show(&text, pasted(&text, &ranges, &new, rules))
         };
-        assert_eq!(
-            run("a|b\ncd\ne", "1\n23\n4", RULES, false),
-            "a1 b\nc23d\ne4 |"
-        );
+        assert_eq!(run("a|b\ncd\ne", "1\n23\n4", RULES), "a1 b\nc23d\ne4 |");
         // Short lines and the end of the file.
-        assert_eq!(run("abc|\n\nd", "1\n2", RULES, false), "abc1\n   2|\nd");
-        assert_eq!(run("ab|", "1\n2\n3", RULES, false), "ab1\n  2\n  3|");
-        assert_eq!(run("ab|\nc", "1\n2\n3", RULES, false), "ab1\nc 2\n  3|");
+        assert_eq!(run("abc|\n\nd", "1\n2", RULES), "abc1\n   2|\nd");
+        assert_eq!(run("ab|", "1\n2\n3", RULES), "ab1\n  2\n  3|");
+        assert_eq!(run("ab|\nc", "1\n2\n3", RULES), "ab1\nc 2\n  3|");
         // A tab is as wide as it looks.
-        assert_eq!(
-            run("\ta|b\n    cd", "1\n2", RULES, false),
-            "\ta1b\n    c2|d"
-        );
-        assert_eq!(run("a[b]c\nde", "1\n2", RULES, false), "a1c\nd2|e");
-        assert_eq!(run("a|bc\nde", "1\n2", RULES, true), "a1c\nd2|");
+        assert_eq!(run("\ta|b\n    cd", "1\n2", RULES), "\ta1b\n    c2|d");
+        assert_eq!(run("a[b]c\nde", "1\n2", RULES), "a1c\nd2|e");
+        let over = Rules {
+            over: true,
+            ..RULES
+        };
+        assert_eq!(run("a|bc\nde", "1\n2", over), "a1c\nd2|");
         let full = Rules {
             spread: false,
             ..RULES
         };
-        assert_eq!(run("a|b", "1\n2", full, false), "a1\n2|b");
+        assert_eq!(run("a|b", "1\n2", full), "a1\n2|b");
     }
 }

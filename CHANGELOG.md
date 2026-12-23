@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.360.0
+
+Brackets, quotes and comments now get their other half at every cursor. Before, this only worked with one. Type the closing character to move over it, or press Backspace between the two to delete both. The [guide to line commands](docs/line-commands.md#indentation-and-brackets) lists all settings.
+
+Choose with `editor.autoClosingOvertype` and `editor.autoClosingDelete` whether this happens always, never or only for characters the editor added.
+
+Each language now follows its own rules exactly. Typing `/**` in JavaScript or `f"` in Python adds the end, and CSS, SCSS and Less no longer share one list. The settings for brackets, quotes and comments no longer affect each other.
+
+Notebook cells and separate windows follow the same rules. Cells also indent new lines like files do, use your tab size and support overtype mode.
+
+Undo with several cursors now keeps folded code and decorations in place more precisely.
+
 ## 0.359.0
 
 Every cursor and selection now stays with its text when an extension, a formatter, a suggestion or another program changes the file. Before, some of them could end up in other lines. [Details](docs/line-commands.md#when-something-else-changes-the-file) are in the guide to line commands.

@@ -46,18 +46,21 @@ Enter, typed closing brackets, moved lines and **Reindent Lines** use the rules 
 
 Many languages, Python among them, only have Enter rules. **Reindent Lines** changes nothing where a language has no indentation patterns.
 
+Type an opening bracket, a quote or the start of a comment to add its other half at every cursor. Type the closing character to move over it, or press Backspace between the two to delete both. The editor remembers which ones it added until your cursor leaves them.
+
 | Setting | Values | Effect |
 | --- | --- | --- |
 | `editor.autoClosingBrackets`, `editor.autoClosingQuotes`, `editor.autoClosingComments` | `languageDefined`, `beforeWhitespace`, `always`, `never` | When typing one half of a pair adds the other |
+| `editor.autoClosingOvertype` | `auto`, `always`, `never` | Whether a typed closing character moves over the same one. `auto` does so for those the editor added |
+| `editor.autoClosingDelete` | `auto`, `always`, `never` | Whether Backspace and **Delete Word Left** delete both halves |
 | `editor.autoSurround` | `languageDefined`, `quotes`, `brackets`, `never` | Which characters go around a selection |
 | `editor.useTabStops` | `true`, `false` | Whether Backspace removes a whole step of indentation |
 
-This differs from VS Code in a few ways.
+All cursors get the other half, or none of them does. In front of a word or in a string, you see only what you type. These rules also cover untitled files, separate windows and notebook cells.
+
+This differs from VS Code in two ways.
 
 - When a typed character changes the indentation or surrounds a selection, the first Undo restores the text around it and the second removes the character.
-- If the three auto closing settings differ, the strictest one decides which character may follow a new pair.
-- Languages that share a grammar, such as CSS, SCSS and Less, share their closing pairs.
-- Closing pairs that need certain text before them are left out.
 - Scripts and styles inside HTML follow the HTML rules.
 
 A closing bracket is not added if one [without a partner](brackets.md) already follows. Pasted lines keep their indentation unless you turn on `editor.autoIndentOnPaste`. The [guide to copy and paste](copying.md#indent-pasted-code) explains it.
@@ -140,4 +143,5 @@ CODE_GPUI_LINE_COMMANDS_PROBE=1 cargo run --features smoke -- --smoke-test
 CODE_GPUI_EDITOR_COMMANDS_PROBE=1 cargo run --features smoke -- --smoke-test
 CODE_GPUI_AUTO_INDENT_PROBE=1 cargo run --features smoke -- --smoke-test
 CODE_GPUI_TYPING_PROBE=1 cargo run --features smoke -- --smoke-test
+CODE_GPUI_PAIRS_PROBE=1 cargo run --features smoke -- --smoke-test
 ```

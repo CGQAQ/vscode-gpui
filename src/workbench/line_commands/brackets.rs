@@ -203,11 +203,37 @@ pub(in crate::workbench) fn parse(language: &str, text: &str) -> Option<Tree> {
     )
 }
 
+/// Text that is not code.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::workbench) enum Literal {
+    Comment,
+    String,
+    Pattern,
+}
+
+impl Literal {
+    /// The name in a language configuration.
+    pub(in crate::workbench) fn name(self) -> &'static str {
+        match self {
+            Self::Comment => "comment",
+            Self::String => "string",
+            Self::Pattern => "regex",
+        }
+    }
+}
+
 pub(in crate::workbench) fn in_literal(
     tree: &Tree,
     span: &Range<usize>,
     literal_comment: bool,
 ) -> bool {
+    match literal(tree, span) {
+        Some(Literal::Comment) => !literal_comment,
+        kind => kind.is_some(),
+    }
+}
+
+pub(in crate::workbench) fn literal(tree: &Tree, span: &Range<usize>) -> Option<Literal> {
     let mut node = tree
         .root_node()
         .descendant_for_byte_range(span.start, span.end);
@@ -218,23 +244,21 @@ pub(in crate::workbench) fn in_literal(
                 kind,
                 "interpolation" | "template_substitution" | "substitution"
             ) {
-                return false;
+                return None;
             }
             if kind.contains("comment") {
-                return !literal_comment;
+                return Some(Literal::Comment);
             }
-            if kind.contains("string")
-                || matches!(
-                    kind,
-                    "char_literal" | "character_literal" | "regex" | "regex_pattern"
-                )
-            {
-                return true;
+            if kind.contains("string") || matches!(kind, "char_literal" | "character_literal") {
+                return Some(Literal::String);
+            }
+            if matches!(kind, "regex" | "regex_pattern") {
+                return Some(Literal::Pattern);
             }
         }
         node = current.parent();
     }
-    false
+    None
 }
 
 #[derive(Default)]

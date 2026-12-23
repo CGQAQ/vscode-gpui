@@ -127,6 +127,7 @@ impl Workbench {
             let mut state = EditorState::new(w, cx)
                 .language(document::highlighter(doc.language()))
                 .indent_guides(false)
+                .auto_close(false)
                 .soft_wrap(self.wrap)
                 .tab_size(doc.indent.editor())
                 .default_value(doc.text.clone());

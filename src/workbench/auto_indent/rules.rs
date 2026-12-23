@@ -52,6 +52,8 @@ struct Indentation {
 pub(in crate::workbench) struct Rules {
     pub brackets: Vec<[String; 2]>,
     pub pairs: Vec<host::ClosingPair>,
+    /// What may follow a new pair, if the language says so.
+    pub before: Option<String>,
     pub surround: Vec<[String; 2]>,
     pub token: Option<regex::Regex>,
     word: Option<Pattern>,
@@ -186,6 +188,7 @@ impl Rules {
                 .flatten(),
             brackets,
             pairs,
+            before: layers.find(|r| r.before.as_ref()).cloned(),
             surround,
             word,
             indentation,
@@ -312,10 +315,6 @@ impl Languages {
         };
     }
 
-    pub(super) fn is_custom(&self, language: &str) -> bool {
-        self.custom.contains_key(language)
-    }
-
     pub(in crate::workbench) fn names(&self) -> impl Iterator<Item = &str> {
         self.custom
             .keys()
@@ -325,16 +324,6 @@ impl Languages {
 
     fn layers(&self, language: &str) -> Layers<'_> {
         Layers(self.custom.get(language), BUILTINS.get(language))
-    }
-
-    /// Brackets, closing pairs and the characters allowed after a new pair.
-    pub(super) fn pairs(
-        &self,
-        language: &str,
-    ) -> (Vec<[String; 2]>, Vec<host::ClosingPair>, Option<String>) {
-        let layers = self.layers(language);
-        let before = layers.find(|r| r.before.as_ref()).cloned();
-        (layers.brackets(), layers.pairs(), before)
     }
 
     /// All brackets, and those with colors if somebody chose them.

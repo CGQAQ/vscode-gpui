@@ -394,6 +394,7 @@ impl Workbench {
             EditorState::new(window, cx)
                 .language(document::highlighter(lang))
                 .indent_guides(false)
+                .auto_close(false)
                 .soft_wrap(self.wrap)
                 .tab_size(indent.editor())
                 .default_value(text.clone())
@@ -480,6 +481,7 @@ impl Workbench {
             },
         );
         let selection = cx.observe_in(&editor, window, move |this, editor, window, cx| {
+            auto_indent::pairs::check(&editor, cx);
             let Some(ix) = (0..this.groups.len())
                 .filter_map(|group| this.groups.selected(group))
                 .find(|&ix| {

@@ -28,7 +28,7 @@ fn indent(insert_spaces: bool, tab_size: usize) -> Indent {
 }
 
 /// Selections are written as "‹" and "›", carets as "|".
-fn parse(marked: &str) -> (String, Ranges) {
+pub(super) fn parse(marked: &str) -> (String, Ranges) {
     let mut text = String::new();
     let mut ranges = Vec::new();
     let mut start = 0;
@@ -43,7 +43,7 @@ fn parse(marked: &str) -> (String, Ranges) {
     (text, ranges)
 }
 
-fn mark(text: &str, ranges: &Ranges) -> String {
+pub(super) fn mark(text: &str, ranges: &Ranges) -> String {
     let mut marks = Vec::new();
     for (range, _) in ranges {
         if range.is_empty() {
@@ -111,7 +111,7 @@ fn typed_as(language: &str, strategy: Strategy, before: &str, typed: char) -> St
         carets.push((end..end, false));
         shift += typed.len_utf8() as isize - range.len() as isize;
     }
-    assert!(replaced(&old, &ranges, typed, &new, &carets));
+    assert!(replaced(&old, &ranges, typed, &new, &carets, 0));
     let rules = languages().get(language);
     let change = may_indent(&rules, &new, &carets, typed)
         .then(|| {
@@ -513,13 +513,19 @@ fn backspace_goes_back_one_indentation_stop() {
 
 #[test]
 fn only_one_typed_character_counts_as_typing() {
-    let check = |old: &str, typed, new: &str| {
-        let (old, ranges) = parse(old);
-        let (new, carets) = parse(new);
-        replaced(&old, &ranges, typed, &new, &carets)
+    let with = |added| {
+        move |old: &str, typed, new: &str| {
+            let (old, ranges) = parse(old);
+            let (new, carets) = parse(new);
+            replaced(&old, &ranges, typed, &new, &carets, added)
+        }
     };
+    let check = with(0);
     assert!(check("a|b", 'x', "ax|b"));
-    assert!(check("a|b", '(', "a(|)b"));
+    assert!(!check("a|b", '(', "a(|)b"));
+    assert!(with(1)("a|b", '(', "a(|)b"));
+    assert!(with(1)("a|\n|b", '(', "a(|)\n(|)b"));
+    assert!(!with(1)("a|\n|b", '(', "a(|)\n(|b"));
     assert!(check("a‹b›c‹d›", 'é', "aé|cé|"));
     assert!(!check("a|b", 'x', "axx|b"));
     assert!(!check("a|b", 'x', "ay|b"));
@@ -629,49 +635,6 @@ fn every_built_in_language_has_usable_rules() {
         count += 1;
     }
     assert!(count > 60, "{count} languages");
-}
-
-#[test]
-fn settings_choose_the_closing_pairs() {
-    let languages = Languages::default();
-    let pairs = |language, setting: fn(&str) -> &str| {
-        let comment = line_commands::comment_syntax(language)
-            .and_then(|c| c.block.as_ref())
-            .map(|[open, _]| open.as_str());
-        let config = closing_pairs(&languages, language, comment, |key| setting(key).into());
-        let mut opens = config
-            .auto_closing_pairs
-            .iter()
-            .flatten()
-            .map(|pair| pair.open.to_string())
-            .collect::<Vec<_>>();
-        opens.sort();
-        (opens.join(" "), config.auto_close_before.to_string())
-    };
-    let (opens, before) = pairs("typescript", |_| DEFINED);
-    assert_eq!(opens, "\" ${ ' ( /** [ ` {");
-    assert!(before.contains(';') && !before.contains('a'));
-    let (opens, _) = pairs(
-        "typescript",
-        |key| {
-            if key == QUOTES { "never" } else { DEFINED }
-        },
-    );
-    assert_eq!(opens, "${ ( /** [ {");
-    let (opens, _) = pairs("typescript", |key| {
-        if key == COMMENTS { "never" } else { DEFINED }
-    });
-    assert_eq!(opens, "\" ${ ' ( [ ` {");
-    let (opens, before) = pairs("typescript", |key| {
-        if key == BRACKETS { "never" } else { "always" }
-    });
-    assert_eq!(opens, "\" ' /** `");
-    assert!(before.contains('a'));
-    assert_eq!(pairs("rust", |_| "beforeWhitespace").1, "");
-    assert_eq!(pairs("rust", |_| "never").0, "");
-    // Quotes in plain text are mostly apostrophes.
-    assert_eq!(pairs("plaintext", |_| DEFINED).0, "( [ {");
-    assert_eq!(pairs(PLAIN, |_| DEFINED).0, "\" ' ( [ {");
 }
 
 fn pasted(language: &str, before: &str, new: &str, strings: bool) -> String {

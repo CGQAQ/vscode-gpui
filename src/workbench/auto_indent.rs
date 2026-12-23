@@ -1,23 +1,22 @@
 //! Indentation and brackets while typing. Enter, a typed closing bracket, a
 //! moved line and the reindent commands all follow the document's language
 //! rules, the way Code OSS's "editor.autoIndent" strategies do.
+mod follow;
 mod model;
+pub(super) mod pairs;
 mod rules;
 
 use super::{
-    editor_commands::{Change, apply},
-    line_commands::brackets,
+    editor_commands::{Change, apply, edits},
+    line_commands::brackets::{self, Literal},
     *,
 };
 use crate::document::indentation::{Indent, leading};
 use gpui::App;
-use gpui_kit::component::input::{
-    AutoClosingPair, BracketPair, SyntaxContext, language_config::LanguageConfig,
-    set_language_config,
-};
 use model::{Break, Model, Syntax};
 use std::{cell::OnceCell, ops::Range};
 
+pub(super) use follow::Follower;
 pub(super) use rules::{Languages, Rules, brackets as builtin_brackets};
 
 type Ranges = Vec<(Range<usize>, bool)>;
@@ -26,7 +25,6 @@ const SYNTAX: &str = "editor.autoIndent";
 const BRACKETS: &str = "editor.autoClosingBrackets";
 const QUOTES: &str = "editor.autoClosingQuotes";
 const COMMENTS: &str = "editor.autoClosingComments";
-const DEFINED: &str = "languageDefined";
 /// What may follow a new pair when a language does not say.
 const CLOSE_BEFORE: &str = ";:.,=}])>";
 
@@ -72,20 +70,23 @@ impl Source<'_> {
     }
 
     // Without a grammar, quotes and comment marks on the line have to do.
-    fn scan(&self, at: usize) -> bool {
+    fn scan(&self, at: usize) -> Option<Literal> {
+        if self.language == "plaintext" {
+            return None;
+        }
         let start = self.text[..at].rfind('\n').map_or(0, |i| i + 1);
         let line = self.comments.and_then(|c| c.line.as_deref());
         let block = self.comments.and_then(|c| c.block.as_ref());
         let mut rest = &self.text[start..at];
         while let Some(c) = rest.chars().next() {
             if line.is_some_and(|mark| rest.starts_with(mark)) {
-                return true;
+                return Some(Literal::Comment);
             }
             if let Some([open, close]) = block
                 && let Some(inside) = rest.strip_prefix(open.as_str())
             {
                 let Some(end) = inside.find(close.as_str()) else {
-                    return true;
+                    return Some(Literal::Comment);
                 };
                 rest = &inside[end + close.len()..];
                 continue;
@@ -100,11 +101,42 @@ impl Source<'_> {
                 escaped = next == '\\' && !escaped;
                 ends
             }) else {
-                return true;
+                return Some(Literal::String);
             };
             rest = &rest[end + 1..];
         }
-        false
+        None
+    }
+
+    /// What the text in front of a place is. On an empty line and at the
+    /// start of one, this is what comes after the place.
+    fn place(&self, at: usize) -> Option<Literal> {
+        let before = self.text[..at].chars().next_back();
+        let start = match before {
+            Some(c) if c != '\n' => at - c.len_utf8(),
+            _ => at,
+        };
+        match self.tree() {
+            Some(tree) => brackets::literal(tree, &(start..at)),
+            None => self.scan(at),
+        }
+    }
+
+    /// Whether a quote at this place ends a string that has no end yet. The
+    /// grammar cannot tell before the quote is there.
+    fn ends_quote(&self, at: usize, quote: char) -> bool {
+        let is_broken = |tree: &tree_sitter::Tree| tree.root_node().has_error();
+        if !self.tree().is_some_and(is_broken) {
+            return false;
+        }
+        let line = &self.text[line_start(self.text, at)..at];
+        let mut escaped = false;
+        let quotes = line.chars().filter(|&c| {
+            let counts = c == quote && !escaped;
+            escaped = c == '\\' && !escaped;
+            counts
+        });
+        quotes.count() % 2 == 1
     }
 }
 
@@ -112,7 +144,7 @@ impl Source<'_> {
     fn is_string(&self, at: usize) -> bool {
         match self.tree() {
             Some(_) => self.continues(at),
-            None => self.language != "plaintext" && self.scan(at),
+            None => self.scan(at).is_some(),
         }
     }
 }
@@ -121,7 +153,7 @@ impl Syntax for Source<'_> {
     fn literal(&self, span: Range<usize>) -> bool {
         match self.tree() {
             Some(tree) => brackets::in_literal(tree, &span, false),
-            None => self.language != "plaintext" && self.scan(span.start),
+            None => self.scan(span.start).is_some(),
         }
     }
 
@@ -301,6 +333,16 @@ impl Workbench {
                     indent: self.settings.indentation(None, &d.language).style,
                     language: d.language.clone(),
                 }),
+                Tab::Notebook(book) => {
+                    let mut cells = book.code();
+                    let (_, language) = cells.find(|(cell, _)| *cell == editor)?;
+                    let path = book.path.as_deref();
+                    Some(Target {
+                        path: book.path.clone(),
+                        indent: self.settings.indentation(path, language).style,
+                        language: language.to_owned(),
+                    })
+                }
                 _ => None,
             })
             .or_else(|| {
@@ -407,13 +449,19 @@ impl Workbench {
         self.at_carets(editor, w, cx, |_, _| true, blank_tab)
     }
 
-    /// Backspace in the indentation of lines. False leaves it to the editor.
+    /// Backspace between two brackets and in the indentation of lines. False
+    /// leaves it to the editor.
     pub(super) fn backspace(
         &mut self,
         editor: &Entity<EditorState>,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        let carets = editor.read(cx).selections();
+        if let Some(pairs) = self.pairs_to_delete(editor, &carets, cx) {
+            apply(editor, edits::delete(pairs), w, cx);
+            return true;
+        }
         let enabled = |app: &Self, target: &Target| {
             app.settings.at(
                 target.path.as_deref(),
@@ -517,20 +565,14 @@ impl Workbench {
         let surrounds = selected && rules.closing_for(typed).is_some();
         let indents = may_indent(&rules, new, &carets, typed);
         let bracket = closing_bracket(&rules, new, &carets);
-        let unneeded = (!selected)
-            .then(|| self.unneeded_closing(editor, &target, &rules, (&old.text, new), typed, cx))
-            .flatten();
-        if !surrounds && !indents && bracket.is_none() && unneeded.is_none() {
+        if !surrounds && !indents && bracket.is_none() {
             return false;
         }
         let ranges = old.ranges();
         let old = &old.text;
-        if !replaced(old, &ranges, typed, new, &carets) {
+        let is_typed = |added| replaced(old, &ranges, typed, new, &carets, added);
+        if !is_typed(0) && !pairs::added_after(editor, &carets, cx).is_some_and(is_typed) {
             return false;
-        }
-        if let Some(change) = unneeded {
-            apply(editor, change, w, cx);
-            return true;
         }
         let change = surrounds
             .then(|| self.surround(&target, old, &ranges, typed, &carets))
@@ -560,39 +602,6 @@ impl Workbench {
         };
         apply(editor, change, w, cx);
         true
-    }
-
-    /// The closing bracket that the editor added, if a later one belongs to
-    /// the typed bracket. "always" keeps both.
-    fn unneeded_closing(
-        &self,
-        editor: &Entity<EditorState>,
-        target: &Target,
-        rules: &Rules,
-        (old, new): (&str, &str),
-        typed: char,
-        cx: &App,
-    ) -> Option<Change> {
-        let [(caret, _)] = editor.read(cx).selections().try_into().ok()?;
-        let mut pairs = rules.brackets.iter();
-        let [_, close] = pairs.find(|[open, _]| open.strip_prefix(typed) == Some(""))?;
-        let end = caret.end + close.len();
-        if new.len() != old.len() + typed.len_utf8() + close.len()
-            || new.get(caret.end..end) != Some(close)
-            || self
-                .settings
-                .at(target.path.as_deref(), BRACKETS, &target.language)
-                == "always"
-        {
-            return None;
-        }
-        let brackets = self.brackets.of(editor.entity_id())?.read(cx);
-        brackets
-            .lacks_opening(old, new, end, close)
-            .then(|| Change {
-                edits: vec![(caret.end..end, String::new())],
-                ranges: vec![(caret, false)],
-            })
     }
 
     fn surround(
@@ -752,79 +761,6 @@ impl Workbench {
             .get(language)
             .or_else(|| line_commands::comment_syntax(language))
     }
-
-    /// Whether the editor adds the other half of a pair at every caret.
-    pub(super) fn closes_pair(
-        &self,
-        target: &Target,
-        text: &str,
-        ranges: &Ranges,
-        typed: &str,
-    ) -> bool {
-        let (_, pairs, before) = self.language_rules.pairs(&target.language);
-        let comment = self
-            .comments_of(&target.language)
-            .and_then(|c| c.block.as_ref())
-            .map(|[open, _]| open.as_str());
-        let allowed = before.as_deref().unwrap_or(CLOSE_BEFORE);
-        pairs.iter().any(|pair| {
-            let Some(head) = pair.open.strip_suffix(typed).filter(|_| !typed.is_empty()) else {
-                return false;
-            };
-            let mode = self
-                .settings
-                .at(
-                    target.path.as_deref(),
-                    pair_setting(pair, comment),
-                    &target.language,
-                )
-                .as_str()
-                .unwrap_or(DEFINED);
-            mode != "never"
-                && ranges.iter().all(|(range, _)| {
-                    text[..range.start].ends_with(head)
-                        && text[range.end..].chars().next().is_none_or(|next| {
-                            next.is_whitespace()
-                                || mode == "always"
-                                || mode != "beforeWhitespace" && allowed.contains(next)
-                        })
-                })
-        })
-    }
-
-    /// Give the editor each language's pairs, as the settings allow them.
-    pub(super) fn refresh_closing_pairs(&self, cx: &mut App) {
-        self.brackets.forget_rules();
-        let mut languages = self
-            .language_rules
-            .names()
-            .chain(self.modes.iter().map(String::as_str))
-            .collect::<Vec<_>>();
-        // Languages with the same grammar share one configuration. The last
-        // one wins: an extension's, then the one the grammar is named after.
-        languages.sort_by_key(|language| {
-            (
-                self.language_rules.is_custom(language),
-                document::grammar(language) == *language,
-                *language,
-            )
-        });
-        languages.dedup();
-        for language in languages {
-            let comment = self
-                .comments_of(language)
-                .and_then(|c| c.block.as_ref())
-                .map(|[open, _]| open.as_str());
-            let config = closing_pairs(&self.language_rules, language, comment, |key| {
-                self.settings
-                    .at(None, key, language)
-                    .as_str()
-                    .unwrap_or(DEFINED)
-                    .to_owned()
-            });
-            set_language_config(document::grammar(language), config, cx);
-        }
-    }
 }
 
 /// Backspace at carets that are all in the indentation of their line.
@@ -958,9 +894,16 @@ fn closing_bracket(rules: &Rules, new: &str, carets: &Ranges) -> Option<usize> {
     .then(|| caret.start - head.len())
 }
 
-/// Whether typing one character over the old selections gives the new text.
-/// Undo, paste and edits by others also report changes.
-fn replaced(old: &str, ranges: &Ranges, typed: char, new: &str, carets: &Ranges) -> bool {
+/// Whether typing one character over the old selections gives the new text, with
+/// so much added after it. Undo, paste and edits by others also report changes.
+fn replaced(
+    old: &str,
+    ranges: &Ranges,
+    typed: char,
+    new: &str,
+    carets: &Ranges,
+    added: usize,
+) -> bool {
     if ranges.len() != carets.len() {
         return false;
     }
@@ -983,13 +926,10 @@ fn replaced(old: &str, ranges: &Ranges, typed: char, new: &str, carets: &Ranges)
         {
             return false;
         }
-        (from, at) = (span.end, end);
+        (from, at) = (span.end, end + added);
     }
-    // A closing bracket may have followed the character.
-    old.get(from..).is_some_and(|rest| {
-        let tail = &new[at..];
-        tail == rest || ranges.len() == 1 && tail.ends_with(rest)
-    })
+    old.get(from..)
+        .is_some_and(|rest| new.get(at..) == Some(rest))
 }
 
 fn pair_setting(pair: &host::ClosingPair, comment: Option<&str>) -> &'static str {
@@ -999,58 +939,6 @@ fn pair_setting(pair: &host::ClosingPair, comment: Option<&str>) -> &'static str
         COMMENTS
     } else {
         BRACKETS
-    }
-}
-
-fn closing_pairs(
-    languages: &Languages,
-    language: &str,
-    comment: Option<&str>,
-    setting: impl Fn(&str) -> String,
-) -> LanguageConfig {
-    let (brackets, pairs, before) = languages.pairs(language);
-    let mut strictest = None;
-    let mut closing = Vec::new();
-    for pair in &pairs {
-        // The editor would add the end of "(*" after that of "(".
-        if pairs.iter().any(|other| {
-            other.open.len() < pair.open.len()
-                && pair.open.starts_with(&other.open)
-                && pair.close.ends_with(&other.close)
-        }) {
-            continue;
-        }
-        let mode = setting(pair_setting(pair, comment));
-        let rank = match mode.as_str() {
-            "never" => continue,
-            "beforeWhitespace" => 0,
-            "always" => 2,
-            _ => 1,
-        };
-        strictest = Some(strictest.map_or(rank, |other: i32| other.min(rank)));
-        closing.push(
-            AutoClosingPair::new(pair.open.clone(), pair.close.clone()).not_in(
-                pair.not_in
-                    .split_whitespace()
-                    .filter_map(|name| match name {
-                        "string" => Some(SyntaxContext::String),
-                        "comment" => Some(SyntaxContext::Comment),
-                        _ => None,
-                    }),
-            ),
-        );
-    }
-    let config = LanguageConfig::default()
-        .brackets(
-            brackets
-                .into_iter()
-                .map(|[open, close]| BracketPair::new(open, close)),
-        )
-        .auto_closing_pairs(closing);
-    match strictest {
-        Some(0) => config.auto_close_before(""),
-        Some(2) => config.auto_close_before((' '..='~').collect::<String>()),
-        _ => config.auto_close_before(before.unwrap_or_else(|| CLOSE_BEFORE.into())),
     }
 }
 

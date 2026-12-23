@@ -30,6 +30,11 @@ impl Deletion {
         })
     }
 
+    /// Whether this also takes the other half of a pair, as Backspace does.
+    pub(super) fn is_word_left(self) -> bool {
+        matches!(self, Self::Left { .. })
+    }
+
     /// The text an empty caret at `at` deletes. May be empty at either end
     /// of the document.
     pub(super) fn range(self, text: &str, at: usize, separators: &str) -> Range<usize> {

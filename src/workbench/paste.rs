@@ -256,7 +256,7 @@ impl Workbench {
             }
             _ => (None, "", 4),
         };
-        self.settings.clipboard(path, language, tab_size)
+        self.clipboard(path, language, tab_size)
     }
 
     /// Copying a line needs no selection.

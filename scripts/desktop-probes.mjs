@@ -264,6 +264,8 @@ export const probes = [
     'Verified automatic and manual rename suggestions, typed names, Escape, navigation and mouse acceptance.'],
   ['editor', 'SELECTING', 'smoke/selecting.rs',
     'Verified how selections, repeated text and found text look, dragging text, line numbers, double and middle clicks, column selection, cursor keys and limits.'],
+  ['editor', 'PAIRS', 'smoke/pairs.rs',
+    'Verified brackets, quotes and comments that close at every cursor, typing over them, deleting them, their settings, input methods, separate windows and notebook cells.'],
   ['editor', 'TRACKING', 'smoke/tracking.rs',
     'Verified that cursors, folds, decorations and visible lines stay with their text when extensions, formatters and other programs change it.'],
   ['editor', 'COPYING', 'smoke/copying.rs',

@@ -273,7 +273,7 @@ pub(super) async fn exercise(
     view.read_with(cx, |app, _| assert_eq!(line(app), "f( a)\n(b)\n"));
     key(cx, "(");
     wait_for!(|app: &Workbench, _: &App| line(app) == "f(() a)\n(b)\n");
-    key(cx, "cmd-z");
+    // The added bracket is part of the same step.
     key(cx, "cmd-z");
     key(cx, "cmd-z");
     wait_for!(|app: &Workbench, _: &App| line(app) == "f a)\n(b)\n");

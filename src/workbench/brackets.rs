@@ -241,17 +241,19 @@ impl Brackets {
         &self.marks
     }
 
-    /// Whether a closing bracket behind a place needs an opening one. This is
-    /// asked for the text before a key and answered for the one after it.
-    pub fn lacks_opening(&self, old: &str, new: &str, at: usize, closing: &str) -> bool {
-        // After quick typing, the brackets of the old text are not there yet.
-        if self.reading.is_none() && self.edits.len() <= 2 {
-            return self.found.lacks_opening(at, new, closing);
+    /// Whether a closing bracket behind a place needs an opening one.
+    pub fn lacks_opening(&self, text: &str, at: usize, closing: &str) -> bool {
+        // After quick typing, the brackets of the text are not there yet.
+        if self.setup.needs_pairs()
+            && !self.is_old
+            && self.reading.is_none()
+            && self.text.len() == text.len()
+        {
+            return self.found.lacks_opening(at, text, closing);
         }
-        let added = new.len() - old.len();
-        old.len() <= MOST_BYTES_AT_ONCE
-            && find::find(old, &self.languages)
-                .is_some_and(|found| found.lacks_opening(at - added, old, closing))
+        text.len() <= MOST_BYTES_AT_ONCE
+            && find::find(text, &self.languages)
+                .is_some_and(|found| found.lacks_opening(at, text, closing))
     }
 
     /// The text in the brackets or quotes beside a place.

@@ -24,7 +24,7 @@ struct Cell {
     running: bool,
     success: Option<bool>,
     status: Option<Box<status::Bar>>,
-    _subscriptions: [Subscription; 2],
+    _subscriptions: [Subscription; 4],
 }
 
 pub(super) struct Notebook {
@@ -187,6 +187,7 @@ impl Workbench {
 
     fn make_cell(
         data: CellData,
+        tab_size: TabSize,
         id: &str,
         budget: &preview::Budget,
         window: &mut Window,
@@ -195,19 +196,27 @@ impl Workbench {
         let editor = cx.new(|cx| {
             EditorState::new(window, cx)
                 .language(document::highlighter(&data.language).to_owned())
+                .auto_close(false)
+                .tab_size(tab_size)
                 .line_number(false)
                 .soft_wrap(data.markup)
                 // A cell is as tall as its text.
                 .scroll_beyond_last_line(Some(0))
                 .default_value(data.text)
         });
+        let (typing, edits) = auto_indent::Follower::attach(&editor, cx);
+        let typed = typing.clone();
+        let selection = cx.observe(&editor, move |_, editor, cx| {
+            typed.observed(&editor, cx);
+        });
         let change = cx.subscribe_in(
             &editor,
             window,
-            |this, editor, event: &InputEvent, window, cx| {
+            move |this, editor, event: &InputEvent, window, cx| {
                 if !matches!(event, InputEvent::Change) {
                     return;
                 }
+                typing.changed(this, editor, window, cx);
                 for tab in &mut this.tabs {
                     let Tab::Notebook(book) = tab else { continue };
                     let Some(cell) = book.cells.iter_mut().find(|c| c.editor == *editor) else {
@@ -252,7 +261,7 @@ impl Workbench {
             running: false,
             success: None,
             status: None,
-            _subscriptions: [change, focus],
+            _subscriptions: [change, focus, edits, selection],
         };
         cell.update_previews(data.previews, id, budget, window, cx);
         cell
@@ -387,6 +396,7 @@ impl Workbench {
                 book.next_handle += 1;
                 let event = json!({"type":"notebook","op":"insert","id":book.id,"index":index,
                                    "handle":handle,"markup":markup,"language":language});
+                let size = self.settings.tab_size(book.path.as_deref(), &language);
                 book.cells.insert(
                     index,
                     Self::make_cell(
@@ -398,6 +408,7 @@ impl Workbench {
                             output: String::new(),
                             previews: vec![],
                         },
+                        size,
                         &book.id,
                         &book.budget,
                         window,
@@ -602,10 +613,11 @@ impl Workbench {
             let structural = !edit.splices.is_empty();
             for splice in edit.splices.into_iter().rev() {
                 book.next_handle += splice.cells.len() as u64;
-                let added = splice
-                    .cells
-                    .into_iter()
-                    .map(|data| Self::make_cell(data, &book.id, &book.budget, window, cx));
+                let added = splice.cells.into_iter().map(|data| {
+                    let path = book.path.as_deref();
+                    let size = self.settings.tab_size(path, &data.language);
+                    Self::make_cell(data, size, &book.id, &book.budget, window, cx)
+                });
                 book.cells
                     .splice(splice.index..splice.index + splice.count, added);
             }
@@ -712,7 +724,10 @@ impl Workbench {
             let budget = Default::default();
             let cells = cells
                 .into_iter()
-                .map(|data| Self::make_cell(data, &id, &budget, window, cx))
+                .map(|data| {
+                    let size = self.settings.tab_size(path.as_deref(), &data.language);
+                    Self::make_cell(data, size, &id, &budget, window, cx)
+                })
                 .collect::<Vec<_>>();
             if let Some(path) = &path {
                 self.workspace.reveal(path);

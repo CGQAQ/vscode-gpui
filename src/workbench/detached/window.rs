@@ -177,6 +177,7 @@ impl EditorWindow {
             let mut state = EditorState::new(w, cx)
                 .language(document::highlighter(doc.language()))
                 .indent_guides(false)
+                .auto_close(false)
                 .soft_wrap(app.wrap)
                 .tab_size(doc.indent.editor())
                 .default_value(doc.text.clone());
@@ -269,7 +270,7 @@ impl EditorWindow {
             self.selecting = selecting;
             w.refresh();
         }
-        let copying = app.settings.clipboard(path, language, doc.indent.tab_size);
+        let copying = app.clipboard(path, language, doc.indent.tab_size);
         if self.copying != Some(copying) {
             self.copying = Some(copying);
             w.refresh();
@@ -500,6 +501,7 @@ impl Render for EditorWindow {
                         .map(|(mouse, _)| view::pointer::after(&self.pointer, input, mouse, text)),
                 )
                 .child(view::lines::over(input, lines, letters.clone()))
+                .child(typing::layer(input, self.owner.clone()))
                 .children(self.cursor.and_then(|cursor| {
                     view::cursor_layer::layer(input, cursor, &letters, &self.blink, &self.trips)
                 }))
