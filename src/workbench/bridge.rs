@@ -971,7 +971,7 @@ impl Workbench {
                     self.reply(request_id,false,Value::Null);
                 }
             }
-            Event::Edit {save_session,selection,path,tab_id,version,text,crlf,tabstops,request_id} => {
+            Event::Edit {save_session,selection,spans,format,path,tab_id,version,text,crlf,tabstops,request_id} => {
                 let change = host::Change {
                     tab_id,
                     tabstops:if save_session.is_some(){Vec::new()}else{tabstops},
@@ -982,6 +982,8 @@ impl Workbench {
                     encoding: Default::default(),
                     text,
                     crlf,
+                    spans,
+                    format,
                 };
                 let ok=if let Some(session)=save_session {
                     self.save_edit(session,change,window,cx)

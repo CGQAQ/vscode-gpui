@@ -39,7 +39,7 @@ export function editSequences({ docs, virtual, diffDocuments, fromDisk, editTran
         crlf = newline;
         bytes += Buffer.byteLength(text);
         if (bytes > 64 * 1024 * 1024) return false;
-        changes.push({ text, crlf, undoStopBefore, undoStopAfter });
+        changes.push({ text, crlf, spans: doc && next.spans, undoStopBefore, undoStopAfter });
       }
       if (!changes.length) return false;
       if (doc?.draft && !doc.displayed) {

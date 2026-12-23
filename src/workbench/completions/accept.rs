@@ -311,19 +311,19 @@ impl Workbench {
             vec![(caret..caret, false)]
         };
         doc.snippet = None;
-        doc.editor.update(cx, |state, cx| {
-            if changed {
-                // One atomic replacement keeps additional edits and insertion
-                // together in undo without resetting scroll to the top.
-                let (range, insert) = replacement(&doc.text, &text);
-                state.set_selected_range(range, cx);
-                state.replace(insert.to_owned(), window, cx);
-            }
-            state.set_selections(selections, cx);
-        });
+        let editor = doc.editor.clone();
+        if changed {
+            // Undoing the suggestion also undoes its additional edits. An
+            // import that it adds does not move the text on the screen.
+            let edits = document::Tracked::between(&doc.text, &text);
+            let keep = tracked::Keep::Line;
+            self.edit_text(&editor, &edits, &text, selections, keep, window, cx);
+            editor.update(cx, scrolling::nearest);
+        } else {
+            editor.update(cx, |state, cx| state.set_selections(selections, cx));
+        }
         // Track only subsequent edits, after GPUI has delivered the insertion.
         if let Some(snippet) = snippet.filter(|s| !s.is_final()) {
-            let editor = doc.editor.clone();
             cx.defer_in(window, move |app, window, cx| {
                 if let Some(ix) = app.editor_index(&editor)
                     && let Some(doc) = app.tabs[ix].doc_mut()
@@ -339,7 +339,7 @@ impl Workbench {
         // Publish both text and selection before acknowledging the edit.
         if changed {
             self.changed_with_eol(self.active, crlf, window, cx);
-        } else {
+        } else if let Some(Tab::Doc(doc)) = self.tabs.get_mut(self.active) {
             doc.capture_selections(cx);
             let event = doc.selection_event("command");
             self.send(event);

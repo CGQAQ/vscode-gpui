@@ -182,12 +182,9 @@ impl Workbench {
             .iter()
             .map(|(range, reversed)| (edit.moved(range.start)..edit.moved(range.end), *reversed))
             .collect();
-        editor.update(cx, |state, cx| {
-            let scroll = state.scroll_y_f64();
-            state.replace_all(next, w, cx);
-            state.set_scroll_y_f64(scroll, cx);
-            state.set_selections(selections, cx);
-        });
+        let edits = document::Tracked::between(&text, &next);
+        let keep = tracked::Keep::Offset;
+        self.edit_text(&editor, &edits, &next, selections, keep, w, cx);
         // A save in progress must not schedule another one for its own edit.
         let applying = std::mem::replace(&mut self.saves.applying, true);
         if let Tab::Doc(doc) = &mut self.tabs[ix] {

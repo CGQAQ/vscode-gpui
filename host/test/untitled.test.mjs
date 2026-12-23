@@ -75,7 +75,8 @@ test('showTextDocument uses the edited model, supports a language change, then r
   assert.deepEqual((await h.message()).events, ['close', 'open']);
   command(h, 'append', '字');
   const request = await h.next('workspaceEdit');
-  assert.deepEqual(request.virtualChanges, [{ uri, model, version: 2, text: '😀a\r\nb字' }]);
+  assert.deepEqual(request.virtualChanges, [{ uri, model, version: 2, text: '😀a\r\nb字',
+    spans: [{ start: 5, end: 5, length: 1 }] }]);
   const changed = { type: 'virtualChanged', uri, model, dirty: true, crlf: true };
   h.send({ ...changed, version: 3, text: '😀a\nb字' });
   h.result(request);

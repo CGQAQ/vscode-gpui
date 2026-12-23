@@ -144,6 +144,7 @@ impl Workbench {
                     .relative()
                     .size_full()
                     .pt(px(space.top))
+                    .child(folding::keep(state, self.fold_ranges(state), cx))
                     .child(scrolling::prepare(
                         state,
                         space,

@@ -290,6 +290,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = selecting_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_TRACKING_PROBE").is_some() {
+        let launch = tracking_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_COPYING_PROBE").is_some() {
         let launch = copying_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1357,6 +1361,8 @@ mod suggestions_probe;
 mod tabs_probe;
 #[path = "smoke/textmate.rs"]
 mod textmate_probe;
+#[path = "smoke/tracking.rs"]
+mod tracking_probe;
 #[path = "smoke/typing.rs"]
 mod typing_probe;
 #[path = "smoke/typography.rs"]
@@ -1830,6 +1836,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_SELECTING_PROBE").is_some() {
         selecting_probe::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_TRACKING_PROBE").is_some() {
+        tracking_probe::exercise(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_COPYING_PROBE").is_some() {
@@ -11689,6 +11699,8 @@ async fn exercise(
                     crlf: None,
                     tabstops: Vec::new(),
                     selection: None,
+                    spans: Vec::new(),
+                    format: None,
                     path: file.clone(),
                     version: Some(app.tabs[0].doc().unwrap().version),
                     text: "wrong".into(),
@@ -11700,6 +11712,8 @@ async fn exercise(
                     crlf: None,
                     tabstops: Vec::new(),
                     selection: None,
+                    spans: Vec::new(),
+                    format: None,
                     path: target.clone(),
                     version: Some(0),
                     text: "stale".into(),

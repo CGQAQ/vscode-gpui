@@ -1,6 +1,6 @@
 [package]
 name = "code-gpui"
-version = "0.358.0"
+version = "0.359.0"
 edition = "2024"
 publish = false
 
@@ -36,6 +36,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 semver = "1"
 sha2 = "0.10"
+similar = "2"
 url = "2"
 unicode-segmentation = "1"
 ring = "0.17"

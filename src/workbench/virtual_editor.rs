@@ -22,7 +22,7 @@ pub(super) struct ProviderTab {
     saved_crlf: bool,
     pending: Option<Write>,
     delay: Option<Task<()>>,
-    _changes: gpui::Subscription,
+    _changes: [gpui::Subscription; 2],
     selection: (Pos, Pos),
     secondary: Vec<(Pos, Pos)>,
     pub marks: document::Marks,
@@ -280,6 +280,9 @@ impl Workbench {
                     app.virtual_selection(ix, cx);
                 }
             });
+            let edits = cx.subscribe(&editor, |app, editor, event, cx| {
+                app.note_edits(&editor, event, cx)
+            });
             let changes = cx.subscribe_in(
                 &editor,
                 window,
@@ -339,7 +342,7 @@ impl Workbench {
                 text,
                 pending: None,
                 delay: None,
-                _changes: changes,
+                _changes: [edits, changes],
                 uri,
                 title,
                 resource_label,
@@ -414,7 +417,6 @@ impl Workbench {
         let Tab::Virtual(doc) = &mut self.tabs[ix] else {
             return;
         };
-        let (a, b) = doc.current(cx);
         let text = edit.text.replace("\r\n", "\n");
         if edit.reload.is_some() {
             doc.writable = edit.writable;
@@ -425,17 +427,19 @@ impl Workbench {
             self.change_eol(ix, crlf, w, cx);
             return;
         }
-        doc.editor.update(cx, |state, cx| {
-            if edit.reload.is_some() {
+        if edit.reload.is_some() {
+            doc.editor.update(cx, |state, cx| {
+                let edits = document::Tracked::between(&doc.text, &text);
+                let ranges = edits.follow(&state.selections());
                 let scroll = state.scroll_y_f64();
                 state.set_value(text, w, cx);
                 state.set_readonly(!doc.writable, cx);
+                state.set_selections(ranges, cx);
                 state.set_scroll_y_f64(scroll, cx);
-            } else {
-                state.replace_all(text, w, cx);
-            }
-        });
-        super::multi_cursor::set(&doc.editor, (a, b), &doc.secondary, cx);
+            });
+        } else {
+            self.edit_for_extension(ix, &text, &edit.spans, None, w, cx);
+        }
         self.virtual_changed_with_eol(ix, edit.reload, edit.crlf, w, cx);
     }
 
@@ -470,15 +474,18 @@ impl Workbench {
             let conversion = crlf.is_some_and(|value| value != doc.crlf);
             doc.crlf ^= doc.eol_history.text_changed(&doc.text, &text, conversion);
         }
-        doc.marks.shift(&doc.text, &text);
+        let edits = tracked::take(&doc.editor, &doc.text, &text, cx);
+        doc.marks.shift(&edits);
+        let spans = edits.spans(&doc.text, &text);
         doc.text = text;
-        self.publish_virtual_change(ix, reload, w, cx);
+        self.publish_virtual_change(ix, reload, &spans, w, cx);
     }
 
     pub(super) fn publish_virtual_change(
         &mut self,
         ix: usize,
         reload: Option<u64>,
+        spans: &[document::Span],
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -491,7 +498,7 @@ impl Workbench {
             doc.saved_crlf = doc.crlf;
         }
         let event = json!({"type":"virtualChanged","uri":doc.uri,"model":doc.model,
-            "version":doc.version,"dirty":doc.dirty(),"crlf":doc.crlf,"text":doc.text,"reload":reload});
+            "version":doc.version,"dirty":doc.dirty(),"crlf":doc.crlf,"text":doc.text,"spans":spans,"reload":reload});
         self.send(event);
         self.virtual_selection(ix, cx);
         if let Tab::Virtual(doc) = &mut self.tabs[ix] {

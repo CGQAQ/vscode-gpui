@@ -33,6 +33,7 @@ pub(super) async fn exercise(
             };
             let steps = ["stale first", "stale second"].map(|text| host::EditStep {
                 text: text.to_owned(),
+                spans: Vec::new(),
                 crlf: false,
                 undo_stop_before: true,
                 undo_stop_after: true,

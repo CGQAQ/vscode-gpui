@@ -35,9 +35,10 @@ test('Format Selection normalizes a reversed selection and sends one versioned e
   const { h, edit, format, command } = await setup(t);
   format(true);
   const event = await edit('let x=1; let y = 2;\n');
-  assert.deepEqual(event.selection, {
-    before: [pos(0, 17), pos(0, 9)], after: [pos(0, 19), pos(0, 9)],
-  });
+  // The editor moves its cursors itself, and keeps the row of the caret.
+  assert.deepEqual(event.selection, { before: [pos(0, 17), pos(0, 9)] });
+  assert.deepEqual(event.spans, [{ start: 14, end: 14, length: 1 }, { start: 15, end: 15, length: 1 }]);
+  assert.equal(event.format, 'reveal');
   assert.deepEqual(await command('test.formattingCalls'), [['ranges', [0, 9, 0, 17], 4, true]]);
   await h.stop();
 });
@@ -48,8 +49,8 @@ test('pasted text is formatted alone, without a question and only if nothing cha
   h.send({ ...paste, version: 0 });
   h.send(paste);
   const event = await edit('let x = 1; let y=2;\n');
-  // The cursors stay with the text around them.
-  assert.deepEqual(event.selection, { before: [pos(0, 17), pos(0, 9)], after: [pos(0, 19), pos(0, 11)] });
+  assert.deepEqual(event.selection, { before: [pos(0, 17), pos(0, 9)] });
+  assert.deepEqual(event.spans, [{ start: 5, end: 5, length: 1 }, { start: 6, end: 6, length: 1 }]);
   assert.deepEqual(await command('test.formattingCalls'), [['ranges', [0, 0, 0, 8], 4, true]]);
   await h.stop();
 });

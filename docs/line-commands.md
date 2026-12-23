@@ -20,6 +20,18 @@ Use the Command Palette while editing a file. The **Selection** menu also offers
 
 Search for **Transform to** to change a selection or the identifier at each empty cursor. The choices are uppercase, lowercase, title, snake, kebab, camel and Pascal case. Identifier detection uses the same letters, numbers, underscore and dollar sign as Add Next Occurrence.
 
+## When something else changes the file
+
+Formatters, extensions, suggestions, renames and other programs can change a file while you work in it. Every cursor and selection then stays with its text, and code you have folded stays folded.
+
+- Formatting keeps the line with the cursor at the same height on the screen. **Format Document** scrolls to the cursor if it was out of view.
+- A suggestion that also adds an import leaves your line where it is.
+- Other panes and separate windows with the same file keep showing the same lines.
+- If a formatter returns the whole file, only the parts that differ count as changed.
+- Undo brings back every cursor and selection from before the change. Redo puts them where they were after it.
+
+A cursor in replaced text keeps its distance from the start of that text, but does not leave it.
+
 ## Indentation and brackets
 
 Enter, typed closing brackets, moved lines and **Reindent Lines** use the rules in each language's configuration. The app includes those of the 65 languages that VS Code ships and of plain text, so they work without an extension host. An extension's `language-configuration.json` or `languages.setLanguageConfiguration` call replaces them key by key.

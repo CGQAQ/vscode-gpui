@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.359.0
+
+Every cursor and selection now stays with its text when an extension, a formatter, a suggestion or another program changes the file. Before, some of them could end up in other lines. [Details](docs/line-commands.md#when-something-else-changes-the-file) are in the guide to line commands.
+
+Formatting keeps the line with your cursor at the same height on the screen, and so does a suggestion that adds an import. Folded code stays folded. Other panes with the same file keep showing the same lines.
+
+Folded code also stays folded when you change a setting or when an extension updates its hints or colors. Before, it could open again.
+
+Undo and Redo put back all of your cursors and selections after commands that change several places. Undoing a suggestion no longer selects the text between it and the import it added.
+
+Extensions now hear about each changed place on its own. Their decorations stay on the right text, also after Undo.
+
 ## 0.358.0
 
 Copy or cut a line without selecting it. The next paste puts it above the line with the cursor. The [guide to copy and paste](docs/copying.md) lists all settings.

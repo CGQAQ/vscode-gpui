@@ -76,9 +76,11 @@ async function planResources(edits, { docs, versions, active, folders, filePath,
       const disk = file.doc ? undefined : file.disk ??= decodeText(file.bytes, encodingAt(file.origin ?? path));
       const source = file.change?.text ?? file.doc?.text ?? disk.text;
       const previousCrlf = file.change?.crlf;
-      const { text, tabstops, crlf } = editTransaction(source, group, undefined, path, previousCrlf ?? file.doc?.crlf);
+      const { text, tabstops, crlf, spans } = editTransaction(source, group, undefined, path, previousCrlf ?? file.doc?.crlf,
+        { minimal: file.origin === active });
       file.change = { version: file.version, original: disk?.original, encoding: disk?.encoding,
-        text, crlf: crlf ?? previousCrlf, tabstops: file.origin === active ? tabstops : undefined };
+        text, crlf: crlf ?? previousCrlf, spans: file.doc && !file.change ? spans : undefined,
+        tabstops: file.origin === active ? tabstops : undefined };
     }
     pending.clear();
   }

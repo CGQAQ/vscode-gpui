@@ -106,41 +106,43 @@ impl Workbench {
         let bracket = brackets::Action::parse(id);
         let navigation = bracket.is_some_and(|action| action != brackets::Action::Remove);
         let (editor, text) = match self.tabs.get(self.active) {
-            Some(Tab::Doc(doc)) => (&doc.editor, &doc.text),
-            Some(Tab::Virtual(doc)) if doc.writable || navigation => (&doc.editor, &doc.text),
+            Some(Tab::Doc(doc)) => (doc.editor.clone(), doc.text.clone()),
+            Some(Tab::Virtual(doc)) if doc.writable || navigation => {
+                (doc.editor.clone(), doc.text.clone())
+            }
             _ => return false,
         };
         let state = editor.read(cx);
-        if (!navigation && !state.is_editable()) || state.is_composing() || state.value() != *text {
+        if (!navigation && !state.is_editable()) || state.is_composing() || state.value() != text {
             return false;
         }
         let selections = state.selections();
         let result = if let Some(below) = inserts_line(id) {
-            self.insert_line_change(editor, text, &selections, below)
-                .map(|change| change.apply(text))
+            self.insert_line_change(&editor, &text, &selections, below)
+                .map(|change| change.apply(&text))
         } else if let Some(op) = Op::parse(id) {
-            let moved = transform(text, &selections, op, options.auto_save);
+            let moved = transform(&text, &selections, op, options.auto_save);
             match (moved, op) {
-                (Some((next, ranges)), Up | Down) if next != *text => {
-                    self.moved_change(editor, next, ranges, op == Down)
+                (Some((next, ranges)), Up | Down) if next != text.as_ref() => {
+                    self.moved_change(&editor, next, ranges, op == Down)
                 }
                 (moved, _) => moved,
             }
         } else if let Some(action) = bracket {
-            action.apply(self, text, &selections, options.exclude_brackets)
+            action.apply(self, &text, &selections, options.exclude_brackets)
         } else {
-            comments::Action::parse(id).and_then(|action| action.apply(self, text, &selections))
+            comments::Action::parse(id).and_then(|action| action.apply(self, &text, &selections))
         };
         let Some((next, ranges)) = result else {
             return false;
         };
-        let changed = next != *text;
+        let changed = next != text.as_ref();
+        if changed {
+            let edits = document::Tracked::between(&text, &next);
+            let keep = tracked::Keep::Reveal;
+            self.edit_text(&editor, &edits, &next, ranges.clone(), keep, w, cx);
+        }
         editor.update(cx, |state, cx| {
-            if changed {
-                let scroll = state.scroll_y_f64();
-                state.replace_all(next, w, cx);
-                state.set_scroll_y_f64(scroll, cx);
-            }
             if navigation && let Some((primary, _)) = ranges.first() {
                 for offset in [primary.start, primary.end] {
                     let pos = Pos::at(state.text(), offset);

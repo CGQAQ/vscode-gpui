@@ -37,6 +37,11 @@ impl State {
     }
 
     /// The editor in the separate window.
+    #[cfg(feature = "smoke")]
+    pub(super) fn live_window(&self) -> Option<AnyWindowHandle> {
+        self.live.as_ref().map(|link| link.window)
+    }
+
     pub(super) fn live_input(&self) -> Option<&Entity<EditorState>> {
         self.live.as_ref().map(|link| &link.input)
     }
@@ -323,6 +328,7 @@ impl Workbench {
                     cx.subscribe_in(&input, w, move |app, input, event: &InputEvent, w, cx| {
                         match event {
                             InputEvent::Change => {
+                                app.replayed(input, cx);
                                 app.take_line_break(input);
                                 let new = before(input.read(cx));
                                 let text = new.text.clone();
@@ -476,7 +482,7 @@ impl Workbench {
                 return None;
             }
             Sync::ToOwner => {
-                let (old, new) = linked::splice(&current, &text);
+                let edits = document::Tracked::between(&current, &text);
                 // Always edit the sole writable model and undo history. When
                 // another pane owns it, move that pane's cursors through the
                 // splice instead of replacing them with the child's cursors.
@@ -484,14 +490,13 @@ impl Workbench {
                     Position::capture(input.read(cx))
                 } else {
                     let mut pos = Position::capture(source.read(cx));
-                    pos.rebase(&old, &new);
+                    pos.follow(&edits);
                     pos
                 };
-                source.update(cx, |editor, cx| {
-                    editor.set_selected_range(old, cx);
-                    editor.replace(text[new].to_owned(), w, cx);
-                    position.restore(editor, cx);
-                });
+                let ranges = source.read(cx).selections();
+                let keep = tracked::Keep::Offset;
+                self.edit_text(&source, &edits, &text, ranges, keep, w, cx);
+                source.update(cx, |editor, cx| position.restore(editor, cx));
                 if source.read(cx).text() != text.as_ref() {
                     self.changed(ix, w, cx);
                     self.recover_input(text, shared, w, cx);
@@ -568,8 +573,7 @@ impl Workbench {
         let current = &self.tabs[ix].doc().unwrap().text;
         let mut pos = Position::capture(link.input.read(cx));
         if *current != link.shared {
-            let (old, new) = linked::splice(&link.shared, current);
-            pos.rebase(&old, &new);
+            pos.follow(&self.tabs[ix].doc().unwrap().latest_edits(&link.shared));
         }
         self.tabs[slot]
             .editor()
@@ -625,10 +629,7 @@ mod tests {
             ("abc", ""),
             ("abc", "aa\nbc"),
         ] {
-            let mut text = old.to_owned();
-            let (before, after) = linked::splice(old, new);
-            text.replace_range(before, &new[after]);
-            assert_eq!(text, new);
+            assert!(document::Tracked::between(old, new).fits(old, new));
         }
     }
 }

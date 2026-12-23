@@ -310,6 +310,8 @@ test('file rename updates open dirty imports and unopened reexports using the or
   const changes = await renameFiles(h, root, 'math.ts', 'numbers.ts');
   assert.deepEqual(changes.find(c => c.path === doc.path), {
     path: doc.path, version: doc.version, text: source.replace('./math', './numbers'),
+    // The names share one letter.
+    spans: [{ start: 32, end: 32, length: 2 }, { start: 33, end: 36, length: 4 }],
   });
   assert.deepEqual(changes.find(c => c.path === join(root, 'index.ts')), {
     path: join(root, 'index.ts'), original: other, text: other.replace('./math', './numbers'),

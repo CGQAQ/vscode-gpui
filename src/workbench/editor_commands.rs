@@ -14,7 +14,7 @@ use scroll::Scroll;
 use std::ops::Range;
 use words::Deletion;
 
-pub(super) type Ranges = Vec<(Range<usize>, bool)>;
+pub(super) use document::Ranges;
 const LIMIT: usize = 16 * 1024 * 1024;
 const SET_ANCHOR: &str = "editor.action.setSelectionAnchor";
 const GO_TO_ANCHOR: &str = "editor.action.goToSelectionAnchor";
@@ -264,9 +264,21 @@ pub(super) fn apply(
     w: &mut Window,
     cx: &mut gpui::App,
 ) {
+    let lengths = change
+        .edits
+        .iter()
+        .map(|(range, text)| (range.clone(), text.len()));
+    let edits = document::Tracked::new(lengths);
+    if change.edits.windows(2).any(|pair| pair[0].1 != pair[1].1) {
+        let (next, ranges) = change.apply(&editor.read(cx).value());
+        tracked::apply(editor, &edits, &next, ranges, tracked::Keep::Reveal, w, cx);
+        return;
+    }
+    let state = editor.read(cx);
+    let before = (state.text().clone(), state.selections());
+    let after = change.ranges.clone();
     editor.update(cx, |state, cx| {
-        let edits = change.edits;
-        match edits.as_slice() {
+        match change.edits.as_slice() {
             [] => {}
             // Undoing one deletion returns the caret, not a selection.
             [(range, text)] if text.is_empty() => {
@@ -275,24 +287,19 @@ pub(super) fn apply(
                     ..rope.offset_to_offset_utf16(range.end);
                 state.replace_text_in_range(Some(range), "", w, cx);
             }
-            [(_, first), rest @ ..] if rest.iter().all(|(_, text)| text == first) => {
-                let text = first.clone();
-                let spans = edits.iter().map(|(r, _)| (r.clone(), false)).collect();
-                state.set_selections(spans, cx);
+            [(_, text), ..] => {
+                let text = text.clone();
+                let spans = change.edits.iter().map(|(r, _)| (r.clone(), false));
+                state.set_selections(spans.collect(), cx);
                 state.replace(text, w, cx);
-            }
-            edits => {
-                let mut next = state.value().to_string();
-                for (range, text) in edits.iter().rev() {
-                    next.replace_range(range.clone(), text);
-                }
-                let scroll = state.scroll_y_f64();
-                state.replace_all(next, w, cx);
-                state.set_scroll_y_f64(scroll, cx);
             }
         }
         state.set_selections(change.ranges, cx);
     });
+    if editor.read(cx).text().len() != before.0.len() || *editor.read(cx).text() != before.0 {
+        tracked::remember(editor, before, after, cx);
+    }
+    tracked::note(editor, edits, cx);
 }
 
 impl Workbench {

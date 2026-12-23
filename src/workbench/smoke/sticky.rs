@@ -130,6 +130,26 @@ pub(super) async fn exercise(
     click(cx, x.into(), bounds.center().y.into());
     draw(cx, "");
     assert!(editor.read_with(cx, |s, _| s.display_map().is_buffer_line_hidden(7)));
+    // Code stays folded, and foldable, when hints or settings change.
+    let folds = |cx: &mut AsyncApp| {
+        editor.read_with(cx, |s, _| {
+            let folded = s.display_map().folded_ranges().len();
+            (folded, s.fold_candidates().len())
+        })
+    };
+    assert_eq!(folds(cx), (2, 4));
+    editor.update(cx, |s, cx| s.refresh(cx));
+    draw(cx, "");
+    assert_eq!(folds(cx), (2, 4));
+    view.update(cx, |a, cx| {
+        a.set_preference(true, "editor.stickyScroll.maxLineCount", json!(4), cx)
+    });
+    for _ in 0..15 {
+        let pause = std::time::Duration::from_millis(100);
+        cx.background_executor().timer(pause).await;
+        draw(cx, "");
+        assert_eq!(folds(cx), (2, 4));
+    }
     command(cx, sticky::TOGGLE);
     draw(cx, "");
     view.read_with(cx, |a, _| {

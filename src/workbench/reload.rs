@@ -227,7 +227,6 @@ impl Workbench {
         }
         self.coverage
             .invalidate(&probe.path, self.host.as_ref(), cx);
-        let (anchor, position) = doc.selection;
         doc.eol_history = Default::default();
         doc.output_encoding = None;
         doc.crlf = saved.crlf;
@@ -236,9 +235,7 @@ impl Workbench {
         let text = doc.saved.text.clone();
         if doc.text != text {
             doc.snippet = None;
-            doc.editor
-                .update(cx, |state, cx| state.replace_all(text, window, cx));
-            super::multi_cursor::set(&doc.editor, (anchor, position), &doc.secondary, cx);
+            self.edit_for_extension(ix, &text, &[], None, window, cx);
             self.changed(ix, window, cx);
         } else {
             // A BOM or newline-only change still needs a new host snapshot.

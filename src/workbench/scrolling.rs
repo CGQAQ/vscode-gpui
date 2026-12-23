@@ -299,7 +299,7 @@ impl Space {
 }
 
 /// The row in which an offset is shown, with wrapped and folded lines.
-fn row(state: &EditorState, offset: usize) -> usize {
+pub(super) fn row(state: &EditorState, offset: usize) -> usize {
     let map = state.display_map();
     if map.wrap_row_count() > 0 {
         map.offset_to_display_row(offset, false)
@@ -316,14 +316,44 @@ fn first_row(top: f64, height: f64, row: usize, around: usize) -> f64 {
     top.clamp(least.max(0.), most.max(0.))
 }
 
+/// Show the row of the cursor. This also works before a new text is laid out.
 fn reveal(state: &mut EditorState, around: usize, cx: &mut Context<EditorState>) {
+    reveal_row(
+        state,
+        |top, height, row| first_row(top, height, row, around),
+        cx,
+    );
+}
+
+/// Show the row of the cursor in the middle, unless it is visible.
+pub(super) fn center(state: &mut EditorState, cx: &mut Context<EditorState>) {
+    let first = |top: f64, height: f64, row: usize| {
+        let row = row as f64;
+        if row >= top && row + 1. <= top + height {
+            top
+        } else {
+            (row - (height - 1.) / 2.).max(0.)
+        }
+    };
+    reveal_row(state, first, cx);
+}
+
+pub(super) fn nearest(state: &mut EditorState, cx: &mut Context<EditorState>) {
+    reveal(state, 0, cx);
+}
+
+fn reveal_row(
+    state: &mut EditorState,
+    first: impl Fn(f64, f64, usize) -> f64,
+    cx: &mut Context<EditorState>,
+) {
     let Some(line) = state.line_height().filter(|line| *line > px(0.)) else {
         return;
     };
     let line = f64::from(f32::from(line));
     let height = f64::from(f32::from(state.input_bounds().size.height)) / line;
     let top = -state.scroll_y_f64() / line;
-    let next = first_row(top, height, row(state, state.cursor()), around);
+    let next = first(top, height, row(state, state.cursor()));
     if next != top {
         state.set_scroll_y_f64(-next * line, cx);
     }

@@ -95,6 +95,8 @@ pub struct Document {
     pub selection: (Pos, Pos),
     pub secondary: Vec<(Pos, Pos)>,
     pub marks: Marks,
+    /// The latest change, for the other views of this text.
+    pub edits: Tracked,
     pub snippet: Option<snippets::Snippet>,
     pub _subscriptions: Vec<Subscription>,
 }
@@ -102,9 +104,11 @@ pub struct Document {
 mod before;
 mod eol;
 mod marks;
+mod tracked;
 pub use before::Before;
 pub use eol::EolHistory;
 pub use marks::{Cursors, Marks};
+pub use tracked::{Ranges, Span, Tracked};
 
 impl Document {
     pub fn tab_id(&self) -> String {
@@ -133,6 +137,15 @@ impl Document {
             "readonly":self.readonly.is_some(), "encoding":self.format().id(), "indentation":self.indent,"lineNumbers":self.line_numbers as u8,"cursorStyle":self.cursor_style as u8,
             "anchor":self.selection.0,"activePosition":self.selection.1, "secondary": self.secondary
         })
+    }
+
+    /// How this text came from an earlier one, usually by the latest change.
+    pub fn latest_edits(&self, old: &str) -> Tracked {
+        if self.edits.fits(old, &self.text) {
+            self.edits.clone()
+        } else {
+            Tracked::between(old, &self.text)
+        }
     }
 
     fn wire_text(&self) -> std::borrow::Cow<'_, str> {

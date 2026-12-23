@@ -408,7 +408,8 @@ impl Workbench {
         // mirrored occurrence, before the ordinary Change event.
         let edits = cx.subscribe(
             &editor,
-            |this, editor, event: &gpui_kit::component::input::InputEditsEvent, _| {
+            |this, editor, event: &gpui_kit::component::input::InputEditsEvent, cx| {
+                this.note_edits(&editor, event, cx);
                 if let Some(doc) = this
                     .editor_index(&editor)
                     .and_then(|ix| this.tabs[ix].doc_mut())
@@ -569,6 +570,7 @@ impl Workbench {
             selection: Default::default(),
             secondary: Vec::new(),
             marks: Default::default(),
+            edits: Default::default(),
             snippet: None,
             _subscriptions: vec![edits, changes, selection],
         })));
@@ -617,9 +619,11 @@ impl Workbench {
         }
         let conversion = crlf.is_some_and(|value| value != doc.crlf);
         doc.crlf ^= doc.eol_history.text_changed(&doc.text, &text, conversion);
-        doc.marks.shift(&doc.text, &text);
+        doc.edits = tracked::take(&doc.editor, &doc.text, &text, cx);
+        let spans = doc.edits.spans(&doc.text, &text);
+        doc.marks.shift(&doc.edits);
         doc.text = text;
-        self.publish_change(ix, window, cx);
+        self.publish_change(ix, &spans, window, cx);
     }
 
     // EOL-only changes use the same versioning, save and invalidation path
@@ -627,6 +631,7 @@ impl Workbench {
     pub(super) fn publish_change(
         &mut self,
         ix: usize,
+        spans: &[document::Span],
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -656,6 +661,7 @@ impl Workbench {
             && doc.path.is_some()
         {
             let mut snapshot = doc.snapshot(text_active);
+            snapshot["spans"] = json!(spans);
             if moved {
                 snapshot["selectionSource"] = self.selection_input.source(&doc.editor).into();
             }

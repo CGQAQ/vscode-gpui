@@ -15,7 +15,9 @@ test('sequence uses one initial version and relative steps, carrying cross-call 
   h.send(file(p, '', 3));
   send(h, 'seed');
   const seed = await next(h);
-  assert.deepEqual(seed.steps, [{ text: 'hell', crlf: false, undoStopBefore: true, undoStopAfter: false }]);
+  assert.deepEqual(seed.steps, [
+    { text: 'hell', crlf: false, spans: [{ start: 0, end: 0, length: 4 }], undoStopBefore: true, undoStopAfter: false },
+  ]);
   h.send(file(p, 'hell', 4));
   h.result(seed);
   assert.equal(await h.message(), true);
@@ -23,9 +25,9 @@ test('sequence uses one initial version and relative steps, carrying cross-call 
   const batch = await next(h);
   assert.deepEqual(batch.target, { kind: 'file', path: p.path, version: 4 });
   assert.deepEqual(batch.steps, [
-    { text: 'hello', crlf: false, undoStopBefore: false, undoStopAfter: false },
-    { text: 'hello world', crlf: false, undoStopBefore: true, undoStopAfter: false },
-    { text: 'hello world!', crlf: false, undoStopBefore: true, undoStopAfter: true },
+    { text: 'hello', crlf: false, spans: [{ start: 4, end: 4, length: 1 }], undoStopBefore: false, undoStopAfter: false },
+    { text: 'hello world', crlf: false, spans: [{ start: 5, end: 5, length: 6 }], undoStopBefore: true, undoStopAfter: false },
+    { text: 'hello world!', crlf: false, spans: [{ start: 11, end: 11, length: 1 }], undoStopBefore: true, undoStopAfter: true },
   ]);
   h.send(file(p, '# hell', 5));
   h.result(batch, null, false);

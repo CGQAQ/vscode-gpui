@@ -1149,7 +1149,7 @@ Use **⇧⌘O** in a saved file to browse the symbols supplied by your language 
 
 Use **⌘T** to search across files with a workspace symbol provider. Follow the symbol name with a space and part of a container or path to narrow the search. Results open local files, including files outside the current set of tabs.
 
-With a range formatter installed, **⌘K then ⌘F** formats the primary selection, or the current line if nothing is selected. Undo with **⌘Z**. **⇧⌥F** formats the whole document and can use a range formatter when no document formatter is available. If several formatters match, choose one in the picker or set `editor.defaultFormatter` to an extension ID in your user or workspace settings. Language-specific overrides such as `[javascript]` take precedence.
+With a range formatter installed, **⌘K then ⌘F** formats the primary selection, or the current line if nothing is selected. Undo with **⌘Z**. **⇧⌥F** formats the whole document and can use a range formatter when no document formatter is available. If several formatters match, choose one in the picker or set `editor.defaultFormatter` to an extension ID in your user or workspace settings. Language-specific overrides such as `[javascript]` take precedence. Your cursors [stay with their text](docs/line-commands.md#when-something-else-changes-the-file).
 
 Press **⌥⌘[** to fold and **⌥⌘]** to unfold on macOS, or **Ctrl+Shift+[** and **Ctrl+Shift+]** on Windows. **Fold All** and **Unfold All** are available in the editor’s **…** menu. The Command Palette also offers recursive folds and levels 1–7. Comment, region and import commands use classified provider results. Set `editor.foldingStrategy` to `indentation` to use indentation or `editor.folding` to `false` to disable folding.
 

@@ -1,14 +1,20 @@
 //! Native folds belong to the editor display map. Language providers can
 //! replace its syntax candidates for a specific document version.
 use super::*;
+use gpui::App;
 use gpui_kit::component::input::{FoldRange, RopeExt};
-use std::collections::{BTreeSet, HashSet};
+use std::{
+    collections::{BTreeSet, HashSet},
+    rc::Rc,
+};
 
 #[derive(Default)]
 pub(super) struct Folding {
     providers: bool,
     sequence: u64,
     visible: Vec<Session>,
+    /// Their ranges count until there are new ones.
+    earlier: Vec<Session>,
     /// Editors whose imports were folded once.
     imports: HashSet<gpui::EntityId>,
 }
@@ -44,7 +50,7 @@ struct Session {
     language: String,
     options: Options,
     _timer: Option<Task<()>>,
-    ranges: Option<Ranges>,
+    ranges: Option<Rc<Ranges>>,
     pending: bool,
     queued: Option<(String, (Pos, Pos))>,
 }
@@ -55,6 +61,11 @@ impl Session {
             && self.path == doc.path
             && self.version == doc.version
             && self.language == doc.language()
+    }
+
+    /// Whether the lines can be folded without a language provider.
+    fn is_local(&self) -> bool {
+        self.options.indent || self.language == "plaintext"
     }
 
     fn cancel(&self, host: Option<&Host>) {
@@ -76,8 +87,33 @@ impl Session {
     }
 }
 
+/// Keep code folded while the editor looks for the lines to fold again. It does
+/// that when hints or colors change, and it opens the folds it did not find.
+pub(super) fn keep(
+    state: &Entity<EditorState>,
+    ranges: Option<Rc<Ranges>>,
+    cx: &App,
+) -> impl IntoElement + use<> {
+    let (state, folds) = (state.clone(), tracked::Folds::capture(state.read(cx)));
+    gpui::canvas(
+        move |_, _, cx| {
+            state.update(cx, |state, cx| {
+                if let Some(ranges) =
+                    ranges.filter(|ranges| state.fold_candidates() != ranges.folds)
+                {
+                    ranges.apply(state, cx);
+                }
+                folds.restore(state, &document::Tracked::default(), None, cx);
+            });
+        },
+        |_, _, _, _| (),
+    )
+    .absolute()
+    .size_0()
+}
+
 #[derive(Default)]
-struct Ranges {
+pub(super) struct Ranges {
     folds: Vec<FoldRange>,
     kinds: BTreeMap<usize, String>,
 }
@@ -216,12 +252,22 @@ fn indentation(text: &str, options: Options) -> Ranges {
 }
 
 impl Workbench {
+    pub(super) fn fold_ranges(&self, editor: &Entity<EditorState>) -> Option<Rc<Ranges>> {
+        let mut sessions = self.folding.visible.iter();
+        let session = sessions.find(|session| session.editor == *editor)?;
+        session.ranges.clone().filter(|_| session.options.enabled)
+    }
+
     pub(super) fn refresh_folding(&mut self, providers: bool, cx: &mut Context<Self>) {
         self.folding.providers = providers;
         for session in self.folding.visible.drain(..) {
             session.cancel(self.host.as_ref());
-            if !providers && session.ranges.is_some() {
+            let is_local = session.is_local();
+            if !providers && !is_local && session.ranges.is_some() {
                 session.editor.update(cx, |state, cx| state.refresh(cx));
+            }
+            if providers || is_local {
+                self.folding.earlier.push(session);
             }
         }
         cx.notify();
@@ -253,6 +299,7 @@ impl Workbench {
             false
         });
 
+        let earlier = std::mem::take(&mut self.folding.earlier);
         for (doc, options) in docs {
             if let Some(session) = self.folding.visible.iter().find(|s| s.matches(doc)) {
                 session.enforce(cx);
@@ -282,7 +329,7 @@ impl Workbench {
                             return;
                         };
                         if let Some(ranges) = fallback {
-                            s.ranges = Some(ranges);
+                            s.ranges = Some(Rc::new(ranges));
                             s.enforce(cx);
                         }
                         if provider && let Some(host) = &app.host {
@@ -291,6 +338,8 @@ impl Workbench {
                     });
                 })
             });
+            let mut earlier = earlier.iter();
+            let earlier = earlier.find(|s| s.options == options && s.matches(doc));
             self.folding.visible.push(Session {
                 id,
                 editor: doc.editor.clone(),
@@ -299,7 +348,7 @@ impl Workbench {
                 path: doc.path.clone(),
                 options,
                 _timer: timer,
-                ranges: None,
+                ranges: earlier.and_then(|session| session.ranges.clone()),
                 pending: provider,
                 queued: None,
             });
@@ -329,7 +378,8 @@ impl Workbench {
         session.pending = false;
         if let Some(items) = items {
             let count = doc.editor.read(cx).text().lines_len();
-            session.ranges = Some(Ranges::from_host(items, count, session.options.limit));
+            let ranges = Ranges::from_host(items, count, session.options.limit);
+            session.ranges = Some(Rc::new(ranges));
             session.enforce(cx);
             let wanted = self.settings.at(
                 doc.path.as_deref(),
@@ -348,6 +398,9 @@ impl Workbench {
                     });
                 }
             }
+        } else if !session.is_local() && session.ranges.take().is_some() {
+            // The provider is gone. The syntax decides again.
+            doc.editor.update(cx, |state, cx| state.refresh(cx));
         }
         if let Some((command, selection)) = session.queued.take()
             && ix == self.active

@@ -279,8 +279,12 @@ impl Workbench {
                 doc.apply_indent(style, self.host.as_ref(), cx);
                 if doc.text.as_ref() != text {
                     doc.snippet = None;
-                    doc.editor.update(cx, |s, cx| s.replace_all(text, w, cx));
-                    multi_cursor::set(&doc.editor, ranges[0], &ranges[1..], cx);
+                    let editor = doc.editor.clone();
+                    let edits = document::Tracked::between(&doc.text, &text);
+                    let now = editor.read(cx).selections();
+                    let keep = tracked::Keep::Reveal;
+                    self.edit_text(&editor, &edits, &text, now, keep, w, cx);
+                    multi_cursor::set(&editor, ranges[0], &ranges[1..], cx);
                     self.changed(self.active, w, cx);
                 }
             }

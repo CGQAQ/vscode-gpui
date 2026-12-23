@@ -463,10 +463,9 @@ impl Workbench {
                         .map(|b| b.full.start)
                 })
                 .unwrap_or(offset);
-            editor.update(cx, |state, cx| {
-                state.replace_all(next, w, cx);
-                state.set_selected_range(target..target, cx);
-            });
+            let edits = document::Tracked::between(&doc.text, &next);
+            let (ranges, keep) = (vec![(target..target, false)], tracked::Keep::Reveal);
+            self.edit_text(&editor, &edits, &next, ranges, keep, w, cx);
             self.changed(ix, w, cx);
         }
         self.focus_editor(w, cx);

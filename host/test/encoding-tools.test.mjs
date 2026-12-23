@@ -51,7 +51,7 @@ test('closed-file search and workspace edits honor folder, language, BOM and liv
     { path: p.path, original: '東京 x', encoding: 'shiftjis', text: '+東京 x' },
     { path: utf8, original: '\uFEFF🍎 x', text: '+🍎 x' },
     { path: utf16, original: '語 x', encoding: 'utf16be', text: '+語 x' },
-    { path: opened, version: 3, text: '+live x' },
+    { path: opened, version: 3, text: '+live x', spans: [{ start: 0, end: 0, length: 1 }] },
   ]);
   h.result(request, null, false);
   assert.equal((await h.message()).ok, false);

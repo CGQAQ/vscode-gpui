@@ -178,9 +178,11 @@ test('format on type requires the current single caret and remaps it through tri
   assert.equal(await h.message(), 'cancelled');
   h.send(typed);
   const edit = await h.next('edit');
-  const after = { line: 1, character: 11 };
   assert.equal(edit.text, '😀 demo() {\r\n    root();\r\n}');
-  assert.deepEqual(edit.selection, { before: [position, position], after: [after, after] });
+  // The editor keeps its caret behind the typed character.
+  assert.deepEqual(edit.selection, { before: [position, position] });
+  assert.deepEqual(edit.spans, [{ start: 12, end: 12, length: 2 }]);
+  assert.equal(edit.format, 'keep');
   h.result(edit);
   await h.stop();
 });

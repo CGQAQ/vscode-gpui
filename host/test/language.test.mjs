@@ -51,7 +51,8 @@ test('rename preselects the symbol, stages a single atomic edit, never writes fi
   h.result(prompt, 'renamed');
   const edit = await h.next('workspaceEdit');
   assert.deepEqual(edit.changes, [
-    { path: document.path, version: 4, text: 'renamed\n' },
+    { path: document.path, version: 4, text: 'renamed\n',
+      spans: [{ start: 0, end: 0, length: 3 }, { start: 1, end: 3, length: 3 }] },
     { path: target, original: '\uFEFF😀 abc\r\n', text: '😀 renamed\r\n' },
   ]);
   h.result(edit, null);

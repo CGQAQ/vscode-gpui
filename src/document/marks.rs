@@ -1,6 +1,6 @@
 //! Per-editor cursor history and the selection anchor. Both follow the text:
 //! an edit clears the history and moves the anchor with the code around it.
-use super::Pos;
+use super::{Pos, Tracked};
 
 type Selections = ((Pos, Pos), Vec<(Pos, Pos)>);
 const LIMIT: usize = 50;
@@ -59,33 +59,10 @@ impl Marks {
         Some(next)
     }
 
-    /// Follow the anchor through one contiguous edit. Text typed at the
-    /// anchor goes after it, as in Code OSS.
-    pub fn shift(&mut self, old: &str, new: &str) {
-        let Some(at) = self.anchor else { return };
-        let same = |a: &u8, b: &u8| a == b;
-        let prefix = old
-            .bytes()
-            .zip(new.bytes())
-            .take_while(|(a, b)| same(a, b))
-            .count();
-        if at <= prefix {
-            return;
-        }
-        let limit = old.len().min(new.len()) - prefix;
-        let suffix = old
-            .bytes()
-            .rev()
-            .zip(new.bytes().rev())
-            .take(limit)
-            .take_while(|(a, b)| same(a, b))
-            .count();
-        let at = if at >= old.len() - suffix {
-            at + new.len() - old.len()
-        } else {
-            prefix
-        };
-        self.anchor = Some(new.floor_char_boundary(at));
+    /// Follow the anchor through an edit. Text typed at the anchor goes
+    /// after it, as in Code OSS.
+    pub fn shift(&mut self, edits: &Tracked) {
+        self.anchor = self.anchor.map(|at| edits.place(at, true));
     }
 }
 
@@ -130,7 +107,7 @@ mod tests {
                 anchor: Some(anchor),
                 ..Default::default()
             };
-            marks.shift(old, new);
+            marks.shift(&Tracked::between(old, new));
             marks.anchor.unwrap()
         };
         assert_eq!(shift(4, "one two", "one, two"), 5);

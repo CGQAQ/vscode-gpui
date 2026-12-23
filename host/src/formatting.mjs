@@ -1,10 +1,8 @@
 import { CancellationToken } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
-import { TextEdit, TextReplacement } from 'vs/editor/common/core/edits/textEdit.js';
 import { Range } from 'vs/editor/common/core/range.js';
 import { EditPositions } from './text-edits.mjs';
 import { documentSettings } from './settings.mjs';
-import { trackSelection } from './tracked-edits.mjs';
 
 const documentCommand = '_executeFormatDocumentProvider';
 const rangeCommand = '_executeFormatRangeProvider';
@@ -14,24 +12,6 @@ function selection(doc) {
   const anchor = doc.anchor ?? doc.activePosition ?? { line: 0, character: 0 };
   const caret = doc.activePosition ?? anchor;
   return new Range(anchor.line + 1, anchor.character + 1, caret.line + 1, caret.character + 1);
-}
-
-// Keep a backwards selection backwards, and adjust its endpoints when
-// the formatter changes indentation, line count or the length of a name.
-function mapSelection(doc, before, edits) {
-  const anchor = doc.anchor ?? doc.activePosition ?? { line: 0, character: 0 };
-  const caret = doc.activePosition ?? anchor;
-  const original = [anchor, caret];
-  if (before.isEmpty()) return { before: original, after: original };
-  const edit = TextEdit.fromParallelReplacementsUnsorted(edits.map(({ range, text }) =>
-    new TextReplacement(Range.lift(range), (text ?? '').replace(/\r\n|\r/g, '\n'))));
-  const result = edit.mapRange(before);
-  const after = [
-    { line: result.startLineNumber - 1, character: result.startColumn - 1 },
-    { line: result.endLineNumber - 1, character: result.endColumn - 1 },
-  ];
-  if (anchor.line > caret.line || (anchor.line === caret.line && anchor.character > caret.character)) after.reverse();
-  return { before: original, after };
 }
 
 function currentLine(doc, line) {
@@ -188,8 +168,9 @@ export function createFormatting({ ext, docs, active, activate, providers, edit,
       : await provide(handle, doc, range, indentation, selectionOnly);
     if (!edits?.length || !owners.has(handle)) return;
     check();
-    const mapped = before && mapSelection(docs.get(path), before, edits);
-    if (!await edit(path, doc.version, edits, { selection: mapped })) {
+    const { anchor, activePosition } = docs.get(path);
+    const caret = activePosition ?? anchor ?? { line: 0, character: 0 };
+    if (!await edit(path, doc.version, edits, { format: 'reveal', selection: before && { before: [anchor ?? caret, caret] } })) {
       throw new Error('Document changed before formatting completed');
     }
   }
@@ -214,9 +195,7 @@ export function createFormatting({ ext, docs, active, activate, providers, edit,
     if (!edits?.length || !owners.has(handle) || !current(doc)) return;
     const { anchor, activePosition } = docs.get(path);
     const before = [anchor ?? activePosition, activePosition ?? anchor];
-    await edit(path, version, edits, before[0] && {
-      selection: { before, after: trackSelection(doc.text, before, edits) },
-    });
+    await edit(path, version, edits, { format: 'reveal', selection: before[0] && { before } });
   }
 
   // Saving a background tab must never prompt or focus a formatter picker.
@@ -238,7 +217,7 @@ export function createFormatting({ ext, docs, active, activate, providers, edit,
     const edits = targets ? await provideRanges(handle, doc, targets, settings.getValue('editor'), token)
       : await provide(handle, doc, undefined, settings.getValue('editor'), false, token);
     if (!edits?.length || !owners.has(handle)) return;
-    if (!current(doc) || !await edit(doc.path, doc.version, edits)) {
+    if (!current(doc) || !await edit(doc.path, doc.version, edits, { format: targets ? 'reveal' : 'keep' })) {
       throw new Error('Document changed before formatting completed');
     }
   }

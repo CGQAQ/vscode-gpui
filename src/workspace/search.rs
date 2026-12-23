@@ -920,6 +920,8 @@ pub fn changes(hits: &[Match], buffers: &Buffers) -> Result<Vec<Change>> {
             encoding,
             text,
             selection: None,
+            spans: Vec::new(),
+            format: None,
         });
     }
     Ok(changes)

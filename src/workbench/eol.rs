@@ -137,7 +137,8 @@ impl Workbench {
         {
             return;
         }
-        let Some((current, history)) = tab.eol_state() else {
+        self.before_replay(&editor, cx);
+        let Some((current, history)) = self.tabs[ix].eol_state() else {
             return;
         };
         // Each GPUI replace_all is atomic. Continue through the linked
@@ -192,9 +193,9 @@ impl Workbench {
 
     fn publish_eol(&mut self, ix: usize, w: &mut Window, cx: &mut Context<Self>) {
         if matches!(self.tabs[ix], Tab::Virtual(_)) {
-            self.publish_virtual_change(ix, None, w, cx);
+            self.publish_virtual_change(ix, None, &[], w, cx);
         } else {
-            self.publish_change(ix, w, cx);
+            self.publish_change(ix, &[], w, cx);
         }
     }
 }

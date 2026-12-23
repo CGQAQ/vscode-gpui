@@ -19,7 +19,7 @@ function validate(text) {
   return text;
 }
 
-export function createVirtualDocuments({ ext, activate, change, modelChange, send, request, applyEdits, invalidate, labels,
+export function createVirtualDocuments({ ext, activate, change, modelChanges, send, request, applyEdits, invalidate, labels,
   configuration, languages, activateLanguage, saveAsPrompt }) {
   const providers = new Map();
   const fileSystems = new Map();
@@ -216,8 +216,8 @@ export function createVirtualDocuments({ ext, activate, change, modelChange, sen
     };
   }
 
-  function edit(doc, text, crlf) {
-    return { uri: doc.uri.toString(), version: doc.version, model: doc.model, text, crlf };
+  function edit(doc, text, crlf, spans) {
+    return { uri: doc.uri.toString(), version: doc.version, model: doc.model, text, crlf, spans };
   }
 
   // A reload is proposed to GPUI first. A keystroke racing readFile must
@@ -250,7 +250,7 @@ export function createVirtualDocuments({ ext, activate, change, modelChange, sen
     }
   }
 
-  async function changed({ uri, model, version, text, crlf, dirty, reload }) {
+  async function changed({ uri, model, version, text, crlf, dirty, reload, spans }) {
     const doc = documents.get(uri);
     if (!doc || doc.model !== model || version !== doc.version + 1) return;
     const before = { text: doc.text, crlf: doc.crlf };
@@ -271,7 +271,7 @@ export function createVirtualDocuments({ ext, activate, change, modelChange, sen
     if (reload != null) await ext.ExtHostDocuments.$acceptEncodingChanged(doc.uri, doc.file.encoding);
     if (reload != null) await ext.ExtHostDocuments.$acceptReadonlyStateChanged(doc.uri, !doc.writable);
     await ext.ExtHostDocuments.$acceptModelChanged(doc.uri, {
-      versionId: version, changes: [modelChange(before, doc)], eol: crlf ? '\r\n' : '\n',
+      versionId: version, changes: modelChanges(before, doc, spans), eol: crlf ? '\r\n' : '\n',
     }, dirty);
     for (const listener of listeners) listener(doc.uri);
   }
@@ -347,7 +347,7 @@ export function createVirtualDocuments({ ext, activate, change, modelChange, sen
       if (!await commit()) return false;
       await Promise.all(changes.map(async (item, i) => {
         const doc = drafts[i];
-        const steps = item.steps ?? [{ text: item.text, crlf: item.crlf ?? doc.crlf, undoStopBefore: true, undoStopAfter: true }];
+        const steps = item.steps ?? [{ text: item.text, crlf: item.crlf ?? doc.crlf, spans: item.spans, undoStopBefore: true, undoStopAfter: true }];
         if (item.steps || doc.draftHistory) {
           // A background model has no editor undo stack yet. Supply the
           // grouped replacements once, on its first native presentation.
@@ -363,8 +363,8 @@ export function createVirtualDocuments({ ext, activate, change, modelChange, sen
             }
           }
         }
-        for (const { text, crlf } of steps) {
-          await changed({ uri: item.uri, model: item.model, version: doc.version + 1, text, crlf,
+        for (const { text, crlf, spans } of steps) {
+          await changed({ uri: item.uri, model: item.model, version: doc.version + 1, text, crlf, spans,
             dirty: doc.draft.associated || !!text });
         }
       }));

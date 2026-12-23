@@ -76,6 +76,8 @@ impl Workbench {
                     tab_id: None,
                     tabstops: Vec::new(),
                     selection: None,
+                    spans: Vec::new(),
+                    format: None,
                 };
                 let (change, saved) = self.stage_changes(vec![change], None, cx).ok()?.pop()?;
                 match saved {
@@ -94,6 +96,7 @@ impl Workbench {
                     version,
                     text: last.text.clone(),
                     crlf: Some(last.crlf),
+                    spans: Vec::new(),
                     reload: None,
                     writable: true,
                     force: false,
@@ -137,9 +140,7 @@ impl Workbench {
                 self.change_eol(ix, step.crlf, w, cx);
                 continue;
             }
-            let (selection, others) = document::selections(editor.read(cx));
-            editor.update(cx, |state, cx| state.replace_all(text, w, cx));
-            multi_cursor::set(&editor, selection, &others, cx);
+            self.edit_for_extension(ix, &text, &step.spans, None, w, cx);
             if provider {
                 self.virtual_changed_with_eol(ix, None, Some(step.crlf), w, cx);
             } else {

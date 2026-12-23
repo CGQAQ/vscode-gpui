@@ -2,8 +2,6 @@ import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cance
 import { URI } from 'vs/base/common/uri.js';
 import { Position } from 'vs/editor/common/core/position.js';
 import { Range } from 'vs/editor/common/core/range.js';
-import { TextEdit, TextReplacement } from 'vs/editor/common/core/edits/textEdit.js';
-import { TextLength } from 'vs/editor/common/core/text/textLength.js';
 import { inlineHints } from './debug/inline-values.mjs';
 import { EditPositions } from './text-edits.mjs';
 import { documentSettings } from './settings.mjs';
@@ -12,19 +10,6 @@ const valuesCommand = '_executeInlineValueProvider';
 const formatCommand = '_executeFormatOnTypeProvider';
 const linkedCommand = '_executeLinkedEditingProvider';
 const none = CancellationToken.None;
-
-// Keep the caret after the trigger and any auto-inserted indentation. A
-// replacement spanning the caret maps to a range rather than one position.
-function mapCaret(pos, edits) {
-  const replacements = edits.map(({ range, text }) =>
-    new TextReplacement(Range.lift(range), (text ?? '').replace(/\r\n|\r/g, '\n')));
-  const mapped = TextEdit.fromParallelReplacementsUnsorted(replacements).mapPosition(pos);
-  let end = mapped instanceof Range ? mapped.getEndPosition() : mapped;
-  for (const { range, text } of replacements) {
-    if (range.isEmpty() && range.getStartPosition().equals(pos)) end = TextLength.ofText(text).addToPosition(end);
-  }
-  return { line: end.lineNumber - 1, character: end.column - 1 };
-}
 
 // Reuse the editor's linked snippet fields for manual linked editing. The
 // buffer is unchanged. Tab leaves all mirrors at the original symbol's end.
@@ -152,9 +137,7 @@ export function createEditorProviders(context) {
       const pos = new Position(position.line + 1, position.character + 1);
       const edits = await format(doc, pos, ch, undefined, source.token);
       if (!edits?.length || pending !== source || !current() || settings(doc).getValue('editor.formatOnType') !== true) return;
-      const after = mapCaret(pos, edits);
-      const selection = { before: [position, position], after: [after, after] };
-      await edit(path, version, edits, { selection });
+      await edit(path, version, edits, { format: 'keep', selection: { before: [position, position] } });
     } finally {
       if (pending === source) pending = undefined;
       source.dispose();

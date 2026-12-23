@@ -37,47 +37,14 @@ impl Position {
         }
     }
 
-    pub(super) fn rebase(&mut self, old: &Range<usize>, new: &Range<usize>) {
-        for (range, _) in &mut self.ranges {
-            *range = rebase(range.start, old, new)..rebase(range.end, old, new);
-        }
+    pub(super) fn follow(&mut self, edits: &document::Tracked) {
+        self.ranges = edits.follow(&self.ranges);
     }
 
     pub(super) fn restore(self, state: &mut EditorState, cx: &mut Context<EditorState>) {
         state.set_selections(self.ranges, cx);
         state.set_scroll_offset(self.offset, cx);
         state.set_scroll_y_f64(self.y, cx);
-    }
-}
-
-// GPUI uses byte offsets. Even where changed scalars share a UTF-8 prefix
-// or suffix, never place the splice or a restored caret inside a scalar.
-pub(super) fn splice(old: &str, new: &str) -> (Range<usize>, Range<usize>) {
-    let prefix = old
-        .bytes()
-        .zip(new.bytes())
-        .take_while(|(a, b)| a == b)
-        .count();
-    let start = old.floor_char_boundary(prefix);
-    let suffix = old[start..]
-        .bytes()
-        .rev()
-        .zip(new[start..].bytes().rev())
-        .take_while(|(a, b)| a == b)
-        .count();
-    let end = old.ceil_char_boundary(old.len() - suffix);
-    (start..end, start..new.len() - (old.len() - end))
-}
-
-fn rebase(offset: usize, old: &Range<usize>, new: &Range<usize>) -> usize {
-    if offset < old.start {
-        offset
-    } else if offset >= old.end {
-        new.end + (offset - old.end)
-    } else if offset == old.start {
-        new.start
-    } else {
-        new.end
     }
 }
 
@@ -252,17 +219,12 @@ impl Workbench {
             if view.text == doc.text {
                 continue;
             }
-            let (old, new) = splice(&view.text, &doc.text);
-            view.editor.update(cx, |state, cx| {
-                let mut pos = Position::capture(state);
-                pos.rebase(&old, &new);
-                // Apply just the changed span so GPUI can track decorations.
-                state.set_selected_range(old, cx);
-                state.replace(doc.text[new].to_owned(), w, cx);
-                pos.restore(state, cx);
-            });
+            let edits = doc.latest_edits(&view.text);
+            let ranges = edits.follow(&view.editor.read(cx).selections());
             view.text = doc.text.clone();
-            self.decorations.edited_view(&view.editor, cx);
+            let (editor, text) = (view.editor.clone(), doc.text.clone());
+            self.edit_text(&editor, &edits, &text, ranges, tracked::Keep::Top, w, cx);
+            self.decorations.edited_view(&editor, cx);
         }
     }
 
@@ -360,27 +322,13 @@ mod tests {
             y: -17.5,
         };
         let offset = pos.offset;
-        let (old, new) = splice("red 🐱 foo", "red 🐶🐱 foo");
-        pos.rebase(&old, &new);
-        assert_eq!(pos.ranges, [(8..12, true), (13..16, false), (0..3, false)]);
-        let (old, new) = splice("red 🐶🐱 foo", "red 🐶 foo");
-        pos.rebase(&old, &new);
-        assert_eq!(pos.ranges, [(8..8, true), (9..12, false), (0..3, false)]);
+        let (old, new) = ("red 🐱 foo", "red 🐶🐱 foo");
+        pos.follow(&document::Tracked::between(old, new));
+        // The new animal belongs to the selection that starts there.
+        assert_eq!(pos.ranges, [(4..12, true), (13..16, false), (0..3, false)]);
+        pos.follow(&document::Tracked::between(new, old));
+        assert_eq!(pos.ranges, [(4..8, true), (9..12, false), (0..3, false)]);
         assert_eq!(pos.offset, offset);
         assert_eq!(pos.y, -17.5);
-    }
-
-    #[test]
-    fn positions_track_insertions_replacements_and_unicode_boundaries() {
-        let (old, new) = splice("a😀z", "a😃bc😀z");
-        assert_eq!((old.clone(), new.clone()), (1..1, 1..7));
-        assert_eq!(rebase(1, &old, &new), 7);
-        assert_eq!(rebase(5, &old, &new), 11);
-        let (old, new) = splice("a😀z", "a😃z");
-        assert_eq!((old, new), (1..5, 1..5));
-        assert_eq!(splice("a😀z", "a🠀z"), (1..5, 1..5));
-        let (old, new) = splice("foo bar", "fbar");
-        assert_eq!(rebase(3, &old, &new), 1);
-        assert_eq!(rebase(7, &old, &new), 4);
     }
 }

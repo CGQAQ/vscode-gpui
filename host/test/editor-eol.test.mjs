@@ -93,7 +93,7 @@ test('writable provider keeps the selected EOL and saves its original UTF-16 enc
   ask('editor', 1);
   const edit = await h.next('workspaceEdit');
   const text = 'Hello 😀\nWorld';
-  assert.deepEqual(edit.virtualChanges, [{ uri, model, version: 1, crlf: false, text }]);
+  assert.deepEqual(edit.virtualChanges, [{ uri, model, version: 1, crlf: false, text, spans: [] }]);
   h.send({ type: 'virtualChanged', uri, model, version: 2, crlf: false, text, dirty: true });
   h.result(edit);
   assert.equal((await h.message()).eol, 1);

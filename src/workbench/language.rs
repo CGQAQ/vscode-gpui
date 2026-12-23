@@ -529,6 +529,8 @@ impl Workbench {
                 crlf,
                 selection,
                 tabstops,
+                spans,
+                format,
                 ..
             },
             saved,
@@ -556,20 +558,23 @@ impl Workbench {
             }
             let doc = self.tabs[ix].doc_mut().unwrap();
             doc.snippet = None;
-            let (a, b) = selection
-                .as_ref()
-                .filter(|_| view == ix)
-                .map_or(doc.selection, |s| s.after);
             if doc.text.as_ref() != text {
-                doc.editor
-                    .update(cx, |state, cx| state.replace_all(text, window, cx));
+                let keep = format.map(|_| tracked::Keep::Cursor);
+                self.edit_for_extension(ix, &text, &spans, keep, window, cx);
             }
-            self.set_selection(ix, a, b, cx);
+            let after = selection.and_then(|selection| selection.after);
+            if let Some((a, b)) = after.filter(|_| view == ix) {
+                self.set_selection(ix, a, b, cx);
+            }
             self.changed_with_eol(ix, crlf, window, cx);
-            if view != ix
-                && let Some(selection) = selection
+            if let Some((a, b)) = after.filter(|_| view != ix) {
+                self.set_selection(view, a, b, cx);
+            }
+            if format == Some(host::Format::Reveal)
+                && view == self.active
+                && let Some(editor) = self.tabs[view].editor()
             {
-                self.set_selection(view, selection.after.0, selection.after.1, cx);
+                editor.update(cx, scrolling::center);
             }
         }
     }

@@ -12,7 +12,7 @@ pub mod tasks;
 pub mod terminals;
 pub mod testing;
 
-use crate::document::{Pos, snippets::Tabstop};
+use crate::document::{Pos, Span, snippets::Tabstop};
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use serde_json::Value;
@@ -198,7 +198,17 @@ pub struct Hierarchy {
 #[derive(Debug, Deserialize)]
 pub struct EditSelection {
     pub before: (Pos, Pos),
-    pub after: (Pos, Pos),
+    /// Without this, the cursors follow the text.
+    pub after: Option<(Pos, Pos)>,
+}
+
+/// What a formatter does with the cursor, which keeps its row on the screen.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Format {
+    Keep,
+    /// Scroll to the cursor if it is outside of the visible lines.
+    Reveal,
 }
 
 #[derive(Debug, Deserialize)]
@@ -215,6 +225,9 @@ pub struct Change {
     pub encoding: crate::document::Encoding,
     pub text: String,
     pub selection: Option<EditSelection>,
+    #[serde(default)]
+    pub spans: Vec<Span>,
+    pub format: Option<Format>,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -285,6 +298,8 @@ pub struct VirtualChange {
     pub model: u64,
     pub version: u64,
     pub text: String,
+    #[serde(default)]
+    pub spans: Vec<Span>,
     pub reload: Option<u64>,
     #[serde(default)]
     pub writable: bool,
@@ -313,6 +328,8 @@ pub enum SequenceTarget {
 #[serde(rename_all = "camelCase")]
 pub struct EditStep {
     pub text: String,
+    #[serde(default)]
+    pub spans: Vec<Span>,
     pub crlf: bool,
     pub undo_stop_before: bool,
     pub undo_stop_after: bool,
@@ -1272,6 +1289,9 @@ pub enum Event {
         save_session: Option<u64>,
         request_id: u64,
         selection: Option<EditSelection>,
+        #[serde(default)]
+        spans: Vec<Span>,
+        format: Option<Format>,
         #[serde(default)]
         tabstops: Vec<Tabstop>,
         path: PathBuf,

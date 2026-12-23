@@ -1115,7 +1115,7 @@ dependencies = [
 
 [[package]]
 name = "code-gpui"
-version = "0.358.0"
+version = "0.359.0"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -1153,6 +1153,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "similar",
  "svgtypes",
  "tempfile",
  "tree-sitter",

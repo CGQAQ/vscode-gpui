@@ -44,6 +44,16 @@ type Take = fn(&mut Workbench, &Entity<EditorState>, &mut Window, &mut Context<W
 
 impl EditorWindow {
     /// This window owns the input. The typing rules are the owner's.
+    /// The editor is about to undo or redo a step.
+    fn replay(&self, cx: &mut Context<Self>) {
+        cx.propagate();
+        if let Some(input) = &self.input {
+            let _ = self
+                .owner
+                .update(cx, |app, cx| app.before_replay(input, cx));
+        }
+    }
+
     fn take_key(&self, take: Take, w: &mut Window, cx: &mut Context<Self>) {
         let taken = self.input.as_ref().is_some_and(|input| {
             self.owner
@@ -312,13 +322,10 @@ impl EditorWindow {
             Sync::ToWindow => {
                 // The main editor may currently belong to a different split.
                 // Transform this window's cursors through the incoming edit.
-                let mut pos = Position::capture(state);
-                let (old, new) = linked::splice(&link.shared, &doc.text);
-                pos.rebase(&old, &new);
-                link.input.update(cx, |state, cx| {
-                    state.set_value(doc.text.clone(), w, cx);
-                    pos.restore(state, cx);
-                });
+                let edits = doc.latest_edits(&link.shared);
+                let ranges = edits.follow(&state.selections());
+                let keep = tracked::Keep::Top;
+                tracked::apply(&link.input, &edits, &doc.text, ranges, keep, w, cx);
             }
             _ => return,
         }
@@ -455,6 +462,8 @@ impl Render for EditorWindow {
                 .capture_action(cx.listener(|view, _: &input::IndentInline, w, cx| {
                     view.take_key(Workbench::tab, w, cx);
                 }))
+                .capture_action(cx.listener(|view, _: &input::Undo, _, cx| view.replay(cx)))
+                .capture_action(cx.listener(|view, _: &input::Redo, _, cx| view.replay(cx)))
                 .capture_action(cx.listener(|view, _: &input::Backspace, w, cx| {
                     view.take_key(Workbench::backspace, w, cx);
                 }))

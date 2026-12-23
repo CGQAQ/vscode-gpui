@@ -1,5 +1,5 @@
 //! Extension decorations use separate GPUI collections from breakpoints and diagnostics.
-use super::{Document, EditorState, Pos, Tab, Workbench, theme};
+use super::{Document, EditorState, Pos, Tab, Workbench, document, theme};
 use gpui::{
     App, Context, Entity, FontStyle, FontWeight, HighlightStyle, Hsla, StrikethroughStyle,
     UnderlineStyle, WeakEntity, px, rgba,
@@ -175,6 +175,9 @@ impl Layer {
     }
 }
 
+/// The decorated ranges by kind.
+pub(super) type Marks = Vec<(String, Vec<Range<usize>>)>;
+
 #[derive(Default)]
 pub(super) struct Decorations {
     kinds: BTreeMap<String, Kind>,
@@ -234,6 +237,41 @@ impl Decorations {
             if let Some((lines, color)) = &layer.lines {
                 let bands = Bands::new(editor.read(cx).text(), &layer.ranges(cx), *color);
                 lines.set_provider(Rc::new(bands), cx);
+            }
+        }
+    }
+
+    /// What extensions have decorated in an editor.
+    pub(super) fn marks(&self, editor: &Entity<EditorState>, cx: &App) -> Marks {
+        let owner = self.editors.get(&editor.downgrade());
+        let layers = owner.into_iter().flat_map(|owner| &owner.layers);
+        layers
+            .map(|(key, layer)| (key.clone(), layer.ranges(cx)))
+            .collect()
+    }
+
+    /// Decorate the same text again. GPUI clips what one of its edits covers.
+    pub(super) fn follow(
+        &mut self,
+        editor: &Entity<EditorState>,
+        marks: Marks,
+        edits: &document::Tracked,
+        themes: &[theme::ColorTheme],
+        cx: &mut App,
+    ) {
+        let Some(owner) = self.editors.get_mut(&editor.downgrade()) else {
+            return;
+        };
+        for (key, ranges) in marks {
+            let ranges = ranges
+                .iter()
+                .map(|range| (range, edits.mark(range)))
+                .filter(|(old, new)| old.is_empty() || !new.is_empty())
+                .map(|(_, new)| new)
+                .collect::<Vec<_>>();
+            let kept = owner.layers.get(&key).map(|layer| layer.ranges(cx));
+            if kept.unwrap_or_default() != ranges {
+                owner.paint(editor, key.clone(), &self.kinds[&key], ranges, themes, cx);
             }
         }
     }

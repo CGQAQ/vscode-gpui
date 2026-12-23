@@ -262,6 +262,8 @@ pub(super) async fn run(
                     crlf: None,
                     tabstops: vec![],
                     selection: None,
+                    spans: vec![],
+                    format: None,
                 }
             });
             assert!(!app.workspace_edit(changes.into(), w, cx));

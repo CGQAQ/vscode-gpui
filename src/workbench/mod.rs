@@ -119,6 +119,7 @@ mod tabs;
 mod tasks;
 mod terminals;
 mod timeline;
+mod tracked;
 mod tree_find;
 mod trust;
 mod type_ahead;

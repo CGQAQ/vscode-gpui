@@ -13,6 +13,7 @@ import { createVirtualDocuments } from './virtual-documents.mjs';
 import { createDiffDocuments } from './diff-documents.mjs';
 import { createDecorations } from './decorations.mjs';
 import { EditPositions } from './text-edits.mjs';
+import { describedChanges, trackedSpans } from './tracked-edits.mjs';
 import { editSequences, singleTextResource } from './edit-sequence.mjs';
 import { decodeText, fileEncodings, matchesEncoding, openEncoding } from './text-encoding.mjs';
 import { createWorkspaceSymbols } from './workspace-symbols.mjs';
@@ -79,15 +80,15 @@ function mirrorText(doc) {
 
 // Code OSS reports setEOL as a full model replacement, even when the
 // document contains just one line and the serialized text is identical.
-function modelChange(prev, next) {
+function modelChanges(prev, next, spans) {
   const before = mirrorText(prev);
   const after = mirrorText(next);
-  if (prev.crlf === next.crlf) return change(before, after);
+  if (prev.crlf === next.crlf) return describedChanges(before, after, spans) ?? [change(before, after)];
   const positions = new PositionOffsetTransformer(before);
-  return {
+  return [{
     range: Range.fromPositions(positions.getPosition(0), positions.getPosition(before.length)),
     rangeOffset: 0, rangeLength: before.length, text: after,
-  };
+  }];
 }
 
 export function filePath(resource) {
@@ -177,10 +178,10 @@ export function change(before, after) {
   };
 }
 
-function composeEdits(source, edits, endOfLine, path, snippetContext, currentCrlf) {
+function composeEdits(source, edits, endOfLine, path, snippetContext, currentCrlf, tracking) {
   const positions = new EditPositions(source);
   let size = 0, stops, deadline;
-  const replacements = edits.map(({ range, text, eol, template, insertAsSnippet, keepWhitespace, reversed }, cursorIndex) => {
+  const replacements = edits.map(({ range, text, eol, template, insertAsSnippet, keepWhitespace, reversed, forceMoveMarkers }, cursorIndex) => {
     // TextEditorEdit.delete sends null and an end-of-line edit has no text.
     text ??= '';
     if (eol !== undefined) endOfLine = eol;
@@ -201,7 +202,7 @@ function composeEdits(source, edits, endOfLine, path, snippetContext, currentCrl
     if (typeof text !== 'string' || !text.isWellFormed() || text.includes('\0')) throw new Error('Invalid extension text');
     size += Buffer.byteLength(text);
     if (size > 16 * 1024 * 1024) throw new Error('Extension edits are too large');
-    return { start, end, text, insertAsSnippet, keepWhitespace, cursorIndex };
+    return { start, end, text, insertAsSnippet, keepWhitespace, forceMoveMarkers, cursorIndex };
   });
   replacements.sort((a, b) => a.start - b.start || a.end - b.end);
   let cursor = 0;
@@ -238,7 +239,7 @@ function composeEdits(source, edits, endOfLine, path, snippetContext, currentCrl
   // to drive independent tabstop sessions from the single native caret.
   if (Buffer.byteLength(text) > 16 * 1024 * 1024) throw new Error('Extension result is too large');
   const tabstops = fragments.length ? stops : stops && absoluteTabstops(stops, source, replacements[0].start);
-  return { text, tabstops, crlf };
+  return { text, tabstops, crlf, spans: fragments.length ? undefined : trackedSpans(source, replacements, tracking) };
 }
 
 export function createDocuments({ comments, lookup, languageStatus, applyNotebookEdits, cellDocument, closeTab, workspace, ext, request, send, languages, extensions, activate, report, execute, snippetFiles, configuration, saveAsPrompt, openLink, labels }) {
@@ -250,10 +251,10 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     const currentWord = lookup.word(languageId, context.currentLine, context.column)?.word;
     return { ...context, currentWord, workspace, languageId, comments: comments.get(languageId) };
   };
-  const editTransaction = (source, edits, eol, path, currentCrlf) =>
-    composeEdits(source, edits, eol, path, snippetContext, currentCrlf);
+  const editTransaction = (source, edits, eol, path, currentCrlf, tracking) =>
+    composeEdits(source, edits, eol, path, snippetContext, currentCrlf, tracking);
   const activating = new Set();
-  const virtual = createVirtualDocuments({ ext, activate, change, modelChange, send, request, applyEdits, labels,
+  const virtual = createVirtualDocuments({ ext, activate, change, modelChanges, send, request, applyEdits, labels,
     configuration, languages, activateLanguage, saveAsPrompt, invalidate: () => apiQueries.invalidate() });
   const virtualEditor = id => id?.startsWith('virtual:') && virtual.get(id.slice(8)) || undefined;
   // Providers and workspace edits address models by path. Editor RPCs address
@@ -549,12 +550,12 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     }
   }
 
-  async function updateDocument(uri, prev, event) {
+  async function updateDocument(uri, prev, event, spans) {
     if (prev.encoding !== event.encoding) await ext.ExtHostDocuments.$acceptEncodingChanged(uri, event.encoding);
     if (prev.languageId !== event.languageId) await ext.ExtHostDocuments.$acceptModelLanguageChanged(uri, event.languageId);
     if (prev.version !== event.version || prev.text !== event.text || prev.crlf !== event.crlf) {
       await ext.ExtHostDocuments.$acceptModelChanged(uri, {
-        versionId: event.version, changes: [modelChange(prev, event)], eol: eol(event.crlf),
+        versionId: event.version, changes: modelChanges(prev, event, spans), eol: eol(event.crlf),
       }, event.dirty);
     } else if (prev.dirty !== event.dirty) {
       await ext.ExtHostDocuments.$acceptDirtyStateChanged(uri, event.dirty);
@@ -584,6 +585,8 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     if (prev && path === active && change.id !== activeEditor) {
       Object.assign(event, cursor(prev), { tabId: prev.tabId });
     }
+    const { spans } = event;
+    delete event.spans;
     // Change listeners can call setDecorations (or edit) before the upstream
     // notification resolves. Their coordinates belong to this new snapshot.
     const snapshot = diffDocuments.take(path);
@@ -597,7 +600,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     } else {
       // Promote a cached comparison in place using the native open result.
       // The editor stays read-only until the fresh contents are installed.
-      await updateDocument(uri, prev ?? snapshot, event);
+      await updateDocument(uri, prev ?? snapshot, event, spans);
       if (snapshot) await ext.ExtHostDocuments.$acceptReadonlyStateChanged(uri, false);
       await updateEditorOptions(event, prev ?? snapshot);
       await notifySelection(change);
@@ -699,18 +702,19 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     const provider = virtualEditor(path);
     if (provider) {
       if (!provider.writable || !provider.displayed || provider.version !== version) return false;
-      const { text, crlf } = editTransaction(provider.text, edits, opts.setEndOfLine, provider.uri.path, provider.crlf);
+      const { text, crlf, spans } = editTransaction(provider.text, edits, opts.setEndOfLine, provider.uri.path, provider.crlf);
       if (text === provider.text && (crlf === undefined || crlf === provider.crlf)) return true;
       return (await request({
-        type: 'workspaceEdit', changes: [], virtualChanges: [virtual.edit(provider, text, crlf)],
+        type: 'workspaceEdit', changes: [], virtualChanges: [virtual.edit(provider, text, crlf, spans)],
       })).ok;
     }
     const doc = docs.get(path);
     if (!doc || doc.version !== version) return false;
-    const { text, tabstops, crlf } = editTransaction(doc.text, edits, opts.setEndOfLine, path, doc.crlf);
+    const { text, tabstops, crlf, spans } = editTransaction(doc.text, edits, opts.setEndOfLine, path, doc.crlf,
+      { format: opts.format, minimal: opts.format || opts.minimal });
     if (text === doc.text && !tabstops && (crlf === undefined || crlf === doc.crlf)) return true;
     const result = await request({
-      type: 'edit', path, version, text, crlf, tabstops, selection: opts.selection, saveSession: participant?.session,
+      type: 'edit', path, version, text, crlf, tabstops, spans, format: opts.format, selection: opts.selection, saveSession: participant?.session,
       tabId: opts.tabId ?? (path === active && (tabstops || opts.selection) ? fileTarget(activeEditor)?.tabId : undefined),
     }, participant?.token);
     if (participant) {
@@ -871,14 +875,14 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     if (participant) {
       const { path, version } = participant.current();
       if (providerGroups.size || groups.size !== 1 || !groups.has(path)) return false;
-      return edit(path, version, groups.get(path));
+      return edit(path, version, groups.get(path), { minimal: path === active });
     }
     const virtualChanges = [];
     const draftChanges = [];
     for (const [doc, group] of providerGroups) {
-      const { text, crlf } = editTransaction(doc.text, group, undefined, doc.uri.path, doc.crlf);
+      const { text, crlf, spans } = editTransaction(doc.text, group, undefined, doc.uri.path, doc.crlf);
       if (text !== doc.text || (crlf !== undefined && crlf !== doc.crlf)) {
-        (doc.displayed ? virtualChanges : draftChanges).push(virtual.edit(doc, text, crlf));
+        (doc.displayed ? virtualChanges : draftChanges).push(virtual.edit(doc, text, crlf, spans));
       }
     }
     const changes = [];
@@ -893,12 +897,14 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
         } catch { return false; }
       }
       const source = doc?.text ?? disk.text;
-      const result = editTransaction(source, group, undefined, path, doc?.crlf);
+      // Like Code - OSS, look for smaller edits in the active editor only.
+      const result = editTransaction(source, group, undefined, path, doc?.crlf, { minimal: path === active });
       const tabstops = path === active ? result.tabstops : undefined;
       if (result.text !== source || tabstops || (result.crlf !== undefined && result.crlf !== doc?.crlf)) {
-        const selection = path === guard?.path ? { before: guard.before, after: guard.before } : undefined;
+        const selection = path === guard?.path ? { before: guard.before } : undefined;
         const tabId = path === active && (tabstops || selection) ? fileTarget(activeEditor)?.tabId : undefined;
-        changes.push({ path, tabId, version, original: disk?.original, encoding: disk?.encoding, text: result.text, crlf: result.crlf, tabstops, selection });
+        changes.push({ path, tabId, version, original: disk?.original, encoding: disk?.encoding, text: result.text, crlf: result.crlf,
+          spans: doc && result.spans, tabstops, selection });
       }
     }
     if (guard && !guard.current()) return false;
