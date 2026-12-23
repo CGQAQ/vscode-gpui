@@ -1,5 +1,23 @@
 # Milestones
 
+## 0.469.0
+
+In terminals with shell integration, a **sign beside each command** shows how it ended. Rest the mouse on it to see when it ran, how long it took and its exit code. Click it to run the command again, or to copy the command or its output.
+
+The scroll bar of the terminal has a mark for every command, and a bar is beside the command under the mouse and its output.
+
+**Sticky scroll** keeps a command at the top of the terminal while you read its output. Click it to go to the command. **Terminal: Toggle Sticky Scroll** turns it on and off.
+
+After a command that failed, a **light bulb** can offer another one, such as `git status` for `git sttatus`, or `git push` with its upstream branch. <kbd>Ctrl+.</kbd> opens it too.
+
+Lines, blocks, dots of Braille and the arrows of prompts are drawn without gaps, whatever the font. Letters of other fonts that are too wide get smaller.
+
+A label tells the columns and rows while the size of a terminal changes.
+
+`terminal.integrated.focusAfterRun` moves the keyboard to the terminal after an editor ran something there, and `terminal.integrated.tabStopWidth` sets the width of tabs.
+
+A terminal with wide letters at its right edge, such as Chinese ones or emoji, can get narrower without a crash.
+
 ## 0.468.0
 
 Adds **Break on Value Read**, **Break on Value Change** and **Break on Value Access** to the menu of a value in Variables and Watch, in place of one entry that asked. If the debugger can't do it for a value, a message says so.

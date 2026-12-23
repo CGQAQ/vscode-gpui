@@ -1,6 +1,6 @@
 //! Draws the rows of a terminal. Every letter stays in its cell, whatever the
 //! width of its font.
-use super::{contrast, cursor::Shape, *};
+use super::{buffer::Line, contrast, cursor::Shape, glyphs, *};
 use gpui::{Hsla, SharedString, TextAlign, TextRun, UnderlineStyle, fill, outline, point};
 
 /// What is drawn besides the text and its colors.
@@ -18,13 +18,17 @@ struct Word {
     letters: u16,
     text: String,
     runs: Vec<TextRun>,
+    wide: bool,
 }
 
 #[derive(Default)]
 struct Row {
     fills: Vec<(Range<u16>, u32)>,
     words: Vec<Word>,
+    drawn: Vec<(Range<u16>, char, Hsla)>,
     underlines: Vec<(Range<u16>, Hsla)>,
+    /// The cell after its last letter.
+    end: u16,
 }
 
 pub(super) struct Rows {
@@ -47,6 +51,16 @@ impl Terminal {
                 .map(|row| self.row(screen, row, paint))
                 .collect(),
             cursor,
+        }
+    }
+
+    /// Rows that can be out of view.
+    pub(super) fn lines(&self, buffer: &mut Buffer, lines: Range<Line>, paint: &Paint) -> Rows {
+        let read = |line| buffer.row(line, |screen, row| self.row(screen, row, paint));
+        Rows {
+            look: self.look.clone(),
+            rows: lines.map(read).collect(),
+            cursor: None,
         }
     }
 
@@ -122,6 +136,16 @@ impl Terminal {
                 goes_on = false;
                 continue;
             }
+            out.end = end;
+            let mut letters = text.chars();
+            if self.look.draws
+                && let (Some(ch), None) = (letters.next(), letters.next())
+                && glyphs::draws(ch)
+            {
+                out.drawn.push((col..end, ch, color));
+                goes_on = false;
+                continue;
+            }
             let mut font = self.look.font.clone();
             if cell.bold() {
                 font.weight = self.look.bold;
@@ -143,6 +167,7 @@ impl Terminal {
                     letters: 0,
                     text: String::new(),
                     runs: vec![],
+                    wide,
                 });
             }
             // Letters with space between them can't be joined.
@@ -166,7 +191,71 @@ impl Word {
     }
 }
 
+/// Whether a letter becomes smaller when it is too big for its cell. Emoji and
+/// icons of fonts are meant to be big.
+fn shrinks(text: &str) -> bool {
+    text.chars().next().is_some_and(|ch| {
+        ch > '\u{ff}'
+            && !matches!(ch,
+                '\u{2600}'..='\u{27bf}' | '\u{e000}'..='\u{f8ff}' | '\u{fe00}'..='\u{fe0f}'
+                | '\u{1f1e6}'..='\u{1f1ff}' | '\u{1f300}'..='\u{1f5ff}' | '\u{1f600}'..='\u{1f64f}'
+                | '\u{1f680}'..='\u{1f6ff}' | '\u{1f900}'..='\u{1f9ff}')
+    })
+}
+
 impl Rows {
+    /// Tell that the last row goes on.
+    pub fn more(&mut self, cols: u16, color: u32) {
+        let Some(row) = self.rows.last_mut().filter(|row| row.end + 1 < cols) else {
+            return;
+        };
+        let text = "…".to_owned();
+        let run = TextRun {
+            len: text.len(),
+            font: self.look.font.clone(),
+            color: rgb(color).into(),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        row.words.push(Word {
+            col: row.end + 1,
+            letters: 1,
+            text,
+            runs: vec![run],
+            wide: false,
+        });
+    }
+
+    /// Letters that would cover the next cells, each with its place and how
+    /// much smaller it gets. Nothing if all of them fit.
+    fn shrink(&self, word: &Word, line: &gpui::ShapedLine) -> Option<Vec<(Range<usize>, f32)>> {
+        let cell = f32::from(self.look.cell.width);
+        if !self.look.shrinks || word.wide || line.width <= px((cell * 1.5).ceil()) {
+            return None;
+        }
+        let mut starts: Vec<_> = word.text.char_indices().map(|(at, _)| at).collect();
+        // A cell can have a letter with accents of their own.
+        if starts.len() != usize::from(word.letters) {
+            if word.letters > 1 {
+                return None;
+            }
+            starts.truncate(1);
+        }
+        let ends = starts.iter().skip(1).copied().chain([word.text.len()]);
+        let places: Vec<_> = starts.iter().copied().zip(ends).collect();
+        let scale = |(start, end): (usize, usize)| {
+            let width = f32::from(line.x_for_index(end) - line.x_for_index(start));
+            let big = width > (cell * 1.5).ceil() && shrinks(&word.text[start..end]);
+            (start..end, if big { cell / width } else { 1. })
+        };
+        let letters: Vec<_> = places.into_iter().map(scale).collect();
+        letters
+            .iter()
+            .any(|(_, scale)| *scale < 1.)
+            .then_some(letters)
+    }
+
     pub fn paint(self, origin: Point<Pixels>, window: &mut Window, cx: &mut App) {
         let cell = self.look.cell;
         let corner = |row: usize, col: u16| {
@@ -180,25 +269,32 @@ impl Rows {
                 window.paint_quad(fill(area(ix, cols.clone()), rgb(*color)));
             }
         }
-        for (ix, row) in self.rows.into_iter().enumerate() {
-            for word in row.words {
+        for (ix, row) in self.rows.iter().enumerate() {
+            for (cols, ch, color) in &row.drawn {
+                glyphs::paint(*ch, area(ix, cols.clone()), *color, window);
+            }
+            for word in &row.words {
                 let width = cell.width * f32::from(word.letters);
-                let text = SharedString::from(word.text);
+                let text = SharedString::from(&word.text);
                 let system = window.text_system().clone();
                 let shape =
                     |cell| system.shape_line(text.clone(), self.look.size, &word.runs, cell);
                 let mut line = shape(None);
+                let at = corner(ix, word.col) + point((self.look.spacing / 2.).floor(), px(0.));
+                if let Some(letters) = self.shrink(word, &line) {
+                    self.paint_letters(word, letters, at, window, cx);
+                    continue;
+                }
                 if word.letters > 1 && (line.width - width).abs() > px(0.5) {
                     line = shape(Some(cell.width));
                 }
-                let at = corner(ix, word.col) + point((self.look.spacing / 2.).floor(), px(0.));
                 let _ = line.paint(at, cell.height, TextAlign::Left, None, window, cx);
             }
-            for (cols, color) in row.underlines {
+            for (cols, color) in &row.underlines {
                 let at = corner(ix, cols.start) + point(px(0.), self.look.underline);
                 let style = UnderlineStyle {
                     thickness: px(1.),
-                    color: Some(color),
+                    color: Some(*color),
                     wavy: false,
                 };
                 window.paint_underline(at, corner(ix, cols.end).x - at.x, &style);
@@ -218,6 +314,56 @@ impl Rows {
                 }
             }
             window.paint_quad(fill(area, color));
+        }
+    }
+
+    /// Each letter in its own cell, some of them smaller.
+    fn paint_letters(
+        &self,
+        word: &Word,
+        letters: Vec<(Range<usize>, f32)>,
+        at: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let cell = self.look.cell;
+        let run_at = |index: usize| {
+            let mut end = 0;
+            word.runs.iter().find(|run| {
+                end += run.len;
+                index < end
+            })
+        };
+        for (ix, (place, scale)) in letters.into_iter().enumerate() {
+            let Some(run) = run_at(place.start) else {
+                continue;
+            };
+            let text = SharedString::from(&word.text[place]);
+            let run = TextRun {
+                len: text.len(),
+                ..run.clone()
+            };
+            let system = window.text_system().clone();
+            let line = system.shape_line(text, self.look.size * scale, &[run], None);
+            // On the same line as the others.
+            let down = (line.ascent - line.descent) * (1. / scale - 1.) / 2.;
+            let at = at + point(cell.width * ix as f32, down);
+            let _ = line.paint(at, cell.height, TextAlign::Left, None, window, cx);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn big_letters_shrink_but_no_icons() {
+        for text in ["Ⅷ", "漢", "→"] {
+            assert!(shrinks(text), "{text}");
+        }
+        for text in ["", "W", "Æ", "☃", "\u{f015}", "😀", "🚀"] {
+            assert!(!shrinks(text), "{text}");
         }
     }
 }

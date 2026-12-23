@@ -1,6 +1,6 @@
 //! Terminal settings that are a text, a color or a list.
 use super::{commands::COLORS, *};
-use crate::{host::Preference, workbench::settings::collection};
+use crate::{host::Preference, terminal::IGNORED, workbench::settings::collection};
 
 pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
     let texts = fonts::typed(vec![
@@ -95,6 +95,12 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
             "Ends of file names, such as .rb, that count as programs on Windows. Set a usual one to false to leave it out.",
             json!({}),
             collection::exclude_schema(),
+        ),
+        list(
+            "terminal.integrated.stickyScroll.ignoredCommands",
+            "Terminal · Sticky Scroll: Ignored Commands",
+            "Commands that never stay at the top of a terminal. Write the whole command.",
+            &IGNORED,
         ),
         list(
             "terminal.integrated.commandsToSkipShell",

@@ -543,6 +543,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = terminal_suggest_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_TERMINAL_SIGNS_PROBE").is_some() {
+        let launch = terminal_signs_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_TERMINAL_LOOK_PROBE").is_some() {
         let launch = terminal_look_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1958,6 +1962,8 @@ mod terminal_commands_probe;
 mod terminal_keys_probe;
 #[path = "smoke/terminal_look.rs"]
 mod terminal_look_probe;
+#[path = "smoke/terminal_signs.rs"]
+mod terminal_signs_probe;
 #[path = "smoke/terminal_start.rs"]
 mod terminal_start_probe;
 #[path = "smoke/terminal_suggest.rs"]
@@ -2767,6 +2773,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_TERMINAL_SUGGEST_PROBE").is_some() {
         terminal_suggest_probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_TERMINAL_SIGNS_PROBE").is_some() {
+        terminal_signs_probe::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_TERMINAL_LOOK_PROBE").is_some() {
@@ -5010,6 +5020,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_TERMINAL_COLORS_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| app.themes.iter().any(|theme| theme.label == "Paper"));
+        let quiet = "notifications.toggleDoNotDisturbMode";
+        view.downgrade()
+            .update_in(cx, |app, w, cx| app.notice_command(quiet, w, cx))
+            .unwrap();
         view.update(cx, |app, _| app.execute("fixture.splitPty"));
         wait_for!(|app: &Workbench, cx: &App| app
             .active_terminal()

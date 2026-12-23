@@ -7,11 +7,11 @@ use gpui::{AsyncApp, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput, p
 
 const TRIGGER: &str = "workbench.action.terminal.triggerSuggest";
 #[cfg(windows)]
-const GIT_BASH: &str = "C:/Program Files/Git/bin/bash.exe";
+pub(super) const GIT_BASH: &str = "C:/Program Files/Git/bin/bash.exe";
 
 /// The scripts of the build, with a line in front that keeps the shell away
 /// from the history of the user.
-fn scripts(home: &Path) -> PathBuf {
+pub(super) fn scripts(home: &Path) -> PathBuf {
     let dir = home.join("scripts");
     fs::create_dir_all(&dir).unwrap();
     let from = integration::scripts().expect("the host is built with the scripts");
@@ -70,7 +70,7 @@ pub(super) fn launch(root: &Path) -> Launch {
 }
 
 /// One key for each letter, as a person types.
-fn letter(ch: char) -> &'static str {
+pub(super) fn letter(ch: char) -> &'static str {
     match ch {
         ' ' => "space",
         '-' => "-",

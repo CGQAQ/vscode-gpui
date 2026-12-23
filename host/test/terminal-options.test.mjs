@@ -28,6 +28,11 @@ test('terminal settings have the defaults of VS Code', async t => {
     'suggest.suggestOnTriggerCharacters': false, 'suggest.runOnEnter': 'never', 'suggest.selectionMode': 'partial',
     'suggest.showStatusBar': true, 'suggest.cdPath': 'absolute', 'suggest.inlineSuggestion': 'alwaysOnTop',
     'suggest.upArrowNavigatesHistory': true, 'suggest.insertTrailingSpace': false,
+    'shellIntegration.decorationsEnabled': 'both', 'shellIntegration.showCommandGuide': true,
+    'shellIntegration.quickFixEnabled': true, 'stickyScroll.enabled': true, 'stickyScroll.maxLineCount': 5,
+    'stickyScroll.ignoredCommands': ['clear', 'cls', 'clear-host', 'agent', 'agy', 'copilot', 'claude', 'codex', 'gemini'],
+    'resizeDimensionsOverlay.enabled': true, focusAfterRun: 'none', tabStopWidth: 8,
+    customGlyphs: true, rescaleOverlappingGlyphs: true,
   };
   writeFileSync(join(p.dir, 'test.cjs'), `const v = require('vscode');
 exports.activate = () => {

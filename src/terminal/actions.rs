@@ -118,6 +118,16 @@ fn escape(path: &str, fish: bool) -> String {
     }
 }
 
+pub(super) fn extent(buffer: &mut Buffer) -> Extent {
+    Extent {
+        oldest: buffer.oldest(),
+        top: buffer.top(),
+        view: buffer.view(),
+        cursor: buffer.cursor_line(),
+        rows: buffer.screen().size().0,
+    }
+}
+
 /// `\n`, `\r` and `\xAB` in the text that someone typed.
 pub fn sequence(text: &str) -> String {
     let mut out = String::new();
@@ -253,13 +263,6 @@ impl Terminal {
         }
         let mut walk = std::mem::take(&mut self.walk);
         let mut buffer = self.buffer();
-        let extent = |buffer: &mut Buffer| Extent {
-            oldest: buffer.oldest(),
-            top: buffer.top(),
-            view: buffer.view(),
-            cursor: buffer.cursor_line(),
-            rows: buffer.screen().size().0,
-        };
         let place = extent(&mut buffer);
         let line = if commands {
             let lines = buffer.marks().lines();
@@ -294,6 +297,7 @@ impl Terminal {
     fn clear(&mut self, cx: &mut Context<Self>) {
         self.dismiss_suggestions(cx);
         self.walk = Default::default();
+        self.signs = Default::default();
         self.mouse.forget();
         let console = cfg!(windows) && self.session.master.is_some();
         self.buffer().clear(console);

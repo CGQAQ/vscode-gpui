@@ -28,6 +28,10 @@ impl Workbench {
             }
             Wish::Ended(end) => app.terminal_ended(id, end, w, cx),
             Wish::Suggest(ask) => app.suggest_wish(*ask, w, cx),
+            Wish::Command(at, more) => app.sign_menu(id, *more, cx).show(*at, w, cx),
+            Wish::Fixable => app.signal(signals::Signal::TerminalQuickFix, cx),
+            Wish::Fixes(at) => app.fix_menu(id, cx).show(*at, w, cx),
+            Wish::Sticky(at) => app.sticky_menu().show(*at, w, cx),
         })
     }
 

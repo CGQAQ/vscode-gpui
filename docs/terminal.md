@@ -15,6 +15,29 @@ What you look at stays in place while new output arrives. A program that uses th
 
 A bar marks the command you went to. Shells with [shell integration](#shells-that-tell-about-their-commands) tell where their commands are. In all others, the lines where you pressed Enter count.
 
+## See how commands ended
+
+These signs need a shell with [shell integration](#shells-that-tell-about-their-commands).
+
+- A dot is beside each command: blue if it went well, a red cross if it failed. The open circle belongs to the prompt or to a command that still runs. Rest the mouse on a sign to see when the command ran, how long it took and its exit code.
+- Click the sign to run the command again, or to copy the command, its output, or both. A right click also lets you hide the signs.
+- Marks at the scroll bar show the same for all lines of the terminal. Those of failed commands are at its right side.
+- A bar is beside the command under the mouse and all it printed.
+- While you read long output, its command stays at the top. Click it to go there. **Toggle Sticky Scroll** or a right click turns this off. With `clear` and with programs that use the whole screen it is never there.
+
+After some commands that failed, a light bulb shows what may help: the Git command that you meant, two dashes in front of a long option, `git push` with its upstream branch, a fast-forward pull, or the page for a new pull request. Click it or press Ctrl+. (⌘. on macOS). PowerShell 7 suggests commands too.
+
+These settings start with `terminal.integrated`:
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `shellIntegration.decorationsEnabled` | `both` | Where signs are: beside the text (`gutter`), at the scroll bar (`overviewRuler`), or `never` |
+| `shellIntegration.showCommandGuide` | `true` | The bar beside the command under the mouse |
+| `shellIntegration.quickFixEnabled` | `true` | The light bulb |
+| `stickyScroll.enabled` | `true` | The command above its output |
+| `stickyScroll.maxLineCount` | `5` | How many of its rows stay, up to 10 |
+| `stickyScroll.ignoredCommands` | `clear`, `cls` and some assistants | Commands that never stay |
+
 ## Select, copy and paste
 
 | Command | Windows | Linux | macOS |
@@ -141,6 +164,12 @@ The cursor is a block. `terminal.integrated.cursorStyle` makes it a line or an u
 
 Colors that are hard to read on their background become lighter or darker. With `terminal.integrated.minimumContrastRatio` at `1` they stay as the program or the theme wants them. Lines, blocks and the arrows of prompts always keep their colors.
 
+Code GPUI draws lines, blocks, dots of Braille and the arrows of prompts itself, so that they join without gaps and need no special font. Turn off `terminal.integrated.customGlyphs` to take them from your font. Letters of other fonts that are too wide for their cell get smaller, unless you turn off `terminal.integrated.rescaleOverlappingGlyphs`. Emoji and icons keep their size.
+
+While the size of a terminal changes, a label shows its columns and rows. `terminal.integrated.resizeDimensionsOverlay.enabled` hides it.
+
+`terminal.integrated.tabStopWidth` sets how far a tab goes. The console of Windows turns tabs into blanks itself, so on Windows this only changes terminals of extensions.
+
 `terminal.integrated.letterSpacing` adds pixels between letters, and takes some away below 0. The font, its size and the height of rows are in the [guide to fonts](fonts.md).
 
 A terminal keeps 1,000 lines above its screen. Change that with `terminal.integrated.scrollback`, to a number from 2 to 100,000. It takes effect in open terminals as well.
@@ -176,7 +205,7 @@ Code GPUI asks before you close an editor with a terminal in which a program sti
 
 ## Run text and files from an editor
 
-**Run Selected Text In Active Terminal** runs the selection, or the line of the cursor. **Run Active File In Active Terminal** starts the file, with its path written the way your shell needs it. The editor keeps the keyboard. If there is no terminal, a new one opens.
+**Run Selected Text In Active Terminal** runs the selection, or the line of the cursor. **Run Active File In Active Terminal** starts the file, with its path written the way your shell needs it. The editor keeps the keyboard, unless you set `terminal.integrated.focusAfterRun` to `terminal`. If there is no terminal, a new one opens.
 
 ## Run a command again
 

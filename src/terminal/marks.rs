@@ -2,6 +2,10 @@
 //! prompts, commands and output begin. In all others, the line where Enter was
 //! pressed is taken for a command.
 use super::buffer::{Line, Spot, text};
+use std::{
+    ops::Range,
+    time::{Duration, SystemTime},
+};
 use vt100::Screen;
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -10,15 +14,51 @@ pub struct Command {
     /// Where the typed text begins.
     input: Option<Spot>,
     output: Option<Line>,
-    end: Line,
+    /// Not while it runs.
+    end: Option<Line>,
     text: Option<String>,
     pub code: Option<i32>,
     pub folder: Option<String>,
+    pub began: Option<SystemTime>,
+    pub took: Option<Duration>,
 }
 
 impl Command {
     pub fn text(&self) -> &str {
         self.text.as_deref().unwrap_or_default()
+    }
+
+    /// Whether it printed something.
+    pub fn printed(&self) -> bool {
+        self.output.is_some() && self.output < self.end
+    }
+
+    pub(super) fn runs(&self) -> bool {
+        self.output.is_some() && self.end.is_none()
+    }
+
+    pub(super) fn prompt(&self) -> Line {
+        self.prompt
+    }
+
+    /// Whether its prompt is complete.
+    pub(super) fn has_input(&self) -> bool {
+        self.input.is_some()
+    }
+
+    /// The row where its text begins.
+    pub(super) fn row(&self) -> Line {
+        self.input.map_or(self.prompt, |(line, _)| line)
+    }
+
+    /// The rows of its prompt and its text.
+    pub(super) fn typed(&self) -> Range<Line> {
+        self.prompt..self.output.unwrap_or(0).max(self.row() + 1)
+    }
+
+    /// Its rows with all it printed.
+    pub(super) fn whole(&self) -> Range<Line> {
+        self.prompt..self.end.unwrap_or(0).max(self.typed().end)
     }
 
     #[cfg(test)]
@@ -48,6 +88,8 @@ pub(super) struct Marks {
     /// All folders the shell was in, the last one at the end.
     folders: Vec<String>,
     news: News,
+    /// A command ended since the terminal asked last.
+    ended: bool,
 }
 
 /// Commands that ended, and folders the shell went to, since the workbench
@@ -91,6 +133,7 @@ impl Marks {
                 let top = self.top;
                 if let Some(now) = &mut self.now {
                     now.output = Some(line);
+                    now.began = Some(SystemTime::now());
                     if let (None, Some(input)) = (&now.text, now.input) {
                         let typed = text(screen, top, input..(line, col), "\n");
                         now.text = Some(typed.trim_end().to_owned());
@@ -112,6 +155,8 @@ impl Marks {
     }
 
     fn prompt_at(&mut self, line: Line) {
+        // Something went up and wrote over these.
+        self.done.retain(|command| command.prompt < line);
         self.now = Some(Command {
             prompt: line,
             folder: self.folder.clone(),
@@ -127,16 +172,18 @@ impl Marks {
         if now.input.is_none() {
             return;
         }
-        now.end = line;
+        now.end = Some(line);
         now.output.get_or_insert(line);
         now.code = code
             .and_then(|code| std::str::from_utf8(code).ok())
             .and_then(|code| code.parse().ok());
+        now.took = now.began.and_then(|began| began.elapsed().ok());
         if !now.text().trim().is_empty() {
             self.news.commands.push(now.text().to_owned());
             self.news.codes.push(now.code);
         }
         self.done.push(now);
+        self.ended = true;
     }
 
     fn enter(&mut self, folder: String) {
@@ -229,6 +276,31 @@ impl Marks {
         Some(now.text())
     }
 
+    /// The command at the prompt, whether it runs or is still typed.
+    pub fn now(&self) -> Option<&Command> {
+        self.now.as_ref()
+    }
+
+    /// The last command, if it ended since the last call.
+    pub fn take_ended(&mut self) -> Option<Command> {
+        let ended = std::mem::take(&mut self.ended);
+        self.done.last().filter(|_| ended).cloned()
+    }
+
+    /// The commands that ended and have a prompt on these lines.
+    pub fn on(&self, lines: Range<Line>) -> &[Command] {
+        let before = |line| self.done.partition_point(|command| command.prompt < line);
+        &self.done[before(lines.start)..before(lines.end)]
+    }
+
+    /// The command that ended and has this line, or the space below it.
+    pub fn around(&self, line: Line) -> Option<&Command> {
+        if self.now.as_ref().is_some_and(|now| line >= now.prompt) {
+            return None;
+        }
+        self.on(0..line + 1).last()
+    }
+
     pub fn folders(&self) -> &[String] {
         &self.folders
     }
@@ -244,8 +316,11 @@ impl Marks {
 
 /// What a command printed.
 pub(super) fn output(screen: &mut Screen, top: Line, command: &Command) -> Option<String> {
-    let first = command.output.filter(|first| *first < command.end)?;
-    let output = text(screen, top, (first, 0)..(command.end, 0), "\n");
+    let (first, end) = (command.output?, command.end?);
+    if first >= end {
+        return None;
+    }
+    let output = text(screen, top, (first, 0)..(end, 0), "\n");
     (!output.is_empty()).then_some(output)
 }
 
@@ -362,6 +437,13 @@ impl Walk {
             self.at = if up { Place::Top } else { Place::Bottom };
             return if up { extent.oldest } else { extent.top };
         };
+        self.at = Place::At(line);
+        reveal(line, extent)
+    }
+
+    /// Go to the command that has its prompt on this line.
+    pub fn go(&mut self, line: Line, extent: Extent) -> Line {
+        self.from = None;
         self.at = Place::At(line);
         reveal(line, extent)
     }
@@ -492,6 +574,50 @@ mod tests {
         b.process(b"\x1b]633;A\x07");
         b.process(&b"\r\n".repeat(200));
         assert!(b.marks().lines().is_empty());
+    }
+
+    #[test]
+    fn knows_the_rows_of_each_command() {
+        let mut b = buffer(10);
+        b.process(b"\x1b]633;A\x07folder\r\n$ \x1b]633;B\x07ls\r\n\x1b]633;C\x07");
+        let marks = b.marks();
+        let now = marks.now().unwrap();
+        assert!(now.runs() && now.has_input() && !now.printed());
+        assert_eq!((now.prompt(), now.row()), (0, 1));
+        assert_eq!((now.typed(), now.whole()), (0..2, 0..2));
+        assert!(marks.around(1).is_none(), "it still runs");
+        assert_eq!(marks.take_ended(), None);
+        b.process(b"one\r\ntwo\r\n\x1b]633;D;0\x07\r\n");
+        run(&mut b, "false", "", 1);
+        b.process(b"\x1b]633;A\x07$ \x1b]633;B\x07");
+        let marks = b.marks();
+        let names = |commands: &[Command]| {
+            let texts = commands.iter().map(|command| command.text().to_owned());
+            texts.collect::<Vec<_>>()
+        };
+        let (ls, fails) = (&marks.commands()[0], &marks.commands()[1]);
+        assert!(ls.printed() && !ls.runs() && !fails.printed());
+        assert!(ls.took.is_some());
+        assert_eq!((ls.typed(), ls.whole()), (0..2, 0..4));
+        assert_eq!((fails.typed(), fails.whole()), (5..6, 5..6));
+        assert_eq!(names(marks.on(0..5)), ["ls"]);
+        assert_eq!(names(marks.on(1..6)), ["false"]);
+        assert!(marks.on(6..100).is_empty());
+        let around = |line| marks.around(line).map(Command::text);
+        assert_eq!(
+            [around(0), around(4), around(5)],
+            [Some("ls"), Some("ls"), Some("false")]
+        );
+        assert_eq!(
+            (around(6), around(9)),
+            (None, None),
+            "the prompt is no command"
+        );
+        assert_eq!(marks.take_ended().unwrap().text(), "false");
+        assert_eq!(marks.take_ended(), None);
+        // The shell wrote its prompt again over the last command.
+        b.process(b"\x1b[6;1H\x1b]633;A\x07$ \x1b]633;B\x07");
+        assert_eq!(names(b.marks().commands()), ["ls"]);
     }
 
     fn extent(view: Line) -> Extent {

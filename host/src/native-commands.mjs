@@ -331,6 +331,7 @@ export const nativeCommands = new Set([
   'workbench.action.terminal.selectToNextLine', 'workbench.action.terminal.deleteWordLeft',
   'workbench.action.terminal.deleteWordRight', 'workbench.action.terminal.deleteToLineStart',
   'workbench.action.terminal.moveToLineStart', 'workbench.action.terminal.moveToLineEnd',
+  'workbench.action.terminal.toggleStickyScroll',
   'workbench.action.terminal.triggerSuggest', 'workbench.action.terminal.selectPrevSuggestion',
   'workbench.action.terminal.selectPrevPageSuggestion', 'workbench.action.terminal.selectNextSuggestion',
   'workbench.action.terminal.selectNextPageSuggestion', 'workbench.action.terminal.acceptSelectedSuggestion',

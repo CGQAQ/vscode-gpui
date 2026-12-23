@@ -16,6 +16,10 @@ pub struct Look {
     pub(super) underline: Pixels,
     pub(super) contrast: f64,
     pub(super) cursor: Style,
+    /// Lines, blocks and arrows are drawn instead of taken from the font.
+    pub(super) draws: bool,
+    /// Letters that are too wide for their cell get smaller.
+    pub(super) shrinks: bool,
 }
 
 impl Look {
@@ -45,6 +49,8 @@ impl Look {
             size,
             spacing,
             contrast: contrast(&get("minimumContrastRatio")),
+            draws: get("customGlyphs") != false,
+            shrinks: get("rescaleOverlappingGlyphs") != false,
             cursor: Style::read(get),
         }
     }

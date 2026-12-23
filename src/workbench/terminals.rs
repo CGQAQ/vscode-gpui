@@ -19,6 +19,7 @@ pub(super) mod list;
 mod menu;
 pub(super) mod preferences;
 pub(super) mod profiles;
+pub(super) mod signs;
 pub(super) mod skip;
 mod start;
 mod suggest;
@@ -169,7 +170,10 @@ impl Workbench {
             && key.modifiers == gpui::Modifiers::secondary_key(cx)
             && term.focus_handle(cx).is_focused(window)
         {
-            self.show_terminal_fixes();
+            match self.current_terminal_id() {
+                Some(id) if self.show_shell_fixes(id, window, cx) => {}
+                _ => self.show_terminal_fixes(),
+            }
             return true;
         }
         let Some(action) = term.read(cx).find_key(key, window, cx) else {
@@ -293,7 +297,7 @@ impl Workbench {
             alt,
         );
         term.update(cx, |term, cx| {
-            term.set_options(options);
+            term.set_options(options, cx);
             term.set_bright_bold(enabled, cx);
             term.set_look(look, cx);
         });
@@ -437,7 +441,7 @@ impl Workbench {
         }
         div()
             .size_full()
-            .px(px(14.))
+            .pl(px(14.))
             .pb(px(4.))
             .child(body)
             .on_children_prepainted(cx.processor(

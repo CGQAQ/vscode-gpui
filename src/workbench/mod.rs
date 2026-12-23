@@ -117,6 +117,7 @@ mod quick_access;
 pub mod quick_diff;
 mod quick_input;
 mod readonly;
+pub(crate) use blame::age;
 pub use completions::keys::trigger_keys;
 pub(crate) use crumbs::PICK as PICK_CRUMBS;
 pub(crate) use details::find::keys as details_find_keys;
@@ -2758,6 +2759,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (
         "workbench.action.terminal.hideFind",
         "Terminal: Hide Find",
+        "",
+    ),
+    (
+        "workbench.action.terminal.toggleStickyScroll",
+        "Terminal: Toggle Sticky Scroll",
         "",
     ),
     (

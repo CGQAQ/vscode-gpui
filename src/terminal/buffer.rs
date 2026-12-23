@@ -21,6 +21,8 @@ pub(super) struct Buffer {
     block: bool,
     /// How many lines to keep above the screen, as soon as that can change.
     lines: usize,
+    /// Cells from one tab stop to the next.
+    tab: u16,
 }
 
 impl Buffer {
@@ -41,7 +43,23 @@ impl Buffer {
             selection: (0, 0)..(0, 0),
             block: false,
             lines,
+            tab: TAB,
         }
+    }
+
+    pub fn set_tab(&mut self, cells: u16) {
+        self.tab = cells.max(1);
+    }
+
+    pub fn resize(&mut self, rows: u16, cols: u16) {
+        let screen = self.parser.screen_mut();
+        let view = screen.scrollback();
+        if cols < screen.size().1 {
+            uncut(screen, cols);
+        }
+        screen.set_size(rows, cols);
+        screen.set_scrollback(view);
+        self.clear_selection();
     }
 
     /// Change how many lines there can be above the screen.
@@ -91,8 +109,8 @@ impl Buffer {
         // A piece must not scroll by as many lines as there can be.
         let most = (self.callbacks().history - 1).min(256);
         while !bytes.is_empty() {
-            let (len, cut) = self.scan.piece(bytes, most);
-            let (piece, rest) = bytes.split_at(len);
+            let (len, cut) = self.scan.piece(bytes, most, self.tab != TAB);
+            let (mut piece, rest) = bytes.split_at(len);
             bytes = rest;
             let other = self.screen().alternate_screen();
             // Above the newest rows, vt100 moves the view along with every
@@ -100,7 +118,13 @@ impl Buffer {
             let screen = self.parser.screen_mut();
             screen.set_scrollback(1);
             let history = screen.scrollback() == 1;
+            if cut == Cut::Tab {
+                piece = &piece[..len - 1];
+            }
             self.parser.process(piece);
+            if cut == Cut::Tab {
+                self.tab();
+            }
             if other != self.screen().alternate_screen() {
                 self.clear_selection();
                 view = 0;
@@ -137,6 +161,16 @@ impl Buffer {
         self.screen_mut().set_scrollback(view);
         self.trim();
         self.settle();
+    }
+
+    /// Go to the next tab stop. vt100 only knows the usual ones.
+    fn tab(&mut self) {
+        let (col, cols) = (self.screen().cursor_position().1, self.screen().size().1);
+        let next = (col / self.tab + 1).saturating_mul(self.tab);
+        let steps = next.min(cols - 1).saturating_sub(col);
+        if steps > 0 {
+            self.parser.process(format!("\x1b[{steps}C").as_bytes());
+        }
     }
 
     /// Forget what is about lines that are no longer there.
@@ -234,7 +268,7 @@ impl Buffer {
     }
 
     /// Read a row that can be out of view.
-    fn row<T>(&mut self, line: Line, read: impl FnOnce(&Screen, u16) -> T) -> T {
+    pub fn row<T>(&mut self, line: Line, read: impl FnOnce(&Screen, u16) -> T) -> T {
         let back = self.top().saturating_sub(line);
         let row = (line + back - self.top()) as u16;
         let screen = self.screen_mut();
@@ -356,6 +390,14 @@ pub(super) struct Picked {
 }
 
 impl Picked {
+    pub fn none() -> Self {
+        Self {
+            first: 0,
+            range: (0, 0)..(0, 0),
+            block: false,
+        }
+    }
+
     pub fn contains(&self, row: u16, col: u16) -> bool {
         let line = self.first + Line::from(row);
         let Range { start, end } = &self.range;
@@ -382,6 +424,49 @@ fn apply(screen: &mut Screen, bytes: &[u8]) {
     *parser.screen_mut() = screen.clone();
     parser.process(bytes);
     *screen = parser.screen().clone();
+}
+
+/// Remove the wide letters that a narrower screen would cut in two. vt100 ends
+/// the whole program when something is written over half a letter.
+fn uncut(screen: &mut Screen, cols: u16) {
+    let mut parser = Parser::new(1, 1, 0);
+    std::mem::swap(parser.screen_mut(), screen);
+    let other = parser.screen().alternate_screen();
+    let attributes = parser.screen().attributes_formatted();
+    // The screen that is not in use can come back, so it needs the same.
+    for other in [!other, other] {
+        parser.process(if other { b"\x1b[?47h" } else { b"\x1b[?47l" });
+        let screen = parser.screen_mut();
+        screen.set_scrollback(0);
+        let rows = screen.size().0;
+        let is_cut = |row: &u16| {
+            screen
+                .cell(*row, cols - 1)
+                .is_some_and(vt100::Cell::is_wide)
+        };
+        let cut: Vec<_> = (0..rows).filter(is_cut).collect();
+        if cut.is_empty() {
+            continue;
+        }
+        let (row, col) = screen.cursor_position();
+        let mut go = |steps: &[u8]| {
+            parser.process(steps);
+            parser.screen().cursor_position().0
+        };
+        // Rows can be counted from the first one that scrolls.
+        let (top, bottom) = (go(b"\x1b[H"), go(b"\x1b[999H"));
+        go(b"\x1b[?6l\x1b[m");
+        for row in cut {
+            go(format!("\x1b[{};{cols}H\x1b[X", row + 1).as_bytes());
+        }
+        if (top, bottom) != (0, rows - 1) {
+            go(b"\x1b[?6h");
+        }
+        let row = row.saturating_sub(top);
+        go(format!("\x1b[{};{}H", row + 1, col + 1).as_bytes());
+    }
+    parser.process(&attributes);
+    std::mem::swap(parser.screen_mut(), screen);
 }
 
 /// Leave only the newest lines above the screen, in one that has room for
@@ -415,6 +500,9 @@ pub(super) fn rebuild(screen: &mut Screen, room: usize, left: usize) {
     fresh.screen_mut().set_scrollback(view);
     *screen = fresh.screen().clone();
 }
+
+/// Where vt100 has its tab stops.
+const TAB: u16 = 8;
 
 /// How many lines a terminal keeps above its screen, if nothing says more.
 pub(super) const HISTORY: usize = 1000;
@@ -462,6 +550,8 @@ enum State {
     Escape,
     Sequence,
     Mode,
+    /// Something to read for the terminal, such as a title.
+    Words,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -471,15 +561,21 @@ enum Cut {
     Reset,
     /// All rows are empty now.
     Erased,
+    /// It ends with a tab.
+    Tab,
 }
 
 impl Scan {
-    fn piece(&mut self, bytes: &[u8], most: usize) -> (usize, Cut) {
+    fn piece(&mut self, bytes: &[u8], most: usize, tabs: bool) -> (usize, Cut) {
         for (i, &byte) in bytes.iter().enumerate().take(most) {
             let state = self.state;
             self.state = match (state, byte) {
                 (_, 0x1b) if i > 0 => return (i, Cut::Plain),
                 (_, 0x1b) => State::Escape,
+                (State::Text, b'\t') if tabs => return (i + 1, Cut::Tab),
+                (State::Escape, b']' | b'P' | b'X' | b'^' | b'_') => State::Words,
+                (State::Words, 0x07) => State::Text,
+                (State::Words, _) => State::Words,
                 (State::Escape, b'[') => {
                     self.number = 0;
                     State::Sequence
@@ -544,6 +640,43 @@ mod tests {
         }
         assert_eq!(b.top(), 5999);
         assert_eq!(lines(&mut b, 6000, 6001), ["red", "next"]);
+    }
+
+    #[test]
+    fn tab_stops_can_be_anywhere() {
+        let mut b = buffer(4, 20);
+        let text = b"a\tb\r\nabcd\t\x1b]0;x\ty\x07\te\r\n";
+        b.process(text);
+        assert_eq!(lines(&mut b, 0, 1), ["a       b", "abcd            e"]);
+        b.set_tab(4);
+        b.process(b"\x1b[2J\x1b[H");
+        b.process(text);
+        assert_eq!(lines(&mut b, 0, 1), ["a   b", "abcd        e"]);
+        assert_eq!(b.callbacks().title, "xy");
+        b.process(b"\t\t\t\t\t\t\t\tz");
+        assert_eq!(lines(&mut b, 2, 2), ["                   z"]);
+        assert_eq!(b.cursor_line(), 2);
+    }
+
+    #[test]
+    fn a_smaller_screen_cuts_no_letters_in_two() {
+        let mut b = buffer(4, 8);
+        let text = "漢漢漢漢\r\nab漢漢c\x1b[2;4H";
+        // Both screens have some, and one of them scrolls only in its middle.
+        b.process(format!("{text}\x1b[?47h\x1b[H{text}\x1b[2;3r\x1b[?6h\x1b[31m").as_bytes());
+        b.resize(4, 5);
+        assert_eq!(b.screen().contents(), "漢漢\nab漢");
+        assert_eq!(b.screen().cursor_position(), (1, 0));
+        assert_eq!(b.screen().fgcolor(), vt100::Color::Idx(1));
+        b.process(b"\x1b[1;5Hx\x1b[?6l\x1b[1;5Hx");
+        assert_eq!(b.screen().contents(), "漢漢x\nab漢x");
+        b.process(b"\x1b[?47l");
+        assert_eq!(b.screen().cursor_position(), (1, 3));
+        b.process(b"\x1b[1;5Hx\x1b[4;1H\r\n");
+        assert_eq!(b.text((0, 0)..(1, 5)), format!("漢漢x{BREAK}ab漢"));
+        b.scroll_to(0);
+        b.resize(3, 4);
+        assert_eq!(b.view(), 0);
     }
 
     #[test]
@@ -654,7 +787,7 @@ mod tests {
             let mut b = buffer(4, cols);
             b.process(b"one\r\nabcdefghij\r\n2\r\n3\r\n4");
             if cols < 8 {
-                b.screen_mut().set_size(4, 8);
+                b.resize(4, 8);
             }
             b.keep(10);
             b.process(b"\r\n5");

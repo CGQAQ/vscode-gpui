@@ -39,7 +39,7 @@ fn stamps(dir: &Path) -> [Option<document::Stamp>; 3] {
     ["HEAD", "index", "logs/HEAD"].map(|file| document::Stamp::read(&dir.join(file)))
 }
 
-pub(super) fn age(now: i64, timestamp: i64) -> String {
+pub(crate) fn age(now: i64, timestamp: i64) -> String {
     let seconds = now.saturating_sub(timestamp);
     let (count, unit) = match seconds.unsigned_abs() {
         0..30 => return "now".into(),

@@ -274,7 +274,7 @@ impl Workbench {
 
     /// The terminal that commands mean, also while something else has the
     /// keyboard or the panel is hidden.
-    fn current_terminal_id(&self) -> Option<Id> {
+    pub(in crate::workbench) fn current_terminal_id(&self) -> Option<Id> {
         let editor = || {
             self.tabs.iter().find_map(|tab| match tab {
                 Tab::Terminal(page) => Some(page.terminal_id()),
@@ -361,6 +361,11 @@ impl Workbench {
                 }
             }
             "focusTabs" => self.focus_terminal_list(w, cx),
+            "toggleStickyScroll" => self.toggle_terminal_sticky(cx),
+            "showQuickFixes" => {
+                let id = self.current_terminal_id();
+                return id.is_some_and(|id| self.show_shell_fixes(id, w, cx));
+            }
             "renameWithArg" => match (arg["name"].as_str(), self.current_terminal_id()) {
                 (Some(name), Some(id)) if !name.is_empty() => {
                     self.rename_terminal(id, name, w, cx);
@@ -584,8 +589,10 @@ impl Workbench {
         Some(line.trim().to_owned())
     }
 
-    /// The editor keeps the keyboard. Tasks do not read what is typed.
+    /// The editor keeps the keyboard, unless a setting says something else.
+    /// Tasks do not read what is typed.
     fn run_in_terminal(&mut self, run: Run, w: &mut Window, cx: &mut Context<Self>) {
+        let follows = self.settings.get("terminal.integrated.focusAfterRun", "") == "terminal";
         let focus = w.focused(cx);
         let ready = |app: &Self| {
             let id = app.current_terminal_id()?;
@@ -611,7 +618,9 @@ impl Workbench {
         } else {
             self.raise_tab(Bottom::Terminal);
         }
-        if let Some(focus) = focus {
+        if follows {
+            w.focus(&term.focus_handle(cx), cx);
+        } else if let Some(focus) = focus {
             w.focus(&focus, cx);
         }
         cx.notify();

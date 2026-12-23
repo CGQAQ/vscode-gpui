@@ -2672,6 +2672,7 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::tab_action))
             .on_action(cx.listener(Self::group_action))
             .on_action(cx.listener(Self::terminal_tab_action))
+            .on_action(cx.listener(Self::sign_action))
             .on_action(cx.listener(Self::edit_point))
             .on_action(cx.listener(Self::point_action))
             .on_action(cx.listener(Self::edit_function))

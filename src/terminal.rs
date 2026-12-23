@@ -10,6 +10,8 @@ mod debug;
 mod ending;
 mod extension;
 mod find;
+mod fixes;
+mod glyphs;
 pub mod integration;
 mod keys;
 mod links;
@@ -20,16 +22,22 @@ mod options;
 mod paste;
 mod plain;
 mod program;
+mod resized;
 mod rows;
+mod ruler;
+mod signs;
+mod sticky;
 pub mod suggest;
 pub use actions::{Shell, sequence};
 pub use ending::End;
 pub use extension::TerminalEvent;
+pub use fixes::Fix;
 pub use look::Look;
 pub use marks::Command;
 pub use options::Options;
 pub use plain::Plain;
 pub use program::About;
+pub use sticky::IGNORED;
 
 use crate::{theme::terminal::Colors, workbench::clipboard};
 use buffer::{Buffer, HISTORY, Spot};
@@ -397,6 +405,14 @@ pub enum Wish {
     Named,
     /// Something about the suggestions.
     Suggest(suggest::Ask),
+    /// Open the menu of the chosen command here, or a longer one.
+    Command(Point<Pixels>, bool),
+    /// Something can be tried after the last command.
+    Fixable,
+    /// Offer that here.
+    Fixes(Point<Pixels>),
+    /// Open the menu of the command that stays above its output.
+    Sticky(Point<Pixels>),
     /// The program ended by itself.
     Ended(End),
 }
@@ -421,6 +437,8 @@ pub struct Terminal {
     blink: cursor::Blink,
     walk: marks::Walk,
     links: links::Links,
+    signs: signs::Signs,
+    resized: resized::Resized,
     suggest: suggest::Suggest,
     find: Option<find::Find>,
     bright_bold: bool,
@@ -471,6 +489,7 @@ impl Terminal {
         self.mouse.forget();
         self.restart_suggestions(cx);
         self.walk = Default::default();
+        self.signs = Default::default();
         self.refresh_find(true, cx);
         Self::watch(changed, self.turn, cx);
         cx.notify();
@@ -529,6 +548,8 @@ impl Terminal {
                 blink: Default::default(),
                 walk: Default::default(),
                 links: links::Links::default(),
+                signs: Default::default(),
+                resized: Default::default(),
                 find: None,
                 bright_bold: true,
             }
@@ -545,6 +566,7 @@ impl Terminal {
                         }
                         this.refresh_find(false, cx);
                         this.follow_prompt(cx);
+                        this.find_fixes(cx);
                         this.ring(cx);
                         this.notice(cx);
                         if !data.is_empty() && this.session.stream.enabled() {
@@ -637,9 +659,9 @@ impl Terminal {
             rows: size.rows,
             columns: size.cols,
         });
-        parser.screen_mut().set_size(size.rows, size.cols);
-        parser.clear_selection();
+        parser.resize(size.rows, size.cols);
         drop(parser);
+        self.tell_size(size, cx);
         self.dismiss_suggestions(cx);
         self.refresh_find(false, cx);
         self.mouse.forget();
@@ -707,9 +729,15 @@ impl Terminal {
         self.paste_clipboard(window, cx);
     }
 
-    pub fn set_options(&mut self, options: Options) {
-        self.buffer().keep(options.history);
-        self.options = options;
+    pub fn set_options(&mut self, options: Options, cx: &mut Context<Self>) {
+        let mut buffer = self.buffer();
+        buffer.keep(options.history);
+        buffer.set_tab(options.tab);
+        drop(buffer);
+        if self.options != options {
+            self.options = options;
+            cx.notify();
+        }
     }
 
     /// Tell when a program rang the bell.
@@ -727,6 +755,7 @@ impl Terminal {
     /// Keeps the list of suggestions.
     fn write(&mut self, text: String, cx: &mut Context<Self>) {
         self.walk = Default::default();
+        self.signs.leave();
         self.blink.restart();
         self.buffer().typed(&text);
         if let Some(run) = &mut self.run {
@@ -771,9 +800,13 @@ impl Render for Terminal {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let closed = self.restart_dir.is_some() && self.session.child.is_none();
         let cursor = self.cursor(window, cx).filter(|_| !closed);
-        let parser = self.session.parser.lock().unwrap();
-        let screen = parser.screen();
         let colors = cx.global::<crate::theme::Active>().terminal;
+        let mut parser = self.session.parser.lock().unwrap();
+        let sticky = self.sticky(&mut parser, colors);
+        let sticky = sticky.map(|shown| self.sticky_view(shown, cx));
+        let signs = self.sign_views(&mut parser, cx);
+        let ruler = self.ruler(&mut parser, cx);
+        let screen = parser.screen();
         let focused = self.focus.is_focused(window);
         let active = self.links.hover.and_then(|at| self.links.at(screen, at));
         let picked = parser.picked();
@@ -820,6 +853,7 @@ impl Render for Terminal {
             .on_hover(cx.listener(|this, over: &bool, _, cx| {
                 if !over {
                     this.hover_links(None, cx);
+                    this.hover_command(None, cx);
                 }
             }))
             .on_action(cx.listener(Self::copy))
@@ -830,6 +864,7 @@ impl Render for Terminal {
             .on_mouse_down(MouseButton::Middle, cx.listener(Self::middle_click))
             .on_mouse_down(MouseButton::Right, cx.listener(Self::right_click))
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
+                this.hover_command(Some(e.position), cx);
                 if !this.selecting() && this.links.enabled {
                     this.hover_links(this.link_position(e.position), cx);
                 }
@@ -851,6 +886,7 @@ impl Render for Terminal {
                     .size_full(),
                 ),
             )
+            .children(signs)
             .children(marked)
             .children(self.follow_mouse(cx))
             .when(closed, |el| {
@@ -870,6 +906,9 @@ impl Render for Terminal {
             .relative()
             .overflow_hidden()
             .child(surface)
+            .children(sticky)
+            .children(ruler)
+            .children(self.size_label(cx))
             .children(self.find_widget(screen, cx))
             .children(self.suggestion_widget(cx))
             .on_action(

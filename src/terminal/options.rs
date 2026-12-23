@@ -1,5 +1,6 @@
 //! What the settings say about the keyboard, the mouse, the clipboard and how
 //! much a terminal keeps.
+use super::{signs::Shows, sticky::Sticky};
 use serde_json::Value;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -33,6 +34,11 @@ pub struct Options {
     pub(super) option_selects_lines: bool,
     /// Lines above the screen.
     pub(super) history: usize,
+    /// Cells from one tab stop to the next.
+    pub(super) tab: u16,
+    pub(super) shows_size: bool,
+    pub(super) signs: Shows,
+    pub(super) sticky: Sticky,
 }
 
 impl Options {
@@ -72,6 +78,10 @@ impl Options {
                 Some(lines) => lines as usize,
                 None => super::HISTORY,
             },
+            tab: get("tabStopWidth").as_f64().unwrap_or(8.).clamp(1., 1000.) as u16,
+            shows_size: get("resizeDimensionsOverlay.enabled") != false,
+            signs: Shows::read(&get),
+            sticky: Sticky::read(&get),
         }
     }
 }
@@ -104,5 +114,7 @@ mod tests {
         assert_eq!(read(json!({ "scrollback": -1 })).history, 0);
         assert_eq!(read(json!({ "scrollback": 5000 })).history, 5000);
         assert!(!Options::read(|_| Value::Null, false).alt_click_moves);
+        assert_eq!(read(json!({ "tabStopWidth": 0 })).tab, 1);
+        assert_eq!(read(json!({ "tabStopWidth": "4" })).tab, 8);
     }
 }
