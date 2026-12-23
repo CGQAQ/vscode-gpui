@@ -1,0 +1,206 @@
+//! The tools that fill an editor tab. Each kind has one tab at most.
+use super::*;
+use gpui::{Keystroke, ScrollStrategy, UniformListScrollHandle};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::workbench) enum Kind {
+    Running,
+}
+
+impl Kind {
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Running => "Running Extensions",
+        }
+    }
+
+    pub fn command(self) -> &'static str {
+        match self {
+            Self::Running => running::OPEN,
+        }
+    }
+}
+
+pub(in crate::workbench) struct Tool {
+    pub kind: Kind,
+    pub focus: FocusHandle,
+    pub scroll: UniformListScrollHandle,
+    /// The key of the row, so that it stays when the order changes.
+    pub selected: String,
+}
+
+/// Where the selection goes from `at` in `count` rows.
+fn step(key: &str, at: Option<usize>, count: usize) -> Option<usize> {
+    let last = count.checked_sub(1)?;
+    let Some(at) = at else {
+        return ["up", "down", "home", "end", "pageup", "pagedown"]
+            .contains(&key)
+            .then_some(if key == "end" { last } else { 0 });
+    };
+    Some(match key {
+        "up" => at.saturating_sub(1),
+        "down" => (at + 1).min(last),
+        "home" => 0,
+        "end" => last,
+        "pageup" => at.saturating_sub(10),
+        "pagedown" => (at + 10).min(last),
+        _ => return None,
+    })
+}
+
+impl Workbench {
+    pub(super) fn show_tool(&mut self, kind: Kind, w: &mut Window, cx: &mut Context<Self>) {
+        let found = |tab: &Tab| matches!(tab, Tab::Tool(page) if page.kind == kind);
+        let ix = self.tabs.iter().position(found).unwrap_or_else(|| {
+            self.tabs.push(Tab::Tool(Box::new(Tool {
+                kind,
+                focus: cx.focus_handle().tab_stop(true),
+                scroll: UniformListScrollHandle::new(),
+                selected: String::new(),
+            })));
+            self.tabs.len() - 1
+        });
+        self.activate(ix, w, cx);
+        if let Some(Tab::Tool(page)) = self.tabs.get(self.active) {
+            w.focus(&page.focus, cx);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn tool_shown(&self, kind: Kind) -> bool {
+        let mut tabs = self.tabs.iter().enumerate();
+        tabs.any(|(ix, tab)| {
+            matches!(tab, Tab::Tool(page) if page.kind == kind) && self.groups.visible(ix)
+        })
+    }
+
+    pub(in crate::workbench) fn tool_page(&self, kind: Kind) -> Option<&Tool> {
+        self.tabs.iter().find_map(|tab| match tab {
+            Tab::Tool(page) if page.kind == kind => Some(page.as_ref()),
+            _ => None,
+        })
+    }
+
+    fn tool_rows(&self, kind: Kind) -> Vec<String> {
+        match kind {
+            Kind::Running => {
+                let list = &self.developer.running.list;
+                list.iter().map(|ext| ext.id.clone()).collect()
+            }
+        }
+    }
+
+    pub(in crate::workbench) fn select_tool_row(
+        &mut self,
+        kind: Kind,
+        key: &str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let at = self.tool_rows(kind).iter().position(|row| row == key);
+        for tab in &mut self.tabs {
+            if let Tab::Tool(page) = tab
+                && page.kind == kind
+            {
+                page.selected = key.to_owned();
+                if let Some(at) = at {
+                    page.scroll.scroll_to_item(at, ScrollStrategy::Nearest);
+                }
+                w.focus(&page.focus, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// The menu of a row, below the mouse or beside the row.
+    pub(in crate::workbench) fn tool_menu(
+        &mut self,
+        kind: Kind,
+        row: &str,
+        position: gpui::Point<gpui::Pixels>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.select_tool_row(kind, row, w, cx);
+        match kind {
+            Kind::Running => self.running_menu(row, position, w, cx),
+        }
+    }
+
+    /// Keys of a list in a tool. Tells whether it used the key.
+    pub(in crate::workbench) fn tool_key(
+        &mut self,
+        key: &Keystroke,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.picker.is_some() {
+            return false;
+        }
+        let Some(Tab::Tool(page)) = self.tabs.get(self.active) else {
+            return false;
+        };
+        if !page.focus.is_focused(w) {
+            return false;
+        }
+        let (kind, selected) = (page.kind, page.selected.clone());
+        let rows = self.tool_rows(kind);
+        let at = rows.iter().position(|row| *row == selected);
+        let name = key.key.as_str();
+        if !key.modifiers.modified()
+            && let Some(next) = step(name, at, rows.len())
+        {
+            self.select_tool_row(kind, &rows[next], w, cx);
+            return true;
+        }
+        if at.is_none() {
+            return false;
+        }
+        if name == "menu" || name == "f10" && key.modifiers == gpui::Modifiers::shift() {
+            let position = self.tool_page(kind).map(|page| {
+                let bounds = page.scroll.0.borrow().base_handle.bounds();
+                bounds.origin + gpui::point(gpui::px(60.), gpui::px(30.))
+            });
+            self.tool_menu(kind, &selected, position.unwrap_or_default(), w, cx);
+            return true;
+        }
+        self.tool_row_key(kind, &selected, key, w, cx)
+    }
+
+    fn tool_row_key(
+        &mut self,
+        kind: Kind,
+        row: &str,
+        key: &Keystroke,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        match kind {
+            Kind::Running => {
+                if key.key != "enter" || key.modifiers.modified() {
+                    return false;
+                }
+                self.preview_local(row, w, cx);
+                true
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keys_move_the_selection_and_stay_in_the_list() {
+        assert_eq!(step("down", Some(2), 3), Some(2));
+        assert_eq!(step("down", None, 3), Some(0));
+        assert_eq!(step("end", None, 3), Some(2));
+        assert_eq!(step("up", Some(0), 3), Some(0));
+        assert_eq!(step("pagedown", Some(1), 30), Some(11));
+        assert_eq!(step("pageup", Some(4), 30), Some(0));
+        assert_eq!(step("x", Some(4), 30), None);
+        assert_eq!(step("x", None, 30), None);
+        assert_eq!(step("down", None, 0), None);
+    }
+}

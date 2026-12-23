@@ -1,5 +1,23 @@
 # Milestones
 
+## 0.446.0
+
+**Developer: Show Running Extensions** opens a page with every extension that has started: why it started, how long that took and which errors it did not catch.
+
+Record a CPU profile of the extension host from that page or the Command Palette. Each extension then shows its share, and the profile can be saved as a file.
+
+When an extension keeps the extension host from responding, Code GPUI records what it does and names it. The page shows a frozen host while it is frozen.
+
+An error that an extension does not catch counts for that extension and no longer ends the extension host.
+
+**Developer: Debug Extension Host** opens an address on this computer for a Node.js debugger, and **Developer: Measure Extension Host Latency** says how fast the host answers.
+
+**Help: Start Extension Bisect** finds the extension that causes a problem by turning off a half of them again and again.
+
+**Help: Troubleshoot Issue…** finds out if a problem comes from an extension, from your settings and shortcuts, or from Code GPUI.
+
+The guide to [tools for extension authors](docs/developer-tools.md) has two new chapters.
+
 ## 0.445.0
 
 **NPM Scripts** in the Explorer lists the scripts of every `package.json`, and runs them with a click on a button. The scripts are in **Tasks: Run Task** too, and a hover in the file has links to run them. Dependencies show what they do and their latest version. Gulp, Grunt and Jake tasks can be listed as well.

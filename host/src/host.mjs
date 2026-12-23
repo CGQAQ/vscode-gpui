@@ -49,6 +49,7 @@ import { createDownloads } from './download.mjs';
 import { createDocumentDiff } from './structural-diff.mjs';
 import { setup } from './extensions.mjs';
 import { createExtensionRuntime } from './extension-runtime.mjs';
+import { createProfiler } from './profiler.mjs';
 import { createLocalization, hostLanguage } from './localization.mjs';
 import { createLanguageStatus } from './language-status.mjs';
 import { createPower } from './power.mjs';
@@ -149,7 +150,9 @@ const rpc = new RPCProtocol({
 }, null, null);
 const ext = Object.fromEntries(Object.entries(ExtHostContext).map(([name, id]) => [name, rpc.getProxy(id)]));
 const activate = name => ext.ExtHostExtensionService.$activateByEvent(name, 0);
-const runtime = createExtensionRuntime({ extensions: init.extensions.allExtensions, ext, request, send, report });
+const runtime = createExtensionRuntime({ extensions: init.extensions.allExtensions, ext, send, report });
+const profiler = createProfiler({ extensions: init.extensions.allExtensions, send, log, stuck: runtime.stuck,
+  folder: URI.revive(init.logsLocation).fsPath });
 const snippetFiles = createSnippetFiles(init.extensions.allExtensions, {
   home: join(dataDir, 'snippets'), folders: () => init.workspace.folders.map(folder => folder.uri.fsPath),
 });
@@ -475,7 +478,6 @@ async function execute(id, args = [], current) {
   if (id === semanticCommand && semantic.commands.length) return semantic.run();
   if (id === compareEmbeddings && embeddings.contributions.length) return embeddings.compare();
   if (id === searchRelated && related.contributions.length) return related.search();
-  if (runtime.commands.has(id)) return runtime.commands.get(id)();
   if (notebooks.commands.has(id)) return notebooks.commands.get(id)(args[0]);
   if (reviews.commands.has(id)) return reviews.commands.get(id)(args[0]);
   if (accounts.commands.has(id)) return accounts.commands.get(id)(args[0]);
@@ -728,7 +730,7 @@ const services = {
   MainThreadCommands: {
     $registerCommand(id) { commands.add(id); typing.registered(id); },
     $unregisterCommand(id) { commands.delete(id); typing.registered(id); },
-    $getCommands: () => [...new Set([...commands, ...declared, '_workbench.downloadResource', 'getContextKeyInfo', ...runtime.commands.keys(), ...outputCommands.keys(), ...inlineActions.keys(),
+    $getCommands: () => [...new Set([...commands, ...declared, '_workbench.downloadResource', 'getContextKeyInfo', ...outputCommands.keys(), ...inlineActions.keys(),
       ...timelineCommands, ...providerCommands, ...reviews.commands.keys(), ...notebooks.commands.keys(), 'workbench.action.selectProductIconTheme', 'workbench.action.previewColorTheme', '_workbench.pickWorkspaceFolder',
       ...tasks.commands.keys(), ...testing.commands.keys(), 'scm.openChanges', 'workbench.action.editor.nextChange', 'workbench.action.editor.previousChange',
       ...[...views.values()].map(view => 'workbench.view.extension.' + view.container),
@@ -845,6 +847,10 @@ function dispatch(task) {
   task.catch(report).finally(() => pending.delete(task));
 }
 dispatch(gitExtension.start());
+profiler.watch();
+// From here on, an error that an extension does not catch counts for the
+// extension. It does not end the host for all others.
+runtime.catchErrors(process);
 
 // Activation can change context keys or even switch editors.
 function menuCommand(resolve) {
@@ -991,6 +997,9 @@ const events = {
   contextKeys() { send({ type: 'contextKeys', values: menus.contexts() }); },
   storedKeys() { send({ type: 'storedKeys', items: profileStorage.list() }); },
   startupInfo: runtime.startup,
+  runtimeInfo: runtime.info,
+  hostProfile(event) { dispatch(profiler.action(event)); },
+  pulse({ id }) { send({ type: 'pulse', id }); },
   dismissSemanticTokens: docs.semanticTokens.dismiss,
   foldingRanges(event) { dispatch(docs.folding.request(event)); },
   dismissFolding: docs.folding.dismiss,
@@ -1041,6 +1050,7 @@ for await (const line of input) {
 // Commands already dispatched may finish without a client, but outstanding
 // native requests can no longer be answered. Keep teardown bounded.
 disconnected = true;
+void profiler.dispose();
 dispatch(tunnels.shutdown());
 managed.cancel();
 downloads.shutdown();

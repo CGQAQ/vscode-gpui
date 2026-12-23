@@ -59,6 +59,8 @@ enum Editor {
     Settings,
     Shortcuts,
     Profiles,
+    #[serde(skip)]
+    Tool(developer::tool::Kind),
     // Re-run the query against current buffers and roots. Search text and
     // results are never persisted in session history.
     #[serde(skip)]
@@ -108,6 +110,7 @@ impl Editor {
         match (self, other) {
             (Self::Settings, Self::Settings) | (Self::Shortcuts, Self::Shortcuts) => true,
             (Self::Search(a), Self::Search(b)) => a == b,
+            (Self::Tool(a), Self::Tool(b)) => a == b,
             (Self::Extension { id, .. }, Self::Extension { id: other, .. }) => {
                 id.eq_ignore_ascii_case(other)
             }
@@ -236,6 +239,7 @@ impl Workbench {
             Tab::Settings(_) => Editor::Settings,
             Tab::Shortcuts(_) => Editor::Shortcuts,
             Tab::Profiles(_) => Editor::Profiles,
+            Tab::Tool(page) => Editor::Tool(page.kind),
             Tab::Search(page) => match page.path() {
                 Some(path) => Editor::SavedSearch {
                     path: path.to_owned(),
@@ -360,6 +364,12 @@ impl Workbench {
                     return false;
                 }
                 self.show_profiles(None, w, cx);
+            }
+            Editor::Tool(kind) => {
+                if self.tool_page(kind).is_some() {
+                    return false;
+                }
+                self.developer_command(kind.command(), w, cx);
             }
             Editor::Settings => {
                 if self.tabs.iter().any(|tab| matches!(tab, Tab::Settings(_))) {

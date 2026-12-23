@@ -1,20 +1,44 @@
+import { isCancellationError, isSigPipeError, onUnexpectedError } from 'vs/base/common/errors.js';
 import { FileAccess, Schemas } from 'vs/base/common/network.js';
 import { URI } from 'vs/base/common/uri.js';
 
 const duration = value => Number.isFinite(value) && value >= 0 ? Math.round(value) : undefined;
-const ms = value => value === undefined ? 'Unavailable' : value + ' ms';
 const label = value => String(value ?? '').replace(/[\r\n\t]/g, ' ').slice(0, 512);
 
 // Keep diagnostics local to this extension host. Activation errors can arrive
 // before "will" for a failed dependency. A successful $activate reply alone
 // means only that the identifier was recognized.
-export function createExtensionRuntime({ extensions, ext, request, send, report }) {
+export function createExtensionRuntime({ extensions, ext, send, report }) {
   const registry = new Map(extensions.map(e => [e.identifier.value.toLowerCase(), e]));
   const running = new Map();
   let marks = [];
   let attributed;
+  let watched = false, update;
+  // Rejected promises are only counted: extensions often leave them behind.
+  const quiet = new Set();
+
+  /** All about the extensions that started, for the page that lists them. */
+  function list() {
+    send({
+      type: 'runtimeInfo',
+      extensions: Array.from(running.values(), ({ extension, reported, ...item }) => ({
+        ...item, id: extension.identifier.value, version: extension.version, builtin: extension.isBuiltin,
+        name: label(extension.displayName || extension.name),
+      })),
+    });
+  }
+
+  function changed() {
+    if (!watched || update) return;
+    update = setTimeout(() => {
+      update = undefined;
+      list();
+    }, 200);
+    update.unref();
+  }
 
   function publish({ extension, status, event, total, errors }) {
+    changed();
     if (!extension.isBuiltin) send({ type: 'extensionRuntime', id: extension.identifier.value,
       status, event, total, errors });
   }
@@ -33,53 +57,23 @@ export function createExtensionRuntime({ extensions, ext, request, send, report 
     const item = entry(id);
     if (activation) item.status = 'Activation failed';
     else item.errors++;
-    item.lastError = label(error.message);
+    const text = label(error.message);
+    const again = item.lastError === text && Date.now() - item.reported < 5000;
+    item.lastError = text;
     publish(item);
-    const failure = new Error(id.value + ': ' + error.message);
     // Code - OSS forwards a listener exception to both the extension
     // runtime and MainThreadErrors in the same turn. Keep the attributed
     // notification and suppress only its immediately matching duplicate.
     if (!activation && error.stack) {
-      failure.stack = error.stack;
       attributed = error;
       setImmediate(() => { if (attributed === error) attributed = undefined; });
     }
+    // A timer can fail many times a second.
+    if (!activation && (again || quiet.has(error.stack))) return;
+    item.reported = Date.now();
+    const failure = new Error(id.value + ': ' + error.message);
+    if (!activation && error.stack) failure.stack = error.stack;
     report(failure);
-  }
-
-  async function pick(placeholder, items) {
-    if (!items.length) {
-      send({ type: 'message', level: 'info', text: 'No extensions have activated yet.' });
-      return;
-    }
-    const { ok, value } = await request({
-      type: 'pick', title: placeholder, placeholder: 'Filter by name or detail',
-      items: items.map((item, handle) => ({ ...item, handle })),
-      options: { active: 0, matchDescription: true, matchDetail: true, keepOrder: true },
-    });
-    return ok && Number.isSafeInteger(value) ? value : undefined;
-  }
-
-  async function showRuntime() {
-    const list = [...running.values()].sort((a, b) =>
-      (b.total ?? -1) - (a.total ?? -1) || a.extension.identifier.value.localeCompare(b.extension.identifier.value));
-    const index = await pick('Running Extensions', list.map(item => ({
-      label: label(item.extension.displayName || item.extension.name),
-      description: item.extension.identifier.value,
-      detail: [item.status, item.total === undefined ? undefined : ms(item.total), item.event,
-        item.errors && item.errors + (item.errors === 1 ? ' runtime error' : ' runtime errors')].filter(Boolean).join(' · '),
-    })));
-    const item = list[index];
-    if (!item) return;
-    const rows = [
-      ['Status', item.status], ['Version', item.extension.version],
-      ['Activation event', item.event], ['Requested by', item.requester],
-      ['Startup', item.startup == null ? undefined : item.startup ? 'Yes' : 'No'],
-      ['Code loading', ms(item.load)], ['Activate call', ms(item.call)], ['Promise resolution', ms(item.resolve)],
-      ['Runtime errors', String(item.errors)], ['Last error', item.lastError],
-    ];
-    await pick(item.extension.identifier.value, rows.filter(([, value]) => value)
-      .map(([label, description]) => ({ label, description })));
   }
 
   /** For Startup Performance: when the host did what, and what extensions took. */
@@ -93,15 +87,38 @@ export function createExtensionRuntime({ extensions, ext, request, send, report 
 
   return {
     startup,
+    info() {
+      watched = true;
+      list();
+    },
+    stuck(id, took) {
+      const item = running.get(id.toLowerCase());
+      if (item) item.stuck = took;
+      changed();
+    },
+    catchErrors(target) {
+      target.on('uncaughtException', error => { if (!isSigPipeError(error)) onUnexpectedError(error); });
+      const open = new Set();
+      target.on('rejectionHandled', promise => open.delete(promise));
+      target.on('unhandledRejection', (error, promise) => {
+        open.add(promise);
+        setTimeout(() => {
+          if (!open.delete(promise) || isCancellationError(error)) return;
+          const stack = error?.stack;
+          if (!stack) return;
+          quiet.add(stack);
+          onUnexpectedError(error);
+          setTimeout(() => quiet.delete(stack), 100).unref();
+        }, 1000).unref();
+      });
+    },
     unexpected(error) {
+      if (quiet.has(error?.stack)) return;
       const previous = attributed;
       attributed = undefined;
       if (previous && previous.stack === error?.stack && previous.message === error?.message) return;
       report(error);
     },
-    commands: new Map([
-      ['workbench.action.showRuntimeExtensions', showRuntime],
-    ]),
     service: {
       $getExtension: id => registry.get(id.toLowerCase()),
       async $activateExtension(id, reason) {

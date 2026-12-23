@@ -49,6 +49,7 @@ mod quick_rows;
 mod refactor_view;
 mod repl;
 mod replace_review;
+mod running;
 mod search;
 mod search_results_editor;
 mod secondary;
@@ -995,7 +996,7 @@ impl Workbench {
                 colors.link,
             )
             .into_any_element(),
-            Tab::Extension(_) => icon(
+            Tab::Extension(_) | Tab::Tool(_) => icon(
                 self.product_icons.get("extensions", icons::EXTENSIONS),
                 16.,
                 colors.link,
@@ -1401,6 +1402,7 @@ impl Workbench {
             Tab::Settings(page) => area.child(self.preferences_view(page, width, cx)),
             Tab::Shortcuts(page) => area.child(self.shortcuts_view(page, width, cx)),
             Tab::Profiles(page) => area.child(self.profiles_view(page, width, cx)),
+            Tab::Tool(page) => area.child(self.tool_view(page, cx)),
             Tab::Extension(page) => area.child(self.extension_view(page, cx)),
             Tab::Unopened(page) => area.child(self.unopened_view(page, cx)),
             Tab::Image(page) => area.child(page.viewer.clone()),
@@ -2623,6 +2625,7 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::add_data))
             .on_action(cx.listener(Self::search_category))
             .on_action(cx.listener(Self::extension_row_action))
+            .on_action(cx.listener(Self::running_row_action))
             .on_action(cx.listener(Self::restart_debug_frame))
             .on_action(cx.listener(Self::session_command))
             .on_action(cx.listener(Self::run_debug_cursor))
@@ -2855,7 +2858,8 @@ impl Render for Workbench {
                 s.child(self.replacement_review(review, cx))
             })
             .when(self.toast.is_none(), |s| {
-                s.children(self.recommendation_card(status_height, cx))
+                let card = self.tool_card(status_height, cx);
+                s.children(card.or_else(|| self.recommendation_card(status_height, cx)))
             })
             .when_some(self.toast.as_ref(), |s, (level, text)| {
                 s.child(

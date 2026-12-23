@@ -194,6 +194,7 @@ pub(in crate::workbench) struct Keys {
     maximized: bool,
     in_zen: bool,
     on_top: bool,
+    tools: [(&'static str, &'static str); 4],
     panel: bool,
     panel_focus: bool,
     panel_position: &'static str,
@@ -353,6 +354,7 @@ impl Keys {
             maximized: wb.groups.maximized(),
             in_zen: wb.zen_active(),
             on_top: frame::on_top::now(window),
+            tools: wb.developer.keys(),
             panel: wb.bottom_visible,
             panel_focus: wb.bottom_visible && wb.parts.panel.contains_focused(window, cx),
             panel_position: wb.panel_position().key(),
@@ -420,7 +422,8 @@ impl Keys {
         if let Some((_, can)) = self.navigation.iter().find(|(name, _)| *name == key) {
             return Some(if *can { "true" } else { "false" });
         }
-        if let Some((_, value)) = self.change_list.iter().find(|(name, _)| *name == key) {
+        let mut fixed = self.change_list.iter().chain(&self.tools);
+        if let Some((_, value)) = fixed.find(|(name, _)| *name == key) {
             return Some(value);
         }
         if let Some(value) = self.graph.get(key) {
@@ -628,7 +631,9 @@ impl Bindings {
                     match update {
                         Some(Ok(bindings)) => {
                             wb.contributions.pending = None;
-                            wb.contributions.user = bindings;
+                            if !wb.developer.is_plain() {
+                                wb.contributions.user = bindings;
+                            }
                             if matches!(wb.picker, Some(Picker::Commands)) {
                                 wb.filter(cx);
                             }
@@ -747,6 +752,21 @@ impl Bindings {
                         .is_some_and(|winner| std::ptr::eq(winner, &r.shortcut))
             })
             .map(|r| r.shortcut.label.as_str())
+    }
+}
+
+impl Workbench {
+    /// Reads the own shortcuts again, or drops them for a while.
+    pub(in crate::workbench) fn reload_user_keys(&mut self, cx: &mut Context<Self>) {
+        let file = settings::profile().map(|dir| dir.join("keybindings.json"));
+        self.contributions.pending = None;
+        self.contributions.user = match file {
+            Ok(file) if !self.developer.is_plain() => {
+                Bindings::load(&file, cx.platform_info().os).unwrap_or_default()
+            }
+            _ => Bindings::default(),
+        };
+        cx.notify();
     }
 }
 

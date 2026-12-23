@@ -197,6 +197,9 @@ impl Workbench {
 
     pub(super) fn apply_settings(&mut self, cx: &mut Context<Self>) {
         self.saves.settings += 1;
+        if self.developer.is_plain() {
+            self.settings.user = json!({});
+        }
         self.history_changed();
         self.refresh_preferences(cx);
         self.brackets.forget_rules();

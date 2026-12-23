@@ -3,13 +3,17 @@ use super::*;
 use gpui::{App, KeystrokeEvent, Subscription};
 
 mod areas;
+mod bisect;
 mod context_keys;
+pub(super) mod hunt;
 mod key_log;
 mod overlay;
 mod records;
+pub(super) mod running;
 pub(super) mod screencast;
 pub(crate) mod startup;
 mod tokens;
+pub(super) mod tool;
 
 pub(super) const TOKENS: &str = "editor.action.inspectTMScopes";
 pub(super) const KEYS: &str = "workbench.action.inspectContextKeys";
@@ -23,7 +27,8 @@ pub(super) fn handles(id: &str) -> bool {
     matches!(
         id,
         TOKENS | KEYS | KEY_LOG | SCREENCAST | STORAGE | COPIES | STARTUP
-    )
+    ) || running::handles(id)
+        || hunt::handles(id)
 }
 
 #[derive(Default)]
@@ -40,6 +45,8 @@ pub(super) struct Developer {
     picking: Option<Option<[f32; 2]>>,
     context: BTreeMap<String, String>,
     place: String,
+    pub running: running::State,
+    hunt: Option<hunt::Hunt>,
 }
 
 impl Developer {
@@ -59,7 +66,20 @@ impl Workbench {
             SCREENCAST => self.toggle_screencast(w, cx),
             STORAGE => self.log_storage(w, cx),
             COPIES => self.log_working_copies(w, cx),
+            _ if running::handles(id) => self.running_command(id, w, cx),
+            _ if hunt::handles(id) => self.hunt_command(id, w, cx),
             _ => self.show_startup(w, cx),
+        }
+    }
+
+    /// A new extension host knows nothing about the one before it.
+    pub(super) fn tools_lose_host(&mut self) {
+        self.running_host_gone();
+    }
+
+    pub(super) fn tools_get_host(&mut self) {
+        if self.tool_page(tool::Kind::Running).is_some() {
+            self.send(json!({"type":"runtimeInfo"}));
         }
     }
 

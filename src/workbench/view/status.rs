@@ -223,6 +223,7 @@ impl Workbench {
         }
         status = self.scm_status_bar(status, &items, cx);
         status = self.problem_status(status, &items, cx);
+        status = self.profile_status(status, &items, cx);
         if self.debug_status_item() {
             let launch = self.debug.last_launch.clone().unwrap_or_default();
             let item = row()

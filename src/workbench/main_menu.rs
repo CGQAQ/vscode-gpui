@@ -537,6 +537,7 @@ fn help(mac: bool) -> Menu {
             "workbench.action.showRuntimeExtensions",
         ),
         item("Startup Performance", "perfview.show"),
+        item("Troubleshoot Issue…", developer::hunt::TROUBLE),
     ];
     if !mac {
         items.extend([line(), item("About Code GPUI", frame::ABOUT)]);

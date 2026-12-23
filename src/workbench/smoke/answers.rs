@@ -36,6 +36,7 @@ pub(in crate::workbench) fn install(cx: &mut App) {
             .position(|label| {
                 *label == PromptButton::from(button.as_str())
                     || *label == PromptButton::cancel(button.clone())
+                    || *label == PromptButton::ok(button.clone())
             })
             .unwrap_or_else(|| panic!("{text} has no button {button}"));
         let view = cx.new(|cx| Answer(cx.focus_handle()));

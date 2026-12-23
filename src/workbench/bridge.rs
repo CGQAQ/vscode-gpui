@@ -253,16 +253,19 @@ impl Workbench {
         self.developer.marks.forget(developer::startup::READY);
         self.developer.marks.forget(developer::startup::HOST);
         self.developer.marks.set(developer::startup::HOST);
+        let mut off = disabled.clone();
+        off.extend(self.developer.hidden().iter().cloned());
         let (host, events) = match Host::start(
             &self.workspace,
             &paths,
-            &disabled,
+            &off,
             self.builtin_languages(),
             self.profiles.host_files(),
-            host::WindowState {
+            host::Conditions {
                 focused: window.is_window_active(),
                 active: self.activity.active(),
                 theme: self.chosen_theme(cx),
+                plain: self.developer.is_plain(),
             },
             self.channels.extension_logs().as_deref(),
         ) {
@@ -399,6 +402,7 @@ impl Workbench {
         self.extensions.clear();
         self.set_contributed_preferences(Vec::new(), cx);
         self.extension_runtime.clear();
+        self.tools_lose_host();
         self.builtin_commands.clear();
         self.gallery.inactive.clear();
         self.gallery.builtins.clear();
@@ -847,6 +851,13 @@ impl Workbench {
             Event::StartupInfo { marks, extensions } => {
                 self.receive_startup(marks, extensions, window, cx);
             }
+            Event::RuntimeInfo { extensions } => self.receive_running(extensions),
+            Event::HostProfile(news) => self.receive_host_profile(news, cx),
+            Event::HostInspector { address, error } => {
+                self.receive_host_debugger(address, error, cx);
+            }
+            Event::HostStuck(news) => self.receive_stuck_host(news),
+            Event::Pulse { id } => self.receive_pulse(id, cx),
             Event::ExtensionRuntime(runtime) => {
                 self.extension_runtime.insert(runtime.id.to_ascii_lowercase(), runtime);
             }
@@ -893,6 +904,7 @@ impl Workbench {
                     extensions.len()
                 ));
                 self.extensions = extensions;
+                self.tools_get_host();
                 self.builtin_commands = builtin_commands;
                 self.set_contributed_preferences(preferences,cx);
                 if self.settings.defaults != setting_defaults {

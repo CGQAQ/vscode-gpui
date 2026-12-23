@@ -77,6 +77,7 @@ await build({
     CODE_OSS_VERSION: JSON.stringify(version),
     STRUCTURAL_DIFF_WORKER: JSON.stringify(diffWorker.outputFiles[0].text),
     TEXTMATE_WORKER: JSON.stringify(readFileSync('src/textmate-worker.cjs', 'utf8')),
+    WATCHDOG: JSON.stringify(readFileSync('src/watchdog.cjs', 'utf8')),
     TEXTMATE_BUILTINS: JSON.stringify(buildTextMate(utf8)),
   },
   logLevel: 'info',

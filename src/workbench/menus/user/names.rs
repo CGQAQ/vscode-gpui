@@ -13,7 +13,8 @@ const NAMES: &str = "\
     editorHoverFocused editorHoverVisible editorIsOpen editorLangId \
     editorPartMaximizedEditorGroup editorPartMultipleEditorGroups editorReadonly \
     editorTabMovesFocus editorTextFocus emptyEditorHintVisible explorerViewletFocus \
-    filesExplorerFocus focusedView hasOtherSuggestions hasSnippetCompletions \
+    extensionHostProfileRecorded isExtensionBisectActive isIssueTroubleshootActive \
+    profileSessionState filesExplorerFocus focusedView hasOtherSuggestions hasSnippetCompletions \
     inCommandsPicker inDebugMode inDebugRepl inEditorsPicker inFileSymbolsPicker \
     inFilesPicker inLaunchConfigurationsPicker inQuickInput inQuickOpen inRecentFilesPicker \
     inSearchEditor inSnippetMode inTasksPicker inTerminalPicker inTerminalsPicker \

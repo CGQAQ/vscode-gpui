@@ -589,6 +589,55 @@ pub struct ExtensionRuntime {
     pub errors: u64,
 }
 
+/// An extension that has started, for the page that lists them.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Running {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub builtin: bool,
+    pub status: String,
+    pub event: Option<String>,
+    pub requester: Option<String>,
+    pub startup: Option<bool>,
+    pub load: Option<u64>,
+    pub call: Option<u64>,
+    pub resolve: Option<u64>,
+    pub errors: u64,
+    pub last_error: Option<String>,
+    /// For how many milliseconds it kept the host busy.
+    pub stuck: Option<u64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct HostProfile {
+    pub state: String,
+    pub shares: Option<BTreeMap<String, u64>>,
+    /// Where it is already.
+    pub file: Option<PathBuf>,
+    pub saved: Option<PathBuf>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct HostStuck {
+    pub id: String,
+    pub name: String,
+    pub percent: u32,
+    pub took: u64,
+}
+
+/// What a new host has to know about the window.
+pub struct Conditions {
+    pub focused: bool,
+    pub active: bool,
+    /// The name of the color theme in the settings, and its kind.
+    pub theme: [String; 2],
+    /// Own settings don't count while somebody looks for a problem.
+    pub plain: bool,
+}
+
 /// What grammars and extensions say about the text at one place.
 #[derive(Debug, Default, Deserialize)]
 pub struct TokenInfo {
@@ -1500,6 +1549,18 @@ pub enum Event {
     Formatters(Formatters),
     SelectProductIconTheme,
     ExtensionRuntime(ExtensionRuntime),
+    RuntimeInfo {
+        extensions: Vec<Running>,
+    },
+    HostProfile(HostProfile),
+    HostInspector {
+        address: Option<String>,
+        error: Option<String>,
+    },
+    HostStuck(HostStuck),
+    Pulse {
+        id: u64,
+    },
     TokenInfo(TokenInfo),
     ContextKeys {
         values: BTreeMap<String, Value>,
@@ -2264,14 +2325,6 @@ pub enum Event {
     Stopped,
 }
 
-/// How the window is while the host starts.
-pub struct WindowState {
-    pub focused: bool,
-    pub active: bool,
-    /// The name of the color theme in the settings, and its kind.
-    pub theme: [String; 2],
-}
-
 pub struct BuiltinLanguages {
     pub git: bool,
     pub typescript: bool,
@@ -2316,7 +2369,7 @@ impl Host {
         disabled: &crate::installed::enablement::Disabled,
         builtins: BuiltinLanguages,
         user: [Option<PathBuf>; 2],
-        window: WindowState,
+        conditions: Conditions,
         logs: Option<&Path>,
     ) -> Result<(Self, async_channel::Receiver<Event>)> {
         let exe = env::current_exe()?;
@@ -2366,12 +2419,16 @@ impl Host {
                 "0"
             },
         );
-        let flag = |on| if on { "1" } else { "0" };
-        command.env("CODE_GPUI_WINDOW_FOCUSED", flag(window.focused));
-        command.env("CODE_GPUI_WINDOW_ACTIVE", flag(window.active));
+        for (name, on) in [
+            ("CODE_GPUI_WINDOW_FOCUSED", conditions.focused),
+            ("CODE_GPUI_WINDOW_ACTIVE", conditions.active),
+            ("CODE_GPUI_PLAIN_SETTINGS", conditions.plain),
+        ] {
+            command.env(name, if on { "1" } else { "0" });
+        }
         command.env(
             "CODE_GPUI_COLOR_THEME",
-            serde_json::to_string(&window.theme)?,
+            serde_json::to_string(&conditions.theme)?,
         );
         command.env(
             "CODE_GPUI_DISABLED_EXTENSIONS",

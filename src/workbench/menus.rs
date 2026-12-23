@@ -200,6 +200,7 @@ impl Contributions {
                 let written = shifted::written(&event.keystroke, cx);
                 let recorded = written.as_ref().unwrap_or(&event.keystroke);
                 if wb.shortcuts_key(recorded, window, cx)
+                    || wb.tool_key(&event.keystroke, window, cx)
                     || wb.preferences_key(&event.keystroke, window, cx)
                 {
                     wb.contributions.pending = None;

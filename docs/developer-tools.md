@@ -57,3 +57,31 @@ The strip covers the main window. Editors in a window of their own have none.
 ## Measure the start
 
 **Developer: Startup Performance** opens a report: how long the window and the extension host took to start, and how long each extension took to load and to activate. Copy it from there. It is a document that you cannot change.
+
+## See what extensions cost
+
+**Developer: Show Running Extensions** lists the extensions that have started, the built-in ones too. Each row says why it started, how long that kept the extension host busy, and how many errors it did not catch. Double-click a row, or press Enter, for the page of the extension. The context menu copies its ID or disables it.
+
+An error that an extension does not catch no longer ends the extension host. It counts for that extension.
+
+### Record a profile
+
+**Start Profile** records what the extension host does. The status bar shows for how long; click there to stop. Each row then says how much time the extension took, and the line above the rows has the time of the host itself. **Save Profile…** writes a `.cpuprofile` file, which the developer tools of a browser can read. The file has the paths of the extensions on your computer.
+
+### When the extension host does not respond
+
+All extensions share one process. When it stands still for three seconds, Code GPUI records what keeps it busy. Afterwards the extension that took most of the time is at the top of the list. If it took nearly all of five seconds or more, a message in the corner names it as well. **Open Profile** shows the record. While the host is busy, the page says so, and **Restart Extension Host** ends it.
+
+**Developer: Measure Extension Host Latency** says how fast the host answers.
+
+### Debug the extension host
+
+**Developer: Debug Extension Host** makes the host wait for a debugger at an address on this computer. The page shows the address. Attach a Node.js debugger to it, for example the one of a browser. A debugger inside the same window can't do it, because it runs in the process that would stop.
+
+## Find the cause of a problem
+
+**Help: Start Extension Bisect** finds the extension that causes a problem. It turns off all extensions first, then always a half of those that are left. A card in the corner asks if you can still reproduce the problem. In the end you can keep the extension disabled.
+
+**Help: Troubleshoot Issue…** also looks at your settings. If the problem is gone without extensions, it goes on as a bisect. If it is still there, your own settings and keyboard shortcuts are off for the next question. The settings of the folder stay.
+
+Only the extension host restarts for this, so your editors stay open. Nothing changes on disk until you choose to keep an extension disabled. If you close the window, everything is on again.

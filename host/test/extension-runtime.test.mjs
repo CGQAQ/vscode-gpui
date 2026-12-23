@@ -74,16 +74,12 @@ test('cross-host activation is case insensitive, idempotent and records the orig
   }
   run('unknown');
   assert.match(await h.message(), /Unknown extension sample.missing/);
-  h.command('workbench.action.showRuntimeExtensions');
-  const list = await h.next('pick');
-  assert.deepEqual(list.items.map(i => i.description).sort(), ['sample.driver', 'sample.second']);
-  h.result(list, list.items.find(i => i.description === 'sample.second').handle);
-  const detail = await h.next('pick');
-  const info = Object.fromEntries(detail.items.map(i => [i.label, i.description]));
-  assert.equal(info['Requested by'], 'sample.driver');
-  assert.equal(info['Activation event'], 'onCommand:driver.run');
-  assert.match(info['Code loading'], /^\d+ ms$/);
-  h.result(detail, undefined, false);
+  h.send({ type: 'runtimeInfo' });
+  const { extensions } = await h.next('runtimeInfo');
+  assert.deepEqual(extensions.map(e => e.id).sort(), ['sample.driver', 'sample.second']);
+  const second = extensions.find(e => e.id === 'sample.second');
+  assert.deepEqual([second.requester, second.event], ['sample.driver', 'onCommand:driver.run']);
+  assert.ok(Number.isInteger(second.load));
   await h.stop(/Error: Unknown extension sample.missing[^\n]*/);
 });
 

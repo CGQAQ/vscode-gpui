@@ -843,6 +843,10 @@ pub(crate) fn run(cx: &mut App) {
         answers::install(cx);
         extension_commands_probe::launch(&root, &mut launch);
     }
+    if std::env::var_os("CODE_GPUI_HOST_TOOLS_PROBE").is_some() {
+        answers::install(cx);
+        host_tools_probe::launch(&root, &mut launch);
+    }
     if std::env::var_os("CODE_GPUI_EXTENSION_CHECKS_PROBE").is_some() {
         extension_checks_probe::launch(&root, &mut launch);
     }
@@ -1720,6 +1724,8 @@ mod git_sync_probe;
 mod guides_probe;
 #[path = "smoke/history.rs"]
 mod history_probe;
+#[path = "smoke/host_tools.rs"]
+mod host_tools_probe;
 #[path = "smoke/hovers.rs"]
 mod hovers_probe;
 #[path = "smoke/image_diffs.rs"]
@@ -2511,6 +2517,10 @@ async fn exercise(
         editor_windows_probe::exercise(&view, cx, &root, draw, key).await;
         return;
     }
+    if std::env::var_os("CODE_GPUI_HOST_TOOLS_PROBE").is_some() {
+        host_tools_probe::exercise(&view, &root, cx, draw, key).await;
+        return;
+    }
     if std::env::var_os("CODE_GPUI_DEVELOPER_PROBE").is_some() {
         developer_probe::exercise(&view, cx, &root, draw, key).await;
         return;
@@ -2817,13 +2827,12 @@ async fn exercise(
                 .update_in(cx, |app, w, cx| app.command(&Cmd(command), w, cx))
                 .unwrap();
         };
-        command(cx, "workbench.action.showRuntimeExtensions");
-        wait_until!(view, cx, |app: &Workbench, _: &App| matches!(&app.picker,
-            Some(Picker::Extension{items:Some(items), ..}) if items.iter().any(|r| r.description.as_deref() == Some(id))));
-        key(cx, "enter");
-        wait_until!(view, cx, |app: &Workbench, _: &App| matches!(&app.picker,
-            Some(Picker::Extension{items:Some(items), ..}) if items.iter().any(|r| r.label == "Code loading")));
-        key(cx, "escape");
+        command(cx, developer::running::OPEN);
+        wait_until!(view, cx, |app: &Workbench, _: &App| {
+            let mut running = app.developer.running.list.iter();
+            app.tabs[app.active].title() == "Running Extensions"
+                && running.any(|ext| ext.id == id && ext.busy().is_some())
+        });
         command(cx, "perfview.show");
         wait_until!(
             view,
@@ -2832,7 +2841,7 @@ async fn exercise(
             Some(Tab::Virtual(doc)) if doc.text.contains("code/extHost/ready") && doc.text.contains(id))
         );
         println!(
-            "Verified extension activation, the running extensions picker and host startup timings."
+            "Verified extension activation, the running extensions page and host startup timings."
         );
         return;
     }

@@ -185,6 +185,7 @@ impl Workbench {
             || keys::list_only(id)
             || completions::keys::list_only(id)
             || self.terminal_command_hidden(id, cx)
+            || !self.developer.offers(id)
             || id == linked_editing::CANCEL
             || hovers::keys::card_only(id)
             || !self.color_command_listed(id)

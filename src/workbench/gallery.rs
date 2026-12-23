@@ -217,6 +217,9 @@ impl Workbench {
     }
 
     pub(super) fn disabled_reason(&self, id: &str) -> Option<String> {
+        if let Some(search) = self.developer.hides(id) {
+            return Some(format!("Off during {search}"));
+        }
         if self.explicitly_disabled(id) {
             return Some(self.gallery.profile.name().map_or_else(
                 || "Disabled for workspace".into(),

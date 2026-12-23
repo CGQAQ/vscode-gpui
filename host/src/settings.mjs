@@ -104,14 +104,16 @@ export function createSettings(workspace, dataDir, defaults, { resourceKeys, app
   const previous = {};
   let api, onChange;
 
+  // While somebody looks for the reason of a problem, own settings can be off.
+  const plain = process.env.CODE_GPUI_PLAIN_SETTINGS === '1';
   function load(scope) {
     const path = paths.get(scope);
-    let data = read(path).raw;
+    let data = plain && ['userLocal', 'application'].includes(scope) ? {} : read(path).raw;
     if (scope === 'userLocal' && paths.has('application')) {
       const shared = read(sharedFile).raw;
       const chosen = Array.isArray(shared[EVERYWHERE]) ? shared[EVERYWHERE] : [];
       everywhere = new Set([...always, ...chosen]);
-      data = profileSettings(data, shared, everywhere);
+      if (!plain) data = profileSettings(data, shared, everywhere);
     }
     const raw = scope === 'workspace' && file ? data.settings ?? {} : data;
     if (typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Invalid settings object in ' + path);

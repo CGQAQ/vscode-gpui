@@ -3818,8 +3818,47 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     (
-        "workbench.action.showRuntimeExtensions",
+        developer::running::OPEN,
         "Developer: Show Running Extensions",
+        "",
+    ),
+    (
+        developer::running::START,
+        "Developer: Start Extension Host Profile",
+        "",
+    ),
+    (
+        developer::running::STOP,
+        "Developer: Stop Extension Host Profile",
+        "",
+    ),
+    (
+        developer::running::SAVE,
+        "Developer: Save Extension Host Profile",
+        "",
+    ),
+    (
+        developer::running::SHOW,
+        "Developer: Open Extension Host Profile",
+        "",
+    ),
+    (
+        developer::running::DEBUG,
+        "Developer: Debug Extension Host",
+        "",
+    ),
+    (
+        developer::running::LATENCY,
+        "Developer: Measure Extension Host Latency",
+        "",
+    ),
+    (developer::hunt::START, "Help: Start Extension Bisect", ""),
+    (developer::hunt::NEXT, "Help: Continue Extension Bisect", ""),
+    (developer::hunt::STOP, "Help: Stop Extension Bisect", ""),
+    (developer::hunt::TROUBLE, "Help: Troubleshoot Issue…", ""),
+    (
+        developer::hunt::TROUBLE_STOP,
+        "Help: Stop Troubleshoot Issue",
         "",
     ),
     (developer::STARTUP, "Developer: Startup Performance", ""),
@@ -4868,6 +4907,7 @@ enum Tab {
     Settings(Box<settings::Page>),
     Shortcuts(Box<menus::shortcuts::Page>),
     Profiles(Box<profiles::page::Page>),
+    Tool(Box<developer::tool::Tool>),
     Web(Box<WebPane>),
     Custom(Box<custom::CustomEditor>),
     Notebook(Box<notebook::Notebook>),
@@ -4900,6 +4940,7 @@ impl Tab {
             | Self::Notebook(_)
             | Self::Extension(_)
             | Self::Shortcuts(_)
+            | Self::Tool(_)
             | Self::Unopened(_)
             | Self::Profiles(_)
             | Self::Image(_)
@@ -4917,6 +4958,7 @@ impl Tab {
             Self::Settings(_) => "Settings",
             Self::Shortcuts(_) => "Keyboard Shortcuts",
             Self::Profiles(_) => "Profiles",
+            Self::Tool(page) => page.kind.title(),
             Self::Search(page) => &page.title,
             Self::Web(view) => &view.title,
             Self::Terminal(page) => &page.title,
@@ -5849,13 +5891,6 @@ impl Workbench {
                 }
             }
             id if developer::handles(id) => self.developer_command(id, window, cx),
-            "workbench.action.showRuntimeExtensions" => {
-                if self.host.is_some() {
-                    self.execute(cmd.0);
-                } else {
-                    self.message("info", "The extension host is not running.", cx);
-                }
-            }
             id if search_editor::handles(id) => self.search_editor_command(id, window, cx),
             id if find_view::handles(id) => self.search_command(id, window, cx),
             replacement::REVIEW => self.review_replacements(window, cx),
