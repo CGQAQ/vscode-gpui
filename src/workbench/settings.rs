@@ -114,6 +114,20 @@ impl Settings {
         .map_or(&Value::Null, |(_, _, value)| value)
     }
 
+    /// An object setting is the union of its layers. A later layer replaces
+    /// only the keys that it names.
+    pub fn merged(&self, path: Option<&Path>, key: &str) -> serde_json::Map<String, Value> {
+        let folder = path
+            .and_then(|p| self.folders.iter().find(|(dir, _)| p.starts_with(dir)))
+            .map(|(_, v)| v);
+        [Some(&self.user), Some(&self.workspace), folder]
+            .into_iter()
+            .flatten()
+            .filter_map(|layer| layer.get(key)?.as_object())
+            .flat_map(|rules| rules.clone())
+            .collect()
+    }
+
     pub fn tab_size(&self, path: Option<&Path>, language: &str) -> TabSize {
         TabSize {
             tab_size: self

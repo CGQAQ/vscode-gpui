@@ -36,6 +36,7 @@ export function fileOperation(ext, event) {
 // Keep the participant asynchronous. A listener may itself request information
 // from the UI, so the main document and result queue must continue to drain.
 export async function fileParticipants(ext, operations, timeout = 5000) {
+  if (!timeout) return;
   const groups = [];
   for (const operation of operations) {
     if (operation.replaced) continue;

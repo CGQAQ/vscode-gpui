@@ -8,6 +8,7 @@ pub(super) struct EditorWindow {
     input: Option<Entity<EditorState>>,
     title: String,
     dirty: bool,
+    readonly: bool,
     language: String,
     indent: Option<document::indentation::Indent>,
     metrics: typography::Metrics,
@@ -102,6 +103,7 @@ impl EditorWindow {
             input: None,
             title: String::new(),
             dirty: false,
+            readonly: false,
             language: String::new(),
             indent: None,
             metrics: typography::Metrics {
@@ -146,6 +148,7 @@ impl EditorWindow {
         self.title.clone_from(&doc.title);
         self.path.clone_from(&doc.path);
         self.dirty = doc.dirty();
+        self.readonly = doc.readonly.is_some();
         w.set_window_title(&format!("{} — Code GPUI", self.title));
         w.set_document_path(doc.path.as_deref());
         w.set_window_edited(self.dirty);
@@ -162,7 +165,11 @@ impl EditorWindow {
             return;
         };
         let doc = app.tabs[ix].doc().unwrap();
-        if self.title != doc.title || self.dirty != doc.dirty() || self.path != doc.path {
+        if self.title != doc.title
+            || self.dirty != doc.dirty()
+            || self.path != doc.path
+            || self.readonly != doc.readonly.is_some()
+        {
             self.title(doc, w);
             w.refresh();
         }
@@ -317,6 +324,7 @@ impl Render for EditorWindow {
                 }))
                 .child(
                     Editor::new(input)
+                        .readonly(self.readonly)
                         .appearance(false)
                         .bordered(false)
                         .size_full()

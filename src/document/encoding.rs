@@ -308,7 +308,7 @@ mod tests {
 
     #[test]
     fn conversion_preserves_mixed_endings_and_checks_source_bytes_and_output() -> Result<()> {
-        use crate::document::{read_as, save_with_format};
+        use crate::document::{Existing, read_as, save_with_format};
         let dir = tempfile::tempdir()?;
         let file = dir.path().join("notes");
         let bytes = b"\x80\r\n\x93hi\x94\n";
@@ -318,20 +318,37 @@ mod tests {
         assert!(save(&file, "unrepresentable 😄", &before, false).is_err());
         assert_eq!(fs::read(&file)?, bytes);
         let target = TextEncoding::parse("utf8bom").unwrap();
-        let converted = save_with_format(&file, &before.text, &before, false, false, target)?;
+        let converted = save_with_format(
+            &file,
+            &before.text,
+            &before,
+            Existing::Unchanged,
+            false,
+            target,
+        )?;
         assert_eq!(fs::read_to_string(&file)?, "\u{feff}€\r\n“hi”\n");
         assert!(converted.bom);
         let plain = save_with_format(
             &file,
             &converted.text,
             &converted,
-            false,
+            Existing::Unchanged,
             false,
             TextEncoding::default(),
         )?;
         assert_eq!(fs::read_to_string(&file)?, "€\r\n“hi”\n");
         fs::write(&file, bytes)?;
-        assert!(save_with_format(&file, &plain.text, &plain, false, false, target).is_err());
+        assert!(
+            save_with_format(
+                &file,
+                &plain.text,
+                &plain,
+                Existing::Unchanged,
+                false,
+                target
+            )
+            .is_err()
+        );
         assert_eq!(fs::read(&file)?, bytes);
         Ok(())
     }

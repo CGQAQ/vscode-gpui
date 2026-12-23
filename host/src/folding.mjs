@@ -3,6 +3,7 @@ import { URI } from 'vs/base/common/uri.js';
 import { MAX_FOLDING_REGIONS } from 'vs/editor/contrib/folding/browser/foldingRanges.js';
 import { computeRanges } from 'vs/editor/contrib/folding/browser/indentRangeProvider.js';
 import { sanitizeRanges } from 'vs/editor/contrib/folding/browser/syntaxRangeProvider.js';
+import { documentSettings } from './settings.mjs';
 
 export const foldingCommands = [
   'editor.fold', 'editor.unfold', 'editor.toggleFold',
@@ -40,8 +41,7 @@ export function createFolding({ ext, providers, configuration, docs, activate, s
     // GPUI already has a local highlighter. An unmatched selector must not
     // replace its syntax folds with an unrelated provider's fallback.
     if (native && !providers(registry, doc).length) return null;
-    const { defaults, userLocal, workspace } = configuration;
-    const settings = defaults.merge(userLocal, workspace).override(doc.languageId);
+    const settings = documentSettings(configuration, doc);
     if (settings.getValue('editor.folding') === false) return [];
     const lines = doc.text.split(/\r\n|\r|\n/);
     const max = settings.getValue('editor.foldingMaximumRegions');

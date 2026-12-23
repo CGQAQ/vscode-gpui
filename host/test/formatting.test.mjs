@@ -15,7 +15,7 @@ async function setup(t, text = sample, anchor = pos(0, 17), activePosition = pos
     explicitLanguage: true, text, active: true, dirty: true, anchor, activePosition,
   };
   h.send(doc);
-  const format = selectionOnly => h.send({ type: 'format', path: doc.path, selectionOnly });
+  const format = part => h.send({ type: 'format', path: doc.path, part });
   async function edit(expected) {
     const event = await h.next('edit');
     assert.equal(event.path, doc.path);
@@ -133,6 +133,91 @@ for (const configured of [false, true]) {
     const result = await h.next('edit');
     assert.equal(result.text, '// formatted\nlet x = 1; let y = 2;\n');
     h.result(result);
+    await h.stop();
+  });
+}
+
+test('Format Modified Lines sends each changed block and leaves other lines alone', async t => {
+  const { h, doc, edit, format, command } = await setup(t, 'let a=1;\nlet b=2;\nlet c=3;\nlet d=4;\n', pos(0, 0), pos(0, 0));
+  const modified = async before => {
+    format('modified');
+    const request = await h.next('gitOriginal');
+    assert.equal(request.path, doc.path);
+    h.result(request, before, before !== undefined);
+  };
+  await modified('let a=0;\nlet b=2;\nlet c=3;\nlet d=0;\n');
+  await edit('let a = 1;\nlet b=2;\nlet c=3;\nlet d = 4;\n');
+  assert.deepEqual(await command('test.formattingCalls'), [
+    ['ranges', [0, 0, 0, 8], 4, true], ['ranges', [3, 0, 3, 8], 4, true],
+  ]);
+  // Nothing changed, and a file that source control does not know.
+  await modified(doc.text);
+  assert.equal((await h.next('message')).text, 'No modified lines to format.');
+  await modified();
+  assert.equal((await h.next('message')).text, 'Source control has no earlier version of this file.');
+  await h.stop();
+});
+
+test('modified blocks whose edits overlap are formatted once as one range', async t => {
+  const { h, edit, format, command } = await setup(t, 'let a=1;\nlet b=2;\nlet c=3;\nlet d=4;\n', pos(0, 0), pos(0, 0));
+  await command('test.formattingApi');
+  assert.equal(await command('test.wideFormatter'), 'registered');
+  format('modified');
+  h.result(await h.next('gitOriginal'), 'let a=0;\nlet b=2;\nlet c=0;\nlet d=4;\n');
+  // Lines one and three each reach the next line. Those results do not touch.
+  await edit('let a = 1;\nlet b = 2;\nlet c = 3;\nlet d = 4;\n');
+  const wide = (await command('test.formattingCalls')).filter(call => call[0] === 'wide').map(call => call[1]);
+  assert.deepEqual(wide, [[0, 0, 1, 8], [2, 0, 3, 8]]);
+  format('modified');
+  h.result(await h.next('gitOriginal'), 'let a=0;\nlet b=2;\nlet d=4;\n');
+  await edit('let a = 1;\nlet b = 2;\nlet c = 3;\nlet d = 4;\n');
+  await h.stop();
+});
+
+test('Format chooses the selection or the document', async t => {
+  const { h, doc, edit } = await setup(t);
+  h.command('editor.action.format');
+  await edit('let x=1; let y = 2;\n');
+  h.send({ type: 'selection', path: doc.path, anchor: pos(0, 3), activePosition: pos(0, 3) });
+  h.command('editor.action.format');
+  await edit('// formatted\nlet x = 1; let y = 2;\n');
+  h.command('editor.action.formatChanges');
+  h.result(await h.next('gitOriginal'), 'other\n');
+  await edit('let x = 1; let y = 2;\n');
+  await h.stop();
+});
+
+for (const [mode, before, expected] of [
+  ['modifications', 'let a=0;\nlet b=2;\n', 'let a = 1;\nlet b=2;\n'],
+  ['modifications', undefined, undefined],
+  ['modificationsIfAvailable', undefined, '// formatted\nlet a = 1;\nlet b = 2;\n'],
+  ['modificationsIfAvailable', 'let a=1;\nlet b=2;\n', undefined],
+]) {
+  test('saving with ' + mode + (before === undefined ? ' and no earlier version ' : ' ')
+    + (expected ? 'formats' : 'changes nothing'), async t => {
+    const p = project(t);
+    mkdirSync(resolve(p.root, '.vscode'));
+    writeFileSync(resolve(p.root, '.vscode/settings.json'), JSON.stringify({
+      'editor.formatOnSave': true, 'editor.formatOnSaveMode': mode,
+    }));
+    const h = await launch(t, p, resolve('test/formatting-fixture'));
+    const doc = {
+      type: 'document', path: resolve(p.root, 'formatting.js'), version: 1, languageId: 'javascript',
+      explicitLanguage: true, text: 'let a=1;\nlet b=2;\n', active: true, dirty: true,
+    };
+    h.send(doc);
+    h.send({ type: 'prepareSave', reason: 'manual', session: 3, path: doc.path, version: 1 });
+    h.result(await h.next('gitOriginal'), before, before !== undefined);
+    if (expected) {
+      const edit = await h.next('edit');
+      assert.equal(edit.text, expected);
+      assert.equal(edit.saveSession, 3);
+      h.send({ ...doc, text: expected, version: 2 });
+      h.result(edit);
+    }
+    assert.deepEqual(await h.next('preparedSave'), {
+      type: 'preparedSave', path: doc.path, session: 3, version: expected ? 2 : 1,
+    });
     await h.stop();
   });
 }

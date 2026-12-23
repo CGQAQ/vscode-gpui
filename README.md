@@ -474,9 +474,16 @@ For extension workspace edits, history follows the original file to its final na
 
 ## Save automatically
 
-**File → Toggle Auto Save** switches delayed saves on or off for this window. For a persistent choice, set `files.autoSave` to `afterDelay`, `onFocusChange`, `onWindowChange` or `off` in user or workspace settings. `files.autoSaveDelay` defaults to 1,000 ms. Automatic saves apply to existing text files and respect conflict checks.
+**File → Toggle Auto Save** switches delayed saves on or off for this window. For a persistent choice, set `files.autoSave` to `afterDelay`, `onFocusChange`, `onWindowChange` or `off` in user or workspace settings. `files.autoSaveDelay` defaults to 1,000 ms. Automatic saves apply to existing text files and respect conflict checks. They can [skip files outside the workspace or wait until errors are fixed](docs/saving.md#save-automatically).
 
-With matching extensions, set `"editor.formatOnSave": true` and configure `editor.codeActionsOnSave` (for example `{"source.fixAll":"explicit"}`). Manual saves run enabled actions, formatting and extension save listeners. Focus and window saves run actions marked `always`. Delayed saves run listeners only. Save As, custom editors and notebooks keep their own save paths. Formatting modified lines only is unavailable.
+With matching extensions, set `"editor.formatOnSave": true` and configure `editor.codeActionsOnSave` (for example `{"source.fixAll":"explicit"}`). Manual saves run enabled actions, formatting and extension save listeners. Focus and window saves run actions marked `always`. Delayed saves run listeners only. Custom editors and notebooks keep their own save paths.
+
+The [saving guide](docs/saving.md) covers the rest:
+
+- [Trim whitespace and fix the last line](docs/saving.md#clean-up-text) on every save.
+- [Format only modified lines](docs/saving.md#format-on-save), or save without formatting.
+- [Compare or overwrite](docs/saving.md#resolve-a-conflict) when another program changed the file.
+- [Keep files read-only](docs/saving.md#read-only-files) by pattern, permission or session.
 
 Extensions can request **Save As** for an open file, notebook, custom editor or provider document. Choose a new local filename in the system dialog. A provider document remains open when you save a local copy. Extensions that include untitled files in **Save All** prompt for each unsaved draft and stop on cancellation.
 
@@ -1043,6 +1050,8 @@ On Windows, use **Ctrl** for **⌘**, **Shift** for **⇧**, **Alt** for **⌥**
 | Go to Symbol in Workspace | ⌘T or ⌘P then `#` |
 | Open file / folder in a new window | ⌘O / ⌘K then ⌘O |
 | New file / save / Save As | ⌘N / ⌘S / ⇧⌘S |
+| Save All / Save without Formatting | ⌥⌘S / ⌘K then S (Windows: Ctrl+K then S / Ctrl+K then Ctrl+Shift+S) |
+| Compare with saved / with clipboard | ⌘K then D / ⌘K then C |
 | Find in editor / workspace | ⌘F / ⇧⌘F |
 | Explorer / Extensions | ⇧⌘E / ⇧⌘X |
 | Toggle primary side bar / secondary side bar / bottom panel | ⌘B / ⌥⌘B / ⌘J |

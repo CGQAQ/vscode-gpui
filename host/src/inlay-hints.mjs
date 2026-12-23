@@ -5,6 +5,7 @@ import { Range } from 'vs/editor/common/core/range.js';
 import { Position } from 'vs/editor/common/core/position.js';
 import { InlayHintKind } from 'vs/editor/common/languages.js';
 import { EditPositions } from './text-edits.mjs';
+import { documentSettings } from './settings.mjs';
 
 const maxHints = 2000;
 const maxLabel = 256;
@@ -51,9 +52,8 @@ export function createInlayHints({ ext, docs, activate, providers, send, configu
   const { fresh, cancel, invalidate, dismiss } = queries;
   let frame, inlineProvider;
 
-  function enabled(language) {
-    const { defaults, userLocal, workspace } = configuration;
-    const value = defaults.merge(userLocal, workspace).override(language).getValue('editor.inlayHints.enabled');
+  function enabled(doc) {
+    const value = documentSettings(configuration, doc).getValue('editor.inlayHints.enabled');
     return value !== false && value !== 'off' && value !== 'offUnlessPressed';
   }
 
@@ -119,7 +119,7 @@ export function createInlayHints({ ext, docs, activate, providers, send, configu
       // Debug values share the editor's inline layout, but use a separate
       // setting and never appear in executeInlayHintProvider results.
       const [hints, inline] = await Promise.all([
-        enabled(doc.languageId) ? query(doc, range, token, positions) : [],
+        enabled(doc) ? query(doc, range, token, positions) : [],
         paused ? inlineProvider(doc, range, positions, frame, token) : [],
       ]);
       if (!token.isCancellationRequested) {

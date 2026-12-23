@@ -142,11 +142,11 @@ test('Less formatting uses language settings and preserves CRLF and untouched li
   });
   const source = '.card{display:grid;}\r\n.info{color:red;}';
   const doc = edit('rules.less', source, pos(1, 2));
-  send('format', doc, { selectionOnly: true });
+  send('format', doc, { part: true });
   const selected = await h.next('edit');
   assert.equal(selected.text, '.card{display:grid;}\r\n.info\r\n{\r\n  color: red;\r\n}');
   h.result(selected);
-  send('format', doc, { selectionOnly: false });
+  send('format', doc, { part: false });
   const whole = await h.next('edit');
   assert.equal(whole.version, doc.version);
   assert.match(whole.text, /^\.card\r\n\{\r\n  display: grid;/);
@@ -165,7 +165,7 @@ test('SCSS completes the typed value first and formats an unsaved stylesheet', a
   assert.equal(item.text, source.replace('gri', 'grid'));
   const next = edit('style.scss', item.text, item.position);
   h.result(item);
-  send('format', next, { selectionOnly: false });
+  send('format', next, { part: false });
   const change = await h.next('edit');
   assert.match(change.text, /\n    display: grid;/);
   h.result(change);

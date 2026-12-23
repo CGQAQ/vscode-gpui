@@ -1404,6 +1404,13 @@ impl Workbench {
                 }
                 _ => None,
             };
+            let locked = match tab {
+                Tab::Virtual(doc) => !doc.writable && doc.draft.is_none(),
+                _ => self
+                    .model_index(ix)
+                    .and_then(|ix| self.tabs[ix].doc())
+                    .is_some_and(|doc| doc.readonly.is_some()),
+            };
             let glyph = self.tab_icon(tab, cx);
             let dirty = tab.dirty();
             tabs = tabs.child(
@@ -1472,6 +1479,13 @@ impl Workbench {
                             .truncate()
                             .child(tab.title().to_owned()),
                     )
+                    .when(locked, |s| {
+                        s.child(icon(
+                            self.product_icons.get("lock-small", icons::locked()),
+                            13.,
+                            colors.dim,
+                        ))
+                    })
                     .when_some(tab.decoration_path(), |s, path| {
                         self.decorate_file_row(s, path, true, cx)
                     })
@@ -2200,7 +2214,7 @@ impl Workbench {
                             doc.path.as_deref(),
                             doc.language(),
                             Some(doc),
-                            linked,
+                            linked || doc.readonly.is_some(),
                             cx,
                         ))
                         .when(!linked, |el| el.children(self.lens_layer(doc, cx))),
@@ -3291,6 +3305,7 @@ impl Render for Workbench {
             )
             .capture_key_down(cx.listener(|app, event, window, cx| {
                 app.note_activity(cx);
+                app.readonly_key(event, window, cx);
                 app.capture(event, window, cx);
             }))
             .on_modifiers_changed(

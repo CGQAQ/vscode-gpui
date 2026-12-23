@@ -3,6 +3,7 @@ import { CancellationToken } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
 import { Range } from 'vs/editor/common/core/range.js';
 import { EditPositions } from './text-edits.mjs';
+import { documentSettings } from './settings.mjs';
 
 const presentations = '_executeColorPresentationProvider';
 
@@ -77,8 +78,7 @@ export function createDocumentColors({ ext, docs, activate, providers, send, con
   function request({ session, path, version }) {
     const reply = { type: 'documentColors', session, path, version, items: [] };
     return queries.request(reply, async (doc, token) => {
-      const { defaults, userLocal, workspace } = configuration;
-      const settings = defaults.merge(userLocal, workspace).override(doc.languageId);
+      const settings = documentSettings(configuration, doc);
       if (settings.getValue('editor.colorDecorators') === false) return;
       const configured = settings.getValue('editor.colorDecoratorsLimit');
       const limit = Number.isInteger(configured) ? Math.min(10000, Math.max(1, configured)) : 500;

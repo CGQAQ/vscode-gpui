@@ -4,6 +4,7 @@ pub mod insets;
 pub mod notebook;
 pub mod power;
 mod queue;
+pub use queue::Sender;
 pub mod review_comments;
 pub mod scm;
 pub mod secrets;
@@ -855,7 +856,7 @@ pub struct StatusEntry {
     pub revision: u64,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum SaveTarget {
     Text {
@@ -1195,6 +1196,15 @@ pub enum Event {
         version: u64,
         session: u64,
         error: Option<String>,
+    },
+    TidySave {
+        request_id: u64,
+        path: PathBuf,
+        session: u64,
+    },
+    GitOriginal {
+        request_id: u64,
+        path: PathBuf,
     },
     SaveAsRequest {
         request_id: u64,

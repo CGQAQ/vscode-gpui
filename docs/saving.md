@@ -1,0 +1,79 @@
+# Save files
+
+Search the Command Palette for **File** to find every command on this page. Shortcuts are for macOS. On Windows and Linux, use Ctrl in place of ⌘ unless noted.
+
+## Clean up text
+
+These settings run on every save of a text file, including automatic saves. Each works per language and per workspace folder.
+
+| Setting | What it does |
+| --- | --- |
+| `files.trimTrailingWhitespace` | Removes spaces and tabs at the ends of lines. |
+| `files.trimTrailingWhitespaceInRegexAndStrings` | On by default. Set it to `false` to keep whitespace at the end of lines inside a multi-line string or regular expression. |
+| `files.insertFinalNewline` | Adds a line break at the end of the file. |
+| `files.trimFinalNewlines` | Removes extra empty lines at the end of the file. |
+
+Delayed saves leave the line with the cursor alone, so a space you just typed does not disappear.
+
+Whitespace is trimmed first. Code actions and the formatter follow. The end of the file is fixed after them, and extensions that listen for saves run last.
+
+## Format on save
+
+Set `editor.formatOnSave` to `true` to format with the language's formatter. `editor.formatOnSaveMode` decides how much:
+
+- `file` formats the whole file.
+- `modifications` formats only the lines that differ from source control. Nothing is formatted when source control has no earlier version.
+- `modificationsIfAvailable` formats modified lines, or the whole file when there is no earlier version.
+
+Formatting modified lines needs a formatter that accepts ranges. **Format Modified Lines** does the same without saving.
+
+Configure `editor.codeActionsOnSave`, for example `{"source.fixAll": "explicit"}`, to run fixes from extensions. Manual saves run actions marked `explicit` or `always`. Saves caused by leaving the editor or window run those marked `always`. Delayed saves run neither, and they do not format. Turn on `editor.codeActions.triggerOnFocusChange` to run the `always` actions when you leave the editor or window anyway.
+
+**Save without Formatting** writes the text exactly as it is. Press ⌘K S, or Ctrl+K Ctrl+Shift+S on Windows.
+
+**Save As** formats the new file once it exists, because its name and folder can select another language or other settings.
+
+## Save automatically
+
+Set `files.autoSave` to `afterDelay`, `onFocusChange` or `onWindowChange`. `files.autoSaveDelay` is the delay in milliseconds, 1,000 by default. **Toggle Auto Save** switches delayed saves on or off for this window only.
+
+- `files.autoSaveWorkspaceFilesOnly` skips files outside the open folders.
+- `files.autoSaveWhenNoErrors` waits while the file has an error in Problems and saves once the last one is gone.
+
+Read-only files and files that another program changed are never saved automatically.
+
+## Resolve a conflict
+
+If another program changed the file since you opened it, saving asks what to do. **Compare** opens the version on disk next to yours. **Overwrite** replaces it. The replaced version goes into [local history](../README.md#restore-local-file-history) when history covers that file. Cancel and use **Save As** to keep both.
+
+Set `files.saveConflictResolution` to `overwriteFileOnDisk` to replace the file without asking. This also applies to Auto Save.
+
+Saving a file that was deleted on disk creates it again, along with missing folders. Saving a write-protected file offers to make it writeable first.
+
+## Read-only files
+
+A lock on the tab marks a file that you can read but not change.
+
+- `files.readonlyInclude` takes glob patterns such as `{"generated/**": true}`. Patterns are relative to the workspace folder unless they are absolute. `files.readonlyExclude` lists exceptions.
+- `files.readonlyFromPermissions` covers files whose permissions do not allow writing.
+- **Set Active Editor Read-only in Session** and **Set Active Editor Writeable in Session** override both for one file until you close the window. **Reset Active Editor Read-only in Session** goes back to the settings.
+
+Settings files and the workspace file always stay writeable. If a rename or another edit from an extension reaches a read-only file, none of its changes are applied and a message names the file.
+
+## Save several files
+
+| Command | What it saves |
+| --- | --- |
+| **Save All** (⌥⌘S, or Ctrl+K S on Windows) | Every changed editor. It asks where to save each untitled document in turn and stops when you cancel. |
+| **Save All Files** | Changed files, without untitled documents. |
+| **Save All in Group** | The changed editors in the focused group. |
+
+## Compare before saving
+
+**Compare Active File with Saved** (⌘K D) shows your unsaved changes. **Compare Active File with Clipboard** (⌘K C) compares the file with copied text. **Revert File** goes back to the version on disk. **Revert and Close Editor** closes a text file without asking and without keeping your changes.
+
+## Differences from VS Code
+
+- Extensions get 5 seconds to react before a file is created, renamed or deleted. VS Code allows 60. Change this with `files.participants.timeout`, up to 12 seconds. Use 0 to skip them.
+- Preparing one save can take up to 8 seconds in total before it is cancelled.
+- Provider documents use the whitespace settings, but not code actions or formatters.

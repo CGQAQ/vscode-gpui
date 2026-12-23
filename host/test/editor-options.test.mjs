@@ -344,7 +344,7 @@ test('per-file indentation stays in sync with VS Code, formatter options and nat
   h.send({ ...doc, indentation: update });
   ask();
   assert.deepEqual(await h.message(), { current: [6,3,false], events: [[path,6,3,false]] });
-  h.send({ type: 'format', path, selectionOnly: false });
+  h.send({ type: 'format', path, part: false });
   assert.deepEqual(await h.message(), [6,false]);
   ask(null, 'editor.action.indentationToSpaces');
   const convert = await h.next('indentation');

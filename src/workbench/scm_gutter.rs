@@ -381,6 +381,28 @@ impl Workbench {
         }));
     }
 
+    /// The staged version of a file, for formatting only what changed since.
+    pub(super) fn git_original(&self, request: u64, path: PathBuf, cx: &mut Context<Self>) {
+        let Some(host) = &self.host else { return };
+        let sender = host.sender.clone();
+        let root = self.workspace.project.folder(&path).map(|f| f.path.clone());
+        let doc = self.index(&path).and_then(|ix| self.tabs[ix].doc());
+        let fallback = doc.map(|doc| doc.saved.format().fallback());
+        let trusted = self.trust.trusted;
+        cx.background_spawn(async move {
+            let text = root
+                .zip(fallback)
+                .filter(|_| trusted)
+                .and_then(|(root, encoding)| {
+                    source_control::Repository::gutter_base(&root, &path, encoding).ok()
+                });
+            let _ = sender.send(
+                json!({"type":"result","requestId":request,"ok":text.is_some(),"value":text}),
+            );
+        })
+        .detach();
+    }
+
     pub(super) fn navigate_scm_change(&self, previous: bool, cx: &mut Context<Self>) {
         let Some(Tab::Doc(doc)) = self.tabs.get(self.active) else {
             return;

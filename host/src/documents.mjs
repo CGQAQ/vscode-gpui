@@ -7,6 +7,7 @@ import { containingFolder } from './workspace.mjs';
 import { readFile, stat } from 'node:fs/promises';
 import { createFormatting } from './formatting.mjs';
 import { createSavePipeline } from './save.mjs';
+import { documentSettings } from './settings.mjs';
 import { createLanguage } from './language.mjs';
 import { createVirtualDocuments } from './virtual-documents.mjs';
 import { createDiffDocuments } from './diff-documents.mjs';
@@ -269,7 +270,7 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
   let visible = new Map();
   const decorations = createDecorations({ docs, send, fileTarget });
   const formatting = createFormatting({
-    ext, docs, active: () => active, activate, providers, edit, options, send, request, configuration, folders,
+    ext, docs, active: () => active, activate, providers, edit, options, send, request, configuration,
   });
   const workspaceSymbols = createWorkspaceSymbols({ ext, activate, send });
   const context = { ext, docs, active: () => active, activate, providers, send, configuration };
@@ -390,7 +391,9 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
     const focused = next.has(selected) ? selected : null;
     if (focused !== activeEditor) delta.newActiveEditor = activeEditor = focused;
     const view = fileViews.get(focused);
+    const left = active;
     active = view?.path ?? focused;
+    if (left !== active) saves.focusLost(left);
     if (view) Object.assign(docs.get(active), view.cursor, { tabId: fileTarget(focused).tabId });
     languageStatus.select(focused && editorDocument(focused));
     invalidateQueries();
@@ -810,7 +813,15 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
 
   const versionsOfDocuments = () => new Map([...docs].map(([p, d]) => [p, d.version]));
   const encodingAt = path => fileEncodings(configuration, containingFolder(folders, path))(path);
-  const resourceContext = versions => ({ docs, versions, active, folders, request, send, ext, filePath, editTransaction, encodingAt });
+  // Zero turns the listeners off. The editor cancels an operation that takes
+  // longer than fifteen seconds, so leave time for the edits themselves.
+  function participantTimeout() {
+    const value = documentSettings(configuration, {}).getValue('files.participants.timeout');
+    return Number.isFinite(value) && value >= 0 ? Math.min(value, 12000) : 5000;
+  }
+  const resourceContext = versions => ({
+    docs, versions, active, folders, request, send, ext, filePath, editTransaction, encodingAt, participantTimeout,
+  });
 
   async function fromDisk(path) {
     const meta = await stat(path);
@@ -906,7 +917,7 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
   });
   const transfers = createTransferEdits({ folders, ...context, request, applyEdits, selections, sameSelections, endpoints, versionsOfDocuments });
   queries.push(apiQueries, transfers, renameSuggestions);
-  const saves = createSavePipeline({ ...context, actionProviders, applyEdits, execute, formatting });
+  const saves = createSavePipeline({ ...context, actionProviders, applyEdits, execute, formatting, request, report });
 
   return {
     async saveAll() {
@@ -930,7 +941,13 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
       if (activating.size) await raceTimeout(Promise.all([...activating]), 2000);
       return prepareExplorer(event, state);
     },
-    format: formatting.format, save, open, completions, inline, signatures, documentSymbols, workspaceSymbols,
+    formatting, format: formatting.format,
+    focusLost: () => saves.focusLost(active),
+    hasSelection() {
+      const { anchor, activePosition } = docs.get(active) ?? {};
+      return !!activePosition && !!anchor && (anchor.line !== activePosition.line || anchor.character !== activePosition.character);
+    },
+    save, open, completions, inline, signatures, documentSymbols, workspaceSymbols,
     documentColors,
     semanticTokens,
     folding, codeLenses,

@@ -81,6 +81,8 @@ pub struct Document {
     pub cursor_style: CursorStyle,
     pub default_cursor_style: CursorStyle,
     pub disk_warning: bool,
+    /// Why the editor refuses changes to this file, if it does.
+    pub readonly: Option<crate::workbench::ReadonlyReason>,
     pub mode: Option<String>,
     pub text: SharedString,
     pub selection: (Pos, Pos),
@@ -121,7 +123,7 @@ impl Document {
         serde_json::json!({
             "type":"document","path":self.path,"tabId":self.tab_id(),"languageId":self.language(),"explicitLanguage":self.mode.is_some(),"version":self.version,
             "dirty":self.dirty(),"crlf":self.crlf,"text":self.wire_text(),"active":active,
-            "encoding":self.format().id(), "indentation":self.indent,"lineNumbers":self.line_numbers as u8,"cursorStyle":self.cursor_style as u8,
+            "readonly":self.readonly.is_some(), "encoding":self.format().id(), "indentation":self.indent,"lineNumbers":self.line_numbers as u8,"cursorStyle":self.cursor_style as u8,
             "anchor":self.selection.0,"activePosition":self.selection.1, "secondary": self.secondary
         })
     }
@@ -344,6 +346,29 @@ fn encoded(text: &str, bom: bool, crlf: bool) -> String {
 
 /// Save beside the destination and atomically rename. Check the original bytes
 /// before replacing an existing file, including encoding and line endings.
+/// What a save may find at its destination.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Existing {
+    /// Nothing. The file is new.
+    Nothing,
+    /// The contents that the editor last read or wrote.
+    Unchanged,
+    /// Anything. The user chose to replace it.
+    Anything,
+}
+
+/// Another program changed the file since the editor last read it.
+#[derive(Debug)]
+pub struct Conflict;
+
+impl std::fmt::Display for Conflict {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("The file changed on disk. Use Save As to keep both versions.")
+    }
+}
+
+impl std::error::Error for Conflict {}
+
 pub fn save(path: &Path, text: &str, saved: &FileContents, new_file: bool) -> Result<FileContents> {
     save_eol(path, text, saved, new_file, saved.crlf)
 }
@@ -355,7 +380,12 @@ pub fn save_eol(
     new_file: bool,
     crlf: bool,
 ) -> Result<FileContents> {
-    save_with_format(path, text, saved, new_file, crlf, saved.format())
+    let existing = if new_file {
+        Existing::Nothing
+    } else {
+        Existing::Unchanged
+    };
+    save_with_format(path, text, saved, existing, crlf, saved.format())
 }
 
 pub fn serialized(text: &str, saved: &FileContents, crlf: bool, format: TextEncoding) -> String {
@@ -394,11 +424,37 @@ pub(crate) fn checked_bytes(raw: &str, format: TextEncoding) -> Result<std::borr
     Ok(bytes)
 }
 
+/// The permissions of the file do not allow writing.
+#[derive(Debug)]
+pub struct Locked;
+
+impl std::fmt::Display for Locked {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("The file is read-only")
+    }
+}
+
+impl std::error::Error for Locked {}
+
+/// Let the owner of a file write to it.
+pub fn unlock(path: &Path) -> Result<()> {
+    let mut perms = fs::metadata(path)?.permissions();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        perms.set_mode(perms.mode() | 0o200);
+    }
+    #[cfg(not(unix))]
+    #[allow(clippy::permissions_set_readonly_false)]
+    perms.set_readonly(false);
+    Ok(fs::set_permissions(path, perms)?)
+}
+
 pub fn save_with_format(
     path: &Path,
     text: &str,
     saved: &FileContents,
-    new_file: bool,
+    existing: Existing,
     crlf: bool,
     format: TextEncoding,
 ) -> Result<FileContents> {
@@ -410,14 +466,17 @@ pub fn save_with_format(
     drop(bytes);
     file.as_file().sync_all()?;
     let stamp = Stamp::new(&file.as_file().metadata()?);
-    if !new_file {
+    if existing != Existing::Nothing {
         let perms = fs::metadata(path)?.permissions();
-        ensure!(!perms.readonly(), "The file is read-only");
+        if perms.readonly() {
+            return Err(Locked.into());
+        }
         file.as_file().set_permissions(perms)?;
-        ensure!(
-            fs::read(path)?.as_slice() == saved.encoding.encode(&saved.original)?.as_ref(),
-            "The file changed on disk. Use Save As to keep both versions."
-        );
+        if existing == Existing::Unchanged
+            && fs::read(path)?.as_slice() != saved.encoding.encode(&saved.original)?.as_ref()
+        {
+            return Err(Conflict.into());
+        }
         file.persist(path)?;
     } else {
         file.persist_noclobber(path)?;

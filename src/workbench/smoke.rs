@@ -827,6 +827,10 @@ pub(crate) fn run(cx: &mut App) {
     if std::env::var_os("CODE_GPUI_TYPING_PROBE").is_some() {
         typing_probe::prepare(&root, &mut launch);
     }
+    if std::env::var_os("CODE_GPUI_SAVING_PROBE").is_some() {
+        saving_probe::prepare(&root, &mut launch);
+        modal::install(cx);
+    }
     if std::env::var_os("CODE_GPUI_FOLDING_PROBE").is_some() {
         launch
             .extensions
@@ -1251,6 +1255,8 @@ mod replacement_probe;
 mod review_comments_probe;
 #[path = "smoke/saved_search.rs"]
 mod saved_search_probe;
+#[path = "smoke/saving.rs"]
+mod saving_probe;
 #[path = "smoke/search_editor.rs"]
 mod search_editor_probe;
 #[path = "smoke/sticky.rs"]
@@ -1919,6 +1925,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_TYPING_PROBE").is_some() {
         typing_probe::run(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_SAVING_PROBE").is_some() {
+        saving_probe::run(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_EDITOR_COMMANDS_PROBE").is_some() {
@@ -4466,8 +4476,8 @@ async fn exercise(
                 }))
                 .unwrap()
             };
-            assert!(app.stage_changes(vec![change(&first)], None, cx).is_none());
-            assert!(app.stage_changes(vec![change(&second)], None, cx).is_some());
+            assert!(app.stage_changes(vec![change(&first)], None, cx).is_err());
+            assert!(app.stage_changes(vec![change(&second)], None, cx).is_ok());
         });
         draw(cx, "view-columns");
         key(cx, "cmd-4");
@@ -11936,8 +11946,12 @@ async fn exercise_saving(
         app.saves.destinations.push_back(Some(draft.clone()));
         app.send(json!({"type":"command","id":"test.workspaceSaveAll","args":[true]}));
     });
-    wait_for!(|app: &Workbench, _: &App| app.index(&draft) == Some(app.active));
-    assert_eq!(fs::read_to_string(&draft).unwrap(), "draft");
+    // Save listeners run once the new file has its name.
+    wait_for!(
+        |app: &Workbench, _: &App| app.index(&draft) == Some(app.active)
+            && !app.tabs[app.active].dirty()
+            && fs::read_to_string(&draft).is_ok_and(|text| text == "hook draft")
+    );
     println!(
         "Verified extension Save As cancellation, inactive editor identity and Save All with an untitled draft."
     );

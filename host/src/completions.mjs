@@ -6,6 +6,7 @@ import { PositionOffsetTransformer } from 'vs/editor/common/core/text/positionTo
 import { absoluteTabstops, expandSnippet } from './snippets.mjs';
 import { createCompletionApi } from './completion-api.mjs';
 import { EditPositions } from './text-edits.mjs';
+import { documentSettings } from './settings.mjs';
 import { CompletionItemKind, CompletionItemInsertTextRule, CompletionTriggerKind } from 'vs/editor/common/languages.js';
 import { ISuggestDataDtoField as field, ISuggestResultDtoField as list } from 'vs/workbench/api/common/extHost.protocol.js';
 
@@ -295,8 +296,7 @@ export function createCompletions({ ext, docs, active, activate, providers, requ
       const edits = resolved?.[field.additionalTextEdits] ?? dto[field.additionalTextEdits];
       let selected = item;
       if (item.replace) {
-        const { defaults, userLocal, workspace } = configuration;
-        const mode = defaults.merge(userLocal, workspace).override(state.languageId).getValue('editor.suggest.insertMode');
+        const mode = documentSettings(configuration, { path, languageId: state.languageId }).getValue('editor.suggest.insertMode');
         if ((mode === 'replace') !== (alternative === true)) selected = { ...item, range: item.replace };
       }
       const edit = transaction(state.text, state.event, selected, edits, snippetContext);

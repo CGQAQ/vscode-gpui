@@ -87,6 +87,9 @@ pub(super) fn install_for(cx: &mut App, port: Option<u16>) {
                 assert_eq!(buttons[1], PromptButton::new(action));
                 usize::from(n > 0)
             }
+            (None, n) if std::env::var_os("CODE_GPUI_SAVING_PROBE").is_some() => {
+                saving_probe::answer(n, text)
+            }
             (None, n) if std::env::var_os("CODE_GPUI_GIT_RENAME_PROBE").is_some() => {
                 let detail = detail.unwrap();
                 assert!(buttons[0].is_cancel());

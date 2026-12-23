@@ -5,6 +5,7 @@ import { MainThreadDocumentDiff } from 'vs/workbench/api/browser/mainThreadDocum
 import { Event } from 'vs/base/common/event.js';
 import { PositionOffsetTransformer } from 'vs/editor/common/core/text/positionToOffset.js';
 import { StructuralDiffs } from 'vs/editor/contrib/structuralDiff/common/structuralDiff.js';
+import { documentSettings } from './settings.mjs';
 
 const workers = new Limiter(2);
 
@@ -62,8 +63,7 @@ function model(doc) {
 export function structuralDiff(features, handles, before, after, configuration, token) {
   if (!handles.length) return;
   const original = model(before), modified = model(after);
-  const { defaults, userLocal, workspace } = configuration;
-  const settings = defaults.merge(userLocal, workspace).override(after.languageId);
+  const settings = documentSettings(configuration, after);
   return StructuralDiffs.compute({
     computeDiff: (_a, _b, options) => workers.queue(() => compare(original.text, modified.text, options, token)),
   }, {

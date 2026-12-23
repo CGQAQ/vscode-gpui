@@ -7,6 +7,7 @@ import {
 } from 'vs/editor/common/languages.js';
 import { absoluteTabstops, expandSnippet } from './snippets.mjs';
 import { EditPositions } from './text-edits.mjs';
+import { documentSettings } from './settings.mjs';
 
 const maxItems = 20;
 const maxDocument = 16 * 1024 * 1024;
@@ -119,8 +120,7 @@ export function createInlineCompletions({ ext, docs, active, activate, providers
     const state = current = { doc, event, source: new CancellationTokenSource(), items: [], lists: [] };
     try {
       if (!fresh(state)) return;
-      const { defaults, userLocal, workspace } = configuration;
-      const settings = defaults.merge(userLocal, workspace).override(doc.languageId);
+      const settings = documentSettings(configuration, doc);
       if (automatic && settings.getValue('editor.inlineSuggest.enabled') === false) return;
       const toolbar = settings.getValue('editor.inlineSuggest.showToolbar');
       if (toolbar === 'always' || toolbar === 'never') reply.toolbar = toolbar;

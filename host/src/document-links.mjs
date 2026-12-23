@@ -3,6 +3,7 @@ import { URI } from 'vs/base/common/uri.js';
 import { Range } from 'vs/editor/common/core/range.js';
 import { computeLinks } from 'vs/editor/common/languages/linkComputer.js';
 import { EditPositions } from './text-edits.mjs';
+import { documentSettings } from './settings.mjs';
 
 // Merge providers in selector priority order. An extension's link replaces
 // automatic detection even when only part of their ranges overlaps.
@@ -56,8 +57,7 @@ export function createDocumentLinks({ ext, docs, activate, providers, configurat
   const registry = new Map();
   const sessions = new Map();
   function enabled(doc) {
-    const { defaults, userLocal, workspace } = configuration;
-    return defaults.merge(userLocal, workspace).override(doc.languageId).getValue('editor.links') !== false;
+    return documentSettings(configuration, doc).getValue('editor.links') !== false;
   }
 
   function fresh({ path, languageId, text, version }) {

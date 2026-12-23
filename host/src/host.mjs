@@ -542,6 +542,8 @@ async function execute(id, args = [], current) {
   }
   if (id === 'editor.action.formatDocument') return docs.format();
   if (id === 'editor.action.formatSelection') return docs.format(undefined, true);
+  if (id === 'editor.action.formatChanges') return docs.format(undefined, 'modified');
+  if (id === 'editor.action.format') return docs.format(undefined, docs.hasSelection());
   if (id === 'vscode.open' || id === '_workbench.open') {
     if (['https', 'http'].includes(args[0]?.scheme)) {
       const column = Array.isArray(args[1]) ? args[1][0] : args[1]?.position;
@@ -639,7 +641,7 @@ const services = {
       'editor.action.wordHighlight.next', 'editor.action.wordHighlight.prev', 'editor.action.wordHighlight.trigger',
       'editor.action.smartSelect.expand', 'editor.action.smartSelect.grow', 'editor.action.smartSelect.shrink',
       'workbench.action.terminal.newWithProfile', 'workbench.action.terminal.showQuickFixes', 'workbench.action.terminal.triggerSuggest', ...terminalFind,
-      'editor.action.formatDocument', 'editor.action.formatSelection', 'workbench.action.editor.changeEOL', 'workbench.action.editor.changeEncoding',
+      'editor.action.formatDocument', 'editor.action.formatSelection', 'editor.action.formatChanges', 'editor.action.format', 'workbench.action.editor.changeEOL', 'workbench.action.editor.changeEncoding',
       ...indentationCommands, ...cursorCommands, ...movementCommands, ...editorPickers, ...editorZoom, ...whitespaceCommands, ...editorViewCommands,
       ...foldingCommands, ...hierarchyCommands,
       'editor.action.linkedEditing', 'editor.action.openLink',
@@ -758,6 +760,10 @@ const events = {
   workspaceChanged: folderChanges.accept,
   editorInset: editorInsets.event,
   ...docs.events, ...ui.events, ...dataChannels.events,
+  windowState(event) {
+    ui.events.windowState(event);
+    if (event.focused === false) docs.focusLost();
+  },
   languageStatusAction: languageStatus.click,
   gitUpdated() { gitExtension.refresh(); },
   timeline: timeline.handle,
@@ -831,7 +837,7 @@ const events = {
   prepareFileOperation(event) { dispatch(docs.prepareExplorer(event)); },
   fileOperation: event => fileOperation(ext, event),
   colorTheme(event) { dispatch(themes.apply(event)); },
-  format({ path, selectionOnly }) { dispatch(docs.format(path, selectionOnly)); },
+  format({ path, part }) { dispatch(docs.format(path, part)); },
   prepareSave(event) { dispatch(docs.saves.prepare(event)); },
   cancelSave: docs.saves.cancel,
   hierarchy(event) { dispatch(docs.hierarchies.browse(event)); },

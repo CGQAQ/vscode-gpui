@@ -1,6 +1,7 @@
 import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
 import { EditPositions } from './text-edits.mjs';
+import { documentSettings } from './settings.mjs';
 
 const maxLenses = 500;
 const resolveConcurrency = 8;
@@ -24,9 +25,8 @@ export function createCodeLenses({ ext, docs, activate, providers, send, configu
   const events = new Map();
   const sessions = new Map();
 
-  function enabled(language) {
-    const { defaults, userLocal, workspace } = configuration;
-    return defaults.merge(userLocal, workspace).override(language).getValue('editor.codeLens') !== false;
+  function enabled(doc) {
+    return documentSettings(configuration, doc).getValue('editor.codeLens') !== false;
   }
 
   function fresh(doc) {
@@ -116,7 +116,7 @@ export function createCodeLenses({ ext, docs, activate, providers, send, configu
     const reply = { type: 'codeLenses', session, path, version, items: [] };
     if (!doc || doc.version !== version) return send(reply);
     stop(path);
-    if (!enabled(doc.languageId)) return send(reply);
+    if (!enabled(doc)) return send(reply);
     const state = { session, doc, source: new CancellationTokenSource(), lists: [], commands: [], running: 0 };
     sessions.set(path, state);
     try {

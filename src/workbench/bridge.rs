@@ -384,7 +384,7 @@ impl Workbench {
             } else if matches!(self.tabs[i], Tab::Custom(_)) {
                 self.detach_custom(i, window, cx);
             } else if matches!(self.tabs[i], Tab::Web(_) | Tab::Virtual(_))
-                || matches!(&self.tabs[i], Tab::Diff(editor, _) if editor.git.is_none() && editor.history.is_none() && !editor.original.starts_with("code-gpui-saved:"))
+                || matches!(&self.tabs[i], Tab::Diff(editor, _) if editor.git.is_none() && editor.history.is_none() && !editor.original.starts_with("code-gpui-"))
             {
                 self.remove(i, window, cx);
             }
@@ -841,6 +841,7 @@ impl Workbench {
                     self.refresh_problems();
                 }
                 self.sync_diagnostics(cx);
+                self.resume_auto_saves(window, cx);
             }
             Event::Open {
                 path, encoding,
@@ -914,6 +915,8 @@ impl Workbench {
                 session,
                 error,
             } => self.prepared_save(path, session, version, error, window, cx),
+            Event::TidySave { request_id, path, session } => self.tidy_save(request_id, &path, session, window, cx),
+            Event::GitOriginal { request_id, path } => self.git_original(request_id, path, cx),
             Event::Lookup(result) => self.lookup_result(result, window, cx),
             Event::FileOperationReview {session} => self.explorer.review(session),
             Event::FileOperationReady {session,changes,error} => {

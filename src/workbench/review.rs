@@ -4,6 +4,8 @@ use super::*;
 use anyhow::Context as _;
 use diff::{DiffEditor, Prepared};
 
+pub(super) const CLIPBOARD: &str = "workbench.files.action.compareWithClipboard";
+
 fn check_source(text: &str) -> anyhow::Result<()> {
     anyhow::ensure!(
         text.len() <= 16 * 1024 * 1024 && text.matches('\n').count() < 100_000,
@@ -170,12 +172,28 @@ impl Workbench {
     }
 
     pub(super) fn compare_saved(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Tab::Doc(doc)) = self.tabs.get(self.active) else {
-            return self.message(
-                "info",
-                "Open a text file to compare it with the saved version.",
-                cx,
-            );
+        self.compare_active(None, window, cx);
+    }
+
+    pub(super) fn compare_clipboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(text) = self.clipboard_text(cx) else {
+            return self.message("info", "Copy some text to compare the file with.", cx);
+        };
+        self.compare_active(Some(text), window, cx);
+    }
+
+    /// Compare the active file with other text, or with its saved version.
+    fn compare_active(
+        &mut self,
+        other: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(doc) = self
+            .model_index(self.active)
+            .and_then(|ix| self.tabs[ix].doc())
+        else {
+            return self.message("info", "Open a text file to compare.", cx);
         };
         let Some(path) = doc.path.clone() else {
             return self.message("info", "Save this file before comparing it.", cx);
@@ -183,14 +201,22 @@ impl Workbench {
         let Ok(file) = url::Url::from_file_path(&path) else {
             return self.message("error", "Cannot compare this file path.", cx);
         };
-        let title = format!("{} (Saved ↔ Working)", doc.title);
-        let original = file.as_str().replacen("file:", "code-gpui-saved:", 1);
+        let (scheme, side) = if other.is_some() {
+            ("code-gpui-clipboard:", "Clipboard")
+        } else {
+            ("code-gpui-saved:", "Saved")
+        };
+        let title = format!("{} ({side} ↔ Working)", doc.title);
+        let original = file.as_str().replacen("file:", scheme, 1);
         let version = doc.version;
         let encoding = doc.format();
         let text = doc.text.clone();
         let fallback = doc.saved.format().fallback();
         let model = cx.background_spawn(async move {
-            let saved = document::read_as(&path, None, fallback)?.text;
+            let saved = match other {
+                Some(text) => text.replace("\r\n", "\n").into(),
+                None => document::read_as(&path, None, fallback)?.text,
+            };
             check_source(&saved)?;
             check_source(&text)?;
             anyhow::Ok(Prepared::new(saved.to_string(), text.to_string()))
@@ -198,7 +224,10 @@ impl Workbench {
         cx.spawn_in(window, async move |this, cx| {
             let prepared = model.await;
             let _ = this.update_in(cx, |this, window, cx| {
-                if !matches!(this.tabs.get(this.active), Some(Tab::Doc(doc)) if doc.version == version) {
+                let active = this
+                    .model_index(this.active)
+                    .and_then(|ix| this.tabs[ix].doc());
+                if active.is_none_or(|doc| doc.version != version) {
                     return;
                 }
                 match prepared {
@@ -210,7 +239,8 @@ impl Workbench {
                     Err(err) => this.message("error", err.to_string(), cx),
                 }
             });
-        }).detach();
+        })
+        .detach();
     }
 }
 

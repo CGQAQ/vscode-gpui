@@ -64,6 +64,8 @@ mod picker;
 mod problems;
 mod projects;
 mod quick_input;
+mod readonly;
+pub use readonly::Reason as ReadonlyReason;
 mod recent;
 mod reload;
 pub(crate) mod reopen;
@@ -120,6 +122,7 @@ use gpui::{
 };
 use gpui_kit::component::input::{EditorState, InputEvent, InputState, TabSize};
 use picker::{Choice, Picker};
+use reload::REVERT_CLOSE;
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, VecDeque},
@@ -530,7 +533,17 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("save", "File: Save", "cmd-s"),
     ("saveAs", "File: Save As…", "cmd-shift-s"),
     ("revert", "File: Revert File", ""),
-    ("compareSaved", "File: Compare Active File with Saved", ""),
+    (REVERT_CLOSE, "View: Revert and Close Editor", ""),
+    (
+        "compareSaved",
+        "File: Compare Active File with Saved",
+        "cmd-k d",
+    ),
+    (
+        review::CLIPBOARD,
+        "File: Compare Active File with Clipboard",
+        "cmd-k c",
+    ),
     (
         "workbench.action.editor.nextChange",
         "Go to Next Change",
@@ -549,7 +562,46 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     ("highlight.trigger", "Trigger Symbol Highlight", ""),
     ("autoSave", "File: Toggle Auto Save", ""),
-    ("saveAll", "File: Save All", "cmd-alt-s"),
+    (
+        readonly::SET,
+        "File: Set Active Editor Read-only in Session",
+        "",
+    ),
+    (
+        readonly::CLEAR,
+        "File: Set Active Editor Writeable in Session",
+        "",
+    ),
+    (
+        readonly::TOGGLE,
+        "File: Toggle Active Editor Read-only in Session",
+        "",
+    ),
+    (
+        readonly::RESET,
+        "File: Reset Active Editor Read-only in Session",
+        "",
+    ),
+    (
+        "saveAll",
+        "File: Save All",
+        if cfg!(windows) {
+            "cmd-k s"
+        } else {
+            "cmd-alt-s"
+        },
+    ),
+    (saving::commands::FILES, "File: Save All Files", ""),
+    (saving::commands::GROUP, "File: Save All in Group", ""),
+    (
+        saving::commands::RAW,
+        "File: Save without Formatting",
+        if cfg!(windows) {
+            "cmd-k cmd-shift-s"
+        } else {
+            "cmd-k s"
+        },
+    ),
     ("close", "View: Close Editor", "cmd-w"),
     ("reopenClosed", "View: Reopen Closed Editor", "cmd-shift-t"),
     ("explorer", "View: Show Explorer", "cmd-shift-e"),
@@ -1525,6 +1577,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("codeAction", "Quick Fix…", "cmd-."),
     ("format", "Format Document", "alt-shift-f"),
     ("formatSelection", "Format Selection", "cmd-k cmd-f"),
+    ("formatChanges", "Format Modified Lines", ""),
     ("newNotebook", "Notebook: New Notebook…", ""),
     ("openNotebook", "Notebook: Open Notebook…", ""),
     ("asNotebook", "Notebook: Reopen Active File as Notebook", ""),
@@ -2405,7 +2458,11 @@ impl Workbench {
             "openWith" => self.choose_editor(cx),
             "save" | "saveAs" => self.save_active(cmd.0 == "saveAs", window, cx),
             "languageMode" => self.choose_mode(window, cx),
+            readonly::SET | readonly::CLEAR | readonly::TOGGLE | readonly::RESET => {
+                self.readonly_command(cmd.0, cx)
+            }
             "compareSaved" => self.compare_saved(window, cx),
+            review::CLIPBOARD => self.compare_clipboard(window, cx),
             "editor.action.openLink" => self.open_document_link(window, cx),
             "highlight.trigger" => self.request_highlights(None, cx),
             "navigate.next" | "navigate.prev" => {
@@ -2424,14 +2481,12 @@ impl Workbench {
                 }
             }
             "revert" => self.revert(window, cx),
+            REVERT_CLOSE => self.revert_and_close(window, cx),
             "autoSave" => self.toggle_auto_save(window, cx),
-            "saveAll" => {
-                for ix in 0..self.tabs.len() {
-                    if self.tabs[ix].dirty() && !matches!(self.tabs[ix], Tab::Linked(_)) {
-                        self.request_save(ix, saving::Reason::Manual, window, cx);
-                    }
-                }
+            "saveAll" | saving::commands::FILES | saving::commands::GROUP => {
+                self.save_all(cmd.0, window, cx)
             }
+            saving::commands::RAW => self.save_raw(window, cx),
             "reopenClosed" => self.reopen_closed(window, cx),
             "close" => {
                 if self.groups.split() && self.groups.selected(self.groups.focused()).is_none() {
@@ -2692,11 +2747,16 @@ impl Workbench {
                     );
                 }
             }
-            "format" | "formatSelection" => {
+            "format" | "formatSelection" | "formatChanges" => {
                 if let Some(path) = self.active_path()
                     && self.host.is_some()
                 {
-                    self.send(json!({"type":"format","path":path,"selectionOnly":cmd.0 == "formatSelection"}));
+                    let part = match cmd.0 {
+                        "formatSelection" => json!(true),
+                        "formatChanges" => json!("modified"),
+                        _ => json!(false),
+                    };
+                    self.send(json!({"type":"format","path":path,"part":part}));
                 } else {
                     self.message(
                         "info",

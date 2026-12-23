@@ -11,6 +11,9 @@ const toggles = new Set([
   'editor.insertSpaces', 'editor.detectIndentation', 'editor.comments.insertSpace',
   'editor.comments.ignoreEmptyLines', 'editor.guides.indentation',
   'editor.occurrencesHighlightFromAllProviders', 'editor.formatOnSave', 'editor.formatOnPaste',
+  'editor.codeActions.triggerOnFocusChange', 'files.autoSaveWorkspaceFilesOnly', 'files.autoSaveWhenNoErrors',
+  'files.trimTrailingWhitespace', 'files.trimTrailingWhitespaceInRegexAndStrings', 'files.insertFinalNewline',
+  'files.trimFinalNewlines', 'files.readonlyFromPermissions',
   'workbench.editor.centeredLayoutAutoResize', 'workbench.editor.centeredLayoutFixedWidth',
   'workbench.editor.closeEmptyGroups', 'workbench.editor.focusRecentEditorAfterClose',
   'zenMode.fullScreen', 'zenMode.centerLayout', 'zenMode.hideStatusBar', 'zenMode.hideActivityBar',
@@ -23,6 +26,9 @@ const ranges = new Map([
 ]);
 const variants = new Map([
   ['editor.lineNumbers', ['off', 'on', 'relative', 'interval']],
+  ['editor.formatOnSaveMode', ['file', 'modifications', 'modificationsIfAvailable']],
+  ['files.autoSave', ['off', 'afterDelay', 'onFocusChange', 'onWindowChange']],
+  ['files.saveConflictResolution', ['askUser', 'overwriteFileOnDisk']],
   ['editor.renderWhitespace', ['none', 'boundary', 'selection', 'trailing', 'all']],
   ['editor.wordWrap', ['off', 'on', 'wordWrapColumn', 'bounded']],
   ['editor.occurrencesHighlight', ['off', 'singleFile', 'multiFile']],

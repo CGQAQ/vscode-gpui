@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.343.0
+
+Add the rest of VS Code's saving options. Trim trailing whitespace, end files with one line break, and format only the lines that differ from source control. Save without formatting when a file must stay exactly as it is. The [saving guide](docs/saving.md) lists the settings and commands.
+
+Ask what to do when another program changed the file. Compare the two versions, overwrite the one on disk or cancel. Before this, saving failed and left Save As as the only way out. Saving a write-protected file now offers to unlock it, and saving a deleted file creates it again.
+
+Keep files read-only by pattern, by permission or for the session. A lock marks their tabs, and typing explains why nothing happens. Auto Save can skip files outside the workspace and wait until a file has no errors.
+
+Save All asks where to put each untitled document instead of failing on the first one. Compare a file with the clipboard, save one editor group, or close an editor and drop its changes.
+
+Fix extensions that save all files while another save is still running. The request failed at once and now waits for that save.
+
+Fix settings of single folders in a workspace with several. Formatting, code actions on save, completions, inlay hints, code lenses and eight other language features ignored them.
+
 ## 0.342.0
 
 Let an extension read what you type, as Vim extensions do. Keys, Enter, input methods, cut and paste go to an extension that registers those commands, and it can pass them on to the editor. It can also change the cursor to a block, an underline or an outline in any text editor of the main window. This is tested with a small modal editing extension, not yet with a published one.

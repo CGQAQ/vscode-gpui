@@ -111,7 +111,7 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
     return {
       panel: panel?.id, webviewId: panel?.viewType,
       file: doc?.path, editorLanguage: doc?.languageId, diffUri: book || panel ? undefined : activeDiff()?.modified,
-      virtualUri: doc?.uri?.toString(), writable: doc?.writable, notebook: notebookKey(book),
+      virtualUri: doc?.uri?.toString(), writable: doc?.readonly ? false : doc?.writable, notebook: notebookKey(book),
     };
   };
   const changed = state => !last || Object.keys(state).some(key => state[key] !== last[key]);
@@ -121,7 +121,7 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
     const state = active(book);
     const sameBook = book && last?.notebook === state.notebook;
     const { file, editorLanguage, diffUri, virtualUri, writable } = state;
-    const readonly = !!diffUri || !!virtualUri && !writable;
+    const readonly = !!diffUri || !!virtualUri && !writable || writable === false;
     const diff = diffUri ? URI.parse(diffUri, true) : undefined;
     const provider = book?.uri ?? diff ?? (virtualUri ? URI.parse(virtualUri, true) : undefined);
     const editorPath = book?.uri.fsPath ?? provider?.path ?? file;

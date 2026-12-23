@@ -3,6 +3,8 @@
 use super::*;
 use document::{FileContents, Stamp};
 
+pub(super) const REVERT_CLOSE: &str = "workbench.action.revertAndCloseActiveEditor";
+
 struct Probe {
     path: PathBuf,
     version: u64,
@@ -95,6 +97,25 @@ impl Workbench {
             }
         })
         .detach();
+    }
+
+    /// Close a text editor without keeping its changes. Other editors still
+    /// ask, because their changes cannot be recovered.
+    pub(super) fn revert_and_close(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let ix = self.active;
+        let model = self.model_index(ix);
+        if self.sibling_view(ix).is_some()
+            && let Some(doc) = model.and_then(|model| self.tabs[model].doc())
+            && doc.dirty()
+        {
+            // The other view goes back to the saved text too.
+            self.reload_encoded(model.unwrap(), doc.saved.clone(), w, cx);
+        }
+        match self.tabs.get(ix) {
+            Some(Tab::Doc(_) | Tab::Linked(_)) if !self.detached_tab(ix) => self.remove(ix, w, cx),
+            Some(_) => self.close(ix, w, cx),
+            None => {}
+        }
     }
 
     pub(super) fn revert(&self, window: &mut Window, cx: &mut Context<Self>) {

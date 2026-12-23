@@ -299,6 +299,17 @@ export async function setup(workspace, roots, report) {
   defaults['editor.stickyScroll.defaultModel'] = 'outlineModel';
   defaults['editor.stickyScroll.maxLineCount'] = 5;
   defaults['editor.stickyScroll.scrollWithEditor'] = true;
+  const saving = {
+    'files.autoSave': 'off', 'files.autoSaveDelay': 1000, 'files.autoSaveWorkspaceFilesOnly': false,
+    'files.autoSaveWhenNoErrors': false, 'files.trimTrailingWhitespace': false,
+    'files.trimTrailingWhitespaceInRegexAndStrings': true, 'files.insertFinalNewline': false,
+    'files.trimFinalNewlines': false, 'files.saveConflictResolution': 'askUser', 'files.readonlyInclude': {},
+    'files.readonlyExclude': {}, 'files.readonlyFromPermissions': false, 'editor.formatOnSave': false,
+    'editor.formatOnSaveMode': 'file', 'editor.codeActionsOnSave': {},
+  };
+  Object.assign(defaults, saving);
+  defaults['files.participants.timeout'] = 5000;
+  defaults['editor.codeActions.triggerOnFocusChange'] = false;
   const minimap = { enabled: true, side: 'right', size: 'proportional', showSlider: 'mouseover',
     renderCharacters: true, scale: 1, maxColumn: 120 };
   for (const [key, value] of Object.entries(minimap)) defaults['editor.minimap.' + key] = value;
@@ -321,6 +332,7 @@ export async function setup(workspace, roots, report) {
   defaults['debug.enableStatusBarColor'] = true;
   defaults['debug.console.closeOnEnd'] = false;
   const resourceKeys = new Set([
+    ...Object.keys(saving),
     ...Object.keys(minimap).map(key => 'editor.minimap.' + key),
     ...Object.keys({ ...typing, ...cursor }).map(key => 'editor.' + key),
     'editor.stickyScroll.enabled', 'editor.stickyScroll.defaultModel',

@@ -540,6 +540,7 @@ impl Workbench {
             eol_history: Default::default(),
             saved,
             disk_warning: false,
+            readonly: None,
             mode: None,
             text,
             selection: Default::default(),
@@ -549,7 +550,9 @@ impl Workbench {
             _subscriptions: vec![edits, changes, selection],
         })));
         self.sync_diagnostics(cx);
-        self.tabs.len() - 1
+        let ix = self.tabs.len() - 1;
+        self.refresh_readonly(ix, cx);
+        ix
     }
 
     pub(super) fn set_selection(&self, ix: usize, anchor: Pos, at: Pos, cx: &mut Context<Self>) {
@@ -658,6 +661,17 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
+        self.save_over(ix, destination, document::Existing::Unchanged, window, cx)
+    }
+
+    pub(super) fn save_over(
+        &mut self,
+        ix: usize,
+        destination: Option<PathBuf>,
+        existing: document::Existing,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
         if matches!(self.tabs.get(ix), Some(Tab::Search(_))) {
             return self.save_search_file(ix, destination, window, cx);
         }
@@ -701,16 +715,31 @@ impl Workbench {
         // Atomic replacement breaks hard links. Check the original before
         // saving and exclude both versions when it had other links.
         let record = renamed || local_history::single_file(&path);
+        // Saving restores a file that another program deleted.
+        let missing = !renamed && !path.try_exists().unwrap_or(true);
+        if missing && let Some(folder) = path.parent() {
+            std::fs::create_dir_all(folder)?;
+        }
+        let existing = if renamed || missing {
+            document::Existing::Nothing
+        } else {
+            existing
+        };
+        // Local History keeps the version that this save replaces.
+        let replaced = (existing == document::Existing::Anything)
+            .then(|| document::read_as(&path, None, doc.saved.format().fallback()).ok())
+            .flatten();
         let saved = document::save_with_format(
             &path,
             &doc.text,
             &doc.saved,
-            renamed,
+            existing,
             doc.crlf,
             doc.format(),
         )?;
         let history = if record {
-            self.history_saved(&path, (!renamed).then_some(&doc.saved), &saved)
+            let previous = replaced.as_ref().unwrap_or(&doc.saved);
+            self.history_saved(&path, (!renamed).then_some(previous), &saved)
         } else {
             Ok(())
         };
@@ -757,6 +786,8 @@ impl Workbench {
         doc.saved = saved;
         doc.output_encoding = None;
         doc.disk_warning = false;
+        self.refresh_readonly(ix, cx);
+        let doc = self.tabs[ix].doc().unwrap();
         if let Some(host) = &self.host {
             if renamed {
                 host.send(doc.snapshot(ix == self.active))
@@ -820,12 +851,18 @@ impl Workbench {
             return;
         };
         if save_as || doc.path.is_none() {
-            self.prompt_save(self.active, false, window, cx);
+            self.prompt_save(self.active, saving::Reason::Manual, window, cx);
         } else {
             self.request_save(self.active, saving::Reason::Manual, window, cx);
         }
     }
-    fn prompt_save(&self, ix: usize, close: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn prompt_save(
+        &self,
+        ix: usize,
+        reason: saving::Reason,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(doc) = self.tabs.get(ix).and_then(Tab::doc) else {
             return;
         };
@@ -842,8 +879,11 @@ impl Workbench {
                     if let Some(ix) = this.editor_index(&editor) {
                         match this.save(ix, Some(path), window, cx) {
                             Err(e) => this.message("error", e.to_string(), cx),
-                            Ok(()) if close => this.remove(ix, window, cx),
-                            _ => {}
+                            Ok(()) if reason != saving::Reason::Raw => {
+                                let close = reason == saving::Reason::Close;
+                                this.finish_save_as(ix, close, window, cx);
+                            }
+                            Ok(()) => {}
                         }
                     }
                 });
@@ -976,7 +1016,7 @@ impl Workbench {
                             this.merge_command(source_control::merge::ACCEPT, window, cx);
                         }
                         Ok(0) if this.tabs[i].doc().is_some_and(|d| d.path.is_none()) => {
-                            this.prompt_save(i, true, window, cx)
+                            this.prompt_save(i, saving::Reason::Close, window, cx)
                         }
                         Ok(0) => this.request_save(i, saving::Reason::Close, window, cx),
                         Ok(2) => this.remove(i, window, cx),

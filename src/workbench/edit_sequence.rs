@@ -77,7 +77,7 @@ impl Workbench {
                     tabstops: Vec::new(),
                     selection: None,
                 };
-                let (change, saved) = self.stage_changes(vec![change], None, cx)?.pop()?;
+                let (change, saved) = self.stage_changes(vec![change], None, cx).ok()?.pop()?;
                 match saved {
                     Some(file) => Some(self.add_doc(Some(change.path), file, w, cx)),
                     None => self.model_index(self.index(&change.path)?),

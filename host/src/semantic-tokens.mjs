@@ -5,6 +5,7 @@ import { URI } from 'vs/base/common/uri.js';
 import { Range } from 'vs/editor/common/core/range.js';
 import { decodeSemanticTokensDto } from 'vs/editor/common/services/semanticTokensDto.js';
 import { EditPositions } from './text-edits.mjs';
+import { documentSettings } from './settings.mjs';
 
 const api = new Set([
   '_provideDocumentSemanticTokensLegend', '_provideDocumentSemanticTokens',
@@ -48,10 +49,8 @@ export function createSemanticTokens({ ext, docs, activate, providers, send, con
   const queries = editorQueries(docs, send);
   const { fresh, cancel, invalidate, dismiss } = queries;
 
-  function enabled(language) {
-    const { defaults, userLocal, workspace } = configuration;
-    return defaults.merge(userLocal, workspace).override(language)
-      .getValue('editor.semanticHighlighting.enabled') !== false;
+  function enabled(doc) {
+    return documentSettings(configuration, doc).getValue('editor.semanticHighlighting.enabled') !== false;
   }
 
   const notify = () => send({ type: 'refreshSemanticTokens', enabled: grammars.enabled || legends.size > 0 });
@@ -130,7 +129,7 @@ export function createSemanticTokens({ ext, docs, activate, providers, send, con
         positions.offset(range.endLineNumber, range.endColumn);
       } catch { return; }
       const [result, rows] = await Promise.all([
-        enabled(doc.languageId) ? query(doc, range, token) : undefined,
+        enabled(doc) ? query(doc, range, token) : undefined,
         grammars.tokenize(doc.languageId, doc.text, token),
       ]);
       if (!token.isCancellationRequested && fresh(doc)) {

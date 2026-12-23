@@ -61,6 +61,8 @@ export const probes = [
     'Verified indentation after Enter, closing brackets, Tab, moved lines and Reindent Lines, surrounded selections, closing pairs, their settings and the rules of a running extension.'],
   ['editor', 'TYPING', 'smoke/typing.rs',
     'Verified keys, composed text and pasting read by a running extension, its block cursor in file and untitled editors, overtype mode and the cursor settings.'],
+  ['editor', 'SAVING', 'smoke/saving.rs',
+    'Verified save steps, modified lines, conflicts, write-protected and read-only files, Auto Save conditions, and the save and compare commands.'],
   ['editor', 'EDITOR_COMMANDS', 'smoke/editor_commands.rs',
     'Verified word deletion, cursor undo, line selection, the selection anchor, extension typing and scrolling, and built-in workbench commands run by an extension.'],
   ['editor', 'ENCODING_TOOLS', 'smoke.rs',

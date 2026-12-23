@@ -1,0 +1,223 @@
+//! Files that the editor shows without allowing changes. A choice made for
+//! this session wins over the settings, and the settings win over file
+//! permissions.
+use super::*;
+use globset::GlobBuilder;
+use serde_json::Map;
+
+pub(super) const SET: &str = "workbench.action.files.setActiveEditorReadonlyInSession";
+pub(super) const CLEAR: &str = "workbench.action.files.setActiveEditorWriteableInSession";
+pub(super) const TOGGLE: &str = "workbench.action.files.toggleActiveEditorReadonlyInSession";
+pub(super) const RESET: &str = "workbench.action.files.resetActiveEditorReadonlyInSession";
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Reason {
+    Session,
+    Settings,
+    Permissions,
+}
+
+impl Reason {
+    pub(super) fn message(self) -> &'static str {
+        match self {
+            Self::Session => {
+                "This file is read-only in this session. Use Set Active Editor Writeable in Session to edit it."
+            }
+            Self::Settings => {
+                "Your settings make this file read-only. Use Set Active Editor Writeable in Session to edit it anyway."
+            }
+            Self::Permissions => {
+                "This file is read-only because of its permissions. Use Set Active Editor Writeable in Session to edit it anyway."
+            }
+        }
+    }
+}
+
+/// An edit from an extension names a file that must not change.
+#[derive(Debug)]
+pub(super) struct Refused(pub String);
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} is read-only", self.0)
+    }
+}
+
+impl std::error::Error for Refused {}
+
+/// Patterns are relative to the workspace folder unless they are absolute.
+/// A file outside every folder is matched by its full path.
+fn matches(rules: &Map<String, Value>, folder: Option<&Path>, path: &Path) -> bool {
+    let relative = folder
+        .and_then(|folder| path.strip_prefix(folder).ok())
+        .unwrap_or(path);
+    rules
+        .iter()
+        .filter(|(_, enabled)| **enabled == true)
+        .any(|(key, _)| {
+            let key = if cfg!(windows) {
+                key.replace('\\', "/")
+            } else {
+                key.clone()
+            };
+            let target = if Path::new(&key).is_absolute() {
+                path
+            } else {
+                relative
+            };
+            key.len() <= 4096
+                && GlobBuilder::new(&key)
+                    .literal_separator(true)
+                    .case_insensitive(cfg!(any(windows, target_os = "macos")))
+                    .build()
+                    .is_ok_and(|glob| glob.compile_matcher().is_match(target))
+        })
+}
+
+impl Workbench {
+    pub(super) fn readonly_reason(&self, path: &Path) -> Option<Reason> {
+        if let Some(&readonly) = self.saves.readonly.get(path) {
+            return readonly.then_some(Reason::Session);
+        }
+        // A pattern such as **/*.json must not lock the user out of settings.
+        let project = &self.workspace.project;
+        if project.file.as_deref() == Some(path)
+            || settings::profile().is_ok_and(|profile| path.starts_with(profile))
+        {
+            return None;
+        }
+        let folder = project.folder(path).map(|folder| folder.path.as_path());
+        let rules = |key| self.settings.merged(Some(path), key);
+        if matches(&rules("files.readonlyInclude"), folder, path) {
+            let excluded = matches(&rules("files.readonlyExclude"), folder, path);
+            return (!excluded).then_some(Reason::Settings);
+        }
+        (self
+            .settings
+            .at(Some(path), "files.readonlyFromPermissions", "")
+            == true
+            && std::fs::metadata(path).is_ok_and(|meta| meta.permissions().readonly()))
+        .then_some(Reason::Permissions)
+    }
+
+    pub(super) fn refresh_readonly(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let Some(doc) = self.tabs[ix].doc() else {
+            return;
+        };
+        let reason = doc
+            .path
+            .as_deref()
+            .and_then(|path| self.readonly_reason(path));
+        let changed = doc.readonly.is_some() != reason.is_some();
+        let doc = self.tabs[ix].doc_mut().unwrap();
+        doc.readonly = reason;
+        if !changed {
+            return;
+        }
+        doc.snippet = None;
+        doc.editor
+            .update(cx, |state, cx| state.set_readonly(reason.is_some(), cx));
+        // Menus and shortcuts depend on this in the extension host.
+        if let Some(host) = &self.host {
+            host.send(self.tabs[ix].doc().unwrap().snapshot(ix == self.active));
+        }
+        if ix == self.active {
+            self.cancel_completion(cx);
+            self.cancel_inline(false, cx);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn refresh_all_readonly(&mut self, cx: &mut Context<Self>) {
+        for ix in 0..self.tabs.len() {
+            self.refresh_readonly(ix, cx);
+        }
+    }
+
+    /// File permissions can change while another program is in front.
+    pub(super) fn refresh_file_permissions(&mut self, cx: &mut Context<Self>) {
+        for ix in 0..self.tabs.len() {
+            let path = self.tabs[ix].doc().and_then(|doc| doc.path.as_deref());
+            let key = "files.readonlyFromPermissions";
+            if path.is_some_and(|path| self.settings.at(Some(path), key, "") == true) {
+                self.refresh_readonly(ix, cx);
+            }
+        }
+    }
+
+    pub(super) fn active_file(&self) -> Option<usize> {
+        self.model_index(self.active)
+            .filter(|&ix| self.tabs[ix].doc().is_some_and(|doc| doc.path.is_some()))
+    }
+
+    pub(super) fn readonly_command(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(ix) = self.active_file() else {
+            return self.message("info", "Open a file to change this.", cx);
+        };
+        let doc = self.tabs[ix].doc().unwrap();
+        let path = doc.path.clone().unwrap();
+        let readonly = match id {
+            SET => Some(true),
+            CLEAR => Some(false),
+            TOGGLE => Some(doc.readonly.is_none()),
+            _ => None,
+        };
+        match readonly {
+            Some(value) => self.saves.readonly.insert(path, value),
+            None => self.saves.readonly.remove(&path),
+        };
+        self.refresh_readonly(ix, cx);
+    }
+
+    pub(super) fn active_readonly(&self) -> Option<Reason> {
+        self.tabs[self.model_index(self.active)?].doc()?.readonly
+    }
+
+    /// Explain why typing does nothing.
+    pub(super) fn readonly_key(
+        &mut self,
+        event: &gpui::KeyDownEvent,
+        w: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        let modifiers = event.keystroke.modifiers;
+        let types = event.keystroke.key_char.is_some()
+            || matches!(
+                event.keystroke.key.as_str(),
+                "backspace" | "delete" | "enter"
+            );
+        if !types || modifiers.control || modifiers.platform || modifiers.alt {
+            return;
+        }
+        if self.picker.is_none()
+            && let Some(reason) = self.active_readonly()
+            && let Some(editor) = self.tabs[self.active].editor()
+            && editor.focus_handle(cx).is_focused(w)
+        {
+            self.message("info", reason.message(), cx);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn patterns_follow_the_folder_and_accept_absolute_paths() {
+        let folder = std::env::temp_dir().join("project");
+        let rules = |value: Value| value.as_object().unwrap().clone();
+        let hit = |value: Value, path: &Path| matches(&rules(value), Some(&folder), path);
+        let lock = folder.join("web/yarn.lock");
+        assert!(hit(json!({"**/*.lock": true}), &lock));
+        assert!(!hit(json!({"**/*.lock": false}), &lock));
+        // One star stays inside one folder.
+        assert!(!hit(json!({"*.lock": true}), &lock));
+        assert!(hit(json!({"*.lock": true}), &folder.join("Cargo.lock")));
+        assert!(hit(json!({"web/**": true}), &lock));
+        let absolute = lock.to_string_lossy().into_owned();
+        assert!(hit(json!({absolute.clone(): true}), &lock));
+        assert!(matches(&rules(json!({absolute: true})), None, &lock));
+        assert!(matches(&rules(json!({"**/*.lock": true})), None, &lock));
+    }
+}

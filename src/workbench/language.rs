@@ -283,11 +283,21 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(staged) = self.stage_changes(changes, None, cx) else {
-            return false;
-        };
-        self.apply_changes(staged, window, cx);
-        true
+        match self.stage_changes(changes, None, cx) {
+            Ok(staged) => {
+                self.apply_changes(staged, window, cx);
+                true
+            }
+            Err(error) => {
+                let text = format!("Edits were not applied. {error:#}");
+                if error.is::<readonly::Refused>() {
+                    self.message("warn", text, cx);
+                } else {
+                    self.log(text);
+                }
+                false
+            }
+        }
     }
 
     pub(super) fn resource_edit(
@@ -337,9 +347,7 @@ impl Workbench {
                 _ => anyhow::bail!("A document changed or would lose unsaved edits"),
             }
         }
-        let mut staged = self
-            .stage_changes(changes, Some(&plan), cx)
-            .context("Document changed")?;
+        let mut staged = self.stage_changes(changes, Some(&plan), cx)?;
         let history = self.plan_resource_history(&plan);
         let discarded = plan.commit()?;
         self.finish_resource_history(history);
@@ -399,7 +407,8 @@ impl Workbench {
         changes: Vec<host::Change>,
         plan: Option<&Plan>,
         cx: &App,
-    ) -> Option<Vec<(host::Change, Option<document::FileContents>)>> {
+    ) -> anyhow::Result<Vec<(host::Change, Option<document::FileContents>)>> {
+        const CHANGED: &str = "A document changed";
         let mut staged = Vec::new();
         let mut paths = HashSet::new();
         for change in changes {
@@ -408,17 +417,21 @@ impl Workbench {
                 || self.notebook_index(&change.path).is_some()
                 || !paths.insert(change.path.clone())
             {
-                return None;
+                anyhow::bail!(CHANGED);
             }
             let origin = match plan {
                 None => None,
-                Some(plan) if plan.directories.contains(&change.path) => return None,
-                Some(plan) => Some(plan.files.get(&change.path)?),
+                Some(plan) if plan.directories.contains(&change.path) => anyhow::bail!(CHANGED),
+                Some(plan) => Some(plan.files.get(&change.path).context(CHANGED)?),
             };
             let path = match origin {
                 Some(Origin::Existing(path)) => path,
                 _ => &change.path,
             };
+            // A new file in a read-only location can still get its contents.
+            if !matches!(origin, Some(Origin::Created(_))) && self.readonly_reason(path).is_some() {
+                return Err(readonly::Refused(name(path)).into());
+            }
             let index = if matches!(origin, Some(Origin::Created(_))) {
                 None
             } else {
@@ -427,7 +440,7 @@ impl Workbench {
             };
             // A stale view is not an unopened file. Reject the complete batch.
             if change.tab_id.is_some() && index.is_none() {
-                return None;
+                anyhow::bail!(CHANGED);
             }
             let saved = match (index, change.version, &change.original) {
                 (Some(ix), Some(version), None)
@@ -445,17 +458,16 @@ impl Workbench {
                     // a decoder that would reinterpret a stale disk snapshot.
                     let fallback = self.settings.default_encoding(Some(path)).encoding;
                     let file = if let Some(Origin::Created(bytes)) = origin {
-                        let (text, encoding) =
-                            document::decode_as(bytes.clone(), None, fallback).ok()?;
+                        let (text, encoding) = document::decode_as(bytes.clone(), None, fallback)?;
                         document::FileContents::from_disk(text, encoding, None)
                     } else {
                         if workspace::canonicalize(path).as_ref().ok() != Some(path) {
-                            return None;
+                            anyhow::bail!(CHANGED);
                         }
-                        document::read_as(path, None, fallback).ok()?
+                        document::read_as(path, None, fallback)?
                     };
                     if !file.matches_original(raw, change.encoding) {
-                        return None;
+                        anyhow::bail!(CHANGED);
                     }
                     let output = document::serialized(
                         &change.text.replace("\r\n", "\n"),
@@ -463,10 +475,10 @@ impl Workbench {
                         change.crlf.unwrap_or(file.crlf),
                         file.format(),
                     );
-                    document::checked_bytes(&output, file.format()).ok()?;
+                    document::checked_bytes(&output, file.format())?;
                     Some(file)
                 }
-                _ => return None,
+                _ => anyhow::bail!(CHANGED),
             };
             // The caret can move after the host computed the edit but before
             // this event reaches GPUI. Never restore a stale selection.
@@ -479,11 +491,11 @@ impl Workbench {
                         document::selections(editor.read(cx)).0 == selection.before
                     })
             {
-                return None;
+                anyhow::bail!(CHANGED);
             }
             staged.push((change, saved));
         }
-        Some(staged)
+        Ok(staged)
     }
 
     pub(super) fn apply_changes(

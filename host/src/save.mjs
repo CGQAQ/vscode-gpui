@@ -3,6 +3,7 @@ import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
 import { SaveReason } from 'vs/workbench/common/editor.js';
 import { EditPositions } from './text-edits.mjs';
+import { documentSettings } from './settings.mjs';
 
 const reasons = new Map([
   ['manual', SaveReason.EXPLICIT], ['afterDelay', SaveReason.AUTO],
@@ -25,7 +26,7 @@ function actions(setting, manual) {
 }
 
 export function createSavePipeline({
-  ext, docs, providers, activate, configuration, actionProviders, applyEdits, execute, formatting, send,
+  ext, docs, providers, activate, configuration, actionProviders, applyEdits, execute, formatting, request, send, report,
 }) {
   const features = ext.ExtHostLanguageFeatures;
   const pending = new Map();
@@ -60,7 +61,7 @@ export function createSavePipeline({
           }
           if (!selectors.has(handle)) continue;
           if (state.current().version !== doc.version || (edits.length && !await applyEdits(edits))) {
-            throw new Error('Cannot apply ' + only + ' to the document being saved');
+            throw new Error('Cannot apply ' + only + ' to the document');
           }
           for (const command of commands) {
             state.current();
@@ -76,15 +77,21 @@ export function createSavePipeline({
   async function participate(state, reason) {
     const { languageId, path } = state.current();
     await Promise.all([activate('onLanguage:' + languageId), activate('onLanguage')]);
-    const { defaults, userLocal, workspace } = configuration;
-    const settings = defaults.merge(userLocal, workspace).override(languageId);
+    const settings = documentSettings(configuration, state.current());
     return scope.run(state, async () => {
       // Like Code OSS, skip actions and formatting on timer-driven saves.
       if (reason !== SaveReason.AUTO) {
         await runActions(state, settings.getValue('editor.codeActionsOnSave'), reason === SaveReason.EXPLICIT);
-        if (settings.getValue('editor.formatOnSave') === true && settings.getValue('editor.formatOnSaveMode') !== 'modifications') {
+        if (settings.getValue('editor.formatOnSave') === true) {
           await formatting.onSave(state.current(), settings, state.token);
         }
+      }
+      // The editor knows its cursors and can do this without an extension
+      // host. It removed trailing whitespace before asking for this save.
+      if (['files.insertFinalNewline', 'files.trimFinalNewlines'].some(key => settings.getValue(key) === true)) {
+        state.current();
+        const { ok, value } = await request({ type: 'tidySave', session: state.session, path }, state.token);
+        state.tidied(ok && value);
       }
       state.current();
       await ext.ExtHostDocumentSaveParticipant.$participateInSave(URI.file(path), reason);
@@ -116,6 +123,14 @@ export function createSavePipeline({
         expected = doc;
         version = doc.version;
       },
+      tidied(next) {
+        const doc = docs.get(path);
+        if (!Number.isInteger(next) || next < version || doc?.version !== next || doc.languageId !== expected.languageId) {
+          throw new Error('Document changed during save');
+        }
+        expected = doc;
+        version = next;
+      },
       cancel(message = 'Save cancelled') {
         source.cancel();
         reject(new Error(message));
@@ -138,8 +153,32 @@ export function createSavePipeline({
     }
   }
 
+  // A delayed save skips code actions, because the user may still be typing.
+  // They can run once the user has left the editor instead.
+  async function focusLost(path) {
+    const doc = docs.get(path);
+    if (!doc || pending.has(path)) return;
+    const settings = documentSettings(configuration, doc);
+    const setting = settings.getValue('editor.codeActionsOnSave');
+    if (settings.getValue('editor.codeActions.triggerOnFocusChange') !== true
+      || settings.getValue('files.autoSave') !== 'afterDelay' || Array.isArray(setting)) return;
+    const source = new CancellationTokenSource();
+    const gone = new Error('The document was closed or is being saved');
+    const current = () => {
+      const open = docs.get(path);
+      if (!open || pending.has(path)) throw gone;
+      return open;
+    };
+    try {
+      await Promise.all([activate('onLanguage:' + doc.languageId), activate('onLanguage')]);
+      await runActions({ token: source.token, current }, setting, false);
+    } catch (error) {
+      if (error !== gone) report(error);
+    } finally { source.dispose(true); }
+  }
+
   return {
-    prepare, participant: () => scope.getStore(),
+    prepare, focusLost: path => { focusLost(path); }, participant: () => scope.getStore(),
     cancel({ path, session }) {
       const state = pending.get(path);
       if (state && (session === undefined || state.session === session)) state.cancel();

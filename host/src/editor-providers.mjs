@@ -6,6 +6,7 @@ import { TextEdit, TextReplacement } from 'vs/editor/common/core/edits/textEdit.
 import { TextLength } from 'vs/editor/common/core/text/textLength.js';
 import { inlineHints } from './debug/inline-values.mjs';
 import { EditPositions } from './text-edits.mjs';
+import { documentSettings } from './settings.mjs';
 
 const valuesCommand = '_executeInlineValueProvider';
 const formatCommand = '_executeFormatOnTypeProvider';
@@ -57,10 +58,7 @@ export function createEditorProviders(context) {
     return next?.version === doc.version && next.languageId === doc.languageId && next.text === doc.text;
   }
 
-  function settings(doc) {
-    const { defaults, userLocal, workspace } = configuration;
-    return defaults.merge(userLocal, workspace).override(doc.languageId);
-  }
+  const settings = doc => documentSettings(configuration, doc);
 
   async function inlineValues(doc, range, frame) {
     const uri = URI.file(doc.path);

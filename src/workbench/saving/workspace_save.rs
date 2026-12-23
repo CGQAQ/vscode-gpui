@@ -24,7 +24,7 @@ fn matches_target(target: &SaveTarget, tab: &Tab) -> bool {
     }
 }
 
-struct Source {
+pub(super) struct Source {
     editor: Option<Entity<EditorState>>,
     version: Option<u64>,
     folder: PathBuf,
@@ -57,35 +57,9 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(host) = &self.host else { return };
-        let sender = host.sender.clone();
-        let sources: Vec<_> = self
-            .tabs
-            .iter()
-            .filter(|tab| matches_target(&target, tab))
-            .map(|tab| {
-                let (path, title) = match tab {
-                    Tab::Notebook(book) => match book.path.as_deref() {
-                        Some(path) => (Some(path), format!("Copy of {}", book.title)),
-                        None => (None, book.title.clone()),
-                    },
-                    Tab::Virtual(doc) => (None, doc.title.clone()),
-                    _ => (
-                        tab.path(),
-                        tab.doc()
-                            .map_or_else(|| tab.title().to_owned(), |doc| doc.title.clone()),
-                    ),
-                };
-                Source {
-                    editor: tab.editor().cloned(),
-                    version: tab.doc().map(|d| d.version),
-                    folder: path
-                        .and_then(Path::parent)
-                        .unwrap_or(&self.workspace.root)
-                        .to_owned(),
-                    title,
-                }
-            })
+        let sources: Vec<_> = (0..self.tabs.len())
+            .filter(|&ix| matches_target(&target, &self.tabs[ix]))
+            .map(|ix| (target.clone(), self.save_source(ix)))
             .collect();
         if sources.is_empty() {
             if let Reason::Extension(request) = reason {
@@ -93,14 +67,53 @@ impl Workbench {
             }
             return;
         }
+        self.prompt_destinations(sources, reason, window, cx);
+    }
+
+    pub(super) fn save_source(&self, ix: usize) -> Source {
+        let tab = &self.tabs[ix];
+        let (path, title) = match tab {
+            Tab::Notebook(book) => match book.path.as_deref() {
+                Some(path) => (Some(path), format!("Copy of {}", book.title)),
+                None => (None, book.title.clone()),
+            },
+            Tab::Virtual(doc) => (None, doc.title.clone()),
+            _ => (
+                tab.path(),
+                tab.doc()
+                    .map_or_else(|| tab.title().to_owned(), |doc| doc.title.clone()),
+            ),
+        };
+        Source {
+            editor: tab.editor().cloned(),
+            version: tab.doc().map(|d| d.version),
+            folder: path
+                .and_then(Path::parent)
+                .unwrap_or(&self.workspace.root)
+                .to_owned(),
+            title,
+        }
+    }
+
+    /// Ask where to save each document in turn. Stop when the user cancels.
+    pub(super) fn prompt_destinations(
+        &mut self,
+        sources: Vec<(SaveTarget, Source)>,
+        reason: Reason,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // Only the extension host that asked may receive the answer.
+        let sender = self.host.as_ref().map(|host| host.sender.clone());
+        let same_host = |app: &Self, sender: &Option<host::Sender>| match (&app.host, sender) {
+            (Some(host), Some(sender)) => host.sender.same_channel(sender),
+            (host, sender) => host.is_none() && sender.is_none(),
+        };
         cx.spawn_in(window, async move |this, cx| {
             let mut value = None;
-            for source in sources {
+            for (target, source) in sources {
                 let picker = this.update(cx, |app, cx| {
-                    if !app
-                        .host
-                        .as_ref()
-                        .is_some_and(|h| h.sender.same_channel(&sender))
+                    if !same_host(app, &sender)
                         || !app.tabs.iter().any(|t| source.current(&target, t))
                     {
                         return None;
@@ -115,13 +128,9 @@ impl Workbench {
                     value = None;
                     break;
                 };
-                value = this
+                let saved = this
                     .update_in(cx, |app, w, cx| {
-                        if !app
-                            .host
-                            .as_ref()
-                            .is_some_and(|h| h.sender.same_channel(&sender))
-                        {
+                        if !same_host(app, &sender) {
                             return None;
                         }
                         let ix = app.tabs.iter().position(|t| source.current(&target, t))?;
@@ -139,10 +148,16 @@ impl Workbench {
                         }
                         match app.save_workspace_target(ix, path, w, cx) {
                             Ok(result) => {
-                                if reason == Reason::Close {
-                                    app.remove(ix, w, cx);
-                                }
-                                Some(result)
+                                let close = reason == Reason::Close;
+                                let done = if matches!(app.tabs.get(ix), Some(Tab::Doc(_))) {
+                                    Some(app.finish_save_as(ix, close, w, cx))
+                                } else {
+                                    if close {
+                                        app.remove(ix, w, cx);
+                                    }
+                                    None
+                                };
+                                Some((result, done))
                             }
                             Err(error) => {
                                 app.message("error", error.to_string(), cx);
@@ -152,11 +167,19 @@ impl Workbench {
                     })
                     .ok()
                     .flatten();
-                if value.is_none() {
+                let Some((result, done)) = saved else {
+                    value = None;
                     break;
+                };
+                // The caller can read the file once formatting is written too.
+                if let Some(done) = done {
+                    let _ = done.recv().await;
                 }
+                value = Some(result);
             }
-            if let Reason::Extension(request) = reason {
+            if let Reason::Extension(request) = reason
+                && let Some(sender) = sender
+            {
                 let _ = sender.send(
                     json!({"type":"result","requestId":request,"ok":value.is_some(),"value":value}),
                 );
@@ -218,7 +241,7 @@ impl Workbench {
                     &path,
                     &doc.text,
                     &Default::default(),
-                    true,
+                    document::Existing::Nothing,
                     crlf,
                     format,
                 )?;

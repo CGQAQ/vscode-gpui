@@ -2,6 +2,8 @@
 //! can advance its version. Ordinary typing cancels the save instead.
 use super::*;
 use settings::Settings;
+pub(super) mod commands;
+mod tidy;
 mod workspace_save;
 
 #[derive(Default)]
@@ -11,7 +13,11 @@ pub(super) struct Saves {
     next: u64,
     pending: BTreeMap<PathBuf, Pending>,
     delays: BTreeMap<PathBuf, Task<()>>,
+    /// Files that Auto Save skipped because of an error in them.
+    waiting: BTreeMap<PathBuf, Reason>,
     applying: bool,
+    /// Choices that the user made for files in this session.
+    pub(super) readonly: BTreeMap<PathBuf, bool>,
     review: BTreeMap<PathBuf, u64>,
     auto_override: Option<bool>,
 }
@@ -21,6 +27,9 @@ struct Pending {
     version: u64,
     reason: Reason,
     _timeout: Task<()>,
+    /// Closes when the save has finished, whether or not it succeeded.
+    _done: async_channel::Sender<()>,
+    finished: async_channel::Receiver<()>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -31,6 +40,13 @@ pub(super) enum Reason {
     Delay,
     Blur,
     Window,
+    /// Save without Formatting. Nothing may change the text on its way.
+    Raw,
+    /// Save As has written the file. Its language and folder can bring other
+    /// settings and formatters.
+    SavedAs {
+        close: bool,
+    },
 }
 
 impl Reason {
@@ -41,6 +57,16 @@ impl Reason {
             Self::Window => "windowChange",
             _ => "manual",
         }
+    }
+}
+
+impl Reason {
+    /// Whether the user is waiting for this save and can answer a question.
+    fn asked(self) -> bool {
+        matches!(
+            self,
+            Self::Manual | Self::Close | Self::Raw | Self::SavedAs { .. }
+        )
     }
 }
 
@@ -67,6 +93,8 @@ impl Workbench {
                         this.auto_save(ix, Reason::Window, w, cx);
                     }
                 }
+            } else {
+                this.refresh_file_permissions(cx);
             }
         })
         .detach();
@@ -179,6 +207,7 @@ impl Workbench {
                 self.keep_preview(ix, cx);
             }
         }
+        self.refresh_all_readonly(cx);
         self.sync_tabs();
         self.saves.auto_override = None;
         self.saves.delays.clear();
@@ -205,6 +234,61 @@ impl Workbench {
                 .as_str()
                 .unwrap_or("off"),
         }
+    }
+
+    /// The Auto Save mode of one file, which can depend on where the file is.
+    fn auto_mode_of(&self, doc: &Document) -> &str {
+        let path = doc.path.as_deref();
+        let elsewhere = path.is_none_or(|p| self.workspace.project.folder(p).is_none());
+        if elsewhere && self.auto_save_skips_other_files(path, doc.language()) {
+            return "off";
+        }
+        self.auto_mode(path, doc.language())
+    }
+
+    pub(super) fn auto_save_skips_other_files(&self, path: Option<&Path>, language: &str) -> bool {
+        self.settings
+            .at(path, "files.autoSaveWorkspaceFilesOnly", language)
+            == true
+    }
+
+    /// Auto Save can wait until a file has no errors.
+    fn auto_save_waits(&self, doc: &Document) -> bool {
+        let path = doc.path.as_deref();
+        let key = "files.autoSaveWhenNoErrors";
+        self.settings.at(path, key, doc.language()) == true
+            && self
+                .problems
+                .iter()
+                .any(|p| Some(p.path.as_path()) == path && p.severity == "error")
+    }
+
+    /// The last error in a file is gone, so save it for the original reason.
+    pub(super) fn resume_auto_saves(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        for (path, reason) in std::mem::take(&mut self.saves.waiting) {
+            let Some(ix) = self.index(&path) else {
+                continue;
+            };
+            let Some(doc) = self.tabs[ix].doc().filter(|doc| doc.dirty()) else {
+                continue;
+            };
+            if self.auto_save_waits(doc) || doc.editor.read(cx).is_composing() {
+                self.saves.waiting.insert(path, reason);
+            } else if self.auto_mode_of(doc) != "off" && !self.conflicted(doc) {
+                self.request_save(ix, reason, w, cx);
+            }
+        }
+    }
+
+    /// Another program changed the file, and the settings do not allow
+    /// replacing that version without asking.
+    fn conflicted(&self, doc: &Document) -> bool {
+        doc.disk_warning && !self.replaces_conflicts(doc)
+    }
+
+    fn replaces_conflicts(&self, doc: &Document) -> bool {
+        let key = "files.saveConflictResolution";
+        self.settings.at(doc.path.as_deref(), key, doc.language()) == "overwriteFileOnDisk"
     }
 
     pub(super) fn toggle_auto_save(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -246,18 +330,29 @@ impl Workbench {
             return;
         }
         if reason == Reason::Delay {
+            // Typing starts a new delay. A save that began when the user left
+            // the editor still waits for the last error to go.
+            let waiting = self.saves.waiting.remove(&path);
             self.cancel_save(&path);
+            if let Some(left) = waiting.filter(|left| *left != Reason::Delay) {
+                self.saves.waiting.insert(path.clone(), left);
+            }
         }
         let doc = self.tabs[ix].doc().unwrap();
-        if !doc.dirty() || doc.disk_warning || self.saves.pending.contains_key(&path) {
+        if !doc.dirty()
+            || doc.readonly.is_some()
+            || self.conflicted(doc)
+            || self.saves.pending.contains_key(&path)
+        {
             return;
         }
         let version = doc.version;
-        let mode = self.auto_mode(doc.path.as_deref(), doc.language());
-        match (reason, mode) {
+        match (reason, self.auto_mode_of(doc)) {
             (Reason::Blur, "onFocusChange")
             | (Reason::Window, "onWindowChange" | "onFocusChange") => {
-                if !doc.editor.read(cx).is_composing() {
+                if self.auto_save_waits(doc) {
+                    self.saves.waiting.insert(path, reason);
+                } else if !doc.editor.read(cx).is_composing() {
                     self.request_save(ix, reason, w, cx);
                 }
             }
@@ -279,12 +374,16 @@ impl Workbench {
                                 && let Some(Tab::Doc(doc)) = app.tabs.get(ix)
                                 && doc.version == version
                                 && doc.dirty()
-                                && !doc.disk_warning
+                                && doc.readonly.is_none()
+                                && !app.conflicted(doc)
                                 && !doc.editor.read(cx).is_composing()
-                                && app.auto_mode(doc.path.as_deref(), doc.language())
-                                    == "afterDelay"
+                                && app.auto_mode_of(doc) == "afterDelay"
                             {
-                                app.request_save(ix, Reason::Delay, w, cx);
+                                if app.auto_save_waits(doc) {
+                                    app.saves.waiting.insert(path, Reason::Delay);
+                                } else {
+                                    app.request_save(ix, Reason::Delay, w, cx);
+                                }
                             }
                         });
                     }),
@@ -316,6 +415,7 @@ impl Workbench {
     pub(super) fn cancel_save(&mut self, path: &Path) {
         self.saves.review.remove(path);
         self.saves.delays.remove(path);
+        self.saves.waiting.remove(path);
         if let Some(job) = self.saves.pending.remove(path) {
             self.send(json!({"type":"cancelSave","path":path,"session":job.session}));
             if let Reason::Extension(id) = job.reason {
@@ -346,7 +446,7 @@ impl Workbench {
         if self.detached_unsynced(ix, cx) {
             match reason {
                 Reason::Extension(id) => self.reply(id, false, Value::Null),
-                Reason::Manual | Reason::Close => self.message(
+                _ if reason.asked() => self.message(
                     "info",
                     "Finish editing in the detached window before saving.",
                     cx,
@@ -364,18 +464,53 @@ impl Workbench {
             self.save_virtual(ix, reason, w, cx);
             return;
         }
-        if self.host.is_some()
-            && let Some(Tab::Doc(doc)) = self.tabs.get(ix)
-            && let Some(path) = doc.path.clone()
-        {
-            let version = doc.version;
-            if self.saves.pending.contains_key(&path)
-                && let Reason::Extension(id) = reason
+        // The new file of Save As has been written already.
+        let readonly = self.tabs[ix].doc().and_then(|doc| doc.readonly);
+        if let Some(cause) = readonly {
+            match reason {
+                Reason::Extension(id) => self.reply(id, false, Value::Null),
+                Reason::SavedAs { close: true } => self.remove(ix, w, cx),
+                _ if reason.asked() && self.tabs[ix].dirty() => {
+                    self.message("info", cause.message(), cx)
+                }
+                _ => {}
+            }
+            return;
+        }
+        let file = self
+            .tabs
+            .get(ix)
+            .and_then(Tab::doc)
+            .and_then(|doc| doc.path.clone());
+        if let Some(path) = &file {
+            if let Reason::Extension(id) = reason
+                && let Some(job) = self.saves.pending.get(path)
             {
-                self.reply(id, false, Value::Null);
+                // Let the save in progress finish. It may already write
+                // everything that this one would.
+                let finished = job.finished.clone();
+                let path = path.clone();
+                cx.spawn_in(w, async move |this, cx| {
+                    let _ = finished.recv().await;
+                    let _ = this.update_in(cx, |app, w, cx| match app.index(&path) {
+                        Some(ix) if app.tabs[ix].dirty() => app.request_save(ix, reason, w, cx),
+                        ix => app.reply(id, ix.is_some(), Value::Null),
+                    });
+                })
+                .detach();
                 return;
             }
-            self.cancel_save(&path);
+            self.cancel_save(path);
+        }
+        if reason != Reason::Raw {
+            self.tidy(ix, tidy::Step::Whitespace, reason, w, cx);
+        }
+        if reason != Reason::Raw
+            && self.host.is_some()
+            && let Some(Tab::Doc(doc)) = self.tabs.get(ix)
+            && let Some(path) = file
+        {
+            let version = doc.version;
             self.saves.next += 1;
             let session = self.saves.next;
             let target = path.clone();
@@ -403,6 +538,7 @@ impl Workbench {
                 });
             });
             self.send(json!({"type":"prepareSave","session":session,"path":path,"version":version,"reason":reason.name()}));
+            let (done, finished) = async_channel::bounded(1);
             self.saves.pending.insert(
                 path,
                 Pending {
@@ -410,23 +546,186 @@ impl Workbench {
                     version,
                     reason,
                     _timeout: timeout,
+                    _done: done,
+                    finished,
                 },
             );
         } else {
+            if reason != Reason::Raw {
+                self.tidy(ix, tidy::Step::Ending, reason, w, cx);
+            }
             self.write_ready(ix, reason, w, cx);
         }
     }
 
+    /// Save As writes the file first. Then its new language and folder decide
+    /// how to format it. The receiver closes when that has finished.
+    pub(super) fn finish_save_as(
+        &mut self,
+        ix: usize,
+        close: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> async_channel::Receiver<()> {
+        let path = self.tabs[ix].doc().and_then(|doc| doc.path.clone());
+        self.request_save(ix, Reason::SavedAs { close }, w, cx);
+        path.and_then(|path| self.saves.pending.get(&path))
+            .map_or_else(
+                // Nothing to wait for. A closed channel answers at once.
+                || async_channel::bounded(1).1,
+                |job| job.finished.clone(),
+            )
+    }
+
+    /// The host has formatted a document that it is preparing to save.
+    pub(super) fn tidy_save(
+        &mut self,
+        request: u64,
+        path: &Path,
+        session: u64,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let job = self.saves.pending.get(path);
+        let job = job
+            .filter(|job| job.session == session)
+            .map(|job| (job.version, job.reason));
+        let ix = self.index(path).and_then(|ix| self.model_index(ix));
+        let Some(((version, reason), ix)) = job.zip(ix) else {
+            return self.reply(request, false, Value::Null);
+        };
+        if self.tabs[ix].doc().is_none_or(|doc| doc.version != version) {
+            return self.reply(request, false, Value::Null);
+        }
+        self.tidy(ix, tidy::Step::Ending, reason, w, cx);
+        let version = self.tabs[ix].doc().map_or(version, |doc| doc.version);
+        if let Some(job) = self.saves.pending.get_mut(path) {
+            job.version = version;
+        }
+        self.reply(request, true, json!(version));
+    }
+
     fn write_ready(&mut self, ix: usize, reason: Reason, w: &mut Window, cx: &mut Context<Self>) {
-        let result = self.save(ix, None, w, cx);
+        let doc = self.tabs[ix].doc();
+        let replaces = doc.is_some_and(|doc| self.replaces_conflicts(doc));
+        // Save As has just written this text.
+        let written = matches!(reason, Reason::SavedAs { .. }) && doc.is_some_and(|d| !d.dirty());
+        let mut result = if written {
+            Ok(())
+        } else {
+            self.save(ix, None, w, cx)
+        };
+        if result
+            .as_ref()
+            .is_err_and(|err| err.is::<document::Conflict>())
+        {
+            if replaces {
+                result = self.save_over(ix, None, document::Existing::Anything, w, cx);
+            } else if reason.asked() {
+                return self.ask_conflict(ix, reason, w, cx);
+            }
+        }
+        if reason.asked()
+            && result
+                .as_ref()
+                .is_err_and(|err| err.is::<document::Locked>())
+        {
+            return self.ask_unlock(ix, reason, w, cx);
+        }
+        self.wrote(ix, reason, result, w, cx);
+    }
+
+    fn wrote(
+        &mut self,
+        ix: usize,
+        reason: Reason,
+        result: anyhow::Result<()>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if let Reason::Extension(id) = reason {
             self.reply(id, result.is_ok(), Value::Null);
         }
-        match result {
-            Err(err) => self.message("error", err.to_string(), cx),
-            Ok(()) if reason == Reason::Close => self.remove(ix, w, cx),
+        match (result, reason) {
+            (Err(err), _) => self.message("error", err.to_string(), cx),
+            (Ok(()), Reason::Close | Reason::SavedAs { close: true }) => self.remove(ix, w, cx),
             _ => {}
         }
+    }
+
+    fn ask_unlock(&mut self, ix: usize, reason: Reason, w: &mut Window, cx: &mut Context<Self>) {
+        let doc = self.tabs[ix].doc().unwrap();
+        let (editor, version) = (doc.editor.clone(), doc.version);
+        let ask = w.prompt(
+            PromptLevel::Warning,
+            &format!(
+                "{} is a read-only file. Make it writeable and save?",
+                doc.title
+            ),
+            None,
+            &["Cancel", "Save As…", "Overwrite"],
+            cx,
+        );
+        cx.spawn_in(w, async move |this, cx| {
+            let answer = ask.await;
+            let _ = this.update_in(cx, |app, w, cx| {
+                let Some(ix) = app.editor_index(&editor) else {
+                    return;
+                };
+                let Some(doc) = app.tabs[ix].doc() else {
+                    return;
+                };
+                match answer {
+                    Ok(1) => app.prompt_save(ix, reason, w, cx),
+                    Ok(2) if doc.version == version => {
+                        let result = doc
+                            .path
+                            .as_deref()
+                            .map_or(Ok(()), document::unlock)
+                            .and_then(|()| app.save(ix, None, w, cx));
+                        app.wrote(ix, reason, result, w, cx);
+                    }
+                    _ => {}
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn ask_conflict(&mut self, ix: usize, reason: Reason, w: &mut Window, cx: &mut Context<Self>) {
+        let doc = self.tabs[ix].doc().unwrap();
+        let (editor, version) = (doc.editor.clone(), doc.version);
+        let ask = w.prompt(
+            PromptLevel::Warning,
+            &format!(
+                "{} changed on disk. Overwrite it with your version?",
+                doc.title
+            ),
+            Some("Compare the two versions first, or cancel and use Save As to keep both."),
+            &["Cancel", "Compare", "Overwrite"],
+            cx,
+        );
+        cx.spawn_in(w, async move |this, cx| {
+            let answer = ask.await;
+            let _ = this.update_in(cx, |app, w, cx| {
+                let Some(ix) = app.editor_index(&editor) else {
+                    return;
+                };
+                match answer {
+                    Ok(1) => {
+                        app.activate(ix, true, w, cx);
+                        app.compare_saved(w, cx);
+                    }
+                    // The answer was about the text that was shown.
+                    Ok(2) if app.tabs[ix].doc().is_some_and(|doc| doc.version == version) => {
+                        let result = app.save_over(ix, None, document::Existing::Anything, w, cx);
+                        app.wrote(ix, reason, result, w, cx);
+                    }
+                    _ => {}
+                }
+            });
+        })
+        .detach();
     }
 
     // Replace in Files leaves edits open for review even when a delayed or

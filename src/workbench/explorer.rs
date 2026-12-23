@@ -1,7 +1,7 @@
 //! Inline Explorer operations. Keep open text editors and their undo history
 //! when a filesystem rename changes one or more document URIs.
 use super::*;
-use anyhow::{Context as _, Result, ensure};
+use anyhow::{Context as _, Result, anyhow, ensure};
 use workspace::{operations, transfer};
 mod selection;
 mod transfers;
@@ -620,7 +620,7 @@ impl Workbench {
         );
         let mut staged = self
             .stage_changes(changes, None, cx)
-            .context("A document changed. File operation canceled.")?;
+            .map_err(|error| anyhow!("{error}. File operation canceled."))?;
         let new = match &op.kind {
             Kind::Transfer(_) => unreachable!(),
             Kind::Create => {

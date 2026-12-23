@@ -28,7 +28,7 @@ function changes(before, after) {
     [a.startLineNumber, a.endLineNumberExclusive, b.startLineNumber, b.endLineNumberExclusive]);
 }
 
-export function createDiffInformation({ ext, docs, diff, choices, watchEditors, dispatch, send }) {
+export function createDiffInformation({ ext, docs, diff, choices, watchEditors, dispatch, request, send }) {
   const observers = new Map();
   const jobs = new Map();
   const gutters = new Map();
@@ -168,6 +168,24 @@ export function createDiffInformation({ ext, docs, diff, choices, watchEditors, 
     schedule();
   }
 
+  // Line ranges that differ from source control. Null means that it has no
+  // earlier version. An extension's provider comes before the local Git index.
+  async function modifiedLines(doc, token) {
+    const uri = resource(doc);
+    let before;
+    for (const { primary, provider, valid } of choices(uri, doc.languageId)) {
+      if (!primary) continue;
+      const original = URI.revive(await provider.resolve(uri, token));
+      if (original && valid()) before = await diff.source(original);
+      if (before !== undefined) break;
+    }
+    if (before === undefined && uri.scheme === 'file') {
+      const { ok, value } = await request({ type: 'gitOriginal', path: uri.fsPath }, token);
+      if (ok && typeof value === 'string') before = value;
+    }
+    return before === undefined ? null : changes(before, doc.text) ?? [];
+  }
+
   async function getDiffInformation(editor) {
     const doc = docs.editorDocument(editor);
     if (!doc || !docs.visibleEditors().has(editor)) return [];
@@ -185,7 +203,7 @@ export function createDiffInformation({ ext, docs, diff, choices, watchEditors, 
   }
 
   return {
-    schedule, getDiffInformation, gutter,
+    schedule, getDiffInformation, gutter, modifiedLines,
     shutdown() { unsubscribe(); for (const key of jobs.keys()) stop(key); },
     service: {
       $createSourceControlDiffInformation(handle, resource) {

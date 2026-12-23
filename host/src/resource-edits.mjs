@@ -149,7 +149,7 @@ async function planResources(edits, { docs, versions, active, folders, filePath,
 // Show one review for the extra changes contributed through waitUntil. The
 // caller keeps ownership of the original operation and can cancel it entirely.
 async function participate(operations, context, original = []) {
-  const data = await fileParticipants(context.ext, operations);
+  const data = await fileParticipants(context.ext, operations, context.participantTimeout());
   if (!data) return;
   let plan, reason;
   const files = new Set();

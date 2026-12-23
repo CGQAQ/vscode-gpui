@@ -26,11 +26,25 @@ exports.activate = context => {
   });
   const range = languages.registerDocumentRangeFormattingEditProvider(selector, {
     provideDocumentRangeFormattingEdits: (doc, target, opts) => replace(doc, target, opts, 'range'),
-    provideDocumentRangesFormattingEdits: (doc, [target], opts) => replace(doc, target, opts, 'ranges'),
+    async provideDocumentRangesFormattingEdits(doc, targets, opts) {
+      return (await Promise.all(targets.map(target => replace(doc, target, opts, 'ranges')))).flat();
+    },
   });
+  // This one also rewrites the next line, so two of its results can overlap.
+  function registerWide() {
+    range.dispose();
+    context.subscriptions.push(languages.registerDocumentRangeFormattingEditProvider(selector, {
+      provideDocumentRangeFormattingEdits(doc, target, opts) {
+        const end = Math.min(target.end.line + 1, doc.lineCount - 1);
+        return replace(doc, new Range(target.start.line, 0, end, doc.lineAt(end).text.length), opts, 'wide');
+      },
+    }));
+    return report('registered');
+  }
   context.subscriptions.push(
     document, range,
     commands.registerCommand('test.formatSelection', () => commands.executeCommand('editor.action.formatSelection')),
+    commands.registerCommand('test.wideFormatter', registerWide),
     commands.registerCommand('test.resumeFormatting', () => resume()),
     commands.registerCommand('test.formattingCalls', () => report(calls)),
     commands.registerCommand('test.disposeFormatter', kind => {

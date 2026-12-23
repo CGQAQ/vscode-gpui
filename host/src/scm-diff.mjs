@@ -8,7 +8,7 @@ import { URI } from 'vs/base/common/uri.js';
 import { score } from 'vs/editor/common/languageSelector.js';
 
 export function createScmDiff({ ext, docs, request, send, diff, providers, watchEditors, dispatch }) {
-  const info = createDiffInformation({ ext, docs, diff, choices, watchEditors, dispatch, send });
+  const info = createDiffInformation({ ext, docs, diff, choices, watchEditors, dispatch, request, send });
   const standalone = new Map();
   let current;
   const notice = text => send({ type: 'message', level: 'info', text });
@@ -105,6 +105,7 @@ export function createScmDiff({ ext, docs, request, send, diff, providers, watch
     },
     $unregisterQuickDiffProvider(handle) { standalone.delete(handle); invalidate(); info.schedule(true); },
   };
+  docs.formatting.modifiedLines = info.modifiedLines;
   return { update, invalidate, resource, active, service, info,
     shutdown() { current?.source.cancel(); info.shutdown(); } };
 }

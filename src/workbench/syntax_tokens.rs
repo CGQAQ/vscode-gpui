@@ -257,6 +257,28 @@ pub(super) fn full(language: &str, source: &str) -> Option<Vec<(usize, String)>>
     Some(tokens)
 }
 
+/// Strings and regular expressions, in document order. None means that the
+/// text could not be tokenized completely.
+pub(super) fn literals(language: &str, source: &str) -> Option<Vec<Range<usize>>> {
+    if language == "plaintext" {
+        return Some(Vec::new());
+    }
+    let mut ranges: Vec<Range<usize>> = Vec::new();
+    let mut at = 0;
+    visit(language, source, 0..source.len(), |span, _, kind| {
+        let end = at + span.len();
+        if matches!(kind, 2 | 3) {
+            match ranges.last_mut() {
+                Some(last) if last.end == at => last.end = end,
+                _ => ranges.push(at..end),
+            }
+        }
+        at = end;
+        Some(())
+    })?;
+    Some(ranges)
+}
+
 pub(super) fn at_position(language: &str, source: &str, pos: Pos) -> Option<Value> {
     if source.len() > MAX_BYTES {
         return None;
@@ -310,6 +332,16 @@ mod tests {
                 }
             }))
         );
+    }
+
+    #[test]
+    fn literals_cover_strings_with_escapes_and_regular_expressions() {
+        let source = "a = `x\\n  \n`; // \"no\"  \nb = /c  /g;\n";
+        let ranges = literals("javascript", source).unwrap();
+        let found: Vec<_> = ranges.iter().map(|r| &source[r.clone()]).collect();
+        assert_eq!(found, ["`x\\n  \n`", "/c  /g"]);
+        assert_eq!(literals("plaintext", "'a'"), Some(vec![]));
+        assert_eq!(literals("unknown language", "'a'"), None);
     }
 
     #[test]

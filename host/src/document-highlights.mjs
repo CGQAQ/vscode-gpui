@@ -6,7 +6,7 @@ import { score } from 'vs/editor/common/languageSelector.js';
 import { DocumentHighlightKind as Kind } from 'vs/editor/common/languages.js';
 import { EditPositions } from './text-edits.mjs';
 import { isLocalResource } from './webview-uri.mjs';
-import { containingFolder } from './workspace.mjs';
+import { documentSettings } from './settings.mjs';
 
 const limit = 5000;
 const origin = { line: 0, character: 0 };
@@ -73,15 +73,9 @@ function displayMultiple(result, primary, peers) {
 export function createDocumentHighlights({ ext, docs, active, activate, providers, send, configuration }) {
   const registry = new Map();
   const multi = new Map();
-  const folders = configuration.folders.map(([uri], index) => ({ uri, index }));
   let pending;
 
-  function settings(doc) {
-    const { defaults, userLocal, workspace } = configuration;
-    const folder = containingFolder(folders, doc.path);
-    const scoped = folder && configuration.folders[folder.index][1];
-    return defaults.merge(userLocal, workspace, ...(scoped ? [scoped] : [])).override(doc.languageId);
-  }
+  const settings = doc => documentSettings(configuration, doc);
 
   // Native supplies the visible local files. Never enumerate hidden models,
   // open additional files or hand the same split document to a provider twice.

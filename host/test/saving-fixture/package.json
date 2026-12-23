@@ -1,0 +1,9 @@
+{
+  "publisher": "gpui",
+  "name": "saving-test",
+  "displayName": "Saving test",
+  "main": "./extension.cjs",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "activationEvents": ["onStartupFinished"]
+}

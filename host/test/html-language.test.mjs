@@ -173,11 +173,11 @@ test('HTML document and range formatting honor indentation, preserve CRLFs and l
   const first = '<div><section>Hi</section></div>';
   const last = '<main><script>var x=1;</script></main>';
   const doc = edit('page.html', first + '\r\n' + last, pos(1, last.length), pos(1, 0));
-  send('format', doc, { selectionOnly: true });
+  send('format', doc, { part: true });
   const selected = await h.next('edit');
   assert.equal(selected.text, first + '\r\n<main>\r\n  <script>var x=1;</script>\r\n</main>');
   h.result(selected);
-  send('format', doc, { selectionOnly: false });
+  send('format', doc, { part: false });
   const whole = await h.next('edit');
   assert.equal(whole.version, doc.version);
   assert.match(whole.text, /^<div>\r\n  <section>Hi<\/section>\r\n<\/div>/);

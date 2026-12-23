@@ -503,6 +503,10 @@ impl Workbench {
         if doc.draft.is_some() || !doc.dirty() || doc.saving() || !doc.writable {
             return;
         }
+        // A provider's files are not in a workspace folder.
+        if self.auto_save_skips_other_files(None, &doc.language) {
+            return;
+        }
         match (reason, self.auto_mode(None, &doc.language)) {
             (Reason::Blur, "onFocusChange")
             | (Reason::Window, "onFocusChange" | "onWindowChange")
@@ -557,6 +561,12 @@ impl Workbench {
             self.prompt_workspace_save(target, reason, w, cx);
             return;
         }
+        if !doc.saving() && reason != Reason::Raw {
+            self.tidy_provider(ix, reason, w, cx);
+        }
+        let Tab::Virtual(doc) = &mut self.tabs[ix] else {
+            return;
+        };
         let ready = doc.writable
             && !doc.saving()
             && doc.editor.read(cx).value() == doc.text

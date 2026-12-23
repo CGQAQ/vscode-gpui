@@ -3,7 +3,7 @@ import { URI } from 'vs/base/common/uri.js';
 import { TextEdit, TextReplacement } from 'vs/editor/common/core/edits/textEdit.js';
 import { Range } from 'vs/editor/common/core/range.js';
 import { EditPositions } from './text-edits.mjs';
-import { containingFolder } from './workspace.mjs';
+import { documentSettings } from './settings.mjs';
 
 const documentCommand = '_executeFormatDocumentProvider';
 const rangeCommand = '_executeFormatRangeProvider';
@@ -38,7 +38,21 @@ function currentLine(doc, line) {
   return new Range(line, 1, line, length + 1);
 }
 
-export function createFormatting({ ext, docs, active, activate, providers, edit, options, send, request, configuration, folders }) {
+// The first and last line of each change, as ranges to format. A deletion
+// stands for the line above it.
+function changedRanges(doc, lines) {
+  const positions = new EditPositions(doc.text);
+  return lines.map(([, , from, to]) => {
+    const start = Math.max(1, from === to ? from - 1 : from), end = Math.max(start, to - 1);
+    return new Range(start, 1, end, positions.getLineLength(end) + 1);
+  });
+}
+
+function overlapping(first, second) {
+  return first.some(a => second.some(b => Range.intersectRanges(a.range, b.range)));
+}
+
+export function createFormatting({ ext, docs, active, activate, providers, edit, options, send, request, configuration }) {
   const features = ext.ExtHostLanguageFeatures;
   const documents = new Map();
   const ranges = new Map();
@@ -75,11 +89,13 @@ export function createFormatting({ ext, docs, active, activate, providers, edit,
     return handles;
   }
 
+  const optionsFor = (doc, settings) => doc.indentation ? { tabSize: doc.indentation.tabSize, insertSpaces: doc.indentation.insertSpaces }
+    : typeof settings?.tabSize === 'number' && typeof settings.insertSpaces === 'boolean'
+    ? settings : { tabSize: options.tabSize, insertSpaces: options.insertSpaces };
+
   function provide(handle, doc, range, settings, selectionOnly = false, token = none) {
     const uri = URI.file(doc.path);
-    const opts = doc.indentation ? { tabSize: doc.indentation.tabSize, insertSpaces: doc.indentation.insertSpaces }
-      : typeof settings?.tabSize === 'number' && typeof settings.insertSpaces === 'boolean'
-      ? settings : { tabSize: options.tabSize, insertSpaces: options.insertSpaces };
+    const opts = optionsFor(doc, settings);
     if (documents.has(handle)) return features.$provideDocumentFormattingEdits(handle, uri, opts, token);
     if (selectionOnly && multiple.has(handle)) {
       return features.$provideDocumentRangesFormattingEdits(handle, uri, [range], opts, token);
@@ -88,12 +104,36 @@ export function createFormatting({ ext, docs, active, activate, providers, edit,
     return features.$provideDocumentRangeFormattingEdits(handle, uri, target, opts, token);
   }
 
+  // Formatters that take one range at a time can change the same text twice.
+  // Join two such ranges and ask again until no edits overlap.
+  async function provideRanges(handle, doc, targets, settings, token = none) {
+    if (multiple.has(handle)) {
+      return features.$provideDocumentRangesFormattingEdits(handle, URI.file(doc.path), targets, optionsFor(doc, settings), token);
+    }
+    const compute = async range => ({ range, edits: await provide(handle, doc, range, settings, true, token) ?? [] });
+    const results = [];
+    for (const target of targets) {
+      let next = await compute(target);
+      for (let i = 0; i < results.length;) {
+        if (token.isCancellationRequested) return;
+        if (!overlapping(results[i].edits, next.edits)) { i++; continue; }
+        const [previous] = results.splice(i, 1);
+        next = await compute(Range.plusRange(previous.range, next.range));
+        i = 0;
+      }
+      results.push(next);
+    }
+    return results.flatMap(result => result.edits);
+  }
+
   function current(doc) {
     const next = docs.get(doc.path);
     return next?.version === doc.version && next.languageId === doc.languageId && next.text === doc.text;
   }
 
-  async function format(path = active(), selectionOnly = false) {
+  // `part` is true for the selection or 'modified' for changed lines.
+  async function format(path = active(), part = false) {
+    const selectionOnly = part === true, modified = part === 'modified';
     const doc = docs.get(path);
     if (!doc) throw new Error('Open a document to format it');
     const before = selectionOnly ? selection(doc) : undefined;
@@ -105,15 +145,21 @@ export function createFormatting({ ext, docs, active, activate, providers, edit,
     }
     await activate('onLanguage:' + doc.languageId);
     check();
-    const handles = ordered(doc, selectionOnly);
+    const handles = ordered(doc, !!part);
     if (!handles.length) {
-      if (!selectionOnly) throw new Error('No formatter registered for ' + doc.languageId);
+      if (!part) throw new Error('No formatter registered for ' + doc.languageId);
       return send({ type: 'message', level: 'info', text: 'No selection formatter registered for ' + doc.languageId });
     }
-    const { defaults, userLocal, workspace } = configuration;
-    const folder = configuration.folders.length && containingFolder(folders, doc.path);
-    const scoped = folder ? configuration.folders[folder.index][1] : undefined;
-    const settings = defaults.merge(userLocal, workspace, ...(scoped ? [scoped] : [])).override(doc.languageId);
+    let targets;
+    if (modified) {
+      const lines = await formatting.modifiedLines(doc, none);
+      check();
+      if (!lines?.length) {
+        return send({ type: 'message', level: 'info', text: lines ? 'No modified lines to format.' : 'Source control has no earlier version of this file.' });
+      }
+      targets = changedRanges(doc, lines);
+    }
+    const settings = documentSettings(configuration, doc);
     let handle = handles[0];
     if (handles.length > 1) {
       const preferred = settings.getValue('editor.defaultFormatter');
@@ -123,7 +169,7 @@ export function createFormatting({ ext, docs, active, activate, providers, edit,
           handle: index, label: labels.get(h) || owners.get(h), description: owners.get(h),
         }));
         const { ok, value } = await request({
-          type: 'pick', title: selectionOnly ? 'Format Selection With…' : 'Format Document With…',
+          type: 'pick', title: modified ? 'Format Modified Lines With…' : selectionOnly ? 'Format Selection With…' : 'Format Document With…',
           placeholder: 'Select a formatter', items,
         });
         if (!ok || !Number.isInteger(value) || !owners.has(handles[value])) return;
@@ -133,10 +179,12 @@ export function createFormatting({ ext, docs, active, activate, providers, edit,
     }
     const range = before?.isEmpty() ? currentLine(doc, before.startLineNumber) : before;
     const size = settings.getValue('editor.tabSize');
-    const edits = await provide(handle, doc, range, {
+    const indentation = {
       tabSize: Number.isInteger(size) && size > 0 && size <= 256 ? size : options.tabSize,
       insertSpaces: settings.getValue('editor.insertSpaces') !== false,
-    }, selectionOnly);
+    };
+    const edits = modified ? await provideRanges(handle, doc, targets, indentation)
+      : await provide(handle, doc, range, indentation, selectionOnly);
     if (!edits?.length || !owners.has(handle)) return;
     check();
     const mapped = before && mapSelection(docs.get(path), before, edits);
@@ -147,7 +195,14 @@ export function createFormatting({ ext, docs, active, activate, providers, edit,
 
   // Saving a background tab must never prompt or focus a formatter picker.
   async function onSave(doc, settings, token) {
-    const handles = ordered(doc, false);
+    const mode = settings.getValue('editor.formatOnSaveMode');
+    let targets;
+    if (mode === 'modifications' || mode === 'modificationsIfAvailable') {
+      const lines = await formatting.modifiedLines(doc, token);
+      if (!lines ? mode === 'modifications' : !lines.length) return;
+      if (lines) targets = changedRanges(doc, lines);
+    }
+    const handles = ordered(doc, !!targets);
     const preferred = settings.getValue('editor.defaultFormatter')?.toLowerCase?.();
     const handle = preferred ? handles.find(h => owners.get(h) === preferred)
       : handles.length === 1 ? handles[0] : undefined;
@@ -156,7 +211,8 @@ export function createFormatting({ ext, docs, active, activate, providers, edit,
         text: 'Set editor.defaultFormatter to an available formatter for ' + doc.languageId + '.' });
       return;
     }
-    const edits = await provide(handle, doc, undefined, settings.getValue('editor'), false, token);
+    const edits = targets ? await provideRanges(handle, doc, targets, settings.getValue('editor'), token)
+      : await provide(handle, doc, undefined, settings.getValue('editor'), false, token);
     if (!edits?.length || !owners.has(handle)) return;
     if (!current(doc) || !await edit(doc.path, doc.version, edits)) {
       throw new Error('Document changed before formatting completed');
@@ -184,7 +240,9 @@ export function createFormatting({ ext, docs, active, activate, providers, edit,
     }
   }
 
-  return {
+  const formatting = {
+    // Source control replaces this once it is ready.
+    modifiedLines: async () => null,
     services, format, onSave, execute, api: new Set([documentCommand, rangeCommand]),
     unregister(handle) {
       documents.delete(handle);
@@ -194,4 +252,5 @@ export function createFormatting({ ext, docs, active, activate, providers, edit,
       multiple.delete(handle);
     },
   };
+  return formatting;
 }

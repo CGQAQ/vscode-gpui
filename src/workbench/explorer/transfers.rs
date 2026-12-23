@@ -255,7 +255,7 @@ impl Workbench {
         );
         let mut edits = self
             .stage_changes(changes, None, cx)
-            .context("A document changed. File operation canceled.")?;
+            .map_err(|error| anyhow!("{error}. File operation canceled."))?;
         let history = if plan.action == Action::Move {
             let pairs = plan
                 .entries

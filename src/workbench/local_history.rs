@@ -161,6 +161,16 @@ impl Workbench {
         store.record(path, &versions)
     }
 
+    #[cfg(feature = "smoke")]
+    pub(super) fn history_texts(&self, path: &Path) -> Result<Vec<String>> {
+        let store = self.history_store()?;
+        let entries = store.list()?.into_iter();
+        entries
+            .filter(|entry| entry.path == path)
+            .map(|entry| Ok(store.review(entry)?.2))
+            .collect()
+    }
+
     pub(super) fn deleted_snapshot(&self, path: &Path, stamp: document::Stamp) -> Option<String> {
         if !self.history_enabled(path) {
             return None;

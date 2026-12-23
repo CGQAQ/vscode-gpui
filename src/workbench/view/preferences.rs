@@ -31,6 +31,72 @@ const SETTINGS: &[Setting] = &[
         values: &["1000", "500", "2000", "5000"],
     },
     Setting {
+        key: "files.autoSaveWorkspaceFilesOnly",
+        title: "Files · Auto Save Workspace Files Only",
+        help: "Auto Save leaves files outside the open folders alone.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "files.autoSaveWhenNoErrors",
+        title: "Files · Auto Save When No Errors",
+        help: "Auto Save waits until a file has no reported errors.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "files.trimTrailingWhitespace",
+        title: "Files · Trim Trailing Whitespace",
+        help: "Remove whitespace at the ends of lines when you save.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "files.trimTrailingWhitespaceInRegexAndStrings",
+        title: "Files · Trim Trailing Whitespace In Regex And Strings",
+        help: "Also trim lines that end inside a multi-line string or regular expression.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "files.insertFinalNewline",
+        title: "Files · Insert Final Newline",
+        help: "End a file with a line break when you save it.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "files.trimFinalNewlines",
+        title: "Files · Trim Final Newlines",
+        help: "Remove extra empty lines at the end of a file when you save it.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "files.saveConflictResolution",
+        title: "Files · Save Conflict Resolution",
+        help: "Choose what happens when another program changed the file that you save.",
+        values: &["askUser", "overwriteFileOnDisk"],
+    },
+    Setting {
+        key: "files.readonlyInclude",
+        title: "Files · Readonly Include",
+        help: "Open matching files as read-only. Patterns are relative to the workspace folder unless they are absolute.",
+        values: &[],
+    },
+    Setting {
+        key: "files.readonlyExclude",
+        title: "Files · Readonly Exclude",
+        help: "Keep matching files writeable even when Readonly Include covers them.",
+        values: &[],
+    },
+    Setting {
+        key: "files.readonlyFromPermissions",
+        title: "Files · Readonly From Permissions",
+        help: "Open files as read-only when their permissions do not allow writing.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "files.participants.timeout",
+        title: "Files · Participants Timeout",
+        help: "Milliseconds that extensions get to react before a file is created, renamed or deleted. Use 0 to skip them.",
+        values: &["5000", "0", "2000", "10000"],
+    },
+    Setting {
         key: "files.exclude",
         title: "Files · Exclude",
         help: "Hide paths in Explorer and search. Use workspace-relative glob patterns and prefix exceptions with !.",
@@ -398,6 +464,18 @@ const SETTINGS: &[Setting] = &[
         values: &["false", "true"],
     },
     Setting {
+        key: "editor.formatOnSaveMode",
+        title: "Editor · Format On Save Mode",
+        help: "Format the whole file, or only the lines that source control reports as modified.",
+        values: &["file", "modifications", "modificationsIfAvailable"],
+    },
+    Setting {
+        key: "editor.codeActions.triggerOnFocusChange",
+        title: "Editor · Code Actions On Focus Change",
+        help: "With Auto Save after a delay, run the save actions marked always when you leave the editor or window.",
+        values: &["false", "true"],
+    },
+    Setting {
         key: "editor.formatOnType",
         title: "Editor · Format On Type",
         help: "Format when you type a character requested by your formatter.",
@@ -534,9 +612,15 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
                 key: setting.key.into(),
                 title: setting.title.into(),
                 help: setting.help.into(),
-                default: choices.first().cloned().unwrap_or_else(|| {
-                    workspace::Excludes::defaults(setting.key == "search.exclude")
-                }),
+                default: choices
+                    .first()
+                    .cloned()
+                    .unwrap_or_else(|| match setting.key {
+                        "files.exclude" | "search.exclude" => {
+                            workspace::Excludes::defaults(setting.key == "search.exclude")
+                        }
+                        _ => json!({}),
+                    }),
                 kind: if choices.is_empty() {
                     "object"
                 } else {
@@ -547,7 +631,11 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
                     .is_empty()
                     .then(settings::collection::exclude_schema),
                 choices,
-                scope: if setting.key.starts_with("editor.") {
+                scope: if setting.key == "editor.codeActions.triggerOnFocusChange"
+                    || setting.key == "files.participants.timeout"
+                {
+                    "window"
+                } else if setting.key.starts_with("editor.") {
                     "language-overridable"
                 } else if setting.key.starts_with("files.")
                     || setting.key.starts_with("search.")

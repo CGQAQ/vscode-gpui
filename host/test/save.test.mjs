@@ -129,3 +129,66 @@ for (const cancelled of [false, true]) {
     await h.stop();
   });
 }
+
+for (const reason of ['manual', 'afterDelay']) {
+  test('the editor fixes the last line after formatting and before will-save listeners on a ' + reason + ' save', async t => {
+    const { h, doc, save, edit, prepared, calls } = await setup(t, {
+      ...configured, 'editor.codeActionsOnSave': {}, '[javascript]': { 'files.insertFinalNewline': true },
+    });
+    save(reason);
+    const text = reason === 'manual' ? 'formatted original' : 'original';
+    if (reason === 'manual') await edit(text);
+    const tidy = await h.next('tidySave');
+    assert.deepEqual([tidy.path, tidy.session], [doc.path, 21]);
+    doc.version++;
+    doc.text += '\n';
+    h.send(doc);
+    h.result(tidy, doc.version);
+    await edit('hook ' + text + '\n');
+    await prepared();
+    assert.deepEqual((await calls()).at(-2), ['willSave', reason === 'manual' ? 1 : 2, text + '\n']);
+    await h.stop();
+  });
+}
+
+test('an edit during the last step cancels the save', async t => {
+  const { h, doc, save } = await setup(t, { 'files.trimFinalNewlines': true });
+  save();
+  const tidy = await h.next('tidySave');
+  h.send({ ...doc, text: 'newer', version: doc.version + 1 });
+  h.result(tidy, undefined, false);
+  assert.match((await h.next('preparedSave')).error, /changed/);
+  await h.stop();
+});
+
+test('leaving the window runs only the actions marked always when Auto Save waits for a delay', async t => {
+  const settings = { ...configured, 'files.autoSave': 'afterDelay', 'editor.codeActions.triggerOnFocusChange': true };
+  const { h, doc, calls } = await setup(t, settings);
+  h.send({ type: 'windowState', focused: true });
+  h.send({ type: 'windowState', focused: false });
+  const edit = await h.next('edit');
+  assert.equal(edit.text, 'fix original');
+  assert.equal(edit.saveSession, undefined);
+  h.send({ ...doc, text: edit.text, version: doc.version + 1 });
+  h.result(edit);
+  // Another open file becomes active, so the first one loses the focus again.
+  const other = resolve(doc.path, '../other.js');
+  h.send({ ...doc, path: other, text: 'second', version: 1 });
+  const again = await h.next('edit');
+  assert.deepEqual([again.path, again.text], [doc.path, 'fix fix original']);
+  h.result(again, undefined, false);
+  assert.match((await h.next('error')).text, /Cannot apply source.fixAll/);
+  assert.equal((await calls()).some(call => call[0] === 'willSave' || call[0] === 'format'), false);
+  await h.stop(/Error: Cannot apply source.fixAll to the document/);
+});
+
+test('leaving the window changes nothing without the focus setting', async t => {
+  const { h, save, edit, prepared, calls } = await setup(t, { ...configured, 'files.autoSave': 'afterDelay' });
+  h.send({ type: 'windowState', focused: false });
+  // This save activates the extension and shows that nothing came before it.
+  save('afterDelay');
+  await edit('hook original');
+  await prepared();
+  assert.deepEqual((await calls())[0], ['willSave', 2, 'original']);
+  await h.stop();
+});

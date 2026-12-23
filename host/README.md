@@ -301,6 +301,10 @@ The host implements `vscode.prepareCallHierarchy`, `vscode.provideIncomingCalls`
 
 A `prepareSave` request carries the path, version, session and reason. Code actions and formatting can edit the file before `onWillSaveTextDocument` listeners run. Each edit needs a native acknowledgement and carries the session. The final `preparedSave` reply must match the current version. Typing, closure or timeout cancels the request. Participant edits are restricted to that document. The native app checks disk contents again before writing.
 
+The editor trims trailing whitespace before it sends `prepareSave`. When `files.insertFinalNewline` or `files.trimFinalNewlines` is on, the host sends `tidySave` with the path and session after formatting and before the will-save listeners. The reply carries the version that the listeners will see. With `editor.formatOnSaveMode`, the host compares the document with the source control provider's original, or asks for the Git index with `gitOriginal`.
+
+Settings for formatting, code actions and the other language features come from the workspace folder that contains the file, then from its language.
+
 ### Tree view file drops
 
 Extensions can declare `files`, specific file MIME types or `text/uri-list` for drops onto a row or the background of a tree view. Resolve `DataTransferFile.data()` inside `handleDrop`. The host accepts up to 64 absolute paths per drop and reads up to 16 MiB total from regular files. Changed files, late requests and requests for another tree fail. Tree node resolution failures are recorded locally.
@@ -486,7 +490,7 @@ Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `p
 | `editorTitleCommand` | `command, groupId, mask, resource?, resourceUri?` runs a visible and enabled editor title command for the active resource. The mask identifies the current focus, selection and dirty state. |
 | `explorerMenu` | `id, path, folder, root, languageId?` evaluates conditions against a clicked Explorer item |
 | `debug` | `action` is `start` or `selectSession` with an optional active `file`, `focus` with `id`, `stopAll`, `stopGroup`, `stop`, `pause`, `continue`, `next`, `stepIn`, `stepOut`, `stepBack` or `reverseContinue` with `sessionId, threadId, revision`, `thread`, `pauseThread`, `continueThread` or `reverseContinueThread` with `sessionId, id, revision`, `evaluate`, `repl` with `context, expression`, `completions` with `context, id, text, offset` (UTF-16), `cancelCompletions` with `id`, `frame`, `restartFrame` or `variables` with `id, context`, `stepIntoTarget` or `callStackTop/Bottom/Up/Down/More` with `context`, `runToCursor` or `jumpToCursor` with `context, line, column` and `path` or `uri`, `toggle` with `path, line`, `edit` with `path, line, field, value`, or `sync` with `points` |
-| `format` | `path, selectionOnly?` requests formatting for the document or primary selection. An empty selection expands to the current line |
+| `format` | `path, part?` requests formatting. `part` is `true` for the primary selection, `"modified"` for the lines that differ from source control and absent for the document. An empty selection expands to the current line |
 | `complete` | `path, session, version, anchor, position` and optional `automatic, triggerCharacter` |
 | `workspaceSymbols`, `resolveWorkspaceSymbol`, `dismissWorkspaceSymbols` | Search with `session, query`, resolve an `index` in that session, or cancel the session |
 | `documentHighlights`, `dismissDocumentHighlights` | Request `session, path, version, position` for the active file with optional `occurrencesHighlight` and up to 64 visible local peers in `others` as `{path, version}`. Cancel by session |

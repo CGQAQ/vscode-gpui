@@ -97,7 +97,7 @@ test('inline and relative json.schemas settings support JSONC, hierarchical symb
   assert.deepEqual((await ask('documentColors', doc))[0].color, { red: 1, green: 0.4, blue: 0.2, alpha: 1 });
   assert.ok((await ask('foldingRanges', doc)).some(item => item.start === 0));
   assert.ok((await ask('selectionRanges', doc)).length >= 2);
-  h.send({ type: 'format', path: doc.path, selectionOnly: false });
+  h.send({ type: 'format', path: doc.path, part: false });
   const formatted = await h.next('edit');
   assert.equal(formatted.version, doc.version);
   assert.match(formatted.text, /\r\n  "enabled": true,\r\n/);
@@ -170,7 +170,7 @@ test('JSON formatting uses only the selected lines and respects per-language for
     } });
   });
   const doc = edit('lines.json', '{\n  "a":1,\n  "b":2\n}', pos(1, 2));
-  h.send({ type: 'format', path: doc.path, selectionOnly: true });
+  h.send({ type: 'format', path: doc.path, part: true });
   const line = await h.next('edit');
   assert.equal(line.text, '{\n  "a": 1,\n  "b":2\n}');
   h.send({ ...doc, version: 2, text: line.text });

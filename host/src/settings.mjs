@@ -48,6 +48,13 @@ function removal(text, path) {
   return edits.sort((a, b) => a.offset - b.offset);
 }
 
+// Settings for one document. A folder of a multi-root workspace adds its own
+// layer, and the document's language can override any of them.
+export function documentSettings({ defaults, userLocal, workspace, folders }, { path, languageId }) {
+  const folder = path && containingFolder(folders.map(([uri, model]) => ({ uri, model })), path);
+  return defaults.merge(userLocal, workspace, ...(folder ? [folder.model] : [])).override(languageId);
+}
+
 export function createSettings(workspace, dataDir, defaults, resourceKeys, report) {
   const file = workspace.configuration?.fsPath;
   let folders;
