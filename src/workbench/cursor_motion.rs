@@ -472,6 +472,7 @@ impl Workbench {
             }
             self.refresh_signature(None, window, cx);
             self.refresh_highlights(false, cx);
+            self.follow_names(cx);
             self.cancel_inline(false, cx);
             self.cancel_completion(cx);
         }

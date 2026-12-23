@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
-import { launch, project } from './helpers.mjs';
+import { fileUri, launch, project } from './helpers.mjs';
 
 async function setup(t, config) {
   const p = project(t);
@@ -204,22 +204,53 @@ test('a new hierarchy retires the old session and extension commands route to th
   await h.stop();
 });
 
-test('manual linked editing requires identical ranges and maps CRLF to LF offsets without changing text', async t => {
-  const { h, doc } = await setup(t);
+test('names that change together are found for the current text only', async t => {
+  const { h, doc, other } = await setup(t);
+  assert.equal((await h.next('linkedEditingProviders')).enabled, true);
+  const ask = (session, version = 1, path = doc.path) => h.send({
+    type: 'linkedEditing', session, path, version, position: { line: 1, character: 4 },
+  });
+  const range = (line, start, end) => ({ start: { line, character: start }, end: { line, character: end } });
+  const ranges = [range(1, 2, 6), range(0, 3, 7)];
+  const none = session => ({ type: 'linkedEditing', session, ranges: [] });
+  ask(1);
+  assert.deepEqual(await h.next('linkedEditing'), { ...none(1), ranges, word: '[a-z]+' });
+  ask(2, 7);
+  assert.deepEqual(await h.next('linkedEditing'), none(2));
+  // The last question always gets its answer.
+  ask(3);
+  h.send({ type: 'dismissLinkedEditing', session: 3 });
+  ask(4);
+  ask(5);
+  let last;
+  do last = await h.next('linkedEditing'); while (last.session < 5);
+  assert.deepEqual(last, { ...none(5), ranges, word: '[a-z]+' });
+  // Another language has no provider.
+  h.send(other);
+  ask(6, 1, other.path);
+  assert.deepEqual(await h.next('linkedEditing'), none(6));
+  await h.stop();
+});
+
+test('extensions start linked editing in the editor, also in another file', async t => {
+  const { h, doc, other } = await setup(t);
   h.command('editor.action.linkedEditing');
-  assert.match((await h.next('message')).text, /No linked ranges/);
-  const text = doc.text.replace('root', 'demo');
-  const position = { line: 1, character: 4 };
-  h.send({ ...doc, text, version: 2, activePosition: position });
-  h.command('editor.action.linkedEditing');
-  const edit = await h.next('edit');
-  assert.equal(edit.text, text);
-  assert.equal(edit.version, 2);
-  assert.deepEqual(edit.selection.before, [position, position]);
-  assert.deepEqual(edit.tabstops, [
-    { index: 1, start: 3, end: 7 }, { index: 1, start: 14, end: 18 }, { index: 0, start: 18, end: 18 },
-  ]);
-  h.result(edit);
+  const start = await h.next('nativeCommand');
+  assert.equal(start.id, 'editor.action.linkedEditing');
+  h.result(start);
+  const uri = { $mid: 1, scheme: 'file', path: decodeURIComponent(new URL(fileUri(other.path)).pathname) };
+  const args = [[uri, { lineNumber: 2, column: 5 }]];
+  h.send({ type: 'command', id: 'editor.action.linkedEditing', args });
+  const open = await h.next('open');
+  assert.equal(open.path, other.path);
+  h.send({ ...doc, active: false });
+  h.send(other);
+  h.result(open);
+  const next = await h.next('nativeCommand');
+  assert.deepEqual([next.id, next.arg], ['editor.action.linkedEditing', undefined]);
+  h.result(next);
+  h.command('cancelLinkedEditingInput');
+  assert.equal((await h.next('nativeCommand')).id, 'cancelLinkedEditingInput');
   await h.stop();
 });
 

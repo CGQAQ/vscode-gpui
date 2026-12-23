@@ -298,6 +298,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = view_containers_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_LINKED_EDITING_PROBE").is_some() {
+        let launch = linked_editing_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_TAB_FOCUS_PROBE").is_some() {
         let launch = tab_focus_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1345,6 +1349,8 @@ mod inset_probe;
 mod layout_probe;
 #[path = "smoke/lines.rs"]
 mod lines_probe;
+#[path = "smoke/linked_editing.rs"]
+mod linked_editing_probe;
 #[path = "smoke/minimap.rs"]
 mod minimap_probe;
 #[path = "smoke/multi_highlight.rs"]
@@ -1880,6 +1886,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_VIEW_CONTAINERS_PROBE").is_some() {
         view_containers_probe::exercise(&view, cx, draw, key, click, drag).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_LINKED_EDITING_PROBE").is_some() {
+        linked_editing_probe::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_TAB_FOCUS_PROBE").is_some() {
@@ -9105,19 +9115,19 @@ async fn exercise(
                 == 7)
         );
         view.read_with(cx, |app, _| app.execute("editor.action.linkedEditing"));
-        wait_for!(|app: &Workbench, cx: &App| app.tabs[app.active]
+        wait_for!(|app: &Workbench, _: &App| app.tabs[app.active]
             .doc()
-            .is_some_and(
-                |doc| doc.snippet.is_some() && doc.editor.read(cx).selections().len() == 2
-            ));
+            .is_some_and(|doc| app.linked_names(&doc.editor).len() == 2));
         draw(cx, "html-linked-tags");
-        for letter in ["m", "a", "i", "n"] {
+        for _ in 0..6 {
+            key(cx, "backspace");
+        }
+        for letter in ["delete", "m", "a", "i", "n"] {
             key(cx, letter);
         }
         wait_for!(|app: &Workbench, _: &App| app.tabs[app.active]
             .doc()
             .is_some_and(|doc| doc.text == "<main></main>"));
-        key(cx, "tab");
         key(cx, "cmd-shift-o");
         wait_for!(|app: &Workbench, _: &App| matches!(
             app.picker,
@@ -12234,21 +12244,18 @@ async fn exercise_saving(
             }
     );
     view.read_with(cx, |app, _| app.execute("editor.action.linkedEditing"));
-    wait_for!(|app: &Workbench, cx: &App| app.tabs[app.active]
-        .doc()
-        .unwrap()
-        .editor
-        .read(cx)
-        .selections()
-        .len()
-        == 2);
+    wait_for!(|app: &Workbench, _: &App| {
+        let doc = app.tabs[app.active].doc().unwrap();
+        app.linked_names(&doc.editor).len() == 2
+    });
     view.downgrade()
         .update_in(cx, |app, w, cx| {
-            app.tabs[app.active]
-                .doc()
-                .unwrap()
-                .editor
-                .update(cx, |state, cx| state.replace("value", w, cx));
+            let doc = app.tabs[app.active].doc().unwrap();
+            let name = app.linked_names(&doc.editor)[0].clone();
+            doc.editor.update(cx, |state, cx| {
+                state.set_selected_range(name, cx);
+                state.replace("value", w, cx);
+            });
         })
         .unwrap();
     wait_for!(|app: &Workbench, _: &App| app.tabs[app.active]
@@ -12261,7 +12268,6 @@ async fn exercise_saving(
     view.downgrade()
         .update_in(cx, |app, w, cx| {
             let ix = app.active;
-            app.tabs[ix].doc_mut().unwrap().snippet = None;
             let end = Pos {
                 line: 2,
                 character: 1,

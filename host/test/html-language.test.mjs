@@ -129,13 +129,15 @@ test('HTML supports paired editing, matching-tag navigation, hover, folding, sym
   assert.match(hover.markdown, /div element/);
   assert.match(hover.markdown, /MDN Reference/);
   assert.doesNotMatch(hover.markdown, /data:image/);
-  h.command('editor.action.linkedEditing');
-  const linked = await h.next('edit');
-  assert.equal(linked.text, source);
-  assert.deepEqual(linked.tabstops, [
-    { index: 1, start: 13, end: 16 }, { index: 1, start: 28, end: 31 }, { index: 0, start: 16, end: 16 },
+  const linked = async (line, character) => {
+    send('linkedEditing', doc, { position: pos(line, character) });
+    return (await h.next('linkedEditing')).ranges;
+  };
+  assert.deepEqual(await linked(1, 4), [
+    { start: pos(1, 3), end: pos(1, 6) }, { start: pos(1, 18), end: pos(1, 21) },
   ]);
-  h.result(linked);
+  assert.deepEqual((await linked(2, 9)).map(range => range.end), [pos(0, 8), pos(2, 9)]);
+  assert.deepEqual(await linked(1, 9), []);
   send('language', doc, { feature: 'renameSymbol' });
   const prompt = await h.next('pick');
   assert.equal(prompt.initialValue, 'div');

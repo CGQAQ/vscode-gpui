@@ -16,6 +16,7 @@ const toggles = new Set([
   'editor.smartSelect.selectLeadingAndTrailingWhitespace', 'editor.smartSelect.selectSubwords',
   'editor.emptySelectionClipboard', 'editor.autoIndentOnPaste', 'editor.autoIndentOnPasteWithinString', 'editor.useTabStops',
   'editor.stickyTabStops', 'editor.tabFocusMode', 'editor.trimAutoWhitespace', 'editor.trimWhitespaceOnDelete',
+  'editor.linkedEditing', 'editor.renameOnType',
   'editor.renderLineHighlightOnlyWhenFocus', 'editor.glyphMargin', 'editor.foldingHighlight', 'editor.foldingImportsByDefault',
   'editor.unfoldOnClickAfterEndOfLine', 'editor.showUnused', 'editor.showDeprecated',
   'editor.hideCursorInOverviewRuler', 'workbench.list.smoothScrolling', 'terminal.integrated.smoothScrolling', 'editor.mouseWheelZoom', 'terminal.integrated.mouseWheelZoom',

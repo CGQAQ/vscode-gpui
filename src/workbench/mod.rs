@@ -59,6 +59,7 @@ mod layers;
 mod lenses;
 pub(crate) mod line_commands;
 mod linked;
+pub mod linked_editing;
 mod local_history;
 mod locations;
 pub(crate) mod main_menu;
@@ -2483,7 +2484,12 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("editor.closeCallHierarchy", "Close Call Hierarchy", ""),
     ("editor.closeTypeHierarchy", "Close Type Hierarchy", ""),
     ("hierarchy.back", "Hierarchy: Go Back", ""),
-    ("editor.action.linkedEditing", "Start Linked Editing", ""),
+    (
+        linked_editing::START,
+        "Start Linked Editing",
+        "cmd-shift-f2",
+    ),
+    (linked_editing::CANCEL, "Stop Linked Editing", ""),
     ("editor.action.openLink", "Open Link", ""),
     ("definition", "Go to Definition", "f12"),
     ("declaration", "Go to Declaration", ""),
@@ -2873,6 +2879,7 @@ pub struct Workbench {
     insets: insets::Insets,
     links: document_links::DocumentLinks,
     highlights: highlights::Highlights,
+    linked_editing: linked_editing::LinkedEditing,
     picker: Option<Picker>,
     symbol_session: u64,
     hierarchy: Option<hierarchy::View>,
@@ -3073,6 +3080,7 @@ impl Workbench {
             insets: Default::default(),
             links: Default::default(),
             highlights: Default::default(),
+            linked_editing: Default::default(),
             picker: None,
             symbol_session: 0,
             hierarchy: None,
@@ -3667,9 +3675,9 @@ impl Workbench {
             | "references" | "renameSymbol" | "codeAction" => {
                 self.language_command(cmd.0, window, cx)
             }
-            "editor.showCallHierarchy"
-            | "editor.showTypeHierarchy"
-            | "editor.action.linkedEditing" => {
+            linked_editing::START => self.link_names(cx),
+            linked_editing::CANCEL => self.unlink_names(cx),
+            "editor.showCallHierarchy" | "editor.showTypeHierarchy" => {
                 if self.active_path().is_some() && self.host.is_some() {
                     self.execute(cmd.0);
                 } else {

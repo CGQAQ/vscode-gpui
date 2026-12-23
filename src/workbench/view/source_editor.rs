@@ -142,6 +142,7 @@ impl Workbench {
                 letters.clone(),
                 self.settings.selection_style(path, language),
                 &self.echoes,
+                self.linked_names(state),
             ))
             .child(pointer::before(&self.pointer, state, mouse))
             .child(

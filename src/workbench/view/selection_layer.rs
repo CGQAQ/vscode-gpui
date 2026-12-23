@@ -217,6 +217,17 @@ impl<'a> Rows<'a> {
         start..self.rows.last().map_or(0, |(row, _)| row.end)
     }
 
+    /// Names that have no letters yet still have a thin mark.
+    fn paint_names(&self, names: &[Range<usize>], color: u32, w: &mut Window) {
+        self.paint_all(names.iter(), |_| Look::Plain(color), w);
+        for name in names.iter().filter(|name| name.is_empty()) {
+            if let Some(mut mark) = self.editor.range_to_bounds(name) {
+                mark.size.width = px(1.);
+                w.paint_quad(fill(mark, rgba(color)));
+            }
+        }
+    }
+
     fn paint_all<'r>(
         &self,
         ranges: impl Iterator<Item = &'r Range<usize>>,
@@ -228,6 +239,15 @@ impl<'a> Rows<'a> {
             self.paint(range, look(range), w);
         }
     }
+}
+
+/// The color behind names that change together.
+fn linked_ink(cx: &App) -> u32 {
+    let usual = match cx.global::<theme::Active>().kind.as_str() {
+        "hcLight" => 0xffffffff,
+        _ => 0xff00004d,
+    };
+    theme::ink(cx, "editor.linkedEditingBackground", usual, usual)
 }
 
 #[derive(Clone, Copy)]
@@ -616,12 +636,14 @@ pub(in crate::workbench) fn layer(
     letters: Letters,
     style: Style,
     echoes: &Echoes,
+    names: &[Range<usize>],
 ) -> impl IntoElement + use<> {
     let (editor, state) = (state.clone(), state.clone());
     let (update, echoes) = (echoes.clone(), echoes.clone());
+    let names = names.to_vec();
     canvas(
         move |_, _, cx| update.sync(&editor, style.echo, cx),
-        move |_, _, w, cx| paint(&state, &letters, style, &echoes, w, cx),
+        move |_, _, w, cx| paint(&state, &letters, style, &echoes, &names, w, cx),
     )
     .absolute()
     .inset_0()
@@ -633,6 +655,7 @@ fn paint(
     letters: &Letters,
     style: Style,
     echoes: &Echoes,
+    names: &[Range<usize>],
     w: &mut Window,
     cx: &App,
 ) {
@@ -641,7 +664,7 @@ fn paint(
     let selections = editor.selections();
     let hovered = editor.hover_popover().map(|hover| &hover.symbol_range);
     let is_empty = selections.iter().all(|(range, _)| range.is_empty());
-    if is_empty && !find.is_active() && hovered.is_none() {
+    if is_empty && !find.is_active() && hovered.is_none() && names.is_empty() {
         return;
     }
     let Some(layout) = guide_layer::Layout::new(editor, letters, w) else {
@@ -677,6 +700,7 @@ fn paint(
         let composed = usize::from(editor.is_composing());
         let selected = selected.skip(composed).filter(|range| !range.is_empty());
         rows.paint_all(selected, look, w);
+        rows.paint_names(names, linked_ink(cx), w);
     });
 }
 

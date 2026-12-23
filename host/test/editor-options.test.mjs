@@ -132,6 +132,7 @@ test('typing settings have the defaults of VS Code', async t => {
     autoClosingComments: 'languageDefined', autoClosingOvertype: 'auto', autoClosingDelete: 'auto',
     autoSurround: 'languageDefined', useTabStops: true, stickyTabStops: false,
     tabFocusMode: false, trimAutoWhitespace: true, trimWhitespaceOnDelete: false,
+    linkedEditing: false, renameOnType: false,
   };
   const p = project(t);
   mkdirSync(join(p.root, '.vscode'));

@@ -157,6 +157,7 @@ pub(in crate::workbench) struct Keys {
     swapped: bool,
     multiple: bool,
     anchor: bool,
+    linked: bool,
     dirty: bool,
     pinned: bool,
     preview: bool,
@@ -228,6 +229,9 @@ impl Keys {
             anchor: tab
                 .and_then(Tab::editor)
                 .is_some_and(|editor| wb.selection_anchor(editor).is_some()),
+            linked: tab
+                .and_then(Tab::editor)
+                .is_some_and(|editor| !wb.linked_names(editor).is_empty()),
             dirty: tab.is_some_and(Tab::dirty),
             pinned: wb.groups.is_pinned(wb.active),
             preview: wb.groups.is_preview(wb.active),
@@ -294,6 +298,7 @@ impl Keys {
             "multiCursorModifier" => return Some("altKey"),
             "editorHasMultipleSelections" => self.multiple,
             "selectionAnchorSet" => self.anchor,
+            "LinkedEditingInputVisible" => self.linked,
             "editorIsOpen" => self.scheme.is_some() || self.diff,
             "editorReadonly" | "activeEditorIsReadonly" => self.diff || self.readonly,
             "activeEditorCanToggleReadonly" => self.scheme.as_deref() == Some("file"),

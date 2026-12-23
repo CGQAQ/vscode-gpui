@@ -148,6 +148,7 @@ impl Workbench {
             || id.starts_with("workbench.statusBar.")
             || keys::list_only(id)
             || completions::keys::list_only(id)
+            || id == linked_editing::CANCEL
             || explorer::compact(id).is_some()
             || !self.partial_available(id)
             || !self.merge_available(id)

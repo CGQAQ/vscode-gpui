@@ -14,7 +14,6 @@ const asRange = r => ({
   end: { line: r.endLineNumber - 1, character: r.endColumn - 1 },
 });
 const providerCommands = new Map([
-  ['editor.action.linkedEditing', 'linkedEditing'],
   ['_executeHoverProvider', 'hover'], ['_executeDefinitionProvider', 'definition'],
   ['_executeImplementationProvider', 'implementation'], ['_executeTypeDefinitionProvider', 'typeDefinition'],
   ['_executeDeclarationProvider', 'declaration'], ['_executeReferenceProvider', 'references'],
@@ -143,7 +142,6 @@ export function createLanguage({
   async function runApi(id, args) {
     const feature = api.get(id);
     if (feature === 'hierarchies') return hierarchies.execute(id, ...args);
-    if (feature === 'linkedEditing') return editorProviders.linkedEditing();
     if (feature === 'workspaceSymbols') return workspaceSymbols.execute(...args);
     const [resource] = args;
     const provider = families[feature];
@@ -283,5 +281,6 @@ export function createLanguage({
       if (lookup && (id != null || current())) send(reply);
     }
   }
-  return { services, unregister, hierarchies, renameSuggestions, language, cancelLookup, invalidateLookup, api, runApi, actionProviders, apiQueries };
+  const { linkedEditing } = editorProviders;
+  return { services, unregister, hierarchies, renameSuggestions, linkedEditing, language, cancelLookup, invalidateLookup, api, runApi, actionProviders, apiQueries };
 }

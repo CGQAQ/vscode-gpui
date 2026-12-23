@@ -575,6 +575,12 @@ async function execute(id, args = [], current) {
   if (id === 'workbench.action.terminal.showQuickFixes') return terminals.quickFixes();
   if (id === 'workbench.action.terminal.newWithProfile') return terminals.chooseProfile();
   if (tasks.commands.has(id)) return tasks.commands.get(id)(args[0]);
+  if (id === 'editor.action.linkedEditing' && args[0]?.[0]?.scheme === 'file' && args[0][1]?.lineNumber) {
+    const [resource, { lineNumber, column }] = args[0];
+    const selection = { startLineNumber: lineNumber, startColumn: column, endLineNumber: lineNumber, endColumn: column };
+    await docs.open(URI.revive(resource), true, { selection });
+    args = [];
+  }
   // An extension that registers the same name takes its place.
   if (nativeCommands.has(id) && !commands.has(id)) {
     // A URI computes its file path only when someone asks for it.
@@ -662,7 +668,7 @@ const services = {
       'editor.action.formatDocument', 'editor.action.formatSelection', 'editor.action.formatChanges', 'editor.action.format', 'workbench.action.editor.changeEOL', 'workbench.action.editor.changeEncoding',
       ...indentationCommands, ...cursorCommands, ...movementCommands, ...editorPickers, ...editorZoom, ...whitespaceCommands, ...editorViewCommands,
       ...foldingCommands, ...hierarchyCommands,
-      'editor.action.linkedEditing', 'editor.action.openLink',
+      'editor.action.openLink',
       'editor.action.pasteAs', 'editor.action.pasteAsText',
       ...lineCommands, ...editorCommands, ...nativeCommands, 'workbench.action.files.saveAll', 'tab', 'workbench.action.quickOpen',
       ...debug.commands.keys(), 'workbench.action.gotoSymbol', 'workbench.action.showAllSymbols', 'workbench.action.reopenClosedEditor',
@@ -873,6 +879,8 @@ const events = {
   runDocumentLink(event) { dispatch(docs.documentLinks.run(event)); },
   documentHighlights(event) { dispatch(docs.documentHighlights.request(event)); },
   dismissDocumentHighlights: docs.documentHighlights.dismiss,
+  linkedEditing(event) { dispatch(docs.linkedEditing.request(event)); },
+  dismissLinkedEditing: docs.linkedEditing.dismiss,
   documentColors(event) { dispatch(docs.documentColors.request(event)); },
   dismissDocumentColors: docs.documentColors.dismiss,
   semanticTokens(event) { dispatch(docs.semanticTokens.request(event)); },

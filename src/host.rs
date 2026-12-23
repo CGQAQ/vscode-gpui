@@ -147,6 +147,14 @@ pub struct Highlight {
     pub end: Pos,
 }
 
+/// Names that change together, and how one looks if it is not a word.
+#[derive(Debug, Deserialize)]
+pub struct LinkedNames {
+    pub session: u64,
+    pub ranges: Vec<TextRange>,
+    pub word: Option<PatternSource>,
+}
+
 #[derive(Debug, Copy, Clone, Deserialize)]
 pub struct TextRange {
     pub start: Pos,
@@ -1567,6 +1575,10 @@ pub enum Event {
     NavigateHighlight {
         previous: bool,
     },
+    LinkedEditingProviders {
+        enabled: bool,
+    },
+    LinkedEditing(LinkedNames),
     DocumentHighlights {
         session: u64,
         path: PathBuf,

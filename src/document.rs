@@ -108,7 +108,7 @@ mod tracked;
 pub use before::Before;
 pub use eol::EolHistory;
 pub use marks::{Cursors, Marks};
-pub use tracked::{Ranges, Span, Tracked};
+pub use tracked::{Ranges, Span, Tracked, splice};
 
 impl Document {
     pub fn tab_id(&self) -> String {

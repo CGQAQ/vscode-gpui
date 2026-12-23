@@ -453,6 +453,14 @@ exports.activate = context => {
           .filter(ref => options.includeDeclaration || !ref.isDefinition).map(forDocument(doc).location).filter(Boolean);
       },
     }),
+    v.languages.registerLinkedEditingRangeProvider(selector, {
+      provideLinkedEditingRanges(doc, pos) {
+        const found = query('getLinkedEditingRangeAtPosition', doc, pos);
+        if (!found) return;
+        const word = found.wordPattern && new RegExp(found.wordPattern);
+        return new v.LinkedEditingRanges(found.ranges.map(span => spanRange(doc, span)), word);
+      },
+    }),
     v.languages.registerRenameProvider(selector, {
       prepareRename(doc, pos) {
         const info = query('getRenameInfo', doc, pos, preferences);

@@ -6,7 +6,7 @@ use super::{
 };
 use document::{Ranges, Tracked};
 use gpui::{App, EntityId, Global, Pixels, WeakEntity};
-use gpui_kit::component::input::{FoldRange, InputEditsEvent, Rope, RopeExt};
+use gpui_kit::component::input::{FoldRange, InputEdit, InputEditsEvent, Rope, RopeExt};
 use std::{collections::VecDeque, ops::Range};
 
 /// Which part of the text stays where it is on the screen.
@@ -24,21 +24,43 @@ pub(super) enum Keep {
     Line,
 }
 
-/// The edits of the latest change of an editor and the text they led to,
-/// until its document has them.
+/// The latest change of an editor, until its document has it.
+struct Change {
+    editor: EntityId,
+    edits: Tracked,
+    /// What the edits led to.
+    text: Rope,
+    /// A step was undone or redone.
+    is_replayed: bool,
+}
+
 #[derive(Default)]
-struct Trail(Option<(EntityId, Tracked, Rope)>);
+struct Trail(Option<Change>);
 impl Global for Trail {}
 
 /// Say how the text of an editor just changed, before the editor reports it.
 pub(super) fn note(editor: &Entity<EditorState>, edits: Tracked, cx: &mut App) {
     pairs::follow(editor, &edits, false, cx);
-    leave(editor, edits, cx);
+    leave(editor, edits, false, cx);
 }
 
-fn leave(editor: &Entity<EditorState>, edits: Tracked, cx: &mut App) {
+fn leave(editor: &Entity<EditorState>, edits: Tracked, is_replayed: bool, cx: &mut App) {
     let text = editor.read(cx).text().clone();
-    cx.set_global(Trail(Some((editor.entity_id(), edits, text))));
+    cx.set_global(Trail(Some(Change {
+        editor: editor.entity_id(),
+        edits,
+        text,
+        is_replayed,
+    })));
+}
+
+/// Whether the change that a document has not taken yet comes from undoing or
+/// redoing a step.
+pub(super) fn is_replayed(editor: &Entity<EditorState>, cx: &mut App) -> bool {
+    let trail = &cx.default_global::<Trail>().0;
+    trail
+        .as_ref()
+        .is_some_and(|change| change.editor == editor.entity_id() && change.is_replayed)
 }
 
 /// Whether the edits that led to a text are known already. The editor reports
@@ -46,8 +68,8 @@ fn leave(editor: &Entity<EditorState>, edits: Tracked, cx: &mut App) {
 fn is_noted(editor: &Entity<EditorState>, event: &InputEditsEvent, cx: &mut App) -> bool {
     let trail = &cx.default_global::<Trail>().0;
     let last = event.edits().last().map(|(_, text)| text);
-    trail.as_ref().is_some_and(|(id, _, text)| {
-        *id == editor.entity_id() && last.is_some_and(|last| is_same(last, text))
+    trail.as_ref().is_some_and(|change| {
+        change.editor == editor.entity_id() && last.is_some_and(|last| is_same(last, &change.text))
     })
 }
 
@@ -178,7 +200,8 @@ fn settle(editor: &Entity<EditorState>, cx: &mut App) -> Option<(Tracked, decora
         let caret = state.text().offset_to_point(state.cursor()).row;
         before.folds.restore(state, &edits, Some(caret), cx);
     });
-    note(editor, edits.clone(), cx);
+    pairs::follow(editor, &edits, false, cx);
+    leave(editor, edits.clone(), true, cx);
     Some((edits, before.marks))
 }
 
@@ -186,14 +209,23 @@ fn settle(editor: &Entity<EditorState>, cx: &mut App) -> Option<(Tracked, decora
 pub(super) fn take(editor: &Entity<EditorState>, old: &str, new: &str, cx: &mut App) -> Tracked {
     let trail = cx.default_global::<Trail>().0.take();
     trail
-        .filter(|(id, edits, _)| *id == editor.entity_id() && edits.fits(old, new))
-        .map(|(_, edits, _)| edits)
+        .filter(|change| change.editor == editor.entity_id() && change.edits.fits(old, new))
+        .map(|change| change.edits)
         .unwrap_or_else(|| Tracked::between(old, new))
 }
 
 /// Several cursors edit from the last one to the first, or the other way
 /// around. Anything else has to be compared.
 fn reported(event: &InputEditsEvent) -> Option<Tracked> {
+    // After an input method the editor reports all of the text, which says
+    // nothing about the place.
+    let is_all = |(edit, text): &(InputEdit, Rope)| {
+        let is_replaced = edit.old_end_byte > 0 && edit.new_end_byte > 0;
+        is_replaced && edit.start_byte == 0 && edit.new_end_byte == text.len()
+    };
+    if event.edits().iter().any(is_all) {
+        return None;
+    }
     let edits = event.edits().iter().map(|(edit, _)| edit);
     let falls = edits
         .clone()
@@ -414,6 +446,7 @@ impl Workbench {
             });
         });
         blank::replay(editor, undo, w, cx);
+        self.replay_names(editor, undo, w, cx);
     }
 
     /// The same as a key handler, which leaves the key to the editor.
@@ -457,8 +490,10 @@ impl Workbench {
         }
         if let Some(edits) = reported(event) {
             pairs::follow(editor, &edits, true, cx);
-            leave(editor, edits, cx);
+            leave(editor, edits, false, cx);
         } else {
+            // What is known is about an earlier change.
+            cx.set_global(Trail(None));
             pairs::forget(editor, cx);
         }
     }

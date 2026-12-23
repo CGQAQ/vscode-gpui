@@ -118,6 +118,7 @@ impl Workbench {
             self.send(json!({"type":"blur"}));
         }
         self.refresh_highlights(true, cx);
+        self.relink_names(cx);
         self.sync_coverage(cx);
         self.quick_visit();
         self.note_place_later(cx);
@@ -537,6 +538,7 @@ impl Workbench {
                 this.note_place(locations::Cause::Move, cx);
                 this.check_smart_select(next);
                 this.refresh_highlights(false, cx);
+                this.follow_names(cx);
                 this.cancel_inline(false, cx);
                 this.note_input(cause, None, window, cx);
                 this.refresh_signature(None, window, cx);
@@ -621,11 +623,14 @@ impl Workbench {
         }
         let conversion = crlf.is_some_and(|value| value != doc.crlf);
         doc.crlf ^= doc.eol_history.text_changed(&doc.text, &text, conversion);
+        let is_replayed = tracked::is_replayed(&doc.editor, cx);
         doc.edits = tracked::take(&doc.editor, &doc.text, &text, cx);
         let spans = doc.edits.spans(&doc.text, &text);
         doc.marks.shift(&doc.edits);
-        doc.text = text;
+        let edits = doc.edits.clone();
+        let old = std::mem::replace(&mut doc.text, text);
         self.publish_change(ix, &spans, window, cx);
+        self.names_edited(ix, &old, &edits, is_replayed, window, cx);
     }
 
     // EOL-only changes use the same versioning, save and invalidation path
@@ -676,7 +681,8 @@ impl Workbench {
             self.reset_smart_select();
             self.dismiss_symbols(window, cx);
             self.cancel_inline(false, cx);
-            self.cancel_completion(cx);
+            // An open list looks at the new text itself.
+            self.note_input(completions::Cause::Edit, None, window, cx);
         }
         self.sync_diagnostics(cx);
         self.title(window);

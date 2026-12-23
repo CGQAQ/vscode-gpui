@@ -37,6 +37,25 @@ async function editor(t, setup = () => {}) {
   return { ...p, h, edit, ask, suggest, accept, signature, write };
 }
 
+test('built-in TypeScript links the names of JSX tags', async t => {
+  const { h, edit } = await editor(t);
+  const doc = edit('view.tsx', 'const view = <ul>\n  <Item.Row key="a">b</Item.Row>\n</ul>;', pos(1, 8));
+  const linked = async (line, character) => {
+    h.send({ type: 'linkedEditing', session: line * 100 + character, path: doc.path, version: doc.version, position: pos(line, character) });
+    const { ranges, word } = await h.next('linkedEditing');
+    if (ranges.length) assert.ok(new RegExp(`^${word}$`).test('Item.Row'));
+    return ranges;
+  };
+  assert.deepEqual(await linked(1, 8), [
+    { start: pos(1, 3), end: pos(1, 11) }, { start: pos(1, 23), end: pos(1, 31) },
+  ]);
+  assert.deepEqual(await linked(2, 4), [
+    { start: pos(0, 14), end: pos(0, 16) }, { start: pos(2, 2), end: pos(2, 4) },
+  ]);
+  assert.deepEqual(await linked(1, 14), []);
+  await h.stop();
+});
+
 test('built-in TypeScript sees disk imports, unsaved changes, CRLF and UTF-16 positions', async t => {
   const lib = '/** Sum two numbers */\r\nexport function add(a: number, b: number) { return a + b; }';
   const { root, h, edit, ask, signature } = await editor(t, write => write('math.ts', lib));

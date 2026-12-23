@@ -214,6 +214,32 @@ test('every cursor behind the same text gets the suggestion', async t => {
   await h.stop();
 });
 
+test('a suggestion replaces what typing added behind the cursor, but nothing further on', async t => {
+  const { h, edit, ask, accept } = await setup(t);
+  // The bracket that was closed on its own goes with the word.
+  edit('x b', pos(1));
+  await ask();
+  edit('x() b', pos(2), { spans: [{ start: 1, end: 1, length: 2 }] });
+  const closed = await accept('field');
+  assert.equal(closed.text, '{name} b');
+  h.result(closed, undefined, false);
+  // A name that changes with the one at the cursor is not part of it.
+  edit('<f></f>', pos(2));
+  await ask();
+  edit('<fi></fi>', pos(3), { spans: [{ start: 2, end: 2, length: 1 }, { start: 6, end: 6, length: 1 }] });
+  const linked = await accept('field');
+  assert.equal(linked.text, '<{name}></fi>');
+  assert.deepEqual(linked.position, pos(7));
+  h.result(linked, undefined, false);
+  // The same without knowing the edits.
+  edit('<f></f>', pos(2));
+  await ask();
+  edit('<fi></f>', pos(3));
+  edit('<fi></fi>', pos(3));
+  assert.equal((await accept('field')).text, '<{name}></fi>');
+  await h.stop();
+});
+
 test('a list can stay to try its other entries, and one command asks again', async t => {
   const { h, edit, ask, accept, id } = await setup(t);
   const doc = edit('f');

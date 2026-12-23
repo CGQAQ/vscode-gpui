@@ -208,6 +208,7 @@ impl Contributions {
                     || wb.console_key(&event.keystroke, window, cx)
                     // Tab accepts a visible suggestion or advances a snippet
                     // before an extension binding (e.g. Emmet) can claim it.
+                    || wb.names_key(&event.keystroke, window, cx)
                     || wb.inline_key(&event.keystroke, window, cx)
                     || wb.completion_key(&event.keystroke, window, cx)
                     || wb.signature_key(&event.keystroke, window, cx)

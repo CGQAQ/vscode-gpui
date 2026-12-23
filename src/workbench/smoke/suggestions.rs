@@ -34,12 +34,14 @@ pub(super) fn launch(root: &Path) -> Launch {
 const vscode = require('vscode');
 const { languages, window, CompletionItem, CompletionItemKind: Kind, CompletionItemTag, MarkdownString, SnippetString,
   SignatureHelp, SignatureInformation } = vscode;
+let asked = 0;
 const item = (label, kind, extra = {}) => Object.assign(new CompletionItem(label, kind), extra);
 const steps = Array.from({ length: 40 }, (_, n) => `${n + 1}. Wait for step *${n + 1}*`).join('\n');
 exports.activate = context => {
   context.subscriptions.push(
     languages.registerCompletionItemProvider('recipe', {
       async provideCompletionItems(doc, position) {
+        asked++;
         const line = doc.lineAt(position).text;
         if (line.startsWith('wait')) await new Promise(done => setTimeout(done, 1500));
         if (line.includes('.')) return ['flour', 'salt'].map(name => item(name, Kind.Property, { detail: 'grams' }));
@@ -52,7 +54,7 @@ exports.activate = context => {
           item('batter', Kind.Class, { insertText: new SnippetString('batter {\n\t$1\n}') }),
           item('berry', Kind.Color, { documentation: '#aa3366' }),
           item('bread.txt', Kind.File),
-          item('bowls', Kind.Folder),
+          item('bowls', Kind.Folder, { detail: 'asked ' + asked }),
           item('burnt', Kind.Variable, { tags: [CompletionItemTag.Deprecated] }),
         ];
       },
@@ -164,6 +166,18 @@ pub(super) async fn exercise(
     wait_for!(
         |app: &Workbench, _: &App| app.is_loaded("fixture.kitchen") && app.active_path().is_some()
     );
+
+    // More letters narrow the list. Nobody is asked for another one.
+    fresh(cx, 3);
+    key(cx, "b");
+    wait_for!(|app: &Workbench, _: &App| open(app) && suggested(app).len() == 7);
+    key(cx, "o");
+    view.read_with(cx, |app, _| {
+        assert!(open(app));
+        let bowls = app.completion.focused().unwrap();
+        assert_eq!(bowls.data.label, "bowls");
+        assert_eq!(bowls.data.detail.as_deref(), Some("asked 1"));
+    });
 
     // The list, its panel, and why a suggestion is where it is.
     fresh(cx, 3);

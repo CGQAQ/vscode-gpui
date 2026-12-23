@@ -100,7 +100,8 @@ impl Workbench {
                 ),
             html: enabled("codeGPUI.html.enabled", "CODE_GPUI_HTML_PROBE")
                 || enabled("codeGPUI.html.enabled", "CODE_GPUI_HTML_EMBEDDED_PROBE")
-                || enabled("codeGPUI.html.enabled", "CODE_GPUI_EMMET_PROBE"),
+                || enabled("codeGPUI.html.enabled", "CODE_GPUI_EMMET_PROBE")
+                || enabled("codeGPUI.html.enabled", "CODE_GPUI_LINKED_EDITING_PROBE"),
         }
     }
 
@@ -311,6 +312,8 @@ impl Workbench {
         self.refresh_document_links(cx);
         self.highlights.enabled = false;
         self.refresh_highlights(true, cx);
+        self.linked_editing.enabled = false;
+        self.relink_names(cx);
         self.dismiss_symbols(window, cx);
         self.reset_hierarchy(window, cx);
         self.last_tabs = None;
@@ -1054,6 +1057,11 @@ impl Workbench {
                 self.highlights.enabled = enabled;
                 self.refresh_highlights(true, cx);
             }
+            Event::LinkedEditingProviders { enabled } => {
+                self.linked_editing.enabled = enabled;
+                self.relink_names(cx);
+            }
+            Event::LinkedEditing(names) => self.receive_names(names, cx),
             Event::TriggerHighlight => self.request_highlights(None, cx),
             Event::NavigateHighlight { previous } => self.navigate_highlight(previous, cx),
             Event::DocumentHighlights {

@@ -12,7 +12,7 @@ const actions = ['none', 'indent', 'indentOutdent', 'outdent'];
 const short = (value, limit = 128) => typeof value === 'string' && value.isWellFormed() && value.length <= limit;
 const list = (value, limit = 256) => Array.isArray(value) && value.length <= limit ? value : undefined;
 
-function pattern(value) {
+export function pattern(value) {
   const source = typeof value === 'string' ? value : value?.pattern;
   const flags = typeof value === 'object' ? value?.flags ?? '' : '';
   if (!short(source, 8192) || !short(flags, 8)) return;

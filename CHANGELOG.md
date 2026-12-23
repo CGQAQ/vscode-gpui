@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.366.0
+
+Rename a tag by typing in it, and its partner changes along with it. Turn on `editor.linkedEditing` to do this in HTML, JSX and TSX files. A tint marks both names, and one Undo takes back both changes. The setting is off by default, as in VS Code. The [guide to editing](docs/line-commands.md#names-that-change-together) has the details.
+
+**Start Linked Editing** links two names once, without the setting. It used to select both and wait for Tab. Now you keep one cursor, and moving it out of the name is enough. The shortcut is Ctrl+Shift+F2, or ⇧⌘F2 on macOS.
+
+An open list of suggestions now stays open while you type a word. Before, every letter closed it and asked the extensions again.
+
 ## 0.365.0
 
 Extensions with their own icon in the activity bar now show it from the start, with the picture they chose. Before, the icon appeared after something opened one of their views, and every view had its own. The extension still starts only when you open a view that needs it.

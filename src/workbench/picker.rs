@@ -1156,6 +1156,7 @@ impl Workbench {
             }
             if active {
                 self.refresh_highlights(true, cx);
+                self.relink_names(cx);
             }
             cx.notify();
         }

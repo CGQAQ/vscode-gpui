@@ -145,6 +145,7 @@ fn main() -> Result<()> {
                         Some("SearchEditor")
                     } else if workbench::line_commands::is_command(id)
                         || workbench::editor_commands::handles(id)
+                        || id == workbench::linked_editing::START
                     {
                         // Match at the same depth as the editor's Enter binding.
                         Some("CodeTextEditor > Input")

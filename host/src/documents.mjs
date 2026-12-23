@@ -591,6 +591,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     // notification resolves. Their coordinates belong to this new snapshot.
     const snapshot = diffDocuments.take(path);
     docs.set(path, event);
+    if (prev) completions.changed(path, () => modelChanges(prev, event, spans));
     if (changedLanguage && path === active) languageStatus.select(event);
     invalidateQueries();
     if (!prev && (!snapshot || snapshot.version >= version)) {
@@ -920,7 +921,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     return (await request({ type: 'workspaceEdit', changes })).ok;
   }
 
-  const { language, cancelLookup, invalidateLookup, services, unregister, hierarchies, renameSuggestions, api, runApi, actionProviders, apiQueries } = createLanguage({
+  const { language, cancelLookup, invalidateLookup, services, unregister, hierarchies, renameSuggestions, linkedEditing, api, runApi, actionProviders, apiQueries } = createLanguage({
     ...context, request, execute, open, virtual, applyEdits, background, workspaceSymbols, formatting, edit, selections, sameSelections,
   });
   const transfers = createTransferEdits({ folders, ...context, request, applyEdits, selections, sameSelections, endpoints, versionsOfDocuments });
@@ -959,7 +960,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     documentColors,
     semanticTokens,
     folding, codeLenses,
-    selectionRanges, inlayHints, documentHighlights, documentLinks, insertSnippet, language, cancelLookup, hierarchies, renameSuggestions, api, runApi,
+    selectionRanges, inlayHints, documentHighlights, documentLinks, insertSnippet, language, cancelLookup, hierarchies, renameSuggestions, linkedEditing, api, runApi,
     cancelQueries() {
       cancelLookup();
       saves.shutdown();

@@ -268,6 +268,8 @@ export const probes = [
     'Verified automatic and manual rename suggestions, typed names, Escape, navigation and mouse acceptance.'],
   ['editor', 'SELECTING', 'smoke/selecting.rs',
     'Verified how selections, repeated text and found text look, dragging text, line numbers, double and middle clicks, column selection, cursor keys and limits.'],
+  ['editor', 'LINKED_EDITING', 'smoke/linked_editing.rs',
+    'Verified tag names that change together while typing, their undo steps, suggestions, input methods, the command and Escape.'],
   ['editor', 'TAB_FOCUS', 'smoke/tab_focus.rs',
     'Verified Tab that moves the focus out of editors, cells, separate windows and terminals, its setting, and Tab in a shell.'],
   ['editor', 'TAB_STOPS', 'smoke/stops.rs',

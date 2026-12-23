@@ -3,7 +3,7 @@ import { URI } from 'vs/base/common/uri.js';
 import { Position } from 'vs/editor/common/core/position.js';
 import { Range } from 'vs/editor/common/core/range.js';
 import { inlineHints } from './debug/inline-values.mjs';
-import { EditPositions } from './text-edits.mjs';
+import { createLinkedEditing } from './linked-editing.mjs';
 import { documentSettings } from './settings.mjs';
 
 const valuesCommand = '_executeInlineValueProvider';
@@ -11,31 +11,12 @@ const formatCommand = '_executeFormatOnTypeProvider';
 const linkedCommand = '_executeLinkedEditingProvider';
 const none = CancellationToken.None;
 
-// Reuse the editor's linked snippet fields for manual linked editing. The
-// buffer is unchanged. Tab leaves all mirrors at the original symbol's end.
-function linkedStops(text, ranges, position) {
-  if (!ranges || ranges.length < 2 || ranges.length > 511) return;
-  const positions = new EditPositions(text.replace(/\r\n/g, '\n'));
-  const caret = positions.offset(position.lineNumber, position.column);
-  const stops = ranges.map(range => ({
-    index: 1,
-    start: positions.offset(range.startLineNumber, range.startColumn),
-    end: positions.offset(range.endLineNumber, range.endColumn),
-  })).sort((a, b) => a.start - b.start);
-  const original = stops.find(s => s.start <= caret && caret <= s.end);
-  if (!original) return;
-  const word = positions.text.slice(original.start, original.end);
-  if (!word || word.includes('\n') || stops.some(({ start, end }, i) =>
-    (i && stops[i - 1].end >= start) || positions.text.slice(start, end) !== word)) return;
-  return [...stops, { index: 0, start: original.end, end: original.end }];
-}
-
 export function createEditorProviders(context) {
-  const { ext, docs, activate, providers, active, configuration, edit, request, send, inlayHints } = context;
+  const { ext, docs, activate, providers, active, configuration, edit, send, inlayHints } = context;
   const features = ext.ExtHostLanguageFeatures;
   const values = new Map(), events = new Map();
   const formatters = new Map(), triggers = new Map();
-  const linked = new Map();
+  const linkedEditing = createLinkedEditing({ ext, docs, activate, providers, send });
   let pending, revision = 0;
 
   function fresh(doc) {
@@ -69,39 +50,6 @@ export function createEditorProviders(context) {
       return [];
     }
   });
-
-  async function linkedRanges(doc, pos) {
-    for (const handle of providers(linked, doc)) {
-      try {
-        const result = await features.$provideLinkedEditingRanges(handle, URI.file(doc.path), pos, none);
-        if (!fresh(doc)) return;
-        if (result?.ranges.length && linked.has(handle)) return result;
-      } catch (error) {
-        console.warn(error);
-      }
-    }
-  }
-
-  async function linkedEditing() {
-    const doc = docs.get(active());
-    const unavailable = () => send({ type: 'message', level: 'info', text: 'No linked ranges at this position.' });
-    if (!doc) return unavailable();
-    const caret = doc.activePosition ?? { line: 0, character: 0 };
-    const anchor = doc.anchor ?? caret;
-    const pos = new Position(caret.line + 1, caret.character + 1);
-    const same = (a, b) => a.line === b?.line && a.character === b.character;
-    const current = () => active() === doc.path && fresh(doc)
-      && same(caret, docs.get(doc.path).activePosition ?? { line: 0, character: 0 })
-      && same(anchor, docs.get(doc.path).anchor ?? caret);
-    await Promise.all([activate('onLanguage:' + doc.languageId), activate('onLanguage')]);
-    if (!current()) return;
-    const result = await linkedRanges(doc, pos);
-    if (!current()) return;
-    const tabstops = linkedStops(doc.text, result?.ranges, pos);
-    if (!tabstops) return unavailable();
-    const selection = { before: [anchor, caret], after: [anchor, caret] };
-    await request({ type: 'edit', path: doc.path, version: doc.version, text: doc.text, selection, tabstops });
-  }
 
   async function format(doc, pos, ch, options, token) {
     const [handle] = providers(formatters, doc);
@@ -146,7 +94,7 @@ export function createEditorProviders(context) {
 
   return {
     services: {
-      $registerLinkedEditingRangeProvider(handle, selector) { linked.set(handle, selector); },
+      $registerLinkedEditingRangeProvider: linkedEditing.register,
       $registerOnTypeFormattingSupport(handle, selector, characters) {
         formatters.set(handle, selector);
         triggers.set(handle, characters);
@@ -164,7 +112,7 @@ export function createEditorProviders(context) {
       },
     },
     unregister(handle) {
-      linked.delete(handle);
+      linkedEditing.unregister(handle);
       formatters.delete(handle);
       triggers.delete(handle);
       if (values.delete(handle)) {
@@ -180,7 +128,7 @@ export function createEditorProviders(context) {
       await Promise.all([activate('onLanguage:' + doc.languageId), activate('onLanguage')]);
       if (!fresh(doc)) return id === formatCommand ? undefined : [];
       if (id === valuesCommand) return inlineValues(doc, ...args);
-      if (id === linkedCommand) return linkedRanges(doc, ...args);
+      if (id === linkedCommand) return linkedEditing.find(doc, ...args);
       return format(doc, args[0], args[1], args[2], none);
     },
   };

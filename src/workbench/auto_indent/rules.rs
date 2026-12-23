@@ -201,6 +201,11 @@ impl Rules {
         self.word.as_ref()?.word_at(line, column)
     }
 
+    /// Whether a text is nothing but one word.
+    pub(in crate::workbench) fn is_word(&self, text: &str) -> bool {
+        text.is_empty() || self.word.as_ref().is_none_or(|word| word.covers(text))
+    }
+
     /// Every word of a line, in UTF-16 units.
     pub(in crate::workbench) fn words(&self, line: &str) -> Vec<Range<usize>> {
         self.word.as_ref().map_or(vec![], |word| word.words(line))

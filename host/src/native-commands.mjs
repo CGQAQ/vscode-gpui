@@ -127,6 +127,6 @@ export const nativeCommands = new Set([
   'acceptSelectedSuggestion', 'acceptSelectedSuggestionOnEnter', 'acceptAlternativeSelectedSuggestion', 'hideSuggestWidget',
   'selectNextSuggestion', 'selectNextPageSuggestion', 'selectLastSuggestion', 'selectPrevSuggestion', 'selectPrevPageSuggestion',
   'selectFirstSuggestion', 'focusSuggestion', 'focusAndAcceptSuggestion', 'toggleSuggestionDetails', 'toggleExplainMode',
-  'toggleSuggestionFocus', 'suggestWidgetCopy', 'insertBestCompletion', 'insertNextSuggestion', 'insertPrevSuggestion',
+  'toggleSuggestionFocus', 'suggestWidgetCopy', 'editor.action.linkedEditing', 'cancelLinkedEditingInput', 'insertBestCompletion', 'insertNextSuggestion', 'insertPrevSuggestion',
   'insertSnippet', 'editor.action.resetSuggestSize',
 ]);

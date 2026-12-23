@@ -658,6 +658,12 @@ impl Pattern {
             .is_some()
     }
 
+    /// Whether the first match is all of a text.
+    pub fn covers(&self, text: &str) -> bool {
+        let units = units(text, self.flags);
+        self.find(&mut self.start(&units), 0) == Some(0..units.len())
+    }
+
     fn start<'a>(&self, text: &'a [u32]) -> Run<'a> {
         Run {
             text,

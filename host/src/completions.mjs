@@ -4,6 +4,8 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { fuzzyScore } from 'vs/base/common/filters.js';
+import { Position } from 'vs/editor/common/core/position.js';
+import { PositionOffsetTransformer } from 'vs/editor/common/core/text/positionToOffset.js';
 import { CompletionItemInsertTextRule as Rule, CompletionItemKind, CompletionItemTag, CompletionTriggerKind } from 'vs/editor/common/languages.js';
 import { SnippetParser } from 'vs/editor/contrib/snippet/browser/snippetParser.js';
 import { completionEdit } from './completion-edit.mjs';
@@ -18,6 +20,7 @@ const patience = 300, slow = Symbol('slow');
 const start = { line: 0, character: 0 };
 const triggerSuggest = 'editor.action.triggerSuggest';
 const equal = (a, b) => a.line === b.line && a.character === b.character;
+const offsetAt = (text, { line, character }) => new PositionOffsetTransformer(text).getOffset(new Position(line + 1, character + 1));
 const text = (value, length) => typeof value === 'string' && value ? value.slice(0, length).toWellFormed() : undefined;
 
 // The columns of an entry, or nothing if it does not fit its line. Like Code
@@ -155,8 +158,11 @@ export function createCompletions({ ext, docs, active, activate, providers, requ
       cancel();
       list = own;
     }
-    const state = current = { session, source: new CancellationTokenSource() };
-    const token = state.source.token, line = lineAt(doc.text, position.line);
+    const line = lineAt(doc.text, position.line);
+    // The letter behind the cursor, to notice text that typing adds before it.
+    const behind = { at: position.character < line.length ? offsetAt(doc.text, position) : undefined };
+    const state = current = { session, path, behind, source: new CancellationTokenSource() };
+    const token = state.source.token;
     const lists = [];
     try {
       // Generic providers such as Emmet can still be registering when a
@@ -195,8 +201,7 @@ export function createCompletions({ ext, docs, active, activate, providers, requ
       own.lists = own.lists.filter(item => !old.includes(item));
       release(own, old);
       own.line = position.line;
-      // What is behind the cursor, to notice text that typing added there.
-      own.suffix = line.length - position.character;
+      own.behind = behind;
       send({ type: 'completions', session, path, version, items });
     } finally {
       state.source.dispose();
@@ -258,7 +263,9 @@ export function createCompletions({ ext, docs, active, activate, providers, requ
       const doc = fresh();
       if (!doc || position.line !== own.line) return;
       const replace = (settingsOf(doc)('editor.suggest.insertMode') === 'replace') !== (alternative === true);
-      const added = Math.max(0, lineAt(doc.text, position.line).length - position.character - own.suffix);
+      const { at } = own.behind;
+      const added = at === undefined ? lineAt(doc.text, position.line).length - position.character
+        : Math.max(0, at - offsetAt(doc.text, position));
       const edit = completionEdit({
         text: doc.text, path, item, snippetContext, clipboard, asked: { line: position.line, character: asked },
         selections: [[anchor, position], ...doc.secondary ?? []],
@@ -311,6 +318,18 @@ export function createCompletions({ ext, docs, active, activate, providers, requ
     complete, accept, cancel, details,
     execute: createCompletionApi({ features, docs, activate, gather, resolvable }),
     dismiss({ session }) { if (!current || current.session <= session) cancel(); },
+    // Other places can change with the one that has the cursor.
+    changed(path, changes) {
+      const all = [current, list, kept].filter(own => own?.path === path).map(own => own.behind);
+      const marks = new Set(all.filter(mark => mark?.at !== undefined));
+      if (!marks.size) return;
+      for (const { rangeOffset: first, rangeLength: length, text } of changes()) {
+        for (const mark of marks) {
+          if (first + length <= mark.at) mark.at += text.length - length;
+          else if (first < mark.at) mark.at = Math.min(mark.at, first + text.length);
+        }
+      }
+    },
     invalidate() {
       report();
       // Nobody needs the details for an edit that no longer fits.

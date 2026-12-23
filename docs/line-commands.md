@@ -73,6 +73,18 @@ This differs from VS Code in two ways.
 
 A closing bracket is not added if one [without a partner](brackets.md) already follows. Pasted lines keep their indentation unless you turn on `editor.autoIndentOnPaste`. The [guide to copy and paste](copying.md#indent-pasted-code) explains it.
 
+## Names that change together
+
+The names in an opening tag and its closing tag belong together. Turn on `editor.linkedEditing`, and typing in one of them changes the other too. This works in HTML, JSX and TSX files, and in other languages if an extension supports it.
+
+A tint marks both names while the cursor is in one of them. One Undo takes back what you typed in both. Suggestions and input methods change both names too.
+
+The names stay linked until the cursor leaves them, or you type something that can't be part of a name, such as a space. Press Escape to stop earlier.
+
+To link names only once, leave the setting off, put the cursor in a name and run **Start Linked Editing**, Ctrl+Shift+F2 or ⇧⌘F2 on macOS.
+
+You need a saved file and a single cursor. Separate windows and notebook cells don't link names yet. Themes set the tint with `editor.linkedEditingBackground`.
+
 ## Cursors and selections
 
 | Command | macOS | Windows |

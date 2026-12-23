@@ -1044,6 +1044,12 @@ const SETTINGS: &[Setting] = &[
         values: &["true", "false"],
     },
     Setting {
+        key: "editor.linkedEditing",
+        title: "Editor · Linked Editing",
+        help: "Change names that belong together while typing, such as an opening and closing tag.",
+        values: &["true", "false"],
+    },
+    Setting {
         key: "editor.trimAutoWhitespace",
         title: "Editor · Trim Auto Whitespace",
         help: "Remove the indentation the editor added to a line if you type nothing there.",
