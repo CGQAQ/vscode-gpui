@@ -1222,6 +1222,8 @@ pub enum Event {
     ScmGutter {
         session: u64,
         ranges: Option<Vec<[usize; 4]>>,
+        label: Option<String>,
+        original: Option<String>,
     },
     NavigateScmChange {
         previous: bool,

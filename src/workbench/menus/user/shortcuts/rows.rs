@@ -109,7 +109,7 @@ pub(in crate::workbench::menus::user) fn extra_keys(
 /// Keys that work in a list or in a mode only. Elsewhere they mean something
 /// else, so removing one of them must not take that away.
 fn list_keys(os: OperatingSystem) -> impl Iterator<Item = (&'static str, &'static str)> {
-    use crate::workbench::{completions, hovers, linked_editing, quick_access};
+    use crate::workbench::{completions, hovers, linked_editing, quick_access, quick_diff};
     quick_access::keys::keys(os)
         .chain(completions::keys::keys(os))
         .chain(hovers::keys::keys(os))
@@ -117,6 +117,7 @@ fn list_keys(os: OperatingSystem) -> impl Iterator<Item = (&'static str, &'stati
         .chain(crate::workbench::selecting::COLUMN_KEYS.iter().copied())
         .chain(crate::workbench::parts::STATUS_KEYS)
         .chain(linked_editing::KEYS)
+        .chain(quick_diff::KEYS)
 }
 
 pub(super) fn key_text(strokes: &[KeybindingKeystroke], os: OperatingSystem) -> String {

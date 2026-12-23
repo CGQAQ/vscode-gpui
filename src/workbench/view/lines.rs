@@ -105,6 +105,15 @@ impl Lines {
         self.folding && self.controls != Controls::Never
     }
 
+    /// Two columns of numbers in place of its own, and nothing to fold.
+    pub(super) fn for_comparison(self, digits: usize) -> Self {
+        Self {
+            least: digits,
+            folding: false,
+            ..self
+        }
+    }
+
     /// What VS Code always uses in the cells of a notebook.
     pub(in crate::workbench) fn in_cell(self) -> Self {
         Self {

@@ -1,4 +1,5 @@
 mod activity_bar;
+mod change_marks;
 pub(super) mod comment_gutter;
 mod comment_threads_view;
 pub(super) mod cursor_layer;
@@ -28,6 +29,7 @@ mod panel;
 pub(super) mod pointer;
 pub(super) mod preferences;
 mod problem_list;
+mod quick_diff;
 mod quick_rows;
 mod repl;
 mod replace_review;
@@ -2499,6 +2501,7 @@ impl Render for Workbench {
         self.sync_search_marks(cx);
         self.sync_output(window, cx);
         self.sync_gutters(cx);
+        self.sync_quick_diff(window, cx);
         self.sync_folding(window, cx);
         self.sync_sticky(cx);
         self.sync_lenses(cx);

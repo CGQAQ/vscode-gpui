@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.374.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.375.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -36,8 +36,8 @@ The protocol totals above say what an extension can call. They don't cover every
 <!-- parity:start -->
 | Code OSS 1.150.0 | Known by name | Missing |
 | --- | ---: | ---: |
-| Commands | 668/1587 (42.1%) | 919 |
-| Settings | 428/905 (47.3%) | 477 |
+| Commands | 670/1587 (42.2%) | 917 |
+| Settings | 433/905 (47.8%) | 472 |
 <!-- parity:end -->
 
 Known means this editor refers to the name. The behavior can still differ, and some workflows here use other names. The gap is large, so the [next milestones](#next-milestones) start with the parts used most while editing. Run `npm run parity --prefix host` to update the table and the [list of missing names](host/protocol/parity.md).
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.375** · [Compare a changed line](docs/changed-lines.md) with its old text right below it, go from change to change, and stage or undo just this one.
 - [x] **0.374** · [Filter extensions](docs/extensions.md#filters) with the words and menus of VS Code, and see which ones have an update.
 - [x] **0.373** · [Arrange the window](docs/window.md#arrange-the-window) from one list: move the side bars, the activity bar and the panel, or give the panel all the room.
 - [x] **0.372** · [Find and replace](docs/find.md) in an editor with regular expressions, whole words, a selection, preserved case and the settings of VS Code.

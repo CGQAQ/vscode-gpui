@@ -477,6 +477,9 @@ export async function setup(workspace, roots, report) {
     'notebook.output.fontFamily': '', 'notebook.output.fontSize': 0, 'notebook.output.lineHeight': 0,
     'notebook.markup.fontFamily': '', 'notebook.markup.fontSize': 0, 'notebook.markdown.lineHeight': 0,
     'scm.inputFontFamily': 'default', 'scm.inputFontSize': 13,
+    'scm.diffDecorations': 'all', 'scm.diffDecorationsGutterWidth': 3, 'scm.diffDecorationsGutterVisibility': 'always',
+    'scm.diffDecorationsGutterAction': 'diff', 'scm.diffDecorationsGutterPattern': { added: false, modified: true },
+    'scm.diffDecorationsIgnoreTrimWhitespace': 'false',
   });
   defaults['editor.guides.indentation'] = true;
   defaults['editor.stickyScroll.enabled'] = true;

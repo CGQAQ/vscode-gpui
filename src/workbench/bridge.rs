@@ -464,7 +464,12 @@ impl Workbench {
                     Self::reveal_editor(&doc.editor, start, end, kind, cx);
                 }
             }
-            Event::ScmGutter { session, ranges } => self.receive_scm_gutter(session, ranges, cx),
+            Event::ScmGutter {
+                session,
+                ranges,
+                label,
+                original,
+            } => self.receive_scm_gutter(session, ranges, label, original, cx),
             Event::NavigateScmChange { previous } => self.navigate_scm_change(previous, cx),
             Event::Decorations { update } => self.decorate(update, cx),
             Event::FileDecorationProviders { enabled } => {

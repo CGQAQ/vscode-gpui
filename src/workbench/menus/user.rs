@@ -164,6 +164,7 @@ pub(in crate::workbench) struct Keys {
     // The slot of the active editor and the size of its group.
     slot: Option<(usize, usize)>,
     group: String,
+    changes: String,
     last_group: bool,
     // Whether Go Back and similar commands lead anywhere.
     navigation: Vec<(&'static str, bool)>,
@@ -247,12 +248,14 @@ impl Keys {
                 slot.map(|slot| (slot, strip.len()))
             },
             group: (wb.groups.focused() + 1).to_string(),
+            changes: wb.marked_changes().to_string(),
             last_group: wb.groups.focused() + 1 == wb.groups.len(),
             navigation: (wb.find_context(window, cx))
                 .chain(wb.navigation_context())
                 .chain(wb.part_context(window, cx))
                 .chain(wb.search_context(window, cx))
                 .chain(wb.comparison_context())
+                .chain(wb.quick_diff_context())
                 .collect(),
             diff: wb.diff_uri().is_some(),
             snippet: doc.is_some_and(|d| d.snippet.is_some()),
@@ -328,6 +331,7 @@ impl Keys {
             "activeEditorIsFirstInGroup" => self.slot.is_some_and(|(slot, _)| slot == 0),
             "activeEditorIsLastInGroup" => self.slot.is_some_and(|(slot, size)| slot + 1 == size),
             "activeEditorGroupIndex" => return Some(&self.group),
+            "quickDiffDecorationCount" => return Some(&self.changes),
             "activeEditorGroupLast" => self.last_group,
             "activeEditorIsUntitled" => self.scheme.as_deref() == Some("untitled"),
             "editorLangId" | "resourceLangId" => return Some(self.lang.as_deref().unwrap_or("")),

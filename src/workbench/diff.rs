@@ -59,6 +59,10 @@ impl Prepared {
     pub(super) fn line_changes(&self) -> Vec<[usize; 4]> {
         self.0.line_changes()
     }
+
+    pub(super) fn selection(self, change: usize) -> Option<Selection> {
+        Selection::whole(Arc::new(self.0), change)
+    }
 }
 
 pub(super) struct DiffEditor {

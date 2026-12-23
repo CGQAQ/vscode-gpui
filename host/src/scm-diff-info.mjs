@@ -12,7 +12,7 @@ function legacy([a, b, c, d]) {
 }
 
 const computer = new DefaultLinesDiffComputer();
-function changes(before, after) {
+function changes(before, after, ignoreTrimWhitespace = false) {
   // Automatic computation runs in the extension host. Keep it bounded and
   // decline partial results when the upstream diff algorithm times out.
   if (before.length + after.length > 2 * 1024 * 1024) return;
@@ -22,7 +22,7 @@ function changes(before, after) {
     for (const _ of value.matchAll(/\r\n?|\n/g)) if (++count > 100_000) return;
   }
   const result = computer.computeDiff(before.split(/\r\n?|\n/), after.split(/\r\n?|\n/),
-    { maxComputationTimeMs: 100, ignoreTrimWhitespace: false, computeMoves: false });
+    { maxComputationTimeMs: 100, ignoreTrimWhitespace, computeMoves: false });
   if (result.hitTimeout) return;
   return result.changes.map(({ original: a, modified: b }) =>
     [a.startLineNumber, a.endLineNumberExclusive, b.startLineNumber, b.endLineNumberExclusive]);
@@ -32,6 +32,8 @@ export function createDiffInformation({ ext, docs, diff, choices, watchEditors, 
   const observers = new Map();
   const jobs = new Map();
   const gutters = new Map();
+  // The original that the native side already has for each of these files.
+  const originals = new Map();
   let generation = 0;
 
   // An editor can show a comparison alongside a normal view of the same
@@ -61,7 +63,7 @@ export function createDiffInformation({ ext, docs, diff, choices, watchEditors, 
         const before = cached?.text ?? await diff.source(original);
         if (!valid() || token.isCancellationRequested) return;
         const lines = changes(before, doc.text);
-        if (lines) return { primary, nativeDiff, info: { original, modified: uri, changes: lines, documentVersion: doc.version } };
+        if (lines) return { primary, nativeDiff, before, label: provider.label, info: { original, modified: uri, changes: lines, documentVersion: doc.version } };
       } catch {
         // A missing original or an unavailable provider doesn't invalidate
         // results from unrelated comparisons.
@@ -116,9 +118,6 @@ export function createDiffInformation({ ext, docs, diff, choices, watchEditors, 
       const consumers = JSON.stringify([handles, editors, gutter?.session]);
       let job = jobs.get(key);
       if (job?.signature !== signature) {
-        if (job?.gutter && job.gutter.session === gutter?.session) {
-          send({ type: 'scmGutter', session: gutter.session, ranges: [] });
-        }
         stop(key);
         const source = new CancellationTokenSource();
         const read = createReader(uri, doc, source.token, original);
@@ -144,8 +143,7 @@ export function createDiffInformation({ ext, docs, diff, choices, watchEditors, 
         // baseline (null) allows the native Git index fallback.
         if (gutter && job.sentSession !== gutter.session) {
           job.sentSession = gutter.session;
-          send({ type: 'scmGutter', session: gutter.session,
-            ranges: (primary ?? entries[0]?.info)?.changes ?? null });
+          sendGutter(gutter, entries.find(t => t.primary) ?? entries[0], doc.text);
         }
         const updates = [];
         for (const handle of handles) if (!job.sentHandles.has(handle)) {
@@ -162,10 +160,25 @@ export function createDiffInformation({ ext, docs, diff, choices, watchEditors, 
     }
   }
 
-  function gutter({ path, session, version }) {
-    if (version != null) gutters.set(path, { session, version });
-    else if (gutters.get(path)?.session === session) gutters.delete(path);
+  function gutter({ path, session, version, ignoreTrimWhitespace, fresh }) {
+    if (fresh) originals.delete(path);
+    if (version != null) gutters.set(path, { path, session, version, ignoreTrimWhitespace });
+    else if (gutters.get(path)?.session === session) {
+      gutters.delete(path);
+      originals.delete(path);
+    }
     schedule();
+  }
+
+  function sendGutter({ path, session, ignoreTrimWhitespace }, entry, text) {
+    const ranges = (ignoreTrimWhitespace && entry ? changes(entry.before, text, true) : entry?.info.changes) ?? null;
+    if (!ranges) {
+      originals.delete(path);
+      return send({ type: 'scmGutter', session, ranges });
+    }
+    const original = originals.get(path) === entry.before ? undefined : entry.before;
+    originals.set(path, entry.before);
+    send({ type: 'scmGutter', session, ranges, label: entry.label, original });
   }
 
   // Line ranges that differ from source control. Null means that it has no

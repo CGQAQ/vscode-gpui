@@ -1,12 +1,20 @@
-//! A visible text editor owns its gutter and overview collections. They are
-//! independent of breakpoints, diagnostics and extension decoration handles.
+//! Which lines of the visible files differ from source control. A file has one
+//! session, however many editors show it. The marks beside the text are drawn
+//! by `view::change_marks`; they are independent of breakpoints, diagnostics
+//! and extension decoration handles.
 use super::*;
-use gpui::{App, Hsla};
+use gpui::{App, px, rgba};
 use gpui_kit::component::input::{
-    GutterDecoration, GutterDecorationCollection, OverviewRulerDecoration,
-    OverviewRulerDecorationCollection, OverviewRulerLane, Rope, RopeExt,
+    GutterDecorationCollection, OverviewRulerDecoration, OverviewRulerDecorationCollection,
+    OverviewRulerLane, Rope,
 };
-use std::ops::Range;
+use std::{ops::Range, rc::Rc, sync::Arc};
+
+mod marks;
+mod preferences;
+pub(super) use marks::{Kind, Look, Mark};
+use marks::{compare, destination};
+pub(super) use preferences::preferences;
 
 #[derive(Default)]
 pub(super) struct Gutters {
@@ -14,195 +22,181 @@ pub(super) struct Gutters {
     visible: Vec<Session>,
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
-enum Mode {
-    All,
-    Gutter,
-    Minimap,
-    Overview,
+/// An editor that shows the file.
+struct Pane {
+    editor: Entity<EditorState>,
+    /// It only keeps the space for the marks.
+    strip: Option<GutterDecorationCollection>,
+    ruler: Option<OverviewRulerDecorationCollection>,
 }
 
-fn mode(value: &Value) -> Option<Mode> {
-    match value.as_str() {
-        Some("none") => None,
-        Some("minimap") => Some(Mode::Minimap),
-        Some("gutter") => Some(Mode::Gutter),
-        Some("overview") => Some(Mode::Overview),
-        _ if value == false => None,
-        _ => Some(Mode::All),
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Kind {
-    Added,
-    Modified,
-    Deleted,
-}
-
-#[derive(Debug, PartialEq)]
-struct Mark {
-    kind: Kind,
-    rows: Range<usize>,
-    bytes: Range<usize>,
-}
-
-impl Mark {
-    // Code - OSS supplies one-based, half-open line ranges. An empty range
-    // tells GPUI to draw a boundary at the deletion, including at EOF.
-    fn from_lines([a, b, c, d]: [usize; 4], text: &Rope) -> Option<Self> {
-        let lines = text.lines_len();
-        if a == 0 || c == 0 || b < a || d < c || (a == b && c == d) || d > lines + 1 {
-            return None;
+impl Pane {
+    fn dispose(&mut self, cx: &mut App) {
+        if let Some(strip) = self.strip.take() {
+            strip.dispose(cx);
         }
-        let kind = if c == d {
-            Kind::Deleted
-        } else if a == b {
-            Kind::Added
-        } else {
-            Kind::Modified
-        };
-        let start = (c - 1).min(lines - 1);
-        let offset = |n| {
-            if n > lines {
-                text.len()
-            } else {
-                text.line_start_offset(n - 1)
-            }
-        };
-        Some(Self {
-            kind,
-            rows: start..(d - 1).max(start + 1),
-            bytes: offset(c)..offset(d),
-        })
-    }
-
-    fn color(&self, theme: Option<&theme::ColorTheme>) -> Hsla {
-        let key = match self.kind {
-            Kind::Added => "editorGutter.addedBackground",
-            Kind::Modified => "editorGutter.modifiedBackground",
-            Kind::Deleted => "editorGutter.deletedBackground",
-        };
-        decorations::color(key, theme)
-            .or_else(|| decorations::color(key, None))
-            .unwrap()
+        if let Some(ruler) = self.ruler.take() {
+            ruler.dispose(cx);
+        }
     }
 }
 
-fn destination(marks: &[Mark], line: usize, previous: bool) -> Option<usize> {
-    let target = if previous {
-        marks
-            .iter()
-            .rev()
-            .find(|m| m.rows.end <= line)
-            .or_else(|| marks.last())
-    } else {
-        marks
-            .iter()
-            .find(|m| m.rows.start > line)
-            .or_else(|| marks.first())
-    };
-    target.map(|m| m.rows.start)
-}
-
-struct Session {
+pub(super) struct Session {
+    /// Each version of the text has an id of its own, so that late answers
+    /// can be told apart.
     id: u64,
     path: PathBuf,
     version: u64,
-    editor: Entity<EditorState>,
-    mode: Mode,
-    marks: Vec<Mark>,
+    text: SharedString,
+    look: Look,
+    pub marks: Rc<[Mark]>,
+    /// The version in source control, if there is one.
+    pub original: Option<Arc<str>>,
+    /// Who knows it.
+    pub label: SharedString,
+    /// Counts the comparisons.
+    pub serial: u64,
+    /// The marks are about an older text, and have moved with the edits.
+    pub stale: bool,
     attached: bool,
     git: bool,
     task: Option<Task<()>>,
-    gutter: Option<GutterDecorationCollection>,
-    ruler: Option<OverviewRulerDecorationCollection>,
+    panes: Vec<Pane>,
 }
 
 impl Session {
     fn matches(&self, doc: &Document) -> bool {
-        self.editor == doc.editor
-            && self.version == doc.version
-            && doc.path.as_ref() == Some(&self.path)
+        self.version == doc.version && doc.path.as_ref() == Some(&self.path)
+    }
+
+    pub fn text(&self) -> &SharedString {
+        &self.text
+    }
+
+    /// Whether the local repository has the original.
+    pub fn is_git(&self) -> bool {
+        self.git
     }
 
     fn dispose(&mut self, cx: &mut App) {
-        if let Some(layer) = self.gutter.take() {
-            layer.dispose(cx);
-        }
-        if let Some(layer) = self.ruler.take() {
-            layer.dispose(cx);
+        for pane in &mut self.panes {
+            pane.dispose(cx);
         }
     }
 
-    fn replace(&mut self, ranges: Vec<[usize; 4]>, themes: &[theme::ColorTheme], cx: &mut App) {
-        let text = self.editor.read(cx).text();
-        self.marks = ranges
+    /// Keep the marks at their lines until there are new ones.
+    fn follow(&mut self, doc: &Document) {
+        let between;
+        let edits = if doc.edits.fits(&self.text, &doc.text) {
+            &doc.edits
+        } else {
+            between = document::Tracked::between(&self.text, &doc.text);
+            &between
+        };
+        let text = Rope::from(doc.text.as_ref());
+        let marks = self.marks.iter().filter_map(|m| m.follow(edits, &text));
+        self.marks = marks.collect();
+        self.text = doc.text.clone();
+        self.version = doc.version;
+        self.stale = true;
+    }
+
+    fn replace(&mut self, ranges: Vec<[usize; 4]>, cx: &mut App) {
+        let text = Rope::from(self.text.as_ref());
+        let marks = ranges
             .into_iter()
-            .filter_map(|r| Mark::from_lines(r, text))
-            .collect();
-        self.paint(themes, cx);
+            .filter_map(|lines| Mark::from_lines(lines, &text));
+        self.marks = marks.collect();
+        self.stale = false;
+        self.serial += 1;
+        self.paint(cx);
     }
 
-    fn paint(&mut self, themes: &[theme::ColorTheme], cx: &mut App) {
-        self.dispose(cx);
-        if self.marks.is_empty() || self.mode == Mode::Minimap {
-            return;
+    fn paint(&mut self, cx: &mut App) {
+        // Files in source control keep the space, so that the text stays
+        // where it is when the first line changes.
+        let strip = self.look.has_gutter() && self.original.is_some();
+        let ruler = self.look.has_overview() && !self.marks.is_empty();
+        let marks: Vec<_> = if ruler {
+            let marks = self.marks.iter().map(|mark| {
+                OverviewRulerDecoration::new(mark.bytes.clone())
+                    .with_lane(OverviewRulerLane::Left)
+                    .with_color(rgba(mark.kind.overview(cx)).into())
+            });
+            marks.collect()
+        } else {
+            vec![]
+        };
+        for pane in &mut self.panes {
+            if !strip && let Some(strip) = pane.strip.take() {
+                strip.dispose(cx);
+            }
+            if let Some(ruler) = pane.ruler.take() {
+                ruler.dispose(cx);
+            }
+            let has_strip = pane.strip.is_some();
+            let (added, ruler) = pane.editor.update(cx, |state, cx| {
+                if strip {
+                    state.set_gutter_decorations_width(px(self.look.width), cx);
+                }
+                let added = (strip && !has_strip)
+                    .then(|| state.create_gutter_decorations_collection(vec![], cx));
+                let ruler = ruler
+                    .then(|| state.create_overview_ruler_decorations_collection(marks.clone(), cx));
+                (added, ruler)
+            });
+            pane.strip = pane.strip.take().or(added);
+            pane.ruler = ruler;
         }
-        let active = cx.global::<theme::Active>();
-        let theme = themes.iter().find(|t| t.id == active.id);
-        self.editor.update(cx, |state, cx| {
-            if self.mode != Mode::Overview {
-                let marks = self
-                    .marks
-                    .iter()
-                    .map(|m| GutterDecoration::new(m.bytes.clone()).with_color(m.color(theme)))
-                    .collect();
-                self.gutter = Some(state.create_gutter_decorations_collection(marks, cx));
-            }
-            if self.mode != Mode::Gutter {
-                let marks = self
-                    .marks
-                    .iter()
-                    .map(|m| {
-                        OverviewRulerDecoration::new(m.bytes.clone())
-                            .with_lane(OverviewRulerLane::Left)
-                            .with_color(m.color(theme))
-                    })
-                    .collect();
-                self.ruler = Some(state.create_overview_ruler_decorations_collection(marks, cx));
-            }
-        });
     }
+}
+
+/// A file that some editors show.
+struct Shown<'a> {
+    doc: &'a Document,
+    path: &'a PathBuf,
+    look: Look,
+    editors: Vec<&'a Entity<EditorState>>,
 }
 
 impl Gutters {
     pub(super) fn minimap(&self, doc: &Document, cx: &App) -> Vec<(Range<usize>, u32)> {
         self.visible
             .iter()
-            .find(|s| matches!(s.mode, Mode::All | Mode::Minimap) && s.matches(doc))
+            .find(|s| s.look.has_minimap() && s.matches(doc))
             .into_iter()
             .flat_map(|s| s.marks.iter().take(1024))
-            .map(|m| {
-                let (name, fallback) = match m.kind {
-                    Kind::Added => ("minimapGutter.addedBackground", 0x2ea043ff),
-                    Kind::Modified => ("minimapGutter.modifiedBackground", 0x0078d4ff),
-                    Kind::Deleted => ("minimapGutter.deletedBackground", 0xf85149ff),
-                };
-                (m.rows.clone(), theme::ink(cx, name, fallback, fallback))
-            })
+            .map(|m| (m.rows.clone(), m.kind.minimap(cx)))
             .collect()
+    }
+
+    /// The session of a file.
+    pub(super) fn of(&self, path: &Path) -> Option<&Session> {
+        self.visible.iter().find(|s| s.path == path)
+    }
+
+    /// The marks to draw beside the text of an editor.
+    pub(super) fn beside(&self, editor: &Entity<EditorState>) -> Option<(Rc<[Mark]>, Look)> {
+        let is_shown = |s: &&Session| s.panes.iter().any(|pane| pane.editor == *editor);
+        let session = self.visible.iter().find(is_shown)?;
+        (session.look.has_gutter() && !session.marks.is_empty())
+            .then(|| (session.marks.clone(), session.look))
     }
 
     #[cfg(feature = "smoke")]
     pub(super) fn check_layers(&self, cx: &App, gutter: usize, overview: usize) -> bool {
         self.visible.iter().any(|s| {
-            s.marks
-                .iter()
-                .map(|m| m.kind)
-                .eq([Kind::Added, Kind::Modified, Kind::Deleted])
-                && s.gutter.as_ref().map_or(0, |g| g.get_ranges(cx).len()) == gutter
-                && s.ruler.as_ref().map_or(0, |r| r.get_ranges(cx).len()) == overview
+            let is_shown = s.look.has_gutter() && s.panes.iter().all(|p| p.strip.is_some());
+            !s.stale
+                && s.marks
+                    .iter()
+                    .map(|m| m.kind)
+                    .eq([Kind::Added, Kind::Modified, Kind::Deleted])
+                && if is_shown { s.marks.len() } else { 0 } == gutter
+                && s.panes.iter().all(|pane| {
+                    let ruler = pane.ruler.as_ref();
+                    ruler.map_or(0, |r| r.get_ranges(cx).len()) == overview
+                })
         })
     }
 
@@ -210,8 +204,9 @@ impl Gutters {
     pub(super) fn git_changes(&self, path: &Path, rows: &[usize]) -> bool {
         self.visible.iter().any(|s| {
             s.git
+                && !s.stale
                 && s.path == path
-                && s.gutter.is_some()
+                && s.panes.iter().any(|pane| pane.strip.is_some())
                 && s.marks
                     .iter()
                     .map(|m| m.rows.start)
@@ -234,36 +229,49 @@ impl Gutters {
 impl Workbench {
     pub(super) fn repaint_gutters(&mut self, cx: &mut Context<Self>) {
         for session in &mut self.gutters.visible {
-            session.paint(&self.themes, cx);
+            session.paint(cx);
         }
+        self.repaint_quick_diff(cx);
+    }
+
+    fn shown_files(&self) -> Vec<Shown<'_>> {
+        let mut files = Vec::<Shown>::new();
+        if !self.trust.trusted {
+            return files;
+        }
+        for group in 0..self.groups.len() {
+            let Some(ix) = self.groups.selected(group) else {
+                continue;
+            };
+            if !matches!(self.tabs[ix], Tab::Doc(_) | Tab::Linked(_)) {
+                continue;
+            }
+            let Some(doc) = self.model_index(ix).and_then(|ix| self.tabs[ix].doc()) else {
+                continue;
+            };
+            let (Some(path), Some(editor)) = (&doc.path, self.tabs[ix].editor()) else {
+                continue;
+            };
+            if let Some(file) = files.iter_mut().find(|file| file.path == path) {
+                file.editors.push(editor);
+            } else if let Some(look) = Look::read(&self.settings, path, doc.language()) {
+                files.push(Shown {
+                    doc,
+                    path,
+                    look,
+                    editors: vec![editor],
+                });
+            }
+        }
+        files
     }
 
     pub(super) fn sync_gutters(&mut self, cx: &mut Context<Self>) {
-        let docs: Vec<_> = (0..self.groups.len())
-            .filter_map(|group| {
-                let Tab::Doc(doc) = self.tabs.get(self.groups.selected(group)?)? else {
-                    return None;
-                };
-                if !self.trust.trusted {
-                    return None;
-                }
-                let path = doc.path.as_ref()?;
-                let mode = mode(self.settings.at(
-                    Some(path),
-                    "scm.diffDecorations",
-                    doc.language(),
-                ))?;
-                Some((doc.as_ref(), path, mode))
-            })
-            .collect();
-        self.gutters.visible.retain_mut(|s| {
-            if s.attached == self.host.is_some()
-                && let Some((_, _, mode)) = docs.iter().find(|(doc, _, _)| s.matches(doc))
-            {
-                if s.mode != *mode {
-                    s.mode = *mode;
-                    s.paint(&self.themes, cx);
-                }
+        let attached = self.host.is_some();
+        let mut gutters = std::mem::take(&mut self.gutters);
+        let shown = self.shown_files();
+        gutters.visible.retain_mut(|s| {
+            if shown.iter().any(|file| *file.path == s.path) {
                 return true;
             }
             s.dispose(cx);
@@ -273,42 +281,89 @@ impl Workbench {
             false
         });
         let mut local = Vec::new();
-        for (doc, path, mode) in docs {
-            if self.gutters.visible.iter().any(|s| s.matches(doc)) {
-                continue;
-            }
-            self.gutters.next += 1;
-            let id = self.gutters.next;
-            self.gutters.visible.push(Session {
-                id,
-                path: path.clone(),
-                version: doc.version,
-                editor: doc.editor.clone(),
-                mode,
-                marks: vec![],
-                attached: self.host.is_some(),
-                git: false,
-                task: None,
-                gutter: None,
-                ruler: None,
+        for file in shown {
+            let doc = file.doc;
+            let old = gutters.visible.iter().position(|s| s.path == *file.path);
+            let is_new = old.is_none();
+            let at = old.unwrap_or_else(|| {
+                gutters.visible.push(Session {
+                    id: 0,
+                    path: file.path.clone(),
+                    version: doc.version,
+                    text: doc.text.clone(),
+                    look: file.look,
+                    marks: Rc::default(),
+                    original: None,
+                    label: SharedString::default(),
+                    serial: 0,
+                    stale: true,
+                    attached,
+                    git: false,
+                    task: None,
+                    panes: vec![],
+                });
+                gutters.visible.len() - 1
             });
-            if let Some(host) = &self.host {
-                host.send(
-                    json!({"type":"scmGutter","path":path,"session":id,"version":doc.version}),
-                );
-            } else {
-                local.push(id);
+            let s = &mut gutters.visible[at];
+            let asks = is_new
+                || s.version != doc.version
+                || s.attached != attached
+                || s.look.trims != file.look.trims;
+            s.attached = attached;
+            let mut repaints = s.look != file.look;
+            s.look = file.look;
+            if s.version != doc.version {
+                s.follow(doc);
+                repaints = true;
+            }
+            s.panes.retain_mut(|pane| {
+                let is_shown = file.editors.contains(&&pane.editor);
+                if !is_shown {
+                    pane.dispose(cx);
+                }
+                is_shown
+            });
+            for editor in file.editors {
+                if !s.panes.iter().any(|pane| pane.editor == *editor) {
+                    s.panes.push(Pane {
+                        editor: editor.clone(),
+                        strip: None,
+                        ruler: None,
+                    });
+                    repaints = true;
+                }
+            }
+            if repaints {
+                s.paint(cx);
+            }
+            if asks {
+                gutters.next += 1;
+                s.id = gutters.next;
+                s.task = None;
+                if let Some(host) = &self.host {
+                    host.send(
+                        json!({"type":"scmGutter","path":s.path,"session":s.id,"fresh":is_new,
+                        "version":s.version,"ignoreTrimWhitespace":s.look.trims}),
+                    );
+                } else {
+                    local.push(s.id);
+                }
             }
         }
+        self.gutters = gutters;
         for id in local {
             self.git_gutter(id, cx);
         }
     }
 
+    /// The host has compared a file. It sends the original only when that is
+    /// not the one that it has sent before.
     pub(super) fn receive_scm_gutter(
         &mut self,
         id: u64,
         ranges: Option<Vec<[usize; 4]>>,
+        label: Option<String>,
+        original: Option<String>,
         cx: &mut Context<Self>,
     ) {
         let Some(s) = self.gutters.visible.iter_mut().find(|s| s.id == id) else {
@@ -318,9 +373,14 @@ impl Workbench {
             return;
         }
         s.task = None;
-        s.git = false;
         if let Some(ranges) = ranges {
-            s.replace(ranges, &self.themes, cx);
+            if let Some(text) = original {
+                s.original = Some(text.into());
+            }
+            s.label = label.unwrap_or_default().into();
+            s.git = false;
+            s.replace(ranges, cx);
+            cx.notify();
         } else {
             self.git_gutter(id, cx);
         }
@@ -359,23 +419,29 @@ impl Workbench {
         let path = s.path.clone();
         let after = doc.text.clone();
         let fallback = doc.saved.format().fallback();
+        let trims = s.look.trims;
         s.git = true;
         s.task = Some(cx.spawn(async move |owner, cx| {
             cx.background_executor()
                 .timer(Duration::from_millis(180))
                 .await;
-            let ranges = cx
+            let found = cx
                 .background_spawn(async move {
-                    source_control::Repository::gutter_base(&root, &path, fallback)
-                        .map(|before| diff::line_changes(before, after.to_string()))
-                        .unwrap_or_default()
+                    let before =
+                        source_control::Repository::gutter_base(&root, &path, fallback).ok()?;
+                    let lines = compare(&before, &after, trims);
+                    Some((Arc::<str>::from(before), lines))
                 })
                 .await;
             let _ = owner.update(cx, |app, cx| {
                 if let Some(s) = app.gutters.visible.iter_mut().find(|s| s.git && s.id == id)
                     && app.tabs.iter().filter_map(Tab::doc).any(|d| s.matches(d))
                 {
-                    s.replace(ranges, &app.themes, cx);
+                    let (original, lines) = found.unzip();
+                    s.original = original;
+                    s.label = "Git Local Changes (Working Tree)".into();
+                    s.replace(lines.unwrap_or_default(), cx);
+                    cx.notify();
                 }
             });
         }));
@@ -414,56 +480,5 @@ impl Workbench {
             let pos = Pos { line, character: 0 };
             self.set_selection(self.active, pos, pos, cx);
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn line_changes_preserve_utf8_empty_lines_and_deletion_boundaries() {
-        let text = Rope::from("😀\n\nend");
-        let added = Mark::from_lines([1, 1, 1, 3], &text).unwrap();
-        assert_eq!(added.kind, Kind::Added);
-        assert_eq!(added.bytes, 0..6);
-        let middle = Mark::from_lines([1, 2, 2, 3], &text).unwrap();
-        assert_eq!(middle.kind, Kind::Modified);
-        assert_eq!(middle.bytes, 5..6);
-        for (row, offset) in [(1, 0), (3, 6), (4, 9)] {
-            let removed = Mark::from_lines([1, 2, row, row], &text).unwrap();
-            assert_eq!(removed.kind, Kind::Deleted);
-            assert_eq!(removed.bytes, offset..offset);
-        }
-        assert!(Mark::from_lines([0, 1, 2, 2], &text).is_none());
-        assert!(Mark::from_lines([1, 2, 3, usize::MAX], &text).is_none());
-    }
-
-    #[test]
-    fn git_hunks_wrap_and_skip_the_current_changed_block() {
-        let after = "before\nadded\nstable\nmodified\nmore\nend\n";
-        let text = Rope::from(after);
-        let ranges = diff::line_changes(
-            "before\nstable\noriginal\nend\nremoved\n".into(),
-            after.into(),
-        );
-        let marks: Vec<_> = ranges
-            .into_iter()
-            .map(|r| Mark::from_lines(r, &text).unwrap())
-            .collect();
-        assert_eq!(
-            marks.iter().map(|m| m.kind).collect::<Vec<_>>(),
-            [Kind::Added, Kind::Modified, Kind::Deleted]
-        );
-        assert_eq!(destination(&marks, 4, true), Some(1));
-        assert_eq!(destination(&marks, 4, false), Some(6));
-        assert_eq!(destination(&marks, 6, false), Some(1));
-        assert_eq!(destination(&marks, 1, true), Some(6));
-        assert_eq!(destination(&[], 0, false), None);
-        assert_eq!(mode(&json!("none")), None);
-        assert_eq!(mode(&json!("gutter")), Some(Mode::Gutter));
-        assert_eq!(mode(&json!("overview")), Some(Mode::Overview));
-        assert_eq!(mode(&json!("minimap")), Some(Mode::Minimap));
-        assert_eq!(mode(&Value::Null), Some(Mode::All));
     }
 }

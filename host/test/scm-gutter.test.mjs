@@ -24,8 +24,12 @@ test('gutter, diff information command and observers share a version and replace
   const added = await h.next('scmGutter');
   assert.equal(added.session, 1);
   assert.deepEqual(added.ranges, [[2, 2, 2, 3]]);
+  assert.equal(added.label, 'Working Tree');
+  assert.equal(added.original, 'Working Tree content\n');
   watch(2, 1);
-  assert.equal((await h.next('scmGutter')).session, 2);
+  const again = await h.next('scmGutter');
+  assert.equal(again.session, 2);
+  assert.equal(again.original, undefined); // The native side has it already.
   h.command('compare.reads');
   assert.deepEqual((await info('reads')).reads, { 'Working Tree': 1, Staged: 1 });
   edit(2, 'ignored\n');
@@ -39,10 +43,17 @@ test('gutter, diff information command and observers share a version and replace
   edit(4, 'Working Tree content\n');
   watch(5, 4);
   assert.deepEqual((await h.next('scmGutter')).ranges, []);
+  edit(5, '  Working Tree content\t\nadded\n');
+  watch(6, 5);
+  assert.deepEqual((await h.next('scmGutter')).ranges, [[1, 2, 1, 3]]);
+  h.send({ type: 'scmGutter', path, session: 7, version: 5, ignoreTrimWhitespace: true, fresh: true });
+  const trimmed = await h.next('scmGutter');
+  assert.deepEqual(trimmed.ranges, [[2, 2, 2, 3]]);
+  assert.equal(trimmed.original, 'Working Tree content\n');
   h.command('compare.dispose');
   let cleared;
   do { cleared = await h.next('scmGutter'); } while (cleared.ranges !== null);
-  assert.equal(cleared.session, 5);
+  assert.equal(cleared.session, 7);
   h.command('workbench.action.editor.previousChange');
   assert.equal((await h.next('navigateScmChange')).previous, true);
   await h.stop();

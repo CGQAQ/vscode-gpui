@@ -35,10 +35,11 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Div {
         let content = self.source_editor_content(state, path, language, local, readonly, cx);
+        let content = self.with_quick_diff(state, content, cx);
         self.with_minimap(state, path, language, local, content, cx)
     }
 
-    fn source_editor_content(
+    pub(super) fn source_editor_content(
         &self,
         state: &Entity<EditorState>,
         path: Option<&Path>,
@@ -63,6 +64,10 @@ impl Workbench {
         let mut lines = self.settings.lines(path, language, readonly);
         lines.numbers = mode;
         lines.folding = folding;
+        let compared = self.compared_lines(state);
+        if let Some(inline) = &compared {
+            lines = lines.for_comparison(quick_diff::digits(inline));
+        }
         let count = state.read(cx).text().lines_len();
         let editor = Editor::new(state)
             .readonly(readonly)
@@ -165,11 +170,18 @@ impl Workbench {
             )
             .child(pointer::after(&self.pointer, state, mouse, text))
             .child(self.motion.area(self.settings.editor_wheel(path, language)))
-            .child(lines::over(state, lines, letters.clone()))
+            .child(match compared {
+                Some(inline) if lines.numbers != LineNumbers::Off => {
+                    quick_diff::numbers(state, inline, letters.clone()).into_any_element()
+                }
+                Some(_) => div().into_any_element(),
+                None => lines::over(state, lines, letters.clone()).into_any_element(),
+            })
             .children(
                 self.typing_target(state)
                     .map(|_| typing::layer(state, cx.weak_entity())),
             )
+            .children(self.change_marks(state, cx))
             .children(review)
             .children(self.lightbulb_layer(state, cx))
             .children(self.comment_layer(state, cx))

@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.375.0
+
+Click the mark beside a changed line to see what changed. The old and new lines open below it, without leaving the file. Alt+F3 opens the next change and Shift+Alt+F3 the previous one. On macOS use Option for Alt. Escape closes the comparison.
+
+You can stage or undo just this change with the buttons above it. Undoing puts the old lines back and saves the file. Go on typing while the comparison is open: it stays at its change and shows your edits.
+
+Marks look like those in VS Code. Changed lines have a striped bar, and a small triangle shows where lines are gone. Marks now move along while you type instead of waiting for the next comparison.
+
+New settings choose the width of the marks, their stripes, whether they show only while the mouse is beside the text, and what a click does. Set `scm.diffDecorationsIgnoreTrimWhitespace` to ignore spaces at the start and end of lines. The [guide to changed lines](docs/changed-lines.md) lists them all.
+
+`scm.diffDecorations` now also accepts `minimap`, as in VS Code.
+
 ## 0.374.0
 
 The search field of the Extensions view now understands the filters of VS Code. Type `@` to see them, and take one with Enter, Tab or a click. `@installed`, `@enabled`, `@disabled`, `@builtin`, `@outdated` and `@updates` list extensions on your computer. `@popular`, `@recentlyPublished`, `@category:`, `@tag:`, `@ext:`, `@id:` and `@sort:` search Open VSX. You can combine filters and add words. The new [guide to extensions](docs/extensions.md) lists all of them.

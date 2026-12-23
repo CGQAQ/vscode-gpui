@@ -1904,8 +1904,8 @@ const SETTINGS: &[Setting] = &[
     Setting {
         key: "scm.diffDecorations",
         title: "Source Control · Diff Decorations",
-        help: "Show line changes in the editor gutter, the overview ruler, or both.",
-        values: &["all", "gutter", "overview", "none"],
+        help: "Show line changes in the editor gutter, the overview ruler, the minimap, or all of them.",
+        values: &["all", "gutter", "overview", "minimap", "none"],
     },
     Setting {
         key: "editor.multiCursorModifier",
@@ -2124,6 +2124,7 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
         .chain(lines::preferences())
         .chain(selecting::preferences())
         .chain(diff::options::preferences())
+        .chain(scm_gutter::preferences())
 }
 
 #[test]

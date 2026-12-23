@@ -87,6 +87,7 @@ mod placement;
 mod problems;
 mod projects;
 mod quick_access;
+pub mod quick_diff;
 mod quick_input;
 mod readonly;
 pub use completions::keys::trigger_keys;
@@ -959,6 +960,14 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (
         diff::commands::SWAP,
         "Compare: Swap Left and Right Editor Side",
+        "",
+    ),
+    (quick_diff::NEXT, "Show Next Change", "alt-f3"),
+    (quick_diff::PREVIOUS, "Show Previous Change", "shift-alt-f3"),
+    (quick_diff::CLOSE, "Close Comparison of Changed Lines", ""),
+    (
+        quick_diff::FOCUS,
+        "Switch Between Text and Comparison of Changed Lines",
         "",
     ),
     ("navigate.next", "Go to Next Symbol Highlight", "f7"),
@@ -3166,6 +3175,7 @@ pub struct Workbench {
     disable_extensions: bool,
     trust: trust::State,
     gutters: scm_gutter::Gutters,
+    quick_diff: Option<quick_diff::QuickDiff>,
     decorations: decorations::Decorations,
     file_decorations: file_decorations::Files,
     #[cfg(feature = "smoke")]
@@ -3372,6 +3382,7 @@ impl Workbench {
             disable_extensions: launch.disable_extensions,
             trust: Default::default(),
             gutters: Default::default(),
+            quick_diff: None,
             decorations: Default::default(),
             file_decorations: Default::default(),
             #[cfg(feature = "smoke")]
@@ -3613,6 +3624,10 @@ impl Workbench {
         if self.picker.is_some() {
             self.dismiss(window, cx);
         }
+        if self.quick_diff_refuses(cmd.0, window, cx) {
+            cx.propagate();
+            return;
+        }
         match cmd.0 {
             id if browsers::handles(id) => self.browser_command(id, window, cx),
             id if line_commands::is_command(id) => {
@@ -3837,6 +3852,7 @@ impl Workbench {
             "scm" => self.show_side(Sidebar::Git, window, cx),
             "workbench.action.editor.nextChange" => self.navigate_scm_change(false, cx),
             "workbench.action.editor.previousChange" => self.navigate_scm_change(true, cx),
+            id if quick_diff::handles(id) => self.quick_diff_command(id, window, cx),
             "scm.openChanges" => {
                 if self.host.is_none() {
                     self.message("info", "No source control extension is running.", cx);

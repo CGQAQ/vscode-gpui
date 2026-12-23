@@ -152,6 +152,7 @@ fn main() -> Result<()> {
                         || workbench::editor_commands::handles(id)
                         || id == workbench::linked_editing::START
                         || workbench::code_actions::handles(id)
+                        || workbench::quick_diff::handles(id)
                     {
                         // Match at the same depth as the editor's Enter binding.
                         Some("CodeTextEditor > Input")
@@ -224,6 +225,14 @@ fn main() -> Result<()> {
                 for (id, key) in workbench::finder::keys(os) {
                     bind(key, id, Some(context), cx);
                 }
+            }
+            for (id, key) in workbench::quick_diff::KEYS {
+                let key = if os == gpui::OperatingSystem::Mac {
+                    key.to_owned()
+                } else {
+                    key.replace("cmd-", "ctrl-")
+                };
+                bind(&key, id, Some("QuickDiff > Input"), cx);
             }
             for (keys, id) in [
                 ("-shift-=", workbench::frame::ZOOM_IN),

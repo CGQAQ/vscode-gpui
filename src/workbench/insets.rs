@@ -295,9 +295,28 @@ impl Workbench {
         editor: &Entity<EditorState>,
         cx: &App,
     ) -> Vec<(usize, usize)> {
+        let mut gaps = self
+            .insets
+            .layout(editor.entity_id(), self.comment_blocks(editor, cx))
+            .gaps;
+        if let Some((line, rows)) = self.quick_diff_rows(editor) {
+            match gaps.binary_search_by_key(&line, |gap| gap.0) {
+                Ok(ix) => gaps[ix].1 += rows,
+                Err(ix) => gaps.insert(ix, (line, rows)),
+            }
+        }
+        gaps
+    }
+
+    /// The rows of comments and of extensions below a line. The comparison of
+    /// changed lines comes after them.
+    pub(super) fn rows_below(&self, editor: &Entity<EditorState>, line: usize, cx: &App) -> usize {
         self.insets
             .layout(editor.entity_id(), self.comment_blocks(editor, cx))
             .gaps
+            .iter()
+            .find(|gap| gap.0 == line)
+            .map_or(0, |gap| gap.1)
     }
 
     pub(super) fn inset_layer(&self, editor: &Entity<EditorState>, cx: &App) -> Option<AnyElement> {

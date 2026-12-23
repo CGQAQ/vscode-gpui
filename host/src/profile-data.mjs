@@ -91,6 +91,7 @@ const ranges = new Map([
   ]),
   ['editor.fontSize', [6, 100]], ['editor.codeLensFontSize', [0, 100]], ['terminal.integrated.fontSize', [6, 100]],
   ['debug.console.fontSize', [1, 100]], ['debug.console.lineHeight', [0, 100]], ['scm.inputFontSize', [6, 100]],
+  ['scm.diffDecorationsGutterWidth', [1, 5]],
   ['notebook.output.fontSize', [0, 100]], ['notebook.output.lineHeight', [0, 100]],
   ['notebook.markup.fontSize', [0, 100]], ['notebook.markdown.lineHeight', [0, 100]],
   ['editor.tabSize', [1, 64]], ['editor.lineHeight', [0, 150]],
@@ -194,6 +195,9 @@ const variants = new Map([
   ['explorer.copyPathSeparator', ['auto', '/', '\\']],
   ['explorer.copyRelativePathSeparator', ['auto', '/', '\\']],
   ['terminal.explorerKind', ['integrated', 'external', 'both']],
+  ['scm.diffDecorations', ['all', 'gutter', 'overview', 'minimap', 'none']],
+  ['scm.diffDecorationsGutterVisibility', ['always', 'hover']], ['scm.diffDecorationsGutterAction', ['diff', 'none']],
+  ['scm.diffDecorationsIgnoreTrimWhitespace', ['true', 'false', 'inherit']],
   ['debug.inlineValues', ['off', 'on', 'auto']],
   ['debug.toolBarLocation', ['floating', 'docked', 'commandCenter', 'hidden']],
 ]);

@@ -167,4 +167,5 @@ export const nativeCommands = new Set([
   'editor.action.goToBottomHover', 'editor.action.increaseHoverVerbosityLevel',
   'editor.action.decreaseHoverVerbosityLevel', 'editor.action.codeAction', 'editor.action.refactor',
   'editor.action.sourceAction', 'editor.action.organizeImports', 'editor.action.autoFix', 'editor.action.fixAll',
+  'editor.action.dirtydiff.next', 'editor.action.dirtydiff.previous', 'closeQuickDiff', 'toggleQuickDiffWidgetFocus',
 ]);

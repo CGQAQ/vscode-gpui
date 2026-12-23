@@ -9,6 +9,7 @@ pub(super) use repository::partial::merge::fixture as merge_fixture;
 mod partial;
 pub(super) use repository::partial::PartialReview;
 mod providers;
+mod quick;
 mod repository;
 use super::*;
 pub(super) use commit::CommitBox;

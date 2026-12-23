@@ -439,8 +439,8 @@ fn go() -> Menu {
         line(),
         item("Next Symbol Highlight", "navigate.next"),
         item("Previous Symbol Highlight", "navigate.prev"),
-        item("Next Change", "workbench.action.editor.nextChange"),
-        item("Previous Change", "workbench.action.editor.previousChange"),
+        item("Next Change", "editor.action.dirtydiff.next"),
+        item("Previous Change", "editor.action.dirtydiff.previous"),
     ])
 }
 

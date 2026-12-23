@@ -267,6 +267,9 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.is_on_quick_diff(event.position) {
+            return;
+        }
         if event.button == MouseButton::Left
             && event.modifiers.secondary(cx)
             && !event.modifiers.shift

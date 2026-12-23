@@ -155,6 +155,8 @@ impl Workbench {
             || id == linked_editing::CANCEL
             || hovers::keys::card_only(id)
             || (code_actions::handles(id) && !self.code_actions.allows(id))
+            || quick_diff::needs_view(id)
+            || (diff && quick_diff::handles(id))
             || explorer::compact(id).is_some()
             || !self.partial_available(id)
             || !self.merge_available(id)

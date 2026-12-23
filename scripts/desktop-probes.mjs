@@ -173,6 +173,8 @@ export const probes = [
     'Verified SCM status commands, primary and secondary comparisons and provider disposal.'],
   ['git', 'SCM_GUTTER', 'smoke.rs',
     'Verified native change markers, overview ruler, keyboard navigation and settings.'],
+  ['git', 'QUICK_DIFF', 'smoke/quick_diff.rs',
+    'Verified marks beside changed lines and their settings, the comparison below them with its keys, clicks and buttons, staging and undoing one change, edits around it, and two editors of a file.'],
   ['git', 'SCM_HISTORY', 'smoke.rs',
     'Verified SCM history, a virtual diff, artifact commands and provider removal.'],
   ['git', 'TIMELINE', 'smoke.rs',
