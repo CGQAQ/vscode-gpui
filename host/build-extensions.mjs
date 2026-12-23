@@ -24,8 +24,10 @@ const extensions = {
   jake: { main: 'src/main.ts', files: ['images/cowboy_hat.png'] },
   'merge-conflict': { main: 'src/mergeConflictMain.ts', files: ['media/icon.png'] },
   npm: { main: 'src/npmMain.ts', files: ['images/npm_icon.png'], packages: { child_process: 'npm-process.mjs' } },
+  'php-language-features': { main: 'src/phpMain.ts', files: ['icons/logo.png'] },
   'references-view': { main: 'src/extension.ts', files: ['media/icon.png'] },
   'search-result': { main: 'src/extension.ts', files: ['images/icon.png', 'syntaxes/searchResult.tmLanguage.json'] },
+  'simple-browser': { main: 'src/extension.ts', files: ['media/icon.png'] },
 };
 
 // Packages that are not in node_modules. Each file has what the extensions use.

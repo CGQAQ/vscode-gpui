@@ -31,6 +31,11 @@ export function asExternalUri(resource) {
   return uri.with({ authority: loopback + port });
 }
 
+// Browser tabs open links, too. VS Code has the first name for that. The
+// Simple Browser hands everything over to them.
+const tabs = 'workbench.integratedBrowser', names = [tabs, 'simpleBrowser.open'];
+const local = /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\])$/;
+
 function editorTarget(uri, virtual) {
   if (uri?.scheme === 'file') {
     return !uri.authority && uri.path.startsWith('/') && !/^\/[\\/]/.test(uri.path) && !uri.path.includes('\0');
@@ -38,8 +43,12 @@ function editorTarget(uri, virtual) {
   return !!uri && !/^(?:command|https?|javascript|data)$/i.test(uri.scheme) && virtual.supports(uri.scheme);
 }
 
-export function createUriOpeners({ ext, activate, request, configuration, ui, docs, execute, log }) {
-  const openers = new Map();
+export function createUriOpeners({ ext, activate, request, configuration, ui, docs, browsers, execute, log }) {
+  const openers = new Map([[tabs, { id: tabs, schemes: new Set(['http', 'https']), label: 'Open in Integrated Browser' }]]);
+  const setting = key => {
+    const { defaults, userLocal, workspace } = configuration;
+    return defaults.merge(userLocal, workspace).getValue(key);
+  };
   let pending;
   function cancel() {
     pending?.source.cancel();
@@ -48,9 +57,8 @@ export function createUriOpeners({ ext, activate, request, configuration, ui, do
 
   function requested(candidates, uri, preferred) {
     if (candidates.has(preferred)) return candidates.get(preferred);
-    const { defaults, userLocal, workspace } = configuration;
-    const config = defaults.merge(userLocal, workspace).getValue('workbench.externalUriOpeners');
-    for (const [pattern, id] of Object.entries(config ?? {})) {
+    for (const [pattern, name] of Object.entries(setting('workbench.externalUriOpeners') ?? {})) {
+      const id = names.includes(name) ? tabs : name;
       if (testUrlMatchesGlob(uri, pattern)) {
         if (id === 'default') return 'default';
         if (candidates.has(id)) return candidates.get(id);
@@ -59,6 +67,10 @@ export function createUriOpeners({ ext, activate, request, configuration, ui, do
   }
 
   async function match(opener, uri, token) {
+    if (opener.id === tabs) {
+      const here = setting('workbench.browser.openLocalhostLinks') && local.test(URL.parse(uri.toString(true))?.hostname);
+      return { opener, priority: here ? Priority.Preferred : Priority.Option };
+    }
     try {
       const result = await ext.ExtHostUriOpeners.$canOpenUri(opener.id, uri, token);
       const priority = typeof result === 'number' ? result : result.priority;
@@ -96,7 +108,10 @@ export function createUriOpeners({ ext, activate, request, configuration, ui, do
         .sort((a, b) => b.priority - a.priority);
       if (!ranked.length || (!wanted && ranked[0].priority === Priority.Option)) return fallback();
       const defaults = ranked.filter(m => m.priority === Priority.Default);
+      const openTab = () => browsers.open({ url: asExternalUri(uri).toString(true), openToSide: options.openToSide });
       const choices = ranked[0].priority === Priority.Preferred || defaults.length < 2 ? ranked.slice(0, 1) : ranked;
+      // Nothing opens in a tab without a question of its own.
+      if (choices.length === 1 && choices[0].opener.id === tabs) return await openTab();
       // Keep the existing browser consent boundary. Even a preferred extension
       // must be chosen before receiving openExternalUri or opening its target.
       const items = choices.map(({ opener, target }, handle) => ({
@@ -108,6 +123,7 @@ export function createUriOpeners({ ext, activate, request, configuration, ui, do
       if (uri.scheme === 'https' && reply.value === choices.length) return fallback();
       const choice = choices[reply.value];
       if (!choice || openers.get(choice.opener.id) !== choice.opener) return false;
+      if (choice.opener.id === tabs) return await openTab();
       const viewColumn = options.openToSide ? -2 : -1;
       if (choice.target) {
         if (!editorTarget(choice.target, docs.virtual)) return false;

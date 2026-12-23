@@ -16,6 +16,7 @@ pub(super) const RELOAD: &str = "workbench.action.browser.reload";
 pub(super) const DUPLICATE: &str = "workbench.action.browser.duplicateTab";
 pub(super) const CLOSE_ALL: &str = "workbench.action.browser.closeAll";
 const BLANK: &str = "about:blank";
+const LOCAL_LINKS: &str = "workbench.browser.openLocalhostLinks";
 
 pub(super) fn handles(cmd: &str) -> bool {
     matches!(
@@ -293,6 +294,32 @@ impl Workbench {
         self.tabs.push(Tab::Browser(page));
         self.place_tab(self.tabs.len() - 1, placement, w, cx);
         Ok(dto)
+    }
+
+    /// Opens a page that the user clicked on. Pages of this computer can have
+    /// a tab here, all others belong to the browser of the system.
+    pub(super) fn open_page(
+        &mut self,
+        url: &str,
+        beside: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let here = self.settings.get(LOCAL_LINKS, "").as_bool() == Some(true);
+        if here && let Some(page) = local_page(url) {
+            let placement = host::Placement {
+                column: beside.then_some(-2),
+                ..Default::default()
+            };
+            if let Err(error) = self.open_browser(&page, placement, w, cx) {
+                self.message("error", error.to_string(), cx);
+            }
+        } else if services::smoke_test() {
+            // A desktop check must not start a real browser.
+            self.message("info", format!("Open link: {url}"), cx);
+        } else {
+            cx.open_url(url);
+        }
     }
 
     pub(super) fn browser_command(&mut self, cmd: &str, w: &mut Window, cx: &mut Context<Self>) {

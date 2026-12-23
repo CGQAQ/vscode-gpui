@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { launch, project } from './helpers.mjs';
 
 const names = ['configuration-editing', 'debug-server-ready', 'extension-editing', 'git-base', 'grunt', 'gulp', 'jake',
-  'merge-conflict', 'npm', 'references-view', 'search-result'];
+  'merge-conflict', 'npm', 'php-language-features', 'references-view', 'search-result', 'simple-browser'];
 
 test('the small extensions of VS Code have their own names, titles and manifests', async t => {
   const p = project(t);
@@ -72,5 +72,33 @@ test('commit messages, ignore files and saved searches have their languages, col
   assert.deepEqual(symbols.items.map(item => item.name), ['a.txt']);
   const links = await ask(search, 'documentLinks');
   assert.deepEqual(links.items.map(item => item.start.line), [4]);
+  await h.stop();
+});
+
+test('the commands of the Simple Browser open tabs of the editor', async t => {
+  const p = project(t);
+  writeFileSync(join(p.dir, 'package.json'), JSON.stringify({
+    name: 'pages', publisher: 'gpui', version: '1.0.0', engines: { vscode: '^1.90.0' }, main: './pages.cjs', activationEvents: ['*'],
+  }));
+  writeFileSync(join(p.dir, 'pages.cjs'), `const { commands, Uri, window, workspace } = require('vscode');
+    exports.activate = async () => {
+      await commands.executeCommand('simpleBrowser.show', 'http://localhost:3000/a');
+      await commands.executeCommand('simpleBrowser.api.open', Uri.parse('https://example.org/b?c=1'));
+      await commands.executeCommand('simpleBrowser.show');
+      const names = ['browser.openLocalhostLinks', 'externalUriOpeners'];
+      const settings = workspace.getConfiguration('workbench');
+      window.showInformationMessage(JSON.stringify(names.map(name => settings.inspect(name).defaultValue)));
+    };`);
+  p.env = { CODE_GPUI_BUILTIN_EXTENSIONS: 'simple-browser' };
+  const h = await launch(t, p, p.dir);
+  for (const url of ['http://localhost:3000/a', 'https://example.org/b?c=1']) {
+    const tab = await h.next('browserTab');
+    assert.deepEqual([tab.op, tab.url], ['open', url]);
+    h.result(tab, undefined, false);
+  }
+  const empty = await h.next('nativeCommand');
+  assert.equal(empty.id, 'workbench.action.browser.open');
+  h.result(empty);
+  assert.deepEqual(await h.message(), [false, {}]);
   await h.stop();
 });

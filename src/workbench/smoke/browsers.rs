@@ -304,7 +304,29 @@ pub(super) async fn exercise(
         extension(view, cx, json!(["snapshot"])).await["tabs"],
         json!([])
     );
+
+    // A link to this computer opens in a tab only if a setting says so.
+    let page = format!("{base}/second");
+    let follow = |cx: &mut AsyncApp, url: &str| {
+        view.downgrade()
+            .update_in(cx, |app, w, cx| app.open_page(url, false, w, cx))
+            .unwrap();
+    };
+    follow(cx, &page);
+    view.update(cx, |app, cx| {
+        assert_eq!(app.tabs[app.active].tab_id(), original);
+        let key = "workbench.browser.openLocalhostLinks";
+        app.set_preference(false, key, json!(true), cx);
+    });
+    follow(cx, "https://example.org/second");
+    view.read_with(cx, |app, _| {
+        assert_eq!(app.tabs[app.active].tab_id(), original);
+    });
+    follow(cx, &page);
+    wait_until!(view, cx, |app: &Workbench, _: &App| app.tabs[app.active]
+        .title()
+        == "Second page");
     println!(
-        "Verified browser isolation, approvals, editor placement, navigation, URL changes, DOM inspection, session events and disposal."
+        "Verified browser isolation, approvals, editor placement, navigation, URL changes, DOM inspection, session events, disposal and links to this computer."
     );
 }

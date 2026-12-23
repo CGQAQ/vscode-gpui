@@ -93,6 +93,8 @@ test('settings have their names, texts, values and problems', async t => {
   }
   assert.deepEqual((await labels(edit(folder, '{\n  "gpui.|"\n}'))).filter(name => name === 'gpui.own'), []);
   assert.deepEqual(await labels(edit(user, '{\n  "files.autoSave": |\n}')), ['"afterDelay"', '"off"']);
+  const openers = await labels(edit(user, '{\n  "workbench.externalUriOpeners": { "*.example.org": | }\n}'));
+  assert.deepEqual(openers.filter(label => /^"/.test(label)).sort(), ['"default"', '"workbench.integratedBrowser"']);
   assert.ok((await labels(edit(user, '{\n  "[rust]": {\n    "|"\n  }\n}'))).includes('editor.tabSize'));
   assert.match(await hover(edit(user, '{\n  "editor.tab|Size": 2\n}')), /How wide a tab is here/);
   assert.match(await hover(edit(user, '{\n  "sample.mo|de": "slow"\n}')), /How it works/);

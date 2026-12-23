@@ -51,6 +51,7 @@ const toggles = new Set([
   'workbench.layoutControl.enabled', 'workbench.navigationControl.enabled', 'workbench.view.alwaysShowHeaderActions',
   'workbench.statusBar.visible', 'workbench.activityBar.compact', 'workbench.activityBar.autoHide',
   'workbench.panel.showLabels', 'workbench.secondarySideBar.showLabels', 'workbench.tips.enabled',
+  'workbench.browser.openLocalhostLinks',
   'terminal.integrated.allowMnemonics', 'terminal.integrated.copyOnSelection', 'terminal.integrated.altClickMovesCursor',
   'terminal.integrated.cursorBlinking', 'terminal.integrated.enableVisualBell',
   'terminal.integrated.showExitAlert', 'terminal.integrated.hideOnLastClosed', 'terminal.integrated.tabs.enabled',

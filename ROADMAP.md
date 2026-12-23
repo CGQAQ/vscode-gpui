@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.450.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.451.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.451** · [PHP has suggestions and checks](docs/built-in-extensions.md), and pages of this computer can open in a tab.
 - [x] **0.450** · [See the processes that Code GPUI has started](docs/developer-tools.md), and stop one of them.
 - [x] **0.449** · [Read any part of the window as plain text](docs/accessibility.md), and get help about it, with or without a screen reader.
 - [x] **0.448** · [Make and clone repositories, and work with worktrees](docs/git.md).

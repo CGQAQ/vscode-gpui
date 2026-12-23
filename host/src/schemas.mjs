@@ -51,8 +51,16 @@ function own({ help, default: value, choices, scope }, declared) {
     ...texts && { markdownEnumDescriptions: known.map(value => texts[values.indexOf(value)] ?? '') } };
 }
 
+// VS Code writes these down while it runs.
+function running(declared) {
+  declared['workbench.editor.autoLockGroups'] = { type: 'object', scope: 4, additionalProperties: { type: 'boolean' },
+    description: 'Kinds of editors that lock their group if they are the first in it.' };
+  declared['workbench.externalUriOpeners'].additionalProperties.anyOf.at(-1).enum = ['workbench.integratedBrowser'];
+  return declared;
+}
+
 function settingSchemas({ native, themes, defaults, extensions, languages }) {
-  const declared = Object.fromEntries(Object.entries(read('all-settings')).map(([key, schema]) => [key, open(schema)]));
+  const declared = Object.fromEntries(Object.entries(running(read('all-settings'))).map(([key, schema]) => [key, open(schema)]));
   const ids = kind => extensions.flatMap(({ description }) => many(description.contributes?.[kind]).map(item => item?.id)).filter(Boolean);
   const names = { colorTheme: themes, iconTheme: ids('iconThemes'), productIconTheme: ['Default', ...ids('productIconThemes')] };
   const all = new Map();

@@ -102,7 +102,7 @@ test('external URI priorities, explicit opener, virtual target, default HTTPS ap
   const target = 'https://example.org/';
   external(target + 'tie');
   const pick = await h.next('pick');
-  assert.deepEqual(pick.items.map(i => i.label), ['Open main', 'Open secondary', 'Open in Default Browser']);
+  assert.deepEqual(pick.items.map(i => i.label), ['Open main', 'Open secondary', 'Open in Integrated Browser', 'Open in Default Browser']);
   h.result(pick, 1);
   assert.equal((await h.message()).id, 'secondary');
   assert.equal(await h.message(), true);
@@ -167,5 +167,39 @@ test('document invalidation cancels opener probing without a fallback prompt', a
   h.send({ type: 'dismissDocumentLinks', path: doc.path, session: 1 });
   assert.equal(await h.message(), 'canceled');
   assert.ok(!h.pendingTypes().includes('openExternal'));
+  await h.stop();
+});
+
+test('links to this computer open in a tab when a setting says so, and other links when they are chosen for it', async t => {
+  const open = async (h, url, side) => {
+    const tab = await h.next('browserTab');
+    assert.deepEqual([tab.op, tab.url, tab.viewColumn], ['open', url, side]);
+    h.result(tab, undefined, false);
+    assert.equal(await h.message(), false);
+  };
+  const off = await setup(t);
+  off.external('http://localhost:3000/start', 'default');
+  const outside = await off.h.next('openExternal');
+  assert.equal(outside.url, 'http://localhost:3000/start');
+  off.h.result(outside, true);
+  assert.equal(await off.h.message(), true);
+  off.external('http://localhost:3000/start', 'workbench.integratedBrowser');
+  await open(off.h, 'http://localhost:3000/start');
+  await off.h.stop();
+
+  const { h, external } = await setup(t, {
+    'workbench.browser.openLocalhostLinks': true, 'workbench.externalUriOpeners': { '*.example.net': 'simpleBrowser.open' },
+  });
+  external('http://localhost:3000/start', true, true);
+  await open(h, 'http://localhost:3000/start', -2);
+  external('http://0.0.0.0:3000/');
+  await open(h, 'http://127.0.0.1:3000/');
+  external('https://www.example.net/a?b=1');
+  await open(h, 'https://www.example.net/a?b=1');
+  external('https://localhost.example.org/none');
+  const other = await h.next('openExternal');
+  assert.equal(other.url, 'https://localhost.example.org/none');
+  h.result(other, false, false);
+  assert.equal(await h.message(), false);
   await h.stop();
 });

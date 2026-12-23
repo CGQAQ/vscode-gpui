@@ -227,17 +227,18 @@ impl Workbench {
         let Some(raw) = s.ranges.get(index).and_then(|r| doc.text.get(r.clone())) else {
             return;
         };
-        if let Some(url) = crate::registry::details::https_link(raw) {
+        let page = crate::registry::details::https_link(raw);
+        if let Some(url) = page.or_else(|| browsers::local_page(raw)) {
             let prompt = w.prompt(
                 PromptLevel::Info,
-                "Open this link in your browser?",
+                "Open this link?",
                 Some(&url),
                 &["Cancel", "Open Link"],
                 cx,
             );
-            cx.spawn(async move |_, cx| {
+            cx.spawn_in(w, async move |app, cx| {
                 if matches!(prompt.await, Ok(1)) {
-                    cx.update(|cx| cx.open_url(&url));
+                    let _ = app.update_in(cx, |app, w, cx| app.open_page(&url, beside, w, cx));
                 }
             })
             .detach();
@@ -306,7 +307,7 @@ impl Workbench {
 // Restricted Mode and plain text workspaces can run entirely without Node.
 fn local_ranges(text: &str) -> Vec<Range<usize>> {
     static URL: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(r#"(?i)\b(?:https|file)://[^\s<>"'`]+"#).unwrap()
+        regex::Regex::new(r#"(?i)\b(?:https?|file)://[^\s<>"'`]+"#).unwrap()
     });
     URL.find_iter(text)
         .filter_map(|m| {
@@ -323,8 +324,10 @@ fn local_ranges(text: &str) -> Vec<Range<usize>> {
                     value = value.strip_suffix(b).unwrap_or(value);
                 }
             }
-            (crate::registry::details::https_link(value).is_some() || local_target(value).is_some())
-                .then_some(m.start()..m.start() + value.len())
+            (crate::registry::details::https_link(value).is_some()
+                || browsers::local_page(value).is_some()
+                || local_target(value).is_some())
+            .then_some(m.start()..m.start() + value.len())
         })
         .take(5000)
         .collect()
@@ -366,6 +369,14 @@ pub(super) fn local_target(raw: &str) -> Option<(PathBuf, Option<(Pos, Pos)>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn links_without_a_certificate_lead_to_this_computer_only() {
+        let text = "At http://localhost:3000/a, not http://example.org or http://me@localhost/";
+        let ranges = local_ranges(text);
+        assert_eq!(ranges.len(), 1);
+        assert_eq!(&text[ranges[0].clone()], "http://localhost:3000/a");
+    }
+
     #[test]
     fn local_links_exclude_commands_and_remote_paths_and_honor_positions() {
         let path = std::env::temp_dir().join("notes #1.txt");

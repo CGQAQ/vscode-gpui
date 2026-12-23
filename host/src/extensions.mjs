@@ -477,6 +477,8 @@ export async function setup(workspace, roots, report) {
   defaults['workbench.notifications.position'] = 'bottom-right';
   defaults['workbench.startupEditor'] = 'welcomePage';
   defaults['workbench.tips.enabled'] = true;
+  defaults['workbench.browser.openLocalhostLinks'] = false;
+  defaults['workbench.externalUriOpeners'] = {};
   defaults['workbench.reduceMotion'] = 'auto';
   defaults['workbench.editor.openPositioning'] = 'right';
   Object.assign(defaults, {

@@ -53,6 +53,7 @@ const parts = [
   'workbench/browser/workbench.zenMode.contribution',
   'workbench/contrib/accessibilitySignals/browser/accessibilitySignal.contribution',
   'workbench/contrib/extensions/common/extensionsFileTemplate',
+  'workbench/contrib/externalUriOpener/common/externalUriOpener.contribution',
   'workbench/contrib/mcp/browser/mcp.contribution',
   'workbench/contrib/tasks/browser/task.contribution',
   'workbench/services/themes/common/themeConfiguration',

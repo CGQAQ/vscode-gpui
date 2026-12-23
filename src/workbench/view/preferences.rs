@@ -1299,6 +1299,12 @@ const SETTINGS: &[Setting] = &[
         values: &["true", "false"],
     },
     Setting {
+        key: "workbench.browser.openLocalhostLinks",
+        title: "Workbench · Browser: Open Localhost Links",
+        help: "Open links to a server on this computer in a tab of the editor instead of your browser.",
+        values: &["false", "true"],
+    },
+    Setting {
         key: "workbench.reduceMotion",
         title: "Workbench · Reduce Motion",
         help: "Turn off smooth scrolling and the gliding cursor, and tell the pages of extensions to use fewer animations. With auto, the system decides.",

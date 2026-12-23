@@ -1108,7 +1108,7 @@ impl Workbench {
             let (start, end) = place.unwrap_or_default();
             self.go_to_target(&language::Target { path, start, end }, w, cx);
         } else if let Some(page) = rules::page(link) {
-            cx.open_url(&page);
+            self.open_page(&page, false, w, cx);
         }
     }
 

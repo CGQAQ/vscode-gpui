@@ -10,6 +10,8 @@ To turn one off, right-click it in the list and choose **Disable**, or open its 
 | `vscode.references-view` | [A view with references and calls](#references-and-calls) |
 | `vscode.npm` | [Scripts of a `package.json`](#scripts-of-a-packagejson) in a view, as tasks and in hovers |
 | `vscode.gulp`, `vscode.grunt`, `vscode.jake` | [Their tasks](#gulp-grunt-and-jake) in the list of tasks |
+| `vscode.php-language-features` | [Help with PHP](#php) |
+| `vscode.simple-browser` | [Pages in a tab](#pages-in-a-tab) for other extensions |
 | `vscode.configuration-editing` | [Help with settings, shortcuts, tasks and launch files](#settings-and-other-configuration-files) |
 | `vscode.debug-server-ready` | [Opens the page of a server](debugging.md#open-the-page-of-a-server) when it is ready |
 | `vscode.debug-auto-launch` | [Auto Attach](#auto-attach) for the extension JavaScript Debugger |
@@ -91,6 +93,36 @@ You get names, descriptions, values and problems while you write in these files:
 Type `${` in a task or a launch configuration for the list of variables.
 
 **Preferences: Import Profile** can also read a profile from a gist on GitHub. Choose **GitHub** and enter the ID of the gist.
+
+## PHP
+
+The editor knows the functions, constants and keywords of PHP. You get suggestions while you write, the parameters after `(`, and a description when you rest the mouse on a name. Variables of the file are suggested, too. For your own functions and classes in other files, install an extension for PHP.
+
+With PHP on your computer, a file is checked for mistakes when you open or save it. If the editor doesn't find PHP, a message leads to the setting for its place.
+
+| Setting | What it does |
+| --- | --- |
+| `php.validate.executablePath` | The program, such as `C:\php\php.exe` |
+| `php.validate.run` | `onSave`, or `onType` to check while you write |
+| `php.validate.enable` | Turn off to check nothing |
+| `php.suggest.basic` | Turn off to have no suggestions. Do this if another extension brings its own. |
+
+## Pages in a tab
+
+Links to web pages open in your browser. The editor can show pages in a tab instead:
+
+| Setting | What it does |
+| --- | --- |
+| `workbench.browser.openLocalhostLinks` | Turn on to open pages of servers on this computer in a tab, such as `http://localhost:3000` |
+| `workbench.externalUriOpeners` | Choose who opens an address. This is for links in files and from extensions. |
+
+```json
+"workbench.externalUriOpeners": {
+  "*.example.org": "workbench.integratedBrowser"
+}
+```
+
+The editor asks you before it opens a link of a file or of an extension.
 
 ## Auto Attach
 

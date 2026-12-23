@@ -386,15 +386,6 @@ impl Workbench {
         true
     }
 
-    pub(super) fn open_typed_link(&mut self, link: String, cx: &mut Context<Self>) {
-        // A desktop check must not start a real browser.
-        if services::smoke_test() {
-            self.message("info", format!("Open link: {link}"), cx);
-        } else {
-            cx.open_url(&link);
-        }
-    }
-
     /// `file@` goes on with the symbols of the selected file.
     pub(super) fn symbols_of_file(
         &mut self,

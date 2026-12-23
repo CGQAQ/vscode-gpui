@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.451.0
+
+PHP files have suggestions, parameters and descriptions for the functions of PHP. With PHP on your computer, a file is checked for mistakes when you save it or while you write.
+
+Links to servers on this computer, such as `http://localhost:3000`, can open in a tab of the editor instead of your browser. Turn on `workbench.browser.openLocalhostLinks` for that. With `workbench.externalUriOpeners` you choose this for other addresses.
+
+Extensions that open a page with the Simple Browser of VS Code get a browser tab.
+
 ## 0.450.0
 
 **Developer: Open Process Explorer**, also in the Help menu, shows what Code GPUI has started as a tree: the extension host, terminals, tools of extensions and all below them, with CPU, memory and process number.

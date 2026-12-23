@@ -254,7 +254,7 @@ const power = createPower({
   ext, send, request, enabled: process.env.CODE_GPUI_NATIVE_POWER === '1'
     && init.extensions.allExtensions.some(e => e.enabledApiProposals?.includes('environmentPower')),
 });
-const openers = createUriOpeners({ ext, activate, request, configuration, ui, docs, execute, log });
+const openers = createUriOpeners({ ext, activate, request, configuration, ui, docs, browsers, execute, log });
 const editorInsets = createEditorInsets({ docs, ext, request, send, workspace: init.workspace, extensions: init.extensions.allExtensions });
 const reviews = createReviewComments({ ext, docs, menus, send, activate, log });
 const pageMenus = createPageMenus({ panels: ui.panels, menus, send, dispatch, execute });

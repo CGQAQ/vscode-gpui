@@ -465,6 +465,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = npm_scripts_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_PHP_PROBE").is_some() {
+        let launch = php_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_REFERENCES_VIEW_PROBE").is_some() {
         let launch = references_view_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1804,6 +1808,8 @@ mod panel_icon_probe;
 mod parts_probe;
 #[path = "smoke/peek.rs"]
 mod peek_probe;
+#[path = "smoke/php.rs"]
+mod php_probe;
 #[path = "smoke/places.rs"]
 mod places_probe;
 #[path = "smoke/ports.rs"]
@@ -2579,6 +2585,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_NPM_SCRIPTS_PROBE").is_some() {
         npm_scripts_probe::exercise(&view, cx, draw, key, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_PHP_PROBE").is_some() {
+        php_probe::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_REFERENCES_VIEW_PROBE").is_some() {

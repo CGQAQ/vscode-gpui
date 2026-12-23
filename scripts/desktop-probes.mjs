@@ -457,7 +457,7 @@ export const probes = [
     'Verified extension shell integration with native PTY, command output, working directory and exit status.'],
   // extensions
   ['extensions', 'BROWSER', 'smoke/browsers.rs',
-    'Verified browser isolation, approvals, editor placement, navigation, URL changes, DOM inspection, session events and disposal.'],
+    'Verified browser isolation, approvals, editor placement, navigation, URL changes, DOM inspection, session events, disposal and links to this computer.'],
   ['extensions', 'CHANGELOG', 'smoke.rs',
     'Verified lazy VSIX changelog, local image, cached sections and empty changelog after switching to a directory.'],
   ['extensions', 'CONFLICT_ACTIONS', 'smoke/conflict_actions.rs',
@@ -468,6 +468,8 @@ export const probes = [
     'Verified names, texts, values and problems in the files for settings, shortcuts, launch configurations and tasks.'],
   ['extensions', 'NPM_SCRIPTS', 'smoke/npm_scripts.rs',
     'Verified the scripts of a package in the view of the built-in extension, running one, the missing debugger and links in a hover.'],
+  ['extensions', 'PHP', 'smoke/php.rs',
+    'Verified suggestions, parameters and descriptions for PHP, and the message without a program for it.'],
   ['extensions', 'REFERENCES_VIEW', 'smoke/references_view.rs',
     'Verified references, calls and the history in the view of the built-in extension, with keys, icons and files that are read without a tab.'],
   ['extensions', 'CUSTOM_NAVIGATION', 'smoke/custom_navigation.rs',

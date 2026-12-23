@@ -567,7 +567,7 @@ impl Workbench {
                 let range = Some((item.symbol.start, item.symbol.end));
                 self.open_chosen(&item.path, range, how, w, cx);
             }
-            Row::Link(link) => self.open_typed_link(link, cx),
+            Row::Link(link) => self.open_page(&link, false, w, cx),
             Row::Line(at) => self.jump(at, at, cx),
             Row::Hit(hit) => self.open_chosen(&hit.path, Some((hit.start, hit.end)), how, w, cx),
             Row::More(path) => self.search_view_for(path, w, cx),
