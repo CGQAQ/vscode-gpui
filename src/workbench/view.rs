@@ -34,7 +34,7 @@ pub(super) mod letter_banner;
 mod lightbulb;
 pub(super) mod lines;
 pub(super) mod menu_bar;
-mod notice;
+mod notice_view;
 mod open_editors_view;
 mod outline_view;
 mod output_view;
@@ -447,6 +447,9 @@ impl Workbench {
                 s.child(pin.mr(px(3.)))
             })
             .when(self.frame.layout, |s| s.child(self.layout_buttons(cx)))
+            .when(self.bell_in_title() == Some(true), |s| {
+                s.child(self.title_bell(cx).mr(px(3.)))
+            })
             .when(self.activity_bar().inside(), |s| {
                 let gear = (self.product_icons).get("settings-gear", icons::SETTINGS_GEAR);
                 s.child(tool("settings", gear, "Settings", cx).mr(px(9.)))
@@ -2624,6 +2627,7 @@ impl Render for Workbench {
         self.sync_developer(cx);
         self.sync_signals(window, cx);
         self.sync_accessible_view(window, cx);
+        self.sync_notices(window, cx);
         let size = window.viewport_size();
         self.sync_file_decorations(f32::from(size.height));
         self.clamp_parts(window);
@@ -2714,6 +2718,7 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::pane_action))
             .on_action(cx.listener(Self::explorer_action))
             .on_action(cx.listener(Self::run_page_menu))
+            .on_action(cx.listener(Self::notice_action))
             .capture_any_mouse_down(cx.listener(|app, event: &MouseDownEvent, _, cx| {
                 app.hover_pressed(event.position, cx);
                 app.menu_alt_used();
@@ -2916,55 +2921,7 @@ impl Render for Workbench {
             .when_some(self.search.review.as_deref(), |s, review| {
                 s.child(self.replacement_review(review, cx))
             })
-            .when(self.toast.is_none(), |s| {
-                let card = self.tool_card(status_height, cx);
-                s.children(card.or_else(|| self.recommendation_card(status_height, cx)))
-            })
-            .when_some(self.toast.as_ref(), |s, (level, text)| {
-                s.child(
-                    row()
-                        .id("toast")
-                        .absolute()
-                        .map(|s| {
-                            let [top, left] = self.notice_corner();
-                            let s = if left {
-                                s.left(px(12.))
-                            } else {
-                                s.right(px(12.))
-                            };
-                            match top {
-                                true => s.top(px(46.)),
-                                false => s.bottom(px(status_height + 11.)),
-                            }
-                        })
-                        .w(px(380.))
-                        .gap(px(10.))
-                        .p(px(12.))
-                        .rounded(px(5.))
-                        .bg(rgb(colors.picker))
-                        .shadow_lg()
-                        .occlude()
-                        .children(webview_cutout(cx))
-                        .border_1()
-                        .border_color(rgb(colors.input_border))
-                        .child(severity(level))
-                        .child(div().flex_1().line_clamp(6).child(text.clone()))
-                        .child(
-                            row()
-                                .id("dismiss")
-                                .cursor_pointer()
-                                .child(icon(
-                                    self.product_icons.get("close", icons::CLOSE),
-                                    16.,
-                                    colors.text,
-                                ))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.toast = None;
-                                    cx.notify();
-                                })),
-                        ),
-                )
-            })
+            .children(self.notices_view(status_height, window, cx))
             .when_some(self.language_status.anchor, |s, anchor| {
                 s.child(self.language_status_popup(anchor, window, cx))
             })

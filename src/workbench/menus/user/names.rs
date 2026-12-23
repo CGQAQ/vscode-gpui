@@ -38,7 +38,12 @@ const NAMES: &str = "\
     suggestionMakesTextEdit terminalEditorActive terminalEditorFocus terminalFocus \
     testing.hasAnyResults testing.isContinuousModeOn testing.isPeekVisible \
     testing.supportsContinuousRun textInputFocus timelineCanCompareSelection \
-    variablesFocused watchExpressionsFocused watchItemType";
+    variablesFocused watchExpressionsFocused watchItemType accessibleViewCurrentProviderId \
+    activeWebviewPanelId activeCustomEditorId webviewFindWidgetEnabled \
+    webviewFindWidgetVisible webviewFindWidgetFocused editorWordWrap canToggleWordWrap \
+    isWindowAlwaysOnTop focusedSessionIsAttach terminateThreadsSupported \
+    stepIntoTargetsSupported hasProfiles isCurrentProfileTransient \
+    notebookFindWidgetFocused";
 
 impl Keys {
     /// The value of every name, as extensions write them.

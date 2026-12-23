@@ -389,7 +389,8 @@ impl Workbench {
         self.reset_hierarchy(window, cx);
         self.last_tabs = None;
         self.viewports.clear();
-        self.progress.clear();
+        self.forget_host_progress();
+        self.forget_host_notices();
         self.watch_progress(cx);
         self.gutters.clear(cx);
         self.decorations.clear(cx);
@@ -606,14 +607,7 @@ impl Workbench {
                     host.power.submit(request, &host.sender);
                 }
             }
-            Event::Progress(progress) => {
-                if progress.done {
-                    self.progress.remove(&progress.id);
-                } else {
-                    self.progress.insert(progress.id, progress);
-                }
-                self.watch_progress(cx);
-            }
+            Event::Progress(progress) => self.show_progress(progress, cx),
             Event::Signal { name, asked } => self.host_signal(&name, asked, cx),
             Event::ScmValidation { handle, revision, text, cursor, validation } => {
                 if let Some(entry) = self.scm.entries.get_mut(&handle)
@@ -951,7 +945,9 @@ impl Workbench {
             Event::Output { text } => self.log(text),
             Event::OutputChannel(event)=>self.channel_event(event,window,cx),
             Event::ChannelAppend{id,offset,text}=>self.append_output(id,offset,text),
-            Event::Message { level, text } => self.message(&level, text, cx),
+            Event::Message { level, text, source } => {
+                self.extension_message(&level, text, source.map(Into::into), cx)
+            }
             Event::LanguageStatus { revision, items } => self.language_status.replace(revision, items),
             Event::Status(entry) => self.update_status(*entry),
             Event::Diagnostics { items } => {
@@ -1139,6 +1135,7 @@ impl Workbench {
                 self.reply(request_id, ok, Value::Null);
             }
             Event::DismissPick { request_id } => {
+                self.withdraw_question(request_id, cx);
                 if matches!(self.picker, Some(Picker::Extension { request_id: id, .. }) if id == request_id)
                 {
                     // The extension already cancelled this request. Do not send a second response.
@@ -1163,12 +1160,23 @@ impl Workbench {
             }
             Event::Pick {
                 request_id,
+                title: Some(text),
+                items: Some(items),
+                notice: Some(notice),
+                ..
+            } => {
+                let source = notice.source.map(Into::into);
+                self.ask_in_corner(request_id, &notice.level, text, source, items, cx);
+            }
+            Event::Pick {
+                request_id,
                 title,
                 placeholder,
                 initial_value,
                 items,
                 can_pick_many,
                 options,
+                notice: _,
             } => {
                 let picker = Picker::Extension {
                     checked: picker::checked_handles(can_pick_many, items.as_deref()),

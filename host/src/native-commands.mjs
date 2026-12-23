@@ -3,6 +3,13 @@
 // Commands that the host itself answers must stay out of this list.
 // The Rust native_commands test checks that every ID here has an action.
 export const nativeCommands = new Set([
+  'notifications.showList', 'notifications.hideList', 'notifications.toggleList', 'notifications.clearAll',
+  'notifications.toggleDoNotDisturbMode', 'notifications.toggleDoNotDisturbModeBySource', 'notifications.hideToasts',
+  'notifications.focusToasts', 'notifications.focusNextToast', 'notifications.focusPreviousToast',
+  'notifications.focusFirstToast', 'notifications.focusLastToast', 'notification.clear', 'notification.expand',
+  'notification.collapse', 'notification.toggle', 'notification.acceptPrimaryAction',
+  'workbench.action.setNotificationsPosition.bottomRight', 'workbench.action.setNotificationsPosition.bottomLeft',
+  'workbench.action.setNotificationsPosition.topRight',
   'workbench.action.compareEditor.nextChange', 'workbench.action.compareEditor.previousChange',
   'toggle.diff.renderSideBySide', 'diffEditor.setViewMode.inline', 'diffEditor.setViewMode.sideBySide',
   'diffEditor.setViewMode.automatic', 'diffEditor.toggleUseInlineViewWhenSpaceIsLimited',

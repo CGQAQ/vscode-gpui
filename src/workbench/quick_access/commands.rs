@@ -213,6 +213,7 @@ impl Workbench {
             || (refactor::handles(id) && !self.refactor_command_listed(id))
             || (saving::conflict::handles(id) && self.active_conflict().is_none())
             || output::hidden(id)
+            || self.hides_notice_command(id)
             || !self.task_command_listed(id)
             || !self.image_command_listed(id, cx)
             || !self.sizing_available(id)

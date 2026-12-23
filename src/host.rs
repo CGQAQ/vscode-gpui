@@ -842,6 +842,33 @@ pub struct Progress {
     pub cancellable: bool,
     pub percent: Option<f64>,
     pub done: bool,
+    #[serde(default)]
+    pub place: ProgressPlace,
+    pub source: Option<MessageSource>,
+}
+
+/// Where an extension wants to show how far it is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ProgressPlace {
+    Notification,
+    #[default]
+    Window,
+    View,
+}
+
+/// The extension that a message comes from.
+#[derive(Clone, Debug, Deserialize)]
+pub struct MessageSource {
+    pub id: String,
+    pub label: String,
+}
+
+/// A question that does not need its answer at once.
+#[derive(Debug, Deserialize)]
+pub struct CornerQuestion {
+    pub level: String,
+    pub source: Option<MessageSource>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1673,6 +1700,7 @@ pub enum Event {
     Message {
         level: String,
         text: String,
+        source: Option<MessageSource>,
     },
     Output {
         text: String,
@@ -1873,6 +1901,7 @@ pub enum Event {
         can_pick_many: bool,
         #[serde(default)]
         options: Box<PickOptions>,
+        notice: Option<CornerQuestion>,
     },
     RenameSuggestions {
         session: u64,

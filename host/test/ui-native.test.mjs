@@ -144,7 +144,8 @@ test('progress reports are cumulative and cancellation reaches the upstream toke
   const { h, run } = await setup(t);
   run('progress', 'wait');
   const start = await h.next('progress');
-  assert.deepEqual(start, { type: 'progress', id: start.id, title: 'Indexing', message: '', cancellable: true, done: false });
+  assert.deepEqual(start, { type: 'progress', id: start.id, title: 'Indexing', message: '', cancellable: true, done: false,
+    place: 'notification', source: { id: 'gpui.native-ui-test', label: 'Native UI test' } });
   assert.deepEqual(await h.next('progress'), { ...start, message: 'Preparing', percent: 12.5 });
   const waiting = await h.next('progress');
   assert.deepEqual(waiting, { ...start, message: 'Waiting', percent: 37.5 });
@@ -160,6 +161,7 @@ test('progress reports are cumulative and cancellation reaches the upstream toke
     const first = await h.next('progress');
     assert.notEqual(first.id, start.id);
     assert.equal(first.cancellable, false);
+    assert.equal(first.place, 'window');
     assert.equal((await h.next('progress')).message, 'Preparing');
     assert.equal((await h.next('progress')).done, true);
     assert.deepEqual(await h.message(), mode === 'complete' ? 'complete' : { error: 'Test interruption' });
@@ -285,7 +287,7 @@ test('modal string actions return the original value and synthetic cancellation 
   await h.stop();
 });
 
-test('modal messages share the native dialog queue while nonmodal prompts still use Quick Pick', async t => {
+test('modal messages share the native dialog queue while nonmodal ones are messages with buttons', async t => {
   const { h, run } = await setup(t);
   run('modal', 'serial');
   const first = await h.next('modalMessage');
@@ -293,6 +295,7 @@ test('modal messages share the native dialog queue while nonmodal prompts still 
   run('modal', 'plain');
   const pick = await h.next('pick');
   assert.deepEqual(pick.items.map(item => item.label), ['Continue', 'Stop']);
+  assert.deepEqual(pick.notice, { level: 'warn', source: { id: 'gpui.native-ui-test', label: 'Native UI test' } });
   h.result(pick, 1);
   assert.equal(await h.message(), 'Stop');
   h.result(first, 0);

@@ -127,16 +127,20 @@ pub(super) async fn exercise(
 
     // Each message closes where the setting puts it.
     for (corner, x, y) in [
-        ("bottom-right", width - 33., height - 56.),
-        ("bottom-left", 371., height - 56.),
-        ("top-right", width - 33., 69.),
+        ("bottom-right", width - 23., height - 50.),
+        ("bottom-left", 441., height - 50.),
+        ("top-right", width - 23., 63.),
     ] {
         set(cx, "workbench.notifications.position", json!(corner));
         view.update(cx, |app, cx| app.message("info", "A short message", cx));
         draw(cx, "");
         draw(cx, &format!("options-message-{corner}"));
         assert!(view.read_with(cx, |app, _| app.toast.is_some()));
+        // The cross appears under the mouse.
+        click(cx, x - 150., y);
+        draw(cx, "");
         click(cx, x, y);
+        draw(cx, "");
         assert!(view.read_with(cx, |app, _| app.toast.is_none()), "{corner}");
     }
 

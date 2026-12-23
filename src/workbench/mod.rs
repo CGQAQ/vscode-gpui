@@ -98,6 +98,7 @@ mod navigation;
 mod negotiate;
 mod new_file;
 mod notebook;
+mod notices;
 mod open_editors;
 mod outline;
 mod output;
@@ -238,6 +239,62 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (
         "workbench.action.quickTextSearch",
         "Search: Quick Search",
+        "",
+    ),
+    (
+        notices::SHOW,
+        "Notifications: Show Notifications",
+        "cmd-k cmd-shift-n",
+    ),
+    (notices::HIDE, "Notifications: Hide Notifications", ""),
+    (notices::TOGGLE, "Toggle Notifications", ""),
+    (
+        notices::CLEAR_ALL,
+        "Notifications: Clear All Notifications",
+        "",
+    ),
+    (
+        notices::ACCEPT,
+        "Notifications: Accept Notification Primary Action",
+        "",
+    ),
+    (
+        notices::DISTURB,
+        "Notifications: Toggle Do Not Disturb Mode",
+        "",
+    ),
+    (
+        notices::DISTURB_BY,
+        "Notifications: Toggle Do Not Disturb Mode By Source...",
+        "",
+    ),
+    (notices::HIDE_TOASTS, "Hide Notification Toasts", ""),
+    (
+        notices::FOCUS_TOASTS,
+        "Notifications: Focus Notification Toast",
+        "",
+    ),
+    (notices::NEXT, "Focus Next Notification Toast", ""),
+    (notices::PREVIOUS, "Focus Previous Notification Toast", ""),
+    (notices::FIRST, "Focus First Notification Toast", ""),
+    (notices::LAST, "Focus Last Notification Toast", ""),
+    (notices::CLEAR, "Clear Notification", ""),
+    (notices::EXPAND, "Expand Notification", ""),
+    (notices::COLLAPSE, "Collapse Notification", ""),
+    (notices::TOGGLE_ONE, "Toggle Notification", ""),
+    (
+        notices::PLACES[0].1,
+        "Notifications Position: Bottom Right",
+        "",
+    ),
+    (
+        notices::PLACES[1].1,
+        "Notifications Position: Bottom Left",
+        "",
+    ),
+    (
+        notices::PLACES[2].1,
+        "Notifications Position: Top Right",
         "",
     ),
     (
@@ -5419,8 +5476,10 @@ pub struct Workbench {
     language_status: view::language_status::LanguageStatus,
     output: VecDeque<String>,
     channels: output::Channels,
+    notices: notices::Notices,
+    /// The newest message, for workflows.
+    #[cfg(feature = "smoke")]
     toast: Option<(String, String)>,
-    toast_task: Option<Task<()>>,
 }
 
 impl Workbench {
@@ -5673,8 +5732,9 @@ impl Workbench {
             language_status: view::language_status::LanguageStatus::load(),
             output: Default::default(),
             channels: output::Channels::new(window, cx),
+            notices: notices::Notices::new(cx),
+            #[cfg(feature = "smoke")]
             toast: None,
-            toast_task: None,
         };
         this.watch_window(window, cx);
         this.watch_placement(window, cx);
@@ -5765,30 +5825,6 @@ impl Workbench {
             }
             self.output.push_back(line.to_owned());
         }
-    }
-
-    fn message(&mut self, level: &str, text: impl Into<String>, cx: &mut Context<Self>) {
-        let text = text.into();
-        let importance = match level {
-            "error" => output::ERROR,
-            "warn" => output::WARNING,
-            _ => output::INFO,
-        };
-        self.log_as(importance, text.clone());
-        if level != "error" && self.zen_option("silentNotifications") {
-            cx.notify();
-            return;
-        }
-        self.noticed(level, &text, cx);
-        self.toast = Some((level.to_string(), text));
-        self.toast_task = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(Duration::from_secs(6)).await;
-            let _ = this.update(cx, |this, cx| {
-                this.toast = None;
-                cx.notify()
-            });
-        }));
-        cx.notify();
     }
 
     fn test_action(&mut self, op: &str, id: Option<&str>, cx: &mut Context<Self>) {
@@ -6082,6 +6118,7 @@ impl Workbench {
             id if frame::handles(id) => self.frame_command(id, window, cx),
             id if parts::handles(id) => self.part_command(id, window, cx),
             id if arrangement::handles(id) => self.layout_command(id, window, cx),
+            id if notices::handles(id) => self.notice_command(id, window, cx),
             id if shell_command::handles(id) => self.shell_command(id, window, cx),
             id if file_commands::handles(id) => self.file_command(id, None, window, cx),
             id if outline::handles(id) => self.outline_command(id, window, cx),

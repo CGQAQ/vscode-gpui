@@ -297,9 +297,8 @@ impl Workbench {
         self.refresh_fonts(cx);
         self.refresh_motion(cx);
         self.themes = themes;
-        let notice = self.toast.as_ref().map_or("", |(_, text)| text);
-        if !previews && notice.starts_with(NOTICE) {
-            self.toast = None;
+        if !previews {
+            self.retract(NOTICE);
         }
     }
 

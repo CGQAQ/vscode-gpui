@@ -264,6 +264,7 @@ impl Contributions {
                     || wb.filter_tab(&event.keystroke, window, cx)
                     || wb.snippet_key(&event.keystroke, window, cx)
                     || wb.shell_key(&event.keystroke, window, cx)
+                    || wb.notice_key(&event.keystroke, window, cx)
                     || wb.tab_focus_key(&event.keystroke, window, cx)
                     || wb.peek_key(&event.keystroke, window, cx)
                     || wb.extension_key(&event.keystroke, window, cx)

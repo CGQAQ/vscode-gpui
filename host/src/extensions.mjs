@@ -477,6 +477,7 @@ export async function setup(workspace, roots, report) {
   defaults['workbench.panel.showLabels'] = true;
   defaults['workbench.secondarySideBar.showLabels'] = true;
   defaults['workbench.notifications.position'] = 'bottom-right';
+  defaults['workbench.notifications.showInTitleBar'] = true;
   defaults['workbench.startupEditor'] = 'welcomePage';
   defaults['workbench.tips.enabled'] = true;
   defaults['workbench.browser.openLocalhostLinks'] = false;

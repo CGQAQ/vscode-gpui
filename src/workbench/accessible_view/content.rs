@@ -127,8 +127,9 @@ impl Workbench {
             let pages = lines.into_iter().map(|line| page(name, line)).collect();
             return Some(found(Topic::Suggestion, pages, index));
         }
-        if self.toast.is_some() && !self.accessible.notices.is_empty() {
-            return Some(found(Topic::Notification, self.notice_pages(), 0));
+        let pages = self.notice_pages();
+        if self.notices.list.has_toasts() && !pages.is_empty() {
+            return Some(found(Topic::Notification, pages, 0));
         }
         if let Some(thread) = self
             .read_thread(w, cx)
@@ -179,8 +180,10 @@ impl Workbench {
     }
 
     fn notice_pages(&self) -> Vec<Page> {
-        let notices = self.accessible.notices.iter();
-        let page = |(level, text): &(String, String)| {
+        let notices = self.notices.list.items().iter();
+        let notices = notices.filter(|notice| notice.text.raw != NOTHING);
+        let page = |notice: &notices::model::Notice| {
+            let (level, text) = (notice.level.spoken(), &notice.text.shown);
             page(Topic::Notification.name(), format!("{level}: {text}"))
         };
         notices.map(page).collect()

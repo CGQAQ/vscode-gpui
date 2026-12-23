@@ -163,6 +163,9 @@ impl Workbench {
                 colors.button_text,
             ));
         status = status.child(items.add("quick-access", remote, command("commands"), cx));
+        if self.notice_corner() == [false, true] {
+            status = status.child(self.status_bell(f64::INFINITY, &items, colors, cx));
+        }
         if let Some(label) = self.zoom_label() {
             let item = row().child(label.clone());
             status = status.child(
@@ -242,6 +245,10 @@ impl Workbench {
         }
         for progress in self.progress.values().rev() {
             let id = progress.id;
+            // A message says it already.
+            if self.progress_is_seen(id) {
+                continue;
+            }
             let mut label = progress.title.clone();
             let percent = progress.percent.map(|percent| format!("{percent:.0}%"));
             if !progress.message.is_empty() {
@@ -271,14 +278,35 @@ impl Workbench {
                             .on_click(cx.listener(move |app, _, _, _| app.cancel_progress(id))),
                     )
                 });
-            status = status.child(items.add(format!("progress-{id}"), item, None, cx));
+            let press = match progress.place {
+                host::ProgressPlace::View => None,
+                _ => command(notices::SHOW),
+            };
+            status = status.child(items.add(format!("progress-{id}"), item, press, cx));
         }
         status = self.status_items(status, &items, cx);
-        let bell = row().child(glyph("bell", icons::BELL, 14.));
-        let press = run(|app, w, cx| app.show_bottom(Bottom::Output, w, cx));
-        status
-            .child(items.add_at(f64::NEG_INFINITY, "notifications", bell, press, cx))
-            .children(items.finish())
+        if self.notice_corner() == [false, false] {
+            status = status.child(self.status_bell(f64::NEG_INFINITY, &items, colors, cx));
+        }
+        status.children(items.finish())
+    }
+
+    fn status_bell(
+        &self,
+        order: f64,
+        items: &Items,
+        colors: theme::Palette,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let bell = self.notices.list.bell(self.notices.is_muted());
+        let glyph = self.product_icons.get(bell.icon, icons::drawn(bell.glyph));
+        let back = self.notices.list.center();
+        let item = (row().h_full().justify_center())
+            .when(back, |s| s.bg(rgb(colors.hover)))
+            .child(icon(glyph, 14., colors.status_text));
+        let press = run(|app, w, cx| app.notice_command(notices::TOGGLE, w, cx));
+        let item = items.add_at(order, "notifications", item, press, cx);
+        item.tooltip(move |w, cx| Tooltip::new(bell.tip.clone()).build(w, cx))
     }
 
     /// The zoom, the dimensions and the file size of the active picture.

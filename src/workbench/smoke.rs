@@ -313,6 +313,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = arrange_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_NOTIFICATIONS_PROBE").is_some() {
+        let launch = notifications_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_WINDOW_OPTIONS_PROBE").is_some() {
         let launch = window_options_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1827,6 +1831,8 @@ mod notebook_cells_probe;
 mod notebook_files_probe;
 #[path = "smoke/notebook_find.rs"]
 mod notebook_find_probe;
+#[path = "smoke/notifications.rs"]
+mod notifications_probe;
 #[path = "smoke/npm_scripts.rs"]
 mod npm_scripts_probe;
 #[path = "smoke/offline_rollback.rs"]
@@ -2472,6 +2478,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_ARRANGE_PROBE").is_some() {
         arrange_probe::exercise(&view, cx, draw, key, click, drag).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_NOTIFICATIONS_PROBE").is_some() {
+        notifications_probe::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_WINDOW_OPTIONS_PROBE").is_some() {

@@ -7,9 +7,6 @@ const DIFF_ACTIVE: &str = "accessibility.verbosity.diffEditorActive";
 const EMPTY: &str = "accessibility.verbosity.emptyEditorHint";
 const SUGGESTION: &str = "editor.screenReaderAnnounceInlineSuggestion";
 
-/// Notifications that can be read later.
-const NOTICES: usize = 50;
-
 /// What the user has heard about already.
 #[derive(Default)]
 pub(super) struct Last {
@@ -106,25 +103,9 @@ impl Workbench {
         }
     }
 
-    /// A notification is there. It stays readable after it is gone.
-    pub(in crate::workbench) fn noticed(
-        &mut self,
-        level: &str,
-        text: &str,
-        cx: &mut Context<Self>,
-    ) {
-        let level = match level {
-            "error" => "Error",
-            "warn" => "Warning",
-            _ => "Info",
-        };
-        let notices = &mut self.accessible.notices;
-        notices.push_front((level.to_owned(), text.to_owned()));
-        notices.truncate(NOTICES);
-        if self.reader_optimized() {
-            let hint = self.hint(Topic::Notification, cx).unwrap_or_default();
-            self.announce(format!("{level}: {text} {hint}").trim_end().to_owned(), cx);
-        }
+    /// How to read a notification as a text.
+    pub(in crate::workbench) fn notice_hint(&self, cx: &App) -> String {
+        self.hint(Topic::Notification, cx).unwrap_or_default()
     }
 
     /// An inline suggestion is there and would make this line.

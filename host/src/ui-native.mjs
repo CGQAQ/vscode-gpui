@@ -50,6 +50,10 @@ async function selected(path, options) {
   return !extensions.length || extensions.some(ext => ext === '*' || name.endsWith('.' + ext.toLowerCase()));
 }
 
+/** Views have no progress bar of their own. The status bar shows it for them. */
+const progressPlace = location => location === undefined || location === 10 ? 'window'
+  : location === 15 ? 'notification' : 'view';
+
 export function createNativeUI({ ext, request, send }) {
   // Serialize modal prompts, including consent for every clipboard operation.
   // MainThreadClipboard does not carry the calling extension's identity.
@@ -149,12 +153,13 @@ export function createNativeUI({ ext, request, send }) {
         $showSaveDialog: options => dialog('save', options),
       },
       MainThreadProgress: {
-        $startProgress(id, { title, source, cancellable }, extension) {
+        $startProgress(id, { title, source, cancellable, location }, extension) {
           const label = typeof source === 'string' ? source : source?.label;
           const state = {
             id, title: String(title || label || extension || 'Extension'),
-            message: '', cancellable: !!cancellable, done: false,
+            message: '', cancellable: !!cancellable, done: false, place: progressPlace(location),
           };
+          if (source?.id) state.source = { id: source.id, label };
           active.set(id, state);
           publish(state);
         },

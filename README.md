@@ -843,7 +843,7 @@ The editor detects indentation when opening a file. Set `editor.detectIndentatio
 
 Choose **View → Toggle Zen Mode**, or press **⌘K** then **Z** on macOS or **Ctrl+K** then **Z** on Windows. Use the same command to return, or press **Escape** twice in the text editor. The first Escape dismisses open pickers and notifications before the exit shortcut takes effect.
 
-Zen Mode hides the sidebars and bottom panel and focuses the editor. By default it centers the editor, enters fullscreen, hides both bars and line numbers, and sends non-error notifications to Output. Prompts and errors still appear. Exiting restores the previous layout and leaves a window that was already fullscreen in fullscreen.
+Zen Mode hides the sidebars and bottom panel and focuses the editor. By default it centers the editor, enters fullscreen, hides both bars and line numbers, and keeps notifications that are no errors in their list, behind the bell. Prompts and errors still appear. Exiting restores the previous layout and leaves a window that was already fullscreen in fullscreen.
 
 Search Settings for **Zen Mode** to change these options. Choose multiple tabs, just the active tab in each group, or no tabs. Turn off **Zen Mode · Full Screen** to stay in a window, or **Zen Mode · Restore** to start outside Zen Mode next time.
 
@@ -873,6 +873,7 @@ The [guide to navigation, menus and the window](docs/window.md) explains how to:
 - [Use the views of extensions](docs/window.md#use-the-views-of-extensions) from their icons in the activity bar, with several views in one place.
 - [Move between the parts of the window](docs/window.md#move-between-the-parts-of-the-window) with F6 or Tab, and reach the activity bar and status bar by keyboard.
 - [Arrange the window](docs/window.md#arrange-the-window): move the side bars, the activity bar and the panel, or hide what you don't need.
+- [Read messages](docs/window.md#read-messages) in the corner of the window or in their list, answer them, and choose who may disturb you.
 - [Zoom the window](docs/window.md#zoom-the-window) on Windows, or [fill the screen](docs/window.md#fill-the-screen).
 - [Change the window title](docs/window.md#change-the-title) and choose which buttons the title bar shows.
 

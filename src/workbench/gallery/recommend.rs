@@ -223,14 +223,19 @@ impl Workbench {
         (!ids.is_empty()).then(|| question(&ids))
     }
 
+    /// The user doesn't want to answer.
+    pub(in crate::workbench) fn close_recommendations(&mut self, cx: &mut Context<Self>) {
+        self.gallery.recommend.offer = Offer::Closed;
+        cx.notify();
+    }
+
     pub(in crate::workbench) fn answer_recommendations(
         &mut self,
         answer: &str,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.gallery.recommend.offer = Offer::Closed;
-        cx.notify();
+        self.close_recommendations(cx);
         match answer {
             "install" => self.install_recommended(w, cx),
             "show" => self.gallery_command(commands::RECOMMENDED, w, cx),

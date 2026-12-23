@@ -1,5 +1,21 @@
 # Milestones
 
+## 0.459.0
+
+Messages now look and work as in VS Code. Up to three are visible in the corner. A long one shows its first line and opens with a click. Buttons, links, the sender and a menu are part of it.
+
+The bell in the status bar opens the **list of notifications**, which keeps every message until you clear it. A dot on the bell tells that something is new. <kbd>⌘K ⇧⌘N</kbd> or <kbd>Ctrl+K Ctrl+Shift+N</kbd> does the same.
+
+The keyboard reaches everything in a message: arrows, <kbd>Home</kbd> and <kbd>End</kbd> go through the list, <kbd>Tab</kbd> goes to the buttons, <kbd>Delete</kbd> clears a message.
+
+**Do Not Disturb** keeps messages in the list, for all or for single extensions. Errors still appear.
+
+Questions of extensions that can wait are messages with buttons now, not a list at the top of the window. They stay in the list until you answer them.
+
+Progress of extensions has a bar and a **Cancel** button in a message. Once you hide the message, the status bar shows how far the work is.
+
+`workbench.notifications.position` moves the list and the bell as well. `workbench.notifications.showInTitleBar` hides the bell in the title bar.
+
 ## 0.458.0
 
 <kbd>Ctrl+Space</kbd> at a prompt lists **what can follow**: commands, their subcommands and flags, files and folders. Type on to make the list shorter, <kbd>Tab</kbd> inserts a row, and <kbd>Ctrl+Space</kbd> again shows its details. It works in PowerShell, Bash, Zsh and Fish.

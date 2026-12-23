@@ -219,10 +219,7 @@ impl Flow {
         };
         while let Ok(percent) = percents.recv().await {
             let shown = self.app(|app, _, cx| {
-                if let Some(progress) = app.progress.get_mut(&id) {
-                    progress.percent = Some(f64::from(percent));
-                    cx.notify();
-                }
+                app.set_percent(id, f64::from(percent), cx);
             });
             if shown.is_err() {
                 // Nobody waits for it any more.
@@ -294,16 +291,25 @@ impl Workbench {
             cancellable: true,
             percent: None,
             done: false,
+            place: host::ProgressPlace::Notification,
+            source: None,
         };
-        self.progress.insert(id, progress);
-        cx.notify();
+        self.show_progress(progress, cx);
         (id, stop)
     }
 
     fn end_clone(&mut self, id: u64, cx: &mut Context<Self>) {
         self.git_folders.clones.running.remove(&id);
         self.progress.remove(&id);
+        self.end_progress(id, cx);
         cx.notify();
+    }
+
+    /// The operations of extensions end with their host. Tells what goes on.
+    pub(in crate::workbench) fn forget_host_progress(&mut self) -> Vec<u64> {
+        let running = &self.git_folders.clones.running;
+        self.progress.retain(|id, _| running.contains_key(id));
+        running.keys().copied().collect()
     }
 
     /// The button beside something that takes a while.

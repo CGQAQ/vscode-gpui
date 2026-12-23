@@ -326,6 +326,7 @@ impl Workbench {
                     && !output::is_pick(request_id)
                     && !signals::is_pick(request_id)
                     && !accessible_view::is_pick(request_id)
+                    && !notices::is_pick(request_id)
                 {
                     self.reply(request_id, false, Value::Null);
                 }
@@ -1184,6 +1185,7 @@ impl Workbench {
                     // An accepted empty list is different from dismissing the picker.
                     if !self.picked_logs(request_id, &checked, window, cx)
                         && !self.picked_signals(request_id, &checked, cx)
+                        && !self.picked_sources(request_id, &checked, cx)
                     {
                         self.reply(request_id, true, json!(checked));
                     }
@@ -1266,8 +1268,8 @@ impl Workbench {
             self.gallery
                 .query
                 .update(cx, |input, cx| input.clean(window, cx));
-        } else if key == "escape" && self.toast.is_some() {
-            self.toast = None
+        } else if key == "escape" && self.escape_toasts(window, cx) {
+            // They are still in the list.
         } else if self.zen_escape(event, window, cx) {
             window.prevent_default();
             cx.stop_propagation();

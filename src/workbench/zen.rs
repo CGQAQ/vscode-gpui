@@ -155,14 +155,8 @@ impl Workbench {
         if self.zen_option("hideStatusBar") {
             self.language_status.dismiss();
         }
-        if self.zen_option("silentNotifications")
-            && self
-                .toast
-                .as_ref()
-                .is_some_and(|(level, _)| level != "error")
-        {
-            self.toast = None;
-            self.toast_task = None;
+        if self.zen_option("silentNotifications") {
+            self.hide_minor_toasts();
         }
     }
 

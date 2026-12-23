@@ -66,7 +66,7 @@ impl Workbench {
             || key.modifiers.modified()
             || w.has_pending_keystrokes()
             || self.picker.is_some()
-            || self.toast.is_some()
+            || self.notices.list.has_toasts()
             || self.language_status.anchor.is_some()
             || cx.has_active_drag()
         {

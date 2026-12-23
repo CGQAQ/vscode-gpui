@@ -44,6 +44,8 @@ export const probes = [
     'Verified list commands in Explorer, Problems, Search and the tree of an extension, and what one click, two clicks and a modifier do.'],
   ['layout', 'CRUMBS', 'smoke/crumbs.rs',
     'Verified breadcrumbs with folders, files and symbols, their lists with keys and the mouse, previews in the editor, groups, copying and settings.'],
+  ['layout', 'NOTIFICATIONS', 'smoke/notifications.rs',
+    'Verified toasts, their list, answers, links and progress of extensions, Do Not Disturb, keys, a copy and the bell in three corners.'],
   ['layout', 'WINDOW_OPTIONS', 'smoke/window_options.rs',
     'Verified the first editor of a window, tips, a panel that opens maximized, icons in place of names, the corner for messages and reduced motion.'],
   ['layout', 'MOVE_VIEWS', 'view_locations/probe.rs',

@@ -258,11 +258,51 @@ Tabs without room in the header are behind the button **Additional Views** at th
 
 Right-click the header of the panel or the secondary side bar and choose **Show Icons** to save room. Point at an icon to see its name. **Show Labels** brings the names back. The settings are `workbench.panel.showLabels` and `workbench.secondarySideBar.showLabels`.
 
-### Messages
-
-`workbench.notifications.position` puts messages in the `bottom-right`, `bottom-left` or `top-right` corner of the window.
+### Your own shortcuts
 
 In your own shortcuts, `panelAlignment`, `panelMaximized` and `mainEditorAreaVisible` tell how the window is arranged.
+
+## Read messages
+
+A message of the editor or of an extension appears in a corner of the window for 10 to 15 seconds. It waits as long as the mouse is over it, and until you come back to the window. Up to three are visible at a time. Click the arrow to read a long one, or double-click it. A message with buttons shows them at once. Click a button to answer, or the cross to close the message without an answer.
+
+Press Escape to hide messages. They stay in the list of notifications until you clear them.
+
+### The list of notifications
+
+Click the bell at the end of the status bar, or press ⌘K ⇧⌘N on macOS and Ctrl+K Ctrl+Shift+N on Windows. A dot on the bell tells that something is new. Point at it to see how much. The buttons at the top of the list clear all messages, choose who may disturb you, move messages to another corner, and hide the list.
+
+| Key | What it does with a message that has the focus |
+| --- | --- |
+| Up, Down, Home, End | Go to another message |
+| Right, Left | Show or hide the rest of the text and who sent it |
+| Space, Enter | Switch between both |
+| Tab | Go to the buttons of the message. Enter or Space presses one |
+| Delete, or ⌘Backspace on macOS | Clear the message |
+| Escape | Hide the list or the messages |
+
+**Notifications: Focus Notification Toast** gives a message in the corner the focus. With a screen reader, Ctrl+Shift+A (⌘⇧A on macOS) presses the first button of the newest message. **Notifications: Accept Notification Primary Action** does it at any time.
+
+Right-click a message and choose **Copy Text** to copy all of it, even if the end is cut off. The gear leads to the page of the extension that sent it.
+
+### Progress
+
+An extension that works in the background can show a message with a bar and a **Cancel** button. If you hide it, the status bar shows how far the work is. Click there to open the list. A message stays in the list while its work goes on.
+
+### Do not disturb
+
+**Notifications: Toggle Do Not Disturb Mode** keeps messages out of the corner. The bell gets a line through it. Only errors still appear. Everything goes to the list.
+
+To silence a single extension, click the gear of one of its messages and choose **Turn Off Info and Warning Notifications**. **Notifications: Toggle Do Not Disturb Mode By Source...** lists every extension that has sent a message. The choice applies to all windows.
+
+### Choose the corner
+
+| Setting | What it does |
+| --- | --- |
+| `workbench.notifications.position` | Put messages and their list at the `bottom-right`, `bottom-left` or `top-right`. The bell moves along: to the start of the status bar, or to the title bar. |
+| `workbench.notifications.showInTitleBar` | Set to `false` to hide the bell in the title bar. |
+
+In your own shortcuts, use `notificationFocus`, `notificationCenterVisible` and `notificationToastsVisible`.
 
 ## Choose what a window starts with
 

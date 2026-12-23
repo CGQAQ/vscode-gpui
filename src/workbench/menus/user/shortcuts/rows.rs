@@ -117,6 +117,7 @@ fn list_keys(os: OperatingSystem) -> impl Iterator<Item = (&'static str, &'stati
         .chain(completions::keys::keys(os))
         .chain(hovers::keys::keys(os))
         .chain(accessible_view::keys(os))
+        .chain(crate::workbench::notices::keys(os))
         .chain(finder::keys(os).filter(|(id, _)| finder::needs_widget(id)))
         .chain(peek::keys(os))
         .chain(crate::workbench::selecting::COLUMN_KEYS.iter().copied())

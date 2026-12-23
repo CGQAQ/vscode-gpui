@@ -777,6 +777,7 @@ impl Workbench {
                 }
                 app.installed.retain(|p| p != &path);
                 if let Some(id) = path.file_stem().and_then(|s| s.to_str()) {
+                    app.forget_source(id, cx);
                     if let Err(error) = installed::plan::offline::forget(dir, id) {
                         app.message(
                             "warn",

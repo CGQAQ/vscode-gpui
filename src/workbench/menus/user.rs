@@ -339,6 +339,7 @@ impl Keys {
                 .chain(wb.image_context(cx))
                 .chain(wb.color_context(window, cx))
                 .chain(wb.accessible_context(cx))
+                .chain(wb.notice_context(window))
                 .collect(),
             merge_layout: wb.merge_layout(),
             read: wb.accessible_provider(),

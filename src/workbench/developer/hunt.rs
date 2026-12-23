@@ -149,7 +149,12 @@ impl Developer {
         }
     }
 
-    /// The text of the card in the corner, with its buttons.
+    /// The user has read which extension was slow.
+    pub fn forget_slow(&mut self) {
+        self.running.slow = None;
+    }
+
+    /// The text of the message in the corner, with its buttons.
     pub fn card(&self) -> Option<(String, Vec<(&'static str, &'static str)>)> {
         if let Some(hunt) = &self.hunt {
             let stop = match hunt {
@@ -167,10 +172,7 @@ impl Developer {
         let text = format!(
             "The extension '{name}' took a very long time for its last operation. Other extensions could not run meanwhile."
         );
-        Some((
-            text,
-            vec![(SLOW, "Show Running Extensions"), (CLOSE, "Close")],
-        ))
+        Some((text, vec![(SLOW, "Show Running Extensions")]))
     }
 }
 
@@ -178,7 +180,6 @@ const GOOD: &str = "hunt-good";
 const BAD: &str = "hunt-bad";
 const END: &str = "hunt-stop";
 const SLOW: &str = "slow-extension";
-const CLOSE: &str = "close-slow-extension";
 
 impl Workbench {
     pub(super) fn hunt_command(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {

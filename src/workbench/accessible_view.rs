@@ -3,7 +3,6 @@
 use super::*;
 use gpui::{App, FocusHandle, Focusable, Keystroke};
 use gpui_kit::component::input::RopeExt;
-use std::collections::VecDeque;
 
 mod content;
 mod guides;
@@ -176,8 +175,6 @@ impl Shown {
 #[derive(Default)]
 pub(super) struct State {
     shown: Option<Box<Shown>>,
-    /// What notifications have said, the newest first.
-    notices: VecDeque<(String, String)>,
     terminals: terminal::Memory,
     hints: hints::Last,
 }
@@ -217,6 +214,9 @@ struct Found {
     page: usize,
 }
 
+/// What the command says when there is no text for it.
+const NOTHING: &str = "There is nothing to read here.";
+
 impl Workbench {
     pub(super) fn accessible_command(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
         match id {
@@ -254,8 +254,7 @@ impl Workbench {
         match self.readable(w, cx) {
             Some(found) => self.open_accessible(found, false, w, cx),
             None => {
-                self.message("info", "There is nothing to read here.", cx);
-                self.accessible.notices.pop_front();
+                self.message("info", NOTHING, cx);
             }
         }
     }

@@ -189,12 +189,15 @@ export function createUI({ ext, request, send, flushOutput, log, logLevel, works
         async $showMessage(severity, text, options, commands) {
           const level = ['info', 'info', 'warn', 'error'][severity] || 'info';
           if (options?.modal) return native.modalMessage(level, text, options.detail, commands);
+          const sender = options?.source;
+          const source = sender && { id: sender.identifier.value, label: sender.label };
           if (commands?.length) {
             const items = commands.map(({ handle, title }) => ({ handle, label: title }));
-            const reply = await request({ type: 'pick', title: text, placeholder: options.detail, items });
+            // The window shows it as a message with buttons, not as a list.
+            const reply = await request({ type: 'pick', title: text, items, notice: { level, source } });
             return reply.ok ? reply.value : undefined;
           }
-          send({ type: 'message', level, text });
+          send({ type: 'message', level, text, source });
         },
       },
       MainThreadStatusBar: status.service,
