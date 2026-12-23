@@ -648,6 +648,11 @@ export async function setup(workspace, roots, report) {
   defaults['testing.automaticallyOpenPeekView'] = 'never';
   defaults['testing.automaticallyOpenPeekViewDuringAutoRun'] = false;
   defaults['testing.resultsView.layout'] = 'treeRight';
+  const comments = {
+    openPanel: 'openOnSessionStartWithComments', openView: 'firstFile', useRelativeTime: true, visible: true,
+    maxHeight: true, collapseOnResolve: true, 'thread.confirmOnCollapse': 'whenHasUnsubmittedComments',
+  };
+  for (const [key, value] of Object.entries(comments)) defaults['comments.' + key] = value;
   defaults['testing.showCoverageInExplorer'] = true;
   defaults['testing.displayedCoveragePercent'] = 'totalCoverage';
   defaults['testing.coverageBarThresholds'] = { red: 0, yellow: 60, green: 90 };

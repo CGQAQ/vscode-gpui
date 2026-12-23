@@ -1,12 +1,19 @@
 //! Workbench state for extension-owned review threads. The host retains
 //! original comments, extension commands and argument processors.
+mod commands;
+pub(super) mod list;
 use super::*;
 use gpui::{App, Keystroke, ScrollHandle};
 use gpui_kit::component::input::{RopeExt, TextareaState};
 use host::review_comments::{Command, Key, Range, Snapshot, Thread};
 
+pub(super) use commands::*;
+pub(super) use list::{Memory, Pick, Row, file_name};
+
 pub(super) type Form = (u64, u64, Option<u64>);
-#[derive(Default)]
+/// How high the comments of a thread get before they scroll.
+const LIMIT: f32 = 260.;
+
 pub(super) struct State {
     pub data: Snapshot,
     pub focused: Option<Key>,
@@ -16,7 +23,17 @@ pub(super) struct State {
     sequence: u64,
     submitted: BTreeMap<Form, (u64, SharedString)>,
     pub opened: bool,
-    visible: bool,
+    /// What the user chose for this window, and the setting at that time.
+    shown: Option<(bool, bool)>,
+    /// Zen Mode starts without comments.
+    pub in_zen: bool,
+    /// How high the comments of a thread are, as last drawn.
+    heights: BTreeMap<Key, f32>,
+    pub memory: Memory,
+    pub list: list::List,
+    pub query: Entity<InputState>,
+    pub focus: FocusHandle,
+    pub list_scroll: UniformListScrollHandle,
 }
 
 #[derive(Clone)]
@@ -24,6 +41,8 @@ pub(super) enum Action {
     Title(String),
     Submit(String),
     Reaction(usize),
+    /// Collapse, but ask before text is lost.
+    Hide,
     Collapse(bool),
     Discard,
     Move,
@@ -32,6 +51,36 @@ pub(super) enum Action {
 }
 
 impl State {
+    pub fn new(w: &mut Window, cx: &mut Context<Workbench>) -> Self {
+        let query = cx.new(|cx| InputState::new(w, cx).placeholder("Filter (e.g. text, author)"));
+        cx.subscribe_in(&query, w, |app, field, event: &InputEvent, _, cx| {
+            if matches!(event, InputEvent::Change) {
+                app.comments.memory.filter = field.read(cx).value().to_string();
+                app.refresh_comment_list();
+                cx.notify();
+            }
+        })
+        .detach();
+        Self {
+            data: Default::default(),
+            focused: None,
+            forms: Default::default(),
+            scroll: Default::default(),
+            selected: None,
+            sequence: 0,
+            submitted: Default::default(),
+            opened: false,
+            shown: None,
+            in_zen: false,
+            heights: Default::default(),
+            memory: Default::default(),
+            list: Default::default(),
+            query,
+            focus: cx.focus_handle().tab_stop(true),
+            list_scroll: Default::default(),
+        }
+    }
+
     pub fn thread(&self, key: Key) -> Option<&Thread> {
         self.data.threads.iter().find(|t| t.key() == key)
     }
@@ -111,7 +160,7 @@ impl Workbench {
     }
 
     pub(super) fn can_comment(&self, file: bool, cx: &App) -> bool {
-        if self.comment_resource().is_none() {
+        if !self.commenting() || self.comment_resource().is_none() {
             return false;
         }
         let selection = self.comment_selection(cx);
@@ -127,7 +176,7 @@ impl Workbench {
     fn showing_reviews(&self, editor: &Entity<EditorState>) -> bool {
         (!self.comments.data.controllers.is_empty()
             && self.tabs.get(self.active).and_then(Tab::editor) == Some(editor))
-            && (self.comments.visible || self.settings.get("comments.visible", "") != false)
+            && self.commenting()
     }
 
     pub(super) fn review_gutter_rows(
@@ -159,8 +208,18 @@ impl Workbench {
         (!rows.is_empty() || !ranges.is_empty()).then_some((ranges, rows))
     }
 
+    /// The height of the comments is known once they were drawn.
+    pub(super) fn measured_comments(&mut self, found: Vec<(Key, f32)>, cx: &mut Context<Self>) {
+        for (key, height) in found {
+            let known = self.comments.heights.insert(key, height);
+            if known.is_none_or(|known| (known - height).abs() >= 1.) {
+                cx.notify();
+            }
+        }
+    }
+
     // Reserve the same number of rows for prepaint and the editor display
-    // map. Long discussions scroll inside their own widget.
+    // map.
     pub(super) fn review_rows(
         &self,
         editor: &Entity<EditorState>,
@@ -171,6 +230,8 @@ impl Workbench {
         }
         let state = editor.read(cx);
         let height = state.line_height().map_or(20., f32::from).max(1.);
+        // Long discussions scroll inside their own widget.
+        let scrolls = self.settings.get("comments.maxHeight", "") != false;
         let mut rows = Vec::new();
         for thread in &self.comments.data.threads {
             if thread.expanded
@@ -178,15 +239,15 @@ impl Workbench {
                 && thread.line() < state.text().lines_len()
             {
                 let reply = !thread.reply_actions.is_empty();
-                let px = 44
-                    + 82 * thread.comments.len().min(3)
-                    + 86 * usize::from(reply)
-                    + 58 * usize::from(thread.comments.iter().any(|c| c.editing));
-                rows.push((
-                    thread.line(),
-                    (px as f32 / height).ceil().max(3.) as usize,
-                    thread,
-                ));
+                let editing = thread.comments.iter().any(|c| c.editing);
+                let guess = 74 * thread.comments.len() + 58 * usize::from(editing);
+                let known = self.comments.heights.get(&thread.key());
+                let mut notes = known.copied().unwrap_or(guess as f32);
+                if scrolls {
+                    notes = notes.min(LIMIT);
+                }
+                let px = (40 + 74 * usize::from(reply)) as f32 + notes;
+                rows.push((thread.line(), (px / height).ceil().max(3.) as usize, thread));
             }
         }
         rows.sort_by_key(|r| r.0);
@@ -253,7 +314,13 @@ impl Workbench {
                 }
             }
         }
+        if reveal.is_some() {
+            self.set_commenting(true);
+        }
         let state = &mut self.comments;
+        state
+            .heights
+            .retain(|key, _| state.data.threads.iter().any(|t| t.key() == *key));
         let mut forms = BTreeMap::new();
         let mut scroll = BTreeMap::new();
         let mut focus = None;
@@ -325,7 +392,7 @@ impl Workbench {
         }
         if let Some(r) = reveal {
             let key = (r.controller, r.handle);
-            state.visible = true;
+            state.list.selected = Some(Pick::Thread(key));
             state.focused = Some(key);
             state.selected = r.comment;
             if r.focus_reply {
@@ -354,16 +421,24 @@ impl Workbench {
         } else if lost {
             self.focus_editor(window, cx);
         }
+        self.refresh_comment_list();
         self.auto_open_comments(first, &previous, cx);
         cx.notify();
     }
 
     fn auto_open_comments(&mut self, switched: bool, previous: &Snapshot, cx: &mut Context<Self>) {
-        let setting = self
-            .settings
-            .get("comments.openView", "")
-            .as_str()
-            .unwrap_or("firstFile");
+        // The older setting counts until the newer one is set.
+        let setting = (self.settings.get("comments.openView", "").as_str()).unwrap_or_else(|| {
+            match self.settings.get("comments.openPanel", "").as_str() {
+                Some("neverOpen") => "never",
+                Some("openOnSessionStart") => "start",
+                _ => "firstFile",
+            }
+        });
+        let started = setting == "start"
+            && !self.comments.opened
+            && previous.controllers.is_empty()
+            && !self.comments.data.controllers.is_empty();
         let open = match setting {
             "file" => {
                 switched
@@ -375,12 +450,13 @@ impl Workbench {
             "firstFile" | "firstFileUnresolved" => !self.comments.opened,
             _ => false,
         };
-        if open
-            && self.comments.data.threads.iter().any(|t| {
-                self.current_thread(t)
-                    && !t.comments.is_empty()
-                    && (setting != "firstFileUnresolved" || !t.resolved)
-            })
+        if started
+            || open
+                && self.comments.data.threads.iter().any(|t| {
+                    self.current_thread(t)
+                        && !t.comments.is_empty()
+                        && (setting != "firstFileUnresolved" || !t.resolved)
+                })
         {
             self.comments.opened = true;
             self.bottom = Bottom::Comments;
@@ -437,7 +513,11 @@ impl Workbench {
                 t.key(),
                 t.revision,
                 None,
-                Action::Collapse(!t.expanded),
+                if t.expanded {
+                    Action::Hide
+                } else {
+                    Action::Collapse(true)
+                },
                 window,
                 cx,
             );
@@ -530,6 +610,7 @@ impl Workbench {
         };
         let mut event = json!({"type":"reviewComment","controller":key.0,"handle":key.1,"revision":revision,"comment":comment});
         let op = match action {
+            Action::Hide => return self.collapse_threads([key], window, cx),
             Action::Title(id) => {
                 event["id"] = id.into();
                 event["form"] = "title".into();
@@ -652,6 +733,9 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if handles(id) {
+            return self.many_comments_command(id, window, cx);
+        }
         let form = self.comments.focused_input(window, cx);
         let focused = form.map(|(a, b, _)| (a, b)).or(self.comments.focused);
         if matches!(
@@ -665,14 +749,7 @@ impl Workbench {
                 return;
             };
             if id == "workbench.action.hideComment" {
-                self.review_action(
-                    t.key(),
-                    t.revision,
-                    None,
-                    Action::Collapse(false),
-                    window,
-                    cx,
-                );
+                self.review_action(t.key(), t.revision, None, Action::Hide, window, cx);
             } else {
                 let comment = form.and_then(|k| k.2);
                 let Some(input) = self.comments.forms.get(&(t.controller, t.handle, comment))

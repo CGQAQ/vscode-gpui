@@ -1265,6 +1265,28 @@ const SETTINGS: &[Setting] = &[
         values: &["false", "true"],
     },
     Setting {
+        key: "comments.openPanel",
+        title: "Comments · Open Panel",
+        help: "The older form of “Open View”, which wins if both are set.",
+        values: &[
+            "openOnSessionStartWithComments",
+            "openOnSessionStart",
+            "neverOpen",
+        ],
+    },
+    Setting {
+        key: "comments.maxHeight",
+        title: "Comments · Max Height",
+        help: "Scroll long discussions in the editor. When off, all of their comments are visible.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "comments.thread.confirmOnCollapse",
+        title: "Comments · Thread: Confirm On Collapse",
+        help: "Ask before collapsing a discussion with text that was not sent.",
+        values: &["whenHasUnsubmittedComments", "never"],
+    },
+    Setting {
         key: "zenMode.fullScreen",
         title: "Zen Mode · Full Screen",
         help: "Enter full screen with Zen Mode and leave it on exit if Zen Mode started it.",

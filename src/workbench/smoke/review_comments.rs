@@ -115,7 +115,8 @@ pub(super) async fn run(
     });
     let (x, y) = editor.read_with(cx, |state, _| {
         let b = state.input_bounds();
-        (b.left() + px(16.), b.bottom() + px(58.))
+        // Below the filter and the row of the file.
+        (b.left() + px(60.), b.bottom() + px(105.))
     });
     click(cx, f32::from(x), f32::from(y));
     wait_until!(view, cx, |a: &Workbench, _: &App| a.comments.data.threads

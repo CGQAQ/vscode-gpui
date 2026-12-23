@@ -47,6 +47,9 @@ pub struct Thread {
     pub range: Option<Range>,
     pub label: Option<String>,
     pub resolved: bool,
+    /// Neither of the two if the extension gave no state.
+    #[serde(default)]
+    pub unresolved: bool,
     pub outdated: bool,
     pub expanded: bool,
     pub draft: bool,

@@ -1016,7 +1016,7 @@ Run **View: Show Comments** to find discussions supplied by a review extension. 
 
 Hover in the gutter beside a line the extension accepts and click **+** to start a thread. You can also select text and right-click **Add Comment**. **Add File Comment** appears when the extension accepts comments on the whole file. Type a reply and press **⌘Enter** on macOS or **Ctrl+Enter** on Windows to submit it. The extension supplies the available actions, such as edit, resolve and react, and decides where to publish your comments.
 
-Inline threads appear in local files and extension-provided text documents. Set `"comments.openView": "never"` to keep the bottom panel from opening automatically. To try a local discussion without a review service, [build the extension host](#build-from-source), launch the test extension below, then run **Create Review** from the Command Palette. The example keeps comments in memory.
+Inline threads appear in local files and extension-provided text documents. The [guide to comments](docs/comments.md) explains how to filter the list, how to expand, collapse or hide many threads at once, and which settings there are. To try a local discussion without a review service, [build the extension host](#build-from-source), launch the test extension below, then run **Create Review** from the Command Palette. The example keeps comments in memory.
 
 ```sh
 cargo run --locked -- . src/main.rs --extension host/test/review-comments-fixture

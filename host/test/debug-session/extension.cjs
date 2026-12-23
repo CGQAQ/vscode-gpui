@@ -28,10 +28,12 @@ function adapter({ configuration, name }) {
             return send({ type: 'response', request_seq: message.seq, command, success: false, message: 'Broken' });
           }
           respond({ supportsConfigurationDoneRequest: true, ...configuration.can });
-          return event('initialized');
+          return configuration.late || event('initialized');
+        case 'breakpointLocations': return respond({ breakpoints: [{ line: args.line, column: 3 }] });
         case 'launch':
         case 'attach':
           respond({});
+          if (configuration.late) setTimeout(() => event('initialized'), configuration.late);
           return configuration.stops && stop(1);
         case 'threads': return respond({ threads });
         case 'stackTrace':

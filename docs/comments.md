@@ -1,0 +1,51 @@
+# Review comments
+
+Shortcuts are for Windows unless noted. On macOS use **⌘** for **Ctrl** and **⌥** for **Alt**.
+
+Comments come from extensions, for example for pull requests. The [README](../README.md#review-comments) shows how to write one, and how to try it with an example.
+
+## Find a comment
+
+**View: Show Comments** opens the list in the panel. It groups the discussions by file. Each one shows its author, age, first line and place, and below that the number of replies. A filled dot on the icon means that it is not resolved.
+
+Click a discussion to open it in its file. Click a file to close or open its group.
+
+| Key | Action |
+| --- | --- |
+| ↑, ↓, Home, End | Select a file or a discussion |
+| ←, → | Close or open a file |
+| Enter, Space | Open the selected discussion |
+| Ctrl+F | Go to the filter |
+| Escape | Clear the filter, then go back to the list, then to the editor |
+
+Type in the filter to find text, authors or file names. `*` stands for any text, and `!` in front hides what matches. The button beside it hides resolved or unresolved discussions and sorts by position or by the time of the last comment. The filter and the order stay with the window.
+
+## Show and hide comments
+
+| Command | Effect |
+| --- | --- |
+| **Comments: Collapse All Comments** | Collapse the discussions in all files |
+| **Comments: Collapse Visible Comments** | Collapse those that you see in the editor: Alt+Backspace, on macOS ⌘Escape, on Linux Ctrl+Escape |
+| **Comments: Expand All Comments** | Expand the discussions in all files |
+| **Comments: Expand Unresolved Comments** | Expand those that are not resolved and collapse the others |
+| **Comments: Toggle Editor Commenting** | Hide comments and their icons in editors, or show them again |
+
+The list has all comments even if editors hide them. Opening one from there shows them again. Zen Mode starts without comments.
+
+**Alt+F9** and **Shift+Alt+F9** go to the next and the previous discussion of a file. In a file with [test coverage](testing.md#see-what-the-tests-ran) they go to lines that no test ran.
+
+## Text that you did not send
+
+Collapsing a discussion with an unsent reply, or with a comment that you are changing, asks first. **Discard** drops the text. **Cancel** leaves the discussion open. After **Discard and Don’t Ask Again** nothing asks, and the text is there again when you expand the discussion. A new discussion that you never sent goes away when you collapse it.
+
+## Settings
+
+| Setting | Effect |
+| --- | --- |
+| `comments.visible` | Show comments in editors. On by default |
+| `comments.openView` | When the list opens by itself: with the first file that has comments (`firstFile`, the default), with the first one that has unresolved comments (`firstFileUnresolved`), with every such file (`file`) or `never` |
+| `comments.openPanel` | An older setting that counts if `comments.openView` is not set: `openOnSessionStartWithComments`, which is the default, `openOnSessionStart` or `neverOpen` |
+| `comments.maxHeight` | Scroll long discussions. When off, a discussion is as high as its comments. On by default |
+| `comments.collapseOnResolve` | Collapse a discussion when it is resolved. On by default |
+| `comments.thread.confirmOnCollapse` | Ask before unsent text is lost with `whenHasUnsubmittedComments`, which is the default, or `never` |
+| `comments.useRelativeTime` | Show “2 days ago” instead of the date. On by default |

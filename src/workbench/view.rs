@@ -1,6 +1,7 @@
 mod activity_bar;
 mod change_marks;
 pub(super) mod comment_gutter;
+mod comment_list;
 mod comment_threads_view;
 pub(super) mod control_layer;
 mod coverage_view;
@@ -2587,6 +2588,9 @@ impl Render for Workbench {
                 }
                 if self.results.peek.is_some() {
                     context.add("TestPeek");
+                }
+                if self.comment_in_view(cx) {
+                    context.add("CommentWidget");
                 }
                 context
             })

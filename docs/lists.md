@@ -1,6 +1,6 @@
 # Lists and trees
 
-Explorer, Open Editors, Outline, Timeline, Search, Problems and the trees of extensions share the keys and the click settings on this page.
+Explorer, Open Editors, Outline, Timeline, Search, Problems, Comments and the trees of extensions share the keys and the click settings on this page.
 
 ## Use the keyboard
 

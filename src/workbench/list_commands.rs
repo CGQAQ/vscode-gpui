@@ -1,5 +1,6 @@
 //! Commands for the list that has the keyboard, and what clicks do in lists.
 use super::*;
+use comment_threads::list::{Pick, Row as Entry};
 use explorer::sections::Section;
 use gpui::{App, ClickEvent, KeyDownEvent, Keystroke, Modifiers, OperatingSystem, px};
 use std::ops::Range;
@@ -75,6 +76,7 @@ enum List {
     Search,
     Calls,
     Problems,
+    Comments,
     /// The list below a part of the breadcrumbs.
     Crumbs,
     /// The tree of an extension.
@@ -164,6 +166,11 @@ impl Workbench {
             && self.bottom == Bottom::Problems
         {
             Some(List::Problems)
+        } else if self.comments.focus.is_focused(w)
+            && self.bottom_visible
+            && self.bottom == Bottom::Comments
+        {
+            Some(List::Comments)
         } else if self.crumbs.list.is_some() && self.crumbs.focus.is_focused(w) {
             Some(List::Crumbs)
         } else {
@@ -229,6 +236,15 @@ impl Workbench {
                 });
                 (lines.collect(), tree.selected)
             }
+            List::Comments => {
+                let list = &self.comments.list;
+                let lines = list.rows.iter().map(|row| match row {
+                    Entry::File { open, .. } => line(0, Some(*open)),
+                    Entry::Thread(_) => line(1, None),
+                    Entry::Replies(_) => line(2, None),
+                });
+                (lines.collect(), list.position())
+            }
             List::Crumbs => self.crumbs.list.as_ref().map_or((vec![], None), |list| {
                 let lines = list.lines().into_iter();
                 (
@@ -256,6 +272,7 @@ impl Workbench {
             List::Search => &self.found.scroll,
             List::Calls => &self.hierarchy.as_ref()?.scroll,
             List::Problems => &self.problem_view.scroll,
+            List::Comments => &self.comments.list_scroll,
             List::Crumbs => &self.crumbs.list.as_ref()?.scroll,
             List::Tree(ix) => &self.trees[ix].1,
         })
@@ -280,6 +297,10 @@ impl Workbench {
                 }
             }
             List::Problems => self.problem_view.select(row, &self.problems),
+            List::Comments => {
+                let list = &mut self.comments.list;
+                list.selected = list.rows.get(row).map(Entry::pick);
+            }
             List::Crumbs => {
                 if let Some(list) = &mut self.crumbs.list {
                     list.select(row);
@@ -304,6 +325,13 @@ impl Workbench {
                 List::Outline => self.outline.turn(row, false),
                 List::Search => self.toggle_row(row),
                 List::Problems => self.problem_view.toggle(row, &self.problems),
+                List::Comments => {
+                    let list = &mut self.comments.list;
+                    if let Pick::File(place) = list.rows[row].pick() {
+                        list.toggle(&place);
+                        self.refresh_comment_list();
+                    }
+                }
                 List::Crumbs => self.turn_crumb_row(row),
                 _ => {}
             }
@@ -328,7 +356,7 @@ impl Workbench {
                 self.outline_command(outline::COLLAPSE, w, cx);
                 return true;
             }
-            List::Search | List::Problems | List::Crumbs => {
+            List::Search | List::Problems | List::Comments | List::Crumbs => {
                 self.close_lines(list, &lines, 0..lines.len());
             }
         }
@@ -377,6 +405,7 @@ impl Workbench {
             List::Search => self.search_key(&event, w, cx),
             List::Calls => self.hierarchy_key(&event, w, cx),
             List::Problems => self.problem_key(&event.keystroke, w, cx),
+            List::Comments => self.comment_list_key(&event.keystroke, w, cx),
             List::Crumbs => self.crumb_list_key(&event, w, cx),
             List::Tree(_) => self.tree_key(&event, w, cx),
             List::Timeline => {

@@ -32,7 +32,7 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
         choice(
             "comments.openView",
             "Comments · Open View",
-            "Open the Comments view with a file that has comments: never, with each file, or once with the first one.",
+            "When the Comments view opens by itself: with every file that has comments, or only with the first one.",
             ["firstFile", "never", "file", "firstFileUnresolved"]
                 .map(Value::from)
                 .to_vec(),
@@ -40,19 +40,19 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
         choice(
             "comments.visible",
             "Comments · Visible",
-            "Show comments and the places for new ones in editors.",
+            "Show comments in editors, and a bar to add them. The Comments view always has them.",
             switch(),
         ),
         choice(
             "comments.collapseOnResolve",
             "Comments · Collapse On Resolve",
-            "Collapse a thread of comments when it is resolved.",
+            "Collapse a discussion when it is resolved.",
             switch(),
         ),
         choice(
             "comments.useRelativeTime",
             "Comments · Relative Time",
-            "Write how long ago a comment was made instead of its date.",
+            "Say how long ago a comment was written instead of the date.",
             switch(),
         ),
     ];

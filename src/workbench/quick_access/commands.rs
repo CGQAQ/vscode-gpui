@@ -84,7 +84,9 @@ impl Workbench {
         let typed = text.strip_prefix('>').unwrap_or(text);
         let mut entries = vec![];
         for (index, (id, title, key)) in COMMANDS.iter().enumerate() {
-            if let Some(title) = self.palette_title(id, title, cx) {
+            if self.comment_command_available(id, cx)
+                && let Some(title) = self.palette_title(id, title, cx)
+            {
                 let key = (self.terminal_palette_key(id, cx))
                     .or_else(|| notebook::key_of(id, cx))
                     .unwrap_or(key);

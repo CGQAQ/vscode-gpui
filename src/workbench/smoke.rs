@@ -584,6 +584,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = coverage_view_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_COMMENTS_VIEW_PROBE").is_some() {
+        let launch = comments_view_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_TEST_COVERAGE_PROBE").is_some() {
         let file = root.join("test.js");
         let launch = coverage_probe::launch(&root, &file);
@@ -1498,6 +1502,8 @@ mod bulk_probe;
 mod changes_view_probe;
 #[path = "smoke/cli.rs"]
 mod cli_probe;
+#[path = "smoke/comments_view.rs"]
+mod comments_view_probe;
 #[path = "smoke/comparisons.rs"]
 mod comparisons_probe;
 #[path = "smoke/composing.rs"]
@@ -2451,6 +2457,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_TEXTMATE_PROBE").is_some() || textmate_probe::builtin() {
         textmate_probe::exercise(handle, &view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_COMMENTS_VIEW_PROBE").is_some() {
+        comments_view_probe::exercise(&view, cx, draw, key, click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_COVERAGE_VIEW_PROBE").is_some() {

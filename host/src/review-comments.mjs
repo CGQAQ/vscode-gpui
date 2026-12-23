@@ -57,7 +57,7 @@ export function createReviewComments({ ext, docs, menus, send, activate, log }) 
     const { owner, uri } = thread;
     return {
       ...key(thread), revision: thread.revision, owner: owner.label, uri: uri.toString(), path: localPath(uri),
-      range: tuple(thread.range), label: text(thread.label), resolved: thread.state === 1, outdated: thread.applicability === 1,
+      range: tuple(thread.range), label: text(thread.label), resolved: thread.state === 1, unresolved: thread.state === 0, outdated: thread.applicability === 1,
       expanded: thread.collapseState === 1, draft: thread.draft, canReply: thread.canReply !== false,
       placeholder: text(owner.options?.placeHolder ?? owner.options?.prompt), ...actions(thread),
       comments: thread.comments.map(comment => {
@@ -319,7 +319,14 @@ export function createReviewComments({ ext, docs, menus, send, activate, log }) 
   for (const id of [
     'workbench.action.addComment', 'workbench.action.focusCommentOnCurrentLine',
     'editor.action.nextCommentThreadAction', 'editor.action.previousCommentThreadAction',
-    'editor.action.submitComment', 'workbench.action.hideComment',
+    'editor.action.submitComment', 'workbench.action.hideComment', 'workbench.action.toggleCommenting',
+    'workbench.action.collapseAllComments', 'workbench.action.collapseVisibleComments',
+    'workbench.action.expandAllComments', 'workbench.action.expandUnresolvedComments',
+    'workbench.actions.workbench.panel.comments.toggleUnResolvedComments',
+    'workbench.actions.workbench.panel.comments.toggleResolvedComments',
+    'workbench.actions.workbench.panel.comments.toggleSortByResource',
+    'workbench.actions.workbench.panel.comments.toggleSortByUpdatedAt',
+    'comments.collapse', 'comments.expand', 'commentsFocusFilter', 'commentsClearFilterText', 'commentsFocusViewFromFilter',
   ]) {
     commands.set(id, options => send({
       type: 'commentCommand', id,

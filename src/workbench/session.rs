@@ -172,6 +172,8 @@ struct Snapshot {
     sections: explorer::sections::Memory,
     #[serde(default)]
     testing: test_results::Memory,
+    #[serde(default, skip_serializing_if = "comment_threads::Memory::is_empty")]
+    comments: comment_threads::Memory,
     #[serde(default, skip_serializing_if = "find_view::Memory::is_empty")]
     search: find_view::Memory,
     #[serde(default)]
@@ -518,6 +520,11 @@ impl Workbench {
         assert_eq!(entries[0].draft.as_ref().map(|d| d.text.as_ref()), draft);
     }
 
+    #[cfg(feature = "smoke")]
+    pub(super) fn saved_session(&self) -> Value {
+        serde_json::to_value(self.snapshot_session(false)).unwrap()
+    }
+
     fn snapshot_session(&self, discard: bool) -> Snapshot {
         let mut slots = vec![None; self.tabs.len()];
         let mut models = vec![None; self.tabs.len()];
@@ -623,6 +630,7 @@ impl Workbench {
             explorer: Some(self.workspace.memory()),
             sections: self.sections.memory(),
             testing: self.results.memory.clone(),
+            comments: self.comments.memory.clone(),
             search: self.search_memory(),
             find: self.saved_find(),
             outline: self.outline.memory,
@@ -736,6 +744,7 @@ impl Workbench {
         self.coverage.order = state.testing.coverage_order;
         self.results.memory = state.testing;
         self.set_test_filter(&self.results.memory.filter.clone(), w, cx);
+        self.recall_comments(state.comments, w, cx);
         self.recall_search(state.search);
         self.finders.restore(state.find);
         self.outline.memory = state.outline;
@@ -1842,6 +1851,7 @@ mod tests {
             explorer: None,
             sections: Default::default(),
             testing: Default::default(),
+            comments: Default::default(),
             search: Default::default(),
             find: Default::default(),
             outline: Default::default(),

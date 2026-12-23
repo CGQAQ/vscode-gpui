@@ -63,6 +63,17 @@ test('a debugger without a restart of its own ends the program and starts it aga
   await f.h.stop();
 });
 
+test('a question about places waits for a debugger that is not ready', async t => {
+  const f = await fixture(t, [{ name: 'App', late: 300, can: { supportsBreakpointLocationsRequest: true } }]);
+  await f.start();
+  await f.state('running');
+  f.send('locations', { path: f.p.path, lines: [1] });
+  assert.deepEqual((await f.update('locations')).columns, [3]);
+  f.send('stop');
+  await f.state('idle');
+  await f.h.stop();
+});
+
 test('a restart takes a changed launch.json, and asks for it first', async t => {
   const f = await fixture(t, [{ name: 'App', value: 1, can: { supportsRestartRequest: true } }]);
   await f.start();

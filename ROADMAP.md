@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.415.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.416.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -36,8 +36,8 @@ The protocol totals above say what an extension can call. They don't cover every
 <!-- parity:start -->
 | Code OSS 1.150.0 | Known by name | Missing |
 | --- | ---: | ---: |
-| Commands | 1032/1587 (65.0%) | 555 |
-| Settings | 619/905 (68.4%) | 286 |
+| Commands | 1037/1587 (65.3%) | 550 |
+| Settings | 622/905 (68.7%) | 283 |
 <!-- parity:end -->
 
 Known means this editor refers to the name. The behavior can still differ, and some workflows here use other names. The gap is large, so the [next milestones](#next-milestones) start with the parts used most while editing. Run `npm run parity --prefix host` to update the table and the [list of missing names](host/protocol/parity.md).
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.416** · [Go through comments](docs/comments.md) by file, with a filter and the keys of every other list.
 - [x] **0.415** · [Keep profiles of settings and shortcuts](docs/profiles.md), and give each window its own.
 - [x] **0.414** · [Write snippets of your own](docs/snippets.md), and put them around selected text.
 - [x] **0.413** · [Choose terminals from a list](docs/terminal.md#use-the-list-of-terminals) with icons, colors and names of your own.

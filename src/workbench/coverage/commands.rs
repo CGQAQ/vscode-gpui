@@ -113,7 +113,13 @@ impl Workbench {
             return;
         };
         let Some(hits) = self.coverage.hits(&doc.editor) else {
-            return;
+            // The key goes through the comments of a file without coverage.
+            let id = if next {
+                "editor.action.nextCommentThreadAction"
+            } else {
+                "editor.action.previousCommentThreadAction"
+            };
+            return self.comment_command(id, false, w, cx);
         };
         let row = doc.current_selection(cx).1.line;
         if let Some(line) = hits.next(row, next) {

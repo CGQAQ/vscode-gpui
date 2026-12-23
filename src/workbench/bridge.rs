@@ -371,7 +371,8 @@ impl Workbench {
         self.problems.clear();
         self.quiet_problems.clear();
         self.refresh_problems();
-        self.comments = Default::default();
+        self.receive_comments(Default::default(), window, cx);
+        self.comments.opened = false;
         if self.bottom == Bottom::Comments {
             self.bottom_visible = false;
             self.bottom = Bottom::Problems;

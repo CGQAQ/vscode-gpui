@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileUri, launch, project } from './helpers.mjs';
@@ -46,6 +47,7 @@ test('review registration, scoped actions and controller disposal use real VS Co
   assert.deepEqual(thread.range, [1, 0, 1, 8]);
   assert.equal(thread.expanded, true);
   assert.equal(thread.resolved, false);
+  assert.equal(thread.unresolved, true);
   assert.equal(thread.draft, false);
   assert.equal(thread.placeholder, 'Write a reply');
   assert.deepEqual(thread.actions, [menu('resolve', 'Resolve')]);
@@ -58,7 +60,7 @@ test('review registration, scoped actions and controller disposal use real VS Co
   assert.deepEqual(note.actions, [menu('edit', 'Edit')]);
   assert.deepEqual(note.editActions, []);
   configure('outdated');
-  await find(item => item.outdated && item.resolved);
+  await find(item => item.outdated && item.resolved && !item.unresolved);
   configure('range', [2, 0, 2, 5]);
   await find(item => item.range?.[0] === 2);
   configure('context', undefined);
@@ -313,7 +315,10 @@ test('extensions can discover and invoke built-in review commands', async t => {
   const actions = [
     'workbench.action.addComment', 'workbench.action.focusCommentOnCurrentLine',
     'editor.action.nextCommentThreadAction', 'editor.action.previousCommentThreadAction',
-    'editor.action.submitComment', 'workbench.action.hideComment',
+    'editor.action.submitComment', 'workbench.action.hideComment', 'workbench.action.toggleCommenting',
+    'workbench.action.collapseAllComments', 'workbench.action.collapseVisibleComments',
+    'workbench.action.expandAllComments', 'workbench.action.expandUnresolvedComments',
+    'commentsFocusFilter', 'comments.collapse', 'comments.expand',
   ];
   configure('commands', [...focus, ...actions]);
   assert.deepEqual(await h.message(), [...focus, ...actions]);
@@ -323,6 +328,33 @@ test('extensions can discover and invoke built-in review commands', async t => {
     assert.equal(command.id, id);
     if (id === 'workbench.action.addComment') assert.equal(command.file, true);
   }
+  await h.stop();
+});
+
+test('extensions read the settings of comments, and values of the project change them', async t => {
+  const p = project(t);
+  mkdirSync(join(p.root, '.vscode'));
+  writeFileSync(join(p.root, '.vscode', 'settings.json'), JSON.stringify({
+    'comments.openView': 'never', 'comments.maxHeight': false,
+  }));
+  writeFileSync(join(p.dir, 'package.json'), JSON.stringify({
+    name: 'reader', publisher: 'local', version: '1.0.0', engines: { vscode: '^1.110.0' },
+    main: 'test.cjs', activationEvents: ['*'],
+  }));
+  writeFileSync(join(p.dir, 'test.cjs'), `
+    const { window, workspace } = require('vscode');
+    exports.activate = () => {
+      const settings = workspace.getConfiguration('comments');
+      const names = ['visible', 'openView', 'openPanel', 'useRelativeTime', 'maxHeight', 'collapseOnResolve',
+        'thread.confirmOnCollapse'];
+      return window.showInformationMessage(JSON.stringify(names.map(name => [settings.inspect(name).defaultValue, settings.get(name)])));
+    };`);
+  const h = await launch(t, p, p.dir);
+  assert.deepEqual(await h.message(), [
+    [true, true], ['firstFile', 'never'],
+    ['openOnSessionStartWithComments', 'openOnSessionStartWithComments'],
+    [true, true], [true, false], [true, true],
+    ['whenHasUnsubmittedComments', 'whenHasUnsubmittedComments']]);
   await h.stop();
 });
 

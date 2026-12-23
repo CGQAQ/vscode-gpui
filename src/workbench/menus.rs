@@ -253,6 +253,7 @@ impl Contributions {
                     || wb.extension_key(&event.keystroke, window, cx)
                     || wb.problem_key(&event.keystroke, window, cx)
                     || wb.output_key(&event.keystroke, window, cx)
+                    || wb.comment_list_key(&event.keystroke, window, cx)
                     || wb.test_peek_key(&event.keystroke, window, cx)
                     || wb.task_key(&event.keystroke, window, cx)
                     // Input's own arrow keys run before view key listeners.
@@ -928,6 +929,7 @@ impl Workbench {
             || (self.bottom_visible
                 && self.bottom == Bottom::Problems
                 && self.problem_view.query.focus_handle(cx).is_focused(window))
+            || (self.comments.query.focus_handle(cx)).is_focused(window)
             || self.filter_focused(window, cx)
         {
             1

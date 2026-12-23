@@ -55,6 +55,7 @@ test('older runs are kept until they are cleared, and failed tests can be debugg
   send('run', id('Text'));
   await until(s => !s.running && s.historySize === 1);
   h.command('results.fix');
+  assert.equal((await h.next('message')).text, 'Fixed');
   h.command('testing.debugFailedFromLastRun');
   const { run } = await until(s => !s.running && s.historySize === 2);
   assert.deepEqual(run.tasks.map(task => task.name), ['Debugged tests']);

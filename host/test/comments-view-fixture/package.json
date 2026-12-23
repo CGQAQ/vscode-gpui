@@ -1,0 +1,21 @@
+{
+  "name": "comments-view-fixture",
+  "publisher": "gpui",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.90.0" },
+  "activationEvents": ["*"],
+  "main": "index.js",
+  "enabledApiProposals": ["commentThreadApplicability"],
+  "contributes": {
+    "commands": [
+      { "command": "discuss.start", "title": "Start Review" },
+      { "command": "discuss.stop", "title": "Stop Review" },
+      { "command": "discuss.reply", "title": "Reply", "enablement": "!commentIsEmpty" }
+    ],
+    "menus": {
+      "comments/commentThread/context": [
+        { "command": "discuss.reply", "when": "commentController == gpui.discuss" }
+      ]
+    }
+  }
+}

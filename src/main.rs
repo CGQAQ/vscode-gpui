@@ -156,6 +156,9 @@ fn main() -> Result<()> {
                         Some("TestPeek")
                     } else if id.starts_with("testing.coverage.goTo") {
                         Some("CodeTextEditor")
+                    } else if id == "workbench.action.collapseVisibleComments" {
+                        // The key is only taken while a comment is visible.
+                        Some("CommentWidget > CodeTextEditor > Input")
                     } else if let Some(context) = workbench::diff_key_context(id) {
                         Some(context)
                     } else if id.starts_with("workbench.action.browser.") {

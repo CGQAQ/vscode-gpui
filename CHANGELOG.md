@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.416.0
+
+The **Comments** view now groups discussions by file. Each one shows its author, age, first line and the number of replies. Filter by text, author or file name, hide resolved or unresolved discussions, and sort by position or by the last change. The arrow keys work in the list.
+
+Expand or collapse all comments at once, only those that you see, or only those that are not resolved. **Comments: Toggle Editor Commenting** hides comments in editors. Zen Mode starts without them.
+
+Collapsing a discussion asks before it drops text that you didn't send. Before, a new discussion without a comment stayed behind when you collapsed it.
+
+A discussion in the editor is now only as high as its comments, up to a limit. Turn off `comments.maxHeight` to see long discussions without scrolling.
+
+**Alt+F9** and **Shift+Alt+F9** go to the next and previous discussion of a file without test coverage.
+
+All settings for comments are now in Settings.
+
 ## 0.415.0
 
 Keep several sets of settings and keyboard shortcuts, and give each window its own. **Profiles: New Profile...** opens the new **Profiles** page. Start empty, or copy what another profile has. Each profile can share its settings or its shortcuts with Default.

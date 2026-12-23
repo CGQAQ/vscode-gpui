@@ -34,6 +34,7 @@ export class Session {
   results = new Map();
   syncing = new Map();
   #configured = false;
+  #settled = Promise.withResolvers();
   #initialized = false;
   #launchSent = false;
   #launched = false;
@@ -131,6 +132,8 @@ export class Session {
   }
   get stopping() { return this.#stopping; }
   get configured() { return this.#configured && !this.#stopping; }
+  /** Settles once breakpoints can be sent, or when the session ends before that. */
+  get settled() { return this.#settled.promise; }
 
   #state(status, reason) {
     this.status = status;
@@ -268,6 +271,7 @@ export class Session {
   async #configureIfReady() {
     if (!this.#launchSent || !this.#initialized || this.#configured || this.#stopping) return;
     this.#configured = true;
+    this.#settled.resolve();
     await this.configure();
     await this.exceptions.sync();
     if (this.#capabilities.supportsConfigurationDoneRequest) await this.request('configurationDone');
@@ -1029,6 +1033,7 @@ export class Session {
     const restore = disconnect && (this.cursor.key != null || this.cursor.restoring)
       ? this.cursor.clear().catch(() => {}) : undefined;
     this.#stopping = true;
+    this.#settled.resolve();
     this.terminals.dispose(this);
     this.#pauseId = undefined;
     this.#exception = undefined;

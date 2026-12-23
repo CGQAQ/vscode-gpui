@@ -85,109 +85,6 @@ impl Target {
 }
 
 impl Workbench {
-    pub(super) fn comments_panel(&self, cx: &mut Context<Self>) -> Div {
-        let colors = theme::palette(cx);
-        let threads = self
-            .comments
-            .data
-            .threads
-            .iter()
-            .filter(|t| !t.comments.is_empty());
-        let mut list = col()
-            .id("review-comments-list")
-            .size_full()
-            .overflow_y_scroll();
-        let mut empty = true;
-        for t in threads {
-            empty = false;
-            let target = Target::thread(t);
-            let file = t.path.as_deref().map(name).unwrap_or_else(|| t.uri.clone());
-            let location = if t.range.is_some() {
-                format!("{}:{}", file, t.line() + 1)
-            } else {
-                file
-            };
-            let note = &t.comments[0];
-            let summary = note.body.lines().next().unwrap_or("");
-            let summary = if note.markdown {
-                hints::inert_markdown(summary, colors)
-            } else {
-                StyledText::new(summary.to_owned())
-            };
-            let tip = t
-                .path
-                .as_deref()
-                .map(|p| p.display().to_string())
-                .unwrap_or_else(|| t.uri.clone());
-            list = list.child(
-                col()
-                    .id(SharedString::from(format!(
-                        "review-list-{}-{}",
-                        t.controller, t.handle
-                    )))
-                    .flex_shrink_0()
-                    .px(px(16.))
-                    .py(px(5.))
-                    .gap(px(2.))
-                    .cursor_pointer()
-                    .when(self.comments.focused == Some(t.key()), |s| {
-                        s.bg(rgb(colors.selected))
-                    })
-                    .hover(move |s| s.bg(rgb(colors.hover)))
-                    .child(
-                        row()
-                            .gap(px(8.))
-                            .text_size(px(12.))
-                            .text_color(rgb(colors.dim))
-                            .child(
-                                div()
-                                    .text_color(rgb(colors.text))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .truncate()
-                                    .child(location),
-                            )
-                            .child(if t.resolved {
-                                "Resolved"
-                            } else if t.outdated {
-                                "Outdated"
-                            } else {
-                                "Unresolved"
-                            })
-                            .when(t.comments.len() > 1, |s| {
-                                s.child(count_badge(t.comments.len() as u64, colors))
-                            })
-                            .child(spacer())
-                            .child(div().truncate().child(t.owner.clone())),
-                    )
-                    .child(
-                        row()
-                            .gap(px(8.))
-                            .pl(px(12.))
-                            .text_size(px(13.))
-                            .child(
-                                div()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .truncate()
-                                    .child(note.author.clone()),
-                            )
-                            .child(div().flex_1().min_w_0().truncate().child(summary)),
-                    )
-                    .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
-                    .on_click(cx.listener(move |app, _, w, cx| {
-                        app.review_action(target.key, target.revision, None, Action::Reveal, w, cx)
-                    })),
-            );
-        }
-        if empty {
-            return row()
-                .size_full()
-                .justify_center()
-                .text_color(rgb(colors.dim))
-                .child("No comments in this workspace.");
-        }
-        div().size_full().min_h_0().child(list)
-    }
-
     fn comment_form(
         &self,
         target: Target,
@@ -267,7 +164,7 @@ impl Workbench {
                 ))
                 .child(target.button("Discard", Action::Discard, true, false, cx));
         }
-        header = header.child(target.button("Collapse", Action::Collapse(false), true, false, cx));
+        header = header.child(target.button("Collapse", Action::Hide, true, false, cx));
         let mut list = col()
             .id("comment-history")
             .min_h_0()
@@ -302,22 +199,8 @@ impl Workbench {
                         )
                         .children(c.label.clone().map(|s| div().truncate().child(s)))
                         .children(
-                            c.timestamp
-                                .as_deref()
-                                .and_then(|s| s.parse::<jiff::Timestamp>().ok())
-                                .map(|ts| {
-                                    let date = if self.settings.get("comments.useRelativeTime", "")
-                                        == false
-                                    {
-                                        blame::local_date(ts.as_second())
-                                    } else {
-                                        blame::age(
-                                            jiff::Timestamp::now().as_second(),
-                                            ts.as_second(),
-                                        )
-                                    };
-                                    div().truncate().text_size(px(11.)).child(date)
-                                }),
+                            self.comment_time(c.timestamp.as_deref())
+                                .map(|date| div().truncate().text_size(px(11.)).child(date)),
                         )
                         .child(spacer())
                         .children(note.titles(&c.actions, cx)),
@@ -389,10 +272,16 @@ impl Workbench {
         } else {
             None
         };
+        // The next frame makes the widget as high as its comments.
+        let measured = |t: &Thread| {
+            let scroll = self.comments.scroll[&t.key()].clone();
+            (t.key(), t.comments.len(), scroll)
+        };
         let widgets: Vec<_> = rows
             .into_iter()
-            .map(|(line, rows, t)| (line, rows, self.comment_widget(t, cx)))
+            .map(|(line, rows, t)| (line, rows, measured(t), self.comment_widget(t, cx)))
             .collect();
+        let owner = cx.weak_entity();
         Some(
             canvas(
                 move |_, window, cx| {
@@ -409,7 +298,8 @@ impl Workbench {
                     let mut layers = vec![];
                     let mut last = None;
                     let mut offset = 0;
-                    for (line, rows, widget) in widgets {
+                    let mut heights = vec![];
+                    for (line, rows, measured, widget) in widgets {
                         let Some(b) = editor.read(cx).row_bounds(line) else {
                             continue;
                         };
@@ -436,6 +326,18 @@ impl Workbench {
                             cx,
                         );
                         layers.push(layer);
+                        let (key, count, scroll) = measured;
+                        if let Some(first) = scroll.bounds_for_item(0)
+                            && let Some(last) = scroll.bounds_for_item(count.saturating_sub(1))
+                        {
+                            heights.push((key, f32::from(last.bottom() - first.top())));
+                        }
+                    }
+                    if !heights.is_empty() {
+                        // The window is being drawn, so the editor makes room after it.
+                        cx.defer(move |cx| {
+                            let _ = owner.update(cx, |app, cx| app.measured_comments(heights, cx));
+                        });
                     }
                     layers
                 },

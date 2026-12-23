@@ -138,6 +138,7 @@ impl Workbench {
             self.sidebar_visible = false;
             self.secondary.visible = false;
             self.bottom_visible = false;
+            self.comments.in_zen = false;
             self.zen.center = self.zen_option("centerLayout");
             self.centered.enabled |= self.zen.center;
             self.clear_zen_overlays();

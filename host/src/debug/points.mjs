@@ -83,7 +83,10 @@ export function windowPoints({ breakpoints, contributions, menus, active, change
   /** The places on a line where the debugger can stop, for the marks between the text. */
   async function locations({ path, lines }) {
     const session = active();
-    if (!session?.supportsLocations || session.stopping || typeof path !== 'string') return;
+    if (!session || typeof path !== 'string') return;
+    // The window asks once for each line, maybe just before an adapter is ready.
+    await session.settled;
+    if (session !== active() || !session.supportsLocations) return;
     const source = session.localSource(path) ?? { name: basename(path), path: URI.file(path) };
     await Promise.all(lines.map(async line => {
       // An adapter that fails here has nothing to show. The breakpoints still work.

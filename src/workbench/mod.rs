@@ -2012,6 +2012,58 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Comments: Go to Previous Comment Thread",
         "",
     ),
+    (
+        comment_threads::TOGGLE,
+        "Comments: Toggle Editor Commenting",
+        "",
+    ),
+    (
+        comment_threads::COLLAPSE_ALL,
+        "Comments: Collapse All Comments",
+        "",
+    ),
+    (
+        comment_threads::COLLAPSE_VISIBLE,
+        "Comments: Collapse Visible Comments",
+        if cfg!(target_os = "windows") {
+            "alt-backspace"
+        } else {
+            "cmd-escape"
+        },
+    ),
+    (
+        comment_threads::EXPAND_ALL,
+        "Comments: Expand All Comments",
+        "",
+    ),
+    (
+        comment_threads::EXPAND_UNRESOLVED,
+        "Comments: Expand Unresolved Comments",
+        "",
+    ),
+    (
+        comment_threads::FILTER,
+        "Comments: Focus Comments Filter",
+        "",
+    ),
+    (comment_threads::UNRESOLVED, "Comments: Show Unresolved", ""),
+    (comment_threads::RESOLVED, "Comments: Show Resolved", ""),
+    (
+        comment_threads::BY_PLACE,
+        "Comments: Sort by Position in File",
+        "",
+    ),
+    (
+        comment_threads::BY_TIME,
+        "Comments: Sort by Updated Time",
+        "",
+    ),
+    (
+        comment_threads::COLLAPSE,
+        "Comments: Collapse All Files",
+        "",
+    ),
+    (comment_threads::EXPAND, "Comments: Expand All Files", ""),
     ("output", "View: Toggle Output", "cmd-shift-u"),
     (
         "workbench.action.showOutputChannels",
@@ -4855,7 +4907,7 @@ impl Workbench {
             git_merges: BTreeMap::new(),
             debug: debug::Debugger::new(cx),
             repl: repl::Repl::new(window, cx),
-            comments: Default::default(),
+            comments: comment_threads::State::new(window, cx),
             testing: Default::default(),
             coverage: coverage::Coverage::new(cx),
             git_task: None,
@@ -5141,6 +5193,8 @@ impl Workbench {
             self.terminals.panel_focused = true;
         } else if tab == Bottom::Problems {
             self.focus_problems(window, cx);
+        } else if tab == Bottom::Comments {
+            self.focus_comment_list(window, cx);
         } else if tab == Bottom::TestResults {
             window.focus(&self.results.focus, cx);
         } else if tab == Bottom::Debug && self.repl.enabled() {
@@ -5486,6 +5540,7 @@ impl Workbench {
             id if output::handles(id) => self.output_command(id, window, cx),
             id if problems::handles(id) => self.problem_command(id, window, cx),
             "workbench.panel.comments" => self.show_bottom(Bottom::Comments, window, cx),
+            id if comment_threads::handles(id) => self.comment_command(id, false, window, cx),
             "workbench.action.addFileComment" => {
                 self.comment_command("workbench.action.addComment", true, window, cx)
             }

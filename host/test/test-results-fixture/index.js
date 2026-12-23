@@ -62,5 +62,5 @@ exports.activate = context => {
     (request, token) => request.continuous ? undefined : execute(request, token, name), true, undefined, kind === TestRunProfileKind.Run);
   profile('Run', TestRunProfileKind.Run, 'Node tests');
   profile('Debug', TestRunProfileKind.Debug, 'Debugged tests');
-  context.subscriptions.push(vscode.commands.registerCommand('results.fix', () => { fixed = true; }));
+  context.subscriptions.push(vscode.commands.registerCommand('results.fix', () => { fixed = true; vscode.window.showInformationMessage('Fixed'); }));
 };
