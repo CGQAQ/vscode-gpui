@@ -134,6 +134,10 @@ A frame shows what has the focus in the activity bar and the status bar:
 
 Escape in the Command Palette and other lists returns the focus to the part you opened them from.
 
+The names at the top of the panel and of the secondary side bar have the same keys. Press Shift+Tab in a view until a frame is around its name, then choose another name with the arrow keys. A terminal keeps Tab and Shift+Tab for its shell, unless you [let Tab move the focus](#let-tab-move-the-focus). **Additional Views** is the last item if some names have no room.
+
+Shift+F10, or the menu key, opens the menu of an icon, a name or the header of a view.
+
 ### Use the views of extensions
 
 An extension can add its own icon to the activity bar, or its own tab to the secondary side bar or the panel. The icon or tab is there as soon as the extension is installed. The extension starts when you open a view that needs it.
@@ -159,6 +163,8 @@ Each view has commands in the Command Palette. **View: Show** followed by the na
 Views that an extension adds to Explorer, Source Control, Run and Debug or Testing stand below the built-in ones, and most of them start closed. They work like the views above, but you can hide all of them. They go along when you move their container, and you can also move one of them on its own.
 
 A view with nothing in it can show a text with buttons and links from its extension, for example a button to sign in. Extensions can also add such buttons to Explorer when no folder is open, to Source Control when there is no repository, to Run and Debug, and to Testing when there are no tests. Dimmed buttons can't be used right now. A link to a web page asks before it opens your browser.
+
+Tab goes from button to button and from link to link. Press Enter or Space to use one.
 
 To open a view, run its **Show** command or type `view ` and its name in [Quick Open](quick-open.md).
 

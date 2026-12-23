@@ -1,6 +1,7 @@
 use super::*;
 use arrangement::ActivityBar;
 use gpui_kit::component::native_menu::NativeMenu;
+use parts::run;
 use view_locations::{Builtin, Loaded, Side, Stack};
 
 #[derive(Clone, Debug, PartialEq, gpui::Action)]
@@ -10,7 +11,7 @@ pub(super) struct ViewAction(pub String);
 pub(super) const ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="black"><rect x="1.5" y="1.5" width="13" height="13" rx="2"/><path d="M9 2v12h4l1-1V3l-1-1Z" fill="black"/></svg>"#;
 
 impl Workbench {
-    pub(super) fn secondary_sidebar(&self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn secondary_sidebar(&self, w: &Window, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
         let bar = &self.secondary;
         let shown = self.shown_stack(Side::Secondary);
@@ -21,7 +22,7 @@ impl Workbench {
         // The icons or the auto hide setting take the place of the names.
         let names = place == ActivityBar::Side && !self.hides_bar(count);
         let glyphs = names && !self.secondary_labels();
-        let icons = self.secondary_row(cx);
+        let icons = self.secondary_row(w, cx);
         let (above, below) = match place {
             ActivityBar::Bottom => (None, icons),
             _ => (icons, None),
@@ -35,12 +36,22 @@ impl Workbench {
             .overflow_x_scroll()
             .gap(px(14.));
         let open = self.shown_place(Side::Secondary);
-        for id in self.bar(Side::Secondary) {
-            let selected = open.as_ref() == Some(&id);
-            if !names && !selected {
-                continue;
+        if names && !glyphs {
+            let ring = theme::tint(cx, "focusBorder", 0x0078d4, 0x005fb8);
+            let items = self.parts.others.draw(ring, 0., w);
+            for id in self.bar(Side::Secondary) {
+                let selected = open.as_ref() == Some(&id);
+                let show = id.clone();
+                let item = self.secondary_name(&id, selected, true, cx);
+                let show = run(move |app, w, cx| app.show_stack(&show, w, cx));
+                let item = items.known(id.clone(), item, show);
+                tabs = tabs.child(self.bar_item(item, id, Side::Secondary, cx));
             }
-            tabs = tabs.child(self.secondary_name(id, selected, names, cx));
+            tabs = self.bar_keys(tabs, Side::Secondary, cx);
+            tabs = tabs.relative().children(items.finish());
+        } else if let Some(id) = open.filter(|_| !glyphs) {
+            let title = self.secondary_name(&id, true, false, cx);
+            tabs = tabs.child(self.bar_item(title, id, Side::Secondary, cx));
         }
         tabs = tabs.children(self.bar_rest(Side::Secondary, cx));
         let actions = match (native, &shown) {
@@ -62,7 +73,7 @@ impl Workbench {
                 cx.listener(|app, _, w, cx| app.bar_menu(Side::Secondary, None, w, cx)),
             )
             .child(if glyphs {
-                self.secondary_icons(cx)
+                self.secondary_icons(w, cx)
             } else {
                 tabs
             })
@@ -136,14 +147,14 @@ impl Workbench {
 
     fn secondary_name(
         &self,
-        id: String,
+        id: &str,
         selected: bool,
         names: bool,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let colors = theme::palette(cx);
-        let kind = Builtin::named(&id);
-        let stack = self.stack_named(&id).unwrap_or_else(|| Stack::alone(&id));
+        let kind = Builtin::named(id);
+        let stack = self.stack_named(id).unwrap_or_else(|| Stack::alone(id));
         let label = match kind {
             Some(kind) => kind.title().to_owned(),
             None => self.stack_heading(&stack),
@@ -161,14 +172,14 @@ impl Workbench {
         let badge = match kind {
             Some(kind) => self.side_badge(kind.sidebar()),
             None => Some(self.stack_badge(&stack))
-                .filter(|count| *count > 0 && self.view_locations.counts(&id)),
+                .filter(|count| *count > 0 && self.view_locations.counts(id)),
         };
         let description = match self.view_locations.shown(&stack).as_slice() {
             [view] if kind.is_none() => self.view_description(view).cloned(),
             _ => None,
         };
-        let open = id.clone();
-        let item = row()
+        let open = id.to_owned();
+        row()
             .id(SharedString::from(format!("secondary-{id}")))
             .h_full()
             .max_w(relative(1.))
@@ -203,8 +214,7 @@ impl Workbench {
                 )
             })
             .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
-            .on_click(cx.listener(move |app, _, w, cx| app.show_stack(&open, w, cx)));
-        self.bar_item(item, id, Side::Secondary, cx)
+            .on_click(cx.listener(move |app, _, w, cx| app.show_stack(&open, w, cx)))
     }
 
     /// Takes a container from one side bar to the other.

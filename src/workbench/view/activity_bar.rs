@@ -317,9 +317,7 @@ impl Workbench {
             .collect();
         let row = self
             .icon_row(Side::Primary, cx)
-            .track_focus(&self.parts.activity.focus)
-            .capture_any_mouse_down(|_, w, _| w.prevent_default())
-            .on_key_down(cx.listener(Self::activity_key))
+            .map(|row| self.bar_keys(row, Side::Primary, cx))
             .child(
                 row()
                     .id("activity-views")
@@ -335,17 +333,19 @@ impl Workbench {
     }
 
     /// The icons at the top or at the bottom of the secondary side bar.
-    pub(super) fn secondary_row(&self, cx: &mut Context<Self>) -> Option<Div> {
+    pub(super) fn secondary_row(&self, w: &Window, cx: &mut Context<Self>) -> Option<Div> {
         let count = self.bar(Side::Secondary).len();
         if !self.activity_bar().inside() || self.hides_bar(count) {
             return None;
         }
-        let icons = self.secondary_icons(cx);
+        let icons = self.secondary_icons(w, cx);
         Some(self.icon_row(Side::Secondary, cx).child(icons))
     }
 
-    pub(super) fn secondary_icons(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(super) fn secondary_icons(&self, w: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let colors = theme::palette(cx);
+        let ring = theme::tint(cx, "focusBorder", 0x0078d4, 0x005fb8);
+        let items = self.parts.others.draw(ring, 0., w);
         let inks = Inks::new(cx);
         let native = self.secondary_builtin();
         let shown = self.shown_stack(Side::Secondary).map(|stack| stack.id);
@@ -359,6 +359,7 @@ impl Workbench {
             let art = art.draw(16., if active { inks.active } else { inks.dim }, active);
             let id = self.container_id(&view);
             let place = bars::container_id(&view);
+            let open = view.clone();
             let item = icon_tab(art, active, badge, &inks, colors)
                 .id(SharedString::from(format!("secondary-{id}")))
                 .cursor_pointer()
@@ -366,7 +367,11 @@ impl Workbench {
                 .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
                 .on_click(cx.listener(move |app, _, w, cx| app.show_container(&view, w, cx)));
             icons.push(match place {
-                Some(id) => self.bar_item(item, id, Side::Secondary, cx),
+                Some(id) => {
+                    let show = run(move |app, w, cx| app.show_container(&open, w, cx));
+                    let item = items.known(id.clone(), item, show);
+                    self.bar_item(item, id, Side::Secondary, cx)
+                }
                 None => item,
             });
         }
@@ -376,8 +381,12 @@ impl Workbench {
             .flex_1()
             .min_w_0()
             .overflow_x_scroll()
+            .track_scroll(&self.parts.others.scroll)
+            .map(|row| self.bar_keys(row, Side::Secondary, cx))
+            .relative()
             .children(icons)
             .children(self.bar_rest(Side::Secondary, cx))
+            .children(items.finish())
     }
 
     fn icon_row(&self, side: Side, cx: &mut Context<Self>) -> Div {
@@ -462,7 +471,7 @@ impl Workbench {
         if self.side_open(side) {
             menu = menu.menu(format!("Hide {name} Side Bar"), Box::new(hide));
         }
-        menu.show(w.mouse_position(), w, cx);
+        menu.show(self.menu_point(w), w, cx);
     }
 
     pub(super) fn activities(&mut self, window: &Window, cx: &mut Context<Self>) -> Div {
@@ -483,9 +492,7 @@ impl Workbench {
             )
             .bg(rgb(colors.activity))
             .border_color(rgb(colors.border))
-            .track_focus(&self.parts.activity.focus)
-            .capture_any_mouse_down(|_, w, _| w.prevent_default())
-            .on_key_down(cx.listener(Self::activity_key))
+            .map(|rail| self.bar_keys(rail, Side::Primary, cx))
             .children(self.compact_menu(window, cx));
         let ring = theme::tint(cx, "focusBorder", 0x0078d4, 0x005fb8);
         let containers = self.containers();

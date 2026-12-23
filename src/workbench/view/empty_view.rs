@@ -15,11 +15,14 @@ impl Workbench {
         if list.is_empty() {
             return None;
         }
+        let links = &self.parts.links;
+        let scroll = links.scroll(view);
         let mut body = col()
             .id(SharedString::from(format!("empty-view-{view}")))
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
+            .track_scroll(&scroll)
             .px(px(14.))
             .py(px(8.))
             .gap(px(10.))
@@ -28,10 +31,15 @@ impl Workbench {
         for item in list {
             for line in &item.lines {
                 let line = match line.nodes.as_slice() {
-                    [node] if line.button => self.empty_view_button(index, node, item.enabled, cx),
-                    _ => self.empty_view_text(index, line, item.enabled, cx),
+                    [node] if line.button => {
+                        self.empty_view_button(view, index, node, item.enabled, cx)
+                    }
+                    _ => self.empty_view_text(view, index, line, item.enabled, cx),
                 };
                 body = body.child(line);
+                if links.enters(&format!("empty-view-{view}-{index}")) {
+                    scroll.scroll_to_item(index);
+                }
                 index += 1;
             }
         }
@@ -40,6 +48,7 @@ impl Workbench {
 
     fn empty_view_button(
         &self,
+        view: &str,
         index: usize,
         node: &Node,
         enabled: bool,
@@ -65,13 +74,17 @@ impl Workbench {
         let button = self.empty_view_link(button, node, enabled, cx);
         // A wide side bar keeps the button in the middle.
         row().flex_shrink_0().justify_center().child(match enabled {
-            true => button.hover(|s| s.bg(rgb(colors.button_hover))),
+            true => {
+                let button = button.hover(|s| s.bg(rgb(colors.button_hover)));
+                self.reachable(format!("empty-view-{view}-{index}"), button, cx)
+            }
             false => button.opacity(0.4),
         })
     }
 
     fn empty_view_text(
         &self,
+        view: &str,
         index: usize,
         line: &Line,
         enabled: bool,
@@ -79,6 +92,8 @@ impl Workbench {
     ) -> Div {
         let colors = theme::palette(cx);
         let mut text = row().flex_shrink_0().flex_wrap();
+        // Tab stops once at a link, however many words it has.
+        let mut linked = None;
         for (at, word) in line.words().iter().enumerate() {
             let mut pieces = row().max_w_full();
             for (part, piece) in word.iter().enumerate() {
@@ -111,8 +126,17 @@ impl Workbench {
                     Some(_) => self.empty_view_link(piece, node, enabled, cx),
                     None => piece,
                 };
-                pieces = pieces
-                    .child(piece.when(link.is_some() && enabled, |s| s.hover(|s| s.underline())));
+                let piece = piece.when(link.is_some() && enabled, |piece| {
+                    let id = SharedString::from(format!("empty-view-{view}-{index}-{ix}"));
+                    let piece = match linked.replace(*ix) == Some(*ix) {
+                        true => piece,
+                        false => piece.track_focus(&self.parts.links.focus(id.clone(), cx)),
+                    };
+                    piece.hover(|s| s.underline()).when(self.reached(&id), |s| {
+                        s.underline().bg(rgb(colors.selected))
+                    })
+                });
+                pieces = pieces.child(piece);
             }
             text = text.child(pieces);
         }

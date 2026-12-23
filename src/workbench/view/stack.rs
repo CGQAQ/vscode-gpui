@@ -193,7 +193,9 @@ impl Workbench {
             .gap(px(3.))
             .border_1()
             .border_color(gpui::transparent_black())
-            .when(focused, |s| s.border_color(rgb(ring)))
+            .when(focused, |s| {
+                s.border_color(rgb(ring)).child(self.parts.links.mark())
+            })
             .child(
                 row()
                     .id(SharedString::from(format!("pane-head-{view}")))
@@ -223,7 +225,9 @@ impl Workbench {
                         )
                     })
                     .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
-                    .on_click(cx.listener(move |app, _, w, cx| app.toggle_pane(&click, w, cx)))
+                    .on_click(cx.listener(move |app, event, w, cx| {
+                        app.pane_click(&click, event, w, cx);
+                    }))
                     .map(|s| self.carried_view(s, view, cx)),
             )
             .when(open && self.pane_tools(view), |s| {
@@ -259,7 +263,9 @@ impl Workbench {
             .gap(px(6.))
             .border_1()
             .border_color(gpui::transparent_black())
-            .when(focused, |s| s.border_color(rgb(ring)))
+            .when(focused, |s| {
+                (s.relative().border_color(rgb(ring))).child(self.parts.links.mark())
+            })
             .cursor_pointer()
             .when_some(focus, |s, focus| s.track_focus(&focus.head))
             .on_key_down(cx.listener(move |app, event, w, cx| {
@@ -268,7 +274,9 @@ impl Workbench {
             .child(icon(arrow, 16., colors.text))
             .child(self.view_art(view, cx).draw(16., colors.text, true))
             .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
-            .on_click(cx.listener(move |app, _, w, cx| app.toggle_pane(&click, w, cx)))
+            .on_click(cx.listener(move |app, event, w, cx| {
+                app.pane_click(&click, event, w, cx);
+            }))
             .map(|s| self.carried_view(s, view, cx))
             .on_mouse_down(
                 MouseButton::Right,
@@ -310,6 +318,20 @@ impl Workbench {
             )
     }
 
+    /// Enter and Space also count as a click when they are released, but
+    /// `pane_key` has done its work by then.
+    fn pane_click(
+        &mut self,
+        view: &str,
+        event: &gpui::ClickEvent,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !matches!(event, gpui::ClickEvent::Keyboard(_)) {
+            self.toggle_pane(view, w, cx);
+        }
+    }
+
     /// The arrow keys go from header to header, and open or close a view.
     fn pane_key(
         &mut self,
@@ -318,10 +340,15 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let stack = self.stack_of(view);
+        if menu_key::opens(&event.keystroke) {
+            cx.stop_propagation();
+            let menu = self.stack_menu(&stack, Some(view));
+            return menu.show(self.menu_point(w), w, cx);
+        }
         if event.keystroke.modifiers.modified() {
             return;
         }
-        let stack = self.stack_of(view);
         let open = !self.view_locations.collapsed(view);
         match event.keystroke.key.as_str() {
             "enter" | "space" => self.toggle_pane(view, w, cx),
@@ -399,22 +426,18 @@ impl Workbench {
                                 "Opening the view…"
                             })
                             .when(failed, |s| {
-                                s.child(
-                                    div()
-                                        .id(SharedString::from(format!("retry-{view}")))
-                                        .text_color(rgb(colors.link))
-                                        .cursor_pointer()
-                                        .hover(|s| s.underline())
-                                        .child("Retry")
-                                        .on_click(cx.listener(move |app, _, _, cx| {
-                                            app.retry_view(&id, cx)
-                                        })),
-                                )
-                                .child(button(
-                                    "output",
-                                    "Show Output",
-                                    cx,
-                                ))
+                                let retry = div()
+                                    .id(SharedString::from(format!("retry-{view}")))
+                                    .text_color(rgb(colors.link))
+                                    .cursor_pointer()
+                                    .hover(|s| s.underline())
+                                    .child("Retry")
+                                    .on_click(
+                                        cx.listener(move |app, _, _, cx| app.retry_view(&id, cx)),
+                                    );
+                                let output = button("output", "Show Output", cx);
+                                s.child(self.reachable(format!("retry-{view}"), retry, cx))
+                                    .child(self.reachable(format!("output-{view}"), output, cx))
                             }),
                     )
             }
@@ -474,23 +497,18 @@ impl Workbench {
         }
         if stack.views.len() > 1 {
             let stack = stack.clone();
-            actions = actions.child(
-                tool_button(
-                    SharedString::from(format!("views-{}", stack.id)),
-                    "Views and More Actions…",
-                    cx,
-                )
+            let id = SharedString::from(format!("views-{}", stack.id));
+            let more = tool_button(id.clone(), "Views and More Actions…", cx)
                 .child(icon(
                     self.product_icons.get("ellipsis", icons::ELLIPSIS),
                     16.,
                     colors.text,
                 ))
-                .on_click(cx.listener(
-                    move |app, event: &gpui::ClickEvent, w, cx| {
-                        app.stack_menu(&stack, None).show(event.position(), w, cx);
-                    },
-                )),
-            );
+                .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
+                    app.stack_menu(&stack, None).show(event.position(), w, cx);
+                }))
+                .capture_any_mouse_down(|_, w, _| w.prevent_default());
+            actions = actions.child(self.reachable(id, more, cx));
         }
         actions
     }

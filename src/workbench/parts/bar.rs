@@ -129,6 +129,23 @@ impl Items<'_> {
             .when_some(ring, |item, color| item.relative().child(outline(color)))
     }
 
+    /// An item with its own click. `run` does the same for Enter.
+    pub fn known(
+        &self,
+        id: impl Into<SharedString>,
+        item: Stateful<Div>,
+        run: Option<Run>,
+    ) -> Stateful<Div> {
+        let id = id.into();
+        let ring = (self.ring).filter(|_| self.bar.at.as_ref() == Some(&id));
+        self.bar.items.borrow_mut().push(Item {
+            order: f64::INFINITY,
+            id,
+            run,
+        });
+        item.when_some(ring, |item, color| item.relative().child(outline(color)))
+    }
+
     /// Call this after the last item. The frame shows that the bar itself has
     /// the keyboard.
     pub fn finish(self) -> Option<Div> {
@@ -141,7 +158,7 @@ impl Items<'_> {
     }
 }
 
-fn outline(color: u32) -> Div {
+pub(super) fn outline(color: u32) -> Div {
     div()
         .absolute()
         .inset_0()
@@ -150,6 +167,43 @@ fn outline(color: u32) -> Div {
 }
 
 impl Workbench {
+    pub(in crate::workbench) fn bar_at(&self, side: Side) -> &Bar {
+        match side {
+            Side::Primary => &self.parts.activity,
+            Side::Secondary => &self.parts.others,
+            Side::Panel => &self.parts.tabs,
+        }
+    }
+
+    fn bar_mut(&mut self, side: Side) -> &mut Bar {
+        match side {
+            Side::Primary => &mut self.parts.activity,
+            Side::Secondary => &mut self.parts.others,
+            Side::Panel => &mut self.parts.tabs,
+        }
+    }
+
+    /// The keyboard starts at the name that is open.
+    pub(in crate::workbench) fn sync_bars(&mut self, w: &Window) {
+        for side in [Side::Secondary, Side::Panel] {
+            if self.bar_at(side).focus.is_focused(w) && !self.bar_at(side).selected() {
+                let shown = self.shown_place(side).map(SharedString::from);
+                self.bar_mut(side).at = shown;
+            }
+        }
+        // Names without room in the secondary side bar only scroll.
+        let bar = &self.parts.others;
+        if bar.focus.is_focused(w)
+            && let Some(at) = &bar.at
+        {
+            let mut places = self.bar(Side::Secondary).into_iter();
+            if let Some(ix) = places.position(|id| id == **at) {
+                self.secondary.tabs.scroll_to_item(ix);
+                bar.scroll.scroll_to_item(ix);
+            }
+        }
+    }
+
     fn press(&mut self, run: Run, w: &mut Window, cx: &mut Context<Self>) {
         run(self, w, cx);
         cx.notify();
@@ -179,16 +233,25 @@ impl Workbench {
         }
     }
 
-    pub(in crate::workbench) fn activity_key(
+    /// The keys of the icons and names at the top of a part.
+    pub(in crate::workbench) fn bar_key(
         &mut self,
+        side: Side,
         event: &KeyDownEvent,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !self.bar_at(side).focus.is_focused(w) {
+            return;
+        }
+        if menu_key::opens(&event.keystroke) {
+            cx.stop_propagation();
+            return self.bar_item_menu(side, w, cx);
+        }
         if event.keystroke.modifiers.modified() {
             return;
         }
-        let bar = &mut self.parts.activity;
+        let bar = self.bar_mut(side);
         let count = bar.items.get_mut().len();
         let at = bar.position();
         match event.keystroke.key.as_str() {

@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.456.0
+
+Shift+Tab in the panel or in the secondary side bar goes to the names at the top. The arrow keys, Home and End choose another name, and Enter opens it. **Additional Views** is the last item if some names have no room.
+
+Tab reaches the buttons and links of empty views. Press Enter or Space to use one. When the button is gone because the view has content, the view keeps the keyboard.
+
+Shift+F10, or the menu key, opens the menu of an icon, a name or the header of a view. The menu opens below that item, not at the mouse pointer.
+
+Fixed: Enter or Space on the header of a view opened and closed it again at once.
+
 ## 0.455.0
 
 MP3, WAV, OGG and OGA files now open with a **player for sound**, MP4 and WebM files with one **for videos**. The browser of the system plays them, and the status bar shows the size of the file.

@@ -467,7 +467,10 @@ impl Workbench {
                 self.empty_part(Side::Primary, cx)
                     .items_start()
                     .gap(px(8.))
-                    .child(button(view_locations::RESET, "Reset View Locations", cx)),
+                    .child({
+                        let button = button(view_locations::RESET, "Reset View Locations", cx);
+                        self.reachable("reset-views", button, cx)
+                    }),
             ),
             Sidebar::Explorer => ("EXPLORER", self.tree(cx)),
             Sidebar::Hierarchy => self.hierarchy_view(cx),
@@ -2060,7 +2063,10 @@ impl Workbench {
             Bottom::Terminal if self.active_terminal().is_none() => row()
                 .size_full()
                 .justify_center()
-                .child(button("terminalNew", "Create New Terminal", cx))
+                .child({
+                    let button = button("terminalNew", "Create New Terminal", cx);
+                    self.reachable("terminalNew", button, cx)
+                })
                 .into_any_element(),
             Bottom::Terminal => self.terminal_view(cx).into_any_element(),
             Bottom::Tasks => self.tasks_view(cx).into_any_element(),
@@ -2076,7 +2082,12 @@ impl Workbench {
         }
     }
 
-    fn bottom_view(&self, layout: panel_position::Layout, cx: &mut Context<Self>) -> Div {
+    fn bottom_view(
+        &self,
+        layout: panel_position::Layout,
+        w: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let actions = match (self.header_tab(), self.shown_builtin(Side::Panel)) {
             (Some(tab), _) => self.tab_actions(tab, cx),
             (None, Some(kind)) => self.sidebar_actions(kind.sidebar(), Side::Panel, cx),
@@ -2085,7 +2096,7 @@ impl Workbench {
                 None => row(),
             },
         };
-        let strip = self.panel_header(layout.panel[0], actions, cx);
+        let strip = self.panel_header(layout.panel[0], actions, w, cx);
         let body = self.tab_body(self.bottom, layout.panel[1], cx);
         self.panel_frame(layout, strip, body, cx)
     }
@@ -2613,6 +2624,8 @@ impl Render for Workbench {
         self.sync_panel(window, cx);
         self.sync_panel_views();
         self.sync_strip(window, cx);
+        self.sync_bars(window);
+        self.sync_links(window, cx);
         let panel = self.panel_layout(window);
         let activity_width = self.activity_width();
         let status_height = self.status_height();
@@ -2840,7 +2853,8 @@ impl Render for Workbench {
                 let mut rail = (activity_width > 0.).then(|| self.activities(window, cx));
                 let icons = (self.sidebar_visible).then(|| self.activity_row(window, cx));
                 let primary = icons.map(|icons| self.sidebar(icons, cx));
-                let secondary = (self.secondary.visible).then(|| self.secondary_sidebar(cx));
+                let secondary =
+                    (self.secondary.visible).then(|| self.secondary_sidebar(window, cx));
                 let mut bars = match self.side_right() {
                     true => [secondary, primary],
                     false => [primary, secondary],
@@ -2877,7 +2891,7 @@ impl Render for Workbench {
                                 },
                             ))
                             .when(self.bottom_visible, |s| {
-                                s.child(self.bottom_view(panel, cx))
+                                s.child(self.bottom_view(panel, window, cx))
                             }),
                     )
                     .children(right)

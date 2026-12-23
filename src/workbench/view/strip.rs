@@ -7,6 +7,7 @@ use std::{cell::Cell, rc::Rc};
 
 /// The room for the button that opens the menu.
 const MORE: f32 = 26.;
+pub(super) const BUTTON: &str = "panel-more-tabs";
 
 #[derive(Default)]
 pub(in crate::workbench) struct Strip {
@@ -144,8 +145,10 @@ impl Workbench {
 
     pub(super) fn strip_button(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let glyph = self.product_icons.get("ellipsis", icons::ELLIPSIS);
-        tool_button("panel-more-tabs", "Additional Views", cx)
+        let marked = self.parts.tabs.at.as_deref() == Some(BUTTON);
+        tool_button(BUTTON, "Additional Views", cx)
             .child(icon(glyph, 16., theme::palette(cx).text))
+            .when(marked, |s| s.relative().child(self.parts.links.mark()))
             .on_click(cx.listener(|app, event: &gpui::ClickEvent, w, cx| {
                 app.strip_menu().show(event.position(), w, cx);
             }))

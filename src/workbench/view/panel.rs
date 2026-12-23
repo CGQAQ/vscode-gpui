@@ -5,7 +5,7 @@ use arrangement::Alignment;
 use gpui::App;
 use gpui_kit::component::native_menu::NativeMenu;
 use panel_position::{Layout, Position};
-use parts::{Container, PanelTab};
+use parts::{Container, PanelTab, run};
 use view_locations::{Builtin, Side};
 
 #[derive(Clone, Debug, PartialEq, gpui::Action)]
@@ -54,7 +54,17 @@ impl Workbench {
             Box::new(Cmd(arrangement::TOGGLE_PANEL_LABELS)),
         )
         .menu("Hide Panel", Box::new(Cmd("panel")))
-        .show(w.mouse_position(), w, cx);
+        .show(self.menu_point(w), w, cx);
+    }
+
+    /// The menu of a panel without room for names.
+    fn choose_panel_tab(&self, w: &mut Window, cx: &mut Context<Self>) {
+        let shown = self.shown_panel_tab();
+        let menu = (self.panel_containers().into_iter()).fold(NativeMenu::new(), |menu, tab| {
+            let name = self.panel_tab_name(&tab);
+            menu.menu_with_check(name, tab == shown, Box::new(Activate(tab)))
+        });
+        menu.show(self.menu_point(w), w, cx);
     }
 
     pub(in crate::workbench) fn panel_containers(&self) -> Vec<PanelTab> {
@@ -193,9 +203,12 @@ impl Workbench {
         }
     }
 
-    fn panel_tabs(&self, compact: bool, cx: &mut Context<Self>) -> Div {
+    fn panel_tabs(&self, compact: bool, w: &Window, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
         let tabs = (row().relative().flex_1().min_w_0().overflow_hidden()).child(self.strip_room());
+        let tabs = self.bar_keys(tabs, Side::Panel, cx);
+        let ring = theme::tint(cx, "focusBorder", 0x0078d4, 0x005fb8);
+        let items = self.parts.tabs.draw(ring, 0., w);
         let names = self.panel_labels();
         let shown = self.shown_panel_tab();
         if compact && !self.panel_containers().is_empty() {
@@ -208,42 +221,41 @@ impl Workbench {
             if let Some(count) = look.badge {
                 title.push_str(&format!("  {count}"));
             }
+            let place = self.shown_place(Side::Panel).unwrap_or_default();
+            let marked = self.bar_place(Side::Panel).is_some();
+            let choose = run(|app, w, cx| app.choose_panel_tab(w, cx));
             return tabs.child(
-                row()
-                    .id("select-panel-view")
-                    .h(px(24.))
-                    .gap(px(6.))
-                    .min_w_0()
-                    .cursor_pointer()
-                    .text_size(px(11.))
-                    .border_b_1()
-                    .border_color(rgb(colors.accent))
-                    .when(!names, |s| s.child(look.art.draw(16., colors.bright, true)))
-                    .child(div().min_w_0().truncate().child(title.trim().to_owned()))
-                    .child(icon(
-                        self.product_icons.get("chevron-down", icons::CHEVRON_DOWN),
-                        14.,
-                        colors.text,
-                    ))
-                    .tooltip(|w, cx| Tooltip::new("Switch Panel View").build(w, cx))
-                    .on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(|app, _, w, cx| {
-                            cx.stop_propagation();
-                            let place = app.shown_place(Side::Panel);
-                            app.panel_menu(place.as_deref(), w, cx);
-                        }),
-                    )
-                    .on_click(cx.listener(|app, _, w, cx| {
-                        let mut menu = NativeMenu::new();
-                        let shown = app.shown_panel_tab();
-                        for tab in app.panel_containers() {
-                            let name = app.panel_tab_name(&tab);
-                            menu =
-                                menu.menu_with_check(name, tab == shown, Box::new(Activate(tab)));
-                        }
-                        menu.show(w.mouse_position(), w, cx);
-                    })),
+                items.known(
+                    place,
+                    row()
+                        .id("select-panel-view")
+                        .when(marked, |s| s.relative().child(self.parts.links.mark()))
+                        .h(px(24.))
+                        .gap(px(6.))
+                        .min_w_0()
+                        .cursor_pointer()
+                        .text_size(px(11.))
+                        .border_b_1()
+                        .border_color(rgb(colors.accent))
+                        .when(!names, |s| s.child(look.art.draw(16., colors.bright, true)))
+                        .child(div().min_w_0().truncate().child(title.trim().to_owned()))
+                        .child(icon(
+                            self.product_icons.get("chevron-down", icons::CHEVRON_DOWN),
+                            14.,
+                            colors.text,
+                        ))
+                        .tooltip(|w, cx| Tooltip::new("Switch Panel View").build(w, cx))
+                        .on_mouse_down(
+                            MouseButton::Right,
+                            cx.listener(|app, _, w, cx| {
+                                cx.stop_propagation();
+                                let place = app.shown_place(Side::Panel);
+                                app.panel_menu(place.as_deref(), w, cx);
+                            }),
+                        )
+                        .on_click(cx.listener(|app, _, w, cx| app.choose_panel_tab(w, cx))),
+                    choose,
+                ),
             );
         }
         let gap = if names { 22. } else { 10. };
@@ -258,6 +270,8 @@ impl Workbench {
                 PanelTab::Own(tab) => tab.container().to_owned(),
                 PanelTab::Views(id) => id.clone(),
             };
+            let open = tab.clone();
+            let show = run(move |app, w, cx| app.show_panel_tab(&open, w, cx));
             let id = match &tab {
                 PanelTab::Own(tab) => format!("panel-{tab:?}"),
                 PanelTab::Views(id) => format!("panel-{id}"),
@@ -293,13 +307,25 @@ impl Workbench {
                 })
                 .when_some(badge, |s, count| s.child(count_badge(count, colors)))
                 .on_click(cx.listener(move |app, _, w, cx| app.show_panel_tab(&tab, w, cx)));
+            let item = items.known(place.clone(), item, show);
             labels = labels.child(self.bar_item(item, place, Side::Panel, cx));
         }
-        tabs.child(labels.when(!rest.is_empty(), |s| s.child(self.strip_button(cx))))
+        if !rest.is_empty() {
+            let more = run(|app, w, cx| app.strip_menu().show(app.menu_point(w), w, cx));
+            labels = labels.child(items.known(strip::BUTTON, self.strip_button(cx), more));
+        }
+        tabs.child(labels)
             .children(self.bar_rest(Side::Panel, cx))
+            .children(items.finish())
     }
 
-    pub(super) fn panel_header(&self, width: f32, actions: Div, cx: &mut Context<Self>) -> Div {
+    pub(super) fn panel_header(
+        &self,
+        width: f32,
+        actions: Div,
+        w: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         // Icons take less room than names.
         let compact = width < if self.panel_labels() { 740. } else { 560. };
         let tab = self.header_tab();
@@ -316,7 +342,7 @@ impl Workbench {
             .pr(px(8.))
             .gap(px(4.))
             .flex_shrink_0()
-            .child(self.panel_tabs(compact, cx));
+            .child(self.panel_tabs(compact, w, cx));
         let mut second = None;
         if tab.is_none() && controls {
             // These are few enough to stay beside the name.

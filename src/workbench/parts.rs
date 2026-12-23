@@ -6,6 +6,7 @@ use panel_position::Position;
 use view_locations::Side;
 
 mod bar;
+mod links;
 #[cfg(test)]
 mod tests;
 
@@ -29,6 +30,10 @@ pub(super) struct Parts {
     pub panel: FocusHandle,
     pub activity: Bar,
     pub status: Bar,
+    /// The names or icons of the panel and of the secondary side bar.
+    pub tabs: Bar,
+    pub others: Bar,
+    pub links: links::Links,
     /// What had the keyboard before a list opened.
     pub previous: Option<WeakFocusHandle>,
 }
@@ -41,6 +46,9 @@ impl Parts {
             panel: cx.focus_handle(),
             activity: Bar::new(cx),
             status: Bar::new(cx),
+            tabs: Bar::new(cx),
+            others: Bar::new(cx),
+            links: Default::default(),
             previous: None,
         }
     }
