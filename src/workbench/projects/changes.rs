@@ -308,6 +308,7 @@ impl Workbench {
                     | Picker::Versions(_)
                     | Picker::ExtensionProfiles(_)
                     | Picker::Installed(_)
+                    | Picker::Places(_)
                     | Picker::NewExtensionProfile(_)
                     | Picker::Branches { .. }
             )
@@ -323,7 +324,7 @@ impl Workbench {
         self.expanded = true;
         self.tree_scroll = Default::default();
         self.watch_project_settings(cx);
-        self.refresh_recommendations(cx);
+        self.reset_recommendations(cx);
         self.refresh_problems();
         self.run_search(cx);
         self.refresh_search_editors(cx);

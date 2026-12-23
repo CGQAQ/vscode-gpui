@@ -14,6 +14,8 @@ pub(super) enum Picker {
     ExtensionProfiles(Vec<String>),
     /// IDs and names of installed extensions, to choose another version.
     Installed(Vec<(String, String)>),
+    /// Folders whose recommended extensions a command changes.
+    Places(Box<gallery::recommend::Places>),
     NewExtensionProfile(bool),
     Transfer(Box<explorer::Review>),
     Repositories(Vec<usize>),
@@ -110,6 +112,7 @@ impl Picker {
     pub(super) fn checked(&self) -> Option<&BTreeSet<usize>> {
         match self {
             Self::Extension { checked, .. } => checked.as_ref(),
+            Self::Places(places) => places.checked(),
             _ => None,
         }
     }
@@ -159,6 +162,7 @@ impl Picker {
             Self::Versions(menu) => &menu.prompt,
             Self::Rollback(menu) => &menu.prompt,
             Self::Installed(_) => "Select Extension",
+            Self::Places(places) => places.prompt(),
             Self::ExtensionProfiles(_) => "Select an extension profile for this workspace",
             Self::NewExtensionProfile(_) => "Enter a new extension profile name",
             Self::Recent => "Search recently opened files, folders and workspaces",
@@ -422,6 +426,11 @@ impl Workbench {
             Picker::Installed(items) => {
                 for (index, (id, name)) in items.iter().enumerate() {
                     add(index, name, id);
+                }
+            }
+            Picker::Places(places) => {
+                for (index, (name, detail)) in places.choices().enumerate() {
+                    add(index, name, detail);
                 }
             }
             Picker::LocalHistory(menu) => menu.choices(&self.workspace.project, add),
@@ -728,6 +737,20 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if let Some(Picker::Places(places)) = &mut self.picker {
+            let Some(checked) = places.checked_mut() else {
+                return false;
+            };
+            if let Some(choice) = self.choices.get(ix) {
+                if !checked.remove(&choice.index) {
+                    checked.insert(choice.index);
+                }
+                self.selected = ix;
+                window.focus(&self.query.focus_handle(cx), cx);
+                cx.notify();
+            }
+            return true;
+        }
         let Some(Picker::Extension {
             checked: Some(checked),
             input,
@@ -819,6 +842,7 @@ impl Workbench {
                     menu.choose(self, index, query.to_string(), window, cx);
                 }
             }
+            Picker::Places(places) => self.choose_places(*places, item, window, cx),
             Picker::Installed(items) => {
                 if let Some((id, _)) = item.and_then(|index| items.get(index)) {
                     self.versions_of(id, window, cx);

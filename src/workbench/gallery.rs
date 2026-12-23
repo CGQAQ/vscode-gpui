@@ -2,6 +2,7 @@ pub(super) mod commands;
 mod filter;
 pub(super) mod manage;
 pub(super) mod query;
+pub(super) mod recommend;
 mod recommendations;
 pub(super) mod suggest;
 pub(super) mod updates;
@@ -30,6 +31,7 @@ pub(super) struct Gallery {
     pub installing: Option<String>,
     pub pending_install: Option<installs::PendingInstall>,
     pub next: Option<usize>,
+    recommend: recommend::State,
     recommendations: Vec<String>,
     recommendation_task: Option<Task<()>>,
     task: Option<Task<()>>,
@@ -74,6 +76,7 @@ impl Gallery {
             installing: None,
             pending_install: None,
             next: None,
+            recommend: Default::default(),
             recommendations: vec![],
             recommendation_task: None,
             task: None,
@@ -235,46 +238,5 @@ impl Workbench {
         self.extensions
             .iter()
             .any(|ext| ext.id.eq_ignore_ascii_case(id))
-    }
-
-    pub(super) fn refresh_recommendations(&mut self, cx: &mut Context<Self>) {
-        self.gallery.recommendation_task = None;
-        self.gallery.recommendations.clear();
-        if self.disable_extensions || !self.trust.trusted || !self.side_visible(Sidebar::Extensions)
-        {
-            return;
-        }
-        let project = self.workspace.project.clone();
-        self.gallery.recommendation_task = Some(cx.spawn(async move |this, cx| {
-            let ids = cx
-                .background_spawn(async move { recommendations::load(&project) })
-                .await;
-            let _ = this.update(cx, |app, cx| {
-                if app.trust.trusted {
-                    app.gallery.recommendations = ids;
-                    cx.notify();
-                }
-            });
-        }));
-    }
-
-    pub(super) fn is_recommended(&self, id: &str) -> bool {
-        self.trust.trusted
-            && self.gallery.recommendations.iter().any(|item| item == id)
-            && !self.is_installed(id)
-            && self.local_info(id).is_none()
-    }
-
-    pub(super) fn recommended_extensions(&self, terms: &str) -> Vec<&str> {
-        // IDs are normalized when loaded. Limit rows after matching so an
-        // exact search can reach suggestions beyond the first page.
-        self.gallery
-            .recommendations
-            .iter()
-            .filter(|id| terms.split_whitespace().all(|term| id.contains(term)))
-            .filter(|id| !self.is_installed(id) && self.local_info(id).is_none())
-            .take(100)
-            .map(String::as_str)
-            .collect()
     }
 }

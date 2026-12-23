@@ -58,12 +58,15 @@ pub(in crate::workbench) struct SearchCategory(&'static str);
 pub(in crate::workbench) fn handles(id: &str) -> bool {
     matches!(id, FOCUS | CLEAR | REFRESH | updates::CHECK)
         || manage::handles(id)
+        || recommend::handles(id)
         || SEARCHES.iter().any(|(own, _, _)| *own == id)
         || SORT.iter().any(|(own, _)| *own == id)
 }
 
 pub(in crate::workbench) fn takes_argument(id: &str) -> bool {
-    matches!(id, SEARCH | FOR_LANGUAGE | WITH_IDS) || manage::takes_argument(id)
+    matches!(id, SEARCH | FOR_LANGUAGE | WITH_IDS)
+        || manage::takes_argument(id)
+        || recommend::takes_argument(id)
 }
 
 /// The search that an extension asked for.
@@ -115,6 +118,7 @@ impl Workbench {
         }
         match id {
             id if manage::handles(id) => self.manage_extensions(id, window, cx),
+            id if recommend::handles(id) => self.recommend_command(id, window, cx),
             updates::CHECK => self.check_extension_updates(window, cx),
             REFRESH => {
                 self.refresh_recommendations(cx);
@@ -134,6 +138,10 @@ impl Workbench {
     ) -> bool {
         if manage::takes_argument(id) {
             return self.manage_request(id, arg, window, cx);
+        }
+        if recommend::takes_argument(id) {
+            let extension = arg.as_str().filter(|id| registry::split(id).is_some());
+            return extension.is_some_and(|name| self.recommend_request(id, name, window, cx));
         }
         let Some(text) = asked(id, arg) else {
             return false;

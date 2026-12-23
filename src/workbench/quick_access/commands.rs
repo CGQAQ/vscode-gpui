@@ -153,6 +153,7 @@ impl Workbench {
                 id,
                 gallery::manage::ENABLE_HERE | gallery::manage::DISABLE_HERE
             ) && self.gallery.profile.name().is_some())
+            || !self.recommend_available(id)
             || tree_find::handles(id)
             || finder::is_local(id)
             || (id == finder::GO_TO && self.active_finder(cx).is_none())

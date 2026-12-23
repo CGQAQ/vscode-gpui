@@ -1,5 +1,8 @@
 //! Reading suggestions from disk never initiates a registry lookup.
+pub(super) mod edit;
+pub(super) mod ignored;
 use crate::{
+    document::Stamp,
     jsonc, registry,
     workspace::{Project, operations},
 };
@@ -32,6 +35,54 @@ fn ids<'a>(value: &'a Value, key: &str) -> impl Iterator<Item = String> + 'a {
         .map(str::trim)
         .filter(|id| id.len() <= 200 && registry::split(id).is_some())
         .map(str::to_ascii_lowercase)
+}
+
+/// Changes when somebody edits one of the files.
+pub(super) fn stamps(project: &Project) -> Vec<Option<Stamp>> {
+    let folders = project.folders.iter().take(MAX_FOLDERS);
+    let files = folders.map(|folder| folder.path.join(".vscode/extensions.json"));
+    (project.file.iter().cloned())
+        .chain(files)
+        .map(|path| Stamp::read(&path))
+        .collect()
+}
+
+/// A folder, or the workspace file, and what one of its lists holds.
+pub(super) struct Place {
+    pub folder: Option<usize>,
+    pub name: String,
+    ids: Vec<String>,
+}
+
+impl Place {
+    pub fn holds(&self, id: &str) -> bool {
+        self.ids.iter().any(|own| own == id)
+    }
+}
+
+pub(super) fn places(project: &Project, list: edit::List) -> Vec<Place> {
+    let folders = project.folders.iter().enumerate().take(MAX_FOLDERS);
+    let mut places: Vec<_> = folders
+        .map(|(index, folder)| {
+            let file = folder.path.join(".vscode/extensions.json");
+            let data = read(&folder.path, &file, MAX_FOLDER_BYTES).unwrap_or_default();
+            Place {
+                folder: Some(index),
+                name: folder.name.clone(),
+                ids: ids(&data, list.key()).collect(),
+            }
+        })
+        .collect();
+    if let Some(path) = &project.file {
+        let data = (path.parent()).and_then(|dir| read(dir, path, MAX_WORKSPACE_BYTES));
+        let data = data.unwrap_or_default();
+        places.push(Place {
+            folder: None,
+            name: "Workspace".to_owned(),
+            ids: ids(&data["extensions"], list.key()).collect(),
+        });
+    }
+    places
 }
 
 pub(super) fn load(project: &Project) -> Vec<String> {
@@ -112,6 +163,28 @@ mod tests {
             load(&Project::open(vec![file])?),
             ["local.first", "good.ext", "other.last"]
         );
+        let project = Project::open(vec![root.join("example.code-workspace")])?;
+        let holding = |list, id| {
+            let places = places(&project, list).into_iter();
+            let names = places.filter(|place| place.holds(id));
+            names
+                .map(|place| (place.folder, place.name))
+                .collect::<Vec<_>>()
+        };
+        let workspace = (None, "Workspace".to_owned());
+        assert_eq!(
+            holding(edit::List::Wanted, "local.first"),
+            [(Some(0), "a".to_owned()), workspace.clone()]
+        );
+        assert_eq!(holding(edit::List::Unwanted, "local.unwanted"), [workspace]);
+        let before = stamps(&project);
+        assert_eq!(before.len(), 3);
+        fs::write(root.join("b/.vscode/extensions.json"), "{} // changed")?;
+        assert_ne!(stamps(&project), before);
+        fs::write(
+            root.join("b/.vscode/extensions.json"),
+            r#"{"recommendations":["GOOD.EXT","other.last"]}"#,
+        )?;
         assert_eq!(
             load(&Project::open(vec![root.join("a"), root.join("b")])?),
             ["local.first", "local.unwanted", "good.ext", "other.last"]

@@ -386,6 +386,8 @@ export const probes = [
     'Verified commands that change all extensions, install several VSIX files, choose a version, copy details and restart the extension host.'],
   ['extensions', 'EXTENSION_FILTERS', 'smoke/extension_filters.rs',
     'Verified filters of the Extensions view, their suggestions and commands, built-in extensions, sorted searches and a check for updates.'],
+  ['extensions', 'EXTENSION_RECOMMENDATIONS', 'smoke/extension_recommendations.rs',
+    'Verified the question about recommended extensions, their lists in folders and the workspace file, ignored ones and one reviewed installation.'],
   ['extensions', 'EXTENSION_RUNTIME', 'smoke.rs',
     'Verified extension activation, the running extensions picker and host startup timings.'],
   ['extensions', 'EXTENSION_VERSIONS', 'smoke/versions.rs',

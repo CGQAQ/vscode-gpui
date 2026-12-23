@@ -14,6 +14,14 @@ pub(super) use versions::VersionMenu;
 
 pub(super) const UPDATE_ALL: &str = "workbench.extensions.action.updateAllExtensions";
 
+/// Asked before IDs go to the registry.
+struct Question {
+    title: &'static str,
+    detail: String,
+    /// The answer when the registry has nothing.
+    nothing: &'static str,
+}
+
 pub(super) struct PendingInstall {
     plan: Plan,
     next: installed::profiles::Selection,
@@ -169,10 +177,56 @@ impl Workbench {
             );
             return;
         }
+        let scope = self.gallery.profile.scope();
+        let question = Question {
+            title: "Check for extension updates?",
+            detail: format!(
+                "Code GPUI will send these extension IDs from {scope} to Open VSX and download \
+                 newer compatible stable versions for review. Disabled extensions stay disabled. \
+                 Nothing is installed until you approve the complete list.\n\n{ids}"
+            ),
+            nothing: "No newer compatible stable releases found on Open VSX.",
+        };
         self.prepare_install(
-            format!("extensions for {}", self.gallery.profile.scope()),
-            Some(ids),
+            format!("extensions for {scope}"),
+            Some(question),
             move |dir, paths, session| Plan::updates(dir, paths, session, &disabled),
+            window,
+            cx,
+        );
+    }
+
+    /// Look up and install these extensions. `all` counts those that the
+    /// workspace recommends, if they are too many for one installation.
+    pub(super) fn install_ids(
+        &mut self,
+        ids: Vec<String>,
+        all: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let rest = if all > ids.len() {
+            format!(
+                "These are the first {} of {all}. Run the command again for the others.\n\n",
+                ids.len()
+            )
+        } else {
+            String::new()
+        };
+        let question = Question {
+            title: "Look up the recommended extensions?",
+            detail: format!(
+                "Code GPUI will send these extension IDs to Open VSX and download the newest \
+                 stable versions for review. Nothing is installed until you approve the complete \
+                 list.\n\n{rest}{}",
+                ids.join("\n")
+            ),
+            nothing: "Open VSX has no version of these extensions for this editor.",
+        };
+        self.prepare_install(
+            "recommended extensions".to_owned(),
+            Some(question),
+            move |dir, installed, session| Plan::chosen(dir, installed, session, &ids),
             window,
             cx,
         );
@@ -181,7 +235,7 @@ impl Workbench {
     fn prepare_install(
         &mut self,
         label: String,
-        update_ids: Option<String>,
+        question: Option<Question>,
         prepare: impl FnOnce(&Path, &[PathBuf], BTreeSet<String>) -> Result<Option<Plan>>
         + Send
         + 'static,
@@ -223,16 +277,12 @@ impl Workbench {
             .map(|ext| ext.id.to_ascii_lowercase())
             .collect();
         let session_paths = self.extension_paths.clone();
-        let prompt = update_ids.map(|ids| {
-            let detail = format!(
-                "Code GPUI will send these extension IDs from {scope} to Open VSX and download \
-                 newer compatible stable versions for review. Disabled extensions stay disabled. \
-                 Nothing is installed until you approve the complete list.\n\n{ids}"
-            );
+        let nothing = question.as_ref().map_or("", |question| question.nothing);
+        let prompt = question.map(|question| {
             window.prompt(
                 PromptLevel::Warning,
-                "Check for extension updates?",
-                Some(&detail),
+                question.title,
+                Some(&question.detail),
                 &["Cancel", "Check and Download for Review"],
                 cx,
             )
@@ -252,7 +302,7 @@ impl Workbench {
                 });
                 let Some((mut plan, mut missing)) = scan.await? else {
                     let _ = this.update(cx, |app, cx| {
-                        app.message("info", "No newer compatible stable releases found on Open VSX.", cx);
+                        app.message("info", nothing, cx);
                     });
                     return Ok(None);
                 };

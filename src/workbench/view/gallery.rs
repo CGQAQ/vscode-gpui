@@ -1,7 +1,7 @@
 //! Native Extensions sidebar. Searching never fetches publisher-hosted artwork.
 use super::*;
 use crate::registry::Listing;
-use crate::workbench::gallery::{query, suggest, updates};
+use crate::workbench::gallery::{query, recommend, suggest, updates};
 use query::{Filter, Query, Source};
 
 pub(super) const DOWNLOAD: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="black" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1v9m-4-4 4 4 4-4M2 10v4h12v-4"/></svg>"#;
@@ -631,6 +631,7 @@ impl Workbench {
                 let text = "Extensions don't run while a workspace isn't trusted.";
                 list = list.child(hint(text, colors));
             }
+            let install = recommended && !ids.is_empty();
             for id in ids {
                 list = list.child(if recommended {
                     self.recommendation_row(id, cx)
@@ -638,6 +639,9 @@ impl Workbench {
                     let package = self.installed_package(id);
                     self.local_extension_row(id, self.local_info(id), package, cx)
                 });
+            }
+            if install {
+                list = list.child(Self::install_recommended_link(cx));
             }
         }
         col().flex_1().min_h_0().child(
@@ -647,6 +651,20 @@ impl Workbench {
                 .min_h_0()
                 .overflow_y_scroll()
                 .child(list),
+        )
+    }
+
+    fn install_recommended_link(cx: &mut Context<Self>) -> Div {
+        row().px(px(12.)).py(px(5.)).child(
+            div()
+                .id("install-recommended")
+                .cursor_pointer()
+                .text_color(rgb(theme::palette(cx).link))
+                .hover(|s| s.underline())
+                .child("Install All Recommended…")
+                .on_click(
+                    cx.listener(|app, _, w, cx| app.command(&Cmd(recommend::INSTALL), w, cx)),
+                ),
         )
     }
 
@@ -674,7 +692,10 @@ impl Workbench {
             .iter()
             .filter(|ext| !self.is_installed(&ext.id))
             .collect::<Vec<_>>();
-        let recommended = self.recommended_extensions("");
+        let recommended = match self.lists_recommendations() {
+            true => self.recommended_extensions(""),
+            false => vec![],
+        };
         if !session.is_empty() {
             list = list.child(section("LOADED FOR SESSION", session.len(), colors));
             for ext in session {
@@ -702,6 +723,7 @@ impl Workbench {
             for id in recommended {
                 list = list.child(self.recommendation_row(id, cx));
             }
+            list = list.child(Self::install_recommended_link(cx));
         }
         let mut local = col()
             .mt(px(8.))

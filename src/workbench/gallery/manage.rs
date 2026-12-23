@@ -28,6 +28,7 @@ enum Step {
     Versions,
     Uninstall,
     Copy(&'static str),
+    Recommend(&'static str),
 }
 
 #[derive(Clone, Debug, PartialEq, gpui::Action)]
@@ -300,6 +301,13 @@ impl Workbench {
         if self.extension_link(id).is_some() {
             menu = menu.menu("Copy Link", action(Step::Copy(COPY_LINK)));
         }
+        let advice = self.recommend_actions(id);
+        if !advice.is_empty() {
+            menu = menu.separator();
+        }
+        for (command, title) in advice {
+            menu = menu.menu(title, action(Step::Recommend(command)));
+        }
         menu.show(position, w, cx);
     }
 
@@ -325,6 +333,9 @@ impl Workbench {
             }
             Step::Copy(what) => {
                 self.copy_extension(what, id, cx);
+            }
+            Step::Recommend(command) => {
+                self.recommend_request(command, id, w, cx);
             }
         }
     }

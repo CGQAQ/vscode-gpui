@@ -127,7 +127,7 @@ Extensions can display translated commands, views and messages. Code GPUI uses `
 
 In a trusted workspace, clear the Extensions search to see **Recommended**. Code GPUI reads `recommendations` and `unwantedRecommendations` from each folder’s `.vscode/extensions.json` and the `extensions` section of a saved `.code-workspace` file. An exclusion from any folder applies to the whole workspace. Installed packages and session extensions are hidden from this list.
 
-Select an ID to look it up on Open VSX. Opening the list sends no IDs and installs nothing. Reopen Extensions to refresh the list after editing a file. The sidebar shows up to 100 suggestions from the workspace file and the first 128 folders. Linked files and folder configurations over 128 KiB are skipped.
+Select an ID to look it up on Open VSX. Opening the list sends no IDs and installs nothing. The list follows changes to these files. A question in the corner offers to install all of them, and you can [change or hide recommendations](docs/extensions.md#recommend-extensions) from the Extensions view. The sidebar shows up to 100 suggestions from the workspace file and the first 128 folders. Linked files and folder configurations over 128 KiB are skipped.
 
 ## Multiple folders
 

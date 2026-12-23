@@ -6,7 +6,7 @@ mod source;
 use super::*;
 use anyhow::{Context as _, Result, ensure};
 use gpui::App;
-use source::{Source, Target};
+pub(in crate::workbench) use source::{Source, Target};
 
 const LIMIT: usize = 2 * 1024 * 1024;
 pub(in crate::workbench) const CONFIGURE: &str = "workbench.action.tasks.configureTaskRunner";

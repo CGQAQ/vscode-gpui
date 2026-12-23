@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.392.0
+
+When you open a trusted folder that recommends extensions you don't have, Code GPUI now asks once in the corner whether to install them. **Install** first shows the IDs that go to Open VSX, then one review for all packages. Nothing is sent or installed before that. **Don't Show Again for this Repository** and `extensions.ignoreRecommendations` turn the question off.
+
+Right-click an extension in the Extensions view to add it to the recommendations of a folder or workspace file, to remove it, or to ignore a recommendation yourself. With several folders you choose one or more of them. Comments in `.vscode/extensions.json` stay.
+
+**Extensions: Configure Recommended Extensions** opens the file of a folder or workspace. **Extensions: Install Workspace Recommended Extensions** installs all that are missing. The list of recommendations now follows changes to these files.
+
 ## 0.391.0
 
 The cursor of a terminal can be a block, a line or an underline, and it can blink. `terminal.integrated.cursorStyle`, `cursorWidth` and `cursorBlinking` decide. While you type somewhere else you still see it, as an outline or as `cursorStyleInactive` says. Programs such as Vim can choose their own shape.

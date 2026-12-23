@@ -25,6 +25,7 @@ pub(super) mod letter_banner;
 mod lightbulb;
 pub(super) mod lines;
 pub(super) mod menu_bar;
+mod notice;
 mod open_editors_view;
 mod outline_view;
 mod panel;
@@ -2789,6 +2790,9 @@ impl Render for Workbench {
             })
             .when_some(self.search.review.as_deref(), |s, review| {
                 s.child(self.replacement_review(review, cx))
+            })
+            .when(self.toast.is_none(), |s| {
+                s.children(self.recommendation_card(status_height, cx))
             })
             .when_some(self.toast.as_ref(), |s, (level, text)| {
                 s.child(

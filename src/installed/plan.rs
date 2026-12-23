@@ -99,6 +99,8 @@ pub struct Plan {
     previous: BTreeMap<String, String>,
     previous_hashes: BTreeMap<String, String>,
     offline: Option<offline::Guard>,
+    /// IDs that the registry has no fitting version of.
+    absent: Vec<String>,
     roots: usize,
     bytes: u64,
 }
@@ -137,6 +139,43 @@ impl Plan {
         Ok(plan)
     }
 
+    /// The newest stable versions of these extensions. Extensions that are
+    /// not in the registry stay out, and the review names them.
+    pub fn chosen(
+        dir: &Path,
+        installed: &[PathBuf],
+        session: BTreeSet<String>,
+        ids: &[String],
+    ) -> Result<Option<Self>> {
+        Self::chosen_with(dir, installed, session, ids, |id, dir| {
+            crate::registry::versions::update(id, &Version::new(0, 0, 0), dir)
+        })
+    }
+
+    fn chosen_with(
+        dir: &Path,
+        installed: &[PathBuf],
+        session: BTreeSet<String>,
+        ids: &[String],
+        mut fetch: impl FnMut(&str, &Path) -> Result<Option<(Staged, String)>>,
+    ) -> Result<Option<Self>> {
+        let mut plan = Self::capture(dir, installed, session)?;
+        for id in ids {
+            let found = fetch(id, dir).with_context(|| format!("Cannot download {id}"))?;
+            let Some((package, source)) = found else {
+                plan.absent.push(id.clone());
+                continue;
+            };
+            ensure!(
+                package.id.eq_ignore_ascii_case(id),
+                "Expected {id}, received {}",
+                package.id
+            );
+            plan.add_root(package, source, None)?;
+        }
+        Ok((plan.roots > 0).then_some(plan))
+    }
+
     fn capture(dir: &Path, installed: &[PathBuf], session: BTreeSet<String>) -> Result<Self> {
         let originals = installed
             .iter()
@@ -153,6 +192,7 @@ impl Plan {
             previous: Default::default(),
             previous_hashes: Default::default(),
             offline: None,
+            absent: vec![],
             roots: 0,
             bytes: 0,
         };
@@ -526,6 +566,10 @@ impl Plan {
         if let Some(guard) = &self.offline {
             return guard.summary(self);
         }
+        let absent = (!self.absent.is_empty()).then(|| {
+            let ids = self.absent.join(", ");
+            format!("Open VSX has no version for this editor of: {ids}")
+        });
         self.packages
             .iter()
             .map(|p| {
@@ -544,6 +588,7 @@ impl Plan {
                     p.staged.id, p.staged.version, p.source
                 )
             })
+            .chain(absent)
             .collect::<Vec<_>>()
             .join("\n")
     }
@@ -665,6 +710,31 @@ mod tests {
             details::manifest(&dir.join("local.old.vsix"))?.version,
             "1.1.0"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn chosen_extensions_that_the_registry_lacks_are_named_and_left_out() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let dir = dir.path();
+        drop(lock(dir)?);
+        let ids = ["local.one", "local.gone", "local.two"].map(str::to_owned);
+        let plan = |ids: &[String]| {
+            Plan::chosen_with(dir, &[], Default::default(), ids, |id, dir| {
+                let name = id.split_once('.').unwrap().1;
+                let deps: &[&str] = if name == "one" { &["local.two"] } else { &[] };
+                let package = (name != "gone").then(|| stage(dir, name, "1.0.0", deps));
+                Ok(package
+                    .transpose()?
+                    .map(|staged| (staged, "verified".into())))
+            })
+        };
+        let mut found = plan(&ids)?.unwrap();
+        assert_eq!((found.roots(), found.missing()?.len()), (2, 0));
+        let summary = found.summary();
+        assert!(summary.ends_with("this editor of: local.gone"), "{summary}");
+        assert!(plan(&ids[1..2])?.is_none());
+        assert!(list(dir)?.is_empty());
         Ok(())
     }
 

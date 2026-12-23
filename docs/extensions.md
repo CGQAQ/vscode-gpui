@@ -62,6 +62,30 @@ Right-click an extension in the view for its actions: install it, choose another
 - **Developer: Open Extensions Folder** shows where the packages of this workspace or profile are.
 - **Developer: Restart Extension Host** starts all extensions again. It closes their panels and terminals.
 
+## Recommend extensions
+
+A folder can recommend extensions in `.vscode/extensions.json`, and a saved workspace in the `extensions` section of its file. [Which files are read](../README.md#workspace-recommendations) is in the README.
+
+When you open a trusted folder and some of its recommended extensions are missing, a question appears in the corner. It sends nothing.
+
+- **Install** first shows the IDs. If you agree, it sends them to Open VSX and downloads the newest stable versions. You then review all packages before they are installed. One installation holds up to 12 packages. Extensions that Open VSX doesn't have are left out, and the review names them.
+- **Show Recommendations** lists them in the Extensions view.
+- **Don't Show Again for this Repository** turns the question off for this folder or workspace. The close button hides it until you open the folder again.
+
+**Extensions: Install Workspace Recommended Extensions** and **Install All Recommended…** in the view do the same as **Install**.
+
+To change the lists, right-click an extension in the view:
+
+- **Add to Workspace Recommendations** and **Remove from Workspace Recommendations** edit the file. If there are several folders, choose one or more with **Space**. Comments and the other parts of the file stay as they are. Save the file first if you have it open with changes.
+- **Ignore Recommendation** hides one for you in all workspaces, without changing a file. **Undo Ignored Recommendation** brings it back.
+
+The Command Palette can add the extension whose page is open to the recommendations or to the ignored recommendations, which hide it for everyone. **Extensions: Configure Recommended Extensions (Workspace Folder)** opens the file of a folder and creates it if there is none. **(Workspace)** opens the workspace file.
+
+| Setting | What it does |
+| --- | --- |
+| `extensions.ignoreRecommendations` | Turn on to never see the question |
+| `extensions.showRecommendationsOnlyOnDemand` | Turn on to see recommendations only when you search for `@recommended` |
+
 ## Check for updates
 
 **Extensions: Check for Extension Updates** sends the IDs of your installed extensions to Open VSX. It downloads nothing. If there are newer stable versions that fit this editor, the view lists them and its icon shows how many. The result stays until you close the window.

@@ -3,7 +3,7 @@
 mod configure;
 pub(super) use configure::automatic::{FolderMenu, MANAGE};
 mod view;
-pub(super) use configure::{CONFIGURE, Config, DEFAULT_BUILD, DEFAULT_TEST};
+pub(super) use configure::{CONFIGURE, Config, DEFAULT_BUILD, DEFAULT_TEST, Source, Target};
 
 use super::*;
 use host::tasks::{Review, TaskEvent};

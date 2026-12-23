@@ -3056,6 +3056,41 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     (
+        gallery::recommend::ADD,
+        "Extensions: Add Extension to Workspace Recommendations",
+        "",
+    ),
+    (
+        gallery::recommend::ADD_FOLDER,
+        "Extensions: Add Extension to Workspace Folder Recommendations",
+        "",
+    ),
+    (
+        gallery::recommend::UNWANTED,
+        "Extensions: Add Extension to Workspace Ignored Recommendations",
+        "",
+    ),
+    (
+        gallery::recommend::UNWANTED_FOLDER,
+        "Extensions: Add Extension to Workspace Folder Ignored Recommendations",
+        "",
+    ),
+    (
+        gallery::recommend::CONFIGURE,
+        "Extensions: Configure Recommended Extensions (Workspace)",
+        "",
+    ),
+    (
+        gallery::recommend::CONFIGURE_FOLDER,
+        "Extensions: Configure Recommended Extensions (Workspace Folder)",
+        "",
+    ),
+    (
+        gallery::recommend::INSTALL,
+        "Extensions: Install Workspace Recommended Extensions",
+        "",
+    ),
+    (
         gallery::commands::POPULAR,
         "Extensions: Show Popular Extensions",
         "",
@@ -4440,6 +4475,7 @@ impl Workbench {
                 }
             }
         }
+        this.refresh_recommendations(cx);
         Self::observe_zen(window, cx);
         this.start_session(window, cx);
         if let Some(entry) = recent::Entry::project(&this.workspace.project) {

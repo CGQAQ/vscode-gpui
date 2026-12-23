@@ -667,6 +667,18 @@ const SETTINGS: &[Setting] = &[
         values: &["false", "true"],
     },
     Setting {
+        key: "extensions.ignoreRecommendations",
+        title: "Extensions · Ignore Recommendations",
+        help: "Do not ask about the extensions that a workspace recommends.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "extensions.showRecommendationsOnlyOnDemand",
+        title: "Extensions · Show Recommendations Only On Demand",
+        help: "List recommended extensions only when you search for @recommended, and do not ask about them.",
+        values: &["false", "true"],
+    },
+    Setting {
         key: "workbench.commandPalette.history",
         title: "Workbench · Command Palette History",
         help: "How many commands the palette remembers. 0 turns the history off.",

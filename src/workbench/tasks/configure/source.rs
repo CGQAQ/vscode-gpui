@@ -1,3 +1,4 @@
+//! Reads and writes one configuration file of a folder, or the workspace file.
 use super::*;
 use crate::document::{Encoding, FileContents, Stamp};
 use std::{
@@ -7,7 +8,7 @@ use std::{
 use workspace::operations;
 
 #[derive(Debug, Clone)]
-pub(super) struct Target {
+pub(in crate::workbench) struct Target {
     root: PathBuf,
     pub path: PathBuf,
     pub folder: Option<usize>,
@@ -20,7 +21,7 @@ struct Snapshot {
     permissions: fs::Permissions,
 }
 
-pub(super) struct Source {
+pub(in crate::workbench) struct Source {
     pub target: Target,
     disk: Option<Snapshot>,
     editor: Option<(u64, u64)>,
@@ -28,10 +29,14 @@ pub(super) struct Source {
 
 impl Target {
     pub fn new(project: &workspace::Project, folder: Option<usize>) -> Self {
+        Self::named(project, folder, "tasks.json")
+    }
+
+    pub fn named(project: &workspace::Project, folder: Option<usize>, file: &str) -> Self {
         if let Some(index) = folder {
             let root = project.folders[index].path.clone();
             Self {
-                path: root.join(".vscode/tasks.json"),
+                path: root.join(".vscode").join(file),
                 root,
                 folder,
             }
@@ -68,7 +73,7 @@ impl Target {
         match fs::symlink_metadata(&self.path) {
             Ok(m) => ensure!(
                 m.is_file() && workspace::canonicalize(&self.path)? == self.path,
-                "Expected a local tasks configuration"
+                "Expected a local configuration file"
             ),
             Err(e) if e.kind() == ErrorKind::NotFound && self.folder.is_some() => return Ok(None),
             Err(e) => return Err(e.into()),
@@ -113,7 +118,7 @@ impl Source {
         };
         let doc = app.tabs[ix]
             .doc()
-            .context("Close the custom editor before configuring tasks")?;
+            .context("Close the custom editor of this file first")?;
         let editor = doc.editor.read(cx);
         ensure!(
             !doc.dirty()
@@ -123,7 +128,8 @@ impl Source {
                     .disk
                     .as_ref()
                     .is_some_and(|disk| doc.saved.matches_original(&disk.bytes, Encoding::Utf8)),
-            "Save or revert the tasks configuration before continuing"
+            "Save or revert {} before continuing",
+            name(path)
         );
         Ok(Some((doc.view_id, doc.version)))
     }
@@ -132,21 +138,25 @@ impl Source {
         self.disk.is_some()
     }
 
+    /// The file as it is, if there is one.
+    pub fn original(&self) -> Option<&str> {
+        self.disk.as_ref().map(|disk| disk.bytes.as_str())
+    }
+
     pub fn text(&self) -> &str {
-        self.disk
-            .as_ref()
-            .map(|d| d.bytes.as_str())
+        self.original()
             .unwrap_or("{\n    \"version\": \"2.0.0\",\n    \"tasks\": [\n    ]\n}\n")
     }
 
-    pub fn file(&self) -> Result<edit::File<'_>> {
+    pub(super) fn file(&self) -> Result<edit::File<'_>> {
         edit::File::parse(self.text(), self.target.folder.is_none())
     }
 
     fn check_disk(&self) -> Result<()> {
         ensure!(
             self.disk == self.target.read()?,
-            "Tasks configuration changed on disk. Reopen Configure Task."
+            "{} changed on disk. Try again.",
+            name(&self.target.path)
         );
         Ok(())
     }
@@ -155,7 +165,7 @@ impl Source {
         self.check_disk()?;
         ensure!(
             self.editor == self.editor_state(app, cx)?,
-            "Editor changed. Reopen Configure Task."
+            "Editor changed. Try again."
         );
         if self.target.folder.is_none() {
             ensure!(
@@ -178,7 +188,8 @@ impl Source {
         if let Some(old) = &self.disk {
             ensure!(
                 !old.permissions.readonly(),
-                "Tasks configuration is read-only"
+                "{} is read-only",
+                name(&target.path)
             );
             temp.as_file().set_permissions(old.permissions.clone())?;
         }
@@ -202,11 +213,36 @@ impl Source {
         w: &mut Window,
         cx: &mut Context<Workbench>,
     ) -> Result<()> {
+        if let Some(text) = change {
+            self.save(text, app, w, cx)?;
+        } else {
+            self.verify(app, cx)?;
+        }
+        app.open_file_as(
+            &self.target.path,
+            position,
+            false,
+            host::Placement {
+                preview: Some(false),
+                ..Default::default()
+            },
+            w,
+            cx,
+        );
+        Ok(())
+    }
+
+    /// Write the file, and reload its tab if there is one.
+    pub fn save(
+        &self,
+        text: String,
+        app: &mut Workbench,
+        w: &mut Window,
+        cx: &mut Context<Workbench>,
+    ) -> Result<()> {
         self.verify(app, cx)?;
         let path = &self.target.path;
-        if let Some(text) = change
-            && text != self.text()
-        {
+        if self.original() != Some(&text) {
             let stamp = self.write(&text)?;
             if let Some(ix) = app.index(path) {
                 app.reload_encoded(
@@ -224,17 +260,6 @@ impl Source {
             app.workspace.refresh();
             app.refresh_git(cx);
         }
-        app.open_file_as(
-            path,
-            position,
-            false,
-            host::Placement {
-                preview: Some(false),
-                ..Default::default()
-            },
-            w,
-            cx,
-        );
         Ok(())
     }
 }

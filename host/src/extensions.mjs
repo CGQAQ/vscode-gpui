@@ -387,6 +387,8 @@ export async function setup(workspace, roots, report) {
   defaults['workbench.quickOpen.preserveInput'] = false;
   defaults['workbench.commandPalette.history'] = 50;
   defaults['workbench.commandPalette.preserveInput'] = false;
+  defaults['extensions.ignoreRecommendations'] = false;
+  defaults['extensions.showRecommendationsOnlyOnDemand'] = false;
   defaults['workbench.list.defaultFindMode'] = 'highlight';
   defaults['workbench.list.defaultFindMatchType'] = 'fuzzy';
   defaults['workbench.list.typeNavigationMode'] = 'automatic';

@@ -324,6 +324,16 @@ test('local history has the settings and commands of VS Code', async t => {
   await h.stop();
 });
 
+test('settings of the Extensions view have the defaults of VS Code', async t => {
+  const h = await run(t, project(t), async () => {
+    const config = v.workspace.getConfiguration('extensions');
+    const names = ['ignoreRecommendations', 'showRecommendationsOnlyOnDemand'];
+    await v.window.showInformationMessage(JSON.stringify(names.map(name => config.inspect(name).defaultValue)));
+  });
+  assert.deepEqual(await h.message(), [false, false]);
+  await h.stop();
+});
+
 test('selection and mouse settings have the defaults of VS Code and two native commands', async t => {
   const expected = {
     multiCursorModifier: 'alt', multiCursorLimit: 10000, columnSelection: false, dragAndDrop: true,
