@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.430.0
+
+The status bar shows the project of a JavaScript or TypeScript file and the version of TypeScript behind `{}`. Open the project's file or choose another version there.
+**TypeScript: Select TypeScript Version...** can use the TypeScript of your workspace. It only runs in a trusted workspace after you chose or allowed it.
+New commands restart the server, reload projects, open the server's log and go to `tsconfig.json`.
+**Find File References** in Explorer lists the files that import a file. **Go to Source Definition** leads to the code behind a file with types.
+The closing tag appears as you finish a tag in JSX and TSX files.
+Each `tsconfig.json` has tasks to build and to watch the project, without a `tasks.json`. Their problems include files that aren't open.
+Settings give the server more memory, turn on its log, and choose how it watches files. Types are only downloaded after you turn on `js/ts.tsserver.automaticTypeAcquisition.enabled`.
+
 ## 0.429.0
 
 **View: Toggle Window Always on Top** keeps a window above those of other apps. Separate editor windows have a pin for it. Both remember it at the next start. Windows only.

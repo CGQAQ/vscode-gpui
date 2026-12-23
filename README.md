@@ -640,6 +640,8 @@ The [guide to JavaScript and TypeScript](docs/typescript.md) lists the settings 
 - [Formatting](docs/typescript.md#formatting).
 - [Hints in the code](docs/typescript.md#hints-in-the-code): parameters, types, references and implementations.
 - [Problems](docs/typescript.md#problems).
+- [Projects](docs/typescript.md#projects), another [version of TypeScript](docs/typescript.md#use-another-version-of-typescript) and the [server](docs/typescript.md#settings-of-the-server).
+- [Tasks](docs/typescript.md#build-a-project) that build a project or watch it.
 
 To use a different provider, set `"codeGPUI.typescript.enabled": false` in settings and reopen the folder. `--disable-extensions` also disables this extension.
 

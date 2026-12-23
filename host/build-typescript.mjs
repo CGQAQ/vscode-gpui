@@ -45,6 +45,22 @@ const changes = {
   'configuration/configuration.ts': [
     ["('typescript.disableAutomaticTypeAcquisition', false)", "('typescript.disableAutomaticTypeAcquisition', true)"],
   ],
+  // A path without a root leads into the workspace, also in the settings of a
+  // person. The code there only runs after the question.
+  'configuration/configuration.electron.ts': [
+    ['protected readGlobalTsdk(', `protected readGlobalTsdk(configuration: vscode.WorkspaceConfiguration): string | null {
+		const tsdk = this.readUserTsdk(configuration);
+		return tsdk && path.isAbsolute(tsdk) ? tsdk : null;
+	}
+
+	private readUserTsdk(`],
+    ['protected readLocalTsdk(', `protected readLocalTsdk(configuration: vscode.WorkspaceConfiguration): string | null {
+		const tsdk = this.readUserTsdk(configuration);
+		return this.readWorkspaceTsdk(configuration) ?? (tsdk && !path.isAbsolute(tsdk) ? tsdk : null);
+	}
+
+	private readWorkspaceTsdk(`],
+  ],
   // A document that an extension opens gets a tab here. The server only
   // needs the text of a moved file until it has answered.
   'languageFeatures/updatePathsOnRename.ts': [

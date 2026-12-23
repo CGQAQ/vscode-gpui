@@ -180,6 +180,17 @@ References can use a label or a task definition. A task marked `"hide": true` ca
 
 ## Show compiler errors in Problems
 
+A folder with a `tsconfig.json` has tasks to build and to watch the project, [without a `tasks.json`](typescript.md#build-a-project). To name one yourself, add it like this. It replaces the one in the list:
+
+```json
+{
+  "label": "Compile",
+  "type": "typescript",
+  "tsconfig": "tsconfig.json",
+  "problemMatcher": ["$tsc"]
+}
+```
+
 Set `"problemMatcher": "$tsc"` on a TypeScript build task to populate **Problems** while the compiler runs. Built-ins also include `$gcc`, `$eslint-compact` and `$eslint-stylish`. Custom matchers support one regular expression or a sequence of up to 16 patterns, capture indices, ranges, severity, relative or absolute file paths and document filters.
 
 For a tool that prints a filename followed by several lines like `12:4 warning Unused variable`, use a repeating last pattern. Each match inherits the filename.

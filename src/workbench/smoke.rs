@@ -508,6 +508,11 @@ pub(crate) fn run(cx: &mut App) {
         let launch = debug_lines_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_TYPESCRIPT_PROJECTS_PROBE").is_some() {
+        answers::install_all(cx);
+        let launch = typescript_projects_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_TYPESCRIPT_SETTINGS_PROBE").is_some() {
         answers::install_all(cx);
         let launch = typescript_probe::launch(&root);
@@ -1746,6 +1751,8 @@ mod themes_probe;
 mod tracking_probe;
 #[path = "smoke/typescript.rs"]
 mod typescript_probe;
+#[path = "smoke/typescript_projects.rs"]
+mod typescript_projects_probe;
 #[path = "smoke/typing.rs"]
 mod typing_probe;
 #[path = "smoke/typography.rs"]
@@ -2475,6 +2482,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_DEBUG_VALUES_PROBE").is_some() {
         debug_values_probe::exercise(handle, &view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_TYPESCRIPT_PROJECTS_PROBE").is_some() {
+        typescript_projects_probe::exercise(&view, &root, cx, draw, key, click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_TYPESCRIPT_SETTINGS_PROBE").is_some() {

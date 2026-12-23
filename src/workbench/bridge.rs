@@ -93,7 +93,11 @@ impl Workbench {
                     "codeGPUI.typescript.enabled",
                     "CODE_GPUI_TYPESCRIPT_SETTINGS_PROBE",
                 )
-                || enabled("codeGPUI.typescript.enabled", "CODE_GPUI_TEXTS_PROBE"),
+                || enabled("codeGPUI.typescript.enabled", "CODE_GPUI_TEXTS_PROBE")
+                || enabled(
+                    "codeGPUI.typescript.enabled",
+                    "CODE_GPUI_TYPESCRIPT_PROJECTS_PROBE",
+                ),
             json: enabled("codeGPUI.json.enabled", "CODE_GPUI_JSON_PROBE")
                 || enabled("codeGPUI.json.enabled", "CODE_GPUI_TEXTS_PROBE"),
             css: enabled("codeGPUI.css.enabled", "CODE_GPUI_CSS_PROBE")

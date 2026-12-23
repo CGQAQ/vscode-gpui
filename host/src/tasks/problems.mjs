@@ -37,8 +37,7 @@ const position = value => Number.isInteger(+value) && +value > 0 && +value <= 0x
 // Named matchers and their patterns may be contributed independently, or
 // derive from other matchers. Limit inheritance to avoid cycles in manifests.
 function definitions(extensions) {
-  const matchers = new Map(builtins);
-  const patterns = new Map([...builtins].map(([name, rule]) => [name, rule.pattern]));
+  const matchers = new Map(), patterns = new Map();
   for (const { contributes } of extensions) {
     for (const [kind, registry] of [['problemMatchers', matchers], ['problemPatterns', patterns]]) {
       const entries = contributes?.[kind];
@@ -49,6 +48,11 @@ function definitions(extensions) {
         if (!registry.has(id)) registry.set(id, entry);
       }
     }
+  }
+  // The extension for a tool knows more about it than these.
+  for (const [id, rule] of builtins) {
+    if (!matchers.has(id)) matchers.set(id, rule);
+    if (!patterns.has(id)) patterns.set(id, rule.pattern);
   }
   return config => {
     let rule = typeof config === 'string' ? { base: config } : config;
@@ -274,10 +278,16 @@ export function createProblemMatchers({ workspace, extensions, diagnostics, isOp
     }
     async function processLines(batch) {
       let matches;
-      try {
-        const lines = batch.map(line => line.text);
-        matches = evaluate.runInNewContext({ patterns, lines }, { timeout: 25 });
-      } catch {
+      const lines = batch.map(line => line.text);
+      // The clock runs on while other programs keep the computer busy, so
+      // a batch that seems slow gets a second, longer attempt.
+      for (const timeout of [25, 250]) {
+        try {
+          matches = evaluate.runInNewContext({ patterns, lines }, { timeout });
+          break;
+        } catch {}
+      }
+      if (!matches) {
         disable('Task problem matcher exceeded its time budget and was disabled for this run');
         return;
       }

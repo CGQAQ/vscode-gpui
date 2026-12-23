@@ -384,6 +384,8 @@ export const probes = [
     'Verified reviewed import updates in an unsaved editor after Explorer rename.'],
   ['languages', 'TYPESCRIPT_SETTINGS', 'smoke/typescript.rs',
     'Verified hints, lenses, whole calls, formatting, quotes, moved imports and settings of the built-in TypeScript extension.'],
+  ['languages', 'TYPESCRIPT_PROJECTS', 'smoke/typescript_projects.rs',
+    'Verified the project, version, references, tags, configuration and build task of the built-in TypeScript extension.'],
   ['languages', 'TEXTMATE', 'smoke/textmate.rs',
     'Verified quartz syntax colors, injected scope, theme change and removal.'],
   ['languages', 'BUILTIN_INJECTIONS', 'smoke/textmate.rs',

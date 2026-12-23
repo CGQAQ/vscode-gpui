@@ -83,6 +83,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
       }
       collected.push(task);
     }
+    const own = new Set(collected);
     for (const [handle, type] of providers) {
       if (!needed(type) || !enabled(type)) continue;
       const provided = await api.$provideTasks(handle, valid).catch(warn);
@@ -97,6 +98,8 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
       if (!systems.supports(task) || !enabled(task.definition.type)) continue;
       if (task.source.scope?.scheme && !taskFolder(task, workspace)) continue;
       task._id ??= fingerprint(task);
+      // A task of tasks.json stands in for the same one of an extension.
+      if (own.has(result.get(task._id)) && !own.has(task)) continue;
       known.set(task._id, task);
       discovered.add(task);
       result.set(task._id, task);
