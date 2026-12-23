@@ -187,6 +187,8 @@ struct Snapshot {
     explorer: Option<workspace::tree::Memory>,
     #[serde(default)]
     sections: explorer::sections::Memory,
+    #[serde(default, skip_serializing_if = "gallery::shelves::Memory::is_empty")]
+    extensions: gallery::shelves::Memory,
     #[serde(default)]
     testing: test_results::Memory,
     #[serde(default, skip_serializing_if = "comment_threads::Memory::is_empty")]
@@ -692,6 +694,7 @@ impl Workbench {
                 .collect(),
             explorer: Some(self.workspace.memory()),
             sections: self.sections.memory(),
+            extensions: self.shelves_memory(),
             testing: self.results.memory.clone(),
             comments: self.comments.memory.clone(),
             search: self.search_memory(),
@@ -814,6 +817,7 @@ impl Workbench {
             self.workspace.recall(memory, open_only);
         }
         self.sections.recall(state.sections);
+        self.recall_shelves(state.extensions, w, cx);
         self.coverage.order = state.testing.coverage_order;
         self.results.memory = state.testing;
         self.set_test_filter(&self.results.memory.filter.clone(), w, cx);
@@ -1983,6 +1987,7 @@ mod tests {
             suggestions: Default::default(),
             explorer: None,
             sections: Default::default(),
+            extensions: Default::default(),
             testing: Default::default(),
             comments: Default::default(),
             search: Default::default(),

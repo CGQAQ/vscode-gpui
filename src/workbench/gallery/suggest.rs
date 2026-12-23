@@ -8,8 +8,9 @@ use std::ops::Range;
 /// How many rows are visible at once.
 pub(in crate::workbench) const ROWS: usize = 10;
 
-const PLAIN: [&str; 11] = [
+const PLAIN: [&str; 12] = [
     "builtin",
+    "deprecated",
     "disabled",
     "enabled",
     "installed",
@@ -184,10 +185,10 @@ mod tests {
     fn an_at_sign_offers_filters_then_values_orders_and_categories() {
         let found = names("@", false);
         assert_eq!(found[0], "@builtin ");
-        assert_eq!(found[11..14], ["@ext:", "@id:", "@tag:"]);
-        assert_eq!(found[14], "@sort:installs ");
-        assert_eq!(found[19], "@category:\"ai\" ");
-        assert_eq!(found.len(), 11 + 3 + 5 + 20);
+        assert_eq!(found[12..15], ["@ext:", "@id:", "@tag:"]);
+        assert_eq!(found[15], "@sort:installs ");
+        assert_eq!(found[20], "@category:\"ai\" ");
+        assert_eq!(found.len(), 12 + 3 + 5 + 20);
         assert_eq!(names("", true), found);
         assert!(names("", false).is_empty() && names("rust", true).is_empty());
         assert!(names("a@b", false).is_empty());

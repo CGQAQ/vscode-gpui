@@ -127,12 +127,13 @@ pub(super) async fn exercise(
     };
     // What the lists show, with their titles.
     let shown = |cx: &mut AsyncApp| {
-        view.read_with(cx, |app, cx| {
-            let query = gallery::query::Query::parse(&app.gallery.term(cx));
-            app.extension_sections(&query)
-                .into_iter()
-                .map(|(title, ids)| format!("{title}: {}", ids.join(" ")))
-                .collect::<Vec<_>>()
+        view.read_with(cx, |app, _| {
+            let line = |shelf| {
+                let ids = app.shelf_ids(shelf).join(" ");
+                format!("{}: {ids}", shelf.title().to_uppercase())
+            };
+            let shelves = app.extension_shelves();
+            shelves.into_iter().map(line).collect::<Vec<_>>()
         })
     };
     let offered = |cx: &mut AsyncApp| {
@@ -212,7 +213,7 @@ pub(super) async fn exercise(
         (
             commands::INSTALLED,
             "@installed ",
-            format!("INSTALLED FOR WORKSPACE: {INSPECTOR} {HELPER}"),
+            format!("INSTALLED: {INSPECTOR} {HELPER}"),
         ),
         (
             commands::ENABLED,
@@ -242,16 +243,16 @@ pub(super) async fn exercise(
     set(cx, "@enabled @category:themes");
     assert_eq!(shown(cx), [format!("ENABLED: {THEME}")]);
     set(cx, "@installed category:none");
-    assert_eq!(shown(cx), [format!("INSTALLED FOR WORKSPACE: {INSPECTOR}")]);
+    assert_eq!(shown(cx), [format!("INSTALLED: {INSPECTOR}")]);
     set(cx, "@installed stripes");
-    assert_eq!(shown(cx), [format!("INSTALLED FOR WORKSPACE: {HELPER}")]);
+    assert_eq!(shown(cx), [format!("INSTALLED: {HELPER}")]);
     run(cx, "extensions.sort.name");
     assert_eq!(term(cx), "@installed stripes @sort:name");
 
     run(cx, commands::BUILTIN);
     let builtin = shown(cx);
     assert!(
-        builtin[0].starts_with("BUILT-IN: ") && builtin[0].contains("gpui.css-language-features")
+        builtin[0].starts_with("FEATURES: ") && builtin[0].contains("gpui.css-language-features")
     );
     draw(cx, "extension-filter-builtin");
     set(cx, "@builtin css");
@@ -328,7 +329,7 @@ pub(super) async fn exercise(
     }
     assert!(cx.update(|cx| answers::done(cx)));
     wait_for!(|app: &Workbench, _: &App| app.is_loaded(INSPECTOR) && app.outdated_count() == 0);
-    run(cx, commands::UPDATES);
+    set(cx, "@updates");
     assert_eq!(
         shown(cx),
         [
@@ -338,10 +339,7 @@ pub(super) async fn exercise(
     );
     draw(cx, "extension-filter-updated");
     set(cx, "@installed @sort:updateDate");
-    assert_eq!(
-        shown(cx),
-        [format!("INSTALLED FOR WORKSPACE: {HELPER} {INSPECTOR}")]
-    );
+    assert_eq!(shown(cx), [format!("INSTALLED: {HELPER} {INSPECTOR}")]);
     println!(
         "Verified filters of the Extensions view, their suggestions and commands, built-in extensions, sorted searches and a check for updates."
     );

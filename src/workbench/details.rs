@@ -57,7 +57,10 @@ pub(super) enum Changelog {
     },
 }
 
-fn decode_png(bytes: Vec<u8>, renderer: &gpui::SvgRenderer) -> Option<Arc<gpui::RenderImage>> {
+pub(super) fn decode_png(
+    bytes: Vec<u8>,
+    renderer: &gpui::SvgRenderer,
+) -> Option<Arc<gpui::RenderImage>> {
     gpui::Image::from_bytes(gpui::ImageFormat::Png, bytes)
         .to_image_data(renderer.clone())
         .ok()
@@ -223,6 +226,7 @@ impl Workbench {
             version: loaded.map(|ext| ext.version.clone()).unwrap_or_default(),
             description: loaded.map_or_else(String::new, |ext| ext.description.clone()),
             downloads: 0,
+            ..Default::default()
         };
         self.open_preview(item, true, false, window, cx);
     }

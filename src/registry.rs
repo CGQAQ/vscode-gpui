@@ -25,13 +25,19 @@ use url::Url;
 const API: &str = "https://open-vsx.org/api";
 const METADATA_LIMIT: u64 = 4 * 1024 * 1024;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Listing {
     pub id: String,
     pub display_name: String,
     pub description: String,
     pub version: String,
     pub downloads: u64,
+    /// The average of the reviews, and how many there are.
+    pub rating: Option<f32>,
+    pub reviews: u64,
+    /// Whether the publisher owns the name on Open VSX.
+    pub verified: bool,
+    pub pre_release: bool,
 }
 
 pub struct Page {
@@ -48,6 +54,11 @@ struct Entry {
     display_name: Option<String>,
     description: Option<String>,
     download_count: Option<u64>,
+    average_rating: Option<f32>,
+    review_count: Option<u64>,
+    verified: Option<bool>,
+    #[serde(default)]
+    pre_release: bool,
     deprecated: Option<bool>,
     downloadable: Option<bool>,
 }
@@ -66,8 +77,6 @@ struct Release {
     entry: Entry,
     target_platform: String,
     files: Files,
-    #[serde(default)]
-    pre_release: bool,
     engines: Option<versions::Engines>,
 }
 
@@ -112,6 +121,10 @@ impl Entry {
                 .unwrap_or(self.name),
             description: self.description.unwrap_or_default(),
             downloads: self.download_count.unwrap_or_default(),
+            rating: self.average_rating.filter(|r| (0.0..=5.0).contains(r)),
+            reviews: self.review_count.unwrap_or_default(),
+            verified: self.verified == Some(true),
+            pre_release: self.pre_release,
         })
     }
 }
@@ -324,7 +337,7 @@ fn download_release(
     };
     let mut package = inspect_download(item, file)?;
     package.origin = installed::plan::offline::Origin::OpenVsx(proof);
-    let channel = if release.pre_release
+    let channel = if release.entry.pre_release
         || semver::Version::parse(&item.version).is_ok_and(|v| !v.pre.is_empty())
     {
         ", pre-release"
@@ -384,14 +397,17 @@ mod tests {
         let data = serde_json::from_str(
             r#"{"extensions":[
           {"namespace":"pub","name":"deprecated","version":"1","deprecated":true},
-          {"namespace":"pub","name":"first","version":"1.2.0","downloadCount":2},
+          {"namespace":"pub","name":"first","version":"1.2.0","downloadCount":2,
+            "averageRating":4.5,"reviewCount":3,"verified":true},
           {"namespace":"pub","name":"../escape","version":"1"}],"totalSize":12}"#,
         )?;
         let result = page(data, 5);
         assert_eq!(result.next, Some(8));
         assert_eq!(result.items.len(), 1);
         assert_eq!(result.items[0].id, "pub.first");
-        assert_eq!(result.items[0].downloads, 2);
+        let first = &result.items[0];
+        assert_eq!((first.downloads, first.reviews), (2, 3));
+        assert!(first.verified && !first.pre_release && first.rating == Some(4.5));
         Ok(())
     }
 
@@ -403,6 +419,7 @@ mod tests {
             display_name: String::new(),
             description: String::new(),
             downloads: 0,
+            ..Default::default()
         };
         let bytes = |target: &str, version: &str| {
             serde_json::to_vec(&serde_json::json!({

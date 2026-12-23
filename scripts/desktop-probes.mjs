@@ -510,6 +510,8 @@ export const probes = [
     'Verified find in the README and changelog of an extension, its keys, and web views that load again with their state.'],
   ['extensions', 'EXTENSION_RECOMMENDATIONS', 'smoke/extension_recommendations.rs',
     'Verified the question about recommended extensions, their lists in folders and the workspace file, ignored ones and one reviewed installation.'],
+  ['extensions', 'EXTENSION_VIEWS', 'smoke/extension_views.rs',
+    'Verified the views of Extensions: closed, moved, hidden, sized and used with the keyboard, with cards, popular and deprecated extensions.'],
   ['extensions', 'EXTENSION_CHECKS', 'smoke/extension_checks.rs',
     'Verified a quiet check for extension updates that only the user can turn on, and extension pages that close with their view.'],
   ['extensions', 'DEVELOPER', 'smoke/developer.rs',

@@ -323,6 +323,7 @@ fn inspect(id: &str, path: &Path) -> Result<Option<(Listing, Details)>> {
         description: field("description").unwrap_or_default().to_owned(),
         version: version.to_owned(),
         downloads: 0,
+        ..Default::default()
     };
     let mut icon_budget = ICON_LIMIT;
     let icon = field("icon").and_then(|name| icon(path, zip.as_mut(), name, &mut icon_budget).ok());
@@ -370,6 +371,14 @@ pub(crate) fn fetch_with_path(id: &str, paths: &[PathBuf]) -> Result<(Listing, D
         .with_context(|| format!("Cannot find a readable local package for {id}"))
 }
 
+/// Only the picture of the first package that has this ID.
+pub(crate) fn picture(id: &str, paths: &[PathBuf]) -> Option<Vec<u8>> {
+    let package = |path: &PathBuf| Some((path.clone(), selected_package(id, path).ok()??));
+    let (path, Package { manifest, mut zip }) = paths.iter().find_map(package)?;
+    let mut budget = ICON_LIMIT;
+    icon(&path, zip.as_mut(), manifest["icon"].as_str()?, &mut budget).ok()
+}
+
 #[cfg(test)]
 pub fn fetch(id: &str, paths: &[PathBuf]) -> Result<(Listing, Details)> {
     fetch_with_path(id, paths).map(|(listing, details, _)| (listing, details))
@@ -389,6 +398,8 @@ mod tests {
         let (listing, details) = fetch("test.demo", &[path.into()])?;
         assert_eq!(listing.version, "1.2.3");
         assert_eq!(details.readme.as_deref(), Some("Overview"));
+        assert_eq!(picture("test.demo", &[path.into()]), details.icon);
+        assert_eq!(picture("test.other", &[path.into()]), None);
         Ok(details.icon)
     }
 

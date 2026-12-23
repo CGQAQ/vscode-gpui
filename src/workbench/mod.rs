@@ -3996,6 +3996,67 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     (gallery::commands::REFRESH, "Extensions: Refresh", ""),
     (
+        gallery::commands::INSTALL,
+        "Extensions: Install Extensions",
+        "",
+    ),
+    (gallery::commands::KEYMAPS, "Preferences: Keymaps", ""),
+    (
+        gallery::commands::LANGUAGES,
+        "Preferences: Language Extensions",
+        "",
+    ),
+    (
+        "workbench.views.extensions.installed.focus",
+        "Extensions: Focus on Installed View",
+        "",
+    ),
+    (
+        "workbench.views.extensions.popular.focus",
+        "Extensions: Focus on Popular View",
+        "",
+    ),
+    (
+        "extensions.recommendedList.focus",
+        "Extensions: Focus on Recommended View",
+        "",
+    ),
+    (
+        "workbench.views.extensions.enabled.focus",
+        "Extensions: Focus on Enabled View",
+        "",
+    ),
+    (
+        "workbench.views.extensions.disabled.focus",
+        "Extensions: Focus on Disabled View",
+        "",
+    ),
+    (
+        "workbench.views.extensions.installed.toggleVisibility",
+        "Extensions: Toggle Installed View",
+        "",
+    ),
+    (
+        "workbench.views.extensions.popular.toggleVisibility",
+        "Extensions: Toggle Popular View",
+        "",
+    ),
+    (
+        "extensions.recommendedList.toggleVisibility",
+        "Extensions: Toggle Recommended View",
+        "",
+    ),
+    (
+        "workbench.views.extensions.enabled.toggleVisibility",
+        "Extensions: Toggle Enabled View",
+        "",
+    ),
+    (
+        "workbench.views.extensions.disabled.toggleVisibility",
+        "Extensions: Toggle Disabled View",
+        "",
+    ),
+    (
         gallery::manage::ENABLE_ALL,
         "Extensions: Enable All Extensions",
         "",
@@ -5257,6 +5318,8 @@ enum Resize {
     Panel(panel_position::Drag),
     Peek(peek::Drag),
     Section(explorer::sections::Drag),
+    /// Between two shelves of the Extensions view.
+    Extensions,
     Graph(graph::Drag),
 }
 

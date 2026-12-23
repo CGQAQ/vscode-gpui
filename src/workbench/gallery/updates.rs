@@ -1,5 +1,6 @@
 //! Which installed extensions have a newer version, and which got one lately.
 use super::*;
+use registry::versions::News;
 use std::{
     collections::HashMap,
     time::{Instant, SystemTime},
@@ -16,8 +17,8 @@ const RECENT: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
 #[derive(Default)]
 pub(in crate::workbench) struct Updates {
-    /// The newest version of each ID, as the last check found it.
-    found: HashMap<String, String>,
+    /// What the last check found out about each ID.
+    found: HashMap<String, News>,
     /// When a package replaced another version.
     replaced: HashMap<String, SystemTime>,
     /// Whether the list of updates means anything yet.
@@ -38,10 +39,10 @@ fn recent(date: SystemTime, now: SystemTime) -> bool {
 /// The next versions to show. An extension that could not be checked keeps
 /// what an earlier check found.
 fn merged(
-    mut old: HashMap<String, String>,
-    mut found: HashMap<String, String>,
+    mut old: HashMap<String, News>,
+    mut found: HashMap<String, News>,
     failed: &[(String, String)],
-) -> HashMap<String, String> {
+) -> HashMap<String, News> {
     for (id, _) in failed {
         if let Some(entry) = old.remove_entry(&id.to_ascii_lowercase()) {
             found.insert(entry.0, entry.1);
@@ -52,11 +53,20 @@ fn merged(
 
 impl Workbench {
     /// The version that Open VSX had at the last check, if it is newer.
-    pub(in crate::workbench) fn newer_version(&self, id: &str) -> Option<&str> {
-        let version = self.gallery.updates.found.get(&id.to_ascii_lowercase())?;
+    pub(in crate::workbench) fn newer_version(&self, id: &str) -> Option<String> {
+        let version = self.news(id)?.version.as_ref()?.to_string();
         let current = &self.local_info(id)?.version;
-        (self.is_installed(id) && crate::installed::plan::newer(version, current))
+        (self.is_installed(id) && crate::installed::plan::newer(&version, current))
             .then_some(version)
+    }
+
+    fn news(&self, id: &str) -> Option<&News> {
+        self.gallery.updates.found.get(&id.to_ascii_lowercase())
+    }
+
+    /// Whether the last check said that nobody maintains it any more.
+    pub(in crate::workbench) fn is_deprecated(&self, id: &str) -> bool {
+        self.news(id).is_some_and(|news| news.deprecated)
     }
 
     pub(in crate::workbench) fn outdated_count(&self) -> usize {
@@ -176,10 +186,9 @@ impl Workbench {
                     registry::versions::newest(&id, &current)
                 };
                 match newest() {
-                    Ok(Some(version)) => {
-                        found.insert(id.to_ascii_lowercase(), version.to_string());
+                    Ok(news) => {
+                        found.insert(id.to_ascii_lowercase(), news);
                     }
-                    Ok(None) => {}
                     Err(error) => failed.push((id, format!("{error:#}"))),
                 }
             }
@@ -249,9 +258,13 @@ mod tests {
     #[test]
     fn a_failed_check_keeps_what_was_known() {
         let map = |items: &[(&str, &str)]| {
+            let news = |version: &str| News {
+                version: Some(version.parse().unwrap()),
+                deprecated: false,
+            };
             let items = items.iter();
             items
-                .map(|(id, version)| (id.to_string(), version.to_string()))
+                .map(|(id, version)| (id.to_string(), news(version)))
                 .collect::<HashMap<_, _>>()
         };
         let old = map(&[("a.one", "2.0.0"), ("a.two", "2.0.0"), ("a.three", "2.0.0")]);

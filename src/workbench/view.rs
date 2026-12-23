@@ -623,25 +623,7 @@ impl Workbench {
             )
             .when(
                 side == Sidebar::Extensions && !self.disable_extensions,
-                |s| {
-                    s.when(
-                        !self.installed.is_empty() && self.gallery.installing.is_none(),
-                        |s| {
-                            s.child(tool(
-                                installs::UPDATE_ALL,
-                                self.product_icons.get("refresh", icons::REFRESH),
-                                "Update All Extensions",
-                                cx,
-                            ))
-                        },
-                    )
-                    .child(tool(
-                        "load",
-                        self.product_icons.get("add", icons::ADD),
-                        "Load Extension Directory",
-                        cx,
-                    ))
-                },
+                |s| s.child(self.extensions_more(cx)),
             )
     }
 
@@ -2610,6 +2592,8 @@ impl Render for Workbench {
         self.sync_document_links(cx);
         self.sync_blame(false, cx);
         self.sync_sections(window, cx);
+        self.sync_shelves(window);
+        self.sync_extension_icons(window, cx);
         self.sync_idle();
         self.sync_panes(window, cx);
         self.sync_open_editors();
@@ -2815,6 +2799,7 @@ impl Render for Workbench {
                             this.drag_side_bar(Side::Primary, f32::from(e.position.x), window);
                         }
                         Resize::Pane => this.drag_pane(e.position),
+                        Resize::Extensions => this.drag_shelf(f32::from(e.position.y)),
                         Resize::Section(drag) => this.drag_section(
                             drag,
                             f32::from(e.position.y),

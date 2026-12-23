@@ -50,7 +50,7 @@ impl Choice {
         );
         let release = resolve_for(item, [self.target], fetch)?;
         ensure!(
-            release.pre_release == self.pre_release && compatible(release.engines.as_ref()),
+            release.entry.pre_release == self.pre_release && compatible(release.engines.as_ref()),
             "The Open VSX release changed or requires a different editor version. Select the version again."
         );
         Ok(release)
@@ -78,32 +78,57 @@ pub fn update(
         display_name: String::new(),
         description: String::new(),
         downloads: 0,
+        ..Default::default()
     };
     choice.download(&item, dir).map(Some)
 }
 
-/// The version that an update would install, without downloading it.
-pub fn newest(id: &str, current: &Version) -> Result<Option<Version>> {
-    let found = find_update(id, current, |url| http::bytes(url, METADATA_LIMIT))?;
-    Ok(found.map(|choice| choice.version))
+/// What the registry says about an extension that is installed.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct News {
+    /// The version that an update would install.
+    pub version: Option<Version>,
+    pub deprecated: bool,
+}
+
+/// Look for a newer version without downloading it.
+pub fn newest(id: &str, current: &Version) -> Result<News> {
+    let (found, deprecated) = look(id, current, |url| http::bytes(url, METADATA_LIMIT))?;
+    Ok(News {
+        version: found.map(|choice| choice.version),
+        deprecated,
+    })
 }
 
 fn find_update(
     id: &str,
     current: &Version,
-    mut fetch: impl FnMut(&str) -> Result<Option<Vec<u8>>>,
+    fetch: impl FnMut(&str) -> Result<Option<Vec<u8>>>,
 ) -> Result<Option<Choice>> {
+    look(id, current, fetch).map(|(found, _)| found)
+}
+
+/// The newest stable release after this version, and whether the registry
+/// calls the extension deprecated.
+fn look(
+    id: &str,
+    current: &Version,
+    mut fetch: impl FnMut(&str) -> Result<Option<Vec<u8>>>,
+) -> Result<(Option<Choice>, bool)> {
     // The registry lists the most recent releases first. Search each
     // platform independently so a run of native previews cannot hide
     // a newer stable native build behind an old universal package.
     let mut best: Option<Choice> = None;
+    let mut deprecated = false;
     for (target, offset) in Catalog::new().next {
         let mut releases = Catalog {
             items: Vec::new(),
             next: vec![(target, offset)],
+            deprecated: false,
         };
         for page in 0..16 {
             releases.load_with(id, &mut fetch)?;
+            deprecated |= releases.deprecated;
             if let Some(choice) = releases
                 .items
                 .iter()
@@ -128,7 +153,7 @@ fn find_update(
             releases.items.clear();
         }
     }
-    Ok(best)
+    Ok((best, deprecated))
 }
 
 pub struct Catalog {
@@ -136,6 +161,7 @@ pub struct Catalog {
     // Each target has its own result count. Offset tracks raw server
     // entries, even when some releases fail compatibility checks.
     next: Vec<(&'static str, usize)>,
+    pub deprecated: bool,
 }
 
 impl Catalog {
@@ -147,6 +173,7 @@ impl Catalog {
         Self {
             items: Vec::new(),
             next,
+            deprecated: false,
         }
     }
 
@@ -190,6 +217,7 @@ impl Catalog {
                         && entry.name.eq_ignore_ascii_case(name),
                     "Open VSX returned a different extension"
                 );
+                self.deprecated |= entry.deprecated == Some(true);
                 if entry.target_platform != target
                     || entry.deprecated == Some(true)
                     || entry.downloadable == Some(false)
@@ -328,6 +356,14 @@ mod tests {
         }
         let old = Version::parse("1.0.0")?;
         assert!(find_update("pub.tool", &old, |_| Ok(None))?.is_none());
+        let (update, deprecated) = look("pub.tool", &old, |url| {
+            let native = !url.contains("targetPlatform=universal");
+            let mut entry = entry("2.0.0", if native { platform() } else { "universal" });
+            entry["deprecated"] = json!(true);
+            let batch = json!({"offset":0,"totalSize":1,"extensions":[entry]});
+            Ok(Some(serde_json::to_vec(&batch)?))
+        })?;
+        assert!(update.is_none() && deprecated);
         assert!(find_update("pub.tool", &old, |_| anyhow::bail!("connection lost")).is_err());
         Ok(())
     }
@@ -349,6 +385,7 @@ mod tests {
             display_name: String::new(),
             description: String::new(),
             downloads: 0,
+            ..Default::default()
         };
         let dir = tempfile::tempdir()?;
         let (staged, verification) = choice.download(&item, dir.path())?;
@@ -411,6 +448,7 @@ mod tests {
         let mut catalog = Catalog {
             next: vec![(native, 0), ("universal", 0)],
             items: vec![],
+            deprecated: false,
         };
         catalog.load_with("pub.tool", |url| {
             let url = Url::parse(url)?;

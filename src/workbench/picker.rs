@@ -1234,6 +1234,7 @@ impl Workbench {
             || self.graph_key(event, window, cx)
             || self.search_key(event, window, cx)
             || self.filter_key(event, window, cx)
+            || self.shelves_key(event, window, cx)
             || self.tree_key(event, window, cx)
         {
             // Focused sidebar controls own tree navigation and inline editing.

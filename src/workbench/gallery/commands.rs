@@ -29,16 +29,24 @@ pub(in crate::workbench) const SORT: [(&str, &str); 5] = [
     ("extensions.sort.updateDate", "Updated Date"),
 ];
 
+pub(in crate::workbench) const INSTALL: &str = "workbench.extensions.action.installExtensions";
+pub(in crate::workbench) const KEYMAPS: &str =
+    "workbench.extensions.action.showRecommendedKeymapExtensions";
+pub(in crate::workbench) const LANGUAGES: &str =
+    "workbench.extensions.action.showLanguageExtensions";
+
 /// These take a text from an extension and have no place in the palette.
 pub(in crate::workbench) const SEARCH: &str = "workbench.extensions.search";
 const FOR_LANGUAGE: &str = "workbench.extensions.action.showExtensionsForLanguage";
 const WITH_IDS: &str = "workbench.extensions.action.showExtensionsWithIds";
 
 /// The search that a command fills in, and its name in the menu.
-const SEARCHES: [(&str, &str, &str); 9] = [
+const SEARCHES: [(&str, &str, &str); 11] = [
     (POPULAR, "@popular ", "Most Popular"),
     (RECOMMENDED, "@recommended ", "Recommended"),
     (PUBLISHED, "@recentlyPublished ", "Recently Published"),
+    (KEYMAPS, "@recommended:keymaps ", "Keymaps"),
+    (LANGUAGES, "@recommended:languages ", "Language Extensions"),
     (INSTALLED, "@installed ", "Installed"),
     (UPDATES, "@updates", "Updates"),
     (BUILTIN, "@builtin ", "Built-in"),
@@ -56,7 +64,8 @@ const SEARCHES: [(&str, &str, &str); 9] = [
 pub(in crate::workbench) struct SearchCategory(&'static str);
 
 pub(in crate::workbench) fn handles(id: &str) -> bool {
-    matches!(id, FOCUS | CLEAR | REFRESH | updates::CHECK)
+    matches!(id, FOCUS | CLEAR | REFRESH | INSTALL | updates::CHECK)
+        || shelves::keys::command(id).is_some()
         || manage::handles(id)
         || recommend::handles(id)
         || SEARCHES.iter().any(|(own, _, _)| *own == id)
@@ -116,12 +125,18 @@ impl Workbench {
             let text = query::sorted(&self.gallery.term(cx), name);
             return self.search_for_extensions(&text, window, cx);
         }
+        if let Some((shelf, op)) = shelves::keys::command(id) {
+            return self.shelf_command(shelf, op, window, cx);
+        }
         match id {
             id if manage::handles(id) => self.manage_extensions(id, window, cx),
             id if recommend::handles(id) => self.recommend_command(id, window, cx),
             updates::CHECK => self.check_extension_updates(window, cx),
             REFRESH => {
                 self.refresh_recommendations(cx);
+                if self.gallery.shelves.popular.loaded {
+                    self.load_popular(true, cx);
+                }
                 self.search_extensions(cx);
             }
             _ => self.search_for_extensions("", window, cx),
@@ -191,9 +206,9 @@ impl Workbench {
                 menu.menu_with_disabled(*title, true, Box::new(Cmd(id)))
             }
         });
-        let menu = SEARCHES[..3].iter().fold(NativeMenu::new(), add);
+        let menu = SEARCHES[..5].iter().fold(NativeMenu::new(), add);
         let menu = menu.separator().submenu("Category", categories).separator();
-        let menu = SEARCHES[3..].iter().fold(menu, add);
+        let menu = SEARCHES[5..].iter().fold(menu, add);
         menu.separator()
             .submenu("Sort By", orders)
             .show(position, window, cx);

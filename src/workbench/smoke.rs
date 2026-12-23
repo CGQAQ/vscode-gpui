@@ -917,6 +917,10 @@ pub(crate) fn run(cx: &mut App) {
         answers::install(cx);
         extension_filters_probe::launch(&root, &mut launch);
     }
+    if std::env::var_os("CODE_GPUI_EXTENSION_VIEWS_PROBE").is_some() {
+        answers::install(cx);
+        extension_views_probe::launch(&root, &mut launch);
+    }
     if std::env::var_os("CODE_GPUI_BULK_UPDATES_PROBE").is_some() {
         launch.extensions.clear();
         modal::install(cx);
@@ -1771,6 +1775,8 @@ mod extension_find_probe;
 mod extension_profiles;
 #[path = "smoke/extension_recommendations.rs"]
 mod extension_recommendations_probe;
+#[path = "smoke/extension_views.rs"]
+mod extension_views_probe;
 #[path = "smoke/file_dialogs.rs"]
 mod file_dialogs_probe;
 #[path = "smoke/find.rs"]
@@ -2387,6 +2393,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_EXTENSION_FILTERS_PROBE").is_some() {
         extension_filters_probe::exercise(&view, cx, draw, key, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_EXTENSION_VIEWS_PROBE").is_some() {
+        extension_views_probe::exercise(handle, &view, &root, cx, draw, key, drag).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_BULK_UPDATES_PROBE").is_some() {
@@ -12144,7 +12154,14 @@ async fn exercise(
     draw(cx, "extensions");
     // Real pointer events over the installed VSIX and session directory rows.
     let tab_count = view.read_with(cx, |a, _| a.tabs.len());
-    click(cx, 120., 171.);
+    let click_extension_row = |cx: &mut gpui::AsyncApp, shelf, id: &str| {
+        view.update(cx, |app, _| extension_views_probe::reveal(app, shelf, id));
+        draw(cx, "");
+        let (x, y) = view.read_with(cx, |app, _| extension_views_probe::place(app, shelf));
+        click(cx, x, y);
+    };
+    use gallery::shelves::Shelf;
+    click_extension_row(cx, Shelf::Installed, "code-gpui.workbench-extension");
     wait_for!(
         |a: &Workbench, _: &App| a.previewing("code-gpui.workbench-extension", true)
             && matches!(&a.tabs[a.active], Tab::Extension(page) if matches!(page.state, details::PageState::Ready{..}))
@@ -12191,7 +12208,7 @@ async fn exercise(
         );
     });
     println!("Verified packaged icon, README PNG, remote image link, inert HTML and literal code.");
-    click(cx, 120., 254.);
+    click_extension_row(cx, Shelf::Session, "code-gpui.paper-theme");
     wait_for!(
         |a: &Workbench, _: &App| a.previewing("code-gpui.paper-theme", true)
             && matches!(&a.tabs[a.active], Tab::Extension(page) if matches!(page.state, details::PageState::Ready{..}))
@@ -12202,7 +12219,7 @@ async fn exercise(
     });
     // The tenth loaded extension stays in view even when the preceding
     // extensions contribute many commands to the Command Palette.
-    click(cx, 120., 690.);
+    click_extension_row(cx, Shelf::Session, "test.secondary-fixture");
     wait_for!(
         |a: &Workbench, _: &App| a.previewing("test.secondary-fixture", true)
             && matches!(&a.tabs[a.active], Tab::Extension(page) if matches!(page.state, details::PageState::Ready{..}))

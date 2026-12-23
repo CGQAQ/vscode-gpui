@@ -159,6 +159,7 @@ impl Workbench {
             || (find_view::handles(id) && !self.search_available(id))
             || file_commands::hidden(id)
             || id.starts_with("extensions.sort.")
+            || gallery::shelves::keys::unlisted(id)
             || (id == gallery::commands::CLEAR && self.gallery.blank)
             || (matches!(
                 id,

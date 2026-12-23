@@ -398,6 +398,7 @@ impl Workbench {
                             version,
                             description: String::new(),
                             downloads: 0,
+                            ..Default::default()
                         },
                         w,
                         cx,

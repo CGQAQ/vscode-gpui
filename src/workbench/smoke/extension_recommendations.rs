@@ -135,6 +135,7 @@ pub(super) async fn exercise(
             display_name: "Local page".to_owned(),
             description: String::new(),
             downloads: 0,
+            ..Default::default()
         };
         view.update(cx, |app, _| {
             app.tabs

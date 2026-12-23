@@ -83,6 +83,8 @@ enum List {
     Crumbs,
     /// The tree of an extension.
     Tree(usize),
+    /// A list in the Extensions view.
+    Extensions(gallery::shelves::Shelf),
 }
 
 /// A row, whatever it shows.
@@ -171,6 +173,8 @@ impl Workbench {
             Some(List::Refactor)
         } else if self.crumbs.list.is_some() && self.crumbs.focus.is_focused(w) {
             Some(List::Crumbs)
+        } else if let Some(shelf) = self.focused_shelf(w) {
+            Some(List::Extensions(shelf))
         } else {
             self.focused_tree(w).map(List::Tree)
         }
@@ -243,6 +247,10 @@ impl Workbench {
                 });
                 (lines.collect(), list.position())
             }
+            List::Extensions(shelf) => {
+                let rows = self.shelf_ids(shelf);
+                (flat(rows.len()), self.selected_shelf_row(shelf))
+            }
             List::Refactor => self.refactor.live.as_ref().map_or((vec![], None), |live| {
                 let lines = live.rows.iter();
                 let lines = lines.map(|row| line(live.depth(*row), live.is_open(*row)));
@@ -277,6 +285,7 @@ impl Workbench {
             List::Problems => &self.problem_view.scroll,
             List::Comments => &self.comments.list_scroll,
             List::Refactor => &self.refactor.scroll,
+            List::Extensions(shelf) => self.gallery.shelves.scroll(shelf),
             List::Crumbs => &self.crumbs.list.as_ref()?.scroll,
             List::Tree(ix) => &self.trees[ix].1,
         })
@@ -306,6 +315,7 @@ impl Workbench {
                 list.selected = list.rows.get(row).map(Entry::pick);
             }
             List::Refactor => self.go_in_refactoring(row),
+            List::Extensions(shelf) => self.select_shelf_row(shelf, row),
             List::Crumbs => {
                 if let Some(list) = &mut self.crumbs.list {
                     list.select(row);
@@ -351,7 +361,7 @@ impl Workbench {
     fn close_whole(&mut self, list: List, w: &mut Window, cx: &mut Context<Self>) -> bool {
         let (lines, at) = self.lines(list);
         match list {
-            List::Editors | List::Timeline | List::Calls => return false,
+            List::Editors | List::Timeline | List::Calls | List::Extensions(_) => return false,
             List::Tree(ix) => {
                 self.act_on_tree(ix, None, "collapseAll", json!({}));
                 return true;
@@ -417,6 +427,7 @@ impl Workbench {
             List::Problems => self.problem_key(&event.keystroke, w, cx),
             List::Comments => self.comment_list_key(&event.keystroke, w, cx),
             List::Refactor => self.refactor_key(&event.keystroke, w, cx),
+            List::Extensions(_) => self.shelves_key(&event, w, cx),
             List::Crumbs => self.crumb_list_key(&event, w, cx),
             List::Tree(_) => self.tree_key(&event, w, cx),
             List::Timeline => {
@@ -478,7 +489,7 @@ impl Workbench {
     fn open_line(&mut self, list: List, row: usize, w: &mut Window, cx: &mut Context<Self>) {
         let focus = w.focused(cx);
         match list {
-            List::Files | List::Editors | List::Search => {
+            List::Files | List::Editors | List::Search | List::Extensions(_) => {
                 self.press_in_list(list, "space", w, cx);
             }
             List::Outline => {

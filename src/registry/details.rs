@@ -241,6 +241,7 @@ mod tests {
             display_name: "".into(),
             description: "".into(),
             downloads: 0,
+            ..Default::default()
         }
     }
 

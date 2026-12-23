@@ -128,7 +128,7 @@ pub(super) async fn exercise(
     );
     draw(cx, "extension-checks-checked");
     view.read_with(cx, |app, cx| {
-        assert_eq!(app.newer_version("local.helper"), Some("2.0.0"));
+        assert_eq!(app.newer_version("local.helper").as_deref(), Some("2.0.0"));
         assert!(app.toast.is_none() && app.gallery.term(cx).is_empty());
         assert_eq!(app.sidebar, Sidebar::Explorer);
     });

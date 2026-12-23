@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.464.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.465.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -36,7 +36,7 @@ The protocol totals above say what an extension can call. They don't cover every
 <!-- parity:start -->
 | Code OSS 1.150.0 | Known by name | Missing |
 | --- | ---: | ---: |
-| Commands | 1162/1587 (73.2%) | 425 |
+| Commands | 1182/1587 (74.5%) | 405 |
 | Settings | 662/905 (73.1%) | 243 |
 <!-- parity:end -->
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.465** · [The lists of extensions](docs/extensions.md) are views that you close, move and hide.
 - [x] **0.464** · [A file that can't be saved](docs/files.md) tells why in a message, and offers to compare, overwrite or retry as admin.
 - [x] **0.463** · [See an exception below the line](docs/debugging.md) where it stopped the program, and the breakpoints as a tree.
 - [x] **0.462** · [Menus open below the name or icon](docs/window.md) that has the keyboard, in every bar.

@@ -22,18 +22,28 @@ const COPY_LINK: &str = "workbench.extensions.action.copyLink";
 const LISTED: usize = 20;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Step {
+pub(in crate::workbench) enum Step {
     Install,
     Toggle,
     Versions,
     Uninstall,
     Copy(&'static str),
     Recommend(&'static str),
+    /// These are about a shelf of the view.
+    ToggleView,
+    MoveUp,
+    MoveDown,
 }
 
 #[derive(Clone, Debug, PartialEq, gpui::Action)]
 #[action(no_json)]
 pub(in crate::workbench) struct ExtensionAction(Step, String);
+
+impl ExtensionAction {
+    pub fn view(step: Step, shelf: shelves::Shelf) -> Self {
+        Self(step, shelf.id().to_owned())
+    }
+}
 
 pub(in crate::workbench) fn handles(id: &str) -> bool {
     matches!(
@@ -200,8 +210,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let found = self.gallery.results.iter().find(|item| item.id == id);
-        match found.cloned() {
+        match self.listing(id).cloned() {
             Some(item) if !self.is_installed(id) => self.preview_listing(item, w, cx),
             _ => self.preview_local(id, w, cx),
         }
@@ -228,8 +237,7 @@ impl Workbench {
 
     /// The page of an extension that Open VSX listed in this window.
     fn extension_link(&self, id: &str) -> Option<String> {
-        let known = self.gallery.results.iter().any(|item| item.id == id)
-            || self.newer_version(id).is_some();
+        let known = self.listing(id).is_some() || self.newer_version(id).is_some();
         let (publisher, name) = registry::split(id)?;
         known.then(|| format!("https://open-vsx.org/extension/{publisher}/{name}"))
     }
@@ -241,7 +249,7 @@ impl Workbench {
             COPY_LINK => link,
             _ => {
                 let local = self.local_info(id);
-                let listing = self.gallery.results.iter().find(|item| item.id == id);
+                let listing = self.listing(id);
                 let known = match (local, listing) {
                     (Some(ext), _) => Some((&ext.name, &ext.description, &ext.version)),
                     (None, Some(item)) => {
@@ -276,7 +284,7 @@ impl Workbench {
     ) {
         let action = |step| Box::new(ExtensionAction(step, id.to_owned()));
         let busy = self.gallery.installing.is_some();
-        let listed = self.gallery.results.iter().any(|item| item.id == id);
+        let listed = self.listing(id).is_some();
         let mut menu = NativeMenu::new();
         if self.is_installed(id) {
             let toggle = match self.explicitly_disabled(id) {
@@ -327,8 +335,7 @@ impl Workbench {
     ) {
         match step {
             Step::Install => {
-                let found = self.gallery.results.iter().find(|item| item.id == *id);
-                if let Some(item) = found.cloned() {
+                if let Some(item) = self.listing(id).cloned() {
                     self.install_listing(item, w, cx);
                 }
             }
@@ -345,6 +352,7 @@ impl Workbench {
             Step::Recommend(command) => {
                 self.recommend_request(command, id, w, cx);
             }
+            Step::ToggleView | Step::MoveUp | Step::MoveDown => self.shelf_action(*step, id, cx),
         }
     }
 }

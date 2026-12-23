@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.465.0
+
+The lists of the Extensions view are now views of their own, as in VS Code: **Installed**, **Popular**, **Recommended**, **Enabled** and **Disabled**, and one or more for each search. Close them, drag the line between two of them, or drag a header to change their order. Right-click a header to hide a view or to show another one.
+
+**Popular** shows the most downloaded extensions of Open VSX while nothing is installed. It is closed at first, and nothing is sent before you open it.
+
+Each extension now shows its icon, what it does, how long its start took and an **Update** button if there is a newer version. Rest the pointer on it for more: errors, why it doesn't run, its rating, and whether Open VSX knows the publisher. The gear button has all actions.
+
+Use the keyboard: **↓** goes from the search field to the rows, **Enter** opens a page, **Space** opens it and stays in the list, and **Ctrl+↑** goes back.
+
+`@deprecated` lists installed extensions that nobody maintains any more, after a check for updates. `@recommended:keymaps` and `@recommended:languages`, or **Preferences: Keymaps** and **Preferences: Language Extensions**, find popular ones on Open VSX.
+
+Drop VSIX files on the view to install them. You review them first, as always.
+
 ## 0.464.0
 
 When a file can't be saved, a message tells why and stays until you save, revert or close the file. You can go on editing. Before, a question stopped you.

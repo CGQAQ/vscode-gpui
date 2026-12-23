@@ -63,11 +63,11 @@ By default each invocation starts a new workbench. Closing one split of a reques
 1. Press **⇧⌘X** to open the [Extensions sidebar](docs/gallery.png). Search by name, type an exact ID such as `dracula-theme.theme-dracula`, or paste a Microsoft Marketplace extension link.
 2. Click an extension row to preview it, or press **Enter** in the search field to preview the first result. **Details** shows the README. **Extension Info** lists the identifier, license, categories and VS Code engine requirement when available. Open **Changelog** to read release notes for the selected version. The editor keeps both documents open while you switch sections. Click another row to reuse the preview, or press **⌘W** to close it.
 3. Click **Install** in the list or the preview. Check the publisher, version, source and workspace, then choose **Install for Workspace** if you trust the extension.
-4. Press **Esc** in the search box to see installed extensions. Click **Uninstall** to remove one. For an installed package, choose **Check for Updates** and then **Update** on a newer listing. You can also install a newer local VSIX directly.
+4. Press **Esc** in the search box to see installed extensions. Click the gear button of one, or right-click it, for actions such as **Uninstall**. To update a package, choose **Check for Updates** in the **…** menu above the view, and then **Update** on its row. You can also install a newer local VSIX directly.
 
 Type **@** for filters. `@installed`, `@enabled`, `@disabled` and `@builtin` list extensions on your computer without using the network. `@popular`, `@recentlyPublished`, `@category:` and `@id:publisher.name` search Open VSX. Add words to narrow a list, such as `@installed clangd`. Press **Enter** to preview the first match. The [guide to extensions](docs/extensions.md) lists all filters and explains how to check for updates.
 
-Choose **Disable** on an installed extension or its details page to stop loading it in the selected extension profile. Confirm the extension host restart. The package and settings stay in place, including through updates. Extensions that require it are also suspended. Choose **Enable** to restore it. Other windows using a named profile must review its changed set on restart.
+Choose **Disable** in the menu of an installed extension or on its details page to stop loading it in the selected extension profile. Confirm the extension host restart. The package and settings stay in place, including through updates. Extensions that require it are also suspended. Choose **Enable** to restore it. Other windows using a named profile must review its changed set on restart.
 
 Required extension dependencies are resolved in batches. Approve the IDs before downloading from Open VSX, then review the full package set. The installer waits for the host to report the expected versions before replacing your old copy. This checks registration. Some features can still fail when activated.
 
@@ -81,7 +81,7 @@ The installer selects a package for your platform or a universal package at the 
 
 Opening a preview does not install or activate the extension. For search results, the app requests metadata, a README and a supported icon for the selected version from Open VSX. The sidebar lists installed packages once, with other loaded extensions under **Loaded for Session**. Local previews use the package’s own files and can show PNG icons up to 1 MiB and 1024 × 1024 pixels. README previews support Markdown up to 512 KiB and common HTML formatting tags. The native renderer displays relative PNG images from the selected extension folder or VSIX. It reads up to 32 sources, with limits of 1 MiB and 1024 × 1024 pixels per image, 4 MiB and 4,194,304 pixels in total. Standalone HTTPS images appear as clickable captions. External links open only on click.
 
-**Local files** Choose **Install VSIX for Workspace…** to install from disk. **Load Extension Directory…**, **Load from VSIX…** and each `--extension` argument load extensions for this session only.
+**Local files** Choose **Install VSIX for Workspace…** in the **…** menu above the view to install from disk, or drop the file on the view. **Load Extension Directory…** and **Load from VSIX…** in the same menu, and each `--extension` argument load extensions for this session only.
 
 Installed extensions live in the Code GPUI profile and load automatically when this folder reopens. Start with `--disable-extensions` to skip them. Moving a workspace or replacing its directory may require reinstalling.
 
@@ -113,7 +113,7 @@ Each installation keeps up to three earlier versions per extension, with a total
 
 ### Update all extensions
 
-In a trusted workspace, run **Extensions: Update All Extensions** or use the circular arrow in Extensions. Review the installed IDs before sending them to Open VSX. The check skips session overrides and selects newer compatible stable releases. Approve any missing dependencies separately, then review the versions, package verification and disabled status together. Cancel before the final approval to keep every installed version.
+In a trusted workspace, run **Extensions: Update All Extensions** or choose **Update All…** in the **…** menu above the view. Review the installed IDs before sending them to Open VSX. The check skips session overrides and selects newer compatible stable releases. Approve any missing dependencies separately, then review the versions, package verification and disabled status together. Cancel before the final approval to keep every installed version.
 
 Code GPUI stages up to 12 packages and 1 GiB per transaction. It checks up to 16 pages per platform for a compatible release. If the scan cannot finish within these limits, update extensions individually. Multiple replacements require hard links on the profile filesystem.
 

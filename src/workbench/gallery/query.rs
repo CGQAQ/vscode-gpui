@@ -33,6 +33,9 @@ pub enum Filter {
     Outdated,
     Updates,
     RecentlyUpdated,
+    Deprecated,
+    /// Extensions that wait for a restart. Here none ever does.
+    Restart,
     Disabled,
     Enabled,
     Unsupported,
@@ -46,6 +49,8 @@ impl Filter {
             "outdated" => Self::Outdated,
             "updates" => Self::Updates,
             "recentlyupdated" => Self::RecentlyUpdated,
+            "deprecated" => Self::Deprecated,
+            "restartrequired" => Self::Restart,
             "disabled" => Self::Disabled,
             "enabled" => Self::Enabled,
             "workspaceunsupported" | "workspaceunsupported:untrusted" => Self::Unsupported,
@@ -173,7 +178,18 @@ impl Query {
                     query.ids.push(word[4..].to_owned());
                 } else {
                     match name {
-                        "recommended" => query.recommended = true,
+                        "recommended" | "recommended:all" | "recommended:workspace" => {
+                            query.recommended = true;
+                        }
+                        // Microsoft has lists for these. Open VSX has categories.
+                        "recommended:keymaps" => {
+                            query.included.push("keymaps".to_owned());
+                            query.popular = true;
+                        }
+                        "recommended:languages" => {
+                            query.included.push("programming languages".to_owned());
+                            query.popular = true;
+                        }
                         "popular" => query.popular = true,
                         "recentlypublished" => query.published = true,
                         _ => query.unfinished = true,
@@ -213,6 +229,28 @@ impl Query {
         } else {
             Source::Help
         }
+    }
+
+    /// Whether nothing was typed, or only an order.
+    pub fn is_plain(&self) -> bool {
+        let sort = self.sort;
+        *self
+            == Self {
+                sort,
+                ..Self::default()
+            }
+    }
+
+    /// Whether this filter and perhaps an order is all.
+    pub fn is_only(&self, filter: Filter) -> bool {
+        let sort = self.sort;
+        let filters = vec![filter];
+        *self
+            == Self {
+                filters,
+                sort,
+                ..Self::default()
+            }
     }
 
     pub fn has(&self, filter: Filter) -> bool {
@@ -343,6 +381,10 @@ mod tests {
             Source::Recommended
         );
         assert!(Query::parse("@workspaceUnsupported:untrusted").has(Filter::Unsupported));
+        assert!(Query::parse("").is_plain() && Query::parse(" @sort:name").is_plain());
+        assert!(!Query::parse("git").is_plain() && !Query::parse("@inst").is_plain());
+        assert!(Query::parse("@builtin @sort:name").is_only(Filter::Builtin));
+        assert!(!Query::parse("@builtin git").is_only(Filter::Builtin));
     }
 
     #[test]
@@ -370,6 +412,9 @@ mod tests {
             Query::parse("@recentlyPublished").search().sort,
             Order::Date
         );
+        let search = Query::parse("@recommended:keymaps vim").search();
+        assert_eq!((search.sort, &*search.text), (Order::Downloads, "vim"));
+        assert_eq!(search.category.as_deref(), Some("Keymaps"));
         let search = Query::parse("@id:One.a @id:two.b").search();
         assert_eq!(search.ids, ["One.a", "two.b"]);
         assert!(Query::parse("rust @sort:name").limits().is_some());

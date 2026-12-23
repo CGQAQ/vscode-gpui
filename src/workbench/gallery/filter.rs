@@ -2,9 +2,6 @@
 use super::query::{Filter, Query, Sort, Source};
 use super::*;
 
-/// A title and the IDs below it.
-pub(in crate::workbench) type Section<'a> = (&'static str, Vec<&'a str>);
-
 fn matches_terms(texts: &[&str], terms: &str) -> bool {
     let texts = texts.iter().map(|text| text.to_lowercase());
     let texts = texts.collect::<Vec<_>>();
@@ -19,6 +16,8 @@ impl Workbench {
             Filter::Installed => self.is_installed(id),
             Filter::Outdated => self.newer_version(id).is_some(),
             Filter::RecentlyUpdated => self.recently_updated(id),
+            Filter::Deprecated => self.is_installed(id) && self.is_deprecated(id),
+            Filter::Restart => false,
             Filter::Updates => self.newer_version(id).is_some() || self.recently_updated(id),
             Filter::Disabled => self.disabled_reason(id).is_some(),
             Filter::Enabled => {
@@ -78,7 +77,12 @@ impl Workbench {
             // What needs attention comes first, then what runs.
             ids.sort_by_cached_key(|id| {
                 let current = self.newer_version(id).is_none();
-                (current, !self.is_loaded(id), name(id))
+                (
+                    !self.is_deprecated(id),
+                    current,
+                    !self.is_loaded(id),
+                    name(id),
+                )
             });
         } else {
             ids.sort_by_cached_key(|id| name(id));
@@ -86,63 +90,17 @@ impl Workbench {
         ids
     }
 
-    /// The lists that a local query shows.
-    pub(in crate::workbench) fn extension_sections(&self, query: &Query) -> Vec<Section<'_>> {
-        let first = query.filters.first().copied();
-        if query.source() == Source::Local && first == Some(Filter::Updates) {
-            let part = |filter| {
-                let mut query = query.clone();
-                query.filters[0] = filter;
-                self.filtered_extensions(&query)
-            };
-            let mut sections = vec![("AVAILABLE UPDATES", part(Filter::Outdated))];
-            let recent = part(Filter::RecentlyUpdated);
-            if !recent.is_empty() {
-                sections.push(("RECENTLY UPDATED", recent));
-            }
-            return sections;
-        }
-        let title = match first {
-            _ if query.source() == Source::Recommended => "RECOMMENDED",
-            None | Some(Filter::Installed) if self.gallery.profile.name().is_some() => {
-                "INSTALLED IN PROFILE"
-            }
-            None | Some(Filter::Installed) => "INSTALLED FOR WORKSPACE",
-            Some(Filter::Outdated | Filter::Updates) => "AVAILABLE UPDATES",
-            Some(Filter::RecentlyUpdated) => "RECENTLY UPDATED",
-            Some(Filter::Disabled) => "DISABLED",
-            Some(Filter::Enabled) => "ENABLED",
-            Some(Filter::Unsupported) => "DISABLED IN RESTRICTED MODE",
-            Some(Filter::Builtin) => "BUILT-IN",
-        };
-        vec![(title, self.filtered_extensions(query))]
-    }
-
     /// Enter in the search field. While filters are suggested it takes one.
     pub(super) fn enter_extension_query(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.gallery.suggest.is_some() {
             return self.accept_filter(None, window, cx);
         }
-        let query = Query::parse(&self.gallery.term(cx));
-        match query.source() {
-            Source::Help => {}
-            Source::Registry => {
-                if let Some(item) = self.gallery.results.first().cloned() {
-                    self.preview_listing(item, window, cx);
-                }
-            }
-            source => {
-                let sections = self.extension_sections(&query);
-                let first = sections.iter().find_map(|(_, ids)| ids.first());
-                let Some(id) = first.map(|id| (*id).to_owned()) else {
-                    return;
-                };
-                if source == Source::Local {
-                    self.preview_local(&id, window, cx);
-                } else if self.trust.trusted {
-                    self.lookup_extension(&id, window, cx);
-                }
-            }
+        let row = self.extension_shelves().into_iter().find_map(|shelf| {
+            let first = self.shelf_ids(shelf).first().map(|id| (*id).to_owned());
+            first.map(|id| (shelf, id))
+        });
+        if let Some((shelf, id)) = row.filter(|_| !self.gallery.asked.is_plain()) {
+            self.open_shelf_row(shelf, &id, window, cx);
         }
     }
 }

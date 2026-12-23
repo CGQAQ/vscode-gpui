@@ -1,9 +1,11 @@
 pub(super) mod commands;
 mod filter;
+pub(super) mod icons;
 pub(super) mod manage;
 pub(super) mod query;
 pub(super) mod recommend;
 mod recommendations;
+pub(super) mod shelves;
 pub(super) mod suggest;
 pub(super) mod updates;
 
@@ -23,6 +25,11 @@ pub(super) struct Gallery {
     pub query: Entity<InputState>,
     /// Whether the search field has no text.
     pub blank: bool,
+    /// What the text asks for, and the text itself.
+    pub asked: Query,
+    asked_text: String,
+    pub shelves: shelves::Shelves,
+    pub icons: icons::Icons,
     pub results: Vec<Listing>,
     pub searching: bool,
     pub error: Option<String>,
@@ -71,6 +78,10 @@ impl Gallery {
             suggest: None,
             query,
             blank: true,
+            asked: Query::default(),
+            asked_text: String::new(),
+            shelves: shelves::Shelves::new(cx),
+            icons: Default::default(),
             results: vec![],
             searching: false,
             error: None,
@@ -159,6 +170,8 @@ impl Workbench {
         let query = Query::parse(&term);
         self.gallery.searching =
             !self.disable_extensions && !term.is_empty() && query.source() == Source::Registry;
+        self.gallery.asked = query.clone();
+        self.gallery.asked_text = term.clone();
         cx.notify();
         if !self.gallery.searching {
             return;
@@ -198,6 +211,13 @@ impl Workbench {
                 cx.notify();
             });
         }));
+    }
+
+    /// What the registry said about an extension in this window.
+    pub(super) fn listing(&self, id: &str) -> Option<&Listing> {
+        let popular = &self.gallery.shelves.popular.items;
+        let mut all = self.gallery.results.iter().chain(popular);
+        all.find(|item| item.id.eq_ignore_ascii_case(id))
     }
 
     pub(super) fn is_installed(&self, id: &str) -> bool {
