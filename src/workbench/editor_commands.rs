@@ -1,0 +1,719 @@
+//! Built-in text editor commands from Code OSS that work on the active editor.
+//! Shortcuts, the command palette and extensions share this one entry point,
+//! and extensions may read the result as soon as the command returns.
+mod edits;
+mod scroll;
+mod words;
+
+use super::*;
+use edits::{Change, Edit};
+use gpui::EntityInputHandler;
+use gpui_kit::component::input::{self, RopeExt};
+use scroll::Scroll;
+use std::ops::Range;
+use words::Deletion;
+
+type Ranges = Vec<(Range<usize>, bool)>;
+const LIMIT: usize = 16 * 1024 * 1024;
+const SET_ANCHOR: &str = "editor.action.setSelectionAnchor";
+const GO_TO_ANCHOR: &str = "editor.action.goToSelectionAnchor";
+const SELECT_ANCHOR: &str = "editor.action.selectFromAnchorToCursor";
+pub(super) const CANCEL_ANCHOR: &str = "editor.action.cancelSelectionAnchor";
+
+/// Default keys that differ by platform or belong to commands without a
+/// palette entry, as (command, macOS, Windows and Linux).
+const KEYS: &[(&str, &str, &str)] = &[
+    ("deleteWordLeft", "alt-backspace", "ctrl-backspace"),
+    ("deleteWordRight", "alt-delete", "ctrl-delete"),
+    ("deleteWordPartLeft", "ctrl-alt-backspace", ""),
+    ("deleteWordPartRight", "ctrl-alt-delete", ""),
+    ("lineBreakInsert", "ctrl-o", ""),
+    ("editor.action.transposeLetters", "ctrl-t", ""),
+    ("scrollLineUp", "ctrl-pageup", "ctrl-up"),
+    ("scrollLineDown", "ctrl-pagedown", "ctrl-down"),
+    ("scrollPageUp", "cmd-pageup", "alt-pageup"),
+    ("scrollPageDown", "cmd-pagedown", "alt-pagedown"),
+];
+// Linux desktops commonly take these for themselves, so Code OSS leaves them.
+const COLUMN_KEYS: &[(&str, &str)] = &[
+    ("cursorColumnSelectLeft", "cmd-alt-shift-left"),
+    ("cursorColumnSelectRight", "cmd-alt-shift-right"),
+    ("cursorColumnSelectUp", "cmd-alt-shift-up"),
+    ("cursorColumnSelectDown", "cmd-alt-shift-down"),
+    ("cursorColumnSelectPageUp", "cmd-alt-shift-pageup"),
+    ("cursorColumnSelectPageDown", "cmd-alt-shift-pagedown"),
+];
+
+pub(crate) fn keys(
+    os: gpui::OperatingSystem,
+) -> impl Iterator<Item = (&'static str, &'static str)> {
+    use gpui::OperatingSystem::{Linux, Mac};
+    let mac = os == Mac;
+    KEYS.iter()
+        .map(move |&(id, on_mac, other)| (id, if mac { on_mac } else { other }))
+        .filter(|(_, key)| !key.is_empty())
+        .chain(COLUMN_KEYS.iter().copied().filter(move |_| os != Linux))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Key {
+    Undo,
+    Redo,
+    SelectAll,
+    Backspace,
+    Delete,
+    Outdent,
+}
+
+#[derive(Debug, PartialEq)]
+enum Action {
+    Scroll(Scroll),
+    Reveal {
+        line: usize,
+        kind: u8,
+    },
+    Delete(Deletion),
+    Edit(Edit),
+    Type(String),
+    // UTF-16 lengths around the caret, then how far the caret moves.
+    Compose {
+        text: String,
+        before: usize,
+        after: usize,
+        delta: isize,
+    },
+    Paste {
+        text: String,
+        each: Vec<String>,
+        whole_line: bool,
+    },
+    Key(Key),
+    Columns,
+    CursorUndo(bool),
+    SetAnchor,
+    GoToAnchor,
+    SelectAnchor,
+    CancelAnchor,
+    ExpandLines,
+    Cancel,
+    Select((Pos, Pos)),
+    Nothing,
+}
+
+impl Action {
+    fn parse(id: &str, args: &Value) -> Option<Self> {
+        if let Some(scroll) = Scroll::parse(id, args) {
+            return Some(Self::Scroll(scroll));
+        }
+        if let Some(delete) = Deletion::parse(id) {
+            return Some(Self::Delete(match delete {
+                Deletion::Inside { .. } => Deletion::Inside {
+                    only_word: args["onlyWord"] == true,
+                },
+                other => other,
+            }));
+        }
+        let id = id.strip_prefix("default:").unwrap_or(id);
+        if let Some(edit) = Edit::parse(id) {
+            return Some(Self::Edit(edit));
+        }
+        let text = || args["text"].as_str().map(str::to_owned);
+        let count = |key: &str| match &args[key] {
+            Value::Null => Some(0),
+            value => value.as_u64().map(|n| n as usize),
+        };
+        Some(match id {
+            "revealLine" => Self::Reveal {
+                line: match &args["lineNumber"] {
+                    Value::String(line) => line.trim().parse::<i64>().ok()?,
+                    line => line.as_f64()? as i64,
+                }
+                .max(0) as usize,
+                kind: match args["at"].as_str() {
+                    Some("top") => 3,
+                    Some("center") => 1,
+                    Some("bottom") => 4,
+                    _ => 0,
+                },
+            },
+            "type" => Self::Type(text()?),
+            "replacePreviousChar" => Self::Compose {
+                text: text()?,
+                before: count("replaceCharCnt")?,
+                after: 0,
+                delta: 0,
+            },
+            "compositionType" => Self::Compose {
+                text: text()?,
+                before: count("replacePrevCharCnt")?,
+                after: count("replaceNextCharCnt")?,
+                delta: match &args["positionDelta"] {
+                    Value::Null => 0,
+                    delta => delta.as_i64()? as isize,
+                },
+            },
+            "compositionStart" | "compositionEnd" => Self::Nothing,
+            "paste" => Self::Paste {
+                text: text()?,
+                each: args["multicursorText"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|text| text.as_str().map(str::to_owned))
+                    .collect::<Option<_>>()?,
+                whole_line: args["pasteOnNewLine"] == true,
+            },
+            "undo" => Self::Key(Key::Undo),
+            "redo" => Self::Key(Key::Redo),
+            "editor.action.selectAll" => Self::Key(Key::SelectAll),
+            "deleteLeft" => Self::Key(Key::Backspace),
+            "deleteRight" => Self::Key(Key::Delete),
+            "outdent" => Self::Key(Key::Outdent),
+            "cursorUndo" => Self::CursorUndo(true),
+            "cursorRedo" => Self::CursorUndo(false),
+            SET_ANCHOR => Self::SetAnchor,
+            GO_TO_ANCHOR => Self::GoToAnchor,
+            SELECT_ANCHOR => Self::SelectAnchor,
+            CANCEL_ANCHOR => Self::CancelAnchor,
+            "expandLineSelection" => Self::ExpandLines,
+            "cancelSelection" => Self::Cancel,
+            "setSelection" => {
+                let at = |line: &str, column: &str| {
+                    let number = |key: &str| args["selection"][key].as_u64()?.checked_sub(1);
+                    Some(Pos {
+                        line: number(line)? as usize,
+                        character: number(column)? as usize,
+                    })
+                };
+                Self::Select((
+                    at("selectionStartLineNumber", "selectionStartColumn")?,
+                    at("positionLineNumber", "positionColumn")?,
+                ))
+            }
+            id if cursor_motion::column_select::handles(id) => Self::Columns,
+            _ => return None,
+        })
+    }
+
+    fn edits(&self) -> bool {
+        matches!(
+            self,
+            Self::Delete(_)
+                | Self::Edit(_)
+                | Self::Type(_)
+                | Self::Compose { .. }
+                | Self::Paste { .. }
+                | Self::Key(Key::Undo | Key::Redo | Key::Backspace | Key::Delete | Key::Outdent)
+        )
+    }
+}
+
+/// Commands a shortcut or the palette can run without arguments.
+pub(crate) fn handles(id: &str) -> bool {
+    Action::parse(id, &Value::Null).is_some()
+}
+
+fn head((range, reversed): &(Range<usize>, bool)) -> usize {
+    if *reversed { range.start } else { range.end }
+}
+
+/// Whole lines from the start of each selection to the line after it.
+fn whole_lines(text: &str, ranges: &Ranges) -> Ranges {
+    ranges
+        .iter()
+        .map(|(range, _)| {
+            let start = edits::line(text, range.start).start;
+            let end = edits::line(text, range.end).end;
+            (start..(end + 1).min(text.len()), false)
+        })
+        .collect()
+}
+
+/// Typed text reaches the editor in keystrokes, so brackets close and
+/// suggestions open. Letters and spaces have no such effects of their own.
+fn keystrokes(text: &str) -> Vec<&str> {
+    let plain = |c: char| c.is_alphanumeric() || c == ' ' || !c.is_ascii();
+    let mut result = Vec::new();
+    let mut start = 0;
+    let mut previous = None;
+    for (at, c) in text.char_indices() {
+        if at > 0 && !(plain(c) && previous.is_some_and(plain)) {
+            result.push(&text[start..at]);
+            start = at;
+        }
+        previous = Some(c);
+    }
+    if start < text.len() {
+        result.push(&text[start..]);
+    }
+    result
+}
+
+fn apply(
+    editor: &Entity<EditorState>,
+    change: Change,
+    w: &mut Window,
+    cx: &mut Context<Workbench>,
+) {
+    editor.update(cx, |state, cx| {
+        let edits = change.edits;
+        match edits.as_slice() {
+            [] => {}
+            // Undoing one deletion returns the caret, not a selection.
+            [(range, text)] if text.is_empty() => {
+                let rope = state.text();
+                let range = rope.offset_to_offset_utf16(range.start)
+                    ..rope.offset_to_offset_utf16(range.end);
+                state.replace_text_in_range(Some(range), "", w, cx);
+            }
+            [(_, first), rest @ ..] if rest.iter().all(|(_, text)| text == first) => {
+                let text = first.clone();
+                let spans = edits.iter().map(|(r, _)| (r.clone(), false)).collect();
+                state.set_selections(spans, cx);
+                state.replace(text, w, cx);
+            }
+            edits => {
+                let mut next = state.value().to_string();
+                for (range, text) in edits.iter().rev() {
+                    next.replace_range(range.clone(), text);
+                }
+                let scroll = state.scroll_y_f64();
+                state.replace_all(next, w, cx);
+                state.set_scroll_y_f64(scroll, cx);
+            }
+        }
+        state.set_selections(change.ranges, cx);
+    });
+}
+
+impl Workbench {
+    pub(super) fn editor_command(
+        &mut self,
+        id: &str,
+        args: &Value,
+        from_host: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(action) = Action::parse(id, args) else {
+            return false;
+        };
+        let (editor, text, writable) = match self.tabs.get(self.active) {
+            Some(Tab::Doc(doc)) => (doc.editor.clone(), doc.text.clone(), true),
+            Some(Tab::Virtual(doc)) => (doc.editor.clone(), doc.text.clone(), doc.writable),
+            _ => return false,
+        };
+        let state = editor.read(cx);
+        if state.is_composing()
+            || state.value() != text
+            || action.edits() && !(writable && state.is_editable())
+        {
+            return false;
+        }
+        if from_host {
+            self.selection_input.command(&editor);
+        }
+        let ranges = editor.read(cx).selections();
+        let change = match action {
+            Action::Nothing => return true,
+            Action::Scroll(scroll) => return self.scroll_editor(scroll, from_host, w, cx),
+            Action::Columns => return self.select_columns(id, w, cx),
+            Action::Reveal { line, kind } => {
+                let line = line.min(editor.read(cx).text().lines_len().saturating_sub(1));
+                let at = Pos { line, character: 0 };
+                Self::reveal_editor(&editor, at, at, kind, cx);
+                return true;
+            }
+            Action::CursorUndo(back) => return self.step_cursors(back, w, cx),
+            Action::SetAnchor
+            | Action::GoToAnchor
+            | Action::SelectAnchor
+            | Action::CancelAnchor => {
+                let Some(marks) = self.marks() else {
+                    return false;
+                };
+                let next = match (action, marks.anchor) {
+                    (Action::SetAnchor, _) => {
+                        marks.anchor = Some(head(&ranges[0]));
+                        ranges
+                    }
+                    (_, None) => return true,
+                    (Action::GoToAnchor, Some(at)) => vec![(at..at, false)],
+                    (Action::SelectAnchor, Some(at)) => {
+                        marks.anchor = None;
+                        let head = head(&ranges[0]);
+                        vec![(at.min(head)..at.max(head), head < at)]
+                    }
+                    (_, Some(_)) => {
+                        marks.anchor = None;
+                        ranges
+                    }
+                };
+                self.select(&editor, next, w, cx);
+                return true;
+            }
+            Action::ExpandLines => {
+                self.select(&editor, whole_lines(&text, &ranges), w, cx);
+                return true;
+            }
+            Action::Cancel => {
+                let at = head(&ranges[0]);
+                self.select(&editor, vec![(at..at, false)], w, cx);
+                return true;
+            }
+            Action::Select((anchor, active)) => {
+                let rope = editor.read(cx).text();
+                let (a, b) = (anchor.byte(rope), active.byte(rope));
+                self.select(&editor, vec![(a.min(b)..a.max(b), a > b)], w, cx);
+                return true;
+            }
+            Action::Key(key) => return self.editor_key(&editor, key, w, cx),
+            Action::Type(typed) => {
+                if text.len() + typed.len() > LIMIT {
+                    return false;
+                }
+                for part in keystrokes(&typed) {
+                    if part == "\n" || part == "\r" {
+                        let enter = input::Enter {
+                            secondary: false,
+                            shift: false,
+                        };
+                        if editor.focus_handle(cx).is_rendered(w) {
+                            editor.focus_handle(cx).dispatch_action(&enter, w, cx);
+                            continue;
+                        }
+                    }
+                    editor.update(cx, |state, cx| {
+                        state.replace_text_in_range(None, part, w, cx);
+                    });
+                }
+                self.publish_typing(w, cx);
+                return true;
+            }
+            Action::Delete(delete) => {
+                let (path, language) = match &self.tabs[self.active] {
+                    Tab::Virtual(doc) => (None, doc.language.as_str()),
+                    tab => (tab.path(), tab.doc().map_or("", |doc| doc.language())),
+                };
+                let separators = self
+                    .settings
+                    .at(path, "editor.wordSeparators", language)
+                    .as_str()
+                    .unwrap_or(cursor_motion::words::DEFAULT_SEPARATORS);
+                edits::delete(
+                    ranges
+                        .iter()
+                        .map(|(range, _)| {
+                            if range.is_empty() {
+                                delete.range(&text, range.start, separators)
+                            } else {
+                                range.clone()
+                            }
+                        })
+                        .collect(),
+                )
+            }
+            Action::Edit(edit) => edit.apply(&text, &ranges),
+            Action::Paste {
+                text: paste,
+                each,
+                whole_line,
+            } => {
+                if text.len() + paste.len().saturating_mul(ranges.len()) > LIMIT {
+                    return false;
+                }
+                edits::paste(
+                    &text,
+                    &ranges,
+                    &paste.replace("\r\n", "\n"),
+                    &each,
+                    whole_line,
+                )
+            }
+            Action::Compose {
+                text: typed,
+                before,
+                after,
+                delta,
+            } => {
+                let rope = editor.read(cx).text();
+                let mut change = edits::insert(
+                    ranges
+                        .iter()
+                        .filter(|(range, _)| range.is_empty())
+                        .map(|(range, _)| {
+                            let at = Pos::at(rope, range.start);
+                            let start = Pos {
+                                character: at.character.saturating_sub(before),
+                                ..at
+                            };
+                            let end = Pos {
+                                character: at.character.saturating_add(after),
+                                ..at
+                            };
+                            (start.byte(rope)..end.byte(rope), typed.clone())
+                        })
+                        .collect(),
+                    true,
+                );
+                if change.edits.is_empty() {
+                    return true;
+                }
+                if delta != 0 {
+                    let mut next = rope.clone();
+                    for (range, text) in change.edits.iter().rev() {
+                        next.replace(range.clone(), text);
+                    }
+                    for (range, _) in &mut change.ranges {
+                        let mut at = Pos::at(&next, range.start);
+                        at.character = at.character.saturating_add_signed(delta);
+                        let at = at.byte(&next);
+                        *range = at..at;
+                    }
+                }
+                change
+            }
+        };
+        let changed = !change.edits.is_empty();
+        apply(&editor, change, w, cx);
+        w.focus(&editor.focus_handle(cx), cx);
+        self.publish_command(changed, w, cx);
+        true
+    }
+
+    fn select(
+        &mut self,
+        editor: &Entity<EditorState>,
+        ranges: Ranges,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let at = Pos::at(editor.read(cx).text(), head(&ranges[0]));
+        editor.update(cx, |state, cx| {
+            state.unfold_at(
+                lsp_types::Position::new(at.line as u32, at.character as u32),
+                cx,
+            );
+            state.set_selections(ranges, cx);
+        });
+        w.focus(&editor.focus_handle(cx), cx);
+        self.publish_command(false, w, cx);
+    }
+
+    fn marks(&mut self) -> Option<&mut document::Marks> {
+        match self.tabs.get_mut(self.active)? {
+            Tab::Doc(doc) => Some(&mut doc.marks),
+            Tab::Virtual(doc) => Some(&mut doc.marks),
+            _ => None,
+        }
+    }
+
+    pub(super) fn selection_anchor(&self, editor: &Entity<EditorState>) -> Option<usize> {
+        self.tabs.iter().find_map(|tab| match tab {
+            Tab::Doc(doc) if doc.editor == *editor => doc.marks.anchor,
+            Tab::Virtual(doc) if doc.editor == *editor => doc.marks.anchor,
+            _ => None,
+        })
+    }
+
+    pub(super) fn editor_context(&self, editor: &Entity<EditorState>) -> &'static str {
+        if self.selection_anchor(editor).is_some() {
+            "CodeTextEditor SelectionAnchor"
+        } else {
+            "CodeTextEditor"
+        }
+    }
+
+    fn step_cursors(&mut self, back: bool, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        // Record a movement that has not been observed yet, or it would be
+        // lost from the history it belongs to.
+        self.publish_command(false, w, cx);
+        let Some(editor) = self.tabs.get(self.active).and_then(Tab::editor).cloned() else {
+            return false;
+        };
+        let state = editor.read(cx);
+        let current = document::Cursors {
+            selections: document::selections(state),
+            scroll: state.scroll_y_f64(),
+        };
+        let Some(next) = self.marks().and_then(|marks| marks.step(back, current)) else {
+            return true;
+        };
+        let (first, others) = next.selections;
+        multi_cursor::set(&editor, first, &others, cx);
+        editor.update(cx, |state, cx| state.set_scroll_y_f64(next.scroll, cx));
+        w.focus(&editor.focus_handle(cx), cx);
+        self.publish_command(false, w, cx);
+        true
+    }
+
+    /// Answer an extension once the command's effect is there to read.
+    pub(super) fn finish_command(
+        &self,
+        id: &str,
+        request_id: u64,
+        ok: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if ok
+            && matches!(
+                Action::parse(id, &Value::Null),
+                Some(Action::Key(Key::Undo | Key::Redo))
+            )
+        {
+            cx.defer_in(w, move |app, _, _| app.reply(request_id, true, Value::Null));
+        } else {
+            self.reply(request_id, ok, Value::Null);
+        }
+    }
+
+    fn editor_key(
+        &mut self,
+        editor: &Entity<EditorState>,
+        key: Key,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let focus = editor.focus_handle(cx);
+        if !focus.is_rendered(w) {
+            return false;
+        }
+        if matches!(key, Key::Undo | Key::Redo) {
+            // The line-ending history listens for these on the workbench
+            // itself, which has to be free by then. It follows the focus.
+            let app = cx.weak_entity();
+            w.defer(cx, move |w, cx| {
+                focus.focus(w, cx);
+                if key == Key::Undo {
+                    focus.dispatch_action(&input::Undo, w, cx);
+                } else {
+                    focus.dispatch_action(&input::Redo, w, cx);
+                }
+                let _ = app.update(cx, |app, cx| {
+                    if app
+                        .tabs
+                        .get(app.active)
+                        .is_some_and(|tab| tab.editor().is_some())
+                    {
+                        app.publish_typing(w, cx);
+                    }
+                });
+            });
+            return true;
+        }
+        let action: Box<dyn gpui::Action> = match key {
+            Key::Undo | Key::Redo => return false,
+            Key::SelectAll => Box::new(input::SelectAll),
+            Key::Backspace => Box::new(input::Backspace),
+            Key::Delete => Box::new(input::Delete),
+            Key::Outdent => Box::new(input::OutdentInline),
+        };
+        focus.dispatch_action(action.as_ref(), w, cx);
+        if key == Key::SelectAll {
+            self.publish_command(false, w, cx);
+        } else {
+            self.publish_typing(w, cx);
+        }
+        true
+    }
+
+    /// Unlike a command that rewrites text, typing keeps a snippet going.
+    fn publish_typing(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if matches!(self.tabs[self.active], Tab::Virtual(_)) {
+            self.virtual_changed(self.active, None, w, cx);
+        } else {
+            self.changed(self.active, w, cx);
+        }
+        self.publish_command(false, w, cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn arguments_are_checked_before_anything_moves() {
+        let parse = |id: &str, args| Action::parse(id, &args);
+        assert_eq!(
+            parse("revealLine", json!({"lineNumber":"7","at":"bottom"})),
+            Some(Action::Reveal { line: 7, kind: 4 })
+        );
+        assert_eq!(
+            parse("revealLine", json!({"lineNumber":-3})),
+            Some(Action::Reveal { line: 0, kind: 0 })
+        );
+        assert_eq!(parse("revealLine", json!({"lineNumber":"x"})), None);
+        assert_eq!(parse("type", json!({"text":4})), None);
+        assert_eq!(
+            parse("default:type", json!({"text":"a"})),
+            Some(Action::Type("a".into()))
+        );
+        assert_eq!(
+            parse("paste", json!({"text":"a","multicursorText":[1]})),
+            None
+        );
+        assert_eq!(
+            parse("deleteInsideWord", json!({"onlyWord":true})),
+            Some(Action::Delete(Deletion::Inside { only_word: true }))
+        );
+        assert_eq!(parse("setSelection", json!({"selection":{}})), None);
+        assert_eq!(
+            parse(
+                "setSelection",
+                json!({"selection":{"selectionStartLineNumber":2,"selectionStartColumn":1,
+                    "positionLineNumber":1,"positionColumn":4}})
+            ),
+            Some(Action::Select((
+                Pos {
+                    line: 1,
+                    character: 0
+                },
+                Pos {
+                    line: 0,
+                    character: 3
+                }
+            )))
+        );
+        // Commands that need arguments are not offered without them.
+        assert!(!handles("type") && !handles("editorScroll") && handles("scrollLineUp"));
+    }
+
+    #[test]
+    fn lines_expand_and_typed_text_splits_at_symbols() {
+        let text = "one\ntwo\n\nlast";
+        assert_eq!(
+            whole_lines(text, &vec![(1..2, true), (4..8, false), (10..10, false)]),
+            [(0..4, false), (4..9, false), (9..13, false)]
+        );
+        assert_eq!(
+            keystrokes("foo bar(1)\n變數"),
+            ["foo bar", "(", "1", ")", "\n", "變數"]
+        );
+        assert!(keystrokes("").is_empty());
+    }
+
+    #[test]
+    fn host_offers_exactly_the_commands_handled_here() {
+        let source = include_str!("../../host/src/editor-commands.mjs");
+        let listed = source.split_once("]);").unwrap().0;
+        let listed = listed.split('\'').skip(1).step_by(2).collect::<Vec<_>>();
+        assert!(listed.len() > 50, "{listed:?}");
+        let args = json!({"text":"a","to":"down","lineNumber":1,"selection":{
+            "selectionStartLineNumber":1,"selectionStartColumn":1,
+            "positionLineNumber":1,"positionColumn":1}});
+        for id in listed {
+            assert!(Action::parse(id, &args).is_some(), "{id}");
+        }
+        for os in [
+            gpui::OperatingSystem::Mac,
+            gpui::OperatingSystem::Windows,
+            gpui::OperatingSystem::Linux,
+        ] {
+            for (id, _) in keys(os) {
+                assert!(handles(id) && source.contains(&format!("'{id}'")), "{id}");
+            }
+        }
+    }
+}

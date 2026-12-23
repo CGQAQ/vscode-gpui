@@ -13,9 +13,31 @@ const ENDS: &str = "editor.action.insertCursorAtEndOfEachLineSelected";
 const ABOVE: &str = "editor.action.insertCursorAbove";
 const BELOW: &str = "editor.action.insertCursorBelow";
 const SINGLE: &str = "removeSecondaryCursors";
+const MOVE_NEXT: &str = "editor.action.moveSelectionToNextFindMatch";
+const MOVE_PREVIOUS: &str = "editor.action.moveSelectionToPreviousFindMatch";
+const CHANGE_ALL: &str = "editor.action.changeAll";
+const BOTTOM: &str = "editor.action.addCursorsToBottom";
+const TOP: &str = "editor.action.addCursorsToTop";
+const FOCUS_NEXT: &str = "editor.action.focusNextCursor";
+const FOCUS_PREVIOUS: &str = "editor.action.focusPreviousCursor";
 
 pub(super) fn is_command(cmd: &str) -> bool {
-    matches!(cmd, NEXT | PREVIOUS | ALL | ENDS | ABOVE | BELOW | SINGLE)
+    matches!(
+        cmd,
+        NEXT | PREVIOUS
+            | ALL
+            | ENDS
+            | ABOVE
+            | BELOW
+            | SINGLE
+            | MOVE_NEXT
+            | MOVE_PREVIOUS
+            | CHANGE_ALL
+            | BOTTOM
+            | TOP
+            | FOCUS_NEXT
+            | FOCUS_PREVIOUS
+    )
 }
 
 pub(super) fn set(
@@ -114,11 +136,59 @@ fn occurrences(text: &str, mut selections: Ranges, cmd: &str) -> Ranges {
     selections
 }
 
+/// Search again from the active selection and give up that selection.
+fn move_match(text: &str, selections: Ranges, cmd: &str) -> Ranges {
+    let count = selections.len();
+    let mut next = occurrences(
+        text,
+        selections,
+        if cmd == MOVE_NEXT { NEXT } else { PREVIOUS },
+    );
+    if next.len() > count {
+        next.remove(1);
+    }
+    next
+}
+
+/// Make the following cursor in the text the active one.
+fn focus(mut selections: Ranges, next: bool) -> Ranges {
+    let active = selections[0].0.start;
+    selections.sort_by_key(|(r, _)| r.start);
+    let at = selections.iter().position(|(r, _)| r.start == active);
+    let count = selections.len();
+    let to = at.unwrap_or(0) + if next { 1 } else { count - 1 };
+    selections.rotate_left(to % count);
+    selections
+}
+
 fn update(state: &EditorState, text: &str, cmd: &str) -> Ranges {
     let mut selections = state.selections();
     let rope = state.text();
     match cmd {
         SINGLE => selections.truncate(1),
+        CHANGE_ALL => return occurrences(text, selections, ALL),
+        MOVE_NEXT | MOVE_PREVIOUS => return move_match(text, selections, cmd),
+        FOCUS_NEXT | FOCUS_PREVIOUS => return focus(selections, cmd == FOCUS_NEXT),
+        TOP | BOTTOM => {
+            // Repeat the active selection's columns on every line to the edge.
+            let (start, end) = (
+                Pos::at(rope, selections[0].0.start),
+                Pos::at(rope, selections[0].0.end),
+            );
+            let line = |line: usize| {
+                let at = |character| Pos { line, character }.byte(rope);
+                let (a, b) = (at(start.character), at(end.character));
+                (a.min(b)..a.max(b), a > b)
+            };
+            return if cmd == TOP {
+                (0..=start.line).rev().take(LIMIT + 1).map(line).collect()
+            } else {
+                (start.line..rope.lines_len())
+                    .take(LIMIT + 1)
+                    .map(line)
+                    .collect()
+            };
+        }
         ABOVE | BELOW => {
             let (range, reversed) = &selections[0];
             let mut point = Pos::at(rope, if *reversed { range.start } else { range.end });
@@ -215,6 +285,33 @@ mod tests {
         assert_eq!(third, vec![(0..3, true), (13..16, true), (9..12, true)]);
         assert_eq!(occurrences(text, third.clone(), NEXT), third);
         assert_eq!(occurrences(text, first, PREVIOUS)[0], (0..3, true));
+    }
+
+    #[test]
+    fn matches_move_and_cursors_take_turns() {
+        let text = "cat cat cat";
+        let first = vec![(0..3, false)];
+        assert_eq!(move_match(text, first.clone(), MOVE_NEXT), [(4..7, false)]);
+        assert_eq!(move_match(text, first, MOVE_PREVIOUS), [(8..11, false)]);
+        let two = vec![(4..7, false), (0..3, false)];
+        assert_eq!(
+            move_match(text, two, MOVE_NEXT),
+            [(8..11, false), (0..3, false)]
+        );
+        let all = vec![(0..3, false), (4..7, false), (8..11, false)];
+        assert_eq!(move_match(text, all.clone(), MOVE_NEXT), all);
+        assert_eq!(
+            move_match(text, vec![(1..1, false)], MOVE_NEXT),
+            [(0..3, false)]
+        );
+
+        // GPUI keeps the other cursors in text order, whatever the active one.
+        let next = focus(vec![(4..4, false), (0..0, false), (8..8, false)], true);
+        assert_eq!(next[0], (8..8, false));
+        assert_eq!(focus(next, true)[0], (0..0, false));
+        let previous = focus(vec![(0..0, false), (4..4, false)], false);
+        assert_eq!(previous[0], (4..4, false));
+        assert_eq!(focus(vec![(2..2, false)], true), [(2..2, false)]);
     }
 
     #[test]

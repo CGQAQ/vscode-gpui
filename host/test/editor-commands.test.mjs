@@ -1,0 +1,87 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { resolve } from 'node:path';
+import { editorCommands } from '../src/editor-commands.mjs';
+import { nativeCommands } from '../src/native-commands.mjs';
+import { launch, project } from './helpers.mjs';
+
+const pos = (line, character) => ({ line, character });
+
+async function setup(t) {
+  const p = project(t);
+  const h = await launch(t, p, resolve('test/multi-cursor-fixture'));
+  await h.next('menus');
+  const doc = { type: 'document', path: p.path, tabId: 'text:1', text: 'one two', version: 3,
+    anchor: pos(0, 0), activePosition: pos(0, 0), active: true, languageId: 'plaintext' };
+  const run = (...args) => h.send({ type: 'command', id: 'test.cursorCommands', args });
+  return { h, doc, run };
+}
+
+test('extensions discover and run every native editor command with its arguments', async t => {
+  const { h, doc, run } = await setup(t);
+  h.send({ type: 'command', id: 'test.allCommands', args: [] });
+  const ids = new Set(await h.message());
+  for (const id of [...editorCommands, ...nativeCommands, 'workbench.action.files.saveAll', 'editor.action.changeAll']) {
+    assert.ok(ids.has(id), id);
+  }
+  h.send(doc);
+  const args = { text: 'x', to: 'down', by: 'page', value: 2, lineNumber: 4 };
+  for (const command of editorCommands) {
+    run(command, args);
+    const { requestId, ...event } = await h.next('editorCommand');
+    assert.deepEqual(event, { type: 'editorCommand', path: doc.path, tabId: 'text:1', version: 3, command, args });
+    h.result({ requestId });
+    assert.deepEqual(await h.message(), { ok: true });
+  }
+  for (const [command, value, error] of [
+    ['type', undefined, /needs a text/], ['default:type', { text: 4 }, /needs a text/],
+    ['paste', {}, /needs a text/], ['editorScroll', undefined, /needs a direction/],
+    ['revealLine', { lineNumber: null }, /needs a lineNumber/], ['scrollLineUp', 'fast', /Illegal argument/],
+  ]) {
+    run(command, value);
+    assert.match((await h.message()).error, error);
+  }
+  await h.stop();
+});
+
+test('an editor command follows text typed while its request was on the way', async t => {
+  const { h, doc, run } = await setup(t);
+  h.send(doc);
+  run('type', { text: 'a' });
+  const first = await h.next('editorCommand');
+  h.send({ ...doc, version: 4, text: 'zone two' });
+  h.result(first, undefined, false);
+  const second = await h.next('editorCommand');
+  assert.equal(first.version, 3);
+  assert.equal(second.version, 4);
+  // A refusal for the current text, as in a read-only editor, is final.
+  h.result(second, undefined, false);
+  assert.deepEqual(await h.message(), { ok: true });
+  await h.stop();
+});
+
+test('workbench commands and editors without a document take the native route', async t => {
+  const { h, run } = await setup(t);
+  const filter = { query: 'needle', isRegex: true, filesToInclude: 'src/**' };
+  for (const [command, arg] of [
+    ...[...nativeCommands].map(id => [id]),
+    ['workbench.action.findInFiles', filter], ['workbench.action.openSettings', 'editor.tabSize'],
+  ]) {
+    run(command, ...(arg === undefined ? [] : [arg]));
+    const { requestId, ...event } = await h.next('nativeCommand');
+    assert.deepEqual(event, arg === undefined ? { type: 'nativeCommand', id: command } : { type: 'nativeCommand', id: command, arg });
+    h.result({ requestId });
+    assert.deepEqual(await h.message(), { ok: true });
+  }
+  run('undo');
+  const undo = await h.next('nativeCommand');
+  assert.deepEqual([undo.id, undo.arg], ['undo', {}]);
+  h.result(undo, undefined, false);
+  assert.deepEqual(await h.message(), { ok: true });
+  // Approvals and unknown commands are not reachable this way.
+  for (const command of ['workbench.trust.manage', 'workbench.action.quit', 'workbench.action.nope']) {
+    run(command);
+    assert.match((await h.message()).error, /not found|does not exist/);
+  }
+  await h.stop();
+});

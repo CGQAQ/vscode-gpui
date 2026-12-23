@@ -811,12 +811,15 @@ pub(crate) fn run(cx: &mut App) {
         fs::write(root.join("multi-peer.js"), "/*🐈*/ count += count;\n").unwrap();
         fs::write(root.join("unrelated.js"), "count();\n").unwrap();
     }
-    if std::env::var_os("CODE_GPUI_MULTI_CURSOR_PROBE").is_some()
+    let editing = std::env::var_os("CODE_GPUI_EDITOR_COMMANDS_PROBE").is_some();
+    if editing
+        || std::env::var_os("CODE_GPUI_MULTI_CURSOR_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_LINE_COMMANDS_PROBE").is_some()
     {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/multi-cursor-fixture")];
-        fs::write(&file, "red 😀\nred").unwrap();
+        let text = editing.then(editor_commands_probe::text);
+        fs::write(&file, text.unwrap_or_else(|| "red 😀\nred".into())).unwrap();
     }
     if std::env::var_os("CODE_GPUI_FOLDING_PROBE").is_some() {
         launch
@@ -1198,6 +1201,8 @@ mod custom_navigation_probe;
 mod debug_terminal_probe;
 #[path = "smoke/edit_sequence.rs"]
 mod edit_sequence_probe;
+#[path = "smoke/editor_commands.rs"]
+mod editor_commands_probe;
 #[path = "smoke/editor_navigation.rs"]
 mod editor_navigation;
 #[path = "smoke/excludes.rs"]
@@ -1896,6 +1901,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_CUSTOM_NAVIGATION_PROBE").is_some() {
         custom_navigation_probe::run(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_EDITOR_COMMANDS_PROBE").is_some() {
+        editor_commands_probe::run(&view, cx, &file, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_MULTI_HIGHLIGHT_PROBE").is_some() {

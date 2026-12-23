@@ -51,12 +51,15 @@ pub struct Document {
     pub text: SharedString,
     pub selection: (Pos, Pos),
     pub secondary: Vec<(Pos, Pos)>,
+    pub marks: Marks,
     pub snippet: Option<snippets::Snippet>,
     pub _subscriptions: Vec<Subscription>,
 }
 
 mod eol;
+mod marks;
 pub use eol::EolHistory;
+pub use marks::{Cursors, Marks};
 
 impl Document {
     pub fn tab_id(&self) -> String {
@@ -96,12 +99,18 @@ impl Document {
     }
 
     pub fn capture_selections(&mut self, cx: &App) -> bool {
-        let (first, others) = selections(self.editor.read(cx));
+        let state = self.editor.read(cx);
+        let (first, others) = selections(state);
         if self.selection == first && self.secondary == others {
             return false;
         }
-        self.selection = first;
-        self.secondary = others;
+        self.marks.moved(Cursors {
+            scroll: state.scroll_y_f64(),
+            selections: (
+                std::mem::replace(&mut self.selection, first),
+                std::mem::replace(&mut self.secondary, others),
+            ),
+        });
         true
     }
 

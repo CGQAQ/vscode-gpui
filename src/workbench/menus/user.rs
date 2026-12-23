@@ -153,6 +153,7 @@ pub(super) struct Keys {
     provider: bool,
     selection: bool,
     multiple: bool,
+    anchor: bool,
     dirty: bool,
     pinned: bool,
     preview: bool,
@@ -207,6 +208,9 @@ impl Keys {
             provider: provider.is_some_and(|doc| !doc.writable),
             selection: state.is_some_and(|s| !s.selected_range().is_empty()),
             multiple: state.is_some_and(|s| s.selections().len() > 1),
+            anchor: tab
+                .and_then(Tab::editor)
+                .is_some_and(|editor| wb.selection_anchor(editor).is_some()),
             dirty: tab.is_some_and(Tab::dirty),
             pinned: wb.groups.is_pinned(wb.active),
             preview: wb.groups.is_preview(wb.active),
@@ -248,6 +252,7 @@ impl Keys {
             "terminalEditorFocus" => self.focus == 2 && self.terminal_editor_focus,
             "editorHasSelection" => self.selection,
             "editorHasMultipleSelections" => self.multiple,
+            "selectionAnchorSet" => self.anchor,
             "editorIsOpen" => self.scheme.is_some() || self.diff,
             "editorReadonly" | "activeEditorIsReadonly" => self.diff || self.provider,
             "isInDiffEditor" => self.diff,
@@ -416,7 +421,7 @@ impl Bindings {
     }
 }
 
-pub(super) fn alias(id: &str) -> Option<&'static str> {
+pub(in crate::workbench) fn alias(id: &str) -> Option<&'static str> {
     Some(match id {
         id if browsers::handles(id) || panel_position::handles(id) || detached::handles(id) => {
             return COMMANDS
@@ -479,7 +484,7 @@ pub(super) fn alias(id: &str) -> Option<&'static str> {
         "editor.action.rename" => "renameSymbol",
         "editor.action.quickFix" => "codeAction",
 
-        "workbench.action.openSettings" => "settings",
+        "workbench.action.openSettings" | "workbench.action.openSettings2" => "settings",
         PROFILE_IMPORT => PROFILE_IMPORT,
         PROFILE_EXPORT => PROFILE_EXPORT,
         "workbench.action.openSettingsJson" => "settings.user",
@@ -505,6 +510,7 @@ pub(super) fn alias(id: &str) -> Option<&'static str> {
         "workbench.action.gotoLine" => "line",
         "workbench.view.explorer" => "explorer",
         "workbench.view.scm" => "scm",
+        "workbench.view.search" => "search",
         "workbench.view.extensions" => "extensions",
         "workbench.view.debug" => "debug.view",
         "workbench.action.debug.selectDebugConsole" => "debug.selectConsole",

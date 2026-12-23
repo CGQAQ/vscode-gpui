@@ -865,12 +865,14 @@ impl Workbench {
                     self.move_cursor(&command, &args, true, window, cx)
                 } else if command == "tab" {
                     self.editor_tab(window, cx)
+                } else if self.editor_command(&command, &args, true, window, cx) {
+                    true
                 } else if super::line_commands::is_command(&command) {
                     self.line_command(&command, super::line_commands::Options { auto_save, exclude_brackets }, window, cx)
                 } else {
                     self.multi_cursor(&command, window, cx)
                 };
-                self.reply(request_id,ok,Value::Null);
+                self.finish_command(&command, request_id, ok, window, cx);
             }
             Event::SaveAsRequest { target, request_id } => {
                 self.workspace_save_as(target, request_id, window, cx);
@@ -1143,6 +1145,10 @@ impl Workbench {
             },
             Event::EditorZoom { id } => self.zoom_editor(&id, cx),
             Event::StickyOutline { session, path, version, ranges } => self.receive_sticky_outline(session, &path, version, ranges, cx),
+            Event::NativeCommand { request_id, id, arg } => {
+                let ok = self.native_command(&id, &arg, window, cx);
+                self.finish_command(&id, request_id, ok, window, cx);
+            }
             Event::EditorViewCommand { request_id, id } => {
                 let result = if id == minimap::TOGGLE {
                     self.toggle_minimap(cx)

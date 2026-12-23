@@ -164,7 +164,9 @@ fn main() -> Result<()> {
                         Some("SearchSidebar > Input")
                     } else if id == "rerunSearchEditorSearch" {
                         Some("SearchEditor")
-                    } else if workbench::line_commands::is_command(id) {
+                    } else if workbench::line_commands::is_command(id)
+                        || workbench::editor_commands::handles(id)
+                    {
                         // Match at the same depth as the editor's Enter binding.
                         Some("CodeTextEditor > Input")
                     } else if matches!(
@@ -172,6 +174,8 @@ fn main() -> Result<()> {
                         "editor.action.addSelectionToNextFindMatch"
                             | "editor.action.selectHighlights"
                             | "editor.action.insertCursorAtEndOfEachLineSelected"
+                            | "editor.action.moveSelectionToNextFindMatch"
+                            | "editor.action.changeAll"
                     ) {
                         Some("CodeTextEditor")
                     } else {
@@ -180,6 +184,21 @@ fn main() -> Result<()> {
                     bind(&key, id, context, cx);
                 }
             }
+            let os = cx.platform_info().os;
+            for (id, key) in workbench::editor_commands::keys(os) {
+                let key = if os == gpui::OperatingSystem::Mac {
+                    key.to_owned()
+                } else {
+                    key.replace("cmd-", "ctrl-")
+                };
+                bind(&key, id, Some("CodeTextEditor > Input"), cx);
+            }
+            bind(
+                "escape",
+                "editor.action.cancelSelectionAnchor",
+                Some("SelectionAnchor > Input"),
+                cx,
+            );
             bind(
                 "ctrl-shift-5",
                 "workbench.action.terminal.split",

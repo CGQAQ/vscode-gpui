@@ -13,7 +13,7 @@ pub(super) use scm::{ScmCommand, ScmTarget};
 use std::time::Instant;
 pub(super) use title::TitleArt;
 pub(super) use tree::{TreeCommand, TreeTarget};
-pub(super) use user::shortcuts;
+pub(super) use user::{alias as native_id, shortcuts};
 
 #[derive(Clone, Debug, PartialEq, gpui::Action)]
 #[action(no_json)]
@@ -869,6 +869,10 @@ impl Workbench {
             self.editor_tab(window, cx);
             return;
         }
+        let args = arg.as_ref().unwrap_or(&Value::Null);
+        if self.editor_command(id, args, false, window, cx) {
+            return;
+        }
         if id == "editor.action.pasteAs" {
             self.paste_action(false, arg, window, cx);
             return;
@@ -1046,6 +1050,18 @@ impl Workbench {
             } else {
                 let id = shortcut.binding.id.clone();
                 let arg = shortcut.binding.args.clone();
+                let custom = custom.is_some();
+                if kind == 0
+                    && self.editor_command(
+                        &id,
+                        arg.as_ref().unwrap_or(&Value::Null),
+                        false,
+                        window,
+                        cx,
+                    )
+                {
+                    return true;
+                }
                 if cursor_motion::handles(&id) && kind == 0 {
                     return self.move_cursor(
                         &id,
@@ -1054,9 +1070,7 @@ impl Workbench {
                         window,
                         cx,
                     );
-                } else if custom.is_some()
-                    && let Some(action) = user::input_action(&id)
-                {
+                } else if custom && let Some(action) = user::input_action(&id) {
                     window.dispatch_action(action, cx);
                 } else if cursor_motion::handles(&id) {
                     // Editor-only shortcuts must not move a background file
@@ -1074,8 +1088,7 @@ impl Workbench {
                         window,
                         cx,
                     );
-                } else if custom.is_some()
-                    && let Some(&(native, _, _)) = COMMANDS.iter().find(|e| e.0 == id)
+                } else if custom && let Some(&(native, _, _)) = COMMANDS.iter().find(|e| e.0 == id)
                 {
                     self.command(&Cmd(native), window, cx);
                 } else if !id.is_empty() {

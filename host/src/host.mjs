@@ -53,6 +53,8 @@ import { createWorkspaceIdentity } from './workspace-identity.mjs';
 import { workspaceTrust } from './workspace-trust.mjs';
 import { workspaceNetwork } from './network.mjs';
 import { createProxyAuth } from './proxy-auth.mjs';
+import { editorCommand, editorCommands } from './editor-commands.mjs';
+import { nativeCommands } from './native-commands.mjs';
 import { workspaceSaves } from './workspace-save.mjs';
 import { workspaceEncodings } from './workspace-encodings.mjs';
 import { createDocuments, filePath } from './documents.mjs';
@@ -260,6 +262,9 @@ const cursorCommands = new Set([
   'editor.action.addSelectionToNextFindMatch', 'editor.action.addSelectionToPreviousFindMatch',
   'editor.action.selectHighlights', 'editor.action.insertCursorAtEndOfEachLineSelected',
   'editor.action.insertCursorAbove', 'editor.action.insertCursorBelow', 'removeSecondaryCursors',
+  'editor.action.moveSelectionToNextFindMatch', 'editor.action.moveSelectionToPreviousFindMatch',
+  'editor.action.changeAll', 'editor.action.addCursorsToBottom', 'editor.action.addCursorsToTop',
+  'editor.action.focusNextCursor', 'editor.action.focusPreviousCursor',
 ]);
 const lineCommands = new Set([
   'editor.action.jumpToBracket',
@@ -482,6 +487,8 @@ async function execute(id, args = [], current) {
     });
     return;
   }
+  if (editorCommands.has(id)) return void await editorCommand(id, args[0], { active: docs.activeDocument, request });
+  if (id === 'workbench.action.files.saveAll') return void await saves.$saveAll(true);
   if (id === 'workbench.action.quickOpen') {
     return send({ type: 'quickOpen', query: typeof args[0] === 'string' ? args[0] : '' });
   }
@@ -554,11 +561,17 @@ async function execute(id, args = [], current) {
   if (id === 'workbench.action.terminal.showQuickFixes') return terminals.quickFixes();
   if (id === 'workbench.action.terminal.newWithProfile') return terminals.chooseProfile();
   if (tasks.commands.has(id)) return tasks.commands.get(id)(args[0]);
+  // An extension that registers the same name takes its place.
+  if (nativeCommands.has(id) && !commands.has(id)) {
+    await request({ type: 'nativeCommand', id, arg: args[0] });
+    return;
+  }
   await activate('onCommand:' + id);
   if (current && !current()) return;
   return ext.ExtHostCommands.$executeContributedCommand(id, ...args);
 }
 
+const saves = workspaceSaves({ docs, notebooks, custom, saveAsPrompt: ui.saveAsPrompt, report });
 const search = createSearch({ workspace: init.workspace, configuration, docs, ext, semantic });
 const workspaceReady = Promise.withResolvers();
 const trust = await workspaceTrust({ workspace: init.workspace, ext, modalMessage: ui.modalMessage });
@@ -633,7 +646,7 @@ const services = {
       ...foldingCommands, ...hierarchyCommands,
       'editor.action.linkedEditing', 'editor.action.openLink',
       'editor.action.pasteAs', 'editor.action.pasteAsText',
-      ...lineCommands, 'tab', 'workbench.action.quickOpen',
+      ...lineCommands, ...editorCommands, ...nativeCommands, 'workbench.action.files.saveAll', 'tab', 'workbench.action.quickOpen',
       ...debug.commands.keys(), 'workbench.action.gotoSymbol', 'workbench.action.showAllSymbols', 'workbench.action.reopenClosedEditor',
       'workbench.action.closeAuxiliaryBar', 'workbench.action.toggleAuxiliaryBar', ...layoutCommands, 'editor.action.triggerSuggest',
       'editor.action.insertSnippet', 'editor.action.triggerParameterHints'])],
@@ -644,7 +657,7 @@ const services = {
     ...search.methods,
     ...folderChanges.service,
     ...workspaceEncodings({ init, docs, configuration }),
-    ...workspaceSaves({ docs, notebooks, custom, saveAsPrompt: ui.saveAsPrompt, report }),
+    ...saves,
     ...trust.service,
     ...identity.service,
     ...network, ...proxyAuth.service,

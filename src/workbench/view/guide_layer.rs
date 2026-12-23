@@ -344,6 +344,7 @@ pub(super) fn layer(
     state: &Entity<EditorState>,
     font: f32,
     guides: Guides,
+    anchor: Option<usize>,
 ) -> impl IntoElement + use<> {
     let state = state.clone();
     canvas(
@@ -354,7 +355,15 @@ pub(super) fn layer(
                 return;
             };
             let marks = layout.markers(editor, guides.whitespace);
-            if marks.is_empty() && guides.rulers.is_empty() && guides.indentation.is_none() {
+            // A selection anchor is a bar in front of its character.
+            let anchor = anchor
+                .filter(|at| *at <= editor.text().len())
+                .and_then(|at| editor.range_to_bounds(&(at..at)));
+            if marks.is_empty()
+                && guides.rulers.is_empty()
+                && guides.indentation.is_none()
+                && anchor.is_none()
+            {
                 return;
             }
             let color = rgba(theme::ink(
@@ -381,6 +390,12 @@ pub(super) fn layer(
                             rgba(guide.color.unwrap_or(ruler)),
                         ));
                     }
+                }
+                if let Some(at) = anchor {
+                    window.paint_quad(fill(
+                        Bounds::new(at.origin, size(px(2.), layout.height)),
+                        rgba(0x007accff),
+                    ));
                 }
                 let radius = (layout.cell / 7.).max(px(0.65));
                 let mut arrows = PathBuilder::stroke(radius);

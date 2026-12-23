@@ -1,10 +1,10 @@
 //! Word commands operate on logical text, independent of soft wraps.
 //! All offsets here are UTF-8 byte offsets in the entire buffer.
 
-pub(super) const DEFAULT_SEPARATORS: &str = r#"`~!@#$%^&*()-=+[{]}\|;:'",.<>/?"#;
+pub(in crate::workbench) const DEFAULT_SEPARATORS: &str = r#"`~!@#$%^&*()-=+[{]}\|;:'",.<>/?"#;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum Word {
+pub(in crate::workbench) enum Word {
     Left,
     StartLeft,
     EndLeft,
@@ -40,7 +40,13 @@ impl Word {
         )
     }
 
-    pub(super) fn at(self, text: &str, head: usize, separators: &str, multicursor: bool) -> usize {
+    pub(in crate::workbench) fn at(
+        self,
+        text: &str,
+        head: usize,
+        separators: &str,
+        multicursor: bool,
+    ) -> usize {
         use Word::*;
         let accessible = matches!(self, AccessibilityLeft | AccessibilityRight);
         let mut scan = Scan {
@@ -96,11 +102,20 @@ impl Word {
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
-enum Kind {
+pub(in crate::workbench) enum Kind {
     Edge,
     Space,
     Separator,
     Regular,
+}
+
+pub(in crate::workbench) fn classify(c: char, separators: &str) -> Kind {
+    match c {
+        '\r' | '\n' => Kind::Edge,
+        ' ' | '\t' => Kind::Space,
+        _ if separators.contains(c) => Kind::Separator,
+        _ => Kind::Regular,
+    }
 }
 
 struct Scan<'a> {
@@ -129,12 +144,7 @@ impl Scan<'_> {
     }
 
     fn classify(&self, c: char) -> Kind {
-        match c {
-            '\r' | '\n' => Kind::Edge,
-            ' ' | '\t' => Kind::Space,
-            _ if self.separators.contains(c) => Kind::Separator,
-            _ => Kind::Regular,
-        }
+        classify(c, self.separators)
     }
 
     fn kind(&self, right: bool) -> Kind {

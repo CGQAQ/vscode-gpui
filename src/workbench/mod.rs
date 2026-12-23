@@ -21,6 +21,7 @@ mod diagnostics;
 mod diff;
 mod document_links;
 mod edit_sequence;
+pub(crate) mod editor_commands;
 mod editor_layout;
 mod editor_switch;
 mod encoding;
@@ -51,6 +52,7 @@ mod local_history;
 mod menus;
 mod minimap;
 mod multi_cursor;
+mod native_commands;
 #[cfg(target_os = "macos")]
 mod negotiate;
 mod notebook;
@@ -273,6 +275,83 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("editor.action.insertCursorAbove", "Add Cursor Above", ""),
     ("editor.action.insertCursorBelow", "Add Cursor Below", ""),
     ("removeSecondaryCursors", "Remove Secondary Cursors", ""),
+    (
+        "editor.action.moveSelectionToNextFindMatch",
+        "Move Last Selection to Next Find Match",
+        "cmd-k cmd-d",
+    ),
+    (
+        "editor.action.moveSelectionToPreviousFindMatch",
+        "Move Last Selection to Previous Find Match",
+        "",
+    ),
+    (
+        "editor.action.changeAll",
+        "Change All Occurrences",
+        "cmd-f2",
+    ),
+    (
+        "editor.action.addCursorsToBottom",
+        "Add Cursors to Bottom",
+        "",
+    ),
+    ("editor.action.addCursorsToTop", "Add Cursors to Top", ""),
+    ("editor.action.focusNextCursor", "Focus Next Cursor", ""),
+    (
+        "editor.action.focusPreviousCursor",
+        "Focus Previous Cursor",
+        "",
+    ),
+    ("cursorUndo", "Cursor Undo", "cmd-u"),
+    ("cursorRedo", "Cursor Redo", ""),
+    ("expandLineSelection", "Expand Line Selection", "cmd-l"),
+    (
+        "editor.action.setSelectionAnchor",
+        "Set Selection Anchor",
+        "cmd-k cmd-b",
+    ),
+    (
+        "editor.action.goToSelectionAnchor",
+        "Go to Selection Anchor",
+        "",
+    ),
+    (
+        "editor.action.selectFromAnchorToCursor",
+        "Select from Anchor to Cursor",
+        "cmd-k cmd-k",
+    ),
+    (
+        "editor.action.cancelSelectionAnchor",
+        "Cancel Selection Anchor",
+        "",
+    ),
+    ("deleteInsideWord", "Delete Word", ""),
+    (
+        "editor.action.moveCarretLeftAction",
+        "Move Selected Text Left",
+        "",
+    ),
+    (
+        "editor.action.moveCarretRightAction",
+        "Move Selected Text Right",
+        "",
+    ),
+    ("editor.action.transposeLetters", "Transpose Letters", ""),
+    (
+        "editor.action.insertFinalNewLine",
+        "Insert Final New Line",
+        "",
+    ),
+    (
+        "editor.action.inPlaceReplace.up",
+        "Replace with Previous Value",
+        "cmd-shift-,",
+    ),
+    (
+        "editor.action.inPlaceReplace.down",
+        "Replace with Next Value",
+        "cmd-shift-.",
+    ),
     (
         "editor.action.jumpToBracket",
         "Go to Bracket",
@@ -1705,6 +1784,7 @@ pub struct Workbench {
     activity: activity::Activity,
     selection_input: selection_input::Input,
     cursor_goals: BTreeMap<String, cursor_motion::Memory>,
+    column_selections: BTreeMap<String, cursor_motion::column_select::Memory>,
     focus: FocusHandle,
     detached: detached::State,
     parts: group_sizing::Parts,
@@ -1877,6 +1957,7 @@ impl Workbench {
             activity: Default::default(),
             selection_input: Default::default(),
             cursor_goals: Default::default(),
+            column_selections: Default::default(),
             focus,
             detached: Default::default(),
             parts: group_sizing::Parts::new(cx),
@@ -2226,6 +2307,9 @@ impl Workbench {
             }
             id if multi_cursor::is_command(id) => {
                 self.multi_cursor(id, window, cx);
+            }
+            id if editor_commands::handles(id) => {
+                self.editor_command(id, &Value::Null, false, window, cx);
             }
             encoding::COMMAND => self.choose_encoding(None, window, cx),
             eol::COMMAND => self.choose_eol(None, window, cx),

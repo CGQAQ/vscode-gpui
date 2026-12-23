@@ -1960,7 +1960,7 @@ impl Workbench {
                         .min_h_0()
                         .pl(px(10.))
                         .overflow_hidden()
-                        .key_context("CodeTextEditor")
+                        .key_context(self.editor_context(&doc.editor))
                         .when(doc.debug_session.is_some(), |el| {
                             el.capture_any_mouse_down(cx.listener(Self::gutter_down))
                         })
@@ -2148,7 +2148,7 @@ impl Workbench {
                         .min_h_0()
                         .pl(px(10.))
                         .relative()
-                        .key_context("CodeTextEditor")
+                        .key_context(self.editor_context(editor))
                         .capture_action(cx.listener(
                             move |app, _: &gpui_kit::component::input::Copy, window, cx| {
                                 app.prepare_copy(target, false, window, cx);

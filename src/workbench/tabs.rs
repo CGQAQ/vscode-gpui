@@ -508,6 +508,8 @@ impl Workbench {
                 .filter_map(|group| self.groups.selected(group))
                 .any(|ix| self.tabs[ix].tab_id() == *id)
         });
+        self.column_selections
+            .retain(|id, _| self.cursor_goals.contains_key(id));
         let Some(host) = &self.host else { return };
         let tabs = self.tabs.iter().map(Tab::tab_snapshot).collect::<Vec<_>>();
         let active = if self.active >= tabs.len() {
@@ -698,15 +700,25 @@ impl Workbench {
                 .min(state.text().lines_len().saturating_sub(1))
                 .max(first);
             let range = start.byte(state.text())..end.byte(state.text());
+            // Folded and wrapped lines shift every row below them.
+            let map = state.display_map();
+            let row = |line| {
+                if map.wrap_row_count() > 0 && map.text().len() == state.text().len() {
+                    map.offset_to_display_row(state.text().line_start_offset(line), false)
+                } else {
+                    line
+                }
+            };
             // Prefer shaped coordinates for wrapped text already in the viewport.
             let (top, bottom) = if let Some(rect) = state.range_to_bounds(&range) {
                 let y = scroll + f64::from(f32::from(rect.origin.y - bounds.origin.y));
                 (y, y + f64::from(f32::from(rect.size.height)).max(height))
             } else {
-                (first as f64 * height, (last + 1) as f64 * height)
+                (row(first) as f64 * height, (row(last) + 1) as f64 * height)
             };
             let target = match kind {
                 3 => top,
+                4 => bottom - viewport,
                 0 | 2 if top >= scroll && bottom <= scroll + viewport => return,
                 1 | 2 => top - (viewport - (bottom - top)).max(0.) / 2.,
                 _ if top < scroll => top,

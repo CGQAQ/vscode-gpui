@@ -15,6 +15,8 @@ exports.activate = context => {
         event.kind === undefined ? null : TextEditorSelectionChangeKind[event.kind], last]);
     }),
     commands.registerCommand('test.selectionEvents', () => window.showInformationMessage(JSON.stringify(events.splice(0)))),
+    commands.registerCommand('test.allCommands', async () =>
+      window.showInformationMessage(JSON.stringify(await commands.getCommands(true)))),
     commands.registerCommand('test.cursorCommands', async (id, ...args) => {
       const respond = data => window.showInformationMessage(JSON.stringify(data));
       if (!id) return respond((await commands.getCommands(true)).filter(command => command.startsWith('cursor')));

@@ -133,14 +133,26 @@ impl Workbench {
             state.set_selections(ranges, cx);
         });
         w.focus(&editor.focus_handle(cx), cx);
-        // Extensions may read the new text and selections the instant we reply.
+        self.publish_command(changed, w, cx);
+        true
+    }
+
+    /// Extensions may read the new text and selections the instant a command
+    /// they started returns, so publish both before replying.
+    pub(super) fn publish_command(
+        &mut self,
+        changed: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         match &mut self.tabs[self.active] {
             Tab::Doc(doc) if changed => {
                 doc.snippet = None;
                 self.changed(self.active, w, cx);
             }
-            Tab::Doc(doc) if doc.path.is_some() => {
+            Tab::Doc(doc) => {
                 if doc.capture_selections(cx)
+                    && doc.path.is_some()
                     && let Some(host) = &self.host
                 {
                     host.send(doc.selection_event("command"));
@@ -151,7 +163,6 @@ impl Workbench {
             _ => {}
         }
         cx.notify();
-        true
     }
 }
 

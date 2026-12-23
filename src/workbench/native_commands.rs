@@ -1,0 +1,124 @@
+//! Built-in commands that extensions run by their VS Code names. The host
+//! only forwards the IDs in its own list, and each one takes the same route
+//! as a shortcut or the command palette, including any question it asks.
+use super::*;
+
+fn native(id: &str) -> Option<&'static str> {
+    menus::native_id(id).or_else(|| COMMANDS.iter().find(|entry| entry.0 == id).map(|e| e.0))
+}
+
+impl Workbench {
+    pub(super) fn native_command(
+        &mut self,
+        id: &str,
+        arg: &Value,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.editor_command(id, arg, true, w, cx) {
+            return true;
+        }
+        match id {
+            "undo" | "redo" => {
+                let found = self
+                    .tabs
+                    .get(self.active)
+                    .is_some_and(|t| t.binary().is_some());
+                self.binary_action(self.active, id, false);
+                return found;
+            }
+            "workbench.action.findInFiles" if arg.is_object() => {
+                self.find_in_files(arg, w, cx);
+                return true;
+            }
+            "workbench.action.openSettings" | "workbench.action.openSettings2" => {
+                self.show_preferences(w, cx);
+                let query = arg.as_str().or_else(|| arg["query"].as_str());
+                if let Some(query) = query
+                    && let Some(Tab::Settings(page)) = self.tabs.get(self.active)
+                {
+                    let query = query.to_owned();
+                    page.filter
+                        .clone()
+                        .update(cx, |input, cx| input.set_value(query, w, cx));
+                }
+                return true;
+            }
+            _ => {}
+        }
+        let Some(id) = native(id) else {
+            return false;
+        };
+        self.command(&Cmd(id), w, cx);
+        true
+    }
+
+    /// Extensions fill in the search fields. Fields they leave out stay as
+    /// the user had them, except the search text itself.
+    fn find_in_files(&mut self, arg: &Value, w: &mut Window, cx: &mut Context<Self>) {
+        let search = &mut self.search;
+        for (key, input) in [
+            ("query", &search.query),
+            ("replace", &search.replacement),
+            ("filesToInclude", &search.include),
+            ("filesToExclude", &search.exclude),
+        ] {
+            if let Some(value) = arg[key].as_str() {
+                let value = value.to_owned();
+                input.update(cx, |input, cx| input.set_value(value, w, cx));
+            }
+        }
+        for (key, option) in [
+            ("isRegex", &mut search.regex),
+            ("isCaseSensitive", &mut search.case),
+            ("matchWholeWord", &mut search.word),
+            ("showIncludesExcludes", &mut search.filters),
+        ] {
+            if let Some(value) = arg[key].as_bool() {
+                *option = value;
+            }
+        }
+        if arg["query"].is_string() {
+            search.escaped = false;
+        }
+        if arg["replace"].is_string() {
+            search.replacing = true;
+        }
+        if arg["filesToInclude"].is_string() || arg["filesToExclude"].is_string() {
+            search.filters = true;
+        }
+        if let Some(value) = arg["useExcludeSettingsAndIgnoreFiles"].as_bool() {
+            search.ignore_excludes = !value;
+        }
+        self.show_side(Sidebar::Search, w, cx);
+        if arg["triggerSearch"] != false {
+            self.run_search(cx);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_command_the_host_forwards_has_a_native_action() {
+        let source = include_str!("../../host/src/native-commands.mjs");
+        let list = source
+            .split_once("new Set([")
+            .and_then(|(_, rest)| rest.split_once("]);"))
+            .unwrap()
+            .0;
+        let ids = list.split('\'').skip(1).step_by(2).collect::<Vec<_>>();
+        assert!(ids.len() > 60);
+        for id in &ids {
+            let native = native(id).unwrap_or_else(|| panic!("{id}"));
+            assert!(COMMANDS.iter().any(|entry| entry.0 == native), "{id}");
+        }
+        // Approvals, ports, profiles and quitting stay in the user's hands.
+        for id in ids {
+            assert!(!id.contains("trust") && !id.contains("quit") && !id.contains("Port"));
+            assert!(!id.starts_with("codeGPUI."));
+        }
+    }
+}

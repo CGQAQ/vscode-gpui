@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.340.0
+
+Add editing commands that VS Code has and this editor lacked. Undo a cursor movement, select by line, set a selection anchor, delete by word or word part, transpose letters, move selected text and step through values. Select columns from the keyboard and place cursors on every following line. Word deletion follows the stops in Code OSS’s own tests. The anchor and earlier cursor positions move with later edits.
+
+Extensions can type, paste, scroll and undo in the active editor. Requests that cross with new typing are repeated for the current text. 69 built-in workbench commands such as Close Editor, Toggle Side Bar and Find in Files now run when an extension calls them instead of failing as not found. They keep the prompts their shortcuts show.
+
+Compare every command and setting declared in the pinned sources with this editor. The [report](host/protocol/parity.md) lists each missing name, and the roadmap now orders the work by that gap.
+
 ## 0.339.0
 
 Let extensions inspect the page in an approved browser tab. A debugging session can read elements, attributes, text and comments, search with CSS selectors and return HTML through nine read-only `DOM` methods. The approval names the site, and reading stops when the tab moves to another one. Reads run apart from the page's own scripts, so a page cannot alter the results by replacing built-in functions or naming form fields after DOM properties.

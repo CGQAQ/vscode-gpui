@@ -707,6 +707,12 @@ Press **Cmd+/** on macOS or **Ctrl+/** on Windows and Linux to [toggle comments]
 
 Use the Selection menu or the Command Palette to [move, copy, sort and join lines, transform text or transpose characters](docs/line-commands.md).
 
+Press **⌘U** on macOS or **Ctrl+U** on Windows to undo the last cursor movement without changing the text. **⌘L** or **Ctrl+L** selects the current line, and pressing it again adds the next one.
+
+To select a long passage, place the cursor at one end and press **⌘K ⌘B** or **Ctrl+K Ctrl+B** to set the **selection anchor**. A blue mark shows where it is. Move to the other end, then press **⌘K ⌘K** or **Ctrl+K Ctrl+K** to select everything between. **Escape** removes the anchor.
+
+Search the Command Palette for **Delete Word**, **Move Selected Text Left** and the other [selection and cursor commands](docs/line-commands.md#cursors-and-selections).
+
 ## Navigate with the minimap
 
 Text editors show a minimap on the right. Click to center a section, drag the shaded viewport or scroll over the strip. Each split scrolls independently. Run **View: Toggle Minimap** or press **⌘K Shift+M** on macOS or **Ctrl+K Shift+M** on Windows.

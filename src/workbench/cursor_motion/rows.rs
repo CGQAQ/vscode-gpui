@@ -24,6 +24,16 @@ impl<'a> Rows<'a> {
         }
     }
 
+    /// Use display rows that will be shown instead of those laid out now.
+    pub(super) fn showing(self, rows: Option<Range<usize>>) -> Self {
+        if let Some(rows) = rows {
+            let start = self.fragment(rows.start).start;
+            let end = self.fragment(rows.end.max(rows.start + 1) - 1).end;
+            let _ = self.viewport.set(start..end);
+        }
+        self
+    }
+
     fn logical(&self, line: usize) -> Range<usize> {
         let rope = self.state.text();
         rope.line_start_offset(line)..rope.line_end_offset(line)
@@ -38,7 +48,7 @@ impl<'a> Rows<'a> {
         row.start + s.find(|c| c != ' ' && c != '\t').unwrap_or_default()
     }
 
-    fn row(&self, at: usize, trailing: bool) -> usize {
+    pub(super) fn row(&self, at: usize, trailing: bool) -> usize {
         if self.mapped {
             self.state.display_map().offset_to_display_row(at, trailing)
         } else {
@@ -46,7 +56,7 @@ impl<'a> Rows<'a> {
         }
     }
 
-    fn fragment(&self, row: usize) -> Range<usize> {
+    pub(super) fn fragment(&self, row: usize) -> Range<usize> {
         if !self.mapped {
             return self.logical(row);
         }
@@ -64,7 +74,7 @@ impl<'a> Rows<'a> {
         }
     }
 
-    fn step(&self, row: usize, down: bool) -> Option<usize> {
+    pub(super) fn step(&self, row: usize, down: bool) -> Option<usize> {
         let map = self.state.display_map();
         let count = if self.mapped {
             map.display_row_count()

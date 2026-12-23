@@ -526,6 +526,7 @@ impl Workbench {
             text,
             selection: Default::default(),
             secondary: Vec::new(),
+            marks: Default::default(),
             snippet: None,
             _subscriptions: vec![edits, changes, selection],
         })));
@@ -572,6 +573,7 @@ impl Workbench {
         }
         let conversion = crlf.is_some_and(|value| value != doc.crlf);
         doc.crlf ^= doc.eol_history.text_changed(&doc.text, &text, conversion);
+        doc.marks.shift(&doc.text, &text);
         doc.text = text;
         self.publish_change(ix, window, cx);
     }
@@ -600,6 +602,7 @@ impl Workbench {
         self.version += 1;
         doc.version = self.version;
         let moved = doc.capture_selections(cx);
+        doc.marks.edited();
         if let Some(host) = &self.host
             && doc.path.is_some()
         {

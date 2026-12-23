@@ -1442,6 +1442,12 @@ pub enum Event {
         request_id: u64,
         id: String,
     },
+    NativeCommand {
+        request_id: u64,
+        id: String,
+        #[serde(default)]
+        arg: Value,
+    },
     EditorViewCommand {
         request_id: u64,
         id: String,

@@ -121,6 +121,7 @@ impl Workbench {
                 metrics.font,
                 self.settings
                     .guides(path, language, local.map(|doc| doc.indent)),
+                self.selection_anchor(state),
             ));
         let sticky = self.sticky_layer(state, mode, metrics.font, folding, cx);
         if matches!(mode, LineNumbers::On | LineNumbers::Off) {

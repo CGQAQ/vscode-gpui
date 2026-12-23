@@ -1,8 +1,9 @@
 //! VS Code cursor commands run synchronously. Publish the final selections
 //! before acknowledging executeCommand, even for read-only provider text.
+pub(super) mod column_select;
 mod columns;
 mod rows;
-mod words;
+pub(super) mod words;
 
 use super::*;
 use gpui_kit::component::input::RopeExt;
@@ -283,11 +284,57 @@ impl Motion {
     }
 }
 
+/// Lines in one page, leaving two lines of context as Code OSS does.
+fn page(state: &EditorState) -> usize {
+    state
+        .line_height()
+        .filter(|h| *h > gpui::px(0.))
+        .map_or(1, |height| {
+            ((state.input_bounds().size.height / height) as usize)
+                .saturating_sub(2)
+                .max(1)
+        })
+}
+
 impl Workbench {
     pub(super) fn move_cursor(
         &mut self,
         id: &str,
         args: &Value,
+        from_host: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let page = self
+            .tabs
+            .get(self.active)
+            .and_then(Tab::editor)
+            .map_or(1, |editor| page(editor.read(cx)));
+        Motion::parse(id, args, page)
+            .is_some_and(|motion| self.apply_motion(motion, None, from_host, window, cx))
+    }
+
+    /// Bring the active cursor into display rows that are about to be shown.
+    pub(super) fn clamp_cursor(
+        &mut self,
+        rows: Range<usize>,
+        select: bool,
+        from_host: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let motion = Motion {
+            to: Destination::ViewOutside,
+            count: 1,
+            select,
+        };
+        self.apply_motion(motion, Some(rows), from_host, window, cx)
+    }
+
+    fn apply_motion(
+        &mut self,
+        motion: Motion,
+        shown: Option<Range<usize>>,
         from_host: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -318,17 +365,6 @@ impl Workbench {
         if state.is_composing() || state.text().len() != text.len() {
             return false;
         }
-        let page = state
-            .line_height()
-            .filter(|h| *h > gpui::px(0.))
-            .map_or(1, |height| {
-                ((state.input_bounds().size.height / height) as usize)
-                    .saturating_sub(2)
-                    .max(1)
-            });
-        let Some(motion) = Motion::parse(id, args, page) else {
-            return false;
-        };
         let separators = if matches!(motion.to, Destination::Word(_)) {
             self.settings
                 .at(path, "editor.wordSeparators", language)
@@ -343,11 +379,12 @@ impl Workbench {
             .cursor_goals
             .get(&tab_id)
             .filter(|memory| memory.version == version && memory.selections == selections);
-        let rows = Rows::new(state, text, tab_size);
-        let primary_only = matches!(
-            motion.to,
-            Destination::ViewTop | Destination::ViewBottom | Destination::ViewCenter
-        );
+        let primary_only = shown.is_some()
+            || matches!(
+                motion.to,
+                Destination::ViewTop | Destination::ViewBottom | Destination::ViewCenter
+            );
+        let rows = Rows::new(state, text, tab_size).showing(shown);
         let (next, goals): (Vec<_>, Vec<_>) = selections
             .iter()
             .take(if primary_only { 1 } else { selections.len() })

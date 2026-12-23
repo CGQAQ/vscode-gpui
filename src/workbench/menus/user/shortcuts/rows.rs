@@ -89,6 +89,8 @@ pub(in crate::workbench::menus::user) fn extra_keys(
         .into_iter()
         .filter(move |_| mac),
     )
+    .chain(editor_commands::keys(os))
+    .chain([(editor_commands::CANCEL_ANCHOR, "escape")])
 }
 
 pub(super) fn key_text(strokes: &[KeybindingKeystroke], os: OperatingSystem) -> String {

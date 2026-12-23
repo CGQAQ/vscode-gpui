@@ -25,6 +25,7 @@ pub(super) struct ProviderTab {
     _changes: gpui::Subscription,
     selection: (Pos, Pos),
     secondary: Vec<(Pos, Pos)>,
+    pub marks: document::Marks,
     _observer: gpui::Subscription,
 }
 
@@ -92,12 +93,18 @@ impl Workbench {
         let Some(Tab::Virtual(doc)) = self.tabs.get_mut(ix) else {
             return;
         };
-        let (selection, secondary) = document::selections(doc.editor.read(cx));
+        let state = doc.editor.read(cx);
+        let (selection, secondary) = document::selections(state);
         if doc.selection == selection && doc.secondary == secondary {
             return;
         }
-        doc.selection = selection;
-        doc.secondary = secondary;
+        doc.marks.moved(document::Cursors {
+            scroll: state.scroll_y_f64(),
+            selections: (
+                std::mem::replace(&mut doc.selection, selection),
+                std::mem::replace(&mut doc.secondary, secondary),
+            ),
+        });
         self.cursor_goals
             .remove(&format!("virtual:{}", doc.editor.entity_id().as_u64()));
         let event = json!({"selectionSource":self.selection_input.source(&doc.editor),"type":"virtualSelection", "uri":doc.uri, "version":doc.version,
@@ -301,6 +308,7 @@ impl Workbench {
                 version,
                 selection: Default::default(),
                 secondary: Vec::new(),
+                marks: Default::default(),
                 _observer: observer,
             })));
             self.tabs.len() - 1
@@ -421,6 +429,7 @@ impl Workbench {
             let conversion = crlf.is_some_and(|value| value != doc.crlf);
             doc.crlf ^= doc.eol_history.text_changed(&doc.text, &text, conversion);
         }
+        doc.marks.shift(&doc.text, &text);
         doc.text = text;
         self.publish_virtual_change(ix, reload, w, cx);
     }
@@ -444,6 +453,9 @@ impl Workbench {
             "version":doc.version,"dirty":doc.dirty(),"crlf":doc.crlf,"text":doc.text,"reload":reload});
         self.send(event);
         self.virtual_selection(ix, cx);
+        if let Tab::Virtual(doc) = &mut self.tabs[ix] {
+            doc.marks.edited();
+        }
         if reload.is_none() {
             self.keep_preview(ix, cx);
         }

@@ -57,6 +57,8 @@ export const probes = [
     'Verified atomic extension edit sequences, stale version rejection and grouped undo/redo across calls, EOL conversions and hidden drafts.'],
   ['editor', 'ENCODING', 'smoke.rs',
     'Verified encoding picker, legacy and BOM saves, clean reopen, dirty protection and real extension background decoding.'],
+  ['editor', 'EDITOR_COMMANDS', 'smoke/editor_commands.rs',
+    'Verified word deletion, cursor undo, line selection, the selection anchor, extension typing and scrolling, and built-in workbench commands run by an extension.'],
   ['editor', 'ENCODING_TOOLS', 'smoke.rs',
     'Verified encoded diffs, native replacement and extension search and edits with byte-exact saves.'],
   ['editor', 'EOL', 'smoke.rs',

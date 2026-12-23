@@ -1,0 +1,53 @@
+// Code OSS editor commands that run on the native text editor. The Rust
+// editor_commands module accepts the same list and checks every argument.
+export const editorCommands = new Set([
+  'type', 'default:type', 'replacePreviousChar', 'default:replacePreviousChar',
+  'compositionType', 'default:compositionType', 'compositionStart', 'default:compositionStart',
+  'compositionEnd', 'default:compositionEnd', 'paste', 'default:paste', 'cut', 'default:cut',
+  'undo', 'default:undo', 'redo', 'default:redo', 'editor.action.selectAll',
+  'deleteLeft', 'deleteRight', 'outdent', 'lineBreakInsert',
+  'deleteWordLeft', 'deleteWordStartLeft', 'deleteWordEndLeft',
+  'deleteWordRight', 'deleteWordStartRight', 'deleteWordEndRight',
+  'deleteInsideWord', 'deleteWordPartLeft', 'deleteWordPartRight',
+  'editor.action.moveCarretLeftAction', 'editor.action.moveCarretRightAction',
+  'editor.action.transposeLetters', 'editor.action.insertFinalNewLine',
+  'editor.action.inPlaceReplace.up', 'editor.action.inPlaceReplace.down',
+  'editorScroll', 'scrollLineUp', 'scrollLineDown', 'scrollPageUp', 'scrollPageDown',
+  'scrollEditorTop', 'scrollEditorBottom', 'scrollLeft', 'scrollRight', 'revealLine',
+  'cursorUndo', 'cursorRedo', 'expandLineSelection', 'cancelSelection', 'setSelection',
+  'editor.action.setSelectionAnchor', 'editor.action.goToSelectionAnchor',
+  'editor.action.selectFromAnchorToCursor', 'editor.action.cancelSelectionAnchor',
+  'cursorColumnSelectLeft', 'cursorColumnSelectRight', 'cursorColumnSelectUp',
+  'cursorColumnSelectDown', 'cursorColumnSelectPageUp', 'cursorColumnSelectPageDown',
+]);
+const typing = new Set(['type', 'replacePreviousChar', 'compositionType', 'paste']);
+
+/** Reject arguments that Code OSS would, instead of quietly doing nothing. */
+export function editorArguments(id, args) {
+  const base = id.replace(/^default:/, '');
+  const value = args ?? {};
+  if (typeof value !== 'object') throw new Error(`Illegal argument for ${id}.`);
+  if (typing.has(base) && typeof value.text !== 'string') throw new Error(`${id} needs a text argument.`);
+  if (base === 'editorScroll' && typeof value.to !== 'string') throw new Error('editorScroll needs a direction in "to".');
+  if (base === 'revealLine' && !['number', 'string'].includes(typeof value.lineNumber)) {
+    throw new Error('revealLine needs a lineNumber.');
+  }
+  return value;
+}
+
+/** Run a command on the native editor that currently shows the document. */
+export async function editorCommand(id, args, { active, request }) {
+  const value = editorArguments(id, args);
+  // The user may type while an extension's request is on its way. Native
+  // sends the newer text first, so one more attempt sees the current version.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const doc = active();
+    if (!doc?.path && !doc?.uri) return request({ type: 'nativeCommand', id, arg: value });
+    const { version } = doc;
+    const { ok } = await request({
+      type: 'editorCommand', command: id, args: value, path: doc.path, tabId: doc.tabId,
+      uri: doc.uri?.toString(), model: doc.model, version,
+    });
+    if (ok || (active() === doc && doc.version === version)) return;
+  }
+}
