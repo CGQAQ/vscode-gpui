@@ -91,6 +91,7 @@ pub(super) fn section_view(
     cx: &mut Context<Workbench>,
 ) -> Div {
     let colors = theme::palette(cx);
+    let mono = fonts::mono(cx);
     let lines = lines(info);
     let copy = lines
         .iter()
@@ -129,7 +130,7 @@ pub(super) fn section_view(
                     .gap(px(3.))
                     .text_size(px(12.))
                     .line_height(px(17.))
-                    .children(lines.into_iter().map(|line| {
+                    .children(lines.into_iter().map(move |line| {
                         let row = div()
                             .flex_shrink_0()
                             .w_full()
@@ -140,7 +141,7 @@ pub(super) fn section_view(
                                 .text_color(rgb(0xf48771)),
                             Style::Body => row,
                             Style::Detail => row.text_color(rgb(colors.dim)),
-                            Style::Trace => row.font_family("Menlo").text_size(px(11.)),
+                            Style::Trace => row.font_family(mono.clone()).text_size(px(11.)),
                             Style::Warning => row.text_color(rgb(0xcca700)),
                         };
                         row.child(line.text)

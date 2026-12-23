@@ -176,7 +176,13 @@ impl Workbench {
                         .child(navigation(true, cx)),
                 )
             })
-            .child(div().min_w_0().flex_1().font_family("Menlo").child(code));
+            .child(
+                div()
+                    .min_w_0()
+                    .flex_1()
+                    .font_family(fonts::mono(cx))
+                    .child(code),
+            );
         col()
             .id(("parameter-hints", session))
             .occlude()

@@ -12,6 +12,7 @@
         "editor-font-family": "Menlo, Consolas, monospace",
         "editor-font-size": "13px",
         "editor-font-weight": "400",
+        "editor-font-feature-settings": "\"liga\" off, \"calt\" off",
         "editor-selectionBackground": "#264f78",
         "sideBar-background": "#181818",
         "panel-border": "#2b2b2b",
@@ -38,7 +39,7 @@
     function apply() {
         const root = document.documentElement.style;
         for (const key of keys) root.removeProperty("--vscode-" + key);
-        const vars = { ...defaults };
+        const vars = { ...defaults, ...current.fonts };
         for (const [key, value] of Object.entries(current.colors)) {
             vars[key.replaceAll(".", "-")] = value;
         }

@@ -176,7 +176,7 @@ impl Workbench {
                         .p(px(8.))
                         .rounded(px(3.))
                         .bg(rgb(colors.editor))
-                        .font_family("Menlo")
+                        .font_family(fonts::mono(cx))
                         .text_size(px(12.))
                         .child(command),
                 );
@@ -290,7 +290,7 @@ impl Workbench {
             )
             .with_horizontal_sizing_behavior(ListHorizontalSizingBehavior::Unconstrained)
             .track_scroll(&tasks.scroll)
-            .font_family("Menlo")
+            .font_family(fonts::mono(cx))
             .text_size(px(12.))
             .line_height(px(18.))
             .flex_1()

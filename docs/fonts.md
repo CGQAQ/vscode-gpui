@@ -1,0 +1,68 @@
+# Fonts
+
+Choose the font, its weight and its size for every place that shows code. Open Settings and search for **font**.
+
+## Choose a font
+
+`editor.fontFamily` is a list of names, separated by commas. Put quotes around a name that contains a comma. The first font that is installed is used. The others fill in characters that it lacks.
+
+```json
+{
+  "editor.fontFamily": "'Cascadia Code', Consolas, monospace",
+  "[markdown]": { "editor.fontFamily": "Georgia" }
+}
+```
+
+Terminals, the Debug Console and notebooks follow the editor unless you give them a font of their own.
+
+Web pages that extensions show get the editor's font through `--vscode-editor-font-family` and similar variables.
+
+After you install a font, restart Code GPUI to use it.
+
+## Join letters
+
+Some fonts draw `=>` or `!=` as one sign. Set `editor.fontLigatures` to `true` to see it. To choose single features of a font, list them as in CSS:
+
+```json
+"editor.fontLigatures": "'calt' off, 'ss01', 'zero'"
+```
+
+Terminals have their own setting, `terminal.integrated.fontLigatures.enabled`.
+
+## Zoom with the mouse wheel
+
+Turn on `editor.mouseWheelZoom`, then hold Ctrl and turn the wheel to resize the text of all editors in the window. On macOS, hold Command.
+
+With `terminal.integrated.mouseWheelZoom` the same works in terminals. This changes `terminal.integrated.fontSize`, so the size stays after a restart. **Terminal: Increase Font Size**, **Decrease Font Size** and **Reset Font Size** do it from the Command Palette.
+
+## Settings
+
+Sizes are in pixels.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `editor.fontFamily` | Consolas, Menlo or Droid Sans Mono | Font of editors |
+| `editor.fontSize`, `editor.lineHeight` | `13`, `0` | See [text and line numbers](../README.md#adjust-editor-text-and-line-numbers) |
+| `editor.fontWeight` | `normal` | `bold` or a number from 100 to 900 |
+| `editor.fontVariations` | `false` | A weight of a variable font, such as `'wght' 450` |
+| `editor.codeLensFontFamily` | empty | Font of the links above code. Empty means the font of the window. |
+| `editor.codeLensFontSize` | `0` | Their size. With 0 it is 90% of the editor's. |
+| `terminal.integrated.fontFamily`, `fontSize` | empty, `13` | Font and size of terminals |
+| `terminal.integrated.lineHeight` | `1` | Row height, as a multiple of the font's |
+| `terminal.integrated.fontWeight`, `fontWeightBold` | `normal`, `bold` | Weight of usual and of bold text |
+| `terminal.integrated.fontLigatures.featureSettings` | `"calt" on` | Features that are on when ligatures are |
+| `debug.console.fontFamily`, `fontSize`, `lineHeight` | `default`, `12`, `0` | Debug Console |
+| `notebook.output.fontFamily`, `fontSize`, `lineHeight` | empty, `0`, `0` | Text that a cell prints. A row height below 9 is a multiple. |
+| `notebook.markup.fontFamily`, `fontSize` | empty, `0` | Formatted text that a cell prints. With 0 its size is 120% of the editor's. |
+| `notebook.markdown.lineHeight` | `0` | Row height of that text |
+| `scm.inputFontFamily`, `scm.inputFontSize` | `default`, `13` | Commit messages. `editor` means the font of the editor. |
+
+The `editor` settings can differ by language.
+
+## Limits
+
+- `editor.letterSpacing` has no effect.
+- Of the axes of a variable font, only the weight can change.
+- Inlay hints and grey suggestions have the font and size of the code next to them.
+- Comparisons and results in a Search Editor keep a size of 13 px.
+- Markdown cells of a notebook show their source, so they use the editor's font.

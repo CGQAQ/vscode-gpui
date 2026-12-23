@@ -4,16 +4,6 @@ use gpui::{Div, Stateful, div, px, rgb};
 use gpui_kit::component::input::{Editor, Enter, RopeExt};
 use preview::Output;
 
-fn plain(text: SharedString) -> Div {
-    div()
-        .font_family(if cfg!(target_os = "macos") {
-            "Menlo"
-        } else {
-            "monospace"
-        })
-        .child(text)
-}
-
 fn row() -> Div {
     div().flex().items_center()
 }
@@ -175,7 +165,10 @@ impl Notebook {
                 };
                 let stop = if multiple { running } else { cell.running };
                 let handle = cell.handle;
-                let metrics = app.metrics(self.path.as_deref(), &cell.language);
+                let path = self.path.as_deref();
+                let metrics = app.metrics(path, &cell.language);
+                let printed = app.settings.output_font(metrics, cx);
+                let markup = app.settings.markup_font(metrics, cx);
                 let lines = cell.editor.read(cx).text().lines_len().clamp(2, 18);
                 let caption = if cell.markup {
                     "Markdown"
@@ -277,6 +270,7 @@ impl Notebook {
                                     .appearance(false)
                                     .bordered(false)
                                     .size_full()
+                                    .font(app.settings.editor_font(path, &cell.language, cx))
                                     .text_size(px(metrics.font))
                                     .line_height(px(metrics.height))
                                     .text_color(rgb(colors.text)),
@@ -298,15 +292,14 @@ impl Notebook {
                                     .overflow_y_scroll()
                                     .px(px(11.))
                                     .py(px(9.))
-                                    .text_size(px(13.))
-                                    .line_height(px(19.))
                                     .text_color(rgb(if cell.success == Some(false) {
                                         0xf48771
                                     } else {
                                         colors.text
                                     }))
                                     .when(cell.rendered.is_empty(), |column| {
-                                        column.child(plain(cell.output.clone().into()))
+                                        let text = SharedString::from(cell.output.clone());
+                                        column.child(printed.clone().style(div()).child(text))
                                     })
                                     .children(cell.rendered.iter().enumerate().map(
                                         |(index, part)| {
@@ -318,10 +311,14 @@ impl Notebook {
                                                     .child(browser.panel.element());
                                             }
                                             match part {
-                                                Output::Text(text) => plain(text.clone()),
-                                                Output::Markdown(text) => {
-                                                    div().py(px(4.)).child(text.styled())
+                                                Output::Text(text) => {
+                                                    printed.clone().style(div()).child(text.clone())
                                                 }
+                                                Output::Markdown(text) => markup
+                                                    .clone()
+                                                    .style(div())
+                                                    .py(px(4.))
+                                                    .child(text.styled()),
                                                 Output::Raster(raster) => {
                                                     let scale = (720. / raster.width)
                                                         .min(280. / raster.height)

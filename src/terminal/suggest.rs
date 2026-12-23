@@ -372,9 +372,11 @@ impl Terminal {
         let palette = crate::theme::palette(cx);
         let (row, col) = screen.cursor_position();
         let (height, width) = screen.size();
-        let available = self.advance * f32::from(width);
+        let cell = self.look.cell;
+        let line = f32::from(cell.height);
+        let available = cell.width * f32::from(width);
         let w = available.min(px(440.));
-        let left = (self.advance * f32::from(col)).min(available - w);
+        let left = (cell.width * f32::from(col)).min(available - w);
         let above = row > height / 2;
         let room = if above {
             row
@@ -382,14 +384,14 @@ impl Terminal {
             height.saturating_sub(row + 1)
         };
         let docs = !current.documentation.is_empty() && room > 3;
-        let capacity = (usize::from(room) * LINE as usize / 22).saturating_sub(usize::from(docs));
+        let capacity = ((f32::from(room) * line / 22.) as usize).saturating_sub(usize::from(docs));
         let count = state.items.len().min(capacity.clamp(1, 6));
         let start = (state.index / count) * count;
         let visible = count.min(state.items.len() - start);
         let y = if above {
-            (f32::from(row) * LINE - (visible + usize::from(docs)) as f32 * 22. - 2.).max(0.)
+            (f32::from(row) * line - (visible + usize::from(docs)) as f32 * 22. - 2.).max(0.)
         } else {
-            f32::from(row + 1) * LINE
+            f32::from(row + 1) * line
         };
         let mut panel = div()
             .absolute()
@@ -448,7 +450,7 @@ impl Terminal {
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .font_family(FONT)
+                            .font(self.look.font.clone())
                             .child(item.label.clone()),
                     )
                     .child(div().truncate().child(detail))

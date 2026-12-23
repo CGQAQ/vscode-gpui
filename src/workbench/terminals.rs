@@ -12,6 +12,10 @@ pub(super) mod editor;
 mod layout;
 pub(super) mod profiles;
 pub(super) use layout::Id;
+
+pub(super) const ZOOM_IN: &str = "workbench.action.terminal.fontZoomIn";
+pub(super) const ZOOM_OUT: &str = "workbench.action.terminal.fontZoomOut";
+pub(super) const ZOOM_RESET: &str = "workbench.action.terminal.fontZoomReset";
 use layout::Layout;
 
 #[derive(Clone, Copy)]
@@ -241,7 +245,11 @@ impl Workbench {
             .settings
             .get("terminal.integrated.drawBoldTextInBrightColors", "")
             != false;
-        term.update(cx, |term, cx| term.set_bright_bold(enabled, cx));
+        let look = self.settings.terminal_look(cx);
+        term.update(cx, |term, cx| {
+            term.set_bright_bold(enabled, cx);
+            term.set_look(look, cx);
+        });
     }
 
     pub(super) fn configure_terminals(&self, cx: &mut Context<Self>) {
@@ -313,6 +321,16 @@ impl Workbench {
         Some(&self.terminals.panes.get(&id)?.terminal)
     }
 
+    pub(super) fn terminal_zoom(&self, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
+        let on = self.settings.get("terminal.integrated.mouseWheelZoom", "") == true;
+        on.then(|| {
+            let owner = cx.weak_entity();
+            typography::wheel_zoom(self.wheel_rest.clone(), move |steps, cx| {
+                let _ = owner.update(cx, |app, cx| app.zoom_terminals(Some(steps), cx));
+            })
+        })
+    }
+
     pub(super) fn terminal_view(&self, cx: &mut Context<Self>) -> Div {
         let colors = crate::theme::palette(cx);
         let visible = self.terminals.layout.visible();
@@ -342,7 +360,8 @@ impl Workbench {
                             this.show_bottom(Bottom::Terminal, w, cx);
                         }
                     }))
-                    .child(self.terminals.panes[&id].terminal.clone()),
+                    .child(self.terminals.panes[&id].terminal.clone())
+                    .children(self.terminal_zoom(cx)),
             );
         }
         let mut offset = 0.;

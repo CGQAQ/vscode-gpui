@@ -1,6 +1,7 @@
 //! Lay out the enclosing scopes against the editor's actual visual rows.
 use super::*;
 use document::LineNumbers;
+use fonts::Letters;
 use gpui::{AnyElement, App, AvailableSpace, Bounds, Pixels, StyledText, canvas, point, size};
 use gpui_kit::component::{
     ActiveTheme,
@@ -104,7 +105,7 @@ impl Workbench {
         &self,
         state: &Entity<EditorState>,
         mode: LineNumbers,
-        font: f32,
+        letters: &Letters,
         folding: bool,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
@@ -116,6 +117,7 @@ impl Workbench {
             .session;
         let owner = cx.weak_entity();
         let target = state.entity_id();
+        let letters = letters.clone();
         Some(
             canvas(
                 move |_, window, cx| {
@@ -171,8 +173,8 @@ impl Workbench {
                         .w(area.size.width)
                         .h(total)
                         .overflow_hidden()
-                        .font_family(cx.theme().mono_font_family.clone())
-                        .text_size(px(font))
+                        .font(letters.font.clone())
+                        .text_size(letters.size)
                         .line_height(height)
                         .text_color(rgb(colors.editor_text))
                         .bg(rgb(colors.editor))

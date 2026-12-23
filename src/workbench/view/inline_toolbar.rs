@@ -4,10 +4,7 @@ use super::*;
 use gpui::{AnyElement, App, AvailableSpace, Bounds, Pixels, Point, canvas, deferred, point, size};
 use gpui_kit::{
     base::POPUP_PRIORITY,
-    component::{
-        ActiveTheme,
-        input::{EditorMode, InputModeKind},
-    },
+    component::input::{EditorMode, InputModeKind},
 };
 use host::InlineAction;
 
@@ -101,13 +98,15 @@ impl Workbench {
             return true;
         }
         let system = cx.text_system();
-        let font = system.resolve_font(&gpui::font(cx.theme().mono_font_family.clone()));
-        let font_size = self
+        let doc = self
             .editor_index(&editor)
-            .and_then(|ix| self.tabs[ix].doc())
-            .map(|doc| px(self.metrics(doc.path.as_deref(), doc.language()).font))
-            .unwrap_or(cx.theme().mono_font_size);
-        let cell = system.ch_advance(font, font_size).unwrap_or(px(8.));
+            .and_then(|ix| self.tabs[ix].doc());
+        let letters = match doc {
+            Some(doc) => self.letters(doc.path.as_deref(), doc.language(), cx),
+            None => self.letters(None, "", cx),
+        };
+        let font = system.resolve_font(&letters.font);
+        let cell = system.ch_advance(font, letters.size).unwrap_or(px(8.));
         !text.is_empty() && (x..=x + cell * text.chars().count() as f32).contains(&pointer.x)
     }
 

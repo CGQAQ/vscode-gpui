@@ -9,7 +9,8 @@ import { appendShortcuts, decodeShortcuts, encodeShortcuts, shortcutRows } from 
 // No free-form strings, environment, paths, executable settings or workspaces.
 const toggles = new Set([
   'editor.insertSpaces', 'editor.detectIndentation', 'editor.comments.insertSpace',
-  'editor.comments.ignoreEmptyLines', 'editor.guides.indentation', 'editor.guides.highlightActiveBracketPair',
+  'editor.comments.ignoreEmptyLines', 'editor.mouseWheelZoom', 'terminal.integrated.mouseWheelZoom',
+  'terminal.integrated.fontLigatures.enabled', 'editor.guides.indentation', 'editor.guides.highlightActiveBracketPair',
   'editor.bracketPairColorization.enabled', 'editor.bracketPairColorization.independentColorPoolPerBracketType',
   'editor.occurrencesHighlightFromAllProviders', 'editor.formatOnSave', 'editor.formatOnPaste',
   'editor.codeActions.triggerOnFocusChange', 'files.autoSaveWorkspaceFilesOnly', 'files.autoSaveWhenNoErrors',
@@ -63,7 +64,11 @@ const toggles = new Set([
   'outline.showTypeParameters',
 ]);
 const ranges = new Map([
-  ['editor.fontSize', [6, 100]], ['editor.tabSize', [1, 64]], ['editor.lineHeight', [0, 150]],
+  ['editor.fontSize', [6, 100]], ['editor.codeLensFontSize', [0, 100]], ['terminal.integrated.fontSize', [6, 100]],
+  ['debug.console.fontSize', [1, 100]], ['debug.console.lineHeight', [0, 100]], ['scm.inputFontSize', [6, 100]],
+  ['notebook.output.fontSize', [0, 100]], ['notebook.output.lineHeight', [0, 100]],
+  ['notebook.markup.fontSize', [0, 100]], ['notebook.markdown.lineHeight', [0, 100]],
+  ['editor.tabSize', [1, 64]], ['editor.lineHeight', [0, 150]],
   ['workbench.editor.tabSizingFixedMinWidth', [38, 2000]], ['workbench.editor.tabSizingFixedMaxWidth', [38, 2000]],
   ['workbench.editor.limit.value', [1, 1000]],
   ['explorer.openEditors.visible', [1, 1000]], ['explorer.openEditors.minVisible', [0, 100]],
@@ -72,7 +77,10 @@ const ranges = new Map([
   ['editor.quickSuggestionsDelay', [0, 60000]], ['editor.suggestFontSize', [0, 1000]], ['editor.suggestLineHeight', [0, 1000]],
   ['editor.occurrencesHighlightDelay', [0, 10000]], ['editor.wordWrapColumn', [1, 1000]],
 ]);
+const weights = ['normal', 'bold', ...[1, 2, 3, 4, 5, 6, 7, 8, 9].flatMap(n => [n * 100, String(n * 100)])];
 const variants = new Map([
+  ['editor.fontWeight', weights], ['terminal.integrated.fontWeight', weights], ['terminal.integrated.fontWeightBold', weights],
+  ['editor.fontLigatures', [true, false]], ['editor.fontVariations', [true, false]],
   ['editor.lineNumbers', ['off', 'on', 'relative', 'interval']],
   ['editor.formatOnSaveMode', ['file', 'modifications', 'modificationsIfAvailable']],
   ['files.autoSave', ['off', 'afterDelay', 'onFocusChange', 'onWindowChange']],

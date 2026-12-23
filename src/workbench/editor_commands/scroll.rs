@@ -2,7 +2,7 @@
 //! no smooth animation to wait for.
 use super::super::*;
 use gpui::px;
-use gpui_kit::component::{ActiveTheme, input::RopeExt};
+use gpui_kit::component::input::RopeExt;
 use std::ops::Range;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -140,10 +140,8 @@ impl Workbench {
                     tab.doc().map_or("", |doc| doc.language()).to_owned(),
                 ),
             };
-            let system = window.text_system();
-            let face = system.resolve_font(&gpui::font(cx.theme().mono_font_family.clone()));
-            let font = self.metrics(path.as_deref(), &language).font;
-            let step = system.layout_width(face, px(font), 'n') * scroll.value as f32;
+            let letters = self.letters(path.as_deref(), &language, cx);
+            let step = letters.width('n', window) * scroll.value as f32;
             let mut offset = state.scroll_offset();
             offset.x = (offset.x + if scroll.back { step } else { -step }).min(px(0.));
             editor.update(cx, |state, cx| state.set_scroll_offset(offset, cx));

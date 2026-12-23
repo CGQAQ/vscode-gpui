@@ -43,6 +43,8 @@ impl Workbench {
         if selected.id != active.id || !self.themes.contains(selected) {
             selected.apply(cx);
         }
+        // A theme that switches between light and dark brings its own font.
+        self.refresh_fonts(cx);
         self.themes = themes;
     }
 }

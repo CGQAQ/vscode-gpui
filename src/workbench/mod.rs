@@ -37,6 +37,7 @@ mod file_decorations;
 mod file_icons;
 mod files;
 mod folding;
+mod fonts;
 pub(crate) mod frame;
 mod gallery;
 mod group_merge;
@@ -1431,6 +1432,9 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Terminal: Toggle Find Regular Expression",
         "",
     ),
+    (terminals::ZOOM_IN, "Terminal: Increase Font Size", ""),
+    (terminals::ZOOM_OUT, "Terminal: Decrease Font Size", ""),
+    (terminals::ZOOM_RESET, "Terminal: Reset Font Size", ""),
     ("terminal", "View: Toggle Terminal", "ctrl-\u{60}"),
     ("panel", "View: Toggle Panel", "cmd-j"),
     (
@@ -2769,6 +2773,8 @@ pub struct Workbench {
     line_break: Option<(gpui::EntityId, usize)>,
     typing: typing::Typing,
     cursor_blink: view::cursor_layer::Blink,
+    /// What a trackpad moved that is not yet a step of zoom.
+    wheel_rest: std::rc::Rc<std::cell::Cell<f32>>,
     // Set while the workbench itself sends a key to an editor.
     sends_key: std::rc::Rc<std::cell::Cell<bool>>,
     problems: Vec<host::Problem>,
@@ -2958,6 +2964,7 @@ impl Workbench {
             language_rules: Default::default(),
             typing: Default::default(),
             cursor_blink: Default::default(),
+            wheel_rest: Default::default(),
             line_break: None,
             sends_key: Default::default(),
             problems: vec![],
@@ -3434,6 +3441,9 @@ impl Workbench {
             terminals::editor::NEW => self.new_terminal_editor(None, window, cx),
             terminals::editor::SIDE => self.new_terminal_editor(Some(-2), window, cx),
             terminals::profiles::SELECT => self.choose_shell_profile(true, window, cx),
+            terminals::ZOOM_IN => self.zoom_terminals(Some(1), cx),
+            terminals::ZOOM_OUT => self.zoom_terminals(Some(-1), cx),
+            terminals::ZOOM_RESET => self.zoom_terminals(None, cx),
             id if id.starts_with("workbench.action.terminal.") => {
                 self.terminal_command(id, window, cx)
             }

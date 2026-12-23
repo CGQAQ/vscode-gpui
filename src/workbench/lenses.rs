@@ -49,6 +49,8 @@ impl Session {
 #[derive(Default, PartialEq, Eq)]
 struct EditorSpacers {
     above: Option<Rc<[usize]>>,
+    /// How many rows a lens needs.
+    height: usize,
     below: Vec<(usize, usize)>,
 }
 
@@ -61,7 +63,7 @@ impl EditorSpacers {
             .unwrap_or_default()
             .iter()
             .filter(|&line| lines.contains(line))
-            .map(|&line| Spacer::above(line, 1))
+            .map(|&line| Spacer::above(line, self.height))
             .chain(
                 self.below
                     .iter()
@@ -199,17 +201,18 @@ impl Workbench {
                 Tab::Virtual(doc) => &doc.editor,
                 _ => continue,
             };
-            let above = self
-                .lenses
-                .visible
-                .iter()
-                .find(|s| s.editor == *editor)
-                .and_then(|s| s.lines.clone());
+            let session = (self.lenses.visible.iter()).find(|s| s.editor == *editor);
+            let above = session.and_then(|s| s.lines.clone());
+            let height = session.map_or(1, |s| self.lens_height(Some(&s.path), &s.language, cx));
             let below = self.editor_gaps(editor, cx);
             if above.is_none() && below.is_empty() {
                 continue;
             }
-            let layout = EditorSpacers { above, below };
+            let layout = EditorSpacers {
+                above,
+                height,
+                below,
+            };
             let provider = match previous.remove(editor) {
                 Some(old) if *old == layout => old,
                 _ => {
@@ -228,6 +231,13 @@ impl Workbench {
         }
     }
 
+    /// How many rows of an editor its lenses need.
+    fn lens_height(&self, path: Option<&Path>, language: &str, cx: &App) -> usize {
+        let metrics = self.metrics(path, language);
+        let (_, size) = self.settings.lens_font(path, language, metrics.font, cx);
+        ((size * 1.1 / metrics.height).ceil() as usize).max(1)
+    }
+
     pub(super) fn lens_layer(
         &self,
         doc: &Document,
@@ -242,6 +252,10 @@ impl Workbench {
         let rows = session.rows.clone();
         let editor = doc.editor.clone();
         let owner = cx.weak_entity();
+        let (path, language) = (doc.path.as_deref(), doc.language());
+        let editor_size = self.metrics(path, language).font;
+        let (font, text_size) = (self.settings).lens_font(path, language, editor_size, cx);
+        let rows_needed = self.lens_height(path, language, cx) as f32;
         // The canvas follows Editor in prepaint order. Read this frame's
         // row geometry after wrapping, folding and scrolling have been applied.
         Some(
@@ -253,6 +267,7 @@ impl Workbench {
                     let Some(height) = state.line_height() else {
                         return vec![];
                     };
+                    let height = height * rows_needed;
                     let mut elements = Vec::new();
                     for (&line, actions) in rows.iter() {
                         let Some(row) = state.row_bounds(line) else {
@@ -288,7 +303,8 @@ impl Workbench {
                                 .flex()
                                 .items_center()
                                 .gap(px(6.))
-                                .text_size(px(11.))
+                                .text_size(px(text_size))
+                                .when_some(font.clone(), |row, font| row.font(font))
                                 .line_height(height)
                                 .text_color(rgb(colors.dim))
                                 .w(width)
@@ -380,6 +396,7 @@ mod tests {
     fn lenses_and_comment_blocks_can_share_a_line_and_refresh_independently() {
         let mut layout = EditorSpacers {
             above: Some(Rc::from([1, 2, 3])),
+            height: 1,
             below: vec![(0, 4), (1, 6), (2, 0), (3, 2)],
         };
         assert_eq!(
@@ -394,7 +411,8 @@ mod tests {
         assert_eq!(layout.in_lines(1..3), [Spacer::below(1, 6)]);
         layout.above = Some(Rc::from([1]));
         layout.below.clear();
-        assert_eq!(layout.in_lines(0..2), [Spacer::above(1, 1)]);
+        layout.height = 2;
+        assert_eq!(layout.in_lines(0..2), [Spacer::above(1, 2)]);
         assert!(layout.in_lines(0..1).is_empty());
     }
 }

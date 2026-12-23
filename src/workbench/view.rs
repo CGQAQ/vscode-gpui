@@ -1713,7 +1713,9 @@ impl Workbench {
                     .child(div().flex_1().min_h_0().child(editor.view(cx)))
             }
             Tab::Notebook(book) => area.child(book.render(self, width, cx)),
-            Tab::Terminal(page) => area.children(self.editor_terminal(page).cloned()),
+            Tab::Terminal(page) => area
+                .children(self.editor_terminal(page).cloned())
+                .children(self.terminal_zoom(cx)),
             Tab::Browser(page) => {
                 let mut bar = row()
                     .flex_shrink_0()
@@ -2301,7 +2303,7 @@ impl Workbench {
                             .appearance(false)
                             .bordered(false)
                             .size_full()
-                            .font_family("Menlo")
+                            .font_family(fonts::mono(cx))
                             .text_color(rgb(colors.text))
                             .text_size(px(12.))
                             .line_height(px(18.)),

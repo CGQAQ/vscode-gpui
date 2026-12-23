@@ -413,7 +413,7 @@ impl Workbench {
             .text_color(rgb(look.text))
             .text_size(px(metrics.font))
             .line_height(px(metrics.height))
-            .font_family(cx.theme().mono_font_family.clone())
+            .font(self.suggestion_font(cx))
             .shadow_lg()
             .on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default())
             .on_mouse_down_out(
@@ -470,7 +470,7 @@ impl Workbench {
         let model = self.completion.model()?;
         let metrics = self.suggestion_metrics();
         let system = window.text_system();
-        let face = system.resolve_font(&gpui::font(cx.theme().mono_font_family.clone()));
+        let face = system.resolve_font(&self.suggestion_font(cx));
         let letter = |size: f32| {
             system
                 .ch_advance(face, px(size))

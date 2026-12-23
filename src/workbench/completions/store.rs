@@ -144,7 +144,14 @@ impl Workbench {
         }
     }
 
-    /// The font and row height of the list.
+    /// The list has the font of the editor behind it.
+    pub(in crate::workbench) fn suggestion_font(&self, cx: &App) -> gpui::Font {
+        let doc = self.tabs.get(self.active).and_then(Tab::doc);
+        let (path, language) = doc.map_or((None, ""), |doc| (doc.path.as_deref(), doc.language()));
+        self.settings.editor_font(path, language, cx)
+    }
+
+    /// The font size and row height of the list.
     pub(in crate::workbench) fn suggestion_metrics(&self) -> typography::Metrics {
         let doc = self.tabs.get(self.active).and_then(Tab::doc);
         let (path, language) = doc.map_or((None, ""), |doc| (doc.path.as_deref(), doc.language()));

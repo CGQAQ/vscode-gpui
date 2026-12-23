@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.354.0
+
+Choose the font of your code. `editor.fontFamily` takes a list of names, and the first one that is installed is used. Set a weight, turn on ligatures, or give a language a font of its own. The [fonts guide](docs/fonts.md) lists all settings.
+
+Terminals, the Debug Console, notebook output, links above code and commit messages can have their own font and size. Until you choose one, those that show code use the font of the editor.
+
+Turn on `editor.mouseWheelZoom` to change the text size with Ctrl and the mouse wheel. Terminals have a setting for that too, and three commands to change their size.
+
+Rows in terminals are now as high as the font, so more of them fit. Set `terminal.integrated.lineHeight` to 1.2 for about the same distance as before. On Windows, code in the Debug Console, notebook output and error details no longer has letters of different widths.
+
 ## 0.353.0
 
 Brackets now have a color for their depth, and a bracket without a partner is red. The pair at the cursor is marked. This also works for scripts inside HTML, code blocks in Markdown, notebook cells and editors in their own window.

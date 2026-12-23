@@ -3,6 +3,7 @@
 //! line, with the character under a block in the opposite color.
 use super::*;
 use document::CursorStyle;
+use fonts::Letters;
 use gpui::{
     App, BorderStyle, Bounds, ContentMask, Hsla, Pixels, TextAlign, TextRun, canvas, fill, outline,
     point, rgba, size,
@@ -150,13 +151,13 @@ pub(super) fn hide_native(
 pub(super) fn layer(
     state: &Entity<EditorState>,
     shape: Shape,
-    font: f32,
+    letters: &Letters,
     blink: &Blink,
 ) -> Option<impl IntoElement + use<>> {
     if shape.is_native() {
         return None;
     }
-    let (state, blink) = (state.clone(), blink.clone());
+    let (state, letters, blink) = (state.clone(), letters.clone(), blink.clone());
     Some(
         canvas(
             |_, _, _| (),
@@ -173,7 +174,7 @@ pub(super) fn layer(
                 if !blink.visible(state.entity_id(), editor) && !steady {
                     return;
                 }
-                let Some(layout) = guide_layer::Layout::new(editor, font, w, cx) else {
+                let Some(layout) = guide_layer::Layout::new(editor, &letters, w) else {
                     return;
                 };
                 let color = theme::ink(cx, "editorCursor.foreground", 0xaeafadff, 0x000000ff);
@@ -183,7 +184,6 @@ pub(super) fn layer(
                     opposite(color),
                     opposite(color),
                 );
-                let face = gpui::font(cx.theme().mono_font_family.clone());
                 let mut cursors = Vec::new();
                 for (range, reversed) in editor.selections() {
                     let caret = if reversed { range.start } else { range.end };
@@ -211,7 +211,7 @@ pub(super) fn layer(
                             }
                             let run = TextRun {
                                 len: text.len(),
-                                font: face.clone(),
+                                font: letters.font.clone(),
                                 color: rgba(under).into(),
                                 background_color: None,
                                 underline: None,
@@ -219,7 +219,7 @@ pub(super) fn layer(
                             };
                             let line =
                                 w.text_system()
-                                    .shape_line(text.into(), px(font), &[run], None);
+                                    .shape_line(text.into(), letters.size, &[run], None);
                             w.with_content_mask(Some(ContentMask { bounds: shown }), |w| {
                                 let _ = line.paint(
                                     bounds.origin,

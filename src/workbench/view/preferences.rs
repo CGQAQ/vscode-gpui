@@ -1165,6 +1165,63 @@ const SETTINGS: &[Setting] = &[
         values: &["13", "12", "14", "16", "18", "20", "24"],
     },
     Setting {
+        key: "editor.fontWeight",
+        title: "Editor · Font Weight",
+        help: "How bold text is, from 100 to 900. The font needs such a style.",
+        values: &[
+            "normal", "bold", "\"100\"", "\"200\"", "\"300\"", "\"400\"", "\"500\"", "\"600\"",
+            "\"700\"", "\"800\"", "\"900\"",
+        ],
+    },
+    Setting {
+        key: "editor.fontLigatures",
+        title: "Editor · Font Ligatures",
+        help: "Join letters such as => into one sign if the font has it. Use settings.json for single font features.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "editor.fontVariations",
+        title: "Editor · Font Variations",
+        help: "For a variable font. Use settings.json for a weight such as 'wght' 450.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "editor.mouseWheelZoom",
+        title: "Editor · Mouse Wheel Zoom",
+        help: "Change the text size with the mouse wheel while holding Ctrl or Cmd.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "terminal.integrated.fontWeight",
+        title: "Terminal · Font Weight",
+        help: "How bold usual text is in terminals, from 100 to 900.",
+        values: &[
+            "normal", "bold", "\"100\"", "\"200\"", "\"300\"", "\"400\"", "\"500\"", "\"600\"",
+            "\"700\"", "\"800\"", "\"900\"",
+        ],
+    },
+    Setting {
+        key: "terminal.integrated.fontWeightBold",
+        title: "Terminal · Font Weight Bold",
+        help: "How bold bold text is in terminals, from 100 to 900.",
+        values: &[
+            "bold", "normal", "\"100\"", "\"200\"", "\"300\"", "\"400\"", "\"500\"", "\"600\"",
+            "\"700\"", "\"800\"", "\"900\"",
+        ],
+    },
+    Setting {
+        key: "terminal.integrated.fontLigatures.enabled",
+        title: "Terminal · Font Ligatures",
+        help: "Join letters into one sign in terminals if the font has it.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "terminal.integrated.mouseWheelZoom",
+        title: "Terminal · Mouse Wheel Zoom",
+        help: "Change the text size of terminals with the mouse wheel while holding Ctrl or Cmd.",
+        values: &["false", "true"],
+    },
+    Setting {
         key: "editor.lineHeight",
         title: "Editor · Line Height",
         help: "Use 0 for automatic spacing, a multiplier below 8, or a height in pixels.",
@@ -1624,6 +1681,7 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
             }
         })
         .chain(terminals::profiles::preferences())
+        .chain(fonts::preferences())
 }
 
 #[test]

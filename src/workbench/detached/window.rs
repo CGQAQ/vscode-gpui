@@ -14,6 +14,9 @@ pub(super) struct EditorWindow {
     brackets: Option<Entity<brackets::Brackets>>,
     guides: Option<guides::Guides>,
     metrics: typography::Metrics,
+    font: gpui::Font,
+    /// Set if the wheel can change the text size.
+    wheel: Option<std::rc::Rc<std::cell::Cell<f32>>>,
     wrap: bool,
     path: Option<PathBuf>,
     /// The zoom of the main window. Drawing must not read the owner, since
@@ -117,6 +120,8 @@ impl EditorWindow {
                 font: 13.,
                 height: 20.,
             },
+            font: gpui::font(fonts::mono(cx)),
+            wheel: None,
             wrap: false,
             path: None,
             zoom: 0.,
@@ -146,6 +151,7 @@ impl EditorWindow {
         self.wrap = app.wrap;
         self.zoom = app.frame.zoom();
         self.metrics = app.metrics(doc.path.as_deref(), doc.language());
+        self.font = (app.settings).editor_font(doc.path.as_deref(), doc.language(), cx);
         self.language = doc.language().to_owned();
         self.indent = Some(doc.indent);
         self.title(doc, app, w, cx);
@@ -189,6 +195,16 @@ impl EditorWindow {
         let metrics = app.metrics(path, language);
         if self.metrics != metrics {
             self.metrics = metrics;
+            w.refresh();
+        }
+        let font = app.settings.editor_font(path, language, cx);
+        if self.font != font {
+            self.font = font;
+            w.refresh();
+        }
+        let wheel = app.settings.at(path, "editor.mouseWheelZoom", language) == true;
+        if self.wheel.is_some() != wheel {
+            self.wheel = wheel.then(Default::default);
             w.refresh();
         }
         let guides = Some(app.settings.guides(path, language, Some(doc.indent)));
@@ -368,6 +384,7 @@ impl Render for EditorWindow {
                         .bordered(false)
                         .size_full()
                         .text_color(rgb(colors.editor_text))
+                        .font(self.font.clone())
                         .text_size(px(self.metrics.font))
                         .line_height(px(self.metrics.height))
                         .gutter_style(
@@ -377,8 +394,17 @@ impl Render for EditorWindow {
                         ),
                 )
                 .children(self.guides.clone().map(|guides| {
-                    let (font, brackets) = (self.metrics.font, self.brackets.clone());
-                    view::guide_layer::layer(input, font, guides, brackets, None)
+                    let letters = fonts::Letters {
+                        font: self.font.clone(),
+                        size: px(self.metrics.font),
+                    };
+                    view::guide_layer::layer(input, letters, guides, self.brackets.clone(), None)
+                }))
+                .children(self.wheel.clone().map(|rest| {
+                    let owner = self.owner.clone();
+                    typography::wheel_zoom(rest, move |steps, cx| {
+                        let _ = owner.update(cx, |app, cx| app.zoom_editors(steps, cx));
+                    })
                 })),
         )
     }

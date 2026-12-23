@@ -20,7 +20,7 @@ impl settings::Settings {
         }
     }
 
-    fn metrics(&self, path: Option<&Path>, language: &str, zoom: i8) -> Metrics {
+    pub(super) fn metrics(&self, path: Option<&Path>, language: &str, zoom: i8) -> Metrics {
         let font = self
             .at(path, "editor.fontSize", language)
             .as_f64()
@@ -56,6 +56,56 @@ pub(super) fn line_number_option(option: &Value) -> Option<LineNumbers> {
         3 => Some(LineNumbers::Interval),
         _ => None,
     }
+}
+
+/// What a turn of the wheel means while Ctrl or Cmd is held. A trackpad sends
+/// many small steps, so collect them.
+fn steps(event: &gpui::ScrollEvent, rest: &std::cell::Cell<f32>) -> i32 {
+    match event.delta {
+        gpui::ScrollDelta::Lines(delta) => {
+            rest.set(0.);
+            if delta.y == 0. {
+                0
+            } else {
+                delta.y.signum() as i32
+            }
+        }
+        gpui::ScrollDelta::Pixels(delta) => {
+            let total = rest.get() + f32::from(delta.y) / 20.;
+            rest.set(total.fract());
+            total.trunc() as i32
+        }
+    }
+}
+
+/// Takes the wheel before the text below scrolls.
+pub(super) fn wheel_zoom(
+    rest: std::rc::Rc<std::cell::Cell<f32>>,
+    zoom: impl Fn(i32, &mut App) + 'static,
+) -> impl gpui::IntoElement {
+    use gpui::Styled;
+    gpui::canvas(
+        |bounds, window, _| window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal),
+        move |_, area, window, _| {
+            window.on_mouse_event(move |event: &gpui::ScrollEvent, phase, window, cx| {
+                let keys = event.modifiers;
+                if !phase.capture()
+                    || keys != gpui::Modifiers::secondary_key(cx)
+                    || !area.should_handle_scroll(window)
+                {
+                    return;
+                }
+                cx.stop_propagation();
+                let steps = steps(event, &rest);
+                if steps != 0 {
+                    zoom(steps, cx);
+                }
+            });
+        },
+    )
+    .absolute()
+    .inset_0()
+    .size_full()
 }
 
 impl settings::Settings {
@@ -103,6 +153,13 @@ impl Workbench {
         self.settings.metrics(path, language, self.editor_zoom)
     }
 
+    pub(super) fn letters(&self, path: Option<&Path>, language: &str, cx: &App) -> fonts::Letters {
+        fonts::Letters {
+            font: self.settings.editor_font(path, language, cx),
+            size: gpui::px(self.metrics(path, language).font),
+        }
+    }
+
     /// The cursor an extension chose for an untitled or provider editor.
     pub(super) fn virtual_cursor(&self, editor: &Entity<EditorState>) -> Option<CursorStyle> {
         self.tabs.iter().find_map(|tab| match tab {
@@ -125,13 +182,31 @@ impl Workbench {
     }
 
     pub(super) fn zoom_editor(&mut self, command: &str, cx: &mut Context<Self>) {
-        self.editor_zoom = match command {
-            "editor.action.fontZoomIn" => (self.editor_zoom + 1).min(20),
-            "editor.action.fontZoomOut" => (self.editor_zoom - 1).max(-5),
-            "editor.action.fontZoomReset" => 0,
-            _ => return,
-        };
+        match command {
+            "editor.action.fontZoomIn" => self.zoom_editors(1, cx),
+            "editor.action.fontZoomOut" => self.zoom_editors(-1, cx),
+            _ => self.zoom_editors(-i32::from(self.editor_zoom), cx),
+        }
+    }
+
+    pub(super) fn zoom_editors(&mut self, steps: i32, cx: &mut Context<Self>) {
+        self.editor_zoom = (i32::from(self.editor_zoom) + steps).clamp(-5, 20) as i8;
         cx.notify();
+    }
+
+    /// Terminals have no zoom of their own. Their font size changes instead,
+    /// where it is set.
+    pub(super) fn zoom_terminals(&mut self, steps: Option<i32>, cx: &mut Context<Self>) {
+        const KEY: &str = "terminal.integrated.fontSize";
+        let size = match steps {
+            None => 13,
+            Some(steps) => {
+                let size = self.settings.get(KEY, "").as_f64().unwrap_or(13.);
+                (size.round() as i32 + steps).clamp(6, 100)
+            }
+        };
+        let workspace = self.settings.workspace.get(KEY).is_some();
+        self.set_preference(workspace, KEY, json!(size), cx);
     }
 }
 

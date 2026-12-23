@@ -30,11 +30,8 @@ impl Workbench {
                     .iter()
                     .map(|line| div().child(line.clone())),
             );
-        let mut panel = col()
-            .size_full()
-            .font_family("Menlo")
-            .text_size(px(12.))
-            .child(output);
+        let mut panel = col().size_full().child(output);
+        panel = self.settings.debug_font(cx).style(panel);
         if !self.repl.enabled() {
             return panel;
         }

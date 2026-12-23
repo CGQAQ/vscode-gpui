@@ -374,6 +374,23 @@ export async function setup(workspace, roots, report) {
   const cursor = { cursorStyle: 'line', cursorWidth: 0, cursorBlinking: 'blink', overtypeCursorStyle: 'block', overtypeOnPaste: true };
   for (const [key, value] of Object.entries({ ...typing, ...cursor })) defaults['editor.' + key] = value;
   defaults['editor.fontSize'] = 13;
+  const fonts = {
+    fontFamily: { darwin: "Menlo, Monaco, 'Courier New', monospace", win32: "Consolas, 'Courier New', monospace" }[process.platform]
+      ?? "'Droid Sans Mono', monospace",
+    fontWeight: 'normal', fontLigatures: false, fontVariations: false, mouseWheelZoom: false,
+    codeLensFontFamily: '', codeLensFontSize: 0,
+  };
+  for (const [key, value] of Object.entries(fonts)) defaults['editor.' + key] = value;
+  Object.assign(defaults, {
+    'terminal.integrated.fontFamily': '', 'terminal.integrated.fontSize': 13, 'terminal.integrated.lineHeight': 1,
+    'terminal.integrated.fontWeight': 'normal', 'terminal.integrated.fontWeightBold': 'bold',
+    'terminal.integrated.fontLigatures.enabled': false, 'terminal.integrated.fontLigatures.featureSettings': '"calt" on',
+    'terminal.integrated.mouseWheelZoom': false,
+    'debug.console.fontFamily': 'default', 'debug.console.fontSize': 12, 'debug.console.lineHeight': 0,
+    'notebook.output.fontFamily': '', 'notebook.output.fontSize': 0, 'notebook.output.lineHeight': 0,
+    'notebook.markup.fontFamily': '', 'notebook.markup.fontSize': 0, 'notebook.markdown.lineHeight': 0,
+    'scm.inputFontFamily': 'default', 'scm.inputFontSize': 13,
+  });
   defaults['editor.guides.indentation'] = true;
   defaults['editor.stickyScroll.enabled'] = true;
   defaults['editor.stickyScroll.defaultModel'] = 'outlineModel';
@@ -433,7 +450,7 @@ export async function setup(workspace, roots, report) {
   const resourceKeys = new Set([
     ...Object.keys(saving), ...Object.keys(outline).filter(key => /^outline\.(show|collapse)/.test(key)),
     ...Object.keys(minimap).map(key => 'editor.minimap.' + key),
-    ...Object.keys({ ...typing, ...cursor, ...suggesting, ...brackets }).map(key => 'editor.' + key),
+    ...Object.keys({ ...typing, ...cursor, ...suggesting, ...brackets, ...fonts }).map(key => 'editor.' + key),
     'editor.stickyScroll.enabled', 'editor.stickyScroll.defaultModel',
     'editor.stickyScroll.maxLineCount', 'editor.stickyScroll.scrollWithEditor',
     'editor.fontSize', 'editor.lineHeight', 'editor.lineNumbers', 'editor.renderWhitespace', 'editor.rulers',

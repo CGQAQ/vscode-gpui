@@ -131,7 +131,10 @@ impl Terminal {
             return None;
         }
         let local = point - self.bounds.origin;
-        Some(((local.y / px(LINE)) as u16, (local.x / self.advance) as u16))
+        Some((
+            (local.y / self.look.cell.height) as u16,
+            (local.x / self.look.cell.width) as u16,
+        ))
     }
 
     pub(super) fn hover_links(&mut self, at: Option<Position>, cx: &mut Context<Self>) {

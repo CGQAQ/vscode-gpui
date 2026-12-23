@@ -171,7 +171,11 @@ impl Workbench {
                                 }
                             }))
                         })
-                        .child(Textarea::new(&entry.input).h(px(48.)).readonly(!enabled)),
+                        .child(
+                            self.commit_text(Textarea::new(&entry.input), cx)
+                                .h(px(48.))
+                                .readonly(!enabled),
+                        ),
                 );
             if let Some(validation) = &model.input.validation {
                 let level = match validation.severity {

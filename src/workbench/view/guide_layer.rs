@@ -1,8 +1,9 @@
 //! Non-interactive editor marks. Read geometry after the editor has laid out
 //! wrapped rows, inlays, lens spacers and folds for this frame.
 use super::*;
+use fonts::Letters;
 use gpui::{App, Bounds, ContentMask, PathBuilder, Pixels, Point, canvas, fill, point, rgba, size};
-use gpui_kit::component::{ActiveTheme, input::Rope};
+use gpui_kit::component::input::Rope;
 use guides::{Guides, Indentation, Whitespace};
 mod bracket_guides;
 mod indent_guides;
@@ -49,22 +50,20 @@ pub(super) struct Layout {
 }
 
 impl Layout {
-    pub(super) fn new(editor: &EditorState, font: f32, window: &Window, cx: &App) -> Option<Self> {
+    pub(super) fn new(editor: &EditorState, letters: &Letters, window: &Window) -> Option<Self> {
         let viewport = editor.input_bounds();
         let offset = editor.text_origin_offset()?;
         if offset >= viewport.size.width {
             return None;
         }
-        let system = window.text_system();
-        let face = system.resolve_font(&gpui::font(cx.theme().mono_font_family.clone()));
         Some(Self {
             clip: Bounds::from_corners(
                 viewport.origin + point(offset, px(0.)),
                 viewport.bottom_right(),
             ),
             origin: editor.text_bounds()?.left() + offset,
-            cell: system.layout_width(face, px(font), ' '),
-            column: system.layout_width(face, px(font), 'n'),
+            cell: letters.width(' ', window),
+            column: letters.width('n', window),
             height: editor.line_height()?,
         })
     }
@@ -357,7 +356,7 @@ fn spaces<'a>(
 
 pub(in crate::workbench) fn layer(
     state: &Entity<EditorState>,
-    font: f32,
+    letters: Letters,
     guides: Guides,
     brackets: Option<Entity<brackets::Brackets>>,
     anchor: Option<usize>,
@@ -367,7 +366,7 @@ pub(in crate::workbench) fn layer(
         |_, _, _| (),
         move |_, _, window, cx| {
             let editor = state.read(cx);
-            let Some(layout) = Layout::new(editor, font, window, cx) else {
+            let Some(layout) = Layout::new(editor, &letters, window) else {
                 return;
             };
             let marks = layout.markers(editor, guides.whitespace);

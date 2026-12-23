@@ -207,7 +207,7 @@ impl Workbench {
                         }
                     }))
                     .child(
-                        Textarea::new(&self.git_commit.input)
+                        self.commit_text(Textarea::new(&self.git_commit.input), cx)
                             .h(px(48.))
                             .readonly(running),
                     ),

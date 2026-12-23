@@ -10,12 +10,12 @@ pub use extension::TerminalEvent;
 
 use crate::theme::terminal::Colors;
 use gpui::{
-    App, Bounds, ClipboardItem, Context, CursorStyle, Entity, FocusHandle, Focusable, FontStyle,
-    FontWeight, HighlightStyle, KeyDownEvent, Keystroke, MouseButton, MouseDownEvent,
-    MouseMoveEvent, Pixels, Point, ScrollEvent, StyledText, UnderlineStyle, Window, div, font,
+    App, Bounds, ClipboardItem, Context, CursorStyle, Entity, FocusHandle, Focusable, Font,
+    FontStyle, FontWeight, HighlightStyle, KeyDownEvent, Keystroke, MouseButton, MouseDownEvent,
+    MouseMoveEvent, Pixels, Point, ScrollEvent, Size, StyledText, UnderlineStyle, Window, div,
     prelude::*, px, rgb,
 };
-use gpui_kit::component::input;
+use gpui_kit::component::{ActiveTheme, input};
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use std::{
     io::{ErrorKind, Read, Write},
@@ -30,15 +30,32 @@ use std::{
 };
 use vt100::{Parser, Screen};
 
-const FONT: &str = if cfg!(target_os = "macos") {
-    "Menlo"
-} else if cfg!(windows) {
-    "Consolas"
-} else {
-    "monospace"
-};
-const FONT_SIZE: f32 = 13.;
-const LINE: f32 = 18.;
+/// Its font and the size of one cell.
+#[derive(Clone, PartialEq)]
+pub struct Look {
+    font: Font,
+    bold: FontWeight,
+    size: Pixels,
+    cell: Size<Pixels>,
+}
+
+impl Look {
+    /// A row is as high as the font, times a number of at least 1.
+    pub fn new(font: Font, bold: FontWeight, size: f32, times: f32, cx: &App) -> Self {
+        let system = cx.text_system();
+        let (id, size) = (system.resolve_font(&font), px(size));
+        let height = system.ascent(id, size) + system.descent(id, size).abs();
+        Self {
+            cell: gpui::size(
+                system.layout_width(id, size, '0').max(px(1.)),
+                px((f32::from(height).ceil() * times).floor().max(1.)),
+            ),
+            font,
+            bold,
+            size,
+        }
+    }
+}
 
 struct Replies(mpsc::Sender<String>, suggest::Prompt);
 
@@ -337,7 +354,7 @@ pub struct Terminal {
     focus: FocusHandle,
     session: Session,
     bounds: Bounds<Pixels>,
-    advance: Pixels,
+    look: Look,
     scroll_remainder: f32,
     anchor: Option<Position>,
     selection: Range<Position>,
@@ -385,6 +402,14 @@ impl Terminal {
         Ok(())
     }
 
+    /// Rows and columns follow when it is drawn next.
+    pub fn set_look(&mut self, look: Look, cx: &mut Context<Self>) {
+        if self.look != look {
+            self.look = look;
+            cx.notify();
+        }
+    }
+
     pub fn set_bright_bold(&mut self, enabled: bool, cx: &mut Context<Self>) {
         if self.bright_bold != enabled {
             self.bright_bold = enabled;
@@ -399,10 +424,8 @@ impl Terminal {
         window: &mut Window,
         cx: &mut App,
     ) -> Entity<Self> {
-        let text = window.text_system();
-        let advance = text
-            .layout_width(text.resolve_font(&font(FONT)), px(FONT_SIZE), '0')
-            .max(px(1.));
+        let font = gpui::font(cx.theme().mono_font_family.clone());
+        let look = Look::new(font, FontWeight::BOLD, 13., 1., cx);
         cx.new(|cx| {
             if let Some(changed) = changed {
                 Self::watch(changed, cx);
@@ -420,7 +443,7 @@ impl Terminal {
                 suggest: Default::default(),
                 session,
                 bounds: Bounds::default(),
-                advance,
+                look,
                 scroll_remainder: 0.,
                 anchor: None,
                 selection: (0, 0)..(0, 0),
@@ -496,10 +519,10 @@ impl Terminal {
 
     fn size(&self) -> PtySize {
         PtySize {
-            rows: ((self.bounds.size.height / px(LINE)) as u16).max(2),
-            cols: ((self.bounds.size.width / self.advance) as u16).max(2),
-            pixel_width: f32::from(self.advance).round() as u16,
-            pixel_height: LINE as u16,
+            rows: ((self.bounds.size.height / self.look.cell.height) as u16).max(2),
+            cols: ((self.bounds.size.width / self.look.cell.width) as u16).max(2),
+            pixel_width: f32::from(self.look.cell.width).round() as u16,
+            pixel_height: f32::from(self.look.cell.height) as u16,
         }
     }
 
@@ -532,8 +555,8 @@ impl Terminal {
     fn position(&self, point: Point<Pixels>) -> Position {
         let local = point - self.bounds.origin;
         let size = self.size();
-        let row = ((local.y / px(LINE)) as u16).min(size.rows - 1);
-        let col = ((local.x / self.advance).round() as u16).min(size.cols);
+        let row = ((local.y / self.look.cell.height) as u16).min(size.rows - 1);
+        let col = ((local.x / self.look.cell.width).round() as u16).min(size.cols);
         (row, col)
     }
 
@@ -618,7 +641,8 @@ impl Terminal {
     }
 
     fn scroll(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
-        self.scroll_remainder += event.delta.pixel_delta(px(LINE)).y / px(LINE);
+        let line = self.look.cell.height;
+        self.scroll_remainder += event.delta.pixel_delta(line).y / line;
         let delta = self.scroll_remainder.trunc() as isize;
         self.scroll_remainder -= delta as f32;
         if delta != 0 {
@@ -650,7 +674,7 @@ impl Render for Terminal {
         let cursor = show_cursor.then(|| screen.cursor_position());
         let active = self.links.hover.and_then(|at| self.links.at(screen, at));
         let rows = (0..screen.size().0).map(|row| {
-            div().h(px(LINE)).child(self.render_row(
+            div().h(self.look.cell.height).child(self.render_row(
                 &colors,
                 screen,
                 row,
@@ -667,9 +691,9 @@ impl Render for Terminal {
             .py(px(5.))
             .bg(rgb(colors.bg))
             .text_color(rgb(colors.fg))
-            .font_family(FONT)
-            .text_size(px(FONT_SIZE))
-            .line_height(px(LINE))
+            .font(self.look.font.clone())
+            .text_size(self.look.size)
+            .line_height(self.look.cell.height)
             .whitespace_nowrap()
             .key_context("Terminal")
             .track_focus(&self.focus)
@@ -863,7 +887,7 @@ impl Terminal {
             let style = HighlightStyle {
                 color: Some(rgb(fg).into()),
                 background_color: (bg != colors.bg).then(|| rgb(bg).into()),
-                font_weight: cell.bold().then_some(FontWeight::BOLD),
+                font_weight: cell.bold().then_some(self.look.bold),
                 font_style: cell.italic().then_some(FontStyle::Italic),
                 underline: (cell.underline()
                     || link.is_some_and(|span| span.contains(&(row, col))))

@@ -140,6 +140,17 @@ impl Terminal {
         }
     }
 
+    /// The size of one letter, and where the rows are.
+    #[cfg(feature = "smoke")]
+    pub fn cell(&self) -> gpui::Size<gpui::Pixels> {
+        self.look.cell
+    }
+
+    #[cfg(feature = "smoke")]
+    pub fn area(&self) -> gpui::Bounds<gpui::Pixels> {
+        self.bounds
+    }
+
     #[cfg(feature = "smoke")]
     pub fn contents(&self) -> String {
         self.session.parser.lock().unwrap().screen().contents()

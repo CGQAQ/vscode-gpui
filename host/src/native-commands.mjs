@@ -105,6 +105,7 @@ export const nativeCommands = new Set([
   'workbench.actions.view.problems', 'workbench.action.editor.changeLanguageMode',
   'workbench.action.terminal.new', 'workbench.action.terminal.toggleTerminal', 'workbench.action.terminal.split',
   'workbench.action.terminal.unsplit', 'workbench.action.terminal.focusNextPane', 'workbench.action.terminal.focusPreviousPane',
+  'workbench.action.terminal.fontZoomIn', 'workbench.action.terminal.fontZoomOut', 'workbench.action.terminal.fontZoomReset',
   'workbench.action.terminal.kill', 'workbench.action.terminal.killViewOrEditor', 'workbench.action.createTerminalEditorSameGroup',
   'editor.action.showHover', 'editor.action.revealDefinition',
   'editor.action.revealDeclaration', 'editor.action.goToDeclaration', 'editor.action.goToTypeDefinition',

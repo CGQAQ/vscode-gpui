@@ -1142,7 +1142,7 @@ impl Workbench {
                     .child(
                         div()
                             .min_w_0()
-                            .font_family("Menlo")
+                            .font_family(fonts::mono(cx))
                             .text_size(px(12.))
                             .when(item.failed, |s| s.text_color(rgb(0xef7777)))
                             .truncate()
