@@ -34,7 +34,8 @@ exports.activate = async context => {
       roots: api.repositories.map(r => r.rootUri.fsPath),
       same: repo === original, lookup: api.getRepository(vscode.Uri.joinPath(uri, 'test.js')) === repo,
       staged: paths('indexChanges'), work: paths('workingTreeChanges'), untracked: paths('untrackedChanges'),
-      merge: paths('mergeChanges'),
+      merge: paths('mergeChanges'), upstream: state?.HEAD?.upstream, apart: state?.HEAD?.upstream && [state.HEAD.behind, state.HEAD.ahead],
+      remotes: state?.remotes?.length ? state.remotes : undefined,
     };
   });
   command('refresh', async () => {

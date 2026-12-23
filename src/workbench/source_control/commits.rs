@@ -73,9 +73,9 @@ pub(in crate::workbench) fn handles(id: &str) -> bool {
 
 /// What there is to commit.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct State {
-    staged: bool,
-    changed: bool,
+pub(super) struct State {
+    pub staged: bool,
+    pub changed: bool,
     /// Whether some of what has changed is not just a new file.
     tracked: bool,
     conflicts: bool,
@@ -411,6 +411,7 @@ impl Flow {
         self.check_problems(&changes, state, wish.all && tracked)
             .await?;
         self.check_hidden(&changes).await?;
+        self.check_branch().await?;
 
         self.app(|app, _, cx| {
             app.git_commit.running = true;
@@ -522,10 +523,20 @@ impl Workbench {
         if self.git_update.is_some() || self.git_commit.running {
             return false;
         }
-        let state = State::new(&self.git.changes, self.untracked(), &self.git.progress);
+        let state = self.change_state();
         if state.merging || state.rebasing {
             return !state.conflicts;
         }
+        self.has_changes_to_commit()
+    }
+
+    pub(super) fn change_state(&self) -> State {
+        State::new(&self.git.changes, self.untracked(), &self.git.progress)
+    }
+
+    /// Something is staged, or a commit would offer to stage it.
+    pub(super) fn has_changes_to_commit(&self) -> bool {
+        let state = self.change_state();
         let offers =
             self.git_setting_on("enableSmartCommit") || self.git_setting_on("suggestSmartCommit");
         let only_tracked = self.git_setting_is("smartCommitChanges", "tracked");

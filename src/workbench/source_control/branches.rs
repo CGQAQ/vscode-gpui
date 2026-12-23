@@ -7,9 +7,11 @@ use repository::{
     refs::{Kind, Ref},
     tool::Reason,
 };
+use std::collections::BTreeSet;
 
 const PLUS: char = '\u{ea60}';
 const DETACH: char = '\u{ead0}';
+const LOCK: char = '\u{ea75}';
 
 const ALL: [Kind; 3] = [Kind::Branch, Kind::Remote, Kind::Tag];
 
@@ -135,6 +137,13 @@ impl Flow {
     async fn checkout(&mut self, mut detached: bool) -> Step {
         let (look, refs) = (self.look()?, self.refs().await?);
         let kinds = self.app(|app, _, _| checkout_kinds(app.git_setting("checkoutType")))?;
+        let locked: BTreeSet<_> = self.app(|app, _, _| {
+            let locked = |item: &Ref| item.kind == Kind::Branch && app.protects_branch(&item.name);
+            let all = refs.iter().enumerate();
+            all.filter(|(_, item)| locked(item))
+                .map(|(ix, _)| ix)
+                .collect()
+        })?;
         let (new, new_from, detach) = (refs.len(), refs.len() + 1, refs.len() + 2);
         let row = loop {
             let (placeholder, mut rows) = if detached {
@@ -150,6 +159,9 @@ impl Flow {
             let mut kinds = kinds.clone();
             kinds.retain(|kind| !detached || *kind != Kind::Tag);
             rows.extend(look.rows(&refs, &kinds, |item| detached || !item.is_remote_head()));
+            for row in rows.iter_mut().filter(|row| locked.contains(&row.handle)) {
+                row.glyph = Some(icons::drawn(LOCK));
+            }
             let (row, typed) = self.choose(placeholder, rows).await?;
             if row == detach {
                 detached = true;

@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.434.0
+
+The status bar shows how far your branch and its remote are apart, such as `1↓ 2↑`. Click it to sync. If the branch is not on the remote yet, click the cloud to publish it.
+
+The branch in the status bar has a `*` for changed files, a `+` for staged ones and a `!` while a merge or a rebase waits.
+
+If there is nothing to commit, the button in Source Control says **Sync Changes** or **Publish Branch**. Choose the buttons with `git.showActionButton`.
+
+With `git.autofetch` the editor looks for new commits on the remote by itself.
+
+Protect branches with `git.branchProtection`. They have a lock, and a commit to one of them can go to a new branch instead.
+
+Extensions that use the Git API see the remotes and how many commits a branch is ahead or behind.
+
 ## 0.433.0
 
 Work with branches in Git as in VS Code. **Git: Checkout to…** lists branches, branches of the remotes and tags with their last commit. Type a new name to create a branch. If your changes are in the way, stash them, take them along or discard them.

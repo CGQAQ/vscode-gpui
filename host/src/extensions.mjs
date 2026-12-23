@@ -616,7 +616,9 @@ export async function setup(workspace, roots, report) {
     'git.pullTags': true, 'git.replaceTagsWhenPull': false, 'git.autoStash': false, 'git.ignoreRebaseWarning': false,
     'git.rebaseWhenSync': false, 'git.followTagsWhenSync': false, 'git.showPushSuccessNotification': false,
     'git.allowForcePush': false, 'git.confirmForcePush': true, 'git.useForcePushWithLease': true, 'git.useForcePushIfIncludes': true,
-    'git.promptToSaveFilesBeforeStash': 'always', 'git.useCommitInputAsStashMessage': false,
+    'git.promptToSaveFilesBeforeStash': 'always', 'git.useCommitInputAsStashMessage': false, 'git.autofetch': false,
+    'git.autofetchPeriod': 180, 'git.branchProtection': [], 'git.branchProtectionPrompt': 'alwaysPrompt',
+    'git.enableStatusBarSync': true, 'git.showActionButton': { commit: true, publish: true, sync: true },
   });
   for (const name of ['positionHasError', 'positionHasWarning', 'lineHasError', 'lineHasWarning', 'lineHasFoldedArea',
     'lineHasBreakpoint', 'terminalQuickFix', 'onDebugBreak', 'taskCompleted', 'taskFailed', 'terminalCommandFailed',

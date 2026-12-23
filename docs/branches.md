@@ -46,6 +46,28 @@ The remotes, the login and the hooks are those of Git on your computer. Git cann
 
 **Push (Force)** and **Push to… (Force)** replace commits of the remote. They are only there with `git.allowForcePush`, and ask before they start. Usually Git refuses if somebody else has pushed since your last fetch.
 
+### What is new
+
+The status bar shows the current branch. A `*` after its name means that files have changed, a `+` that something is staged, and a `!` that a merge or another step waits for you.
+
+Beside it, `1↓ 2↑` means that the remote has one commit that you do not have, and that you have two that it does not have. Click it to sync. A cloud means that the branch is not on the remote yet. Click it to publish the branch.
+
+If there is nothing to commit, the button below the message does the same: it says **Sync Changes** or **Publish Branch**. Choose the buttons that you want with `git.showActionButton`.
+
+The numbers come from your last fetch. With `git.autofetch` the editor fetches by itself while a window is in use. If the remote asks for a login that Git does not have, it stops for that repository. Turn the setting off and on again, or restart the editor, to try again.
+
+## Protected branches
+
+Name branches in `git.branchProtection` that nobody should commit to by mistake:
+
+```json
+"git.branchProtection": ["main", "release/*"]
+```
+
+These branches have a lock in the status bar and in the list of **Checkout to…**. Before a commit to one of them, a question offers to create a new branch for it. `git.branchProtectionPrompt` can do that without the question.
+
+This only helps on your computer. It does not change the rules of the remote.
+
 ## Tags
 
 **Create Tag…** asks for a name and a message for the current commit. **Push Tags** sends all tags. **Push (Follow Tags)** sends commits together with the tags that have a message. **Delete Tag…** deletes a tag here, and **Delete Remote Tag…** deletes it on a remote after a question.
@@ -76,6 +98,8 @@ You can give each stash a message. If there are conflicts, the stash stays.
 | `git.branchSortOrder` | `committerdate` | Newest commits first, or by name with `alphabetically` |
 | `git.showReferenceDetails` | `true` | Shows the author, the time and the message of the last commit |
 | `git.commitShortHashLength` | `7` | How many characters of the ID of a commit are shown in these lists |
+| `git.branchProtection` | `[]` | Branches to protect. Names can have wildcards. `!main` means every branch but `main`. |
+| `git.branchProtectionPrompt` | `alwaysPrompt` | Asks, commits anyway with `alwaysCommit`, or commits to a new branch with `alwaysCommitToNewBranch` |
 | `git.pullBeforeCheckout` | `false` | Brings a branch without commits of its own up to date first |
 | `git.branchPrefix` | | What the names of new branches start with |
 | `git.branchWhitespaceChar` | `-` | What replaces spaces in a name |
@@ -87,6 +111,10 @@ You can give each stash a message. If there are conflicts, the stash stays.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
+| `git.autofetch` | `false` | Fetches from time to time. With `all` it fetches from each remote. |
+| `git.autofetchPeriod` | `180` | Seconds between two of these fetches |
+| `git.enableStatusBarSync` | `true` | Shows in the status bar what there is to pull and push |
+| `git.showActionButton` | all `true` | Which of the buttons `commit`, `publish` and `sync` are below the message |
 | `git.pruneOnFetch` | `false` | Each fetch works like **Fetch (Prune)** |
 | `git.fetchOnPull` | `false` | A pull fetches all branches first |
 | `git.pullTags` | `true` | A pull fetches all tags |

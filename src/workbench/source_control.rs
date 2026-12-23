@@ -18,6 +18,7 @@ pub(super) mod message_check;
 pub(super) use repository::partial::merge::fixture as merge_fixture;
 mod partial;
 mod preferences;
+pub(super) mod protection;
 pub(super) use repository::partial::PartialReview;
 mod providers;
 mod quick;
@@ -28,6 +29,7 @@ pub(super) mod repositories;
 mod repository;
 pub(super) mod staging;
 mod stashes;
+pub(super) mod syncing;
 use super::*;
 pub(super) use folders::GitFolders;
 #[cfg(feature = "smoke")]
@@ -83,6 +85,7 @@ impl Workbench {
             loop {
                 cx.background_executor().timer(Duration::from_secs(4)).await;
                 let result = this.update(cx, |app, cx| {
+                    app.fetch_sometimes(cx);
                     // A branch that remembers its editors matters elsewhere too.
                     if (app.side_visible(Sidebar::Git) || app.keeps_working_sets())
                         && app.git_update.is_none()

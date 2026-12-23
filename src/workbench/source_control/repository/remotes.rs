@@ -1,11 +1,12 @@
 //! What goes from and to other repositories.
-use super::tool::*;
+use super::{tool::*, *};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::workbench) struct Remote {
     pub name: String,
     /// Where it is, only to be shown, so without its password.
     pub url: String,
+    pub push_url: String,
 }
 
 /// The branch of a remote that the current one follows.
@@ -61,15 +62,28 @@ fn parse_remotes(text: &str) -> Vec<Remote> {
     for line in text.lines() {
         let (name, rest) = line.split_once('\t').unwrap_or((line, ""));
         // Git can name what it leaves out of a clone after the direction.
-        let url = rest.split(" (").next().unwrap_or_default();
-        if !name.is_empty() && all.iter().all(|remote| remote.name != name) {
-            all.push(Remote {
+        let (url, direction) = rest.split_once(" (").unwrap_or((rest, ""));
+        let url = without_password(url);
+        match all.iter_mut().find(|remote| remote.name == name) {
+            Some(known) if direction.starts_with("push") => known.push_url = url,
+            None if !name.is_empty() => all.push(Remote {
                 name: name.into(),
-                url: without_password(url),
-            });
+                push_url: url.clone(),
+                url,
+            }),
+            _ => {}
         }
     }
     all
+}
+
+/// The remotes for what is only shown. If Git cannot tell, there are none.
+pub(super) fn shown(repo: &Path) -> Vec<Remote> {
+    let text = output(git(repo).args(["remote", "-v"]), 1024 * 1024);
+    text.map_or_else(
+        |_| vec![],
+        |text| parse_remotes(&String::from_utf8_lossy(&text)),
+    )
 }
 
 /// The tags here that are other commits than those of the remote.
@@ -253,8 +267,8 @@ impl Tool {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{fixture::*, *};
     use super::*;
+    use fixture::*;
 
     fn to(branch: &str) -> Push {
         Push {
@@ -284,6 +298,7 @@ mod tests {
         let all = parse_remotes(text);
         assert_eq!(all.len(), 2);
         assert_eq!(all[0].url, "https://me@example.invalid/a.git");
+        assert_eq!(all[0].push_url, "https://example.invalid/a.git");
         assert_eq!(
             (&*all[1].name, &*all[1].url),
             ("two", "git@example.invalid:b")

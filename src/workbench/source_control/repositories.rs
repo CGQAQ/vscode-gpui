@@ -6,7 +6,7 @@ use crate::workspace::tree::{NameKey, name_key};
 use changes::parts;
 use gpui_kit::component::native_menu::NativeMenu;
 use serde::{Deserialize, Serialize};
-use std::time::Instant;
+use std::{collections::BTreeSet, time::Instant};
 
 pub(in crate::workbench) const CHOOSE: &str = "scm.setActiveProvider";
 pub(in crate::workbench) const SHELL: &str = "scm.openInIntegratedTerminal";
@@ -208,6 +208,15 @@ impl Workbench {
         sort(&mut repos, self.repository_order());
         add_notes(&mut repos);
         repos
+    }
+
+    /// The folders that are in Git, as far as someone has looked.
+    pub(super) fn known_folders(&self) -> Vec<PathBuf> {
+        let mut all: BTreeSet<_> = self.repositories.found.keys().cloned().collect();
+        if !self.git.branch.is_empty() {
+            all.insert(self.git_root().to_owned());
+        }
+        all.into_iter().collect()
     }
 
     /// Changes in the folders that Git does not show right now.

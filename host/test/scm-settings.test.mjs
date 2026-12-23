@@ -65,7 +65,9 @@ test('settings of Git have the defaults of its extension', async t => {
     fetchOnPull: false, pullTags: true, replaceTagsWhenPull: false, autoStash: false, ignoreRebaseWarning: false,
     rebaseWhenSync: false, followTagsWhenSync: false, showPushSuccessNotification: false, allowForcePush: false,
     confirmForcePush: true, useForcePushWithLease: true, useForcePushIfIncludes: true, promptToSaveFilesBeforeStash: 'always',
-    useCommitInputAsStashMessage: false,
+    useCommitInputAsStashMessage: false, autofetch: false, autofetchPeriod: 180, branchProtection: [],
+    branchProtectionPrompt: 'alwaysPrompt', enableStatusBarSync: true,
+    showActionButton: { commit: true, publish: true, sync: true },
   };
   const p = project(t);
   writeFileSync(join(p.dir, 'names.json'), JSON.stringify(Object.keys(expected)));

@@ -361,6 +361,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = git_commits_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_GIT_SYNC_PROBE").is_some() {
+        let launch = git_sync_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_REPOSITORIES_PROBE").is_some() {
         let launch = repositories_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1637,6 +1641,8 @@ mod git_commits_probe;
 mod git_merge_probe;
 #[path = "smoke/git_partial.rs"]
 mod git_partial_probe;
+#[path = "smoke/git_sync.rs"]
+mod git_sync_probe;
 #[path = "smoke/guides.rs"]
 mod guides_probe;
 #[path = "smoke/history.rs"]
@@ -2342,6 +2348,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_GIT_COMMITS_PROBE").is_some() {
         git_commits_probe::exercise(handle, &view, cx, &root, draw, key, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_GIT_SYNC_PROBE").is_some() {
+        git_sync_probe::exercise(handle, &view, cx, &root, draw, key, click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_REPOSITORIES_PROBE").is_some() {

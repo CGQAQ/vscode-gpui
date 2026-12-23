@@ -49,6 +49,21 @@ test('native Git state reaches an extension consumer and the pinned Git RPC list
   await h.stop();
 });
 
+test('extensions see the remotes and how far a branch is from its own', async t => {
+  const p = project(t);
+  const h = await launch(t, { ...p, env: builtin }, consumer);
+  const upstream = { remote: 'origin', name: 'main' };
+  const row = {
+    ...snapshot(p.root), upstream, ahead: 2, behind: 1,
+    remotes: [{ name: 'origin', fetchUrl: '/a', pushUrl: '/a' }, { name: 'two', fetchUrl: '/b', pushUrl: 'no_push' }],
+  };
+  h.result(await h.next('gitRepositories'), [row]);
+  const state = await inspect(h);
+  assert.deepEqual([state.upstream, state.apart], [upstream, [1, 2]]);
+  assert.deepEqual(state.remotes, [{ ...row.remotes[0], isReadOnly: false }, { ...row.remotes[1], isReadOnly: true }]);
+  await h.stop();
+});
+
 test('an installed Git provider wins and delivers HEAD changes for a linked worktree', async t => {
   const p = project(t);
   const root = join(p.dir, 'linked');

@@ -186,22 +186,40 @@ impl Workbench {
             );
         }
         if !self.git.branch.is_empty() && self.scm.active.is_none() {
+            let (sign, branch) = self.branch_item();
+            let tip = format!("{branch}, Checkout Branch/Tag...");
             let label = if self.workspace.project.folders.len() > 1 {
-                format!("{} • {}", self.git_folder_name(), self.git.branch)
+                format!("{} • {branch}", self.git_folder_name())
             } else {
-                self.git.branch.clone()
+                branch
             };
             let item = row()
                 .gap(px(4.))
-                .child(glyph("git-branch", icons::GIT_BRANCH, 14.))
+                .child(glyph(sign.0, icons::drawn(sign.1), 14.))
                 .child(div().max_w(px(225.)).truncate().child(label));
-            let tip = format!("{}, Checkout Branch/Tag...", self.git.branch);
             let press = run(|app, w, cx| app.git_command("git.checkout", w, cx));
             status = status.child(
                 items
                     .add("branch", item, press, cx)
                     .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx)),
             );
+            if let Some(sync) = self.sync_item() {
+                let item = row()
+                    .gap(px(4.))
+                    .child(glyph(sync.sign.0, icons::drawn(sync.sign.1), 14.))
+                    .when(!sync.text.is_empty(), |s| s.child(sync.text));
+                let command = sync.command;
+                let press = run(move |app, w, cx| {
+                    if let Some(id) = command {
+                        app.git_command(id, w, cx);
+                    }
+                });
+                let tip = sync.tip;
+                let item = items.add("git-sync", item, press, cx);
+                status = status.child(item.when(!tip.is_empty(), |s| {
+                    s.tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                }));
+            }
         }
         status = self.scm_status_bar(status, &items, cx);
         status = self.problem_status(status, &items, cx);

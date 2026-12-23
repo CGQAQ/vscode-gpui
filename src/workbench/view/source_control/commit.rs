@@ -3,11 +3,16 @@
 use super::*;
 use crate::workbench::source_control::{
     commits::{self, After},
+    protection::Guard,
     staging::{self, Act},
+    syncing::Next,
 };
 use gpui_kit::component::native_menu::NativeMenu;
 
 const DISCARD: char = '\u{eae2}';
+const CLOUD_UPLOAD: char = '\u{eac3}';
+const LOCK: char = '\u{ea75}';
+const SYNC: char = '\u{ea77}';
 
 fn glyph(act: Act) -> &'static [u8] {
     match act {
@@ -15,6 +20,21 @@ fn glyph(act: Act) -> &'static [u8] {
         Act::Unstage => icons::DASH,
         Act::Discard => icons::drawn(DISCARD),
     }
+}
+
+/// A part of the button below the message.
+fn part(id: &'static str, enabled: bool, cx: &gpui::App) -> Stateful<Div> {
+    let colors = theme::palette(cx);
+    row()
+        .id(id)
+        .h(px(26.))
+        .justify_center()
+        .bg(rgb(colors.button))
+        .text_color(rgb(colors.button_text))
+        .when(!enabled, |s| s.opacity(0.5))
+        .when(enabled, |s| {
+            s.cursor_pointer().hover(|s| s.bg(rgb(colors.button_hover)))
+        })
 }
 
 impl Workbench {
@@ -34,7 +54,7 @@ impl Workbench {
                     s.child(self.message_box(&self.git_commit.input, running, cx))
                         .children(self.message_check(cx))
                 })
-                .when(button, |s| s.child(self.commit_button(cx))),
+                .children(button.then(|| self.step_button(cx)).flatten()),
         )
     }
 
@@ -67,11 +87,45 @@ impl Workbench {
         )
     }
 
+    /// The button for what comes next: a commit, or something with the remote.
+    fn step_button(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let tracking = &self.git.tracking;
+        let branch = &self.git.branch;
+        let (id, glyph, title, tip) = match self.next_step()? {
+            Next::Commit => return Some(self.commit_button(cx)),
+            Next::Publish => (
+                "git.publish",
+                CLOUD_UPLOAD,
+                "Publish Branch".to_owned(),
+                format!("Publish Branch \"{branch}\""),
+            ),
+            Next::Sync => ("git.sync", SYNC, tracking.button_title(), tracking.tip()),
+        };
+        let colors = theme::palette(cx);
+        let enabled = self.git_update.is_none();
+        Some(
+            row().text_size(px(12.)).child(
+                part(id, enabled, cx)
+                    .flex_1()
+                    .min_w_0()
+                    .gap(px(5.))
+                    .rounded(px(2.))
+                    .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                    .child(icon(icons::drawn(glyph), 14., colors.button_text))
+                    .child(div().truncate().child(title))
+                    .when(enabled, |s| {
+                        s.on_click(cx.listener(move |app, _, w, cx| app.git_command(id, w, cx)))
+                    }),
+            ),
+        )
+    }
+
     fn commit_button(&self, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
         let running = self.git_commit.running;
         let enabled = self.can_commit();
         let goes_on = self.git.progress.waits();
+        let guard = self.branch_guard();
         let title = if goes_on {
             "Continue"
         } else {
@@ -86,32 +140,29 @@ impl Workbench {
         } else {
             let branch = &self.git.branch;
             let start = if running { "Committing" } else { "Commit" };
-            format!("{start} Changes on \"{branch}\"")
+            if guard == Guard::NewBranch {
+                format!("{start} Changes to New Branch")
+            } else {
+                format!("{start} Changes on \"{branch}\"")
+            }
         };
-        let part = |id: &'static str| {
-            row()
-                .id(id)
-                .h(px(26.))
-                .justify_center()
-                .bg(rgb(colors.button))
-                .text_color(rgb(colors.button_text))
-                .when(!enabled, |s| s.opacity(0.5))
-                .when(enabled, |s| {
-                    s.cursor_pointer().hover(|s| s.bg(rgb(colors.button_hover)))
-                })
-        };
+        let sign = |glyph| icon(glyph, 14., colors.button_text);
         row()
             .gap(px(1.))
             .text_size(px(12.))
             .child(
-                part("git.commit")
+                part("git.commit", enabled, cx)
                     .flex_1()
                     .min_w_0()
                     .gap(px(5.))
                     .rounded_l(px(2.))
                     .when(goes_on, |s| s.rounded_r(px(2.)))
                     .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
-                    .child("✓")
+                    .map(|s| match guard {
+                        Guard::Ask if !goes_on => s.child(sign(icons::drawn(LOCK))),
+                        Guard::NewBranch if !goes_on => s.child(sign(icons::GIT_BRANCH)),
+                        _ => s.child("✓"),
+                    })
                     .child(div().truncate().child(title))
                     .when(enabled, |s| {
                         s.on_click(cx.listener(|app, _, w, cx| {
@@ -121,7 +172,7 @@ impl Workbench {
             )
             .when(!goes_on, |s| {
                 s.child(
-                    part("git.commit.more")
+                    part("git.commit.more", enabled, cx)
                         .w(px(24.))
                         .flex_shrink_0()
                         .rounded_r(px(2.))

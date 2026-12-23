@@ -26,6 +26,16 @@ fn words(key: &str, title: &str, help: &str, default: &[&str], all: &[&str]) -> 
     }
 }
 
+fn button(key: &str, help: &str) -> Preference {
+    Preference {
+        key: key.into(),
+        help: help.into(),
+        kind: "boolean".into(),
+        choices: vec![json!(true), json!(false)],
+        ..Default::default()
+    }
+}
+
 /// These count for the whole window, not for each folder.
 const SHARED: [&str; 11] = [
     "git.allowForcePush",
@@ -79,6 +89,26 @@ pub(super) fn preferences() -> impl Iterator<Item = Preference> {
             "Pull Before Checkout",
             "Bring a branch without commits of its own up to date before it is checked out.",
         ),
+        Preference {
+            kind: "array".into(),
+            collection: Some(settings::collection::text_schema()),
+            ..row(
+                "branchProtection",
+                "Branch Protection",
+                "Branches that nobody should commit to by mistake. Names can have wildcards, such as release/*.",
+                json!([]),
+            )
+        },
+        choices(
+            "branchProtectionPrompt",
+            "Branch Protection Prompt",
+            "What happens before a commit to a protected branch.",
+            &[
+                ("alwaysPrompt", "Ask."),
+                ("alwaysCommit", "Commit to it."),
+                ("alwaysCommitToNewBranch", "Commit to a new branch."),
+            ],
+        ),
         text(
             "branchPrefix",
             "Branch Prefix",
@@ -130,6 +160,30 @@ pub(super) fn preferences() -> impl Iterator<Item = Preference> {
             "Auto Stash",
             "Stash changes before pulling, and bring them back afterwards.",
         ),
+        Preference {
+            kind: "native".into(),
+            choices: vec![json!(true), json!(false), json!("all")],
+            descriptions: vec![
+                "From the remote that the current branch follows.".into(),
+                "Only when you fetch yourself.".into(),
+                "From all remotes.".into(),
+            ],
+            ..row(
+                "autofetch",
+                "Autofetch",
+                "Fetch from time to time while a window is in use.",
+                json!(false),
+            )
+        },
+        Preference {
+            minimum: Some(1.),
+            ..row(
+                "autofetchPeriod",
+                "Autofetch Period",
+                "Seconds between two fetches of Autofetch.",
+                json!(180),
+            )
+        },
         switch(
             "ignoreRebaseWarning",
             "Ignore Rebase Warning",
@@ -185,6 +239,31 @@ pub(super) fn preferences() -> impl Iterator<Item = Preference> {
             "Use Commit Input as Stash Message",
             "Propose the message of the next commit as the message of a stash.",
         ),
+        switch(
+            "enableStatusBarSync",
+            "Enable Status Bar Sync",
+            "Show in the status bar how far the branch and its remote are apart, with a click to sync.",
+        ),
+        Preference {
+            kind: "object".into(),
+            collection: Some(Box::new(PreferenceCollection {
+                fields: vec![
+                    button("commit", "The button to commit."),
+                    button("publish", "Publish Branch, if the remote does not have it."),
+                    button(
+                        "sync",
+                        "Sync Changes, if there is something to pull or push.",
+                    ),
+                ],
+                ..Default::default()
+            })),
+            ..row(
+                "showActionButton",
+                "Show Action Button",
+                "Which buttons are below the message.",
+                json!({"commit": true, "publish": true, "sync": true}),
+            )
+        },
     ];
     for row in &mut rows {
         if SHARED.contains(&row.key.as_str()) {

@@ -21,8 +21,14 @@ function inside(root, path) {
 }
 
 function state(row, Uri) {
-  const HEAD = Object.freeze({ type: 0, name: row.branch || undefined, commit: row.head || undefined });
-  const result = { HEAD, mergeChanges: [], indexChanges: [], workingTreeChanges: [], untrackedChanges: [] };
+  const upstream = row.upstream ? Object.freeze({ remote: row.upstream.remote, name: row.upstream.name }) : undefined;
+  const HEAD = Object.freeze({
+    type: 0, name: row.branch || undefined, commit: row.head || undefined, upstream,
+    ahead: upstream && row.ahead, behind: upstream && row.behind,
+  });
+  const remotes = (row.remotes ?? []).map(({ name, fetchUrl, pushUrl }) =>
+    Object.freeze({ name, fetchUrl, pushUrl, isReadOnly: pushUrl === 'no_push' }));
+  const result = { remotes, HEAD, mergeChanges: [], indexChanges: [], workingTreeChanges: [], untrackedChanges: [] };
   for (const change of row.changes) {
     const { path, staged, status } = change;
     if (!path || isAbsolute(path) || path.split(separator).some(part => !part || ['.', '..', '.git'].includes(part.toLowerCase()))) continue;
@@ -55,7 +61,8 @@ exports.activate = ({ Uri, EventEmitter }, context) => {
       get indexChanges() { return entry.value.indexChanges; },
       get workingTreeChanges() { return entry.value.workingTreeChanges; },
       get untrackedChanges() { return entry.value.untrackedChanges; },
-      refs: empty, remotes: empty, submodules: empty, worktrees: empty, onDidChange: changed.event,
+      get remotes() { return entry.value.remotes; },
+      refs: empty, submodules: empty, worktrees: empty, onDidChange: changed.event,
     });
     entry.repository = Object.freeze({
       rootUri: Uri.file(row.root), state: current,

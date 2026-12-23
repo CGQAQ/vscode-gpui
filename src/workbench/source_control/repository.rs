@@ -10,6 +10,7 @@ pub(super) mod remotes;
 pub(super) mod renames;
 mod timeline;
 pub(super) mod tool;
+pub(super) mod tracking;
 use crate::document::{self, Encoding, TextEncoding};
 use anyhow::{Context, Result, bail, ensure};
 pub(in crate::workbench) use blame::Blame;
@@ -33,6 +34,7 @@ pub struct Repository {
     detached: bool,
     pub changes: Vec<Change>,
     pub progress: progress::Progress,
+    pub tracking: tracking::Tracking,
     renames: std::collections::BTreeMap<PathBuf, Arc<renames::Rename>>,
     pub error: Option<String>,
 }
@@ -214,7 +216,16 @@ impl Repository {
         {
             return None;
         }
-        let repo = Self::status(root, Path::new(".")).ok()?;
+        let mut repo = Self::status(root, Path::new(".")).ok()?;
+        repo.tracking.remotes = remotes::shown(root);
+        let tracking = &repo.tracking;
+        let upstream = tracking.upstream();
+        let upstream =
+            upstream.map(|(remote, name)| serde_json::json!({"remote": remote, "name": name}));
+        let remotes = tracking.remotes.iter().map(|remote| {
+            serde_json::json!({"name": remote.name, "fetchUrl": remote.url, "pushUrl": remote.push_url})
+        });
+        let remotes = remotes.collect::<Vec<_>>();
         let mut stamp = DefaultHasher::new();
         let changes = repo
             .changes
@@ -236,6 +247,10 @@ impl Repository {
             "root":root.to_str()?,
             "head": (repo.head != "(initial)").then_some(repo.head),
             "branch": (!repo.detached).then_some(repo.branch),
+            "upstream": upstream,
+            "ahead": tracking.ahead,
+            "behind": tracking.behind,
+            "remotes": remotes,
             "changes": changes,
             "revision": stamp.finish().to_string(),
         }))
@@ -334,6 +349,7 @@ impl Repository {
         };
         let mut status = Self::status(repo, scope)?;
         status.progress = progress::Progress::load(&root, repo);
+        status.tracking.remotes = remotes::shown(repo);
         if repo == root
             && status
                 .changes
@@ -368,7 +384,7 @@ impl Repository {
                     "--porcelain=v2",
                     "-z",
                     "--branch",
-                    "--no-ahead-behind",
+                    "--ahead-behind",
                     "--no-renames",
                     "--untracked-files=all",
                     "--ignore-submodules=all",
@@ -391,6 +407,7 @@ impl Repository {
                 continue;
             }
             if entry.starts_with(b"# ") {
+                result.tracking.read(entry);
                 continue;
             }
             // Split only the fixed fields. Filenames may include spaces, tabs,
