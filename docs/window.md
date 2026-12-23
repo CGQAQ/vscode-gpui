@@ -132,6 +132,8 @@ Each view has commands in the Command Palette. **View: Show** followed by the na
 
 Views that an extension adds to Explorer, Source Control, Run and Debug or Testing stand below the built-in ones, and most of them start closed. They work like the views above, but you can hide all of them. When you move a built-in container to the other side bar, they go along. You can also move one of them on its own. It returns to its container when you move it back to that side bar.
 
+A view with nothing in it can show a text with buttons and links from its extension, for example a button to sign in. Extensions can also add such buttons to Explorer when no folder is open, to Source Control when there is no repository, to Run and Debug, and to Testing when there are no tests. Dimmed buttons can't be used right now. A link to a web page asks before it opens your browser.
+
 To open a view, run its **Show** command or type `view ` and its name in [Quick Open](quick-open.md). Views that an extension adds to the panel get an icon of their own for now, once something opens them.
 
 ### Let Tab move the focus

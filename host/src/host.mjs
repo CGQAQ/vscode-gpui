@@ -79,6 +79,7 @@ import { testingProfileCommands } from './testing-profiles.mjs';
 import { createDebug } from './debug/index.mjs';
 import { outputCommands } from './output.mjs';
 import { createUI } from './ui.mjs';
+import { openWelcomeLink } from './views-welcome.mjs';
 import { windowCommands } from './window-commands.mjs';
 import { sharedWorkspace } from './workspace.mjs';
 
@@ -133,7 +134,7 @@ function request(message, token) {
 const [workspaceArg, ...roots] = process.argv.slice(2);
 if (!workspaceArg) throw new Error('Expected a workspace path followed by extension roots');
 const workspace = resolve(workspaceArg);
-const { info, inactive, builtinCommands, preferences, views, containers, viewActions, icons, customEditors, init, configuration, languages, storage, settings, profileStorage } = await setup(workspace, roots, report);
+const { info, inactive, builtinCommands, preferences, views, containers, welcome, viewActions, icons, customEditors, init, configuration, languages, storage, settings, profileStorage } = await setup(workspace, roots, report);
 
 const toMain = new Emitter();
 const toHost = new Emitter();
@@ -214,7 +215,7 @@ builtinCommands.push(...testingProfileCommands);
 const contributedCommands = builtinCommands.concat(info.flatMap(extension => extension.commands));
 const menus = createMenus({
   activeNotebook: notebooks.activeContext, activePanel: ui.panels.activeEditor,
-  contributedCommands, init, configuration, send, activeDocument: docs.activeDocument, activeDiff: diff.active, views, containers, viewActions,
+  contributedCommands, init, configuration, send, activeDocument: docs.activeDocument, activeDiff: diff.active, views, containers, welcome, viewActions,
   scmChanged: () => scm.refreshMenus(), treeChanged: () => trees.refreshMenus(),
   timelineChanged: () => timeline.refreshMenus(), toolsChanged: languageModelTools.refresh,
   commentsChanged: () => reviews.refresh(),
@@ -808,6 +809,7 @@ const events = {
     await notebooks.syncEditors(event);
   },
   showContributedView(event) { dispatch(showContributedView(event)); },
+  welcomeLink({ href }) { dispatch(openWelcomeLink(href, (id, args) => events.command({ id, args }), openers.open)); },
   treeAction(event) { dispatch(trees.act(event)); },
   panelFocus(event) {
     dispatch(trees.focus(...[event.tree, event.secondaryTree].flat()));

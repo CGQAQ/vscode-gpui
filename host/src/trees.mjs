@@ -23,7 +23,7 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
     const { id, title, description, message, badge, rows, selection, focused } = tree;
     if (tree.opened && trees.get(id) === tree) {
       send({ type: 'tree', show, preserve: tree.preserve, reveal, tree: { id, title, description: description || undefined, badge,
-        message, rows, selection, selected: selection.includes(focused) ? focused : selection[0],
+        message, empty: tree.empty, rows, selection, selected: selection.includes(focused) ? focused : selection[0],
         token: tree.menu?.token, actions: tree.menu?.actions,
         version: tree.version, dragTypes: tree.dragTypes, dropTypes: tree.dropTypes } });
     }
@@ -61,7 +61,9 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
     await walk(undefined, 0);
     if (revision !== tree.revision || trees.get(tree.id) !== tree) return;
     drags.invalidate(tree);
-    Object.assign(tree, { rows, items, menu, renderedRevision: revision, version: ++generation });
+    // A tree that is still loading has no rows either.
+    const empty = !rows.length || undefined;
+    Object.assign(tree, { rows, items, menu, empty, renderedRevision: revision, version: ++generation });
     await select(tree, restoreSelection(tree, reveal, options));
     if (revision === tree.revision) publish(tree, show, reveal);
   }

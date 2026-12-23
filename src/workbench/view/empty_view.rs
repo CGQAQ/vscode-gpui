@@ -1,0 +1,149 @@
+//! Draws the texts, links and buttons of a view without content.
+use super::*;
+use crate::workbench::empty_view::{Item, Line, Node, Piece};
+use host::StatusPart;
+
+impl Workbench {
+    /// None if there is nothing to say about the view.
+    pub(super) fn empty_view(
+        &self,
+        view: &str,
+        own: &[Item],
+        cx: &mut Context<Self>,
+    ) -> Option<Stateful<Div>> {
+        let list = self.empty_views.list(view, own);
+        if list.is_empty() {
+            return None;
+        }
+        let mut body = col()
+            .id(SharedString::from(format!("empty-view-{view}")))
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .px(px(14.))
+            .py(px(8.))
+            .gap(px(10.))
+            .text_size(px(12.));
+        let mut index = 0;
+        for item in list {
+            for line in &item.lines {
+                let line = match line.nodes.as_slice() {
+                    [node] if line.button => self.empty_view_button(index, node, item.enabled, cx),
+                    _ => self.empty_view_text(index, line, item.enabled, cx),
+                };
+                body = body.child(line);
+                index += 1;
+            }
+        }
+        Some(body)
+    }
+
+    fn empty_view_button(
+        &self,
+        index: usize,
+        node: &Node,
+        enabled: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let colors = theme::palette(cx);
+        let button = row()
+            .id(("empty-view-button", index))
+            .w_full()
+            .max_w(px(300.))
+            .h(px(26.))
+            .px(px(10.))
+            .gap(px(5.))
+            .justify_center()
+            .bg(rgb(colors.button))
+            .text_color(rgb(colors.button_text))
+            .rounded(px(2.));
+        let button = self.status_label(
+            button,
+            &node.parts,
+            &self.empty_views.glyphs,
+            colors.button_text,
+        );
+        let button = self.empty_view_link(button, node, enabled, cx);
+        // A wide side bar keeps the button in the middle.
+        row().flex_shrink_0().justify_center().child(match enabled {
+            true => button.hover(|s| s.bg(rgb(colors.button_hover))),
+            false => button.opacity(0.4),
+        })
+    }
+
+    fn empty_view_text(
+        &self,
+        index: usize,
+        line: &Line,
+        enabled: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let colors = theme::palette(cx);
+        let mut text = row().flex_shrink_0().flex_wrap();
+        for (at, word) in line.words().iter().enumerate() {
+            let mut pieces = row().max_w_full();
+            for (part, piece) in word.iter().enumerate() {
+                let (Piece::Text(ix, _) | Piece::Icon(ix, _)) = piece;
+                let node = &line.nodes[*ix];
+                // `enablement` is about commands. Web pages always open.
+                let link = node.href.as_deref();
+                let enabled = enabled || link.is_some_and(|href| !href.starts_with("command:"));
+                let color = if link.is_some() && enabled {
+                    colors.link
+                } else {
+                    colors.text
+                };
+                let id = SharedString::from(format!("empty-view-{index}-{at}-{part}"));
+                let piece = match piece {
+                    // Spaces at the end of a text have no width.
+                    Piece::Text(_, text) => div()
+                        .id(id)
+                        .min_w_0()
+                        .text_color(rgb(color))
+                        .child(text.replace(' ', "\u{a0}")),
+                    Piece::Icon(_, icon) => self.status_label(
+                        div().id(id),
+                        std::slice::from_ref::<StatusPart>(icon),
+                        &self.empty_views.glyphs,
+                        color,
+                    ),
+                };
+                let piece = match link {
+                    Some(_) => self.empty_view_link(piece, node, enabled, cx),
+                    None => piece,
+                };
+                pieces = pieces
+                    .child(piece.when(link.is_some() && enabled, |s| s.hover(|s| s.underline())));
+            }
+            text = text.child(pieces);
+        }
+        text
+    }
+
+    fn empty_view_link(
+        &self,
+        element: Stateful<Div>,
+        node: &Node,
+        enabled: bool,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let href = node.href.clone().filter(|_| enabled);
+        #[cfg(feature = "smoke")]
+        let element = element.when_some(href.clone(), |s, href| {
+            let links = self.empty_views.links.clone();
+            let measure = move |bounds, _: &mut Window, _: &mut gpui::App| {
+                links.borrow_mut().entry(href).or_insert(bounds);
+            };
+            let measure = gpui::canvas(measure, |_, _, _, _| {});
+            s.relative().child(measure.absolute().inset_0())
+        });
+        element
+            .when_some(node.title.clone(), |s, title| {
+                s.tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
+            })
+            .when_some(href, |s, href| {
+                s.cursor_pointer()
+                    .on_click(cx.listener(move |app, _, w, cx| app.follow_empty_view(&href, w, cx)))
+            })
+    }
+}

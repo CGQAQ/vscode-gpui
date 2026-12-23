@@ -290,6 +290,16 @@ impl Workbench {
             None => {
                 let failed = self.view_locations.failed.contains(view);
                 let id = view.to_owned();
+                // Extensions can wait with the content until someone signs in.
+                let tree = (self.view_locations.contribution(view)).is_some_and(|view| view.tree);
+                if failed
+                    && tree
+                    && let Some(text) = self.empty_view(view, &[], cx)
+                {
+                    return body
+                        .when_some(focus, |s, focus| s.track_focus(focus))
+                        .child(text);
+                }
                 body.when_some(focus, |s, focus| s.track_focus(focus))
                     .child(
                         col()

@@ -432,17 +432,20 @@ impl Workbench {
         let colors = theme::palette(cx);
         let mut list = col().flex_1().min_h_0();
         if self.debug.status == Status::Idle {
-            let mut header = col().px(px(14.)).gap(px(10.));
-            if self.host.is_none() {
-                header = header.child(button("load", "Load Debugger Extension…", cx));
+            let button = if self.host.is_none() {
+                ("Load Debugger Extension…", "load")
             } else {
-                header = header.child(button("debug.start", "Run and Debug", cx));
-            }
-            list = list.child(header.child(
-                div().text_size(px(12.)).text_color(rgb(colors.dim)).child(
-                    "Choose a trusted launch configuration with F5. Toggle a breakpoint with F9.",
-                ),
-            ));
+                ("Run and Debug", "debug.start")
+            };
+            let text =
+                "Choose a trusted launch configuration with F5. Toggle a breakpoint with F9.";
+            // Extensions can put more buttons right after this one.
+            let own = [
+                Item::own("4_debug", 1., &[button]),
+                Item::own("4_debug", 5., &[(text, "")]),
+            ];
+            let header = self.empty_view("workbench.debug.welcome", &own, cx);
+            list = list.children(header.map(|s| s.flex_none()));
         } else {
             let paused = self.debug.status == Status::Paused;
             let state = if paused {

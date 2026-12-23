@@ -63,7 +63,7 @@ function setting(configuration, key, language, folder) {
   }
 }
 
-export function createMenus({ contributedCommands, init, configuration, send, activeDocument, activeNotebook, activePanel, activeDiff = () => undefined, views, containers, viewActions, scmChanged, treeChanged, timelineChanged, toolsChanged, commentsChanged }) {
+export function createMenus({ contributedCommands, init, configuration, send, activeDocument, activeNotebook, activePanel, activeDiff = () => undefined, views, containers, welcome = [], viewActions, scmChanged, treeChanged, timelineChanged, toolsChanged, commentsChanged }) {
   const custom = new Map();
   let taskContext, workbenchContext;
   let terminalProcessSupported = false;
@@ -103,7 +103,7 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
     return expressions.get(raw);
   }
   const cellKeys = cellDependencies(menus, enablement, expression);
-  let last, publishedViews, currentTitle = [], notebook, generation = 0;
+  let last, publishedViews, publishedWelcome = '[]', currentTitle = [], notebook, generation = 0;
   const visibleViews = new Set();
   const notebookKey = book => book && JSON.stringify([book.id, book.keys, cellKeys && book.cellRevision]);
   const active = (book = activeNotebook()) => {
@@ -276,6 +276,9 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
       const declared = Array.from(views.values(), view => view.viewId);
       send({ type: 'secondaryViews', views: secondary, primary, declared, containers });
     }
+    const contents = welcome.filter(({ view, when }) => mask(when, view)).map(({ view, group, order, lines, enablement }) =>
+      ({ view, group, order, lines, enabled: !!mask(enablement, view) }));
+    if (publishedWelcome !== (publishedWelcome = JSON.stringify(contents))) send({ type: 'viewsWelcome', items: contents });
     currentTitle = build('editor/title');
     if (book) {
       const items = build('notebook/toolbar');

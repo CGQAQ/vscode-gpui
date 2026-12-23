@@ -673,6 +673,9 @@ pub struct Tree {
     #[serde(default)]
     pub badge: Option<ViewBadge>,
     pub message: Option<String>,
+    /// It has loaded and there is nothing in it.
+    #[serde(default)]
+    pub empty: bool,
     pub rows: Vec<TreeRow>,
     #[serde(default)]
     pub selection: std::collections::HashSet<String>,
@@ -933,7 +936,7 @@ pub enum OutputChannel {
     ClearActive,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, PartialEq, Deserialize)]
 #[serde(untagged)]
 pub enum StatusPart {
     Text {
@@ -1485,6 +1488,10 @@ pub enum Event {
         declared: Vec<String>,
         #[serde(default)]
         containers: Vec<ViewContainer>,
+    },
+    /// Everything that extensions show in empty views.
+    ViewsWelcome {
+        items: Vec<crate::workbench::empty_view::Item>,
     },
     /// A command opened a container.
     ShowViews {

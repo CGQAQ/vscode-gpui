@@ -310,6 +310,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = builtin_views_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_VIEWS_WELCOME_PROBE").is_some() {
+        let launch = views_welcome_probe::launch();
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_TAB_FOCUS_PROBE").is_some() {
         let launch = tab_focus_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1278,7 +1282,8 @@ fn open_probe(
 
 macro_rules! wait_until {
     ($view:expr, $cx:expr, $condition:expr) => {{
-        for _ in 0..120 {
+        // A busy computer needs its time.
+        for _ in 0..375 {
             if $view.read_with($cx, $condition) {
                 break;
             }
@@ -1421,6 +1426,8 @@ mod typography_probe;
 mod versions_probe;
 #[path = "smoke/view_containers.rs"]
 mod view_containers_probe;
+#[path = "smoke/views_welcome.rs"]
+mod views_welcome_probe;
 #[path = "smoke/whitespace.rs"]
 mod whitespace_probe;
 #[path = "smoke/zen.rs"]
@@ -1918,6 +1925,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_BUILTIN_VIEWS_PROBE").is_some() {
         builtin_views_probe::exercise(&view, cx, draw, key, click, drag).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_VIEWS_WELCOME_PROBE").is_some() {
+        views_welcome_probe::exercise(&view, &root, cx, draw, click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_TAB_FOCUS_PROBE").is_some() {

@@ -4,6 +4,7 @@ mod comment_threads_view;
 pub(super) mod cursor_layer;
 mod debug;
 pub(super) mod drop_area;
+mod empty_view;
 mod explorer_row;
 mod extension;
 mod file_drop;
@@ -51,6 +52,7 @@ pub(super) use search::Link as SearchLink;
 
 use super::*;
 use crate::workbench::debug::Toolbar;
+use crate::workbench::empty_view::Item;
 use gpui::{
     Div, FontWeight, MouseButton, MouseMoveEvent, NavigationDirection, Stateful, WindowControlArea,
     div, px, relative, rgb, uniform_list,
@@ -700,6 +702,12 @@ impl Workbench {
     fn extension_tree(&self, ix: usize, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
         let (tree, scroll) = &self.trees[ix];
+        if tree.empty
+            && tree.message.is_none()
+            && let Some(text) = self.empty_view(&tree.id, &[], cx)
+        {
+            return col().flex_1().min_h_0().child(text);
+        }
         col().flex_1().min_h_0()
             .map(|s| tree_drag::target(s, tree, None, cx))
             .when_some(tree.message.clone(), |s, message| {
@@ -794,7 +802,7 @@ impl Workbench {
     /// Explorer: the files, with the other views around them.
     fn tree(&self, cx: &mut Context<Self>) -> Div {
         let files = if self.workspace.project.is_empty() {
-            col().child(self.no_folder("No folder is open.", cx))
+            self.no_folder("workbench.explorer.emptyView", "No folder is open.", cx)
         } else {
             self.files(cx)
         };
@@ -2051,22 +2059,23 @@ impl Workbench {
     }
 
     /// Shown where a view has nothing to work on.
-    fn no_folder(&self, text: &'static str, cx: &mut Context<Self>) -> Div {
+    fn no_folder(&self, view: &str, text: &str, cx: &mut Context<Self>) -> Div {
         // A saved workspace may have lost its folders.
         let saved = self.workspace.project.file.is_some();
-        let (id, label) = if saved {
-            ("addFolder", "Add Folder")
+        let lines = if saved {
+            &[(text, ""), ("Add Folder", "addFolder")][..]
         } else {
-            ("folder", "Open Folder")
+            &[
+                (text, ""),
+                ("Open Folder", "folder"),
+                ("Open Recent", "recent"),
+            ]
         };
+        let own = [Item::own("2_open", 1., lines)];
         col()
-            .mx(px(14.))
-            .my(px(8.))
-            .gap(px(10.))
-            .text_size(px(12.))
-            .child(text)
-            .child(button(id, label, cx))
-            .when(!saved, |s| s.child(button("recent", "Open Recent", cx)))
+            .flex_1()
+            .min_h_0()
+            .children(self.empty_view(view, &own, cx))
     }
 
     fn restricted_panel(&self, feature: &'static str, cx: &mut Context<Self>) -> Div {

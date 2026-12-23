@@ -293,6 +293,7 @@ impl Workbench {
         self.host = None;
         self.extension_paste = Default::default();
         self.testing = Default::default();
+        self.empty_views = Default::default();
         self.coverage.clear(cx);
         self.scm = Default::default();
         if matches!(self.picker, Some(Picker::Extension { .. })) {
@@ -1391,6 +1392,10 @@ impl Workbench {
             }
             Event::SecondaryViews { views, primary, declared, containers } => {
                 self.publish_views(primary, views, declared, containers, window, cx);
+            }
+            Event::ViewsWelcome { items } => {
+                self.empty_views = empty_view::Contents::new(items);
+                cx.notify();
             }
             Event::ShowViews { id } => self.show_stack(&id, window, cx),
             Event::ViewCommand { view_id, op } => self.view_command(&view_id, &op, window, cx),

@@ -1,0 +1,33 @@
+{
+  "name": "views-welcome",
+  "publisher": "fixture",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.90.0" },
+  "main": "./extension.cjs",
+  "enabledApiProposals": ["contribViewsWelcome"],
+  "contributes": {
+    "views": {
+      "explorer": [
+        { "id": "welcome.tasks", "name": "Tasks" },
+        { "id": "welcome.account", "name": "Account" },
+        { "id": "welcome.plain", "name": "Plain" }
+      ]
+    },
+    "commands": [
+      { "command": "welcome.add", "title": "Add Task" },
+      { "command": "welcome.clear", "title": "Clear Tasks" },
+      { "command": "welcome.signIn", "title": "Sign In" }
+    ],
+    "viewsWelcome": [
+      { "view": "welcome.tasks", "when": "view == welcome.tasks",
+        "contents": "  There are no tasks yet.\n\n[$(add) Add Task](command:welcome.add)\nRead [the guide](https://example.com/guide \"Open the guide\") first, or [add two tasks](command:welcome.add?%5B2%5D)." },
+      { "view": "welcome.tasks", "contents": "Never", "when": "welcome.never" },
+      { "view": "welcome.account", "when": "!welcome.signedIn",
+        "contents": "You are not signed in.\n[Sign In](command:welcome.signIn)" },
+      { "view": "explorer", "contents": "[Clone Repository](command:welcome.add)", "group": "2_open@2" },
+      { "view": "scm", "contents": "%scm%", "enablement": "welcome.signedIn" },
+      { "view": "debug", "contents": "[Attach](command:welcome.add)", "group": "4_debug@1" },
+      { "view": "testing", "contents": "[$(beaker) Find Tests](command:welcome.add)" }
+    ]
+  }
+}

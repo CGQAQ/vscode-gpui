@@ -30,6 +30,7 @@ mod editor_layout;
 mod editor_limit;
 mod editor_switch;
 mod editor_walk;
+pub(crate) mod empty_view;
 mod encoding;
 mod eol;
 pub(crate) mod explorer;
@@ -2845,6 +2846,7 @@ pub struct Workbench {
     panel_placement: panel_position::Placement,
     secondary: secondary::Secondary,
     view_locations: view_locations::Locations,
+    empty_views: empty_view::Contents,
     resizing: Option<Resize>,
     tasks: tasks::Tasks,
     terminals: terminals::Terminals,
@@ -3046,6 +3048,7 @@ impl Workbench {
             panel_placement: Default::default(),
             secondary: Default::default(),
             view_locations: view_locations::Locations::load(),
+            empty_views: Default::default(),
             resizing: None,
             tasks: Default::default(),
             terminals: Default::default(),

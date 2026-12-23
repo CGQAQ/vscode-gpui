@@ -36,11 +36,12 @@ impl Workbench {
             && self.testing.output.is_empty()
             && self.coverage.files.is_empty()
         {
-            return body
-                .px(px(16.))
-                .gap(px(12.))
-                .child("No tests discovered. Open a project with a testing extension enabled.")
-                .child(button("extensions", "Show Extensions", cx));
+            let text = "No tests discovered. Open a project with a testing extension enabled.";
+            let own = [
+                Item::own("", 5., &[(text, "")]),
+                Item::own("", 10., &[("Show Extensions", "extensions")]),
+            ];
+            return body.children(self.empty_view("workbench.view.testing", &own, cx));
         }
         body.when_some(historical, |body, past| {
             let id = past.id.clone();

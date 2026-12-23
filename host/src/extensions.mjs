@@ -16,6 +16,7 @@ import { networkDefaults } from './network.mjs';
 import { createSettings } from './settings.mjs';
 import { collectSettings } from './setting-contributions.mjs';
 import { createStorage } from './extension-storage.mjs';
+import { welcomeContents } from './views-welcome.mjs';
 import { hasWorkspace, workspaceLayout } from './workspace.mjs';
 
 const many = value => Array.isArray(value) ? value : value ? [value] : [];
@@ -209,7 +210,8 @@ async function loadExtension(root, language) {
     extensionLocation: URI.file(root),
     isBuiltin: false, isUserBuiltin: false, isUnderDevelopment: false, targetPlatform: 'undefined',
   };
-  return { description, label, views, containers, viewActions, customEditors, events: [...events], info: { id, name: label(manifest.displayName) || name, version, commands } };
+  const welcome = welcomeContents(many(contributes.viewsWelcome), label, manifest.enabledApiProposals);
+  return { description, label, views, containers, welcome, viewActions, customEditors, events: [...events], info: { id, name: label(manifest.displayName) || name, version, commands } };
 }
 
 /** The picture of a container or a view: a codicon or a file of the extension. */
@@ -575,6 +577,7 @@ export async function setup(workspace, roots, report) {
     customEditors: extensions.flatMap(entry => entry.customEditors),
     views, containers: [...containers.values()].filter(container => container.location !== 'panel')
       .map(({ id, title, art }) => ({ id, title, art })),
+    welcome: extensions.flatMap(entry => entry.welcome),
     viewActions, icons,
     languages,
     configuration: settings.configuration, settings, preferences: collectSettings(extensions, defaults),

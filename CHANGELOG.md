@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.369.0
+
+Empty views can now help you start. Extensions can fill them with text, buttons and links, for example a button to sign in. They can also add buttons to Explorer without a folder, to Source Control without a repository, to Run and Debug, and to Testing without tests.
+
 ## 0.368.0
 
 Views that an extension adds to Explorer, Source Control, Run and Debug or Testing now stand there, below the built-in ones. Before, each one got an icon of its own in the activity bar after something opened it. Close or open them by their header, drag the edge between them, and hide the ones you don't need.

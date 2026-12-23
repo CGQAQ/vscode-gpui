@@ -43,7 +43,8 @@ impl Workbench {
             return self.restricted_panel("Git", cx);
         }
         if self.workspace.project.is_empty() && self.scm.active.is_none() {
-            return self.no_folder("Open a folder that contains a Git repository.", cx);
+            let text = "Open a folder that contains a Git repository.";
+            return self.no_folder("workbench.scm", text, cx);
         }
         if self.scm.entries.is_empty() {
             return self.git_changes(cx);
@@ -98,13 +99,13 @@ impl Workbench {
                 s.child(self.commit_controls(cx))
             });
         if self.git.changes.is_empty() {
-            let message = self.git.error.clone().unwrap_or_else(|| {
-                if self.git.branch.is_empty() {
-                    "No Git repository found.".into()
-                } else {
-                    "No changes.".into()
-                }
-            });
+            if self.git.error.is_none() && self.git.branch.is_empty() {
+                let own = [Item::fallback("No Git repository found.")];
+                // Other providers have their own content.
+                let view = self.scm.entries.is_empty().then_some("workbench.scm");
+                return empty.children(self.empty_view(view.unwrap_or_default(), &own, cx));
+            }
+            let message = (self.git.error.clone()).unwrap_or_else(|| "No changes.".into());
             return empty.child(
                 div()
                     .px(px(15.))
