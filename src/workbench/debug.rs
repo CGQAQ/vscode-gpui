@@ -1,24 +1,35 @@
+mod change;
+mod commands;
 mod cursor;
 mod data;
+mod edit;
 mod exceptions;
 mod functions;
+mod inline;
+pub(crate) mod list;
 mod points;
 mod presentation;
 pub(super) use presentation::Toolbar;
 mod watch;
 use super::*;
+use change::Change;
+pub(crate) use commands::in_editor;
+pub(super) use commands::{handles, hidden};
 pub(super) use data::{DataEdit, DataField, data_menu};
+pub(super) use edit::BreakpointEdit;
+use edit::generated_menu;
 pub(super) use functions::{FunctionEdit, FunctionField, function_menu};
 use gpui::{App, AssetSource, MouseButton, MouseDownEvent, rgb};
-use gpui_kit::component::input::{
-    GutterColumn, InputHitArea, LineDecoration, LineDecorationProvider,
+use gpui_kit::component::{
+    input::{GutterColumn, InputHitArea, LineDecoration, LineDecorationProvider, RopeExt},
+    native_menu::NativeMenu,
 };
 use host::debug::{
     Breakpoint, DataBreakpoint, Frame, FunctionBreakpoint, GeneratedBreakpoint, SourceBinding,
     Status, Update, Variable,
 };
-pub(super) use points::{BreakpointEdit, point_menu};
-use std::{borrow::Cow, ops::Range, rc::Rc};
+pub(super) use points::glyph;
+use std::{borrow::Cow, collections::HashMap, ops::Range, rc::Rc};
 pub(super) use watch::DebugInput;
 
 // GPUI's editor draws gutter icons by asset path.
@@ -29,6 +40,7 @@ impl AssetSource for EditorAssets {
             "debug/breakpoint.svg" => icons::CIRCLE_FILLED,
             "debug/conditional.svg" => points::CONDITIONAL,
             "debug/logpoint.svg" => points::LOG,
+            "debug/outline.svg" => points::OUTLINE,
             _ => return gpui_kit::assets::Assets.load(path),
         };
         Ok(Some(Cow::Borrowed(icon)))
@@ -58,6 +70,12 @@ pub(super) struct Debugger {
     pub name: String,
     pub reason: Option<String>,
     pub points: Vec<Breakpoint>,
+    /// All breakpoints are off, without a change to each of them.
+    pub is_inactive: bool,
+    /// Languages with a debugger, once the extensions are there.
+    pub languages: Option<Vec<String>>,
+    pub places: inline::Places,
+    pub list: list::List,
     pub generated: Vec<GeneratedBreakpoint>,
     pub functions: Vec<FunctionBreakpoint>,
     pub data: Vec<DataBreakpoint>,
@@ -106,6 +124,16 @@ impl LineDecorationProvider for Markers {
 }
 
 impl Debugger {
+    pub(super) fn new(cx: &mut App) -> Self {
+        Self {
+            list: list::List {
+                focus: Some(cx.focus_handle().tab_stop(true)),
+                ..Default::default()
+            },
+            ..Self::default()
+        }
+    }
+
     // Visualizations use negative references. Replacing one row or closing
     // its parent must also release any expanded descendants of that tree.
     pub(super) fn replace_variables(&mut self, parent: i64, items: Option<Vec<Variable>>) -> bool {
@@ -214,7 +242,7 @@ impl Debugger {
             .generated
             .iter()
             .filter(|point| point.uri == uri && self.session_id.as_ref() == Some(&point.session))
-            .map(|point| point.binding.decoration())
+            .map(|point| point.binding.decoration(self.is_inactive))
             .collect::<Vec<_>>();
         if let Some(frame) = self
             .active_frame()
@@ -232,9 +260,12 @@ impl Debugger {
     ) -> Rc<dyn LineDecorationProvider> {
         let mut marks = vec![];
         if let Some(path) = path {
+            let mut last = 0;
             for point in &self.points {
-                if point.path == path {
-                    marks.push(point.decoration());
+                // One line has one icon, also with several breakpoints.
+                if point.path == path && last != point.line {
+                    last = point.line;
+                    marks.push(point.decoration(self.is_inactive));
                 }
             }
             if let Some(frame) = self.active_frame()
@@ -287,7 +318,9 @@ impl Debugger {
         for point in &mut self.points {
             point.verified = None;
             point.message = None;
+            point.pending = false;
         }
+        self.places.forget();
     }
 }
 
@@ -297,23 +330,6 @@ impl Workbench {
             "type": "debug", "action": action, "id": id,
             "sessionId": self.debug.session_id, "context": self.debug.context,
         }));
-    }
-
-    pub(super) fn sync_debug_markers(&self, cx: &mut Context<Self>) {
-        for tab in &self.tabs {
-            if let Some(doc) = tab.doc() {
-                let icons = self
-                    .settings
-                    .has_icon_column(doc.path.as_deref(), doc.language());
-                doc.debug_lines
-                    .set_provider(self.debug.markers(doc.path.as_deref(), icons), cx);
-            } else if let Tab::Virtual(doc) = tab
-                && let Some(lines) = &doc.debug_lines
-            {
-                let icons = self.settings.has_icon_column(None, &doc.language);
-                lines.set_provider(self.debug.source_markers(&doc.uri, icons), cx);
-            }
-        }
     }
 
     pub(super) fn handle_debug(
@@ -448,6 +464,16 @@ impl Workbench {
                 }
                 return;
             }
+            Update::Languages { languages } => {
+                self.debug.languages = Some(languages);
+                return;
+            }
+            Update::Locations {
+                session,
+                path,
+                line,
+                columns,
+            } => self.debug.receive_places(&session, &path, line, columns),
             Update::DataSupport { supported } => {
                 self.debug.supports_data = supported;
                 return;
@@ -457,9 +483,11 @@ impl Workbench {
                 generated,
                 functions,
                 data,
+                activated,
             } => {
                 self.debug.data = data;
-                self.debug.points = points;
+                self.debug.is_inactive = !activated;
+                self.debug.receive_points(points);
                 self.debug.generated = generated;
                 self.debug.functions = functions;
             }
@@ -586,8 +614,10 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if matches!(event.button, MouseButton::Left | MouseButton::Right)
-            && let Some(editor) = self.tabs.get(self.active).and_then(Tab::editor)
+        if matches!(
+            event.button,
+            MouseButton::Left | MouseButton::Right | MouseButton::Middle
+        ) && let Some(editor) = self.tabs.get(self.active).and_then(Tab::editor)
             && let Some(hit) = editor.read(cx).hit_test(event.position)
             && matches!(
                 hit.area,
@@ -597,39 +627,11 @@ impl Workbench {
                 }
             )
             && let Some(row) = hit.row
-            && self.editor_point(
-                if event.button == MouseButton::Right {
-                    "menu"
-                } else {
-                    "toggle"
-                },
-                Some(row + 1),
-                window,
-                cx,
-            )
+            && self.gutter_point(row + 1, event, window, cx)
         {
             window.prevent_default();
             cx.stop_propagation();
         }
-    }
-
-    pub(super) fn toggle_point(&mut self, path: PathBuf, line: usize, cx: &mut Context<Self>) {
-        if self.host.is_some() {
-            self.send(json!({"type":"debug","action":"toggle", "path":path,"line":line}));
-        } else {
-            if let Some(ix) = self
-                .debug
-                .points
-                .iter()
-                .position(|p| p.path == path && p.line == line)
-            {
-                self.debug.points.remove(ix);
-            } else {
-                self.debug.points.push(Breakpoint::new(path, line));
-            }
-            self.sync_debug_markers(cx);
-        }
-        cx.notify();
     }
 
     pub(super) fn restart_debug_frame(
@@ -703,7 +705,7 @@ impl Workbench {
             "evaluate" | "clearConsole" | "copyConsole" | "selectConsole" | "nextConsole"
             | "prevConsole" => self.debug_console_command(action, window, cx),
             "toggle" | "condition" | "hitCondition" | "logMessage" => {
-                if !self.editor_point(action, None, window, cx) {
+                if !self.editor_point(action, window, cx) {
                     self.message(
                         "info",
                         "Select a saved file or a source from the active debug session.",

@@ -205,7 +205,8 @@ impl InlayHintProvider for Provider {
                 hint.position = pos;
                 true
             });
-            let _ = owner.update(cx, |wb, _| {
+            let _ = owner.update(cx, |wb, cx| {
+                items.extend(wb.point_spaces(editor, cx));
                 if let Some((line, label, tooltip)) = wb.blame.decoration(editor)
                     && line < text.lines_len()
                 {

@@ -75,6 +75,8 @@ pub(super) async fn exercise(
         }};
     }
 
+    // The extension names the language of the file.
+    wait!(|app: &Workbench| app.tabs[app.active].doc().map(Document::language) == Some("counter"));
     key(cx, "f9");
     wait!(|app: &Workbench| app.debug.points.iter().any(|bp| bp.line == 3));
     for (command, value) in [
@@ -296,6 +298,14 @@ pub(super) async fn exercise(
     });
     wait!(|app: &Workbench| !app.tasks.busy() && app.tasks.contains("After stop"));
     // Click the actual icon column to clear the breakpoint set with F9.
+    cx.update(|cx| {
+        smoke::answers::install(cx);
+        smoke::answers::expect(
+            cx,
+            "This breakpoint has a condition that will get lost on remove. Consider disabling the breakpoint instead.",
+            "Remove Breakpoint",
+        );
+    });
     handle
         .update(cx, |_, w, cx| {
             w.draw(cx).clear(cx);
@@ -335,5 +345,6 @@ pub(super) async fn exercise(
         })
         .unwrap();
     wait!(|app: &Workbench| app.debug.points.is_empty());
+    cx.update(|cx| cx.reset_prompt_builder());
     key(cx, "cmd-w");
 }

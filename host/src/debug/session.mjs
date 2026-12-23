@@ -70,6 +70,7 @@ export class Session {
   get supportsStepBack() { return this.#capabilities.supportsStepBack === true; }
   get supportsData() { return !!this.#capabilities.supportsDataBreakpoints; }
   get supportsFunctions() { return !!this.#capabilities.supportsFunctionBreakpoints; }
+  get supportsLocations() { return this.configured && !!this.#capabilities.supportsBreakpointLocationsRequest; }
 
   unsupported(point) {
     if (point.type === 'data') {
@@ -89,7 +90,7 @@ export class Session {
     if (point.logMessage && !this.#capabilities.supportsLogPoints) return 'logpoints';
   }
 
-  constructor({ api, visualizers, terminals, generated, handle, config, folderUri, scope, publish, focused, setInlineFrame, startChild, configure, syncSource, breakpointEvent, revealSource, createLoadedSources, createExceptions, ended }) {
+  constructor({ api, visualizers, terminals, generated, handle, config, folderUri, scope, publish, focused, setInlineFrame, startChild, configure, syncSource, breakpointEvent, pointHit, revealSource, createLoadedSources, createExceptions, ended }) {
     this.api = api;
     this.terminals = terminals;
     this.generated = generated;
@@ -103,6 +104,7 @@ export class Session {
     this.configure = configure;
     this.cursor = new RunToCursor(syncSource);
     this.breakpointEvent = breakpointEvent;
+    this.pointHit = pointHit;
     this.revealSource = revealSource;
     this.loaded = createLoadedSources(this);
     this.ended = ended;
@@ -416,8 +418,10 @@ export class Session {
     if (this.focused()) await this.api.$acceptStackFrameFocus(undefined);
   }
 
-  async #stopAt({ reason, threadId, text, description, allThreadsStopped, preserveFocusHint }) {
+  async #stopAt({ reason, threadId, text, description, allThreadsStopped, preserveFocusHint, hitBreakpointIds }) {
     const transition = ++this.#transition;
+    // Ask for the breakpoints that waited for this one before the program can go on.
+    if (hitBreakpointIds) void this.#pointHit(hitBreakpointIds);
     const known = Number.isSafeInteger(threadId);
     if (!known) {
       await this.#threads.refresh();
@@ -440,6 +444,17 @@ export class Session {
     // can automatically reveal Run and Debug.
     if (reason === 'breakpoint') this.publish({ kind: 'revealDebugView', breakpoint: true });
     await this.#showThread(threadId);
+    if (!hitBreakpointIds && reason === 'breakpoint' && transition === this.#transition) {
+      await this.#pointHit(undefined, this.#frames[0]);
+    }
+  }
+
+  async #pointHit(ids, frame) {
+    try {
+      await this.pointHit(ids, frame);
+    } catch (error) {
+      if (!this.#stopping) this.publish({ kind: 'output', text: 'Could not set waiting breakpoints: ' + error.message });
+    }
   }
 
   async #showThread(thread) {

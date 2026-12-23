@@ -193,6 +193,7 @@ pub(in crate::workbench) struct Keys {
     debug_state: Option<&'static str>,
     step_back: bool,
     debug_console: bool,
+    point_type: &'static str,
     terminal_editor: bool,
     terminal_editor_focus: bool,
     quick: quick_access::keys::Context,
@@ -270,6 +271,7 @@ impl Keys {
                 .chain(wb.comparison_context())
                 .chain(wb.quick_diff_context())
                 .chain(wb.peek_context(window, cx))
+                .chain(wb.point_context(window))
                 .collect(),
             diff: wb.diff_uri().is_some(),
             snippet: doc.is_some_and(|d| d.snippet.is_some()),
@@ -300,6 +302,7 @@ impl Keys {
             },
             step_back: wb.debug.supports_step_back,
             debug_console: wb.console_focused(window, cx),
+            point_type: wb.debug.chosen_type(),
             terminal_editor: matches!(tab, Some(Tab::Terminal(_))),
             terminal_editor_focus: matches!(tab,Some(Tab::Terminal(page)) if wb.editor_terminal(page).is_some_and(|t| t.focus_handle(cx).is_focused(window))),
             notebook,
@@ -378,6 +381,7 @@ impl Keys {
             "testing.supportsContinuousRun" => self.can_watch,
             "inDebugMode" => self.debug_state.is_some(),
             "inDebugRepl" => self.debug_console,
+            "breakpointItemType" => return Some(self.point_type),
             "debugState" => return Some(self.debug_state.unwrap_or("inactive")),
             "stepBackSupported" => self.step_back,
             "isMac" => cfg!(target_os = "macos"),
@@ -714,6 +718,9 @@ pub(in crate::workbench) fn alias(id: &str) -> Option<&'static str> {
         "workbench.action.debug.callStackUp" => "debug.callStackUp",
         "workbench.action.debug.callStackDown" => "debug.callStackDown",
         "editor.debug.action.toggleBreakpoint" => "debug.toggle",
+        "editor.debug.action.conditionalBreakpoint" => "debug.condition",
+        "editor.debug.action.addLogPoint" => "debug.logMessage",
+        "workbench.debug.viewlet.action.removeBreakpoint" => "debug.removeBreakpoint",
         "workbench.debug.viewlet.action.addFunctionBreakpointAction" => "debug.functionAdd",
         "editor.action.toggleWordWrap" => "wrap",
         // The name of Go to Definition before VS Code knew about declarations.

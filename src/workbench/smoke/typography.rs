@@ -58,6 +58,8 @@ pub(super) async fn run(
     command(cx, "editor.action.fontZoomIn");
     command(cx, "editor.action.fontZoomReset");
     view.update(cx, |a, cx| {
+        // Notes have no debugger.
+        a.set_preference(true, "debug.allowBreakpointsEverywhere", json!(true), cx);
         a.set_preference(true, "editor.lineNumbers", json!("off"), cx)
     });
     let hidden = verify(cx, "type-off", 24., LineNumbers::Off);

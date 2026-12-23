@@ -215,10 +215,10 @@ test('failed launch tears down the session, another launch works and EOF closes 
 test('conditional breakpoints, hit counts and logpoints survive synchronization and live edits', async t => {
   const { h, path, action, until } = await setup(t);
   const points = [
-    { path, line: 2, enabled: true, condition: 'count > 5' },
-    { path, line: 3, enabled: true, hitCondition: '2' },
-    { path, line: 4, enabled: true, condition: 'count == 7', hitCondition: '1', logMessage: 'value {count}' },
-    { path, line: 5, enabled: true, condition: 'count == 4' },
+    { id: 'a', path, line: 2, enabled: true, condition: 'count > 5' },
+    { id: 'b', path, line: 3, enabled: true, hitCondition: '2' },
+    { id: 'c', path, line: 4, enabled: true, condition: 'count == 7', hitCondition: '1', logMessage: 'value {count}' },
+    { id: 'd', path, line: 5, enabled: true, condition: 'count == 4' },
   ];
   action('sync', { points });
   assert.deepEqual((await until('points')).points, points);

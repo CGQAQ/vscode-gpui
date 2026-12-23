@@ -8,6 +8,7 @@ import { childConfiguration, launchPicker } from './configuration.mjs';
 import { chooseDataPoint, validDataPoint } from './data.mjs';
 import { exceptionFilters } from './exceptions.mjs';
 import { cursorLocation } from './cursor.mjs';
+import { plain, sourcePoint, windowPoints } from './points.mjs';
 import { debugTerminals } from './terminals.mjs';
 import { Session } from './session.mjs';
 import { GeneratedSource, generatedSources } from './generated.mjs';
@@ -38,6 +39,10 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
   }
   const pick = launchPicker({ workspace, contributions, types, adapterFor, request, resolveInputs, activate, api, providers, sessions });
   const publish = update => send({ type: 'debug', update });
+  const files = windowPoints({
+    contributions: extensions.flatMap(item => item.contributes?.breakpoints || []), menus, breakpoints,
+    active: () => active, change, sync, group: bp => pointGroup(bp), resend, notify: notifyPoints, publish,
+  });
   const reviews = launchReviews({ pick, runDebugTask, dispatch, report, sessions });
   const groups = new Map();
   let active, counter = 0, firstSession = true;
@@ -50,7 +55,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
   function notifyPoints() {
     const points = [], functions = [], data = [], virtual = [];
     for (const bp of breakpoints.values()) {
-      const { id, path, line, functionName, mode, enabled, condition, hitCondition, logMessage } = bp;
+      const { id, path, line, character, triggeredBy, functionName, mode, enabled, condition, hitCondition, logMessage } = bp;
       if (bp.owner && bp.owner !== active?.id) continue;
       const result = active?.results.get(id);
       const common = { verified: result?.verified, message: result?.message, enabled, condition, hitCondition, logMessage };
@@ -61,9 +66,21 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
       } else if (bp.generated) {
         virtual.push({ id, uri: bp.generated.uri, session: bp.owner, title: bp.generated.info.title,
           line: generated.resolvedLine(bp, result), requested: line + 1, ...common });
-      } else points.push({ path, line: line + 1, ...common });
+      } else points.push({ id, path, line: line + 1, column: character > 0 ? character + 1 : undefined, triggeredBy,
+        pending: active && !result && files.waits(active, bp) || undefined, ...common });
     }
-    publish({ kind: 'points', points, functions, data, generated: virtual });
+    publish({ kind: 'points', points, functions, data, generated: virtual, activated: files.activated });
+  }
+
+  /** Send every breakpoint to every program again. */
+  function resend(session) {
+    const groups = new Set([...breakpoints.values()].map(pointGroup));
+    const targets = session ? [session] : [...sessions.values()];
+    return Promise.all(targets.flatMap(target => {
+      const paths = new Set(groups);
+      if (target.cursor.key != null) paths.add(target.cursor.key);
+      return [...paths].map(path => sync(target, path));
+    }));
   }
 
   // A slow response to an earlier edit cannot verify a later one.
@@ -75,7 +92,11 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
     syncing.set(path, token);
     const enabled = [];
     for (const point of breakpoints.values()) {
-      if (pointGroup(point) !== path || !point.enabled) continue;
+      if (pointGroup(point) !== path) continue;
+      if (!point.enabled || !files.activated || files.waits(session, point)) {
+        results.delete(point.id);
+        continue;
+      }
       if (path === DATA && (point.debugType !== session.dto.type || (point.owner && point.owner !== session.id))) continue;
       const unsupported = session.unsupported(point);
       if (unsupported) results.set(point.id, { verified: false, message: 'Adapter does not support ' + unsupported });
@@ -88,7 +109,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
         // It cannot collide with a local path, even when labels match.
         const source = typeof path === 'string' ? { name: basename(path), path: URI.file(path) } : path.info.source;
         const rows = enabled.map(({ line, character, condition, hitCondition, logMessage }) => ({
-          line: line + 1, column: typeof path !== 'string' && character > 0 ? character + 1 : undefined,
+          line: line + 1, column: character > 0 ? character + 1 : undefined,
           condition, hitCondition, logMessage,
         }));
         cursorIndex = session.cursor.merge(path, rows);
@@ -148,6 +169,8 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
   }
 
   async function change(added, removed, changed = []) {
+    changed = [...changed, ...files.unlink(removed, changed)];
+    const rearmed = changed.filter(bp => breakpoints.get(bp.id)?.triggeredBy !== bp.triggeredBy).map(bp => bp.id);
     const paths = new Set(), data = [];
     const changedGroup = bp => {
       if (bp.type === 'data') data.push(bp);
@@ -177,6 +200,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
     }
     for (const session of sessions.values()) {
       for (const path of affected(session)) session.syncing.delete(path);
+      files.rearm(session, rearmed);
       for (const id of removed) session.results.delete(id);
       for (const bp of changed) session.results.delete(bp.id);
     }
@@ -185,10 +209,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
     await Promise.all([...sessions.values()].flatMap(session => affected(session).map(path => sync(session, path))));
   }
 
-  const point = ({ path, line, enabled = true, condition, hitCondition, logMessage }, virtual) => ({
-    id: randomUUID(), type: 'source', uri: virtual?.info.uri ?? URI.file(path), line: line - 1, character: 0, enabled,
-    condition, hitCondition, logMessage,
-  });
+  const point = ({ id, column, ...row }, virtual) => sourcePoint(row, virtual?.info.uri);
 
   function updateContext() {
     const status = active?.status;
@@ -402,11 +423,8 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
           publish: update => updateSession(session, update),
           breakpointEvent: body => breakpointEvent(session, body),
           syncSource: key => sync(session, key),
-          configure: () => {
-            const paths = new Set([...breakpoints.values()].map(pointGroup));
-            if (session.cursor.key != null) paths.add(session.cursor.key);
-            return Promise.all([...paths].map(path => sync(session, path)));
-          },
+          pointHit: (ids, frame) => files.hit(session, ids, frame),
+          configure: () => resend(session),
           ended: launched => ended(session, group, launched, event.file),
         });
         if (group.parent) session.dto.parent = group.parent;
@@ -458,11 +476,11 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
   async function action(event) {
     if (event.sessionId && event.sessionId !== active?.id) return;
     switch (event.action) {
-      case 'sync': {
-        // A file move resynchronizes source locations only.
-        const removed = [...breakpoints.values()].filter(bp => bp.type === 'source' && !bp.generated).map(bp => bp.id);
-        return change(event.points.map(item => point(item)), removed);
-      }
+      // A file move resynchronizes source locations only.
+      case 'sync': return files.restore(event.points);
+      case 'points': return files.apply(event);
+      case 'activate': return files.activate(event.value === true);
+      case 'locations': return files.locations(event);
       case 'restoreExceptions': return exceptions.restore(event.settings);
       case 'exception': return active?.exceptions.edit(event);
       case 'restoreFunctions': {
@@ -523,8 +541,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
         if (!existing) return text ? change([point({ ...event, [field]: text }, virtual)], []) : undefined;
         if (existing[field] === text) return;
         // Preserve the extension-side SourceBreakpoint ID and its other fields.
-        const { path, generated: binding, owner, ...dto } = existing;
-        return change([], [], [{ ...dto, [field]: text }]);
+        return change([], [], [{ ...plain(existing), [field]: text }]);
       }
       case 'start': return start({ ...event, startedByUser: true });
       case 'run': return start({ ...event, startedByUser: true, options: { noDebug: true } });
@@ -630,7 +647,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
   commands.set('repl.action.copyAll', () => publish({ kind: 'copyConsole' }));
 
   return {
-    action, commands,
+    action, commands, refreshLanguages: files.refreshLanguages,
     hover: (...args) => active?.hover(...args),
     cancelReviews() { reviews.cancel(); terminals.reset(); },
     shutdown() { reviews.shutdown(); return stop(); },
@@ -681,7 +698,9 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
           }
           return group.lines.map(line => ({ ...line, uri, type: 'source' }));
         });
-        return change(points, removed);
+        const isWoken = points.some(bp => bp.type === 'source') && files.wake();
+        await change(points, removed);
+        if (isWoken) await resend();
       },
       $unregisterBreakpoints: (ids, functions = [], data = []) => change([], [...ids, ...functions, ...data]),
       $acceptDAMessage(handle, message) {

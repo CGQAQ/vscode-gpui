@@ -564,6 +564,10 @@ export async function setup(workspace, roots, report) {
   defaults['debug.showInStatusBar'] = 'onFirstSessionStart';
   defaults['debug.enableStatusBarColor'] = true;
   defaults['debug.console.closeOnEnd'] = false;
+  defaults['debug.allowBreakpointsEverywhere'] = false;
+  defaults['debug.gutterMiddleClickAction'] = 'logpoint';
+  defaults['debug.showBreakpointsInOverviewRuler'] = false;
+  defaults['debug.showInlineBreakpointCandidates'] = true;
   const resourceKeys = new Set([
     ...Object.keys(saving), ...Object.keys(outline).filter(key => /^outline\.(show|collapse)/.test(key)),
     ...Object.keys(minimap).map(key => 'editor.minimap.' + key),

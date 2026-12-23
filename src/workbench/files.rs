@@ -584,6 +584,7 @@ impl Workbench {
             _subscriptions: vec![edits, changes, selection],
         })));
         self.sync_diagnostics(cx);
+        self.sync_debug_markers(cx);
         let ix = self.tabs.len() - 1;
         self.refresh_readonly(ix, cx);
         ix
@@ -679,6 +680,7 @@ impl Workbench {
             }
             host.send(snapshot)
         }
+        self.points_edited(cx);
         self.sync_linked(window, cx);
         self.keep_preview(ix, cx);
         if text_active {

@@ -2060,6 +2060,35 @@ const SETTINGS: &[Setting] = &[
         values: &["auto", "on", "off"],
     },
     Setting {
+        key: "debug.allowBreakpointsEverywhere",
+        title: "Debug · Allow Breakpoints Everywhere",
+        help: "Set breakpoints in any file. Otherwise the language of the file needs a debugger.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "debug.gutterMiddleClickAction",
+        title: "Debug · Gutter Middle Click Action",
+        help: "Choose what a click with the middle mouse button adds beside a line without a breakpoint.",
+        values: &[
+            "logpoint",
+            "conditionalBreakpoint",
+            "triggeredBreakpoint",
+            "none",
+        ],
+    },
+    Setting {
+        key: "debug.showBreakpointsInOverviewRuler",
+        title: "Debug · Show Breakpoints in Overview Ruler",
+        help: "Mark the lines with breakpoints beside the scroll bar.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "debug.showInlineBreakpointCandidates",
+        title: "Debug · Show Inline Breakpoint Candidates",
+        help: "While debugging, show the other places on a line with a breakpoint where the debugger can stop.",
+        values: &["true", "false"],
+    },
+    Setting {
         key: "git.blame.statusBarItem.enabled",
         title: "Git · Blame in Status Bar",
         help: "Show who last changed the current line. Click the author to open the commit diff.",

@@ -150,6 +150,7 @@ fn main() -> Result<()> {
                         Some("SearchEditor")
                     } else if workbench::line_commands::is_command(id)
                         || workbench::editor_commands::handles(id)
+                        || workbench::debug::in_editor(id)
                         || id == workbench::linked_editing::START
                         || workbench::code_actions::handles(id)
                         || workbench::quick_diff::handles(id)
@@ -203,6 +204,14 @@ fn main() -> Result<()> {
                     key.replace("cmd-", "ctrl-")
                 };
                 bind(&key, id, Some("Explorer"), cx);
+            }
+            for (id, key) in workbench::debug::list::keys(os) {
+                bind(
+                    &key.replace("cmd-", "secondary-"),
+                    id,
+                    Some("Breakpoints"),
+                    cx,
+                );
             }
             for (id, key, context) in workbench::search_keys(os) {
                 let key = if os == gpui::OperatingSystem::Mac {

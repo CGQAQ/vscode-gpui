@@ -341,6 +341,12 @@ impl Workbench {
             cx.notify();
             return;
         }
+        if let Picker::Breakpoint(edit) = picker {
+            (self.choices, self.selected) = edit.rows(&self.query.read(cx).value());
+            self.choice_scroll.scroll_to_item(0, ScrollStrategy::Top);
+            cx.notify();
+            return;
+        }
         if self.filter_match(cx) || self.filter_quick(cx) || self.filter_layout(cx) {
             return;
         }
@@ -888,7 +894,7 @@ impl Workbench {
                     menu.submit(item, self, cx);
                 }
             }
-            Picker::Breakpoint(edit) => self.submit_point(edit, &query, cx),
+            Picker::Breakpoint(edit) => self.submit_point(edit, item, &query, window, cx),
             Picker::Debug(input) => self.submit_debug_input(input, &query, cx),
             Picker::Modes(modes) => {
                 let id = item.and_then(|i| modes.get(i));

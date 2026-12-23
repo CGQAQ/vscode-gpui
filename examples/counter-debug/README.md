@@ -54,7 +54,9 @@ Start **Debug Counter** without line or function breakpoints. At the entry stop,
 
 ## Conditional breakpoints and logpoints
 
-Right-click the gutter beside line 3 or use **…** on its entry in **Breakpoints**. Choose **Breakpoint Condition** and enter `count == 7`. **Hit Count** accepts a positive integer in this adapter. The counter advances when the condition matches. Use **Log Message** with `Count is {count}` to print the value and continue without pausing. To clear a field, open it again and submit an empty value. **F9** removes the entire breakpoint.
+Right-click the gutter beside line 3 and choose **Add Conditional Breakpoint…**, or **Edit Breakpoint…** if there is one. Enter `count == 7`. The list below the input leads to the other fields. **Hit Count** accepts a positive integer in this adapter. The counter advances when the condition matches. Use **Log Message** with `Count is {count}` to print the value and continue without pausing. To clear a field, open it again and submit an empty value. **F9** removes the entire breakpoint.
+
+While the program is paused, a line such as `sub 3` with a breakpoint shows a faint circle before its number. Click it to add a second breakpoint there. This sample runs a line at once, so both stop at the line.
 
 These controls are also in the Command Palette. Other adapters define their own expression syntax. When an adapter lacks a requested capability, the view marks the point unverified and explains which feature is unavailable.
 

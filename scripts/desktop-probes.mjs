@@ -192,6 +192,8 @@ export const probes = [
   ['git', 'GIT_RENAME', 'smoke/git_merge.rs',
     'Verified rename groups, dirty editor guards, both cancellation paths, confirmed resolution and preservation of unrelated work.'],
   // debug
+  ['debug', 'BREAKPOINTS', 'smoke/breakpoints.rs',
+    'Verified breakpoints beside and inside of lines, in commands and in their list, one that waits for another, and all of them off.'],
   ['debug', 'COMPOUND', 'smoke.rs',
     'Verified parallel DAP sessions, focus switching, independent stepping and compound stopAll.'],
   ['debug', 'CONTINUOUS', 'smoke.rs',

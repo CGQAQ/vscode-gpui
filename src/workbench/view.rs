@@ -2559,6 +2559,7 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::tab_action))
             .on_action(cx.listener(Self::group_action))
             .on_action(cx.listener(Self::edit_point))
+            .on_action(cx.listener(Self::point_action))
             .on_action(cx.listener(Self::edit_function))
             .on_action(cx.listener(Self::edit_data))
             .on_action(cx.listener(Self::add_data))

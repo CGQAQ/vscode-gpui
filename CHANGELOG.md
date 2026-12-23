@@ -1,5 +1,21 @@
 # Milestones
 
+## 0.379.0
+
+Breakpoints can now wait for another one. Choose **Debug: Add Triggered Breakpoint…**, pick the breakpoint that has to be hit first, and the program runs past the new one until then. The [guide to breakpoints](docs/debugging.md) has the details.
+
+Press Shift+F9 to stop inside a line, at the character of the cursor. While a program runs, faint circles show the other places on a line where the debugger can stop. Click one to add a breakpoint there.
+
+One input now holds everything about a breakpoint. The list below it switches between expression, hit count, log message and the breakpoint to wait for. Alt-click beside a line opens it, Shift-click turns a breakpoint off or on, and the middle button adds a log point. Choose another action with `debug.gutterMiddleClickAction`.
+
+Removing a breakpoint with a condition or a message by a click asks first.
+
+The list in Run and Debug works with the keyboard. Walk through it with the arrow keys, turn a breakpoint off with Space, remove it with Delete, or open its line to the side with Ctrl+Enter. New buttons deactivate all breakpoints at once and remove them all.
+
+**Go to Next Breakpoint** and **Go to Previous Breakpoint** visit the breakpoints of all files. Turn on `debug.showBreakpointsInOverviewRuler` to see them beside the scroll bar.
+
+Breakpoints now need a language with a debugger, as in VS Code. Set `debug.allowBreakpointsEverywhere` to `true` to set them in any file.
+
 ## 0.378.0
 
 Notebooks now work with the keyboard as in VS Code. Enter edits a cell, and Escape goes back to the list of cells. Up and Down move through the list, and out of a cell's text at its first and last line.

@@ -1,4 +1,5 @@
 mod exception;
+mod points;
 use super::*;
 use crate::workbench::debug::{
     DataEdit, DataField, FunctionEdit, FunctionField, Toolbar, data_menu, function_menu,
@@ -671,157 +672,9 @@ impl Workbench {
                 body = self.frame_rows(body, 18., cx);
             }
         }
-        body = body.child(
-            section(2, "BREAKPOINTS", points_closed, cx)
-                .child(spacer())
-                .pr(px(5.))
-                .child(
-                    tool_button("debug.functionAdd", "Add Function Breakpoint", cx)
-                        .size(px(19.))
-                        .child(icon(icons::ADD, 14., colors.sidebar_text))
-                        .on_click(cx.listener(|app, _, w, cx| {
-                            cx.stop_propagation();
-                            app.command(&Cmd("debug.functionAdd"), w, cx);
-                        })),
-                ),
-        );
+        body = body.child(self.points_header(points_closed, cx));
         if !points_closed {
-            for (index, point) in self.debug.exceptions.iter().enumerate() {
-                body = body.child(Self::exception_row(index, point, cx));
-            }
-            for (index, point) in self.debug.data.iter().enumerate() {
-                body = body.child(Self::data_row(index, point, cx));
-            }
-            for (index, point) in self.debug.functions.iter().enumerate() {
-                body = body.child(Self::function_row(index, point, cx));
-            }
-            for (index, point) in self.debug.generated.iter().enumerate() {
-                let id = point.id.clone();
-                let session = point.session.clone();
-                let remove = id.clone();
-                let owner = session.clone();
-                let binding = &point.binding;
-                let label = format!("{}:{}", point.title, binding.line);
-                let mut summary = binding.summary();
-                if point.requested != binding.line {
-                    if !summary.is_empty() {
-                        summary.push_str(" · ");
-                    }
-                    summary.push_str(&format!("Requested line {}", point.requested));
-                }
-                let title = format!("Debug source · {label}");
-                let color = if binding.enabled && binding.verified != Some(false) {
-                    0xf14c4c
-                } else {
-                    colors.dim
-                };
-                body = body.child(
-                    row()
-                        .id(("generated-breakpoint", index))
-                        .w_full().min_h(px(23.)).gap(px(6.)).px(px(12.))
-                        .cursor_pointer().hover(|s| s.bg(rgb(colors.hover)))
-                        .tooltip(move |w,cx| Tooltip::new(title.clone()).build(w,cx))
-                        .child(icon(binding.glyph(), 13., color))
-                        .child(col().flex_1().min_w_0()
-                            .child(div().truncate().child(label))
-                            .when(!summary.is_empty(), |s| s.child(div().text_size(px(11.)).text_color(rgb(colors.dim)).truncate().child(summary))))
-                        .child(row().id(("remove-generated-breakpoint", index))
-                            .child(icon(icons::CLOSE, 14., colors.sidebar_text))
-                            .on_click(cx.listener(move |this,_,_,cx| {
-                                cx.stop_propagation();
-                                this.send(json!({"type":"debug","action":"removeGenerated","id":remove,"sessionId":owner}));
-                            })))
-                        .on_click(cx.listener(move |this,_,_,cx| {
-                            if this.require_trust(cx) {
-                                this.send(json!({"type":"debug","action":"revealGenerated","id":id,"sessionId":session}));
-                            }
-                        })),
-                );
-            }
-        }
-        let points: &[_] = if points_closed {
-            &[]
-        } else {
-            &self.debug.points
-        };
-        for (i, point) in points.iter().enumerate() {
-            let path = point.path.clone();
-            let file = path.clone();
-            let menu_path = path.clone();
-            let summary = point.summary();
-            let help = if summary.is_empty() {
-                path.display().to_string()
-            } else {
-                summary.clone()
-            };
-            let line = point.line;
-            let color = if point.enabled && point.verified != Some(false) {
-                0xf14c4c
-            } else {
-                colors.dim
-            };
-            body = body.child(
-                row()
-                    .id(("breakpoint", i))
-                    .w_full()
-                    .min_h(px(23.))
-                    .tooltip(move |w, cx| Tooltip::new(help.clone()).build(w, cx))
-                    .gap(px(6.))
-                    .px(px(12.))
-                    .cursor_pointer()
-                    .hover(|s| s.bg(rgb(colors.hover)))
-                    .child(icon(point.glyph(), 13., color))
-                    .child(
-                        col()
-                            .flex_1()
-                            .min_w_0()
-                            .child(div().truncate().child(name(&path)))
-                            .when(!summary.is_empty(), |s| {
-                                s.child(
-                                    div()
-                                        .text_size(px(11.))
-                                        .truncate()
-                                        .text_color(rgb(colors.dim))
-                                        .child(summary),
-                                )
-                            }),
-                    )
-                    .child(line.to_string())
-                    .child(
-                        row()
-                            .id(("edit-point", i))
-                            .child(icon(icons::ELLIPSIS, 15., colors.sidebar_text))
-                            .tooltip(|w, cx| Tooltip::new("Edit Breakpoint").build(w, cx))
-                            .on_click(move |_, w, cx| {
-                                cx.stop_propagation();
-                                crate::workbench::debug::point_menu(&menu_path, line).show(
-                                    w.mouse_position(),
-                                    w,
-                                    cx,
-                                );
-                            }),
-                    )
-                    .child(
-                        row()
-                            .id(("remove-breakpoint", i))
-                            .child(icon(icons::CLOSE, 14., colors.sidebar_text))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.toggle_point(path.clone(), line, cx);
-                            })),
-                    )
-                    .on_click(cx.listener(move |this, _, w, cx| {
-                        this.open_file(
-                            &file,
-                            Some(Pos {
-                                line: line.saturating_sub(1),
-                                character: 0,
-                            }),
-                            w,
-                            cx,
-                        );
-                    })),
-            );
+            body = body.child(self.point_list(cx));
         }
         list.child(body).child(
             row()
@@ -917,13 +770,14 @@ impl Workbench {
     fn function_row(
         index: usize,
         point: &host::debug::FunctionBreakpoint,
+        is_inactive: bool,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         static FUNCTION: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{eb88}').unwrap());
         static UNVERIFIED: LazyLock<Vec<u8>> =
             LazyLock::new(|| icons::codicon('\u{eb87}').unwrap());
         let colors = theme::palette(cx);
-        let (glyph, color) = match (point.enabled, point.verified) {
+        let (glyph, color) = match (point.enabled && !is_inactive, point.verified) {
             (false, _) => (&*FUNCTION, colors.dim),
             (true, Some(false)) => (&*UNVERIFIED, colors.dim),
             _ => (&*FUNCTION, 0xf14c4c),
@@ -946,15 +800,15 @@ impl Workbench {
             .cursor_pointer()
             .hover(|s| s.bg(rgb(colors.hover)))
             .tooltip(move |w, cx| Tooltip::new(help.clone()).build(w, cx))
-            .on_click(cx.listener(move |app, _, w, cx| app.edit_function(&edit, w, cx)))
+            .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
+                if event.click_count() > 1 {
+                    app.edit_function(&edit, w, cx);
+                }
+            }))
             .child(
                 tool_button(
                     ("enable-function", index),
-                    if point.enabled {
-                        "Disable Breakpoint"
-                    } else {
-                        "Enable Breakpoint"
-                    },
+                    points::enable_title(point.enabled),
                     cx,
                 )
                 .size(px(18.))
@@ -1003,12 +857,13 @@ impl Workbench {
     fn data_row(
         index: usize,
         point: &host::debug::DataBreakpoint,
+        is_inactive: bool,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         static UNVERIFIED: LazyLock<Vec<u8>> =
             LazyLock::new(|| icons::codicon('\u{eaa8}').unwrap());
         let colors = theme::palette(cx);
-        let (glyph, color) = match (point.enabled, point.verified) {
+        let (glyph, color) = match (point.enabled && !is_inactive, point.verified) {
             (false, _) => (&*DATA, colors.dim),
             (true, Some(false)) => (&*UNVERIFIED, colors.dim),
             _ => (&*DATA, 0xf14c4c),
@@ -1033,16 +888,15 @@ impl Workbench {
             .child(
                 tool_button(
                     ("enable-data", index),
-                    if point.enabled {
-                        "Disable Breakpoint"
-                    } else {
-                        "Enable Breakpoint"
-                    },
+                    points::enable_title(point.enabled),
                     cx,
                 )
                 .size(px(18.))
                 .child(icon(glyph, 16., color))
-                .on_click(cx.listener(move |app, _, w, cx| app.edit_data(&toggle, w, cx))),
+                .on_click(cx.listener(move |app, _, w, cx| {
+                    cx.stop_propagation();
+                    app.edit_data(&toggle, w, cx);
+                })),
             )
             .child(
                 col()
@@ -1062,13 +916,19 @@ impl Workbench {
                 tool_button(("edit-data", index), "Edit Data Breakpoint", cx)
                     .size(px(18.))
                     .child(icon(icons::ELLIPSIS, 15., colors.sidebar_text))
-                    .on_click(move |_, w, cx| data_menu(&menu_id).show(w.mouse_position(), w, cx)),
+                    .on_click(move |_, w, cx| {
+                        cx.stop_propagation();
+                        data_menu(&menu_id).show(w.mouse_position(), w, cx);
+                    }),
             )
             .child(
                 tool_button(("remove-data", index), "Remove Data Breakpoint", cx)
                     .size(px(18.))
                     .child(icon(icons::CLOSE, 14., colors.sidebar_text))
-                    .on_click(cx.listener(move |app, _, w, cx| app.edit_data(&remove, w, cx))),
+                    .on_click(cx.listener(move |app, _, w, cx| {
+                        cx.stop_propagation();
+                        app.edit_data(&remove, w, cx);
+                    })),
             )
     }
 

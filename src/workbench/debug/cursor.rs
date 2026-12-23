@@ -12,9 +12,24 @@ pub(in crate::workbench) struct DebugCursor {
     path: Option<PathBuf>,
     uri: Option<String>,
     position: Pos,
+    /// A line that was clicked, wherever the cursor is.
+    is_line: bool,
 }
 
 impl Workbench {
+    /// Run a paused program to a line of the active file.
+    pub(super) fn line_target(&self, line: usize, cx: &App) -> Option<DebugCursor> {
+        let target = self.cursor_target(false, cx)?;
+        (self.debug.status == Status::Paused).then(|| DebugCursor {
+            position: Pos {
+                line: line.saturating_sub(1),
+                character: 0,
+            },
+            is_line: true,
+            ..target
+        })
+    }
+
     fn cursor_target(&self, jump: bool, cx: &App) -> Option<DebugCursor> {
         match self.debug.status {
             Status::Paused
@@ -42,6 +57,7 @@ impl Workbench {
             path,
             uri,
             position,
+            is_line: false,
         })
     }
 
@@ -81,7 +97,14 @@ impl Workbench {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.cursor_target(target.jump, cx).as_ref() != Some(target) || !self.require_trust(cx) {
+        let mut current = self.cursor_target(target.jump, cx);
+        if target.is_line
+            && let Some(current) = &mut current
+        {
+            current.position = target.position;
+            current.is_line = true;
+        }
+        if current.as_ref() != Some(target) || !self.require_trust(cx) {
             return;
         }
         let action = if target.jump {

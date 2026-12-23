@@ -2,10 +2,21 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 // DAP source locations are one-based. Convert only at the native editor boundary.
-#[derive(Debug, Default, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Breakpoint {
+    #[serde(default)]
+    pub id: String,
     pub path: PathBuf,
+    /// A place on the line in UTF-16 code units. The whole line has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub column: Option<usize>,
+    /// Another breakpoint that has to be hit first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub triggered_by: Option<String>,
+    /// The other breakpoint was not hit yet in this run.
+    #[serde(default, skip_serializing)]
+    pub pending: bool,
     #[serde(flatten)]
     pub binding: SourceBinding,
 }
@@ -36,7 +47,7 @@ pub struct GeneratedBreakpoint {
     pub binding: SourceBinding,
 }
 
-#[derive(Debug, Default, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SourceBinding {
     pub line: usize,
@@ -114,6 +125,10 @@ pub struct ExceptionSetting {
     pub enabled: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub condition: Option<String>,
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[derive(Debug, Deserialize)]
@@ -292,6 +307,20 @@ pub enum Update {
         functions: Vec<FunctionBreakpoint>,
         #[serde(default)]
         data: Vec<DataBreakpoint>,
+        /// Whether any breakpoint stops the program.
+        #[serde(default = "yes")]
+        activated: bool,
+    },
+    /// The languages whose files can have breakpoints.
+    Languages {
+        languages: Vec<String>,
+    },
+    /// The columns of a line where the debugger can stop.
+    Locations {
+        session: String,
+        path: PathBuf,
+        line: usize,
+        columns: Vec<usize>,
     },
     Exceptions {
         session: String,

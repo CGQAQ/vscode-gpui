@@ -160,6 +160,7 @@ impl Workbench {
             || quick_diff::needs_view(id)
             || (diff && quick_diff::handles(id))
             || peek::view_only(id)
+            || debug::hidden(id)
             || explorer::compact(id).is_some()
             || !self.partial_available(id)
             || !self.merge_available(id)

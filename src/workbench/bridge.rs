@@ -227,6 +227,13 @@ impl Workbench {
         self.clear_host(window, cx);
         self.gallery.disabled = disabled;
         self.host = Some(host);
+        // Before anything that makes the host answer with its own list.
+        if !self.debug.points.is_empty() {
+            self.send(json!({"type":"debug","action":"sync","points":self.debug.points}));
+        }
+        if self.debug.is_inactive {
+            self.send(json!({"type":"debug","action":"activate","value":false}));
+        }
         if !self.debug.exception_settings.is_empty() {
             self.send(json!({"type":"debug","action":"restoreExceptions","settings":self.debug.exception_settings}));
         }
@@ -331,6 +338,7 @@ impl Workbench {
         self.tasks.disconnected();
         self.drop_extension_terminals(window, cx);
         self.debug.reset();
+        self.debug.languages = None;
         self.repl.reset(window, cx);
         self.sync_debug_markers(cx);
         self.extensions.clear();
@@ -804,9 +812,6 @@ impl Workbench {
                 }
                 if self.side_visible(Sidebar::Testing) {
                     self.test_action("open", None, cx);
-                }
-                if !self.debug.points.is_empty() {
-                    self.send(json!({"type":"debug","action":"sync","points":self.debug.points}));
                 }
                 self.log(format!(
                     "Extension host started with {} extension(s).",

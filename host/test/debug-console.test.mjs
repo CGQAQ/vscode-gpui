@@ -124,6 +124,7 @@ test('multiline input sends the caret line and column but applies offsets to the
 
 test('extensions can reveal, toggle and clear the Debug Console even without an adapter', async t => {
   const h = await launch(t, project(t));
+  assert.deepEqual((await h.next('debug')).update, { kind: 'languages', languages: [] });
   for (const [id, kind] of [
     ['workbench.action.debug.selectDebugConsole', 'selectConsole'],
     ['workbench.action.debug.nextConsole', 'nextConsole'],

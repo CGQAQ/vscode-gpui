@@ -9,6 +9,11 @@ function send(message) {
 const event = (event, body) => send({ type: 'event', event, body });
 
 let config, lines, line = 1, count = 0, timer;
+// The programs can stop before an instruction and before its number is read.
+const places = text => {
+  const operand = /^(\s*(?:add|sub) )-?\d+\s*$/.exec(text);
+  return operand ? [1, operand[1].length + 1] : [1];
+};
 // Store the pre-instruction count, any actual breakpoint stop, and only
 // the hit counters changed since the previous instruction.
 const history = [];
@@ -32,10 +37,10 @@ function checkPoint(point) {
   event('output', { category: 'console', output: point.logMessage.replaceAll('{count}', String(count)) + '\n' });
   return false;
 }
-function stop(reason) {
+function stop(reason, hitBreakpointIds) {
   clearTimeout(timer);
   if (reason.endsWith('breakpoint')) checkpoint = reason;
-  event('stopped', { reason, threadId: 1, allThreadsStopped: true });
+  event('stopped', { reason, threadId: 1, allThreadsStopped: true, ...(hitBreakpointIds?.length && { hitBreakpointIds }) });
 }
 function run(step, skipCurrent = false) {
   if (line > lines.length) {
@@ -47,12 +52,14 @@ function run(step, skipCurrent = false) {
   const op = /^(add|sub) (-?\d+)$/.exec(instruction);
   const name = op?.[1] ?? (instruction === 'print' ? 'print' : undefined);
   if (!skipCurrent) {
-    const sourceStop = checkPoint(points.get(line));
+    // This sample runs a line at once, so all its places stop at the line.
+    const hit = (points.get(line) ?? []).filter(checkPoint);
+    const sourceStop = hit.length > 0;
     let functionStop = false;
     for (const bp of functions) {
       if (bp.name === name && checkPoint(bp)) functionStop = true;
     }
-    if (sourceStop || functionStop) return stop(sourceStop ? 'breakpoint' : 'function breakpoint');
+    if (sourceStop || functionStop) return stop(sourceStop ? 'breakpoint' : 'function breakpoint', hit.map(point => point.id));
   }
   history.push({ count, checkpoint, hits });
   hits = [];
@@ -94,7 +101,11 @@ function handle({ seq: request_seq, command, arguments: args }) {
         supportsCompletionsRequest: true, supportsConfigurationDoneRequest: true, supportsConditionalBreakpoints: true,
         supportsHitConditionalBreakpoints: true, supportsLogPoints: true, supportsFunctionBreakpoints: true,
         supportsEvaluateForHovers: true, supportsStepBack: true, supportsDataBreakpoints: true, supportsSetVariable: true, supportsSetExpression: true,
+        supportsBreakpointLocationsRequest: true,
       });
+      case 'breakpointLocations':
+        return respond({ breakpoints: args.source.path === config.program && args.line <= lines.length
+          ? places(lines[args.line - 1]).map(column => ({ line: args.line, column })) : [] });
       case 'launch':
         config = args;
         lines = readFileSync(config.program, 'utf8').trimEnd().split(/\r?\n/);
@@ -124,12 +135,13 @@ function handle({ seq: request_seq, command, arguments: args }) {
           else if (condition && !match) message = 'Compare count to an integer, e.g. count >= 2';
           else if (hitCondition && !/^[1-9]\d*$/.test(hitCondition)) message = 'Enter a positive hit count';
           if (!message) {
-            const point = { ...bp, hits: 0, test: match && (() => comparisons[match[1]](Number(match[2]))) };
+            const point = { ...bp, id: line * 100 + (bp.column ?? 0), hits: 0, test: match && (() => comparisons[match[1]](Number(match[2]))) };
             if (byData) data.push(point);
             else if (byName) functions.push(point);
-            else points.set(line, point);
+            else points.set(line, [...(points.get(line) ?? []), point]);
           }
-          return { verified: !message, line, id: byData ? lines.length + 1 + 2 * index : byName ? lines.length + 2 + 2 * index : line, message };
+          return { verified: !message, line, id: byData ? lines.length + 1 + 2 * index : byName ? lines.length + 2 + 2 * index : line * 100 + (bp.column ?? 0),
+            column: bp.column, message };
         }) });
       }
       case 'configurationDone':

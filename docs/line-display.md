@@ -21,7 +21,7 @@ The mark in the text is hidden while you have something selected. Set `editor.re
 
 If a file ends with a line break, its empty last line has a number. Set `editor.renderFinalNewline` to `off` to hide the number, or to `dimmed` to make it faint. On Linux it is faint by default.
 
-Set `editor.glyphMargin` to `false` to remove the column for breakpoints. You can still set breakpoints with F9.
+Set `editor.glyphMargin` to `false` to remove the column for [breakpoints](debugging.md). You can still set them with F9.
 
 ## Folded code
 

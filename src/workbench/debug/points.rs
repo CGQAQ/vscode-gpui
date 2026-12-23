@@ -1,34 +1,50 @@
-//! The editor owns an unverified set of source breakpoints until a debugger
-//! extension is loaded. After that the host publishes changes, including edits
-//! from extensions. An edit always addresses one field at a fixed location.
+//! How a breakpoint looks, and the source that it belongs to.
 use super::*;
-use gpui_kit::component::native_menu::NativeMenu;
 
 pub(super) const LOG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M8 0L16 8 8 16 0 8Z"/></svg>"#;
 pub(super) const CONDITIONAL: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M8 1a7 7 0 1 1 0 14A7 7 0 0 1 8 1ZM5 5v6l6-3Z"/></svg>"#;
 
+/// A place where a breakpoint can be, or one that waits for another.
+pub(super) const OUTLINE: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M8 3a5 5 0 1 1 0 10A5 5 0 0 1 8 3Zm0 1.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8Z"/></svg>"#;
+
 impl Breakpoint {
-    pub(super) fn new(path: PathBuf, line: usize) -> Self {
-        Self {
-            path,
-            binding: SourceBinding {
-                line,
-                enabled: true,
-                ..Default::default()
-            },
+    /// Its icon, and whether that is in color.
+    pub(in crate::workbench) fn mark(&self, is_inactive: bool) -> (&'static str, bool) {
+        let works = self.enabled && self.verified != Some(false) && !is_inactive;
+        if works && self.pending {
+            return ("debug/outline.svg", true);
         }
+        let marker = match &self.triggered_by {
+            Some(_) if self.log_message.is_none() => "debug/conditional.svg",
+            _ => self.marker(),
+        };
+        (marker, works)
+    }
+
+    pub(super) fn decoration(&self, is_inactive: bool) -> LineDecoration {
+        let (marker, works) = self.mark(is_inactive);
+        LineDecoration::new(self.line.saturating_sub(1)).with_gutter_icon(marker, tint(works))
+    }
+}
+
+pub(super) fn tint(works: bool) -> gpui::Hsla {
+    rgb(if works { 0xe51400 } else { 0x858585 }).into()
+}
+
+pub(in crate::workbench) fn glyph(marker: &str) -> &'static [u8] {
+    match marker {
+        "debug/logpoint.svg" => LOG,
+        "debug/conditional.svg" => CONDITIONAL,
+        "debug/outline.svg" => OUTLINE,
+        _ => icons::CIRCLE_FILLED,
     }
 }
 
 impl SourceBinding {
-    pub(super) fn decoration(&self) -> LineDecoration {
-        let color = if self.enabled && self.verified != Some(false) {
-            0xe51400
-        } else {
-            0x858585
-        };
+    pub(super) fn decoration(&self, is_inactive: bool) -> LineDecoration {
+        let works = self.enabled && self.verified != Some(false) && !is_inactive;
         LineDecoration::new(self.line.saturating_sub(1))
-            .with_gutter_icon(self.marker(), rgb(color).into())
+            .with_gutter_icon(self.marker(), tint(works))
     }
 
     pub(super) fn marker(&self) -> &'static str {
@@ -42,11 +58,7 @@ impl SourceBinding {
     }
 
     pub(in crate::workbench) fn glyph(&self) -> &'static [u8] {
-        match self.marker() {
-            "debug/logpoint.svg" => LOG,
-            "debug/conditional.svg" => CONDITIONAL,
-            _ => icons::CIRCLE_FILLED,
-        }
+        glyph(self.marker())
     }
 
     pub(in crate::workbench) fn summary(&self) -> String {
@@ -92,33 +104,8 @@ pub(super) fn summary(
     entries.join(" · ")
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-enum Field {
-    Condition,
-    HitCondition,
-    LogMessage,
-}
-
-impl Field {
-    fn current(self, bp: &SourceBinding) -> Option<&str> {
-        match self {
-            Self::Condition => bp.condition.as_deref(),
-            Self::HitCondition => bp.hit_condition.as_deref(),
-            Self::LogMessage => bp.log_message.as_deref(),
-        }
-    }
-    fn label(self) -> &'static str {
-        match self {
-            Self::Condition => "Breakpoint Condition",
-            Self::HitCondition => "Hit Count",
-            Self::LogMessage => "Log Message",
-        }
-    }
-}
-
 #[derive(Clone, Debug, PartialEq)]
-enum Target {
+pub(super) enum Target {
     File(PathBuf),
     Generated {
         uri: String,
@@ -130,7 +117,7 @@ enum Target {
 }
 
 impl Target {
-    fn current(app: &Workbench) -> Option<Self> {
+    pub(super) fn current(app: &Workbench) -> Option<Self> {
         match app.tabs.get(app.active)? {
             Tab::Virtual(doc) => {
                 let session = doc.debug_session.as_ref()?;
@@ -146,7 +133,7 @@ impl Target {
         }
     }
 
-    fn event(&self, action: &str, line: usize) -> Value {
+    pub(super) fn event(&self, action: &str, line: usize) -> Value {
         match self {
             Self::File(path) => json!({"type":"debug","action":action,"path":path,"line":line}),
             Self::Generated {
@@ -163,227 +150,8 @@ impl Target {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, gpui::Action)]
-#[action(no_json)]
-pub(in crate::workbench) struct BreakpointEdit {
-    target: Target,
-    line: usize,
-    field: Field,
-    expected_id: Option<String>,
-}
-
-impl BreakpointEdit {
-    fn from_command(action: &str, target: Target, line: usize) -> Self {
-        let field = match action {
-            "condition" => Field::Condition,
-            "hitCondition" => Field::HitCondition,
-            "logMessage" => Field::LogMessage,
-            _ => unreachable!(),
-        };
-        Self {
-            target,
-            line,
-            field,
-            expected_id: None,
-        }
-    }
-
-    pub(in crate::workbench) fn prompt(&self) -> &'static str {
-        match self.field {
-            Field::Condition => "Expression that must evaluate to true",
-            Field::HitCondition => "Hit count or expression supported by your debugger",
-            Field::LogMessage => "Log without stopping. Insert expressions in {braces}",
-        }
-    }
-
-    pub(in crate::workbench) fn title(&self) -> String {
-        format!(
-            "{} · {}:{}  —  Leave empty to clear",
-            self.field.label(),
-            match &self.target {
-                Target::File(path) => name(path),
-                Target::Generated { title, .. } => title.clone(),
-            },
-            self.line
-        )
-    }
-
-    fn matches(&self, bp: &Breakpoint) -> bool {
-        matches!(&self.target, Target::File(path) if path == &bp.path) && self.line == bp.line
-    }
-
-    fn apply(&self, points: &mut Vec<Breakpoint>, value: &str) {
-        let value = (!value.trim().is_empty()).then(|| value.to_owned());
-        let index = match points.iter().position(|bp| self.matches(bp)) {
-            Some(index) => index,
-            None if value.is_none() => return,
-            None => {
-                let Target::File(path) = &self.target else {
-                    return;
-                };
-                points.push(Breakpoint::new(path.clone(), self.line));
-                points.len() - 1
-            }
-        };
-        let point = &mut points[index];
-        match self.field {
-            Field::Condition => point.condition = value,
-            Field::HitCondition => point.hit_condition = value,
-            Field::LogMessage => point.log_message = value,
-        }
-        point.verified = None;
-        point.message = None;
-    }
-}
-
-pub(in crate::workbench) fn point_menu(path: &Path, line: usize) -> NativeMenu {
-    menu(Target::File(path.to_owned()), line)
-}
-
-fn menu(target: Target, line: usize) -> NativeMenu {
-    let mut menu = NativeMenu::new();
-    for field in [Field::Condition, Field::HitCondition, Field::LogMessage] {
-        menu = menu.menu(
-            format!("{}…", field.label()),
-            Box::new(BreakpointEdit {
-                field,
-                expected_id: None,
-                target: target.clone(),
-                line,
-            }),
-        );
-    }
-    menu
-}
-
-impl Workbench {
-    pub(super) fn editor_point(
-        &mut self,
-        action: &str,
-        row: Option<usize>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let Some(target) = Target::current(self) else {
-            return false;
-        };
-        let line = row.unwrap_or_else(|| match &self.tabs[self.active] {
-            Tab::Virtual(doc) => doc.current(cx).1.line + 1,
-            tab => tab.doc().unwrap().current_selection(cx).1.line + 1,
-        });
-        match action {
-            "menu" => menu(target, line).show(window.mouse_position(), window, cx),
-            "toggle" => match target {
-                Target::File(path) => self.toggle_point(path, line, cx),
-                Target::Generated { .. } if self.require_trust(cx) => {
-                    self.send(target.event("toggle", line))
-                }
-                _ => {}
-            },
-            _ => self.edit_point(
-                &BreakpointEdit::from_command(action, target, line),
-                window,
-                cx,
-            ),
-        }
-        true
-    }
-
-    pub(in crate::workbench) fn edit_point(
-        &mut self,
-        action: &BreakpointEdit,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let mut edit = action.clone();
-        let point = match &action.target {
-            Target::File(_) => self
-                .debug
-                .points
-                .iter()
-                .find(|bp| action.matches(bp))
-                .map(|bp| &bp.binding),
-            Target::Generated { uri, session, .. } => {
-                if Target::current(self).as_ref() != Some(&action.target) {
-                    return;
-                }
-                let point = self.debug.generated.iter().find(|bp| {
-                    &bp.session == session && &bp.uri == uri && bp.binding.line == action.line
-                });
-                edit.expected_id = point.map(|bp| bp.id.clone());
-                point.map(|bp| &bp.binding)
-            }
-        };
-        let value = point
-            .and_then(|bp| action.field.current(bp))
-            .unwrap_or_default()
-            .to_owned();
-        self.pick_with_query(Picker::Breakpoint(edit), &value, window, cx);
-    }
-
-    pub(in crate::workbench) fn submit_point(
-        &mut self,
-        action: BreakpointEdit,
-        value: &str,
-        cx: &mut Context<Self>,
-    ) {
-        if matches!(action.target, Target::Generated { .. })
-            && (self.host.is_none()
-                || Target::current(self).as_ref() != Some(&action.target)
-                || !self.require_trust(cx))
-        {
-            return;
-        }
-        if self.host.is_some() {
-            let mut event = action.target.event("edit", action.line);
-            if matches!(action.target, Target::Generated { .. }) {
-                event["expectedId"] = json!(action.expected_id);
-            }
-            event["field"] = json!(action.field);
-            event["value"] = json!(value);
-            self.send(event);
-        } else {
-            action.apply(&mut self.debug.points, value);
-            self.sync_debug_markers(cx);
-        }
-        cx.notify();
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::*;
-    #[test]
-    fn editing_a_field_preserves_the_others_across_host_start() {
-        let edit = |field| BreakpointEdit {
-            field,
-            expected_id: None,
-            target: Target::File("/a.js".into()),
-            line: 2,
-        };
-        let mut points = vec![];
-        edit(Field::Condition).apply(&mut points, " ");
-        assert!(points.is_empty());
-        edit(Field::Condition).apply(&mut points, "v > 2");
-        edit(Field::HitCondition).apply(&mut points, ">= 3");
-        edit(Field::LogMessage).apply(&mut points, "Value {v}");
-        assert_eq!(points.len(), 1);
-        let event = json!(points);
-        assert_eq!(event[0]["logMessage"], "Value {v}");
-        assert_eq!(event[0]["hitCondition"], ">= 3");
-        let mut points = serde_json::from_value::<Vec<Breakpoint>>(event).unwrap();
-        assert_eq!(points[0].marker(), "debug/logpoint.svg");
-        points[0].enabled = false;
-        edit(Field::LogMessage).apply(&mut points, "");
-        assert_eq!(points[0].marker(), "debug/conditional.svg");
-        assert_eq!(points[0].condition.as_deref(), Some("v > 2"));
-        assert_eq!(points[0].hit_condition.as_deref(), Some(">= 3"));
-        assert!(!points[0].enabled);
-    }
-}
-
-#[cfg(test)]
-mod generated_tests {
     use super::*;
 
     #[test]
@@ -409,7 +177,7 @@ mod generated_tests {
             ..Default::default()
         };
         let point = &state.generated[0];
-        assert_eq!(point.binding.decoration().row(), 4);
+        assert_eq!(point.binding.decoration(false).row(), 4);
         assert_eq!(point.binding.marker(), "debug/conditional.svg");
         let snapshot = json!(state.points);
         assert_eq!(snapshot.as_array().unwrap().len(), 1);
@@ -434,8 +202,5 @@ mod generated_tests {
         assert_eq!(event["version"], 7);
         assert_eq!(event["model"], 2);
         assert!(event.get("path").is_none());
-        let mut local = vec![];
-        BreakpointEdit::from_command("condition", target, 3).apply(&mut local, "x");
-        assert!(local.is_empty());
     }
 }

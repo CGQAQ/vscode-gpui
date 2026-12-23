@@ -13,7 +13,7 @@ mod coverage;
 mod cursor_motion;
 mod custom;
 mod custom_navigation;
-mod debug;
+pub(crate) mod debug;
 #[cfg(feature = "smoke")]
 mod debug_smoke;
 mod zen;
@@ -3161,13 +3161,90 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("debug.pause", "Debug: Pause", "f6"),
     ("debug.toggle", "Debug: Toggle Breakpoint", "f9"),
     ("debug.functionAdd", "Debug: Add Function Breakpoint…", ""),
+    ("debug.condition", "Debug: Add Conditional Breakpoint…", ""),
+    ("debug.hitCondition", "Debug: Add or Edit Hit Count…", ""),
+    ("debug.logMessage", "Debug: Add Logpoint…", ""),
     (
-        "debug.condition",
-        "Debug: Add or Edit Conditional Breakpoint…",
+        "editor.debug.action.triggerByBreakpoint",
+        "Debug: Add Triggered Breakpoint…",
         "",
     ),
-    ("debug.hitCondition", "Debug: Add or Edit Hit Count…", ""),
-    ("debug.logMessage", "Debug: Add or Edit Logpoint…", ""),
+    (
+        "editor.debug.action.editBreakpoint",
+        "Debug: Edit Breakpoint",
+        "",
+    ),
+    (
+        "editor.debug.action.toggleInlineBreakpoint",
+        "Debug: Inline Breakpoint",
+        "shift-f9",
+    ),
+    (
+        "editor.debug.action.goToNextBreakpoint",
+        "Debug: Go to Next Breakpoint",
+        "",
+    ),
+    (
+        "editor.debug.action.goToPreviousBreakpoint",
+        "Debug: Go to Previous Breakpoint",
+        "",
+    ),
+    (
+        "workbench.debug.viewlet.action.toggleBreakpointsActivatedAction",
+        "Debug: Toggle Activate Breakpoints",
+        "",
+    ),
+    (
+        "workbench.debug.viewlet.action.enableAllBreakpoints",
+        "Debug: Enable All Breakpoints",
+        "",
+    ),
+    (
+        "workbench.debug.viewlet.action.disableAllBreakpoints",
+        "Debug: Disable All Breakpoints",
+        "",
+    ),
+    (
+        "workbench.debug.viewlet.action.removeAllBreakpoints",
+        "Debug: Remove All Breakpoints",
+        "",
+    ),
+    (
+        "workbench.debug.viewlet.action.reapplyBreakpointsAction",
+        "Debug: Reapply All Breakpoints",
+        "",
+    ),
+    (
+        "debug.enableOrDisableBreakpoint",
+        "Debug: Enable or Disable Breakpoint",
+        "",
+    ),
+    (
+        "debug.toggleBreakpoint",
+        "Breakpoints: Toggle Breakpoint",
+        "",
+    ),
+    (
+        "debug.removeBreakpoint",
+        "Breakpoints: Remove Breakpoint",
+        "",
+    ),
+    (
+        "debug.openBreakpointToSide",
+        "Breakpoints: Open to the Side",
+        "",
+    ),
+    ("debug.editBreakpoint", "Breakpoints: Edit Condition…", ""),
+    (
+        "debug.editFunctionBreakpoint",
+        "Breakpoints: Edit Function Condition…",
+        "",
+    ),
+    (
+        "debug.editFunctionBreakpointHitCount",
+        "Breakpoints: Edit Hit Count…",
+        "",
+    ),
     ("debug.next", "Debug: Step Over", "f10"),
     ("debug.stepIn", "Debug: Step Into", "f11"),
     ("debug.stepOut", "Debug: Step Out", "shift-f11"),
@@ -3659,7 +3736,7 @@ impl Workbench {
             git_collapsed: [false; 2],
             git_diff: None,
             git_merges: BTreeMap::new(),
-            debug: Default::default(),
+            debug: debug::Debugger::new(cx),
             repl: repl::Repl::new(window, cx),
             comments: Default::default(),
             testing: Default::default(),
@@ -3994,6 +4071,7 @@ impl Workbench {
                 }
             }
             id if hierarchy::command(id).is_some() => self.hierarchy_command(id, window, cx),
+            id if debug::handles(id) => self.breakpoint_command(id, window, cx),
             id if id.starts_with("debug.") => self.debug_action(&id[6..], window, cx),
             id if windows::handles(id) => self.windows_command(id, window, cx),
             "more" => self

@@ -761,6 +761,7 @@ send({ type: 'ready', extensions: info, inactive, builtins, builtinCommands, pre
   comments: syntax.snapshot('comments'), brackets: syntax.snapshot('brackets'),
   rules: syntax.snapshot('rules'), locale: hostLanguage() });
 menus.refresh();
+debug.refreshLanguages();
 themes.publish();
 typing.publish();
 
@@ -933,6 +934,7 @@ for await (const line of input) {
     share.observe();
     reviews.observe();
     menus.changed();
+    debug.refreshLanguages();
   } catch (error) { report(error); }
 }
 // Commands already dispatched may finish without a client, but outstanding

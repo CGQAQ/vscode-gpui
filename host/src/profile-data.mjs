@@ -48,7 +48,8 @@ const toggles = new Set([
   'notebook.output.scrolling', 'notebook.output.wordWrap', 'notebook.confirmDeleteRunningCell',
   'zenMode.fullScreen', 'zenMode.centerLayout', 'zenMode.hideStatusBar', 'zenMode.hideActivityBar',
   'zenMode.hideLineNumbers', 'zenMode.restore', 'zenMode.silentNotifications',
-  'debug.enableStatusBarColor', 'debug.console.closeOnEnd',
+  'debug.enableStatusBarColor', 'debug.console.closeOnEnd', 'debug.allowBreakpointsEverywhere',
+  'debug.showBreakpointsInOverviewRuler', 'debug.showInlineBreakpointCandidates',
   'search.searchOnType', 'search.smartCase', 'search.showLineNumbers', 'search.useReplacePreview',
   'search.quickOpen.includeHistory', 'search.quickOpen.includeSymbols', 'search.quickAccess.preserveInput',
   'workbench.quickOpen.closeOnFocusLost', 'workbench.quickOpen.preserveInput', 'workbench.commandPalette.preserveInput',
@@ -218,6 +219,7 @@ const variants = new Map([
   ['scm.diffDecorationsIgnoreTrimWhitespace', ['true', 'false', 'inherit']],
   ['debug.inlineValues', ['off', 'on', 'auto']],
   ['debug.toolBarLocation', ['floating', 'docked', 'commandCenter', 'hidden']],
+  ['debug.gutterMiddleClickAction', ['logpoint', 'conditionalBreakpoint', 'triggeredBreakpoint', 'none']],
 ]);
 
 function safeSetting(key, value) {

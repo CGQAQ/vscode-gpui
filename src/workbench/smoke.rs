@@ -386,6 +386,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = peek_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_BREAKPOINTS_PROBE").is_some() {
+        let launch = breakpoints_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_SUGGESTIONS_PROBE").is_some() {
         let launch = suggestions_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1346,6 +1350,8 @@ mod auto_indent_probe;
 mod automatic_tasks_probe;
 #[path = "smoke/brackets.rs"]
 mod brackets_probe;
+#[path = "smoke/breakpoints.rs"]
+mod breakpoints_probe;
 #[path = "smoke/browsers.rs"]
 mod browser_probe;
 #[path = "smoke/builtin_views.rs"]
@@ -2059,6 +2065,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_PEEK_PROBE").is_some() {
         peek_probe::exercise(&view, cx, draw, key, drag, modified_click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_BREAKPOINTS_PROBE").is_some() {
+        breakpoints_probe::exercise(handle, &view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_SUGGESTIONS_PROBE").is_some() {
