@@ -143,7 +143,17 @@ impl Workbench {
                 };
                 return list_row(i, selected, colors)
                     .pl(px(8.))
-                    .child(icon(glyph, 16., colors.text))
+                    .child(
+                        div()
+                            .id("chevron")
+                            .child(icon(glyph, 16., colors.text))
+                            .when(self.waits_to_expand(), |s| {
+                                s.on_click(cx.listener(move |app, _, w, cx| {
+                                    cx.stop_propagation();
+                                    app.open_problem(generation, i, problems::OPEN, w, cx)
+                                }))
+                            }),
+                    )
                     .child(self.file_icons.file(path, document::language(path), cx))
                     .child(div().min_w_0().truncate().child(name(path)))
                     .child(
@@ -157,8 +167,8 @@ impl Workbench {
                     )
                     .child(count_badge(count as u64, colors))
                     .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
-                    .on_click(cx.listener(move |app, _, w, cx| {
-                        app.open_problem(generation, i, problems::OPEN, w, cx)
+                    .on_click(cx.listener(move |app, event, w, cx| {
+                        app.click_problem(generation, i, event, w, cx)
                     }));
             }
         };
@@ -213,8 +223,10 @@ impl Workbench {
                 )
             })
             .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
-            .on_click(cx.listener(move |app, _, w, cx| {
-                app.open_problem(generation, i, problems::OPEN, w, cx)
-            }))
+            .on_click(
+                cx.listener(move |app, event, w, cx| {
+                    app.click_problem(generation, i, event, w, cx)
+                }),
+            )
     }
 }

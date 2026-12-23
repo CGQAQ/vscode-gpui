@@ -2,13 +2,13 @@
 //! file can hold other files.
 use super::{find_row::marked, *};
 
-/// How a click changes what is selected.
-fn picks(event: &gpui::ClickEvent, cx: &gpui::App) -> (bool, bool) {
-    let mods = event.modifiers();
-    (mods.secondary(cx), mods.shift)
-}
-
 impl Workbench {
+    /// How a click changes what is selected.
+    fn picks(&self, event: &gpui::ClickEvent, cx: &gpui::App) -> (bool, bool) {
+        let mods = event.modifiers();
+        (self.click_adds(mods, cx), mods.shift)
+    }
+
     pub(super) fn explorer_edit_row(
         &self,
         depth: usize,
@@ -155,7 +155,7 @@ impl Workbench {
                     colors.sidebar_text,
                 ))
                 .on_click(cx.listener(move |app, event, w, cx| {
-                    let (toggle, range) = picks(event, cx);
+                    let (toggle, range) = app.picks(event, cx);
                     if !toggle && !range {
                         cx.stop_propagation();
                         w.focus(&app.explorer.focus, cx);
@@ -282,7 +282,7 @@ impl Workbench {
             return;
         };
         let folder = self.workspace.rows()[row].is_dir;
-        let (toggle, range) = picks(event, cx);
+        let (toggle, range) = self.picks(event, cx);
         self.explorer
             .selection
             .pick(&self.workspace, path, toggle, range);
@@ -290,8 +290,17 @@ impl Workbench {
         if toggle || range {
             cx.notify();
         } else if folder {
-            self.workspace.toggle(path);
+            if self.click_expands(event) {
+                self.workspace.toggle(path);
+            }
             cx.notify()
+        } else if !self.click_opens(event) {
+            cx.notify()
+        } else if self.click_goes_beside(event.modifiers(), cx) {
+            // The second click would open one more group.
+            if event.click_count() == 1 || self.waits_to_open() {
+                self.open_to_side(path, w, cx);
+            }
         } else if event.click_count() == 1 {
             self.preview_file(path, None, w, cx);
         } else {

@@ -913,6 +913,24 @@ const SETTINGS: &[Setting] = &[
         values: &["automatic", "trigger"],
     },
     Setting {
+        key: "workbench.list.openMode",
+        title: "Workbench · List: Open Mode",
+        help: "Open the row that you click in a list, or wait for a double click. Source Control always opens it.",
+        values: &["singleClick", "doubleClick"],
+    },
+    Setting {
+        key: "workbench.list.multiSelectModifier",
+        title: "Workbench · List: Multi Select Modifier",
+        help: "The key that adds a row to the selection when you click it: Ctrl, which is Cmd on macOS, or Alt. The other one opens a file to the side.",
+        values: &["ctrlCmd", "alt"],
+    },
+    Setting {
+        key: "workbench.tree.expandMode",
+        title: "Workbench · Tree: Expand Mode",
+        help: "Open a folder with a click on its name, or with a double click. The arrow in front of the name always needs one click.",
+        values: &["singleClick", "doubleClick"],
+    },
+    Setting {
         key: "workbench.view.alwaysShowHeaderActions",
         title: "Workbench · View: Always Show Header Actions",
         help: "Show the buttons of a view even while it is not in use.",

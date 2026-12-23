@@ -571,9 +571,10 @@ impl Workbench {
             Event::TestCoverageFilter { in_editor } => self.pick_coverage_test(in_editor, window, cx),
             Event::TestCoverageDetails(details) => self.coverage_details(details, cx),
             Event::Debug { update } => self.handle_debug(update, window, cx),
-            Event::Tree { tree, show, preserve, reveal } => {
+            Event::Tree { mut tree, show, preserve, reveal } => {
                 let id = tree.id.clone();
                 let ix = if let Some(ix) = self.trees.iter().position(|(t, _)| t.id == tree.id) {
+                    tree.follow(&mut self.trees[ix].0);
                     self.trees[ix].0 = tree;
                     ix
                 } else {

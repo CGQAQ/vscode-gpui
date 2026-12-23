@@ -67,6 +67,7 @@ mod lenses;
 pub(crate) mod line_commands;
 mod linked;
 pub mod linked_editing;
+mod list_commands;
 mod local_history;
 mod locations;
 mod lookalikes;
@@ -139,6 +140,7 @@ mod terminals;
 mod timeline;
 mod tracked;
 mod tree_find;
+mod tree_keys;
 mod trust;
 mod type_ahead;
 mod typing;
@@ -1568,6 +1570,39 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (tree_find::MODE, "List: Toggle Find Mode", ""),
     (tree_find::MATCH, "List: Toggle Find Match Type", ""),
     (tree_find::TYPE, "List: Trigger Type Navigation", ""),
+    ("list.focusDown", "List: Focus Down", ""),
+    ("list.focusUp", "List: Focus Up", ""),
+    ("list.focusPageDown", "List: Focus Page Down", ""),
+    ("list.focusPageUp", "List: Focus Page Up", ""),
+    ("list.focusFirst", "List: Focus First", ""),
+    ("list.focusLast", "List: Focus Last", ""),
+    ("list.focusAnyDown", "List: Focus Any Down", ""),
+    ("list.focusAnyUp", "List: Focus Any Up", ""),
+    ("list.focusAnyFirst", "List: Focus Any First", ""),
+    ("list.focusAnyLast", "List: Focus Any Last", ""),
+    ("list.focusParent", "List: Focus Parent", ""),
+    (
+        "list.expandSelectionDown",
+        "List: Expand Selection Down",
+        "",
+    ),
+    ("list.expandSelectionUp", "List: Expand Selection Up", ""),
+    ("list.collapse", "List: Collapse", ""),
+    ("list.expand", "List: Expand", ""),
+    ("list.toggleExpand", "List: Toggle Expand", ""),
+    ("list.collapseAll", "List: Collapse All", ""),
+    ("list.collapseAllToFocus", "List: Collapse All To Focus", ""),
+    ("list.select", "List: Select", ""),
+    (
+        "list.selectAndPreserveFocus",
+        "List: Select And Preserve Focus",
+        "",
+    ),
+    ("list.selectAll", "List: Select All", ""),
+    ("list.toggleSelection", "List: Toggle Selection", ""),
+    ("list.clear", "List: Clear", ""),
+    ("list.scrollUp", "List: Scroll Up", ""),
+    ("list.scrollDown", "List: Scroll Down", ""),
     ("files.openTimeline", "Timeline: Show Active File", ""),
     (
         "timeline.showWorkspaceTimeline",
@@ -3924,6 +3959,7 @@ pub struct Workbench {
     progress: BTreeMap<u64, host::Progress>,
     views: Vec<WebPane>,
     trees: Vec<(host::Tree, UniformListScrollHandle)>,
+    tree_keys: tree_keys::TreeKeys,
     version: u64,
     groups: groups::Groups,
     active: usize,
@@ -4139,6 +4175,7 @@ impl Workbench {
             progress: Default::default(),
             views: vec![],
             trees: vec![],
+            tree_keys: Default::default(),
             version: 0,
             groups: Default::default(),
             active: 0,
@@ -4636,6 +4673,7 @@ impl Workbench {
             id if file_commands::handles(id) => self.file_command(id, None, window, cx),
             id if outline::handles(id) => self.outline_command(id, window, cx),
             id if tree_find::handles(id) => self.find_command(id, window, cx),
+            id if list_commands::handles(id) => self.run_list_command(id, window, cx),
             open_editors::FOCUS => self.focus_open_editors(window, cx),
             id if explorer::sections::toggled(id).is_some() => {
                 self.toggle_section(explorer::sections::toggled(id).unwrap(), window, cx)

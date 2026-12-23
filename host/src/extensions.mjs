@@ -387,6 +387,9 @@ export async function setup(workspace, roots, report) {
   defaults['workbench.list.defaultFindMode'] = 'highlight';
   defaults['workbench.list.defaultFindMatchType'] = 'fuzzy';
   defaults['workbench.list.typeNavigationMode'] = 'automatic';
+  defaults['workbench.list.openMode'] = 'singleClick';
+  defaults['workbench.list.multiSelectModifier'] = 'ctrlCmd';
+  defaults['workbench.tree.expandMode'] = 'singleClick';
   defaults['terminal.integrated.allowMnemonics'] = false;
   defaults['workbench.panel.defaultLocation'] = 'bottom';
   defaults['workbench.sideBar.location'] = 'left';

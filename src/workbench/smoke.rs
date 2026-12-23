@@ -306,6 +306,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = window_options_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_LISTS_PROBE").is_some() {
+        let launch = lists_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_VIEW_CONTAINERS_PROBE").is_some() {
         let launch = view_containers_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
@@ -1454,6 +1458,8 @@ mod layout_probe;
 mod lines_probe;
 #[path = "smoke/linked_editing.rs"]
 mod linked_editing_probe;
+#[path = "smoke/lists.rs"]
+mod lists_probe;
 #[path = "smoke/lookalikes.rs"]
 mod lookalikes_probe;
 #[path = "smoke/minimap.rs"]
@@ -2029,6 +2035,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_WINDOW_OPTIONS_PROBE").is_some() {
         window_options_probe::exercise(&view, cx, draw, key, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_LISTS_PROBE").is_some() {
+        lists_probe::exercise(&view, cx, draw, key, modified_click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_VIEW_CONTAINERS_PROBE").is_some() {

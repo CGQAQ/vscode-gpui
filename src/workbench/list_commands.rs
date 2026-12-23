@@ -1,0 +1,594 @@
+//! Commands for the list that has the keyboard, and what clicks do in lists.
+use super::*;
+use explorer::sections::Section;
+use gpui::{App, ClickEvent, KeyDownEvent, Keystroke, Modifiers, OperatingSystem, px};
+use std::ops::Range;
+
+const OPEN: &str = "workbench.list.openMode";
+const EXPAND: &str = "workbench.tree.expandMode";
+const ADD: &str = "workbench.list.multiSelectModifier";
+
+const TOGGLE: &str = "list.toggleSelection";
+const PRESERVE: &str = "list.selectAndPreserveFocus";
+const PARENT: &str = "list.focusParent";
+const CLEAR: &str = "list.clear";
+const FOLD_ALL: &str = "list.collapseAll";
+const FOLD_BELOW: &str = "list.collapseAllToFocus";
+const SCROLL_UP: &str = "list.scrollUp";
+const SCROLL_DOWN: &str = "list.scrollDown";
+
+/// Each list knows what these keys do, so the commands press them.
+const PRESSES: [(&str, &str); 13] = [
+    ("list.focusDown", "down"),
+    ("list.focusUp", "up"),
+    ("list.focusPageDown", "pagedown"),
+    ("list.focusPageUp", "pageup"),
+    ("list.focusFirst", "home"),
+    ("list.focusLast", "end"),
+    ("list.expandSelectionDown", "shift-down"),
+    ("list.expandSelectionUp", "shift-up"),
+    ("list.collapse", "left"),
+    ("list.expand", "right"),
+    ("list.select", "enter"),
+    ("list.toggleExpand", "space"),
+    ("list.selectAll", "secondary-a"),
+];
+
+/// Keys that mean the same in every list.
+const SHORTCUTS: [(&str, &str); 8] = [
+    ("list.focusAnyDown", "alt-down"),
+    ("list.focusAnyUp", "alt-up"),
+    ("list.focusAnyFirst", "alt-home"),
+    ("list.focusAnyLast", "alt-end"),
+    (FOLD_ALL, "secondary-left"),
+    (TOGGLE, "secondary-shift-enter"),
+    (SCROLL_UP, "secondary-up"),
+    (SCROLL_DOWN, "secondary-down"),
+];
+
+pub(super) fn keys() -> impl Iterator<Item = (&'static str, &'static str)> {
+    PRESSES.into_iter().chain(SHORTCUTS)
+}
+
+/// Commands for keys, which the command palette leaves out.
+pub(super) fn handles(id: &str) -> bool {
+    matches!(id, PRESERVE | PARENT | CLEAR | FOLD_BELOW) || keys().any(|(name, _)| name == id)
+}
+
+fn shortcut(key: &Keystroke, os: OperatingSystem) -> Option<&'static str> {
+    let is = |keys: &str| {
+        Keystroke::parse_with_os(keys, os)
+            .is_ok_and(|wanted| wanted.key == key.key && wanted.modifiers == key.modifiers)
+    };
+    SHORTCUTS
+        .iter()
+        .find(|(_, keys)| is(keys))
+        .map(|(id, _)| *id)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum List {
+    Files,
+    Editors,
+    Outline,
+    Timeline,
+    Search,
+    Calls,
+    Problems,
+    /// The tree of an extension.
+    Tree(usize),
+}
+
+/// A row, whatever it shows.
+#[derive(Clone, Copy, Debug)]
+struct Line {
+    depth: usize,
+    /// `None` without anything inside.
+    open: Option<bool>,
+}
+
+fn parent(lines: &[Line], at: usize) -> Option<usize> {
+    lines[..at]
+        .iter()
+        .rposition(|line| line.depth < lines[at].depth)
+}
+
+/// The rows inside this one, and the row itself.
+fn branch(lines: &[Line], at: usize) -> Range<usize> {
+    let inside = |line: &&Line| line.depth > lines[at].depth;
+    at..at + 1 + lines[at + 1..].iter().take_while(inside).count()
+}
+
+/// Where a row or the top row above it is once everything is closed.
+fn top(lines: &[Line], at: usize) -> usize {
+    let tops = lines[..=at].iter().filter(|line| line.depth == 0);
+    tops.count().saturating_sub(1)
+}
+
+impl Workbench {
+    /// Whether a click opens the row, or waits for the second one.
+    pub(super) fn click_opens(&self, event: &ClickEvent) -> bool {
+        event.click_count() == 2 || !self.waits_to_open()
+    }
+
+    pub(super) fn waits_to_open(&self) -> bool {
+        self.settings.get(OPEN, "") == "doubleClick"
+    }
+
+    /// Whether a click on a name opens and closes the row.
+    pub(super) fn click_expands(&self, event: &ClickEvent) -> bool {
+        event.click_count() == 2 || !self.waits_to_expand()
+    }
+
+    /// Then only the arrow in front of a name reacts to one click.
+    pub(super) fn waits_to_expand(&self) -> bool {
+        self.settings.get(EXPAND, "") == "doubleClick"
+    }
+
+    /// Whether a click adds the row to the selection.
+    pub(super) fn click_adds(&self, mods: Modifiers, cx: &App) -> bool {
+        match self.settings.get(ADD, "") == "alt" {
+            true => mods.alt,
+            false => mods.secondary(cx),
+        }
+    }
+
+    /// The other key opens a file to the side.
+    pub(super) fn click_goes_beside(&self, mods: Modifiers, cx: &App) -> bool {
+        match self.settings.get(ADD, "") == "alt" {
+            true => mods.secondary(cx),
+            false => mods.alt,
+        }
+    }
+
+    fn focused_list(&self, w: &Window) -> Option<List> {
+        let calls = self.hierarchy.as_ref();
+        if self.explorer.focus.is_focused(w) && self.side_visible(Sidebar::Explorer) {
+            Some(List::Files)
+        } else if self.open_editors.focus.is_focused(w) && self.section_open(Section::OpenEditors) {
+            Some(List::Editors)
+        } else if self.outline.focus.is_focused(w) && self.section_open(Section::Outline) {
+            Some(List::Outline)
+        } else if self.timeline.focus.is_focused(w) && self.section_open(Section::Timeline) {
+            Some(List::Timeline)
+        } else if self.found.focus.is_focused(w) && self.side_visible(Sidebar::Search) {
+            Some(List::Search)
+        } else if calls.is_some_and(|view| view.focus.is_focused(w))
+            && self.side_visible(Sidebar::Hierarchy)
+        {
+            Some(List::Calls)
+        } else if self.problem_view.focus.is_focused(w)
+            && self.bottom_visible
+            && self.bottom == Bottom::Problems
+        {
+            Some(List::Problems)
+        } else {
+            self.focused_tree(w).map(List::Tree)
+        }
+    }
+
+    fn lines(&self, list: List) -> (Vec<Line>, Option<usize>) {
+        let line = |depth, open| Line { depth, open };
+        let flat = |count| vec![line(0, None); count];
+        match list {
+            List::Files if !self.expanded => (vec![], None),
+            List::Files => {
+                let files = &self.workspace;
+                let rows = files.rows().iter();
+                let at = self.explorer.selection.cursor.as_ref();
+                (
+                    rows.map(|row| line(row.depth, row.branch().then_some(row.expanded)))
+                        .collect(),
+                    at.and_then(|path| files.position(path)),
+                )
+            }
+            List::Editors => {
+                let rows = self.open_editor_rows();
+                let depth = usize::from(self.groups.len() > 1);
+                let lines = rows.iter().map(|row| match row {
+                    open_editors::Row::Group(_) => line(0, None),
+                    open_editors::Row::Editor { .. } => line(depth, None),
+                });
+                (lines.collect(), self.selected_open_row(&rows))
+            }
+            List::Outline => {
+                let rows = self.outline.rows.iter();
+                let lines = rows.map(|row| line(row.depth, row.open));
+                (lines.collect(), self.outline.selected())
+            }
+            List::Timeline => {
+                let state = &self.timeline;
+                (flat(state.rows.len()), state.selection.focus)
+            }
+            List::Search => {
+                let results = &self.found.results;
+                let lines = results.rows().iter().map(|row| {
+                    let hit = row.item == search::results::Item::Hit;
+                    line(row.depth, (!hit).then_some(row.open))
+                });
+                (lines.collect(), results.at(&self.search.matches))
+            }
+            List::Calls => {
+                let view = self.hierarchy.as_ref();
+                let count = view.map_or(0, |view| view.page.items.len());
+                let at = view.map(|view| view.selected);
+                (flat(count), at.filter(|at| *at < count))
+            }
+            List::Problems => {
+                let tree = &self.problem_view.tree;
+                let lines = tree.rows.iter().map(|row| match row {
+                    problems::Row::File { expanded, .. } => line(0, Some(*expanded)),
+                    problems::Row::Marker { .. } => line(1, None),
+                });
+                (lines.collect(), tree.selected)
+            }
+            List::Tree(ix) => {
+                let tree = &self.trees[ix].0;
+                let lines = tree.rows.iter().map(|row| {
+                    let depth = row.depth as usize;
+                    line(depth, row.branch.then_some(row.expanded))
+                });
+                (lines.collect(), tree.at())
+            }
+        }
+    }
+
+    fn scroll_of(&self, list: List) -> Option<&UniformListScrollHandle> {
+        Some(match list {
+            List::Files => &self.tree_scroll,
+            List::Editors => &self.open_editors.scroll,
+            List::Outline => &self.outline.scroll,
+            List::Timeline => &self.timeline.scroll,
+            List::Search => &self.found.scroll,
+            List::Calls => &self.hierarchy.as_ref()?.scroll,
+            List::Problems => &self.problem_view.scroll,
+            List::Tree(ix) => &self.trees[ix].1,
+        })
+    }
+
+    fn go_to_line(&mut self, list: List, row: usize) {
+        match list {
+            List::Files => {
+                let path = self.workspace.rows().get(row).map(|row| row.path.clone());
+                self.explorer.selection.single(path);
+            }
+            List::Editors => {
+                let row = self.open_editor_rows().get(row).copied();
+                self.open_editors.selected = row.map(|row| self.row_key(row));
+            }
+            List::Outline => self.outline.select(row),
+            List::Timeline => self.timeline.selection.select(row, false, false),
+            List::Search => self.choose_row(row),
+            List::Calls => {
+                if let Some(view) = &mut self.hierarchy {
+                    view.selected = row;
+                }
+            }
+            List::Problems => self.problem_view.select(row, &self.problems),
+            List::Tree(ix) => self.go_in_tree(ix, row, false),
+        }
+        if let Some(scroll) = self.scroll_of(list) {
+            scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+        }
+    }
+
+    /// Close these rows from the last one up, so that the others keep their
+    /// numbers.
+    fn close_lines(&mut self, list: List, lines: &[Line], rows: Range<usize>) {
+        for row in rows.rev().filter(|row| lines[*row].open == Some(true)) {
+            match list {
+                List::Files => {
+                    let path = self.workspace.rows()[row].path.clone();
+                    self.workspace.toggle(&path);
+                }
+                List::Outline => self.outline.turn(row, false),
+                List::Search => self.toggle_row(row),
+                List::Problems => self.problem_view.toggle(row, &self.problems),
+                _ => {}
+            }
+        }
+    }
+
+    fn close_whole(&mut self, list: List, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        let (lines, at) = self.lines(list);
+        match list {
+            List::Editors | List::Timeline | List::Calls => return false,
+            List::Tree(ix) => {
+                self.act_on_tree(ix, None, "collapseAll", json!({}));
+                return true;
+            }
+            List::Files => self.workspace.collapse_all(),
+            // The Outline makes its new rows when it is drawn.
+            List::Outline => {
+                let above = at.and_then(|at| (0..=at).rev().find(|row| lines[*row].depth == 0));
+                if let Some(row) = above {
+                    self.outline.select(row);
+                }
+                self.outline_command(outline::COLLAPSE, w, cx);
+                return true;
+            }
+            List::Search | List::Problems => self.close_lines(list, &lines, 0..lines.len()),
+        }
+        if let Some(at) = at {
+            self.go_to_line(list, top(&lines, at));
+        }
+        true
+    }
+
+    /// Nothing happens at the end, so that the key can do something else.
+    fn scroll_list(&self, list: List, up: bool) -> bool {
+        let Some(scroll) = self.scroll_of(list) else {
+            return false;
+        };
+        let handle = &scroll.0.borrow().base_handle;
+        let mut offset = handle.offset();
+        let by = px(if up { 10. } else { -10. });
+        let next = (offset.y + by).clamp(-handle.max_offset().y, px(0.));
+        if next == offset.y {
+            return false;
+        }
+        offset.y = next;
+        handle.set_offset(offset);
+        true
+    }
+
+    fn press_in_list(
+        &mut self,
+        list: List,
+        keys: &str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Ok(keystroke) = Keystroke::parse_with_os(keys, cx.platform_info().os) else {
+            return false;
+        };
+        let event = KeyDownEvent {
+            keystroke,
+            is_held: false,
+            prefer_character_input: false,
+        };
+        match list {
+            List::Files => self.explorer_key(&event, w, cx),
+            List::Editors => self.open_editors_key(&event, w, cx),
+            List::Outline => self.outline_key(&event, w, cx),
+            List::Search => self.search_key(&event, w, cx),
+            List::Calls => self.hierarchy_key(&event, w, cx),
+            List::Problems => self.problem_key(&event.keystroke, w, cx),
+            List::Tree(_) => self.tree_key(&event, w, cx),
+            List::Timeline => {
+                self.timeline_key(&event, w, cx);
+                true
+            }
+        }
+    }
+
+    fn clear_list(&mut self, list: List, at: Option<usize>, w: &Window) -> bool {
+        match list {
+            List::Files => {
+                let selection = &mut self.explorer.selection;
+                let cursor = selection.cursor.take().filter(|_| selection.multiple());
+                selection.single(cursor);
+            }
+            List::Search if self.found.results.many() => {
+                if let Some(at) = at {
+                    self.choose_row(at);
+                }
+            }
+            List::Timeline => {
+                self.timeline.selection.clear();
+                self.sync_timeline_context(w);
+            }
+            List::Tree(ix) => self.act_on_tree(ix, None, "clear", json!({})),
+            _ => return false,
+        }
+        true
+    }
+
+    fn toggle_line(&mut self, list: List, row: usize, w: &Window) -> bool {
+        match list {
+            List::Files => (self.explorer.selection).select(&self.workspace, row, true, false),
+            List::Search => {
+                let results = &mut self.found.results;
+                let key = results.rows()[row].key(&self.search.matches);
+                key.into_iter().for_each(|key| results.also(key));
+            }
+            List::Timeline => {
+                self.timeline.selection.select(row, true, false);
+                self.sync_timeline_context(w);
+            }
+            List::Tree(ix) if self.trees[ix].0.many => {
+                self.act_on_tree(ix, Some(row), "open", json!({"toggle":true}));
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// Open what the row shows. The list keeps the keyboard.
+    fn open_line(&mut self, list: List, row: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let focus = w.focused(cx);
+        match list {
+            List::Files | List::Editors | List::Search => {
+                self.press_in_list(list, "space", w, cx);
+            }
+            List::Outline => {
+                let place = (self.outline.revision, row);
+                self.open_symbol(place, false, false, w, cx);
+            }
+            _ => {
+                self.press_in_list(list, "enter", w, cx);
+            }
+        }
+        if let Some(focus) = focus {
+            w.focus(&focus, cx);
+        }
+    }
+
+    fn run_in_list(
+        &mut self,
+        list: List,
+        id: &str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let find = |keys: &[(&str, &'static str)]| {
+            let found = keys.iter().find(|(name, _)| *name == id);
+            found.map(|(_, keys)| *keys)
+        };
+        if let Some(keys) = find(&PRESSES) {
+            // Enter renames a file on macOS.
+            let renames = cfg!(target_os = "macos") && list == List::Files;
+            let keys = if renames && keys == "enter" {
+                "cmd-down"
+            } else {
+                keys
+            };
+            return self.press_in_list(list, keys, w, cx);
+        }
+        // These also stop at rows that a search does not match.
+        if let Some(key) = find(&SHORTCUTS).and_then(|keys| keys.strip_prefix("alt-")) {
+            if !matches!(list, List::Files | List::Outline) {
+                return self.press_in_list(list, key, w, cx);
+            }
+            let (lines, at) = self.lines(list);
+            if let Some(row) = tree_find::step(vec![], lines.len(), at, key) {
+                self.go_to_line(list, row);
+            }
+            return true;
+        }
+        match id {
+            SCROLL_UP | SCROLL_DOWN => return self.scroll_list(list, id == SCROLL_UP),
+            FOLD_ALL => return self.close_whole(list, w, cx),
+            _ => {}
+        }
+        let (lines, at) = self.lines(list);
+        if id == CLEAR {
+            return self.clear_list(list, at, w);
+        }
+        let Some(at) = at else {
+            return false;
+        };
+        match (id, list) {
+            (TOGGLE, _) => return self.toggle_line(list, at, w),
+            (PRESERVE, _) => self.open_line(list, at, w, cx),
+            (PARENT, _) => {
+                if let Some(row) = parent(&lines, at) {
+                    self.go_to_line(list, row);
+                }
+            }
+            (FOLD_BELOW, List::Tree(ix)) => {
+                self.act_on_tree(ix, Some(at), "collapseDeep", json!({}));
+            }
+            (FOLD_BELOW, _) => {
+                self.close_lines(list, &lines, branch(&lines, at));
+                self.go_to_line(list, at);
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    pub(super) fn run_list_command(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(list) = self.focused_list(w) {
+            self.run_in_list(list, id, w, cx);
+            cx.notify();
+        }
+    }
+
+    pub(super) fn list_shortcut(
+        &mut self,
+        event: &KeyDownEvent,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let key = &event.keystroke;
+        if self.picker.is_some() {
+            return false;
+        }
+        let Some(id) = shortcut(key, cx.platform_info().os) else {
+            return false;
+        };
+        let Some(list) = self.focused_list(w) else {
+            return false;
+        };
+        // In Explorer these keys move without selecting.
+        let moves = list == List::Files && matches!(id, SCROLL_UP | SCROLL_DOWN);
+        !moves && !self.takes_key(id, key, w, cx) && self.run_in_list(list, id, w, cx)
+    }
+
+    /// What the conditions of shortcuts can ask about the list.
+    pub(super) fn list_context(&self, w: &Window) -> Vec<(&'static str, bool)> {
+        let Some(list) = self.focused_list(w) else {
+            return vec![];
+        };
+        let (lines, at) = self.lines(list);
+        let open = at.and_then(|at| lines[at].open);
+        let (many, several) = match list {
+            List::Files => (true, self.explorer.selection.multiple()),
+            List::Search => (true, self.found.results.many()),
+            List::Timeline => (true, self.timeline.selection.many()),
+            List::Tree(ix) => {
+                let tree = &self.trees[ix].0;
+                (tree.many, tree.selection.len() > 1)
+            }
+            _ => (false, false),
+        };
+        let (finds, finding) = match list {
+            List::Files => (true, self.explorer.find.open),
+            List::Outline => (true, self.outline.find.open),
+            _ => (false, false),
+        };
+        let child = at.is_some_and(|at| branch(&lines, at).len() > 1);
+        vec![
+            ("listFocus", true),
+            ("listSupportsMultiselect", many),
+            ("listMultiSelection", several),
+            ("listHasSelectionOrFocus", at.is_some()),
+            ("listSupportsFind", finds),
+            ("treeFindOpen", finding),
+            ("treeElementCanCollapse", open == Some(true)),
+            ("treeElementCanExpand", open == Some(false)),
+            ("treeElementHasChild", child),
+            (
+                "treeElementHasParent",
+                at.is_some_and(|at| parent(&lines, at).is_some()),
+            ),
+        ]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rows_know_what_is_around_them() {
+        let lines = [0, 1, 2, 1, 0, 0].map(|depth| Line { depth, open: None });
+        let parents: Vec<_> = (0..6).map(|at| parent(&lines, at)).collect();
+        assert_eq!(parents, [None, Some(0), Some(1), Some(0), None, None]);
+        let below: Vec<_> = (0..6).map(|at| branch(&lines, at)).collect();
+        assert_eq!(below, [0..4, 1..3, 2..3, 3..4, 4..5, 5..6]);
+        let tops: Vec<_> = (0..6).map(|at| top(&lines, at)).collect();
+        assert_eq!(tops, [0, 0, 0, 0, 1, 2]);
+    }
+
+    #[test]
+    fn every_command_is_known_and_every_key_is_its_own() {
+        for os in [OperatingSystem::Mac, OperatingSystem::Windows] {
+            for (id, keys) in SHORTCUTS {
+                let key = Keystroke::parse_with_os(keys, os).unwrap();
+                assert_eq!(shortcut(&key, os), Some(id));
+            }
+            let plain = Keystroke::parse_with_os("down", os).unwrap();
+            assert_eq!(shortcut(&plain, os), None);
+        }
+        let ids = keys()
+            .map(|(id, _)| id)
+            .chain([PRESERVE, PARENT, CLEAR, FOLD_BELOW]);
+        for id in ids {
+            assert!(handles(id));
+            assert!(COMMANDS.iter().any(|(name, ..)| *name == id), "{id}");
+        }
+        assert!(!handles("list.find"));
+    }
+}

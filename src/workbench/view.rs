@@ -699,8 +699,9 @@ impl Workbench {
                 s.child(div().px(px(16.)).py(px(6.)).text_size(px(12.)).child(message))
             })
             .child(uniform_list(("extension-tree", ix), tree.rows.len(),
-                cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+                cx.processor(move |this, range: std::ops::Range<usize>, w, cx| {
                     let (tree, _) = &this.trees[ix];
+                    let cursor = tree.at().filter(|_| this.focused_tree(w) == Some(ix));
                     let selected_resource = tree.selection.len() > 1 && !tree.drag_types.is_empty()
                         && tree.rows.iter().any(|item| item.resource && tree.selection.contains(&item.handle));
                     range.map(|row| {
@@ -711,7 +712,11 @@ impl Workbench {
                         let open = event("open");
                         let toggle = event("toggle");
                         let check = event("check");
-                        list_row(row, tree.selection.contains(&item.handle), colors)
+                        let selected = tree.selection.contains(&item.handle);
+                        list_row(row, selected, colors)
+                            .when(cursor == Some(row) && (!selected || tree.selection.len() > 1), |s| {
+                                s.border_1().border_color(rgb(colors.accent))
+                            })
                             .pl(px(8. + 12. * item.depth as f32))
                             .child(div().id(("branch",row)).w(px(16.)).flex_shrink_0().when(item.branch, |s| {
                                 s.child(icon(if item.expanded { this.product_icons.get("chevron-down",icons::CHEVRON_DOWN) } else { this.product_icons.get("chevron-right",icons::CHEVRON_RIGHT) }, 16., colors.sidebar_text))

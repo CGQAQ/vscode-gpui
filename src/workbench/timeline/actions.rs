@@ -17,7 +17,20 @@ impl Selection {
         self.indices.contains(&index)
     }
 
-    pub(super) fn select(&mut self, index: usize, toggle: bool, range: bool) {
+    pub fn many(&self) -> bool {
+        self.indices.len() > 1
+    }
+
+    /// Several rows become none. The second time the focus goes too.
+    pub fn clear(&mut self) {
+        let focus = self.focus.filter(|_| self.many());
+        *self = Self {
+            focus,
+            ..Default::default()
+        };
+    }
+
+    pub fn select(&mut self, index: usize, toggle: bool, range: bool) {
         if !toggle {
             self.indices.clear();
         }
@@ -181,8 +194,8 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let modifiers = event.modifiers();
-        let toggle = modifiers.secondary(cx);
-        if !modifiers.shift && !toggle {
+        let toggle = self.click_adds(modifiers, cx);
+        if !modifiers.shift && !toggle && self.click_opens(event) {
             return self.open_timeline_item(version, index, w, cx);
         }
         let state = &mut self.timeline;

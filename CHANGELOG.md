@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.388.0
+
+Use the trees of extensions with the keyboard: move, open and close rows, select several of them, scroll, or type the first letters of a name. A border shows the row that you are on.
+
+All lists share more keys. **Ctrl+←** closes all folders, **Ctrl+Shift+Enter** adds a row to the selection, **Ctrl+↑** and **Ctrl+↓** scroll, and **Alt+↑** and **Alt+↓** also go to rows that a search in the list does not match. Extensions and your own shortcuts can use the matching `list.*` commands, such as `list.focusParent` or `list.collapseAllToFocus`.
+
+Decide what a click does. With `workbench.list.openMode` a click selects a row and a double click opens it. `workbench.tree.expandMode` does the same for folders, while the arrow in front of a name still needs one click. `workbench.list.multiSelectModifier` makes Alt the key that selects several rows.
+
+**Alt** and a click open a file from Explorer to the side.
+
 ## 0.387.0
 
 Keys that a shell uses now reach it, such as Ctrl+B, Ctrl+W, Ctrl+R, Alt with a letter, and the function keys. Before, many of them ran a command of the window instead: Ctrl+W closed the editor behind the terminal. The Command Palette, Quick Open, the panel, tasks, the debugger and moving around keep their keys. `terminal.integrated.commandsToSkipShell` changes this list, `sendKeybindingsToShell` gives the shell everything, and `allowChords` decides about Ctrl+K. The [terminal guide](docs/terminal.md#keys-for-the-shell-and-keys-for-the-window) has the details.

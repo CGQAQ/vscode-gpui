@@ -23,6 +23,22 @@ test('extensions read how a window starts and looks', async t => {
   await h.stop();
 });
 
+test('extensions read what a click does in lists', async t => {
+  const p = project(t);
+  writeFileSync(join(p.dir, 'package.json'), JSON.stringify({
+    name: 'clicks', publisher: 'local', version: '1.0.0', engines: { vscode: '^1.110.0' },
+    main: 'test.cjs', activationEvents: ['*'],
+  }));
+  writeFileSync(join(p.dir, 'test.cjs'), "const v = require('vscode'); exports.activate = " + (async () => {
+    const settings = v.workspace.getConfiguration('workbench');
+    const names = ['list.openMode', 'list.multiSelectModifier', 'tree.expandMode'];
+    await v.window.showInformationMessage(JSON.stringify(names.map(name => settings.inspect(name).defaultValue)));
+  }).toString());
+  const h = await launch(t, p, p.dir);
+  assert.deepEqual(await h.message(), ['singleClick', 'ctrlCmd', 'singleClick']);
+  await h.stop();
+});
+
 test('pages of extensions hear about reduced motion', () => {
   const classes = new Set();
   const style = { setProperty() {}, removeProperty() {} };

@@ -224,7 +224,13 @@ impl Workbench {
                 .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
                     let side = event.modifiers().secondary(cx) || event.modifiers().alt;
                     let whole = event.click_count() == 2;
-                    app.open_symbol((revision, index), whole, side, w, cx);
+                    if app.click_opens(event) {
+                        app.open_symbol((revision, index), whole, side, w, cx);
+                    } else if app.outline.revision == revision {
+                        app.outline.select(index);
+                        w.focus(&app.outline.focus, cx);
+                        cx.notify();
+                    }
                 })),
         )
     }

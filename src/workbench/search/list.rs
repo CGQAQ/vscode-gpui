@@ -508,7 +508,7 @@ impl Workbench {
         (row.item == Item::Hit).then_some(row.hits.start)
     }
 
-    fn choose_row(&mut self, row: usize) {
+    pub(in crate::workbench) fn choose_row(&mut self, row: usize) {
         let results = &mut self.found.results;
         if let Some(key) = (results.rows().get(row)).and_then(|row| row.key(&self.search.matches)) {
             results.choose(key);
@@ -893,7 +893,7 @@ impl Workbench {
         }
     }
 
-    fn toggle_row(&mut self, row: usize) {
+    pub(in crate::workbench) fn toggle_row(&mut self, row: usize) {
         let open = self.found.results.rows()[row].open;
         (self.found.results).set_open(row, !open, &self.search.matches);
     }
@@ -905,6 +905,8 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let mods = event.modifiers();
+        let (adds, side) = (self.click_adds(mods, cx), self.click_goes_beside(mods, cx));
         let matches = &self.search.matches;
         let results = &mut self.found.results;
         let Some(clicked) = results.rows().get(row).cloned() else {
@@ -915,8 +917,7 @@ impl Workbench {
         };
         w.focus(&self.found.focus, cx);
         cx.notify();
-        let mods = event.modifiers();
-        if mods.secondary(cx) {
+        if adds {
             return results.also(key);
         }
         if mods.shift {
@@ -924,13 +925,19 @@ impl Workbench {
         }
         results.choose(key);
         if clicked.item != Item::Hit {
-            return self.toggle_row(row);
+            if self.click_expands(event) {
+                self.toggle_row(row);
+            }
+            return;
+        }
+        if !self.click_opens(event) {
+            return;
         }
         let twice = event.click_count() > 1;
         let how = Opening {
             focus: twice,
             keep: twice,
-            side: mods.alt,
+            side,
         };
         self.open_match(clicked.hits.start, how, w, cx);
     }

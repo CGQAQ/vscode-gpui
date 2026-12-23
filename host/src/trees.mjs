@@ -1,8 +1,10 @@
 import { basename } from 'node:path';
-import { restoreSelection, selectRow } from './tree-selection.mjs';
+import { extendSelection, restoreSelection, selectAll, selectRow, topOf } from './tree-selection.mjs';
 import { treeMenus } from './tree-menus.mjs';
 import { treeDragOptions, treeDrags } from './tree-drag.mjs';
 import { CancellationToken } from 'vs/base/common/cancellation.js';
+
+const keys = new Set(['fold', 'selectAll', 'clear', 'collapseAll', 'collapseDeep']);
 
 // Items and converted command arguments live in the extension host. GPUI
 // receives only the current visible rows and returns opaque item handles.
@@ -24,6 +26,7 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
     if (tree.opened && trees.get(id) === tree) {
       send({ type: 'tree', show, preserve: tree.preserve, reveal, tree: { id, title, description: description || undefined, badge,
         message, empty: tree.empty, rows, selection, selected: selection.includes(focused) ? focused : selection[0],
+        focused, serial: tree.serial, many: tree.canSelectMany,
         token: tree.menu?.token, actions: tree.menu?.actions,
         version: tree.version, dragTypes: tree.dragTypes, dropTypes: tree.dropTypes } });
     }
@@ -32,6 +35,47 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
     Object.assign(tree, state);
     tree.menu.select();
     await api.$setSelectionAndFocus(tree.id, tree.selection, tree.focused);
+  }
+  // Close these rows and what was open inside them.
+  async function close(tree, rows) {
+    for (const { handle } of rows) tree.expanded.set(handle, false);
+    for (const { handle } of rows) await api.$setExpanded(tree.id, handle, false);
+    return rebuild(tree);
+  }
+  // Keys that only change what is focused, selected or open.
+  async function press(tree, { action, handle, extend, open }) {
+    const { rows } = tree;
+    if (action === 'focus') {
+      if (!tree.items.has(handle)) return;
+      if (!extend || !tree.canSelectMany) {
+        Object.assign(tree, { focused: handle, anchor: handle });
+        return api.$setSelectionAndFocus(tree.id, tree.selection, handle);
+      }
+      await select(tree, extendSelection(tree, handle));
+    } else if (action === 'selectAll') {
+      if (tree.canSelectMany) await select(tree, { selection: selectAll(tree) });
+    } else if (action === 'clear') {
+      await select(tree, { selection: [], anchor: undefined });
+    } else if (action === 'collapseAll') {
+      // Rows inside closed ones do not open again on their own.
+      for (const [key, was] of tree.expanded) if (was) tree.expanded.set(key, false);
+      Object.assign(tree, { focused: topOf(rows, tree.focused) });
+      return close(tree, rows.filter(row => row.expanded));
+    } else {
+      const index = rows.findIndex(row => row.handle === handle), row = rows[index];
+      if (!row?.branch) return;
+      if (action === 'collapseDeep') {
+        let end = index + 1;
+        while (end < rows.length && rows[end].depth > row.depth) end++;
+        await select(tree, selectRow(tree, handle, {}));
+        return close(tree, rows.slice(index, end).filter(row => row.expanded));
+      }
+      if (row.expanded === open) return;
+      tree.expanded.set(handle, open);
+      await api.$setExpanded(tree.id, handle, open);
+      return rebuild(tree);
+    }
+    publish(tree);
   }
   async function rebuild(tree, show, reveal, options) {
     drags.invalidate(tree);
@@ -115,8 +159,12 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
     if (action === 'dropFiles') return drags.dropFiles(event);
     if (action === 'dragEnd') return drags.end(event.operation);
     const tree = get(id);
+    // Which key press this answers, also if the rows have changed since.
+    if (event.serial) tree.serial = event.serial;
     if (action === 'refresh') return rebuild(tree);
+    if (action === 'focus') return press(tree, event);
     if (tree.renderedRevision !== tree.revision || (event.version != null && event.version !== tree.version)) return;
+    if (keys.has(action)) return press(tree, event);
     const item = tree.items.get(handle);
     const row = tree.rows.find(row => row.handle === handle);
     if (!item || !row) return;
@@ -129,12 +177,14 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
     const modify = tree.canSelectMany && (event.range || event.toggle);
     await select(tree, selectRow(tree, handle, modify ? event : {}));
     if (modify) return publish(tree);
-    if (row.branch && (action === 'toggle' || !item.command)) {
+    if (row.branch && (action === 'toggle' || (!item.command && event.expand !== false))) {
       tree.expanded.set(handle, !row.expanded);
       await api.$setExpanded(id, handle, !row.expanded);
       return rebuild(tree);
     }
     publish(tree);
+    // Rows can wait for a double click.
+    if (event.run === false) return;
     if (!item.command && await api.$hasResolve(id)) {
       const resolved = await api.$resolve(id, handle, CancellationToken.None);
       item.command = resolved?.command;

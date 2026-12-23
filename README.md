@@ -532,6 +532,8 @@ The [guide to files in Explorer](docs/explorer.md) lists the commands, shortcuts
 - [Paste or drop files](docs/explorer.md#copy-move-and-drop) from other programs.
 - [Copy paths, compare two files or open a terminal](docs/explorer.md#commands-for-a-file) in a folder.
 
+The [guide to lists and trees](docs/lists.md) has the keys that all lists share, and settings for what a click does in them.
+
 An extension can suggest changes such as updating imports when you rename a file. Choose **Inspect Proposed Edits…** to see the locations and replacement text. Return to the review to apply the edits, continue without them or cancel the file operation. Accepted edits open in text tabs.
 
 ### Copy or move a selection

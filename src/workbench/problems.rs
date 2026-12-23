@@ -100,12 +100,12 @@ impl Panel {
         }
     }
 
-    fn select(&mut self, row: usize, items: &[Problem]) {
+    pub fn select(&mut self, row: usize, items: &[Problem]) {
         self.tree.select(row, items);
         self.reveal();
     }
 
-    fn toggle(&mut self, row: usize, items: &[Problem]) {
+    pub fn toggle(&mut self, row: usize, items: &[Problem]) {
         self.tree.toggle(row, items, &self.rows.indices);
         self.generation += 1;
         self.reveal();
@@ -216,6 +216,29 @@ impl Workbench {
             _ => return,
         }
         cx.notify();
+    }
+
+    pub(super) fn click_problem(
+        &mut self,
+        generation: u64,
+        row: usize,
+        event: &gpui::ClickEvent,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let panel = &self.problem_view;
+        let opens = match panel.tree.marker(row) {
+            Some(_) => self.click_opens(event),
+            None => self.click_expands(event),
+        };
+        if opens {
+            return self.open_problem(generation, row, OPEN, w, cx);
+        }
+        if generation == panel.generation {
+            self.problem_view.select(row, &self.problems);
+            w.focus(&self.problem_view.focus, cx);
+            cx.notify();
+        }
     }
 
     pub(super) fn open_problem(

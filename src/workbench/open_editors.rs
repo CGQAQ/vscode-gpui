@@ -121,7 +121,7 @@ impl Workbench {
         }
     }
 
-    fn selected_open_row(&self, rows: &[Row]) -> Option<usize> {
+    pub(super) fn selected_open_row(&self, rows: &[Row]) -> Option<usize> {
         let selected = self.row_of(self.open_editors.selected.as_ref()?)?;
         rows.iter().position(|row| *row == selected)
     }

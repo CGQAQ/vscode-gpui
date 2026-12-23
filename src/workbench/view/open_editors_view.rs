@@ -136,6 +136,11 @@ impl Workbench {
             .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
                 let side = event.modifiers().secondary(cx) || event.modifiers().alt;
                 let twice = event.click_count() == 2;
+                if !app.click_opens(event) {
+                    app.open_editors.selected = Some(clicked.clone());
+                    w.focus(&app.open_editors.focus, cx);
+                    return cx.notify();
+                }
                 if twice
                     && let Key::Editor(id) = &clicked
                     && let Some(ix) = app.tabs.iter().position(|tab| tab.tab_id() == *id)

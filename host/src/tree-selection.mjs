@@ -26,6 +26,40 @@ export function selectRow(tree, handle, { range, toggle }) {
   return { anchor: handle, focused: handle, selection };
 }
 
+// Shift and an arrow key select each row that the focus reaches, and give
+// it up again on the way back.
+export function extendSelection({ focused, selection }, handle) {
+  if (handle === focused) return {};
+  return { focused: handle, selection: selection.includes(handle)
+    ? selection.filter(key => key !== focused) : [...selection, handle] };
+}
+
+function parentOf(rows, index) {
+  let parent = index - 1;
+  while (parent >= 0 && rows[parent].depth >= rows[index].depth) parent--;
+  return parent;
+}
+
+// The first time everything beside the focused row, the next time also the
+// row above them.
+export function selectAll({ rows, focused, selection }) {
+  const start = focused && !selection.includes(focused) ? focused : selection[0];
+  const index = rows.findIndex(row => row.handle === start);
+  const scope = index < 0 ? -1 : parentOf(rows, index);
+  let end = scope + 1;
+  while (end < rows.length && (scope < 0 || rows[end].depth > rows[scope].depth)) end++;
+  const next = rows.slice(scope + 1, end).map(row => row.handle);
+  if (scope >= 0 && next.length === selection.length) next.unshift(rows[scope].handle);
+  return next;
+}
+
+// The row that stays on the screen when everything is closed.
+export function topOf(rows, handle) {
+  let index = rows.findIndex(row => row.handle === handle);
+  while (index > 0 && rows[index].depth) index--;
+  return rows[index]?.handle;
+}
+
 export function restoreSelection(tree, reveal, options) {
   if (tree.items.has(reveal) && options?.select) return selectRow(tree, reveal, {});
   const selection = tree.selection.filter(handle => tree.items.has(handle));

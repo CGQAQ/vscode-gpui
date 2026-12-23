@@ -40,6 +40,8 @@ export const probes = [
     'Verified the keyboard focus between the parts of the window, in the activity bar and the status bar, after lists close, by direction and with own keys.'],
   ['layout', 'ARRANGE', 'smoke/arrange.rs',
     'Verified the side bar on both sides, the activity bar at each place, the status bar, panel alignment, a maximized panel and Customize Layout.'],
+  ['layout', 'LISTS', 'smoke/lists.rs',
+    'Verified list commands in Explorer, Problems, Search and the tree of an extension, and what one click, two clicks and a modifier do.'],
   ['layout', 'WINDOW_OPTIONS', 'smoke/window_options.rs',
     'Verified the first editor of a window, tips, a panel that opens maximized, icons in place of names, the corner for messages and reduced motion.'],
   ['layout', 'MOVE_VIEWS', 'view_locations/probe.rs',

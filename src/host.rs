@@ -756,6 +756,15 @@ pub struct Tree {
     pub rows: Vec<TreeRow>,
     #[serde(default)]
     pub selection: std::collections::HashSet<String>,
+    /// The row that the keyboard is on.
+    #[serde(default)]
+    pub focused: Option<String>,
+    /// The last key or click that the host knows about.
+    #[serde(default)]
+    pub serial: u64,
+    /// Whether several rows can be selected.
+    #[serde(default)]
+    pub many: bool,
 }
 
 #[derive(Debug, Deserialize)]

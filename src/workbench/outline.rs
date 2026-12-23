@@ -233,7 +233,7 @@ impl Outline {
         self.rows.iter().position(is)
     }
 
-    fn select(&mut self, row: usize) {
+    pub fn select(&mut self, row: usize) {
         let id = self.rows.get(row).map(|row| self.tree.id(row.item));
         self.state.selected = id.map(str::to_owned);
     }
@@ -264,7 +264,7 @@ impl Outline {
         self.followed = None;
     }
 
-    fn turn(&mut self, row: usize, open: bool) {
+    pub fn turn(&mut self, row: usize, open: bool) {
         let Some(found) = self.rows.get(row).filter(|row| row.open == Some(!open)) else {
             return;
         };

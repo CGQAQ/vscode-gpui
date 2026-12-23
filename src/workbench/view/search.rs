@@ -447,7 +447,18 @@ impl Workbench {
             true => self.product_icons.get("chevron-down", icons::CHEVRON_DOWN),
             false => (self.product_icons).get("chevron-right", icons::CHEVRON_RIGHT),
         };
-        let chevron = icon(chevron, 16., colors.sidebar_text);
+        let chevron = div()
+            .id("chevron")
+            .child(icon(chevron, 16., colors.sidebar_text))
+            .when(self.waits_to_expand(), |s| {
+                s.on_click(cx.listener(move |app, _, _, cx| {
+                    cx.stop_propagation();
+                    if app.search.generation == generation {
+                        app.toggle_row(ix);
+                        cx.notify();
+                    }
+                }))
+            });
         let actions = self.search_actions(ix, found.item == Item::Hit, cx);
         let actions = actions.when(!selected, |s| {
             s.invisible().group_hover(group, |s| s.visible())

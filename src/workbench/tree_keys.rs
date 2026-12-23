@@ -1,0 +1,268 @@
+//! The keyboard and the mouse in the trees of extensions. The focus moves at
+//! once. The extension host keeps what is selected and open, and answers.
+use super::*;
+use gpui::{ClickEvent, KeyDownEvent, Modifiers};
+use host::{Tree, TreeRow};
+use type_ahead::TypeAhead;
+
+#[derive(Default)]
+pub(super) struct TreeKeys {
+    pub typed: TypeAhead,
+    serial: u64,
+}
+
+#[derive(Debug, PartialEq)]
+enum Step {
+    Focus(usize),
+    Fold(bool),
+}
+
+/// Right opens a row and then goes inside. Left does the opposite.
+fn sideways(rows: &[TreeRow], at: usize, right: bool) -> Option<Step> {
+    let row = &rows[at];
+    if row.branch && row.expanded != right {
+        return Some(Step::Fold(right));
+    }
+    let next = if right {
+        let inside = |next: &TreeRow| next.depth > row.depth;
+        rows.get(at + 1).is_some_and(inside).then_some(at + 1)
+    } else {
+        rows[..at].iter().rposition(|above| above.depth < row.depth)
+    };
+    next.map(Step::Focus)
+}
+
+impl Tree {
+    pub(super) fn row(&self, handle: &str) -> Option<usize> {
+        self.rows.iter().position(|row| row.handle == handle)
+    }
+
+    /// The row with the focus.
+    pub(super) fn at(&self) -> Option<usize> {
+        self.row(self.focused.as_deref()?)
+    }
+
+    /// The host may still answer the last key while the next one is on its
+    /// way. The focus must not jump back.
+    pub(super) fn follow(&mut self, earlier: &mut Self) {
+        if self.serial < earlier.serial {
+            self.serial = earlier.serial;
+            if earlier.at().is_some_and(|row| {
+                let handle = &earlier.rows[row].handle;
+                self.row(handle).is_some()
+            }) {
+                self.focused = earlier.focused.take();
+            }
+        }
+    }
+}
+
+impl Workbench {
+    /// The tree of an extension that has the keyboard.
+    pub(super) fn focused_tree(&self, w: &Window) -> Option<usize> {
+        let panes = &self.view_locations.panes;
+        self.trees.iter().position(|(tree, _)| {
+            let focus = panes.focus(&tree.id);
+            focus.is_some_and(|focus| focus.body.is_focused(w)) && self.on_screen(&tree.id)
+        })
+    }
+
+    /// Tell the host what to do with a row or with the whole tree.
+    pub(super) fn act_on_tree(
+        &mut self,
+        ix: usize,
+        row: Option<usize>,
+        action: &str,
+        options: Value,
+    ) {
+        let tree = &self.trees[ix].0;
+        let mut event = json!({
+            "type":"treeAction", "action":action, "id":tree.id, "version":tree.version,
+        });
+        if let Some(row) = row.and_then(|row| tree.rows.get(row)) {
+            event["handle"] = json!(row.handle);
+        }
+        self.send_to_tree(event, options);
+    }
+
+    fn send_to_tree(&mut self, mut event: Value, options: Value) {
+        self.tree_keys.serial += 1;
+        let serial = self.tree_keys.serial;
+        event["serial"] = json!(serial);
+        if let (Some(event), Value::Object(options)) = (event.as_object_mut(), options) {
+            event.extend(options);
+        }
+        let id = event["id"].as_str();
+        if let Some((tree, _)) = self
+            .trees
+            .iter_mut()
+            .find(|(tree, _)| Some(&*tree.id) == id)
+        {
+            tree.serial = serial;
+            if let Some(handle) = event["handle"].as_str().filter(|h| tree.row(h).is_some()) {
+                tree.focused = Some(handle.to_owned());
+            }
+        }
+        self.send(event);
+    }
+
+    pub(super) fn go_in_tree(&mut self, ix: usize, row: usize, extend: bool) {
+        self.act_on_tree(ix, Some(row), "focus", json!({"extend":extend}));
+        let scroll = &self.trees[ix].1;
+        scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+    }
+
+    pub(super) fn click_tree_item(
+        &mut self,
+        action: Value,
+        event: &ClickEvent,
+        cx: &mut Context<Self>,
+    ) {
+        let modifiers = event.modifiers();
+        let options = json!({
+            "toggle":self.click_adds(modifiers, cx), "range":modifiers.shift,
+            "expand":self.click_expands(event), "run":self.click_opens(event),
+        });
+        self.send_to_tree(action, options);
+        cx.notify();
+    }
+
+    pub(super) fn tree_key(
+        &mut self,
+        event: &KeyDownEvent,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.picker.is_some() {
+            return false;
+        }
+        let Some(ix) = self.focused_tree(w) else {
+            return false;
+        };
+        let mods = event.keystroke.modifiers;
+        let primary = mods == Modifiers::secondary_key(cx);
+        let shift = mods == Modifiers::shift();
+        let freely = self.types_freely();
+        let tree = &self.trees[ix].0;
+        let at = tree.at();
+        let key = match event.keystroke.key.as_str() {
+            "a" if primary && tree.many => {
+                self.act_on_tree(ix, None, "selectAll", json!({}));
+                return true;
+            }
+            "up" if primary && cfg!(target_os = "macos") => "left",
+            "down" if primary && cfg!(target_os = "macos") => "enter",
+            _ if mods.modified() && !shift => return false,
+            key => key,
+        };
+        match key {
+            "up" | "down" | "home" | "end" | "pageup" | "pagedown" => {
+                if shift && !(tree.many && matches!(key, "up" | "down")) {
+                    return false;
+                }
+                if let Some(row) = tree_find::step(vec![], tree.rows.len(), at, key) {
+                    self.go_in_tree(ix, row, shift);
+                }
+                // The next space is not a part of a name.
+                self.tree_keys.typed = TypeAhead::default();
+            }
+            "left" | "right" if !shift => {
+                let Some(row) = at else {
+                    return true;
+                };
+                match sideways(&tree.rows, row, key == "right") {
+                    Some(Step::Focus(row)) => self.go_in_tree(ix, row, false),
+                    Some(Step::Fold(open)) => {
+                        self.act_on_tree(ix, at, "fold", json!({"open":open}))
+                    }
+                    None => {}
+                }
+            }
+            "enter" if !shift => {
+                if at.is_some() {
+                    self.act_on_tree(ix, at, "open", json!({}));
+                }
+            }
+            "space" if !shift && !self.tree_keys.typed.started() => match at {
+                Some(row) if tree.rows[row].branch => {
+                    let open = !tree.rows[row].expanded;
+                    self.act_on_tree(ix, at, "fold", json!({"open":open}));
+                }
+                Some(_) => self.act_on_tree(ix, at, "open", json!({})),
+                None => {}
+            },
+            "escape" if tree.selection.len() > 1 => {
+                self.act_on_tree(ix, None, "clear", json!({}));
+            }
+            "escape" => self.focus_editor(w, cx),
+            _ => {
+                let names: Vec<_> = tree.rows.iter().map(|row| row.label.clone()).collect();
+                match self.tree_keys.typed.go(event, &names, at, freely) {
+                    Some(Some(row)) => self.go_in_tree(ix, row, false),
+                    Some(None) => {}
+                    None => return false,
+                }
+            }
+        }
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tree(serial: u64, focused: &str, rows: &[(&str, u32, Option<bool>)]) -> Tree {
+        let rows: Vec<_> = (rows.iter())
+            .map(|(name, depth, open)| {
+                json!({
+                    "menu":0, "resource":false, "handle":name, "label":name, "depth":depth,
+                    "branch":open.is_some(), "expanded":*open == Some(true),
+                })
+            })
+            .collect();
+        serde_json::from_value(json!({
+            "id":"sample", "version":1, "title":"Tree", "dragTypes":[], "dropTypes":[],
+            "serial":serial, "focused":focused, "rows":rows,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn arrows_open_rows_before_they_go_inside() {
+        let rows = [
+            ("a", 0, Some(true)),
+            ("b", 1, Some(false)),
+            ("c", 1, None),
+            ("d", 0, Some(true)),
+        ];
+        let rows = tree(0, "a", &rows).rows;
+        for (at, right, step) in [
+            (0, true, Some(Step::Focus(1))),
+            (0, false, Some(Step::Fold(false))),
+            (1, true, Some(Step::Fold(true))),
+            (1, false, Some(Step::Focus(0))),
+            (2, true, None),
+            (2, false, Some(Step::Focus(0))),
+            (3, true, None),
+        ] {
+            assert_eq!(sideways(&rows, at, right), step, "{at} {right}");
+        }
+    }
+
+    #[test]
+    fn a_late_answer_does_not_take_the_focus_back() {
+        let rows = [("a", 0, None), ("b", 0, None)];
+        let mut shown = tree(5, "b", &rows);
+        let mut late = tree(4, "a", &rows);
+        late.follow(&mut shown);
+        assert_eq!((late.at(), late.serial), (Some(1), 5));
+        let mut answer = tree(5, "a", &rows);
+        answer.follow(&mut late);
+        assert_eq!(answer.at(), Some(0));
+        // The row is gone in the meantime.
+        let mut fewer = tree(3, "a", &rows[..1]);
+        fewer.follow(&mut tree(5, "b", &rows));
+        assert_eq!(fewer.at(), Some(0));
+    }
+}
