@@ -1873,6 +1873,48 @@ const SETTINGS: &[Setting] = &[
         values: &["1000", "500", "3000"],
     },
     Setting {
+        key: "terminal.integrated.defaultLocation",
+        title: "Terminal · Default Location",
+        help: "Open new terminals in the panel, or as editors.",
+        values: &["view", "editor"],
+    },
+    Setting {
+        key: "terminal.integrated.splitCwd",
+        title: "Terminal · Split Cwd",
+        help: "Where a split terminal starts: in the folder where the other one is now, where that one started, or in the workspace folder.",
+        values: &["inherited", "initial", "workspaceRoot"],
+    },
+    Setting {
+        key: "terminal.integrated.confirmOnKill",
+        title: "Terminal · Confirm On Kill",
+        help: "Ask before you close a terminal that runs a program: in an editor, in the panel, or both.",
+        values: &["editor", "never", "panel", "always"],
+    },
+    Setting {
+        key: "terminal.integrated.confirmOnExit",
+        title: "Terminal · Confirm On Exit",
+        help: "Ask before the window closes if it has terminals, or only if one of them runs a program.",
+        values: &["never", "always", "hasChildProcesses"],
+    },
+    Setting {
+        key: "terminal.integrated.showExitAlert",
+        title: "Terminal · Show Exit Alert",
+        help: "Tell when a shell ends with an exit code other than 0.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "terminal.integrated.hideOnStartup",
+        title: "Terminal · Hide On Startup",
+        help: "Leave the panel closed when a window opens again and the panel showed terminals. Terminals are never restored, so whenEmpty and always do the same.",
+        values: &["never", "whenEmpty", "always"],
+    },
+    Setting {
+        key: "terminal.integrated.hideOnLastClosed",
+        title: "Terminal · Hide On Last Closed",
+        help: "Close the panel together with its last terminal.",
+        values: &["true", "false"],
+    },
+    Setting {
         key: "terminal.integrated.copyOnSelection",
         title: "Terminal · Copy On Selection",
         help: "Copy text as soon as you select it in a terminal.",
@@ -1902,12 +1944,6 @@ const SETTINGS: &[Setting] = &[
         values: &["true", "false"],
     },
     Setting {
-        key: "terminal.integrated.wordSeparators",
-        title: "Terminal · Word Separators",
-        help: "Characters that end a word when you double-click in a terminal.",
-        values: &[],
-    },
-    Setting {
         key: "terminal.integrated.enableMultiLinePasteWarning",
         title: "Terminal · Enable Multi Line Paste Warning",
         help: "Ask before several lines are pasted into a terminal. With auto, only if the shell would run them at once.",
@@ -1918,12 +1954,6 @@ const SETTINGS: &[Setting] = &[
         title: "Terminal · Ignore Bracketed Paste Mode",
         help: "Paste without the marks that tell a shell where pasted text begins and ends.",
         values: &["false", "true"],
-    },
-    Setting {
-        key: "terminal.integrated.commandsToSkipShell",
-        title: "Terminal · Commands To Skip Shell",
-        help: "Commands whose keys work in a terminal. All others go to the shell. Put a minus before a command to give the shell its key.",
-        values: &[],
     },
     Setting {
         key: "terminal.integrated.sendKeybindingsToShell",
@@ -2739,6 +2769,7 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
             }
         })
         .chain(terminals::profiles::preferences())
+        .chain(terminals::preferences::preferences())
         .chain(fonts::preferences())
         .chain(scrolling::preferences())
         .chain(lines::preferences())

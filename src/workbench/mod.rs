@@ -4904,7 +4904,7 @@ impl Workbench {
         }
         if tab == Bottom::Terminal {
             let Some(terminal) = self.active_terminal() else {
-                return self.new_shell(window, cx);
+                return self.new_panel_shell(window, cx);
             };
             window.focus(&terminal.focus_handle(cx), cx);
             self.terminals.panel_focused = true;

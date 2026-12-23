@@ -7,6 +7,7 @@ use crate::{
 };
 use base64::prelude::*;
 use gpui::{Div, MouseButton, MouseDownEvent, div, px, relative, rgb};
+mod closing;
 pub(super) mod commands;
 mod debug;
 pub(super) mod editor;
@@ -14,8 +15,10 @@ mod history;
 pub(super) mod keys;
 mod layout;
 mod menu;
+pub(super) mod preferences;
 pub(super) mod profiles;
 pub(super) mod skip;
+mod start;
 mod variables;
 pub(super) use layout::Id;
 
@@ -50,6 +53,8 @@ pub(super) struct Terminals {
     serial: u64,
     moving_to_panel: bool,
     width: f32,
+    /// The answer to a question was that the window can go.
+    may_end: bool,
 }
 
 impl Terminals {
@@ -85,18 +90,6 @@ pub(super) fn shell_folders(project: &workspace::Project, file: Option<&Path>) -
 }
 
 impl Workbench {
-    pub(super) fn new_shell(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.workspace.project.folders.len() > 1 {
-            self.pick(Picker::TerminalFolder(Destination::Panel(None)), window, cx);
-        } else {
-            self.open_shell(0, window, cx);
-        }
-    }
-
-    pub(super) fn open_shell(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        self.create_shell(index, Destination::Panel(None), window, cx);
-    }
-
     pub(super) fn panel_has_fixes(&self) -> bool {
         self.selected_terminal_id() == self.terminals.layout.selected
             && self.terminal_fixes().is_some()
@@ -149,30 +142,6 @@ impl Workbench {
         };
         term.update(cx, |term, cx| term.find_command(action, window, cx));
         true
-    }
-
-    pub(super) fn split_panel_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(id) = self.terminals.layout.selected else {
-            return self.new_shell(window, cx);
-        };
-        if self.workspace.project.is_empty() {
-            return self.create_shell(0, Destination::Panel(Some(id)), window, cx);
-        }
-        let path = &self.terminals.panes[&id].folder;
-        if let Some(index) = self
-            .workspace
-            .project
-            .folders
-            .iter()
-            .position(|f| &f.path == path)
-        {
-            return self.create_shell(index, Destination::Panel(Some(id)), window, cx);
-        }
-        self.pick(
-            Picker::TerminalFolder(Destination::Panel(Some(id))),
-            window,
-            cx,
-        );
     }
 
     pub(super) fn terminal_command(
@@ -282,32 +251,6 @@ impl Workbench {
     pub(super) fn configure_terminals(&self, cx: &mut Context<Self>) {
         for pane in self.terminals.panes.values() {
             self.configure_terminal(&pane.terminal, cx);
-        }
-    }
-
-    pub(super) fn create_shell(
-        &mut self,
-        index: usize,
-        destination: Destination,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if let Err(e) = self.launch_shell(index, destination, None, None, window, cx) {
-            self.message("error", format!("Could not start terminal. {e}"), cx);
-        }
-    }
-
-    /// A shell that starts in any folder. Its workspace folder has the say
-    /// about the profile and the environment.
-    pub(super) fn shell_at(&mut self, folder: &Path, window: &mut Window, cx: &mut Context<Self>) {
-        let project = &self.workspace.project;
-        let root = project.folder(folder).map(|root| root.path.clone());
-        let index = root
-            .and_then(|root| project.folders.iter().position(|f| f.path == root))
-            .unwrap_or(0);
-        let target = Destination::Panel(None);
-        if let Err(e) = self.launch_shell(index, target, None, Some(folder), window, cx) {
-            self.message("error", format!("Could not start terminal. {e}"), cx);
         }
     }
 
@@ -523,11 +466,11 @@ impl Workbench {
 
     pub(super) fn close_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(id) = self.terminals.layout.selected {
-            self.kill_terminal(id, window, cx);
+            self.kill_terminals(vec![id], window, cx);
         }
     }
 
-    fn kill_terminal(&mut self, id: Id, window: &mut Window, cx: &mut Context<Self>) {
+    fn end_terminal(&mut self, id: Id, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(host) = id.host() {
             self.send(json!({"type":"terminal","id":host,"op":"close"}));
             // Keep the task subscription alive through the native exit event.
@@ -575,7 +518,7 @@ impl Workbench {
                     window.focus(&term.focus_handle(cx), cx);
                 }
             } else {
-                self.bottom_visible = false;
+                self.bottom_visible = !self.hides_empty_panel();
                 if transfer {
                     self.focus_editor(window, cx);
                 }

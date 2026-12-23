@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { launch, project } from './helpers.mjs';
 
@@ -17,7 +17,9 @@ test('terminal settings have the defaults of VS Code', async t => {
     commandsToSkipShell: [], sendKeybindingsToShell: false, allowChords: true, macOptionIsMeta: false,
     macOptionClickForcesSelection: false, letterSpacing: 0, minimumContrastRatio: 4.5, cursorStyle: 'block',
     cursorStyleInactive: 'outline', cursorWidth: 1, cursorBlinking: false, scrollback: 1000, enableVisualBell: false,
-    bellDuration: 1000,
+    bellDuration: 1000, cwd: '', splitCwd: 'inherited', defaultLocation: 'view', confirmOnKill: 'editor',
+    confirmOnExit: 'never', ignoreProcessNames: ['starship', 'oh-my-posh', 'bash', 'zsh'], showExitAlert: true,
+    hideOnStartup: 'never', hideOnLastClosed: true,
   };
   writeFileSync(join(p.dir, 'test.cjs'), `const v = require('vscode');
 exports.activate = () => {
@@ -27,5 +29,20 @@ exports.activate = () => {
 };`);
   const h = await launch(t, p, p.dir);
   assert.deepEqual(await h.message(), expected);
+  await h.stop();
+});
+
+test('a terminal without a place opens where the settings say', async t => {
+  const p = project(t);
+  mkdirSync(join(p.root, '.vscode'));
+  writeFileSync(join(p.root, '.vscode', 'settings.json'), JSON.stringify({ 'terminal.integrated.defaultLocation': 'editor' }));
+  const h = await launch(t, p, resolve('test/editor-terminal-fixture'));
+  for (const [mode, editor] of [['none', { preserveFocus: false }], ['panel', undefined]]) {
+    h.send({ type: 'command', id: 'editorPty.open', args: [mode] });
+    const { event } = await h.next('terminal');
+    assert.equal(event.op, 'open');
+    assert.deepEqual(event.editor, editor);
+    assert.equal((await h.next('terminal')).event.op, 'data');
+  }
   await h.stop();
 });

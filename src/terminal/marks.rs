@@ -217,7 +217,6 @@ impl Marks {
         &self.folders
     }
 
-    #[cfg(test)]
     pub fn folder(&self) -> Option<&str> {
         self.folder.as_deref()
     }

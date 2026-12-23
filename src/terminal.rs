@@ -3,9 +3,11 @@
 //! terminal preserves its session. A virtual terminal never spawns a shell.
 mod actions;
 mod buffer;
+mod children;
 mod contrast;
 mod cursor;
 mod debug;
+mod ending;
 mod extension;
 mod find;
 mod keys;
@@ -18,6 +20,7 @@ mod paste;
 mod rows;
 mod suggest;
 pub use actions::{Shell, sequence};
+pub use ending::End;
 pub use extension::TerminalEvent;
 pub use look::Look;
 pub use marks::Command;
@@ -375,12 +378,16 @@ pub enum Wish {
     NoWarning,
     /// The bell rang.
     Ring,
+    /// The program ended by itself.
+    Ended(End),
 }
 impl gpui::EventEmitter<Wish> for Terminal {}
 
 pub struct Terminal {
     restart_dir: Option<PathBuf>,
     shell: Shell,
+    /// Not for tasks and the debugger, which tell by themselves how they ended.
+    run: Option<ending::Run>,
     focus: FocusHandle,
     session: Session,
     /// Counts the shells that ran here. The end of an earlier one can be
@@ -406,12 +413,12 @@ impl Terminal {
         window: &mut Window,
         cx: &mut App,
     ) -> anyhow::Result<Entity<Self>> {
-        let shell = Shell::of(&command);
+        let (shell, run) = (Shell::of(&command), ending::Run::new(&command));
         let (session, changed) =
             Session::spawn(root, PtySize::default(), command, OutputStream::Private)?;
         let terminal =
             Self::from_session(Some(root.to_owned()), session, Some(changed), window, cx);
-        terminal.update(cx, |term, _| term.shell = shell);
+        terminal.update(cx, |term, _| (term.shell, term.run) = (shell, Some(run)));
         Ok(terminal)
     }
 
@@ -426,11 +433,11 @@ impl Terminal {
         if self.session.child.is_some() {
             return Ok(());
         }
-        let shell = Shell::of(&command);
+        let (shell, run) = (Shell::of(&command), ending::Run::new(&command));
         let (session, changed) = Session::spawn(root, self.size(), command, OutputStream::Private)?;
         self.session = session;
         self.turn += 1;
-        self.shell = shell;
+        (self.shell, self.run) = (shell, Some(run));
         self.mouse.forget();
         self.walk = Default::default();
         self.refresh_find(true, cx);
@@ -477,6 +484,7 @@ impl Terminal {
             Self {
                 restart_dir,
                 shell: Shell::default(),
+                run: None,
                 focus,
                 suggest: Default::default(),
                 session,
@@ -519,7 +527,10 @@ impl Terminal {
             // EOF can precede the actual process exit. A task may still be
             // finishing its work after closing stdio. Keep it cancellable
             // and report the real exit status before starting dependencies.
+            // Others get half a second to do that.
+            let mut rounds = 0;
             loop {
+                rounds += 1;
                 let waiting = this.update(cx, |this, cx| {
                     if this.turn != turn {
                         return false;
@@ -537,9 +548,11 @@ impl Terminal {
                         return true;
                     }
                     let status = this.session.child.as_mut().map(|child| child.try_wait());
-                    if this.session.task && matches!(status, Some(Ok(None))) {
+                    let patient = this.session.task || this.run.is_some() && rounds < 25;
+                    if patient && matches!(status, Some(Ok(None))) {
                         return true;
                     }
+                    let stopped = status.is_none();
                     let code = status
                         .and_then(Result::ok)
                         .flatten()
@@ -551,6 +564,9 @@ impl Terminal {
                         this.session.close();
                     }
                     cx.emit(TerminalEvent::Exit(code));
+                    if let Some(run) = this.run.as_ref().filter(|_| !stopped) {
+                        cx.emit(Wish::Ended(run.end(code)));
+                    }
                     cx.notify();
                     false
                 });
@@ -680,6 +696,9 @@ impl Terminal {
         self.walk = Default::default();
         self.blink.restart();
         self.buffer().typed(&text);
+        if let Some(run) = &mut self.run {
+            run.typed(&text);
+        }
         if self.session.master.is_some() {
             if self.restart_dir.is_none() && !self.session.task {
                 // Invalidate extension fixes without forwarding typed secrets.

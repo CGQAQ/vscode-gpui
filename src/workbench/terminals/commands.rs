@@ -296,12 +296,15 @@ impl Workbench {
             "resizePaneLeft" | "resizePaneRight" | "resizePaneUp" | "resizePaneDown" => {
                 self.resize_terminal(name, w, cx);
             }
-            "killAll" => self.kill_all_terminals(w, cx),
+            "killAll" => {
+                let ids = self.terminals.panes.keys().copied().collect();
+                self.kill_terminals(ids, w, cx);
+            }
             "relaunch" => self.relaunch_terminal(cx),
             "newWithCwd" => self.shell_with_folder(arg, w, cx),
             "newInActiveWorkspace" => {
                 let folder = self.active_shell_folder();
-                self.create_shell(folder, Destination::Panel(None), w, cx);
+                self.create_shell(folder, self.usual_place(), w, cx);
             }
             "splitInActiveWorkspace" => {
                 let folder = self.active_shell_folder();
@@ -455,7 +458,7 @@ impl Workbench {
         folders.first().copied().unwrap_or(0)
     }
 
-    fn variables(&self, cx: &App) -> Values {
+    pub(super) fn variables(&self, cx: &App) -> Values {
         let project = &self.workspace.project;
         let state = self.tabs.get(self.active).and_then(Tab::editor);
         let state = state.map(|editor| editor.read(cx));
@@ -522,7 +525,7 @@ impl Workbench {
         };
         if ready(self).is_none() {
             let folder = self.active_shell_folder();
-            self.create_shell(folder, Destination::Panel(None), w, cx);
+            self.create_shell(folder, self.usual_place(), w, cx);
         }
         let Some(id) = ready(self) else {
             return;
@@ -574,13 +577,6 @@ impl Workbench {
         cx.notify();
     }
 
-    fn kill_all_terminals(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let ids: Vec<_> = self.terminals.panes.keys().copied().collect();
-        for id in ids {
-            self.kill_terminal(id, w, cx);
-        }
-    }
-
     fn relaunch_terminal(&mut self, cx: &mut Context<Self>) {
         let Some(term) = self.current_terminal().cloned() else {
             return;
@@ -596,7 +592,7 @@ impl Workbench {
     fn shell_with_folder(&mut self, arg: &Value, w: &mut Window, cx: &mut Context<Self>) {
         let folder = self.active_shell_folder();
         let Some(cwd) = arg["cwd"].as_str().filter(|cwd| !cwd.is_empty()) else {
-            return self.create_shell(folder, Destination::Panel(None), w, cx);
+            return self.create_shell(folder, self.usual_place(), w, cx);
         };
         let Some(cwd) = self.fill_variables(cwd, cx) else {
             return;
@@ -605,16 +601,7 @@ impl Workbench {
             Some(folder) => folder.path,
             None => self.workspace.root.clone(),
         };
-        let path = root.join(cwd);
-        if path.is_dir() {
-            self.shell_at(&path, w, cx);
-        } else {
-            let text = format!(
-                "Starting directory (cwd) \"{}\" does not exist",
-                path.display()
-            );
-            self.message("error", text, cx);
-        }
+        self.shell_at(&root.join(cwd), w, cx);
     }
 
     fn join_terminals(&mut self, w: &mut Window, cx: &mut Context<Self>) {

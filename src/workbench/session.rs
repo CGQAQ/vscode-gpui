@@ -713,7 +713,9 @@ impl Workbench {
             // Restore the surface without running the command that opens it.
             // In particular, never start a shell or task from session data.
             self.bottom = panel;
-            self.bottom_visible = true;
+            let hides = self.terminal_setting("hideOnStartup").as_str();
+            self.bottom_visible =
+                panel != Bottom::Terminal || !matches!(hides, Some("whenEmpty" | "always"));
         }
         // Older snapshots stored one divider. Build the full grid first so
         // files reopen in their original columns, including after empty ones.
@@ -1057,6 +1059,9 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.asks_about_terminals(next, w, cx) {
+            return false;
+        }
         if !self.prepare_detached_quit(w, cx) {
             windows::stay(cx);
             return false;
@@ -1324,7 +1329,8 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
             assert_eq!(app.bottom_height, 226.);
             assert!(app.bottom_visible && app.active_terminal().is_none());
             assert_eq!(app.bottom, Bottom::Terminal);
-            app.bottom_visible = false;
+            let key = "terminal.integrated.hideOnStartup";
+            app.set_preference(true, key, json!("whenEmpty"), cx);
         }
         if zen_test {
             assert!(app.zen_active() && !app.sidebar_visible);
@@ -1397,6 +1403,10 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
     let right_selection = (at(10), at(10));
     let third = cx.new(|cx| Workbench::new(launch(), w, cx));
     third.update(cx, |app, cx| {
+        if panel_test {
+            assert_eq!(app.bottom, Bottom::Terminal);
+            assert!(!app.bottom_visible);
+        }
         assert_eq!(app.active_path(), Some(closed.as_path()));
         assert_eq!(app.groups.recent_groups(), [0, 2, 1]);
         assert_eq!(app.groups.reserved_empty_groups(), [1, 2]);

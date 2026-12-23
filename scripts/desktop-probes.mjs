@@ -373,6 +373,8 @@ export const probes = [
     'Verified keys that go to the shell or skip it, Alt and function keys, selecting with the mouse, its other buttons, and pasting several lines.'],
   ['terminals', 'TERMINAL_LOOK', 'smoke/terminal_look.rs',
     'Verified letter spacing, contrast, the shapes and blinking of the cursor, the number of kept lines and the bell of a terminal.'],
+  ['terminals', 'TERMINAL_START', 'smoke/terminal_start.rs',
+    'Verified where terminals start, split and open, questions before a running program is stopped, and shells that end by themselves.'],
   ['terminals', 'TERMINAL_SPLIT', 'smoke.rs',
     'Verified split terminal layout, drag resizing, pointer and keyboard focus, host cleanup and shell lifetime.'],
   ['terminals', 'EDITOR_TERMINAL', 'terminals/editor/probe.rs',

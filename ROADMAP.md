@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.401.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.402.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -37,7 +37,7 @@ The protocol totals above say what an extension can call. They don't cover every
 | Code OSS 1.150.0 | Known by name | Missing |
 | --- | ---: | ---: |
 | Commands | 970/1587 (61.1%) | 617 |
-| Settings | 534/905 (59.0%) | 371 |
+| Settings | 543/905 (60.0%) | 362 |
 <!-- parity:end -->
 
 Known means this editor refers to the name. The behavior can still differ, and some workflows here use other names. The gap is large, so the [next milestones](#next-milestones) start with the parts used most while editing. Run `npm run parity --prefix host` to update the table and the [list of missing names](host/protocol/parity.md).
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.402** · [Choose where terminals start](docs/terminal.md#choose-where-terminals-start), and close them by leaving the shell.
 - [x] **0.401** · [Set up Search Editors](docs/search.md#set-up-search-editors): how they open results, and what a new one starts with.
 - [x] **0.400** · [Read test results](docs/testing.md#read-the-results) in a view of their own or below the line of a test, with expected and actual values side by side.
 - [x] **0.399** · [Go through settings by category](docs/settings.md), and open the default settings and shortcuts as documents.

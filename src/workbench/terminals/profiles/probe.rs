@@ -11,7 +11,7 @@ fn command(tag: &str) -> Value {
         "/bin/sh",
         vec![
             "-c",
-            "printf 'profile:%s:%s\\n' \"$GPUI_TARGET\" \"$GPUI_GLOBAL\"; case \"$PWD\" in */profile-peer) echo dir-peer;; */hello-world) echo dir-api;; esac",
+            "printf 'profile:%s:%s\\n' \"$GPUI_TARGET\" \"$GPUI_GLOBAL\"; case \"$PWD\" in */profile-peer) echo dir-peer;; */hello-world) echo dir-api;; esac; exec cat",
         ],
     );
     #[cfg(windows)]
@@ -20,7 +20,7 @@ fn command(tag: &str) -> Value {
         vec![
             "/D",
             "/Q",
-            "/C",
+            "/K",
             "echo profile:%GPUI_TARGET%:%GPUI_GLOBAL% & if exist peer.txt (echo dir-peer) else (echo dir-api)",
         ],
     );
@@ -63,13 +63,13 @@ pub(in crate::workbench) fn launch(root: &Path, file: &Path) -> Launch {
     .unwrap()
 }
 
-async fn exited(view: &Entity<Workbench>, cx: &mut AsyncApp, tag: &str, folder: &str) {
+async fn ready(view: &Entity<Workbench>, cx: &mut AsyncApp, tag: &str, folder: &str) {
     for _ in 0..160 {
         if view.read_with(cx, |app, cx| {
             app.active_terminal().is_some_and(|t| {
                 let t = t.read(cx);
                 let text = t.contents();
-                t.pid().is_none()
+                t.pid().is_some()
                     && text.contains(&format!("profile:{tag}:base"))
                     && text.contains(folder)
             })
@@ -135,13 +135,13 @@ pub(in crate::workbench) async fn exercise(
     open(cx, "terminalNew");
     choose(cx, "Peer");
     draw(cx, "");
-    exited(view, cx, "alpha", "dir-peer").await;
+    ready(view, cx, "alpha", "dir-peer").await;
     draw(cx, "terminal-profile-peer");
     open(cx, "terminalProfile");
     choose(cx, "Private B");
     choose(cx, "API");
     draw(cx, "");
-    exited(view, cx, "beta", "dir-api").await;
+    ready(view, cx, "beta", "dir-api").await;
     view.read_with(cx, |app, _| {
         assert_eq!(app.settings.user[key("defaultProfile")], "Private A");
         assert_eq!(app.terminals.panes.len(), 2);
@@ -156,7 +156,12 @@ pub(in crate::workbench) async fn exercise(
     let mut user = settings::read(&path, json!({})).unwrap();
     user[key("profiles")]["Private B"] = command("changed");
     fs::write(&path, user.to_string()).unwrap();
-    stroke(cx, "enter");
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            let id = "workbench.action.terminal.relaunch";
+            app.run_terminal_command(id, &Value::Null, w, cx)
+        })
+        .unwrap();
     view.read_with(cx, |app, _| {
         assert!(
             app.output

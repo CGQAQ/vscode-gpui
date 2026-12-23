@@ -234,12 +234,13 @@ impl Workbench {
             .losing(&tabs)
             .into_iter()
             .partition(|&ix| self.saves_when_left(ix));
-        let running = tabs
+        let running: Vec<_> = tabs
             .iter()
-            .filter(|&&ix| {
-                matches!(&self.tabs[ix], Tab::Terminal(page) if self.terminal_running(page, cx))
+            .filter_map(|&ix| match &self.tabs[ix] {
+                Tab::Terminal(page) if self.editor_is_busy(page, cx) => Some(page.title.clone()),
+                _ => None,
             })
-            .count();
+            .collect();
         let mut plan = Plan {
             quiet: ids(self, &quiet),
             asked: ids(self, &losing),
@@ -247,7 +248,7 @@ impl Workbench {
             save: true,
             closing,
         };
-        if losing.is_empty() && running == 0 {
+        if losing.is_empty() && running.is_empty() {
             return self.finish_closing(&plan, w, cx);
         }
         let titles = losing
@@ -281,11 +282,11 @@ impl Workbench {
                     _ => return,
                 };
             }
-            if running > 0 {
-                let Ok(stop) = this.update_in(cx, |_, w, cx| ask_terminals(running, w, cx)) else {
+            if !running.is_empty() {
+                let Ok(stop) = this.update_in(cx, |_, w, cx| ask_terminals(&running, w, cx)) else {
                     return;
                 };
-                if stop.await != Some(1) {
+                if stop.await != Some(0) {
                     return;
                 }
             }
@@ -372,24 +373,22 @@ struct Plan {
 }
 
 fn ask_terminals(
-    count: usize,
+    names: &[String],
     w: &mut Window,
     cx: &mut Context<Workbench>,
 ) -> impl Future<Output = Option<usize>> + use<> {
-    let one = count == 1;
+    let detail = match names {
+        [_] => "Closing will terminate the running processes in this terminal.".to_owned(),
+        _ => format!(
+            "{}\n\nClosing will terminate the running processes in the terminals.",
+            names.join("\n")
+        ),
+    };
     let answer = w.prompt(
         PromptLevel::Warning,
-        &if one {
-            "Close this terminal?".to_owned()
-        } else {
-            format!("Close {count} terminals?")
-        },
-        Some(if one {
-            "Closing stops the terminal and discards its output. Move it into the panel to keep it running."
-        } else {
-            "Closing stops the terminals and discards their output. Move them into the panel to keep them running."
-        }),
-        &["Cancel", if one { "Kill Terminal" } else { "Kill Terminals" }],
+        "Do you want to terminate running processes?",
+        Some(&detail),
+        &["Terminate", "Cancel"],
         cx,
     );
     async move { answer.await.ok() }

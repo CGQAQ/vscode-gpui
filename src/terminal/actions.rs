@@ -358,6 +358,24 @@ impl Terminal {
         self.run_command(self.shell.enter(folder), run, cx);
     }
 
+    /// Whether the shell runs a program now.
+    pub fn is_busy(&self, ignored: &[String]) -> bool {
+        self.pid()
+            .is_some_and(|shell| children::runs_something(shell, ignored))
+    }
+
+    /// Where the shell started.
+    pub fn first_folder(&self) -> Option<&Path> {
+        self.restart_dir.as_deref()
+    }
+
+    /// Where the shell is now, if it or the system tells.
+    pub fn current_folder(&self) -> Option<PathBuf> {
+        let told = self.buffer().marks().folder().map(PathBuf::from);
+        let folder = told.or_else(|| children::folder(self.pid()?))?;
+        (folder.is_absolute() && folder.is_dir()).then_some(folder)
+    }
+
     /// Only the workbench knows how to start this shell again.
     pub fn can_relaunch(&self) -> bool {
         self.restart_dir.is_some()

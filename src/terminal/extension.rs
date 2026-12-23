@@ -40,7 +40,7 @@ impl Terminal {
     ) -> anyhow::Result<Entity<Self>> {
         let cwd = workspace.join(&config.cwd);
         let size = PtySize::default();
-        let mut kind = Shell::default();
+        let (mut kind, mut run) = (Shell::default(), None);
         let (mut session, changed) = if config.custom {
             // An extension pseudoterminal has no underlying shell or PTY. Feed
             // its output into the same VT parser used by the local session.
@@ -72,6 +72,11 @@ impl Terminal {
             });
             kind = Shell::named(Path::new(&shell), cfg!(windows));
             let integration = config.integration.as_ref().filter(|_| !config.strict);
+            run = (!config.task).then(|| {
+                let mut command = CommandBuilder::new(&shell);
+                command.args(&config.args);
+                ending::Run::new(&command)
+            });
             let mut command = CommandBuilder::new(integration.map_or(&shell, |i| &i.shell));
             command.args(integration.map_or(&config.args, |i| &i.args));
             if config.strict {
@@ -100,7 +105,7 @@ impl Terminal {
             session.parser.lock().unwrap().process(text.as_bytes());
         }
         let terminal = Self::from_session(None, session, changed, window, cx);
-        terminal.update(cx, |term, _| term.shell = kind);
+        terminal.update(cx, |term, _| (term.shell, term.run) = (kind, run));
         Ok(terminal)
     }
 

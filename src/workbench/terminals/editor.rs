@@ -131,12 +131,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let destination = Destination::Editor(column);
-        if self.workspace.project.folders.len() > 1 {
-            self.pick(Picker::TerminalFolder(destination), w, cx);
-        } else {
-            self.create_shell(0, destination, w, cx);
-        }
+        self.new_shell_at(Destination::Editor(column), w, cx);
     }
 
     pub(super) fn open_terminal_editor(
@@ -197,7 +192,10 @@ impl Workbench {
             return;
         }
         self.terminals.layout.remove(id);
-        if self.terminals.layout.selected.is_none() && self.bottom == Bottom::Terminal {
+        if self.terminals.layout.selected.is_none()
+            && self.bottom == Bottom::Terminal
+            && self.hides_empty_panel()
+        {
             self.bottom_visible = false;
         }
         self.open_terminal_editor(
@@ -265,7 +263,7 @@ impl Workbench {
             TO_PANEL => self.terminal_to_panel(self.active, w, cx),
             KILL => {
                 if self.active_terminal_editor().is_some() {
-                    self.remove(self.active, w, cx);
+                    self.close(self.active, w, cx);
                 }
             }
             _ => {
@@ -278,18 +276,7 @@ impl Workbench {
                 match cmd {
                     "workbench.action.terminal.kill" => self.remove(self.active, w, cx),
                     "workbench.action.terminal.split" => {
-                        let folder = &self.terminals.panes[&id].folder;
-                        if let Some(index) = self
-                            .workspace
-                            .project
-                            .folders
-                            .iter()
-                            .position(|f| &f.path == folder)
-                        {
-                            self.create_shell(index, Destination::Editor(Some(-2)), w, cx);
-                        } else {
-                            self.new_terminal_editor(Some(-2), w, cx);
-                        }
+                        self.split_shell(id, Destination::Editor(Some(-2)), w, cx);
                     }
                     "workbench.action.terminal.triggerSuggest" => {
                         self.focus_editor(w, cx);

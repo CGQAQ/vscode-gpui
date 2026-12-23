@@ -558,9 +558,8 @@ impl Workbench {
             Picker::ViewLocation(menu) => menu.choices(add),
             Picker::TerminalFolder(_) => {
                 let project = &self.workspace.project;
-                for i in terminals::shell_folders(project, self.active_path()) {
-                    let folder = &project.folders[i];
-                    add(i, &folder.name, &folder.path.to_string_lossy());
+                for (i, start) in self.shell_starts(cx) {
+                    add(i, &project.folders[i].name, &start.to_string_lossy());
                 }
             }
             Picker::Modes(modes) => {
@@ -940,7 +939,7 @@ impl Workbench {
             Picker::ViewLocation(menu) => menu.submit(item, self, window, cx),
             Picker::TerminalFolder(destination) => {
                 if let Some(index) = item {
-                    self.create_shell(index, destination, window, cx);
+                    self.shell_in_folder(index, destination, window, cx);
                 }
             }
             Picker::Encoding(menu) => menu.submit(item, self, window, cx),

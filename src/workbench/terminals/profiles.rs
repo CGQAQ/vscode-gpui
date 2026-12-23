@@ -2,7 +2,7 @@
 //! still goes through its Code OSS activation and registration lifecycle.
 use super::*;
 use anyhow::{Context as _, Result, ensure};
-pub(super) use model::key;
+pub(in crate::workbench) use model::key;
 use model::{Catalog, Selection};
 use portable_pty::CommandBuilder;
 
@@ -222,10 +222,10 @@ impl Menu {
                 app.pick(Picker::TerminalProfile(Box::new(self)), w, cx);
             }
             Target::Open(choice) => {
-                app.launch_shell(0, Destination::Panel(None), Some(choice), None, w, cx)?
+                app.launch_shell(0, app.usual_place(), Some(choice), None, w, cx)?
             }
             Target::Folder(folder, choice) => {
-                app.launch_shell(folder, Destination::Panel(None), Some(choice), None, w, cx)?
+                app.launch_shell(folder, app.usual_place(), Some(choice), None, w, cx)?
             }
         }
         Ok(())
@@ -288,15 +288,21 @@ impl Workbench {
             .shell_folder(index)
             .context("Folder unavailable.")?;
         let (selected, command) = self.resolve_shell(&folder.path, choice, cx)?;
-        let start = start.filter(|start| *start != folder.path);
-        let terminal = Terminal::open(start.unwrap_or(&folder.path), command, window, cx)
+        let start = match start {
+            Some(start) => start.to_owned(),
+            None => self.usual_start(&folder.path, cx),
+        };
+        super::start::check(&start)?;
+        let terminal = Terminal::open(&start, command, window, cx)
             .context("The shell could not be started.")?;
         self.configure_terminal(&terminal, cx);
         let multi = self.workspace.project.multi();
-        let place = match start {
-            Some(start) => super::name(start),
-            None if multi => folder.name,
-            None => String::new(),
+        let place = if start != folder.path {
+            super::name(&start)
+        } else if multi {
+            folder.name
+        } else {
+            String::new()
         };
         let name = match (&selected.name, place.is_empty()) {
             (Some(name), false) => format!("{name} · {place}"),

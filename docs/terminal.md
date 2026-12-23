@@ -107,6 +107,33 @@ A terminal keeps 1,000 lines above its screen. Change that with `terminal.integr
 
 With `terminal.integrated.enableVisualBell` a bell appears beside the name of a terminal when a program rings it. It stays for `bellDuration` milliseconds. Code GPUI makes no sound.
 
+## Choose where terminals start
+
+A new terminal starts in the workspace folder. With several folders you choose one, and that of the active file comes first. `terminal.integrated.cwd` names another place, such as `packages/web` or `${fileDirname}`. Text without a drive or a slash at its start is a path inside the workspace folder. If the folder does not exist, no terminal opens and a message says so.
+
+A split starts where the other shell is now. Linux and macOS know that folder. On Windows the shell has to tell it, as [described below](#shells-that-tell-about-their-commands), or else the split starts where the first shell did.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `terminal.integrated.cwd` | empty | The folder where terminals start |
+| `terminal.integrated.splitCwd` | `inherited` | Where a split starts. `initial` is where the other shell started, `workspaceRoot` the workspace folder |
+| `terminal.integrated.defaultLocation` | `view` | `editor` opens new terminals as editors, not in the panel |
+| `terminal.integrated.hideOnStartup` | `never` | With `whenEmpty` or `always`, the panel stays closed at the next start if it showed terminals |
+
+## Close a terminal
+
+Type `exit` in the shell or click the bin. A shell that ends by itself closes its terminal. If it ends with an error, a message shows the exit code. The panel closes with its last terminal.
+
+Code GPUI asks before you close an editor with a terminal in which a program still runs. For terminals in the panel and for the whole window you can turn on the same question.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `terminal.integrated.confirmOnKill` | `editor` | Where to ask before a running program is stopped: also `panel`, `always` and `never` |
+| `terminal.integrated.confirmOnExit` | `never` | Ask before the window closes: `always` if there is a terminal, or only if one `hasChildProcesses` |
+| `terminal.integrated.ignoreProcessNames` | `starship`, `oh-my-posh`, `bash`, `zsh` | Programs that belong to the shell and don't count as running |
+| `terminal.integrated.showExitAlert` | `true` | Show the message about an exit code. A shell that can't start always shows one |
+| `terminal.integrated.hideOnLastClosed` | `true` | Close the panel with its last terminal |
+
 ## Run text and files from an editor
 
 **Run Selected Text In Active Terminal** runs the selection, or the line of the cursor. **Run Active File In Active Terminal** starts the file, with its path written the way your shell needs it. The editor keeps the keyboard. If there is no terminal, a new one opens.

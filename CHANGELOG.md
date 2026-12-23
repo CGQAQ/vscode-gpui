@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.402.0
+
+Choose where terminals start with `terminal.integrated.cwd`, for example in a folder inside the workspace. A split starts in the folder of the other shell, and `terminal.integrated.splitCwd` changes that.
+
+With `terminal.integrated.defaultLocation` set to `editor`, new terminals open as editors.
+
+Type `exit` in a shell and its terminal closes, as in VS Code. If the shell ended with an error, a message shows the exit code. Before, the terminal stayed and waited for Enter.
+
+Code GPUI asks before you close an editor with a terminal only while a program runs in it. `terminal.integrated.confirmOnKill` adds the question for the panel, and `confirmOnExit` for the window.
+
+The panel closes with its last terminal. Keep it open with `terminal.integrated.hideOnLastClosed`. The [terminal guide](docs/terminal.md#choose-where-terminals-start) lists all settings.
+
+Fixed: Settings offered a wrong editor for `terminal.integrated.wordSeparators` and `commandsToSkipShell`.
+
 ## 0.401.0
 
 Search Editors have more settings. A double-click on a result can open it, open it to the side or only select it. With `search.searchEditor.focusResultsOnSearch` a search ends at the first result, so Enter opens it right away. With `search.searchEditor.reusePriorSearchConfiguration` a new Search Editor starts with the files, options and flags of the last one, also after a restart.

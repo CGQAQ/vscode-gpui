@@ -193,7 +193,10 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
       send({ type: 'message', level: 'warn', text: 'Terminal shell integration unavailable: ' + error.message });
     }
     term.opened = true;
-    const location = config.location;
+    const { defaults, userLocal, workspace: own } = configuration;
+    const place = defaults.merge(userLocal, own).getValue('terminal.integrated.defaultLocation');
+    const usual = place === 'editor' ? TerminalLocation.Editor : undefined;
+    const location = config.location?.gpuiProfile ? usual : config.location ?? usual;
     const editor = !config.hideFromUser && (location === TerminalLocation.Editor || Number.isSafeInteger(location?.viewColumn))
       ? { column: targetColumn(location?.viewColumn), preserveFocus: !!location?.preserveFocus }
       : undefined;

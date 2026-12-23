@@ -256,13 +256,13 @@ Use an absolute executable path, a command on PATH or a list of fallback paths. 
 
 ## Use a terminal
 
-The [terminal guide](docs/terminal.md) lists the commands and their keys: scroll, select and copy, run a recent command again, run text and files from an editor, rename and join terminals.
+The [terminal guide](docs/terminal.md) lists the commands and their keys: scroll, select and copy, run a recent command again, run text and files from an editor, rename and join terminals, and choose where they start.
 
 ## Use a terminal in an editor
 
 Run **Terminal: Create New Terminal in Editor Area** or **Terminal: Create New Terminal in Editor Area to the Side**. To keep a running process, use **Terminal: Move Terminal into Editor Area** from the panel or **Terminal: Move Terminal into Panel** from its tab. The process, scrollback and input stay with the same terminal.
 
-Closing a live terminal editor prompts before stopping the session. **Terminal: Kill the Active Terminal Editor** stops it explicitly. Task and debug terminals stay in the panel. Terminal processes are not restored after restarting the app.
+If a program still runs in the terminal, Code GPUI asks before you close its editor. **Terminal: Kill the Active Terminal Editor** closes it from the keyboard. Task and debug terminals stay in the panel. Terminal processes are not restored after restarting the app.
 
 ## Use an extension terminal
 
@@ -270,7 +270,7 @@ After a command finishes in an extension-owned Bash or Zsh session, use the ligh
 
 Use **Terminal: Create New Terminal** or the **+** button to open another private shell. In multi-folder workspaces, choose the starting folder. The active file’s folder is listed first.
 
-Use **Split Terminal** or press **Ctrl+Shift+5** with a terminal focused. On macOS, **⌘\** also splits. The new private shell starts in the same workspace folder. Drag the divider to resize, or double-click it to equalize the two panes. Move between panes with **⌘⌥←** and **⌘⌥→** on macOS or **Alt+←** and **Alt+→** on Windows. **Terminal: Unsplit Terminal** moves the active pane into its own group and keeps the process running.
+Use **Split Terminal** or press **Ctrl+Shift+5** with a terminal focused. On macOS, **⌘\** also splits. The new private shell starts in the folder of the other one. Drag the divider to resize, or double-click it to equalize the two panes. Move between panes with **⌘⌥←** and **⌘⌥→** on macOS or **Alt+←** and **Alt+→** on Windows. **Terminal: Unsplit Terminal** moves the active pane into its own group and keeps the process running.
 
 Press **⌘F** on macOS or **Ctrl+F** on Windows in a terminal to search its output and scrollback. **Enter** goes to the previous match, **Shift+Enter** goes to the next and **Escape** returns focus to the shell. Each split keeps its own query and toggles for case, whole words and regular expressions. Regular expressions use Rust syntax and skip empty matches.
 

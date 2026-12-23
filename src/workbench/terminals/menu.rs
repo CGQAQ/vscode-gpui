@@ -21,6 +21,7 @@ impl Workbench {
                 }
             }
             Wish::Ring => app.ring(id, cx),
+            Wish::Ended(end) => app.terminal_ended(id, end, w, cx),
         })
     }
 
