@@ -296,6 +296,7 @@ impl Workbench {
                 folder,
                 terminal,
                 fixes: None,
+                bell: None,
             },
         );
         self.terminals.layout.open(key, None);

@@ -37,6 +37,8 @@ struct Pane {
     terminal: Entity<Terminal>,
     folder: PathBuf,
     fixes: Option<u64>,
+    /// Shown as long as this runs.
+    bell: Option<gpui::Task<()>>,
 }
 
 #[derive(Default)]
@@ -55,6 +57,11 @@ impl Terminals {
         let width = self.width.max(1.);
         self.layout
             .resize(left, right, start + delta / width, 100. / width);
+    }
+
+    #[cfg(feature = "smoke")]
+    pub(super) fn rings(&self) -> bool {
+        self.panes.values().any(|pane| pane.bell.is_some())
     }
 
     #[cfg(feature = "smoke")]
@@ -455,6 +462,11 @@ impl Workbench {
                 .keys()
                 .any(|id| !matches!(id, Id::Shell(_)))
             || self.terminals.panes.len() > 1
+            || self
+                .terminals
+                .panes
+                .values()
+                .any(|pane| pane.bell.is_some())
         {
             for group in &self.terminals.layout.groups {
                 for (n, slot) in group.iter().enumerate() {
@@ -479,7 +491,13 @@ impl Workbench {
                             .text_size(px(12.))
                             .when(selected, |s| s.bg(rgb(colors.selected)))
                             .hover(|s| s.bg(rgb(colors.hover)))
-                            .child(name)
+                            .flex()
+                            .items_center()
+                            .gap(px(4.))
+                            .when(pane.bell.is_some(), |el| {
+                                el.child(super::view::icon(icons::BELL, 14., colors.text))
+                            })
+                            .child(div().truncate().child(name))
                             .on_click(cx.listener(move |this, _, w, cx| {
                                 if this.terminals.layout.contains(id) {
                                     this.terminals.layout.selected = Some(id);
@@ -656,6 +674,7 @@ impl Workbench {
                             .shell_folder(folder)
                             .map_or(config.cwd, |folder| folder.path),
                         fixes: None,
+                        bell: None,
                     },
                 );
                 let parent = config.parent_id.map(Id::Extension);

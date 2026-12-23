@@ -362,6 +362,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = terminal_keys_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_TERMINAL_LOOK_PROBE").is_some() {
+        let launch = terminal_look_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_TERMINAL_COMMANDS_PROBE").is_some() {
         let launch = terminal_commands_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1530,6 +1534,8 @@ mod tabs_probe;
 mod terminal_commands_probe;
 #[path = "smoke/terminal_keys.rs"]
 mod terminal_keys_probe;
+#[path = "smoke/terminal_look.rs"]
+mod terminal_look_probe;
 #[path = "smoke/textmate.rs"]
 mod textmate_probe;
 #[path = "smoke/tracking.rs"]
@@ -2103,6 +2109,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_TERMINAL_KEYS_PROBE").is_some() {
         terminal_keys_probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_TERMINAL_LOOK_PROBE").is_some() {
+        terminal_look_probe::exercise(&view, cx, draw).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_TERMINAL_COMMANDS_PROBE").is_some() {

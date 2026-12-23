@@ -339,7 +339,7 @@ impl settings::Settings {
         let times = get("lineHeight").as_f64().unwrap_or(1.).clamp(1., 10.) as f32;
         let size = size(get("fontSize"), 6.).unwrap_or(13.);
         let bold = weight(get("fontWeightBold")).unwrap_or(FontWeight::BOLD);
-        crate::terminal::Look::new(font, bold, size, times, cx)
+        crate::terminal::Look::new(font, bold, size, times, |key| get(key).clone(), cx)
     }
 }
 

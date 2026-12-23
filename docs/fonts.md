@@ -49,6 +49,7 @@ Sizes are in pixels.
 | `editor.codeLensFontSize` | `0` | Their size. With 0 it is 90% of the editor's. |
 | `terminal.integrated.fontFamily`, `fontSize` | empty, `13` | Font and size of terminals |
 | `terminal.integrated.lineHeight` | `1` | Row height, as a multiple of the font's |
+| `terminal.integrated.letterSpacing` | `0` | Whole pixels between letters |
 | `terminal.integrated.fontWeight`, `fontWeightBold` | `normal`, `bold` | Weight of usual and of bold text |
 | `terminal.integrated.fontLigatures.featureSettings` | `"calt" on` | Features that are on when ligatures are |
 | `debug.console.fontFamily`, `fontSize`, `lineHeight` | `default`, `12`, `0` | Debug Console |

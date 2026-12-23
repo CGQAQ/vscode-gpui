@@ -95,6 +95,18 @@ Ctrl+Backspace and Ctrl+Delete remove a word, and Alt with an arrow key moves by
 
 Variables such as `${file}`, `${workspaceFolder}`, `${selectedText}` and `${env:NAME}` work here.
 
+## Change how it looks
+
+The cursor is a block. `terminal.integrated.cursorStyle` makes it a line or an underline, `cursorWidth` sets the width of the line, and with `cursorBlinking` it blinks. While you type somewhere else, the cursor is an outline, or what `cursorStyleInactive` says. Programs such as editors can choose another shape as long as they run.
+
+Colors that are hard to read on their background become lighter or darker. With `terminal.integrated.minimumContrastRatio` at `1` they stay as the program or the theme wants them. Lines, blocks and the arrows of prompts always keep their colors.
+
+`terminal.integrated.letterSpacing` adds pixels between letters, and takes some away below 0. The font, its size and the height of rows are in the [guide to fonts](fonts.md).
+
+A terminal keeps 1,000 lines above its screen. Change that with `terminal.integrated.scrollback`, to a number from 2 to 100,000. It takes effect in open terminals as well.
+
+With `terminal.integrated.enableVisualBell` a bell appears beside the name of a terminal when a program rings it. It stays for `bellDuration` milliseconds. Code GPUI makes no sound.
+
 ## Run text and files from an editor
 
 **Run Selected Text In Active Terminal** runs the selection, or the line of the cursor. **Run Active File In Active Terminal** starts the file, with its path written the way your shell needs it. The editor keeps the keyboard. If there is no terminal, a new one opens.

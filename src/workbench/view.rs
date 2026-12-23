@@ -147,7 +147,7 @@ fn count_badge(value: u64, colors: theme::Palette) -> Div {
         .child(div().truncate().child(badge_label(value)))
 }
 
-fn icon(glyph: &[u8], size: f32, tint: u32) -> gpui::Svg {
+pub(super) fn icon(glyph: &[u8], size: f32, tint: u32) -> gpui::Svg {
     gpui::svg()
         .data(glyph)
         .size(px(size))

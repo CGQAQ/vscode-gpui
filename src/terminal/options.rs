@@ -1,4 +1,5 @@
-//! What the settings say about the keyboard, the mouse and the clipboard.
+//! What the settings say about the keyboard, the mouse, the clipboard and how
+//! much a terminal keeps.
 use serde_json::Value;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -30,6 +31,8 @@ pub struct Options {
     pub(super) ignore_brackets: bool,
     pub(super) option_is_meta: bool,
     pub(super) option_selects_lines: bool,
+    /// Lines above the screen.
+    pub(super) history: usize,
 }
 
 impl Options {
@@ -65,6 +68,10 @@ impl Options {
             ignore_brackets: on("ignoreBracketedPasteMode"),
             option_is_meta: on("macOptionIsMeta"),
             option_selects_lines: cfg!(target_os = "macos") && on("macOptionClickForcesSelection"),
+            history: match get("scrollback").as_f64() {
+                Some(lines) => lines as usize,
+                None => super::HISTORY,
+            },
         }
     }
 }
@@ -86,7 +93,7 @@ mod tests {
     fn wrong_values_count_as_the_defaults() {
         let read = |value: Value| Options::read(|key| value[key].clone(), true);
         let wrong = json!({ "copyOnSelection": 1, "rightClickBehavior": "menu", "wordSeparators": 5,
-            "enableMultiLinePasteWarning": "sometimes", "altClickMovesCursor": null });
+            "enableMultiLinePasteWarning": "sometimes", "altClickMovesCursor": null, "scrollback": "all" });
         assert_eq!(read(wrong), Options::default());
         let old = |on: bool| read(json!({ "enableMultiLinePasteWarning": on })).warning;
         assert_eq!(old(true), Warning::Auto);
@@ -94,6 +101,8 @@ mod tests {
         let set = read(json!({ "rightClickBehavior": "nothing", "middleClickBehavior": "paste" }));
         assert_eq!(set.right_click, RightClick::Nothing);
         assert!(set.middle_click_pastes);
+        assert_eq!(read(json!({ "scrollback": -1 })).history, 0);
+        assert_eq!(read(json!({ "scrollback": 5000 })).history, 5000);
         assert!(!Options::read(|_| Value::Null, false).alt_click_moves);
     }
 }

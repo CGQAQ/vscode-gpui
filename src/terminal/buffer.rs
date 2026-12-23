@@ -19,12 +19,17 @@ pub(super) struct Buffer {
     selection: Range<Spot>,
     /// The selection is a rectangle, from its first to its last column.
     block: bool,
+    /// How many lines to keep above the screen, as soon as that can change.
+    lines: usize,
 }
 
 impl Buffer {
     pub fn new(rows: u16, cols: u16, lines: usize, input: mpsc::Sender<String>) -> Self {
         let replies = Replies {
             input,
+            history: lines,
+            cursor: None,
+            rang: false,
             prompt: Default::default(),
             marks: Marks::default(),
         };
@@ -33,7 +38,29 @@ impl Buffer {
             scan: Scan::default(),
             selection: (0, 0)..(0, 0),
             block: false,
+            lines,
         }
+    }
+
+    /// Change how many lines there can be above the screen.
+    pub fn keep(&mut self, lines: usize) {
+        self.lines = lines.clamp(2, 100_000);
+        self.settle();
+    }
+
+    /// Those lines are out of reach while a program has a screen of its own.
+    fn settle(&mut self) {
+        let lines = self.lines;
+        if lines != self.callbacks().history && !self.screen().alternate_screen() {
+            self.parser.callbacks_mut().history = lines;
+            rebuild(self.parser.screen_mut(), lines, lines);
+            self.trim();
+        }
+    }
+
+    /// Whether the bell rang since the last call.
+    pub fn rang(&mut self) -> bool {
+        std::mem::take(&mut self.parser.callbacks_mut().rang)
     }
 
     pub fn screen(&self) -> &Screen {
@@ -54,8 +81,10 @@ impl Buffer {
 
     pub fn process(&mut self, mut bytes: &[u8]) {
         let mut view = self.screen().scrollback();
+        // A piece must not scroll by as many lines as there can be.
+        let most = (self.callbacks().history - 1).min(256);
         while !bytes.is_empty() {
-            let (len, cut) = self.scan.piece(bytes);
+            let (len, cut) = self.scan.piece(bytes, most);
             let (piece, rest) = bytes.split_at(len);
             bytes = rest;
             let other = self.screen().alternate_screen();
@@ -76,6 +105,7 @@ impl Buffer {
             if cut == Cut::Reset {
                 let rows = self.screen().size().0;
                 self.marks().restart(rows);
+                self.parser.callbacks_mut().cursor = None;
                 self.clear_selection();
                 view = 0;
                 continue;
@@ -99,6 +129,7 @@ impl Buffer {
         }
         self.screen_mut().set_scrollback(view);
         self.trim();
+        self.settle();
     }
 
     /// Forget what is about lines that are no longer there.
@@ -301,7 +332,8 @@ impl Buffer {
         apply(screen, &steps);
         self.clear_selection();
         if !self.screen().alternate_screen() {
-            forget(self.parser.screen_mut());
+            let lines = self.callbacks().history;
+            rebuild(self.parser.screen_mut(), lines, 0);
             let row = self.screen().cursor_position().0;
             let rows = self.screen().size().0;
             self.marks().cleared(rows, row);
@@ -345,17 +377,40 @@ fn apply(screen: &mut Screen, bytes: &[u8]) {
     *screen = parser.screen().clone();
 }
 
-/// Remove the lines above the screen.
-pub(super) fn forget(screen: &mut Screen) {
-    let ((rows, cols), len) = (screen.size(), HISTORY);
+/// Leave only the newest lines above the screen, in one that has room for
+/// another number of them.
+pub(super) fn rebuild(screen: &mut Screen, room: usize, left: usize) {
+    let ((rows, cols), view) = (screen.size(), screen.scrollback());
+    let mut fresh = Parser::new(rows, cols, room);
+    for back in (1..=history_len(screen).min(left)).rev() {
+        screen.set_scrollback(back);
+        fresh.process(b"\x1b[m");
+        if let Some(row) = screen.rows_formatted(0, cols).next() {
+            fresh.process(&row);
+        }
+        // Go on in the next row like the text did, or begin one. Rows that
+        // are older than the last change of the size can be shorter.
+        let wide =
+            back + 1 > usize::from(rows) || screen.cell(1, 0).is_some_and(vt100::Cell::is_wide);
+        let col = fresh.screen().cursor_position().1;
+        if !screen.row_wrapped(0) || col + u16::from(wide) < cols {
+            fresh.process(b"\r\n");
+        } else if back == 1 {
+            fresh.process("漢".as_bytes());
+        }
+    }
+    let up = fresh.screen().cursor_position().0;
+    if up > 0 {
+        fresh.process(format!("\x1b[m\x1b[{up}S").as_bytes());
+    }
     screen.set_scrollback(0);
-    let mut fresh = Parser::new(rows, cols, len);
     fresh.process(&screen.state_formatted());
+    fresh.screen_mut().set_scrollback(view);
     *screen = fresh.screen().clone();
 }
 
-/// How many lines a terminal keeps above its screen.
-pub(super) const HISTORY: usize = 3000;
+/// How many lines a terminal keeps above its screen, if nothing says more.
+pub(super) const HISTORY: usize = 1000;
 
 /// Text without the empty ends of lines. A line that went on in the next row
 /// is one line again.
@@ -412,11 +467,8 @@ enum Cut {
 }
 
 impl Scan {
-    /// So few that they can't scroll more than any history has lines.
-    const MOST: usize = 256;
-
-    fn piece(&mut self, bytes: &[u8]) -> (usize, Cut) {
-        for (i, &byte) in bytes.iter().enumerate().take(Self::MOST) {
+    fn piece(&mut self, bytes: &[u8], most: usize) -> (usize, Cut) {
+        for (i, &byte) in bytes.iter().enumerate().take(most) {
             let state = self.state;
             self.state = match (state, byte) {
                 (_, 0x1b) if i > 0 => return (i, Cut::Plain),
@@ -448,13 +500,15 @@ impl Scan {
                 _ => State::Text,
             };
         }
-        (bytes.len().min(Self::MOST), Cut::Plain)
+        (bytes.len().min(most), Cut::Plain)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const HISTORY: usize = 3000;
 
     fn buffer(rows: u16, cols: u16) -> Buffer {
         Buffer::new(rows, cols, HISTORY, mpsc::channel().0)
@@ -557,6 +611,88 @@ mod tests {
         assert!(!hit(&b, (first, 0)) && !hit(&b, (first, 6)));
         b.select_block((3, 6), (1, 6));
         assert!(!b.has_selection());
+    }
+
+    #[test]
+    fn the_number_of_kept_lines_can_change() {
+        let mut b = buffer(4, 8);
+        for i in 0..50 {
+            b.process(format!("\x1b[3{}m{i}\r\n", i % 8).as_bytes());
+        }
+        // Lines that need two rows, one of them with a wide letter at the end.
+        b.process("abcdefghij\r\n1234567漢\r\nend\r\n\x1b[1mx\x1b[?2004h".as_bytes());
+        let (top, all) = (b.top(), {
+            b.select_all();
+            b.selected().unwrap()
+        });
+        assert_eq!(top, 52);
+        b.scroll_to(20);
+        for lines in [5000, 40, 100] {
+            b.keep(lines);
+            assert_eq!((b.top(), b.view()), (top, 20));
+            let oldest = if lines == 5000 { 0 } else { top - 40 };
+            assert_eq!(b.oldest(), oldest);
+            b.select_all();
+            let kept = b.selected().unwrap();
+            assert!(all.ends_with(&kept) && kept.starts_with(&oldest.to_string()));
+            assert_eq!(
+                b.row(33, |s, row| s.cell(row, 0).unwrap().fgcolor()),
+                vt100::Color::Idx(1)
+            );
+            assert!(b.screen().bracketed_paste() && b.screen().bold());
+        }
+        // Less than a screen of older lines, and one of them goes on below. A
+        // row from before the terminal became wider is a line of its own.
+        for (cols, long) in [(8, "abcdefghij"), (5, "abcde\r\nfghij")] {
+            let mut b = buffer(4, cols);
+            b.process(b"one\r\nabcdefghij\r\n2\r\n3\r\n4");
+            if cols < 8 {
+                b.screen_mut().set_size(4, 8);
+            }
+            b.keep(10);
+            b.process(b"\r\n5");
+            assert_eq!(b.oldest(), 0);
+            b.select_all();
+            let long = long.replace("\r\n", BREAK);
+            let expected = ["one", &long, "2", "3", "4", "5"].join(BREAK);
+            assert_eq!(b.selected().unwrap(), expected, "{cols}");
+        }
+    }
+
+    #[test]
+    fn few_lines_are_counted_as_well() {
+        for wish in [0, 3] {
+            let mut b = buffer(3, 8);
+            b.keep(wish);
+            let kept = wish.max(2) as Line;
+            for i in 0..100 {
+                b.process(format!("{i}\r\n\r\n\r\n").as_bytes());
+            }
+            assert_eq!((b.top(), b.oldest()), (298, 298 - kept));
+            b.process(b"\x1b[?1049h");
+            b.keep(50);
+            assert_eq!(b.callbacks().history as Line, kept);
+            b.process(b"\x1b[?1049l");
+            assert_eq!(b.callbacks().history, 50);
+            b.process(&b"x\r\n".repeat(60));
+            assert_eq!((b.top(), b.oldest()), (358, 308));
+        }
+    }
+
+    #[test]
+    fn programs_choose_a_cursor_and_ring() {
+        let mut b = buffer(3, 20);
+        b.process(b"\x1b[4 q");
+        assert_eq!(b.callbacks().cursor, super::super::cursor::wanted(4));
+        assert!(b.callbacks().cursor.is_some() && !b.rang());
+        for reset in [&b"\x1b[ q"[..], b"\x1b[0 q", b"\x1bc"] {
+            b.process(b"\x1b[5 q\x07");
+            b.process(reset);
+            assert!(b.callbacks().cursor.is_none() && b.rang() && !b.rang());
+        }
+        // The end of a title is no bell.
+        b.process(b"\x1b]0;title\x07");
+        assert!(!b.rang());
     }
 
     #[test]

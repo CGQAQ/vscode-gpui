@@ -1,5 +1,5 @@
-//! What a terminal cannot do without the workbench: its menu, and a setting
-//! that a question changes.
+//! What a terminal cannot do without the workbench: its menu, a setting that
+//! a question changes, and the bell beside its name.
 use super::*;
 use crate::terminal::Wish;
 use gpui_kit::component::native_menu::NativeMenu;
@@ -20,7 +20,33 @@ impl Workbench {
                     app.message("warn", format!("Could not save the choice. {error:#}"), cx);
                 }
             }
+            Wish::Ring => app.ring(id, cx),
         })
+    }
+
+    fn ring(&mut self, id: Id, cx: &mut Context<Self>) {
+        let get = |key: &str| self.settings.get(&format!("terminal.integrated.{key}"), "");
+        let time = get("bellDuration")
+            .as_f64()
+            .unwrap_or(1000.)
+            .clamp(0., 60_000.);
+        let time = Duration::from_millis(time as u64);
+        if get("enableVisualBell") != true {
+            return;
+        }
+        let Some(pane) = self.terminals.panes.get_mut(&id) else {
+            return;
+        };
+        pane.bell = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(time).await;
+            let _ = this.update(cx, |app, cx| {
+                if let Some(pane) = app.terminals.panes.get_mut(&id) {
+                    pane.bell = None;
+                    cx.notify();
+                }
+            });
+        }));
+        cx.notify();
     }
 
     pub(in crate::workbench) fn terminal_menu(&self, id: Id, cx: &gpui::App) -> NativeMenu {

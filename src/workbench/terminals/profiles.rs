@@ -335,6 +335,7 @@ impl Workbench {
                 terminal,
                 folder: folder.path,
                 fixes: None,
+                bell: None,
             },
         );
         match destination {

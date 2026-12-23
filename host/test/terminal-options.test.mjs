@@ -15,7 +15,9 @@ test('terminal settings have the defaults of VS Code', async t => {
     copyOnSelection: false, rightClickBehavior: right, middleClickBehavior: 'default', altClickMovesCursor: true,
     wordSeparators: ' ()[]{}\',"`─‘’“”|', enableMultiLinePasteWarning: 'auto', ignoreBracketedPasteMode: false,
     commandsToSkipShell: [], sendKeybindingsToShell: false, allowChords: true, macOptionIsMeta: false,
-    macOptionClickForcesSelection: false,
+    macOptionClickForcesSelection: false, letterSpacing: 0, minimumContrastRatio: 4.5, cursorStyle: 'block',
+    cursorStyleInactive: 'outline', cursorWidth: 1, cursorBlinking: false, scrollback: 1000, enableVisualBell: false,
+    bellDuration: 1000,
   };
   writeFileSync(join(p.dir, 'test.cjs'), `const v = require('vscode');
 exports.activate = () => {

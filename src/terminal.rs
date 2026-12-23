@@ -3,31 +3,36 @@
 //! terminal preserves its session. A virtual terminal never spawns a shell.
 mod actions;
 mod buffer;
+mod contrast;
+mod cursor;
 mod debug;
 mod extension;
 mod find;
 mod keys;
 mod links;
+mod look;
 mod marks;
 mod mouse;
 mod options;
 mod paste;
+mod rows;
 mod suggest;
 pub use actions::{Shell, sequence};
 pub use extension::TerminalEvent;
+pub use look::Look;
 pub use marks::Command;
 pub use options::Options;
 
 use crate::{theme::terminal::Colors, workbench::clipboard};
 use buffer::{Buffer, HISTORY, Spot};
 use gpui::{
-    App, Bounds, ClipboardItem, Context, CursorStyle, Entity, FocusHandle, Focusable, Font,
-    FontStyle, FontWeight, HighlightStyle, KeyDownEvent, Keystroke, MouseButton, MouseDownEvent,
-    MouseMoveEvent, Pixels, Point, ScrollEvent, Size, StyledText, UnderlineStyle, Window, div,
-    prelude::*, px, rgb,
+    App, Bounds, ClipboardItem, Context, CursorStyle, Entity, FocusHandle, Focusable, FontStyle,
+    FontWeight, KeyDownEvent, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels,
+    Point, ScrollEvent, Size, Window, canvas, div, prelude::*, px, rgb,
 };
 use gpui_kit::component::{ActiveTheme, input};
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
+use serde_json::Value;
 use std::{
     io::{ErrorKind, Read, Write},
     ops::Range,
@@ -41,40 +46,23 @@ use std::{
 };
 use vt100::Screen;
 
-/// Its font and the size of one cell.
-#[derive(Clone, PartialEq)]
-pub struct Look {
-    font: Font,
-    bold: FontWeight,
-    size: Pixels,
-    cell: Size<Pixels>,
-}
-
-impl Look {
-    /// A row is as high as the font, times a number of at least 1.
-    pub fn new(font: Font, bold: FontWeight, size: f32, times: f32, cx: &App) -> Self {
-        let system = cx.text_system();
-        let (id, size) = (system.resolve_font(&font), px(size));
-        let height = system.ascent(id, size) + system.descent(id, size).abs();
-        Self {
-            cell: gpui::size(
-                system.layout_width(id, size, '0').max(px(1.)),
-                px((f32::from(height).ceil() * times).floor().max(1.)),
-            ),
-            font,
-            bold,
-            size,
-        }
-    }
-}
-
 struct Replies {
     input: mpsc::Sender<String>,
+    /// How many lines are kept above the screen.
+    history: usize,
+    /// How a program wants the cursor to look.
+    cursor: cursor::Wanted,
+    /// The bell rang since someone looked.
+    rang: bool,
     prompt: suggest::Prompt,
     marks: marks::Marks,
 }
 
 impl vt100::Callbacks for Replies {
+    fn audible_bell(&mut self, _: &mut Screen) {
+        self.rang = true;
+    }
+
     fn unhandled_osc(&mut self, screen: &mut Screen, params: &[&[u8]]) {
         // Rows count from the newest ones here, wherever someone scrolled to.
         let view = screen.scrollback();
@@ -101,8 +89,11 @@ impl vt100::Callbacks for Replies {
             && params == [&[3_u16]]
             && !screen.alternate_screen()
         {
-            buffer::forget(screen);
+            buffer::rebuild(screen, self.history, 0);
             self.marks.forgot = true;
+        } else if prefix == Some(b' ') && suffix == 'q' {
+            let number = params.first().and_then(|param| param.first());
+            self.cursor = cursor::wanted(number.copied().unwrap_or(0));
         }
     }
 }
@@ -382,6 +373,8 @@ pub enum Wish {
     Menu(Point<Pixels>),
     /// Never ask again before several lines are pasted.
     NoWarning,
+    /// The bell rang.
+    Ring,
 }
 impl gpui::EventEmitter<Wish> for Terminal {}
 
@@ -398,6 +391,7 @@ pub struct Terminal {
     scroll_remainder: f32,
     mouse: mouse::Mouse,
     options: Options,
+    blink: cursor::Blink,
     walk: marks::Walk,
     links: links::Links,
     suggest: suggest::Suggest,
@@ -468,7 +462,7 @@ impl Terminal {
         cx: &mut App,
     ) -> Entity<Self> {
         let font = gpui::font(cx.theme().mono_font_family.clone());
-        let look = Look::new(font, FontWeight::BOLD, 13., 1., cx);
+        let look = Look::new(font, FontWeight::BOLD, 13., 1., |_| Value::Null, cx);
         cx.new(|cx| {
             if let Some(changed) = changed {
                 Self::watch(changed, 0, cx);
@@ -492,6 +486,7 @@ impl Terminal {
                 scroll_remainder: 0.,
                 mouse: Default::default(),
                 options: Options::default(),
+                blink: Default::default(),
                 walk: Default::default(),
                 links: links::Links::default(),
                 find: None,
@@ -510,6 +505,7 @@ impl Terminal {
                         }
                         this.refresh_find(false, cx);
                         this.validate_suggestions(cx);
+                        this.ring(cx);
                         if !data.is_empty() && this.session.stream.enabled() {
                             cx.emit(TerminalEvent::ShellOutput(data));
                         }
@@ -668,12 +664,21 @@ impl Terminal {
     }
 
     pub fn set_options(&mut self, options: Options) {
+        self.buffer().keep(options.history);
         self.options = options;
+    }
+
+    /// Tell when a program rang the bell.
+    fn ring(&mut self, cx: &mut Context<Self>) {
+        if self.buffer().rang() {
+            cx.emit(Wish::Ring);
+        }
     }
 
     fn send(&mut self, text: String, cx: &mut Context<Self>) {
         self.dismiss_suggestions(cx);
         self.walk = Default::default();
+        self.blink.restart();
         self.buffer().typed(&text);
         if self.session.master.is_some() {
             if self.restart_dir.is_none() && !self.session.task {
@@ -713,26 +718,22 @@ impl Focusable for Terminal {
 impl Render for Terminal {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let closed = self.restart_dir.is_some() && self.session.child.is_none();
+        let cursor = self.cursor(window, cx).filter(|_| !closed);
         let parser = self.session.parser.lock().unwrap();
         let screen = parser.screen();
         let colors = cx.global::<crate::theme::Active>().terminal;
         let focused = self.focus.is_focused(window);
-        let show_cursor = !closed && !screen.hide_cursor() && screen.scrollback() == 0 && focused;
-        let cursor = show_cursor.then(|| screen.cursor_position());
         let active = self.links.hover.and_then(|at| self.links.at(screen, at));
         let picked = parser.picked();
         let marked = self.marked_row(&parser, cx);
-        let paint = Paint {
+        let paint = rows::Paint {
             colors,
             focused,
             cursor,
             link: active.map(|(_, span)| span),
             picked,
         };
-        let rows = (0..screen.size().0).map(|row| {
-            let row = self.render_row(screen, row, &paint);
-            div().h(self.look.cell.height).child(row)
-        });
+        let rows = self.rows(screen, &paint);
         let surface = div()
             .size_full()
             .overflow_hidden()
@@ -789,7 +790,15 @@ impl Render for Terminal {
                 MouseButton::Left,
                 cx.listener(|this, e, _, cx| this.release(e, cx)),
             )
-            .child(div().size_full().overflow_hidden().children(rows))
+            .child(
+                div().size_full().overflow_hidden().child(
+                    canvas(
+                        |_, _, _| (),
+                        move |bounds, _, w, cx| rows.paint(bounds.origin, w, cx),
+                    )
+                    .size_full(),
+                ),
+            )
             .children(marked)
             .children(self.follow_mouse(cx))
             .when(closed, |el| {
@@ -814,75 +823,6 @@ impl Render for Terminal {
             .on_action(
                 cx.listener(|this, _: &input::Search, w, cx| this.find_command("focusFind", w, cx)),
             )
-    }
-}
-
-/// What is drawn on top of the text.
-struct Paint<'a> {
-    colors: Colors,
-    focused: bool,
-    cursor: Option<Position>,
-    link: Option<&'a std::ops::RangeInclusive<Position>>,
-    picked: buffer::Picked,
-}
-
-impl Terminal {
-    fn render_row(&self, screen: &Screen, row: u16, paint: &Paint) -> StyledText {
-        let colors = &paint.colors;
-        let mut text = String::new();
-        let mut runs: Vec<(Range<usize>, HighlightStyle)> = Vec::new();
-        for col in 0..screen.size().1 {
-            let Some(cell) = screen.cell(row, col) else {
-                break;
-            };
-            if cell.is_wide_continuation() {
-                continue;
-            }
-            let start = text.len();
-            text.push_str(if cell.has_contents() {
-                cell.contents()
-            } else {
-                " "
-            });
-            let mut fg = colors.resolve(cell.fgcolor(), colors.fg, self.bright_bold && cell.bold());
-            let mut bg = colors.resolve(cell.bgcolor(), colors.bg, false);
-            if cell.inverse() {
-                std::mem::swap(&mut fg, &mut bg);
-            }
-            if paint.cursor == Some((row, col)) {
-                (fg, bg) = colors.cursor;
-            } else if paint.picked.contains(row, col) {
-                (fg, bg) = colors.selection(fg, bg, paint.focused);
-            } else if let Some(current) = self
-                .find
-                .as_ref()
-                .and_then(|f| f.highlight(screen, row, col))
-            {
-                (fg, bg) = colors.highlight(fg, bg, current);
-            }
-            let style = HighlightStyle {
-                color: Some(rgb(fg).into()),
-                background_color: (bg != colors.bg).then(|| rgb(bg).into()),
-                font_weight: cell.bold().then_some(self.look.bold),
-                font_style: cell.italic().then_some(FontStyle::Italic),
-                underline: (cell.underline()
-                    || paint.link.is_some_and(|span| span.contains(&(row, col))))
-                .then_some(UnderlineStyle {
-                    thickness: px(1.),
-                    ..Default::default()
-                }),
-                fade_out: cell.dim().then_some(0.45),
-                ..Default::default()
-            };
-            if let Some((range, previous)) = runs.last_mut()
-                && *previous == style
-            {
-                range.end = text.len();
-            } else {
-                runs.push((start..text.len(), style));
-            }
-        }
-        StyledText::new(text).with_highlights(runs)
     }
 }
 

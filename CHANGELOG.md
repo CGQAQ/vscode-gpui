@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.391.0
+
+The cursor of a terminal can be a block, a line or an underline, and it can blink. `terminal.integrated.cursorStyle`, `cursorWidth` and `cursorBlinking` decide. While you type somewhere else you still see it, as an outline or as `cursorStyleInactive` says. Programs such as Vim can choose their own shape.
+
+Text that is hard to read in a terminal becomes lighter or darker, as in VS Code. Set `terminal.integrated.minimumContrastRatio` to `1` to see the exact colors of the program.
+
+Letters in terminals stay in their columns, whatever font you use. `terminal.integrated.letterSpacing` puts more or less space between them.
+
+A terminal keeps 1,000 lines now, like VS Code. It was 3,000. `terminal.integrated.scrollback` changes the number, also in open terminals.
+
+With `terminal.integrated.enableVisualBell`, a bell appears beside the name of a terminal that rings, for as long as `bellDuration` says. The [terminal guide](docs/terminal.md#change-how-it-looks) has the details.
+
 ## 0.390.0
 
 The Problems view can show a table with one row per problem. Click a column to sort by it. The button in the view changes between the tree and the table, and `problems.defaultViewMode` sets how it starts.
