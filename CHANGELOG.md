@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.378.0
+
+Notebooks now work with the keyboard as in VS Code. Enter edits a cell, and Escape goes back to the list of cells. Up and Down move through the list, and out of a cell's text at its first and last line.
+
+Ctrl+Enter runs a cell, Shift+Enter runs it and goes on to the next one, and Alt+Enter also inserts a new one. Y and M change a cell to code or Markdown, and D D deletes it. More commands run the cells above or below, or a whole section.
+
+Cells can be copied, cut, pasted, moved, split and joined, also several at once. Undo takes back each of these steps, and the outputs come back with the cells.
+
+Markdown cells show their text formatted until you edit them. A heading starts a section that you can fold.
+
+Collapse the text or the output of a cell, clear outputs, or show line numbers. A long output shows its first and last lines, with links to scroll through it or open it as a file.
+
+Your own keys can use the commands and conditions of VS Code, such as `notebookEditorFocused` and `notebookCellType`. The [guide to notebooks](docs/notebooks.md) lists the keys and the new `notebook.*` settings.
+
 ## 0.377.0
 
 Several definitions, references or implementations now open below the line instead of in a list at the top of the window. The view shows a file on the left and all places on the right. Move through the list with the arrow keys, press Enter to go to a place, and Escape to close the view. Drag its edges to change its size.

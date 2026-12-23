@@ -148,7 +148,7 @@ impl Workbench {
     }
 
     /// The user no longer wants to be asked.
-    pub(super) fn remember_answer(&mut self, key: &str, cx: &mut Context<Self>) {
+    pub(in crate::workbench) fn remember_answer(&mut self, key: &str, cx: &mut Context<Self>) {
         if let Err(error) = self.write_preference(false, key, json!(false), cx) {
             self.message("warn", format!("Could not save the choice. {error:#}"), cx);
         }

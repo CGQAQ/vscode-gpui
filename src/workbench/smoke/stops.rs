@@ -257,6 +257,8 @@ pub(super) async fn exercise(
             .unwrap();
         window.update(cx, |_, w, cx| w.draw(cx).clear(cx)).unwrap();
     };
+    // Places are only known once the new window has drawn its text.
+    window.update(cx, |_, w, cx| w.draw(cx).clear(cx)).unwrap();
     let at = input.read_with(cx, |state, _| spot(state, 7));
     for event in [over(at, false), down(at, none), up(at, none)] {
         dispatch(cx, event);

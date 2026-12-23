@@ -48,7 +48,7 @@ fn chord(key: &str) -> Option<String> {
     (!strokes.is_empty()).then(|| strokes.join(" "))
 }
 
-pub(super) fn native_keys(key: &str, os: OperatingSystem) -> String {
+pub(in crate::workbench) fn native_keys(key: &str, os: OperatingSystem) -> String {
     if os == OperatingSystem::Mac {
         key.to_owned()
     } else {
@@ -196,6 +196,7 @@ pub(in crate::workbench) struct Keys {
     terminal_editor: bool,
     terminal_editor_focus: bool,
     quick: quick_access::keys::Context,
+    notebook: Option<notebook::State>,
 }
 
 impl Keys {
@@ -208,13 +209,23 @@ impl Keys {
             _ => None,
         };
         let path = doc.and_then(|d| d.path.as_deref());
+        let mut notebook = wb.notebook_state(window, cx);
+        let book = match tab {
+            Some(Tab::Notebook(book)) => book.path.as_deref(),
+            _ => None,
+        };
+        if let Some(state) = &mut notebook {
+            state.view_type = normalized(&state.view_type);
+        }
         Self {
             quick: wb.quick_context(cx),
             focus,
             lang: doc
                 .map(|d| normalized(d.language()))
-                .or_else(|| provider.map(|d| normalized(&d.language))),
+                .or_else(|| provider.map(|d| normalized(&d.language)))
+                .or_else(|| notebook.as_ref().map(|s| normalized(&s.language))),
             extension: path
+                .or(book)
                 .or_else(|| provider.map(|d| Path::new(&d.title)))
                 .and_then(Path::extension)
                 .map(|ext| normalized(&format!(".{}", ext.to_string_lossy()))),
@@ -226,13 +237,15 @@ impl Keys {
                         .map(|(s, _)| normalized(s))
                 }),
             readonly: provider.is_some_and(|doc| !doc.writable) || wb.active_readonly().is_some(),
-            selection: state.is_some_and(|s| !s.selected_range().is_empty()),
+            selection: state.is_some_and(|s| !s.selected_range().is_empty())
+                || notebook.as_ref().is_some_and(|s| s.selection),
             tab_moves: wb.tab_focus.on,
             columns: tab
                 .and_then(Tab::editor)
                 .is_some_and(|editor| wb.selects_columns(editor)),
             swapped: wb.adds_with_secondary(),
-            multiple: state.is_some_and(|s| s.selections().len() > 1),
+            multiple: state.is_some_and(|s| s.selections().len() > 1)
+                || notebook.as_ref().is_some_and(|s| s.cursors),
             anchor: tab
                 .and_then(Tab::editor)
                 .is_some_and(|editor| wb.selection_anchor(editor).is_some()),
@@ -289,6 +302,7 @@ impl Keys {
             debug_console: wb.console_focused(window, cx),
             terminal_editor: matches!(tab, Some(Tab::Terminal(_))),
             terminal_editor_focus: matches!(tab,Some(Tab::Terminal(page)) if wb.editor_terminal(page).is_some_and(|t| t.focus_handle(cx).is_focused(window))),
+            notebook,
         }
     }
 
@@ -305,7 +319,14 @@ impl Keys {
         if let Some((_, value)) = self.offers.iter().find(|(name, _)| *name == key) {
             return Some(value);
         }
+        if let Some(value) = notebook::State::get(self.notebook.as_ref(), key) {
+            return Some(value);
+        }
         let yes = match key {
+            // Dots are written like this in conditions, see `normalized`.
+            "activeEditor" if self.notebook.is_some() => {
+                return Some("workbench_dot_editor_dot_notebook");
+            }
             "editorFocus" | "editorTextFocus" => self.focus == 0,
             "inputFocus" | "textInputFocus" => {
                 self.focus <= 1 || self.debug_console || self.quick.open()
@@ -322,7 +343,7 @@ impl Keys {
             "editorHasMultipleSelections" => self.multiple,
             "selectionAnchorSet" => self.anchor,
             "LinkedEditingInputVisible" => self.linked,
-            "editorIsOpen" => self.scheme.is_some() || self.diff,
+            "editorIsOpen" => self.scheme.is_some() || self.diff || self.notebook.is_some(),
             "editorReadonly" | "activeEditorIsReadonly" => self.diff || self.readonly,
             "activeEditorCanToggleReadonly" => self.scheme.as_deref() == Some("file"),
             "isInDiffEditor" => self.diff,
@@ -488,6 +509,22 @@ impl Bindings {
         })
     }
 
+    /// Whether a rule removes this key, which can be a sequence, from this
+    /// command.
+    pub(super) fn takes_away_all(
+        &self,
+        ctx: &Keys,
+        id: &str,
+        strokes: &[KeybindingKeystroke],
+    ) -> bool {
+        self.0.iter().any(|r| {
+            r.remove
+                && canonical(&r.shortcut.binding.id) == canonical(id)
+                && r.shortcut.strokes == strokes
+                && r.applies(ctx)
+        })
+    }
+
     pub(super) fn blocked(
         &self,
         ctx: &Keys,
@@ -517,10 +554,14 @@ impl Bindings {
 
 pub(in crate::workbench) fn alias(id: &str) -> Option<&'static str> {
     Some(match id {
+        "addCode" => "notebook.cell.insertCodeCellBelow",
+        "addMarkdown" => "notebook.cell.insertMarkdownCellBelow",
+        "deleteCell" => "notebook.cell.delete",
         id if browsers::handles(id)
             || panel_position::handles(id)
             || arrangement::handles(id)
-            || detached::handles(id) =>
+            || detached::handles(id)
+            || notebook::handles(id) =>
         {
             return COMMANDS
                 .iter()

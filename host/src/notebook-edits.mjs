@@ -81,7 +81,10 @@ function prepare(book, edits, { clean, toModel, cellPreview, renderers, budget }
       for (const [index, value] of metadata) book.cells[index].metadata = value;
       if (documentMetadata) book.metadata = documentMetadata;
       for (const { index, count, cells } of ranges.reverse()) {
-        for (const removed of book.cells.splice(index, count, ...cells)) renderers.clear(book, removed.handle);
+        for (const removed of book.cells.splice(index, count, ...cells)) {
+          renderers.clear(book, removed.handle);
+          book.retired.set(removed.handle, removed);
+        }
       }
       for (const [token, slot] of staged.renderers) {
         if (slot.handle >= book.nextHandle) book.renderers.set(token, slot);

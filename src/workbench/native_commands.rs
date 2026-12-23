@@ -51,6 +51,9 @@ impl Workbench {
                 self.lookalike_command(id, arg, w, cx);
                 return true;
             }
+            id if notebook::handles(id) && arg.is_object() => {
+                return self.cell_call(id, arg, w, cx);
+            }
             id if editor_walk::handles(id) => {
                 self.walk_editors(id, arg, w, cx);
                 return true;
@@ -169,6 +172,8 @@ mod tests {
         }
         // Approvals, ports, profiles and quitting stay in the user's hands.
         for id in ids {
+            // Leaving the text of a cell is not quitting the app.
+            let id = id.replace("quitEdit", "");
             assert!(!id.contains("trust") && !id.contains("quit") && !id.contains("Port"));
             assert!(!id.starts_with("codeGPUI."));
         }

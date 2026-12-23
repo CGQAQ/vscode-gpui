@@ -183,6 +183,7 @@ fn main() -> Result<()> {
                 };
                 bind(&key, id, Some("CodeTextEditor > Input"), cx);
             }
+            workbench::bind_notebook_keys(cx);
             for (id, key) in workbench::selecting::COLUMN_KEYS {
                 bind(key, id, Some("ColumnSelection > Input"), cx);
             }

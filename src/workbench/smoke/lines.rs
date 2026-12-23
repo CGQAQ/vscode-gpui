@@ -448,6 +448,7 @@ pub(super) async fn exercise(
     };
     wait_for!(|app: &Workbench, _: &App| cell(app).is_some());
     draw(cx, "");
+    run(cx, "notebook.cell.edit");
     draw(cx, "lines-cell");
     let place = view.read_with(cx, |app, cx| cell(app).unwrap().read(cx).input_bounds());
     assert!(count(cx, place, FRAME) > 200 && count(cx, place, CARET) > 15);

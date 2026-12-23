@@ -142,7 +142,8 @@ test('native New Notebook opens a clean editor and Save All can cancel an untitl
   assert.equal(event.op, 'opened');
   assert.equal(event.dirty, false);
   assert.deepEqual(event.cells, []);
-  h.send({ type: 'notebook', op: 'insert', id: event.id, handle: 0, index: 0, language: 'plaintext', text: 'new' });
+  h.send({ type: 'notebook', op: 'arrange', id: event.id, order: [0],
+    cells: [{ handle: 0, language: 'plaintext', markup: false, text: 'new' }] });
   run('saveAll');
   const prompt = await h.next('saveAsRequest');
   assert.equal(prompt.target.id, event.id);

@@ -88,10 +88,10 @@ test('execution state and output menus follow the target even for a non-focused 
 
 test('cell commands reject removed handles and stale positions after a splice', async t => {
   const { h, menu, send, click, until } = await open(t);
-  send('remove', { handles: [1] });
+  send('arrange', { order: [0, 2, 3], cells: [] });
   const removed = await until(n => n.cells.rows.length === 3);
   assert.deepEqual(removed.cells.rows.map(r => r[0]), [0, 2, 3]);
-  send('insert', { index: 2, handle: 4, language: 'plaintext', markup: false });
+  send('arrange', { order: [0, 2, 4, 3], cells: [{ handle: 4, language: 'plaintext', markup: false, text: '' }] });
   const inserted = await until(n => n.cells.rows.length === 4);
   click('code', 1, menu);
   click('code', 1, inserted);

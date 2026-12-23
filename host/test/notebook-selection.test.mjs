@@ -79,7 +79,7 @@ test('removing noncontiguous cells uses one original-index edit and stale kernel
   await h.message();
   send('run', { handles: [1, 2, 4] });
   const pick = await h.next('pick');
-  send('remove', { handles: [3, 0, 4] });
+  send('arrange', { order: [1, 2], cells: [] });
   send('select', { selections: [{ start: 0, end: 1 }] });
   h.result(pick, pick.items.find(i => i.label === 'Inspect Batch').handle);
   inspect('read');

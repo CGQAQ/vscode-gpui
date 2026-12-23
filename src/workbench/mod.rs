@@ -95,6 +95,7 @@ mod quick_input;
 mod readonly;
 pub use completions::keys::trigger_keys;
 pub(crate) use diff::commands::key_context as diff_key_context;
+pub use notebook::bind as bind_notebook_keys;
 pub use readonly::Reason as ReadonlyReason;
 mod recent;
 mod reload;
@@ -2863,10 +2864,241 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     ("notebook.openVariablesView", "Notebook: Show Variables", ""),
-    ("runCell", "Notebook: Run Selected Cells", ""),
-    ("addCode", "Notebook: Insert Code Cell Below", ""),
-    ("addMarkdown", "Notebook: Insert Markdown Cell Below", ""),
-    ("deleteCell", "Notebook: Delete Selected Cells", ""),
+    ("runCell", "Notebook: Run or Stop Selected Cells", ""),
+    ("notebook.cell.edit", "Notebook: Edit Cell", ""),
+    ("notebook.cell.quitEdit", "Notebook: Stop Editing Cell", ""),
+    (
+        "notebook.quitEditAllCells",
+        "Notebook: Stop Editing All Cells",
+        "",
+    ),
+    ("notebook.cell.execute", "Notebook: Execute Cell", ""),
+    (
+        "notebook.cell.executeAndFocusContainer",
+        "Notebook: Execute Cell and Focus Container",
+        "",
+    ),
+    (
+        "notebook.cell.executeAndSelectBelow",
+        "Notebook: Execute Notebook Cell and Select Below",
+        "",
+    ),
+    (
+        "notebook.cell.executeAndInsertBelow",
+        "Notebook: Execute Notebook Cell and Insert Below",
+        "",
+    ),
+    (
+        "notebook.cell.executeCellsAbove",
+        "Notebook: Execute Above Cells",
+        "",
+    ),
+    (
+        "notebook.cell.executeCellAndBelow",
+        "Notebook: Execute Cell and Below",
+        "",
+    ),
+    (
+        "notebook.section.runCells",
+        "Notebook: Run Cells In Section",
+        "",
+    ),
+    ("notebook.execute", "Notebook: Run All", ""),
+    (
+        "notebook.renderAllMarkdownCells",
+        "Notebook: Render All Markdown Cells",
+        "",
+    ),
+    (
+        "notebook.cell.cancelExecution",
+        "Notebook: Stop Cell Execution",
+        "",
+    ),
+    ("notebook.cancelExecution", "Notebook: Stop Execution", ""),
+    (
+        "notebook.revealRunningCell",
+        "Notebook: Go to Running Cell",
+        "",
+    ),
+    (
+        "notebook.revealLastFailedCell",
+        "Notebook: Go to Most Recently Failed Cell",
+        "",
+    ),
+    (
+        "notebook.cell.insertCodeCellAbove",
+        "Notebook: Insert Code Cell Above",
+        "",
+    ),
+    (
+        "notebook.cell.insertCodeCellBelow",
+        "Notebook: Insert Code Cell Below",
+        "",
+    ),
+    (
+        "notebook.cell.insertCodeCellAboveAndFocusContainer",
+        "Notebook: Insert Code Cell Above and Focus Container",
+        "",
+    ),
+    (
+        "notebook.cell.insertCodeCellBelowAndFocusContainer",
+        "Notebook: Insert Code Cell Below and Focus Container",
+        "",
+    ),
+    (
+        "notebook.cell.insertCodeCellAtTop",
+        "Notebook: Add Code Cell At Top",
+        "",
+    ),
+    (
+        "notebook.cell.insertMarkdownCellAbove",
+        "Notebook: Insert Markdown Cell Above",
+        "",
+    ),
+    (
+        "notebook.cell.insertMarkdownCellBelow",
+        "Notebook: Insert Markdown Cell Below",
+        "",
+    ),
+    (
+        "notebook.cell.insertMarkdownCellAtTop",
+        "Notebook: Add Markdown Cell At Top",
+        "",
+    ),
+    ("notebook.cell.delete", "Notebook: Delete Cell", ""),
+    ("notebook.cell.copy", "Notebook: Copy Cell", ""),
+    ("notebook.cell.cut", "Notebook: Cut Cell", ""),
+    ("notebook.cell.paste", "Notebook: Paste Cell", ""),
+    ("notebook.cell.pasteAbove", "Notebook: Paste Cell Above", ""),
+    ("notebook.cell.copyUp", "Notebook: Copy Cell Up", ""),
+    ("notebook.cell.copyDown", "Notebook: Copy Cell Down", ""),
+    ("notebook.cell.moveUp", "Notebook: Move Cell Up", ""),
+    ("notebook.cell.moveDown", "Notebook: Move Cell Down", ""),
+    ("notebook.cell.split", "Notebook: Split Cell", ""),
+    (
+        "notebook.cell.joinAbove",
+        "Notebook: Join With Previous Cell",
+        "",
+    ),
+    (
+        "notebook.cell.joinBelow",
+        "Notebook: Join With Next Cell",
+        "",
+    ),
+    (
+        "notebook.cell.joinSelected",
+        "Notebook: Join Selected Cells",
+        "",
+    ),
+    (
+        "notebook.cell.changeToCode",
+        "Notebook: Change Cell to Code",
+        "",
+    ),
+    (
+        "notebook.cell.changeToMarkdown",
+        "Notebook: Change Cell to Markdown",
+        "",
+    ),
+    (
+        "notebook.cell.changeLanguage",
+        "Notebook: Change Cell Language",
+        "",
+    ),
+    (
+        "notebook.cell.clearOutputs",
+        "Notebook: Clear Cell Outputs",
+        "",
+    ),
+    (
+        "notebook.clearAllCellsOutputs",
+        "Notebook: Clear All Outputs",
+        "",
+    ),
+    (
+        "notebook.cell.collapseCellInput",
+        "Notebook: Collapse Cell Input",
+        "",
+    ),
+    (
+        "notebook.cell.expandCellInput",
+        "Notebook: Expand Cell Input",
+        "",
+    ),
+    (
+        "notebook.cell.collapseCellOutput",
+        "Notebook: Collapse Cell Output",
+        "",
+    ),
+    (
+        "notebook.cell.expandCellOutput",
+        "Notebook: Expand Cell Output",
+        "",
+    ),
+    (
+        "notebook.cell.collapseAllCellInputs",
+        "Notebook: Collapse All Cell Inputs",
+        "",
+    ),
+    (
+        "notebook.cell.expandAllCellInputs",
+        "Notebook: Expand All Cell Inputs",
+        "",
+    ),
+    (
+        "notebook.cell.collapseAllCellOutputs",
+        "Notebook: Collapse All Cell Outputs",
+        "",
+    ),
+    (
+        "notebook.cell.expandAllCellOutputs",
+        "Notebook: Expand All Cell Outputs",
+        "",
+    ),
+    (
+        "notebook.cell.toggleOutputs",
+        "Notebook: Toggle Outputs",
+        "",
+    ),
+    (
+        "notebook.cell.toggleOutputScrolling",
+        "Notebook: Toggle Scroll Cell Output",
+        "",
+    ),
+    (
+        "notebook.cell.toggleLineNumbers",
+        "Notebook: Show Cell Line Numbers",
+        "",
+    ),
+    (
+        "notebook.toggleLineNumbers",
+        "Notebook: Toggle Notebook Line Numbers",
+        "",
+    ),
+    (
+        "notebook.toggleCellToolbarPosition",
+        "Notebook: Toggle Cell Toolbar Position",
+        "",
+    ),
+    (
+        "notebook.focusNextEditor",
+        "Notebook: Focus Next Cell Editor",
+        "",
+    ),
+    (
+        "notebook.focusPreviousEditor",
+        "Notebook: Focus Previous Cell Editor",
+        "",
+    ),
+    ("notebook.focusTop", "Notebook: Focus First Cell", ""),
+    ("notebook.focusBottom", "Notebook: Focus Last Cell", ""),
+    (
+        "notebook.centerActiveCell",
+        "Notebook: Center Active Cell",
+        "",
+    ),
+    ("notebook.fold", "Notebook: Fold Cell", ""),
+    ("notebook.unfold", "Notebook: Unfold Cell", ""),
     ("workbench.view.testing", "View: Show Testing", ""),
     ("testing.runAll", "Test: Run All Tests", ""),
     ("testing.debugAll", "Test: Debug All Tests", ""),
@@ -3298,6 +3530,8 @@ pub struct Workbench {
     motion: scrolling::Motion,
     // Set while the workbench itself sends a key to an editor.
     sends_key: std::rc::Rc<std::cell::Cell<bool>>,
+    /// Cells of a notebook that can be pasted.
+    copied_cells: notebook::Copied,
     problems: Vec<host::Problem>,
     /// Unused and outdated code. The editor shows it, but no list does.
     quiet_problems: Vec<host::Problem>,
@@ -3506,6 +3740,7 @@ impl Workbench {
             motion: Default::default(),
             line_break: None,
             sends_key: Default::default(),
+            copied_cells: Default::default(),
             problems: vec![],
             quiet_problems: vec![],
             problem_view: problems::Panel::new(window, cx),
@@ -3794,17 +4029,11 @@ impl Workbench {
                 self.smart_select(cmd.0 == "shrinkSelection", cx)
             }
             "new" => self.new_file(window, cx),
-            "newNotebook"
-            | "openNotebook"
-            | "asNotebook"
-            | "runCell"
-            | "addCode"
-            | "addMarkdown"
-            | "deleteCell"
-            | "selectAllCells"
-            | "notebook.selectKernel"
-            | "notebook.interruptExecution"
-            | "notebook.openVariablesView" => self.notebook_command(cmd.0, window, cx),
+            "newNotebook" | "openNotebook" | "asNotebook" | "runCell" | "addCode"
+            | "addMarkdown" | "deleteCell" | "selectAllCells" => {
+                self.notebook_command(cmd.0, window, cx)
+            }
+            id if notebook::handles(id) => self.notebook_command(id, window, cx),
             "saveWorkspaceAs" => self.save_project_as(self.workspace.project.clone(), window, cx),
             "open" | "openEncoding" | "folder" | "addFolder" | "openWorkspace" | "load"
             | "vsix" | "install" => self.prompt(cmd.0, window, cx),

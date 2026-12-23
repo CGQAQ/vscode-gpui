@@ -360,6 +360,31 @@ test('settings for definitions and the peek view have the defaults of VS Code an
   await h.stop();
 });
 
+test('notebook settings have the defaults of VS Code', async t => {
+  const expected = {
+    lineNumbers: 'off', insertToolbarLocation: 'both', globalToolbar: true, cellToolbarLocation: { default: 'right' },
+    consolidatedRunButton: false, 'navigation.allowNavigateToSurroundingCells': true,
+    'scrolling.revealNextCellOnExecute': 'fullCell', 'output.textLineLimit': 30, 'output.scrolling': false,
+    'output.wordWrap': false, confirmDeleteRunningCell: true,
+  };
+  const p = project(t);
+  mkdirSync(join(p.root, '.vscode'));
+  writeFileSync(join(p.root, '.vscode', 'settings.json'), JSON.stringify({
+    'notebook.lineNumbers': 'on', 'notebook.cellToolbarLocation': { 'jupyter-notebook': 'left' },
+  }));
+  writeFileSync(join(p.dir, 'names.json'), JSON.stringify(Object.keys(expected)));
+  const h = await run(t, p, async context => {
+    const names = require(context.asAbsolutePath('names.json'));
+    const config = v.workspace.getConfiguration('notebook');
+    const defaults = Object.fromEntries(names.map(name => [name, config.inspect(name).defaultValue]));
+    const now = [config.get('lineNumbers'), config.get('cellToolbarLocation')];
+    await v.window.showInformationMessage(JSON.stringify({ defaults, now }));
+  });
+  const now = ['on', { default: 'right', 'jupyter-notebook': 'left' }];
+  assert.deepEqual(await h.message(), { defaults: expected, now });
+  await h.stop();
+});
+
 test('whitespace commands await native settings writes and propagate failed updates', async t => {
   const h = await run(t, project(t), async () => {
     const config = v.workspace.getConfiguration('editor');

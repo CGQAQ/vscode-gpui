@@ -11,7 +11,7 @@ cargo run --locked -- "$scratch" "$scratch/notes.gpnb" --extension examples/note
 ```
 
 1. Run **Notebook: Reopen Active File as Notebook** in the command palette. For a binary format, use **Notebook: Open Notebook…** instead of opening it as text.
-2. Edit the code cell and press **Shift+Enter** or click **Run**. If more than one compatible controller is available, select a kernel. **Stop** forwards cancellation to the controller.
+2. Select the code cell, press **Enter** to edit it, and press **Shift+Enter** or click **Run**. If more than one compatible controller is available, select a kernel. **Stop** forwards cancellation to the controller.
 3. Use **+ Code** or **+ Markdown** to insert a cell below the current cell. **Delete** removes a cell. **⌘S** saves through the extension serializer. The editor checks for external modifications before replacing the file.
 4. Choose **File → Save As…** and give the copy a new name matching the same notebook type, such as `results.gpnb`. The copy takes the original tab’s place and keeps the selected cell ranges. Subsequent saves update the copy. The original file remains unchanged.
 
@@ -25,7 +25,7 @@ Only run code with a kernel and workspace you trust. The app does not execute ce
 
 GPUI owns the tab, cell editors, selection and output previews. Code - OSS supplies notebook documents, cell text documents, change events, serializers, kernel associations and execution events. Native edits go to the host in order. A late save response cannot clear new edits. The host retains metadata and binary output items for serialization and respects transient fields.
 
-This implementation handles local files up to 16 MiB, using the first matching contributed filename selector. Previews show plain text, streams, error and JSON output up to 64 KiB per cell. The first 32 outputs per cell can show a static PNG or JPEG (up to 1 MiB and 2,097,152 pixels per image) or styled Markdown (up to 16 KiB). Preview decoding runs off the UI thread and shares a pixel budget across the notebook. The editor falls back to text or a MIME placeholder when no supported representation fits. Native previews do not execute scripts or fetch remote images. Markdown cells are editable source.
+This implementation handles local files up to 16 MiB, using the first matching contributed filename selector. Previews show plain text, streams, error and JSON output up to 64 KiB per cell. The first 32 outputs per cell can show a static PNG or JPEG (up to 1 MiB and 2,097,152 pixels per image) or styled Markdown (up to 16 KiB). Preview decoding runs off the UI thread and shares a pixel budget across the notebook. The editor falls back to text or a MIME placeholder when no supported representation fits. Native previews do not execute scripts or fetch remote images.
 
 ## Editor groups
 
@@ -53,9 +53,65 @@ Set `notebook.showCellStatusBar` to `visible` (default), `hidden` or `visibleAft
 
 Click a cell heading to select it. Shift-click another heading to extend the selection. Use ⌘-click on macOS or Ctrl-click on Windows to toggle individual cells. Combine the modifier with Shift to add a range. **Select All** selects the entire notebook.
 
-Press **Shift+Enter** or click **Run Selected** to send the selected code cells to one compatible kernel, once each in document order. Markdown cells are skipped. **Stop Selected** forwards cancellation for running cells in the selection. **Delete Selected** removes all selected cells, including Markdown cells. Finish composing text and stop running cells before deleting them.
+Press **Ctrl+Enter** or click **Run Selected** to send the selected code cells to one compatible kernel, once each in document order. Markdown cells are skipped. **Stop Selected** forwards cancellation for running cells in the selection. **Delete Selected** removes all selected cells, including Markdown cells. The app asks before it deletes a cell that runs.
 
 Extensions can use `NotebookEditor.selections` and `window.onDidChangeNotebookEditorSelection` with multiple ranges. End indexes are exclusive. Inserting or removing other cells keeps surviving selected cells selected, even when that splits a range.
+
+## Work with the keyboard
+
+A notebook has two modes. In the list you select whole cells, and letters are commands. In the text of a cell you type. A notebook opens in the list. The app uses the commands, keys and conditions of VS Code.
+
+| Key | In the list | In the text of a cell |
+| --- | --- | --- |
+| **Enter** | Edit the cell | Type a line break |
+| **Escape** | Select one cell instead of several | Go back to the list |
+| **Up**, **Down** | Select the cell above or below | At the first or last line, go on to the next cell |
+| **Shift+Up**, **Shift+Down** | Select several cells | Select text |
+| **Ctrl+Home**, **Ctrl+End** (⌘↑, ⌘↓) | First or last cell | Start or end of the text |
+| **Ctrl+Enter** | Run the selected cells | Run the cell |
+| **Shift+Enter** | Run, then select the next cell | Same |
+| **Alt+Enter** | Run, then insert a cell below | Same |
+| **Y**, **M** | Change to code or Markdown | |
+| **D D**, **Delete** (⌘⌫) | Delete | |
+| **Ctrl+C**, **X**, **V**, **Ctrl+Shift+V** (⌘) | Copy, cut, paste below, paste above | Copy, cut and paste text |
+| **Ctrl+Z**, **Ctrl+Y** (⌘Z, ⇧⌘Z) | Undo or redo a change to the cells | Undo or redo typing |
+| **Alt+Up**, **Alt+Down** | Move the cell | Move lines |
+| **Shift+Alt+Up**, **Shift+Alt+Down** | Copy the cell | Copy lines |
+| **Left**, **Right** | Fold or unfold a section | |
+| **Ctrl+K Ctrl+C** (⌘) | Collapse or expand the text | Comment |
+| **Ctrl+K T**, **Ctrl+K Y** (⌘) | Collapse the output, or make it scroll | |
+| **Alt+Delete** | Clear the output | |
+| **Ctrl+K Ctrl+Shift+\\** (⌘) | | Split the cell at each cursor |
+
+With **Shift+Enter** on the last cell, a new one of the same kind appears. On Windows, **Ctrl+Alt+Enter** also runs a cell. On macOS, **⌘Enter** in the list inserts a code cell below, and **⇧⌘Enter** inserts one above. Elsewhere, **Ctrl+Shift+Enter** inserts one above.
+
+The other commands are in the command palette under **Notebook**. Among them are running the cells above or below, joining cells, going to the cell that runs or that failed last, and collapsing all texts or outputs. **Change Cell Language** also has the key **Ctrl+K M**. Right-click a cell heading for a menu.
+
+Joining and splitting are one step to undo, from the list or from the text. Undo in the list does not take back typing or a change of the language.
+
+## Markdown cells
+
+A Markdown cell shows its text formatted. Press **Enter** or double-click to edit it. **Escape** or **Ctrl+Enter** formats it again. Images and HTML are not shown. Links open in the browser if they start with `https`.
+
+A heading starts a section, which goes on to the next heading of the same or a higher level. Click the arrow beside the heading to fold the section. Copying, cutting and moving treat a folded section as one. Deleting a folded heading keeps the cells below it. Folded sections and collapsed cells are not saved with the notebook.
+
+## Settings
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `notebook.lineNumbers` | `off` | Line numbers in cells. **Show Cell Line Numbers** changes one cell. |
+| `notebook.insertToolbarLocation` | `both` | Where the buttons that insert cells are: `betweenCells`, `notebookToolbar`, `both` or `hidden` |
+| `notebook.globalToolbar` | `true` | The toolbar above the cells. Without it, its actions are only in the command palette. |
+| `notebook.cellToolbarLocation` | `{"default": "right"}` | Where the buttons of a cell are: `left`, `right` or `hidden`. A notebook type can have its own place. |
+| `notebook.consolidatedRunButton` | `false` | Put the commands that run the cells above or below in a menu beside **Run** |
+| `notebook.navigation.allowNavigateToSurroundingCells` | `true` | **Up** and **Down** leave the text of a cell |
+| `notebook.scrolling.revealNextCellOnExecute` | `fullCell` | How far **Shift+Enter** scrolls: `fullCell`, `firstLine` or `none` |
+| `notebook.output.textLineLimit` | `30` | How many lines of a printed text to show |
+| `notebook.output.scrolling` | `false` | Show outputs in an area of that height that scrolls |
+| `notebook.output.wordWrap` | `false` | Wrap long lines of printed text |
+| `notebook.confirmDeleteRunningCell` | `true` | Ask before a running cell is deleted |
+
+A longer text shows its first and last lines, with links to scroll through all of it or to open it as a file.
 
 ## Extension edits
 

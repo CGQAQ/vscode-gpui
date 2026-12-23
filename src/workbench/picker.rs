@@ -891,7 +891,12 @@ impl Workbench {
             Picker::Breakpoint(edit) => self.submit_point(edit, &query, cx),
             Picker::Debug(input) => self.submit_debug_input(input, &query, cx),
             Picker::Modes(modes) => {
-                if let Some(id) = item.and_then(|i| modes.get(i)) {
+                let id = item.and_then(|i| modes.get(i));
+                if self.focused_cell().is_some() {
+                    if let Some(id) = id {
+                        self.set_cell_language(id.clone(), window, cx);
+                    }
+                } else if let Some(id) = id {
                     self.set_mode(self.active, id.clone(), true, cx);
                     self.start_script_host(window, cx);
                 }
@@ -1131,7 +1136,8 @@ pub(super) fn mode_name(id: &str) -> String {
 
 impl Workbench {
     pub(super) fn choose_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.tabs.get(self.active).and_then(Tab::doc).is_none() {
+        let tab = self.tabs.get(self.active);
+        if tab.and_then(Tab::doc).is_none() && self.focused_cell().is_none() {
             return;
         }
         let mut modes = self.modes.clone();

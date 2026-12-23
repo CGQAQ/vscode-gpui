@@ -35,8 +35,8 @@ test('Open a contributed notebook, change cells, execute a real controller and r
   assert.equal(book.cells[0].markup, true);
   assert.equal(book.cells[0].output, '[image/png]');
   send('focus');
-  send('insert', { index: 1, handle: 3, language: 'plaintext', markup: false });
-  send('remove', { handle: 2 });
+  send('arrange', { order: [0, 3, 1, 2], cells: [{ handle: 3, language: 'plaintext', markup: false, text: '' }] });
+  send('arrange', { order: [0, 3, 1], cells: [] });
   send('text', { handle: 3, text: '😀hello\nworld' });
   send('select', { index: 1 });
   send('run', { handle: 3 });

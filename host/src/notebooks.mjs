@@ -1,6 +1,7 @@
 // The extension host owns serializer and kernel implementations. Keep binary
 // output and metadata on this side of the pipe, including formats GPUI cannot draw.
 import { targetColumn } from './tabs.mjs';
+import { cellChanges } from './notebook-cells.mjs';
 import { notebookEdits } from './notebook-edits.mjs';
 import { cellTitle } from './notebook-menus.mjs';
 import { createNotebookKernels } from './notebook-kernels.mjs';
@@ -155,13 +156,15 @@ export function createNotebooks({ ext, execute, activate, send, request, saveAsP
     renderers.clear(book, cell.handle);
     return preview(cell.outputs, (entry, limit) => renderers.select(book, cell.handle, entry, limit), budget);
   }
-  function refreshPreloads(book) {
+  function showOutputs(book, cells, dirty) {
     const budget = { bytes: richBudget };
-    for (const cell of book.cells) {
-      if (!cell.outputs.length) continue;
+    for (const cell of cells) {
       notify(book, 'output', { handle: cell.handle, ...cellPreview(book, cell, budget),
-        running: !!cell.running, success: cell.internalMetadata?.lastRunSuccess, dirty: false });
+        running: !!cell.running, success: cell.internalMetadata?.lastRunSuccess, dirty });
     }
+  }
+  function refreshPreloads(book) {
+    showOutputs(book, book.cells.filter(cell => cell.outputs.length), false);
   }
   const delta = data => api.$acceptDocumentAndEditorsDelta(new Envelope(data));
   const byPath = path => path && [...books.values()].find(book => book.path === path && !book.closed);
@@ -197,16 +200,17 @@ export function createNotebooks({ ext, execute, activate, send, request, saveAsP
     return success == null ? 'idle' : success ? 'succeeded' : 'failed';
   }
 
-  function cellContext(uri, cell, focused) {
+  function cellContext({ uri, looks }, cell, focused) {
     const markup = cell?.cellKind === CellKind.Markup;
+    const { editing = false, input = false, output = false, lines = 'inherit' } = looks.get(cell?.handle) ?? {};
     return {
       notebookCellFocused: focused, notebookCellEditable: !!cell, notebookCellEditorFocused: focused,
-      notebookCellType: cell && (markup ? 'markup' : 'code'), notebookCellMarkdownEditMode: markup,
+      notebookCellType: cell && (markup ? 'markup' : 'code'), notebookCellMarkdownEditMode: markup && editing,
       // Avoid formatting every URI when none of the menu rules needs it.
       get notebookCellResource() { return cell && CellUri.generate(uri, cell.handle).toString(); },
       notebookCellExecuting: !!cell?.running, notebookCellHasOutputs: !markup && !!cell?.outputs.length,
-      notebookCellExecutionState: executionState(cell), notebookCellLineNumbers: 'inherit',
-      notebookCellInputIsCollapsed: false, notebookCellOutputIsCollapsed: false,
+      notebookCellExecutionState: executionState(cell), notebookCellLineNumbers: lines,
+      notebookCellInputIsCollapsed: input, notebookCellOutputIsCollapsed: output,
     };
   }
 
@@ -216,7 +220,7 @@ export function createNotebooks({ ext, execute, activate, send, request, saveAsP
     const cell = cells[selections[0]?.start];
     const kernel = kernels.get(active.kernel);
     const running = cells.some(c => c.running);
-    const cellKeys = target => Object.assign(cellContext(uri, target, target === cell),
+    const cellKeys = target => Object.assign(cellContext(active, target, target === cell),
       { editorLangId: target.language, resourceLangId: target.language });
     return { id, uri, cells, cellKeys, cellRevision: active.cellRevision, keys: {
       activeEditor: NOTEBOOK_EDITOR_ID, activeEditorIsDirty: dirty, editorIsOpen: true,
@@ -226,7 +230,7 @@ export function createNotebooks({ ext, execute, activate, send, request, saveAsP
       notebookKernel: kernel?.id ?? '', notebookKernelSelected: !!kernel,
       notebookKernelCount: runtime.matching(active).length,
       notebookInterruptibleKernel: !!kernel?.supportsInterrupt, kernelHasVariableProvider: !!kernel?.hasVariableProvider,
-      ...cellContext(uri, cell, !!cell),
+      ...cellContext(active, cell, !!cell),
     } };
   }
 
@@ -351,7 +355,7 @@ export function createNotebooks({ ext, execute, activate, send, request, saveAsP
 
   async function register({ uri, path, serializer, viewType, data, saved, cell, copy, dirty = false }) {
     const book = {
-      id: randomUUID(), uri, path, serializer, viewType, saved, renderers: new Map(),
+      id: randomUUID(), uri, path, serializer, viewType, saved, renderers: new Map(), retired: new Map(), looks: new Map(),
       versionId: 1, revision: 0, cellRevision: 0, dirty, metadata: data.metadata, nextHandle: data.cells.length,
       cells: data.cells.map((cell, handle) => ({ ...cell, handle, version: 1 })),
     };
@@ -514,40 +518,12 @@ export function createNotebooks({ ext, execute, activate, send, request, saveAsP
   }
 
   async function edit(book, event) {
-    const { handle, op, text, language, markup } = event;
-    if (op === 'remove') {
-      const removed = batch(book, event);
-      // The native editor has already removed these handles. If a kernel
-      // just started before the removal arrived, cancel it without leaving
-      // the two document models out of sync.
-      const running = removed.filter(({ cell }) => cell.running).map(({ cell }) => cell.handle);
-      if (running.length && book.kernel != null) dispatch(controllers.$cancelCells(book.kernel, book.uri, running));
-      // All changes refer to original indexes. The extension host replays
-      // them from the end, so emit them in ascending document order.
-      const changes = removed.map(({ index }) => [index, 1, []]);
-      for (const { cell } of removed) renderers.clear(book, cell.handle);
-      const handles = new Set(removed.map(({cell}) => cell.handle));
-      book.cells = book.cells.filter(cell => !handles.has(cell.handle));
-      book.cellRevision++;
-      book.revision++;
-      return changeModel(book, [{ kind: Change.ModelChange, changes }]);
-    }
-    const index = book.cells.findIndex(c => c.handle === handle);
-    if (op === 'insert') {
-      if (index !== -1) throw new Error('Duplicate notebook cell');
-      book.revision++;
-      book.nextHandle = Math.max(book.nextHandle, handle + 1);
-      const cell = { handle, cellKind: markup ? CellKind.Markup : CellKind.Code,
-        language, source: '', outputs: [], version: 1 };
-      book.cells.splice(event.index, 0, cell);
-      book.cellRevision++;
-      return changeModel(book, [{ kind: Change.ModelChange, changes: [[event.index, 0, [toModel(book, cell)]]] }]);
-    }
+    const index = book.cells.findIndex(c => c.handle === event.handle);
     if (index === -1) throw new Error('Unknown notebook cell');
     book.revision++;
     const cell = book.cells[index];
     const model = toModel(book, cell);
-    const next = text.replace(/\r\n|\r|\n/g, model.eol);
+    const next = event.text.replace(/\r\n|\r|\n/g, model.eol);
     const changes = [change(cell.source, next)];
     cell.source = next;
     await ext.ExtHostDocuments.$acceptModelChanged(model.uri,
@@ -564,6 +540,11 @@ export function createNotebooks({ ext, execute, activate, send, request, saveAsP
     }
     if (wanted.size || !targets.length) throw new Error('Unknown notebook cell');
     return targets;
+  }
+
+  function cancel(book, cells) {
+    const running = cells.filter(cell => cell.running).map(cell => cell.handle);
+    if (running.length && book.kernel != null) dispatch(controllers.$cancelCells(book.kernel, book.uri, running));
   }
 
   async function run(book, event) {
@@ -688,6 +669,7 @@ export function createNotebooks({ ext, execute, activate, send, request, saveAsP
     return book.cells.find(c => c.handle === cell.handle);
   }
 
+  const cells = cellChanges({ batch, cancel, changeModel, toModel, renderers, showOutputs, menusChanged });
   const applyEdits = notebookEdits({ status, byUri, request, selection, single, acceptSelections, documents, clean, toModel, cellPreview, renderers, richBudget });
   return {
     syncEditors, saveTarget: path => saveTarget(byPath(path)), activeContext, commands: runtime.commands,
@@ -736,20 +718,17 @@ export function createNotebooks({ ext, execute, activate, send, request, saveAsP
         case 'select':
           return acceptSelections(book, Array.isArray(event.selections)
             ? selection(book, event.selections) : single(book, event.index ?? 0));
-        case 'insert': case 'remove':
-          await edit(book, event);
-          return status.sync(book);
         case 'text': return edit(book, event);
         case 'selectKernel': return dispatch(runtime.select(book));
         case 'variables': return dispatch(runtime.variables(book));
         case 'interrupt': return dispatch(runtime.interrupt(book));
         case 'run': return dispatch(run(book, event));
         case 'cancel':
-          if (book.kernel != null) {
-            const handles = batch(book, event).filter(({ cell }) => cell.running).map(({ cell }) => cell.handle);
-            if (handles.length) dispatch(controllers.$cancelCells(book.kernel, book.uri, handles));
-          }
-          return;
+          return cancel(book, batch(book, event).map(({ cell }) => cell));
+        case 'arrange':
+          await cells.arrange(book, event);
+          return status.sync(book);
+        case 'copy': case 'clearOutputs': case 'language': case 'look': return cells[event.op](book, event);
         case 'saveAs':
           return dispatch(save(book, event).catch(error => notify(book, 'failed', { message: error.message })));
         case 'save':

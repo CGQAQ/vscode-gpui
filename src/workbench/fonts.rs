@@ -267,8 +267,7 @@ impl settings::Settings {
         }
     }
 
-    /// Formatted text that a notebook cell prints. Markdown cells show their
-    /// source.
+    /// Formatted text of Markdown cells and of what a notebook cell prints.
     pub(super) fn markup_font(&self, editor: typography::Metrics, cx: &App) -> Text {
         let size = size(self.get("notebook.markup.fontSize", ""), 1.);
         let size = size.unwrap_or((editor.font * 1.2).round());

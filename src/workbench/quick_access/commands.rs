@@ -81,6 +81,7 @@ impl Workbench {
         let mut entries = vec![];
         for (index, (id, title, key)) in COMMANDS.iter().enumerate() {
             if let Some(title) = self.palette_title(id, title, cx) {
+                let key = notebook::key_of(id, cx).unwrap_or(key);
                 let keys = self.palette_shortcut(id, key, cx);
                 entries.push(Entry {
                     index,
@@ -165,6 +166,7 @@ impl Workbench {
             || !self.comparison_available(id)
             || !self.sizing_available(id)
             || !self.layout_available(id)
+            || (notebook::handles(id) && !matches!(tab, Some(Tab::Notebook(_))))
             || (zen::command(id) && id != zen::TOGGLE && !self.zen_active());
         if hidden {
             return None;

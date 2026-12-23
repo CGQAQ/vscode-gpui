@@ -166,9 +166,14 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
       };
       if (tab) Object.assign(values, tabKeys(tab, resource));
       else if (book) {
-        Object.assign(values, book.keys);
+        // The keyboard is in the text of a cell, or in the list of cells.
+        const writes = !explorer && focus === 0;
+        Object.assign(values, book.keys, { notebookCellListFocused: true, notebookOutputFocused: false,
+          notebookCellEditorFocused: writes && book.keys.notebookCellFocused,
+          editorFocus: writes, editorTextFocus: writes, textInputFocus: writes || focus === 1, inputFocus: writes || focus === 1,
+          editorHasSelection: writes && !!(i & 1), editorHasMultipleSelections: writes && !!(i & 16) });
         if (explorer || focus === 1 || focus === 2) {
-          values.notebookEditorFocused = values.notebookCellFocused = values.notebookCellEditorFocused = false;
+          values.notebookEditorFocused = values.notebookCellListFocused = values.notebookCellFocused = values.notebookCellEditorFocused = false;
         }
       }
       return {

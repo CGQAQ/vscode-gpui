@@ -167,7 +167,7 @@ test('notebook comparisons use stable cell handles after a removal and reflect u
   writeFileSync(path, JSON.stringify({ cells: ['remove', 'before', 'after'].map(text => ({ text, language: 'plaintext' })) }));
   h.send({ type: 'notebook', op: 'open', path });
   const { event: { id } } = await h.next('notebook');
-  h.send({ type: 'notebook', op: 'remove', id, handle: 0 });
+  h.send({ type: 'notebook', op: 'arrange', id, order: [1, 2], cells: [] });
   assert.deepEqual(await diff({}, 'cells'), beforeToAfter);
   h.send({ type: 'notebook', op: 'text', id, handle: 2, text: 'before' });
   assert.deepEqual(await diff({}, 'cells'), { changes: [], complete: summary(true) });

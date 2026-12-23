@@ -16,7 +16,7 @@
     "submenus": [{ "id": "cells.tools", "label": "Cell Tools" }],
     "menus": {
       "notebook/cell/title": [
-        { "command": "cells.markup", "when": "notebookCellType == markup && notebookCellMarkdownEditMode && resourceExtname == .gpnb", "group": "inline@1" },
+        { "command": "cells.markup", "when": "notebookCellType == markup && !notebookCellMarkdownEditMode && resourceExtname == .gpnb", "group": "inline@1" },
         { "command": "cells.code", "when": "notebookCellType == code && notebookCellEditable && notebookType == gpui.text-notebook && editorLangId == plaintext", "group": "inline/inspect@1" },
         { "command": "cells.inactive", "when": "notebookType == other", "group": "inline" },
         { "submenu": "cells.tools", "when": "!cells.hidden", "group": "tools" }

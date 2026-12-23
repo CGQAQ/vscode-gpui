@@ -1,15 +1,32 @@
 //! The native tab owns text input and unsaved state. The extension host owns
 //! serializer data, binary outputs, and the association with the controller.
+mod arrange;
+mod commands;
+mod context;
+mod folding;
+mod keys;
+mod look;
+mod options;
+mod parts;
+mod preferences;
 mod preview;
 mod renderer;
 mod selection;
 mod status;
+mod text;
 use selection::Selection;
 mod view;
+pub(super) use commands::{Copied, handles};
+pub(super) use context::State;
+pub use keys::bind;
+pub(super) use keys::{Pressed, key_of, listed};
+pub(super) use preferences::preferences;
 
 use super::*;
 use crate::host::notebook::{Action, Cell as CellData, Edit, Kernel, NotebookEvent};
 use gpui::{App, ScrollHandle, Subscription};
+use gpui_kit::component::text::TextViewState;
+use std::collections::BTreeSet;
 
 struct Cell {
     handle: u64,
@@ -17,13 +34,20 @@ struct Cell {
     language: String,
     editor: Entity<EditorState>,
     sent: SharedString,
-    output: String,
+    output: SharedString,
     browsers: BTreeMap<usize, renderer::Browser>,
     rendered: Vec<preview::Output>,
     rendering: Option<Task<()>>,
     running: bool,
     success: Option<bool>,
     status: Option<Box<status::Bar>>,
+    look: look::Look,
+    /// What the host knows of the look.
+    told: look::Told,
+    /// The highest heading in a Markdown cell.
+    level: Option<u8>,
+    /// The parsed text of a Markdown cell, from when it was first shown.
+    formatted: std::cell::OnceCell<Entity<TextViewState>>,
     _subscriptions: [Subscription; 4],
 }
 
@@ -40,6 +64,14 @@ pub(super) struct Notebook {
     budget: preview::Budget,
     next_handle: u64,
     pub(super) selection: Selection,
+    /// The keyboard is in the list of cells or in the text of one.
+    list: Option<FocusHandle>,
+    in_text: bool,
+    folded: BTreeSet<u64>,
+    history: arrange::History,
+    /// Cells that undo can bring back.
+    retired: BTreeMap<u64, Cell>,
+    last_failed: Option<u64>,
     scroll: ScrollHandle,
     viewport: Option<std::ops::Range<usize>>,
     pub(super) revision: u64,
@@ -69,10 +101,11 @@ impl Notebook {
         window: &mut Window,
         cx: &mut Context<Workbench>,
     ) {
-        if let Some(cell) = self.cells.get(self.selection.focus) {
+        let cell = self.cells.get(self.selection.focus);
+        if let Some(cell) = cell.filter(|cell| self.in_text && cell.shows_text()) {
             window.focus(&cell.editor.focus_handle(cx), cx);
         } else {
-            window.focus(fallback, cx);
+            window.focus(self.list.as_ref().unwrap_or(fallback), cx);
         }
     }
 
@@ -185,24 +218,25 @@ impl Workbench {
         }
     }
 
-    fn make_cell(
-        data: CellData,
+    /// An editor for the text of a cell, with what follows its changes.
+    fn make_face(
+        (handle, markup, language): (u64, bool, &str),
+        text: String,
         tab_size: TabSize,
         id: &str,
-        budget: &preview::Budget,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Cell {
+    ) -> arrange::Face {
         let editor = cx.new(|cx| {
             EditorState::new(window, cx)
-                .language(document::highlighter(&data.language).to_owned())
+                .language(document::highlighter(language).to_owned())
                 .auto_close(false)
                 .tab_size(tab_size)
                 .line_number(false)
-                .soft_wrap(data.markup)
+                .soft_wrap(markup)
                 // A cell is as tall as its text.
                 .scroll_beyond_last_line(Some(0))
-                .default_value(data.text)
+                .default_value(text)
         });
         let (typing, edits) = auto_indent::Follower::attach(&editor, cx);
         let typed = typing.clone();
@@ -223,7 +257,7 @@ impl Workbench {
                         continue;
                     };
                     let handle = cell.handle;
-                    cell.sent = editor.read(cx).value();
+                    cell.set_text(editor.read(cx).value());
                     book.changed();
                     let event = json!({"type":"notebook","op":"text","id":book.id,"handle":handle,
                                    "text":editor.read(cx).value().as_ref()});
@@ -234,37 +268,78 @@ impl Workbench {
                 }
             },
         );
-        let handle = data.handle;
         let notebook = id.to_owned();
         let focus = cx.on_focus(&editor.focus_handle(cx), window, move |this, _, cx| {
-            if let Some(Tab::Notebook(book)) = this.tabs.get_mut(this.active)
-                && book.id == notebook
-                && let Some(index) = book.cells.iter().position(|cell| cell.handle == handle)
-                && book.selection.focus != index
-            {
-                book.selection = Selection::single(index, book.cells.len());
-                let event = book.selection_event();
-                this.send(event);
-                cx.notify();
-            }
+            this.enter_cell(&notebook, handle, cx);
         });
-        let mut cell = Cell {
-            handle,
-            markup: data.markup,
-            language: data.language,
+        arrange::Face {
             sent: editor.read(cx).value(),
             editor,
-            output: data.output,
+            subscriptions: [change, focus, edits, selection],
+        }
+    }
+
+    fn make_cell(
+        data: CellData,
+        tab_size: TabSize,
+        id: &str,
+        budget: &preview::Budget,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Cell {
+        let about = (data.handle, data.markup, data.language.as_str());
+        let face = Self::make_face(about, data.text, tab_size, id, window, cx);
+        let mut cell = Cell {
+            handle: data.handle,
+            markup: data.markup,
+            language: data.language,
+            level: None,
+            formatted: Default::default(),
+            sent: SharedString::default(),
+            editor: face.editor,
+            output: data.output.into(),
             browsers: BTreeMap::new(),
             rendered: Vec::new(),
             rendering: None,
             running: false,
             success: None,
             status: None,
-            _subscriptions: [change, focus, edits, selection],
+            look: look::Look::default(),
+            told: look::Told::default(),
+            _subscriptions: face.subscriptions,
         };
+        cell.set_text(face.sent);
         cell.update_previews(data.previews, id, budget, window, cx);
         cell
+    }
+
+    /// The text of a cell got the keyboard, by a click or from a command.
+    fn enter_cell(&mut self, id: &str, handle: u64, cx: &mut Context<Self>) {
+        let Some(Tab::Notebook(book)) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        let Some(index) = (book.cells.iter()).position(|cell| cell.handle == handle) else {
+            return;
+        };
+        if book.id != id {
+            return;
+        }
+        let from_list = !std::mem::replace(&mut book.in_text, true);
+        let old = book.selection.ranges.clone();
+        if from_list || book.selection.focus != index {
+            book.selection = Selection::single(index, book.cells.len());
+        }
+        let cell = &mut book.cells[index];
+        cell.look.editing = cell.markup;
+        cell.look.input = false;
+        let mut events = book.look_events();
+        if book.selection.ranges != old {
+            events.push(book.selection_event());
+        }
+        for event in events {
+            self.send(event);
+        }
+        cx.notify();
     }
 
     pub(super) fn notebook_command(
@@ -313,175 +388,12 @@ impl Workbench {
             .click(index, extend, toggle, book.cells.len());
         let changed = book.selection.ranges != next.ranges;
         book.selection = next;
+        book.in_text = false;
         book.focus(&self.focus, window, cx);
         if changed {
             let event = book.selection_event();
             self.send(event);
         }
-        cx.notify();
-    }
-
-    fn cell_action(
-        &mut self,
-        command: &str,
-        index: Option<usize>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(Tab::Notebook(book)) = self.tabs.get_mut(self.active) else {
-            self.message("info", "Open a notebook first.", cx);
-            return;
-        };
-        if book.disconnected {
-            self.message("error", "The notebook extension host has stopped.", cx);
-            return;
-        }
-        if command == "saveNotebookAs" {
-            self.prompt_notebook_as(self.active, false, window, cx);
-            return;
-        }
-        let operation = match command {
-            "notebook.selectKernel" => Some("selectKernel"),
-            "notebook.openVariablesView" => Some("variables"),
-            "notebook.interruptExecution" => Some("interrupt"),
-            _ => None,
-        };
-        if let Some(op) = operation {
-            let event = json!({"type":"notebook","id":book.id,"op":op});
-            self.send(event);
-            return;
-        }
-        if command == "runCell" && book.kernel.busy {
-            self.message("info", "The notebook is already running.", cx);
-            return;
-        }
-        if command == "runCell" && book.saving_as.is_some() {
-            self.message(
-                "info",
-                "Wait for Save As to finish before starting a cell.",
-                cx,
-            );
-            return;
-        }
-        if command == "selectAllCells" && !book.cells.is_empty() {
-            let ranges = std::iter::once(0..book.cells.len()).collect();
-            book.selection = Selection::new(ranges, Some(book.selection.focus), book.cells.len());
-            book.focus(&self.focus, window, cx);
-            let event = book.selection_event();
-            self.send(event);
-            cx.notify();
-            return;
-        }
-        let mut targets = book.selection.indices();
-        // A row action outside the selection targets that row alone. An
-        // empty selection from an extension must never run the nearby cell.
-        let outside = index.is_some_and(|ix| !targets.contains(&ix));
-        let index = index.unwrap_or(book.selection.focus);
-        if outside {
-            if index >= book.cells.len() {
-                return;
-            }
-            targets = std::collections::BTreeSet::from([index]);
-        }
-        let event = match command {
-            "addCode" | "addMarkdown" => {
-                let index = (index + 1).min(book.cells.len());
-                let markup = command == "addMarkdown";
-                let language = if markup {
-                    "markdown".into()
-                } else {
-                    book.language.clone()
-                };
-                let handle = book.next_handle;
-                book.next_handle += 1;
-                let event = json!({"type":"notebook","op":"insert","id":book.id,"index":index,
-                                   "handle":handle,"markup":markup,"language":language});
-                let size = self.settings.tab_size(book.path.as_deref(), &language);
-                book.cells.insert(
-                    index,
-                    Self::make_cell(
-                        CellData {
-                            handle,
-                            language,
-                            markup,
-                            text: String::new(),
-                            output: String::new(),
-                            previews: vec![],
-                        },
-                        size,
-                        &book.id,
-                        &book.budget,
-                        window,
-                        cx,
-                    ),
-                );
-                book.clear_moved_status();
-                book.changed();
-                book.selection = Selection::single(index, book.cells.len());
-                event
-            }
-            "deleteCell" if !targets.is_empty() => {
-                if targets
-                    .iter()
-                    .any(|&i| book.cells[i].running || book.cells[i].editor.read(cx).is_composing())
-                {
-                    self.message(
-                        "warn",
-                        "Finish editing or stop the selected cells before deleting them.",
-                        cx,
-                    );
-                    return;
-                }
-                let first = *targets.first().unwrap();
-                let handles: Vec<_> = targets.iter().map(|&i| book.cells[i].handle).collect();
-                let mut i = 0;
-                book.cells.retain(|_| {
-                    let keep = !targets.contains(&i);
-                    i += 1;
-                    keep
-                });
-                book.clear_moved_status();
-                book.changed();
-                book.selection = Selection::single(first, book.cells.len());
-                json!({"type":"notebook","op":"remove","id":book.id,"handles":handles})
-            }
-            "runCell" if !targets.is_empty() => {
-                let cancel = targets.iter().any(|&i| book.cells[i].running);
-                let handles: Vec<_> = targets
-                    .iter()
-                    .map(|&i| &book.cells[i])
-                    .filter(|c| !c.markup && (!cancel || c.running))
-                    .map(|c| c.handle)
-                    .collect();
-                if handles.is_empty() {
-                    self.message("info", "Select a code cell first.", cx);
-                    return;
-                }
-                if outside {
-                    book.selection = Selection::single(index, book.cells.len());
-                }
-                let op = if cancel { "cancel" } else { "run" };
-                json!({"type":"notebook","op":op,"id":book.id,"handles":handles})
-            }
-            _ => {
-                self.message("info", "Select a code cell first.", cx);
-                return;
-            }
-        };
-        book.focus(&self.focus, window, cx);
-        if !book.cells.is_empty() {
-            book.scroll.scroll_to_item(book.selection.focus);
-        }
-        let selection = book.selection_event();
-        // Controllers inspect the current selections when execution starts.
-        if command == "runCell" {
-            self.send(selection);
-            self.send(event);
-        } else {
-            self.send(event);
-            self.send(selection);
-        }
-        self.title(window);
         cx.notify();
     }
 
@@ -611,6 +523,7 @@ impl Workbench {
             };
             let selected = book.cells.get(book.selection.focus).map(|cell| cell.handle);
             let structural = !edit.splices.is_empty();
+            let old = book.selection.clone();
             for splice in edit.splices.into_iter().rev() {
                 book.next_handle += splice.cells.len() as u64;
                 let added = splice.cells.into_iter().map(|data| {
@@ -618,8 +531,13 @@ impl Workbench {
                     let size = self.settings.tab_size(path, &data.language);
                     Self::make_cell(data, size, &book.id, &book.budget, window, cx)
                 });
-                book.cells
-                    .splice(splice.index..splice.index + splice.count, added);
+                let gone = book
+                    .cells
+                    .splice(splice.index..splice.index + splice.count, added)
+                    .collect::<Vec<_>>();
+                for cell in gone {
+                    book.retire(cell);
+                }
             }
             book.revision += 1;
             book.dirty |= edit.dirty;
@@ -628,13 +546,16 @@ impl Workbench {
                 book.selection = book
                     .selection
                     .remap(&edit.before, book.cells.iter().map(|c| c.handle));
+                book.record(edit.before, old);
+                book.unfold_to(book.selection.focus);
                 if !book.cells.is_empty() {
                     book.scroll.scroll_to_item(book.selection.focus);
                 }
-                if ix == self.active
-                    && book.cells.get(book.selection.focus).map(|c| c.handle) != selected
-                {
-                    book.focus(&self.focus, window, cx);
+                if book.cells.get(book.selection.focus).map(|c| c.handle) != selected {
+                    book.in_text = false;
+                    if ix == self.active {
+                        book.focus(&self.focus, window, cx);
+                    }
                 }
             }
             selections.push(book.selection.ranges.clone());
@@ -752,6 +673,12 @@ impl Workbench {
                 budget,
                 next_handle,
                 selection,
+                list: Some(cx.focus_handle()),
+                in_text: false,
+                folded: BTreeSet::new(),
+                history: Default::default(),
+                retired: BTreeMap::new(),
+                last_failed: None,
                 scroll,
                 viewport: None,
                 revision,
@@ -792,7 +719,10 @@ impl Workbench {
                 selections,
             } => {
                 if cell.is_some() || !selections.is_empty() {
+                    let old = book.selection.focus;
                     book.selection = Selection::new(selections, cell, book.cells.len());
+                    book.in_text &= book.selection.focus == old;
+                    book.unfold_to(book.selection.focus);
                     if !book.cells.is_empty() {
                         book.scroll.scroll_to_item(book.selection.focus);
                     }
@@ -806,15 +736,18 @@ impl Workbench {
                 selections,
             } => {
                 let index = cell.min(book.cells.len().saturating_sub(1));
+                book.unfold_to(index);
                 if !book.cells.is_empty() {
                     book.scroll.scroll_to_item(index);
                 }
                 if select {
+                    let in_list = book.list.as_ref().is_some_and(|f| f.is_focused(window));
                     let focused = ix == self.active
-                        && book
-                            .cells
-                            .get(book.selection.focus)
-                            .is_some_and(|cell| cell.editor.focus_handle(cx).is_focused(window));
+                        && (in_list
+                            || (book.cells.get(book.selection.focus)).is_some_and(|cell| {
+                                cell.editor.focus_handle(cx).is_focused(window)
+                            }));
+                    book.in_text &= book.selection.focus == index;
                     book.selection = Selection::new(selections, Some(index), book.cells.len());
                     if focused {
                         book.focus(&self.focus, window, cx);
@@ -860,11 +793,14 @@ impl Workbench {
             } => {
                 if let Some(cell) = book.cells.iter_mut().find(|c| c.handle == handle) {
                     if !preserve_preview {
-                        cell.output = output;
+                        cell.output = output.into();
                         cell.update_previews(previews, &id, &book.budget, window, cx);
                     }
                     cell.running = running;
                     cell.success = success;
+                    if success == Some(false) {
+                        book.last_failed = Some(handle);
+                    }
                     book.dirty |= dirty;
                 }
             }
@@ -900,6 +836,42 @@ impl Notebook {
         })
     }
 
+    /// The kind and the first line of each cell, with marks for what is
+    /// selected and shown.
+    pub(super) fn sketch(&self) -> Vec<String> {
+        let (selected, hidden) = (self.selection.indices(), self.hidden());
+        let cells = self.cells.iter().enumerate();
+        cells
+            .map(|(index, cell)| {
+                let mut line = match () {
+                    () if index == self.selection.focus => "> ".to_owned(),
+                    () if selected.contains(&index) => "* ".to_owned(),
+                    () => "  ".to_owned(),
+                };
+                for (is, name) in [
+                    (hidden.contains(&index), "hidden "),
+                    (cell.markup, "md "),
+                    (!cell.markup, "code "),
+                    (cell.look.editing, "edit "),
+                    (cell.look.input, "-in "),
+                    (cell.look.output, "-out "),
+                ] {
+                    line.push_str(if is { name } else { "" });
+                }
+                line.push_str(cell.sent.lines().next().unwrap_or(""));
+                if let Some(output) = cell.output.lines().next() {
+                    line = format!("{line} ={output}");
+                }
+                line
+            })
+            .collect()
+    }
+
+    pub(super) fn place_of(&self, index: usize) -> Option<gpui::Bounds<gpui::Pixels>> {
+        let bounds = self.scroll.bounds_for_item(index)?;
+        Some(bounds + self.scroll.offset())
+    }
+
     pub(super) fn has_output(&self, text: &str) -> bool {
         self.cells
             .iter()
@@ -925,6 +897,12 @@ mod tests {
             budget: Default::default(),
             next_handle: 0,
             selection: Selection::single(0, 0),
+            list: None,
+            in_text: false,
+            folded: BTreeSet::new(),
+            history: Default::default(),
+            retired: BTreeMap::new(),
+            last_failed: None,
             scroll: ScrollHandle::default(),
             viewport: None,
             revision: 1,

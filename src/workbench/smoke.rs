@@ -330,6 +330,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = quick_diff_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_NOTEBOOK_KEYS_PROBE").is_some() {
+        let launch = notebook_cells_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_TAB_FOCUS_PROBE").is_some() {
         let launch = tab_focus_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1416,6 +1420,8 @@ mod lookalikes_probe;
 mod minimap_probe;
 #[path = "smoke/multi_highlight.rs"]
 mod multi_highlight_probe;
+#[path = "smoke/notebook_cells.rs"]
+mod notebook_cells_probe;
 #[path = "smoke/offline_rollback.rs"]
 mod offline_rollback;
 #[path = "smoke/pairs.rs"]
@@ -1997,6 +2003,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_QUICK_DIFF_PROBE").is_some() {
         quick_diff_probe::exercise(handle, &view, cx, &root, draw, key, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_NOTEBOOK_KEYS_PROBE").is_some() {
+        notebook_cells_probe::exercise(&view, cx, &root, draw, key, click_count).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_TAB_FOCUS_PROBE").is_some() {
@@ -8117,12 +8127,22 @@ async fn exercise(
         draw(cx, "notebook-cell-actions");
         // Both headers place Inspect immediately before More and Delete.
         // Invoke the second cell without moving the first cell's selection.
-        click(cx, 1065., 232.);
+        let row = |cx: &mut gpui::AsyncApp, index| {
+            view.read_with(cx, |app, _| {
+                let Tab::Notebook(book) = &app.tabs[app.active] else {
+                    unreachable!()
+                };
+                f32::from(book.place_of(index).unwrap().top()) + 15.
+            })
+        };
+        let y = row(cx, 1);
+        click(cx, 1065., y);
         wait_for!(|app: &Workbench, _: &App| app
             .output
             .iter()
             .any(|line| line.contains(r#"["code",1,"hello",true,0]"#)));
-        click(cx, 1065., 133.);
+        let y = row(cx, 0);
+        click(cx, 1065., y);
         wait_for!(|app: &Workbench, _: &App| app
             .output
             .iter()
@@ -8221,7 +8241,7 @@ async fn exercise(
             .iter()
             .any(|line| line.contains(r#""tag":"read","ranges":[[0,2],[3,4]]"#)));
         draw(cx, "notebook-selections");
-        key(cx, "shift-enter");
+        key(cx, "ctrl-enter");
         wait_for!(
             |app: &Workbench, _: &App| matches!(app.tabs.get(app.active),
             Some(Tab::Notebook(book)) if book.has_output("ONE") && book.has_output("THREE"))
@@ -8240,7 +8260,7 @@ async fn exercise(
         assert_eq!(data["cells"][0]["outputs"], json!([]));
         assert_eq!(data["cells"][1]["outputs"], json!([]));
         println!(
-            "Verified notebook selection ranges, native header gestures, Shift+Enter batch execution, deletion and save."
+            "Verified notebook selection ranges, native header gestures, batch execution, deletion and save."
         );
         return;
     }
@@ -11785,7 +11805,7 @@ async fn exercise(
         .unwrap();
     key(cx, "a");
     key(cx, "b");
-    key(cx, "shift-enter");
+    key(cx, "ctrl-enter");
     wait_for!(|a: &Workbench, _: &App| matches!(a.tabs.get(a.active),
         Some(Tab::Notebook(book)) if book.has_output("AB")));
     draw(cx, "notebook");

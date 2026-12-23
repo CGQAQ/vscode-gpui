@@ -381,13 +381,18 @@ impl Workbench {
             return 0;
         }
         let mut index = focus << 2;
+        let cell = self.focused_cell().filter(|_| focus == 0);
         if self
             .tabs
             .get(self.active)
             .and_then(Tab::editor)
+            .or(cell)
             .is_some_and(|editor| editor.read(cx).selections().len() > 1)
         {
             index |= 16;
+        }
+        if cell.is_some_and(|cell| !cell.read(cx).selected_range().is_empty()) {
+            index |= 1;
         }
         if let Some(Tab::Virtual(doc)) = self.tabs.get(self.active) {
             if !doc.editor.read(cx).selected_range().is_empty() {
@@ -875,6 +880,7 @@ impl Workbench {
                 .get(self.active)
                 .and_then(Tab::editor)
                 .is_some_and(|editor| editor.focus_handle(cx).is_focused(window))
+            || (self.focused_cell()).is_some_and(|cell| cell.focus_handle(cx).is_focused(window))
         {
             0
         } else if self.search.focused(window, cx)
@@ -959,6 +965,19 @@ impl Workbench {
             })
         };
         bindings.matched(&context, matches).is_some() || bindings.takes_away(&context, id, matches)
+    }
+
+    /// Whether the user took a key, which can be a sequence, away from this
+    /// command.
+    pub(super) fn is_removed(&self, id: &str, keys: &str, window: &Window, cx: &App) -> bool {
+        let bindings = &self.contributions.user;
+        if bindings.is_empty() {
+            return false;
+        }
+        let os = cx.platform_info().os;
+        let context = user::Keys::new(self, self.binding_focus(window, cx), window, cx);
+        parse_strokes(&user::native_keys(keys, os), os)
+            .is_some_and(|strokes| bindings.takes_away_all(&context, id, &strokes))
     }
 
     /// How to write the key of a command that only works in a list. The
@@ -1117,6 +1136,15 @@ impl Workbench {
         if pressed.len() > 1 {
             // A contributed chord may share its prefix with a native chord.
             let os = cx.platform_info().os;
+            let in_book = (self.notebook_state(window, cx)).is_some_and(|s| s.list || s.text);
+            let same = |keys: &str| {
+                parse_strokes(&user::native_keys(keys, os), os)
+                    .is_some_and(|keys| pressed.len() == keys.len() && matches(&keys))
+            };
+            if in_book && let Some((_, keys)) = notebook::listed(os).find(|(_, keys)| same(keys)) {
+                window.dispatch_action(Box::new(notebook::Pressed(keys)), cx);
+                return true;
+            }
             for &(id, _, keys) in COMMANDS {
                 if keys.contains(' ')
                     && let Some(strokes) = parse_strokes(&user::native_keys(keys, os), os)

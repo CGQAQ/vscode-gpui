@@ -214,7 +214,7 @@ pub(super) fn notebook_button(
         }))
 }
 
-fn tool_button(
+pub(super) fn tool_button(
     id: impl Into<gpui::ElementId>,
     title: impl Into<SharedString>,
     cx: &gpui::App,

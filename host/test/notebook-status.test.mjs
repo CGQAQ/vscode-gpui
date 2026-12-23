@@ -109,7 +109,7 @@ test('cell edits, outputs and row movement refresh just the visible API cells', 
   assert.equal(text(edited.left[1]), 'v0 changed');
   send('run', { handle: 1 });
   await next(event => event.right[0] && text(event.right[0]) === 'Outputs 1');
-  send('remove', { handles: [0] });
+  send('arrange', { order: [1, 2], cells: [] });
   const shifted = await next(event => event.handle === 2 && event.left.length);
   assert.equal(shifted.index, 1);
   click(first, first.left[0].action);

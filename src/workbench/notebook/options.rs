@@ -1,0 +1,111 @@
+//! Settings of notebooks. A missing or odd value means VS Code's default.
+use super::*;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Side {
+    Left,
+    Right,
+    Hidden,
+}
+
+/// How far to scroll for the next cell after running one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Reveal {
+    Whole,
+    FirstLine,
+    No,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Options {
+    /// Line numbers in cells that have no choice of their own.
+    pub lines: bool,
+    /// Buttons that insert cells, between them and in the toolbar.
+    pub between: bool,
+    pub in_toolbar: bool,
+    pub toolbar: bool,
+    pub cell_tools: Side,
+    /// Whether running the cells above and below is in a menu.
+    pub run_menu: bool,
+    /// Whether Up and Down leave the text of a cell.
+    pub leaves_cell: bool,
+    pub reveal: Reveal,
+    /// How many lines of text an output shows.
+    pub text_lines: usize,
+    pub scrolls: bool,
+    pub wraps: bool,
+    pub asks_to_delete: bool,
+}
+
+impl settings::Settings {
+    pub(super) fn notebook(&self, path: Option<&Path>, view_type: &str) -> Options {
+        let get = |key: &str| self.at(path, key, "");
+        let insert = get("notebook.insertToolbarLocation").as_str();
+        let insert = insert.unwrap_or("both");
+        let places = self.merged(path, "notebook.cellToolbarLocation");
+        let place = get("notebook.cellToolbarLocation").as_str().or_else(|| {
+            let place = places.get(view_type).or_else(|| places.get("default"));
+            place.and_then(Value::as_str)
+        });
+        Options {
+            lines: get("notebook.lineNumbers") == "on",
+            between: !matches!(insert, "notebookToolbar" | "hidden"),
+            in_toolbar: !matches!(insert, "betweenCells" | "hidden"),
+            toolbar: get("notebook.globalToolbar") != false,
+            cell_tools: match place {
+                Some("left") => Side::Left,
+                Some("hidden") => Side::Hidden,
+                _ => Side::Right,
+            },
+            run_menu: get("notebook.consolidatedRunButton") == true,
+            leaves_cell: get("notebook.navigation.allowNavigateToSurroundingCells") != false,
+            reveal: match get("notebook.scrolling.revealNextCellOnExecute").as_str() {
+                Some("firstLine") => Reveal::FirstLine,
+                Some("none") => Reveal::No,
+                _ => Reveal::Whole,
+            },
+            text_lines: get("notebook.output.textLineLimit")
+                .as_u64()
+                .map_or(30, |lines| lines.clamp(1, 10_000) as usize),
+            scrolls: get("notebook.output.scrolling") == true,
+            wraps: get("notebook.output.wordWrap") == true,
+            asks_to_delete: get("notebook.confirmDeleteRunningCell") != false,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn options_follow_the_settings_and_the_kind_of_notebook() {
+        let mut settings = settings::Settings::default();
+        let options = settings.notebook(None, "jupyter-notebook");
+        assert!(!options.lines && options.between && options.in_toolbar && options.toolbar);
+        assert_eq!(options.cell_tools, Side::Right);
+        assert_eq!((options.reveal, options.text_lines), (Reveal::Whole, 30));
+        assert!(options.leaves_cell && options.asks_to_delete);
+        assert!(!options.run_menu && !options.scrolls && !options.wraps);
+        settings.user = json!({
+            "notebook.lineNumbers": "on",
+            "notebook.insertToolbarLocation": "notebookToolbar",
+            "notebook.cellToolbarLocation": {"default": "left", "jupyter-notebook": "hidden"},
+            "notebook.scrolling.revealNextCellOnExecute": "firstLine",
+            "notebook.output.textLineLimit": 0,
+        });
+        let options = settings.notebook(None, "jupyter-notebook");
+        assert!(options.lines && !options.between && options.in_toolbar);
+        assert_eq!(options.cell_tools, Side::Hidden);
+        assert_eq!((options.reveal, options.text_lines), (Reveal::FirstLine, 1));
+        assert_eq!(settings.notebook(None, "other").cell_tools, Side::Left);
+        settings.user = json!({
+            "notebook.insertToolbarLocation": "hidden",
+            "notebook.cellToolbarLocation": "left",
+            "notebook.output.textLineLimit": "many",
+        });
+        let options = settings.notebook(None, "other");
+        assert!(!options.between && !options.in_toolbar);
+        assert_eq!((options.cell_tools, options.text_lines), (Side::Left, 30));
+    }
+}

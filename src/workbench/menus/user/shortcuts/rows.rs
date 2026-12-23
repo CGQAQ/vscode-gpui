@@ -119,6 +119,7 @@ fn list_keys(os: OperatingSystem) -> impl Iterator<Item = (&'static str, &'stati
         .chain(crate::workbench::parts::STATUS_KEYS)
         .chain(linked_editing::KEYS)
         .chain(quick_diff::KEYS)
+        .chain(crate::workbench::notebook::listed(os))
 }
 
 pub(super) fn key_text(strokes: &[KeybindingKeystroke], os: OperatingSystem) -> String {

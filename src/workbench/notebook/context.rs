@@ -1,0 +1,207 @@
+//! What is true of the notebook in front, for keys and their conditions.
+use super::*;
+use gpui_kit::component::input::RopeExt;
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(in crate::workbench) struct State {
+    /// Whether the list of cells or the text of one has the keyboard.
+    pub list: bool,
+    pub text: bool,
+    pub view_type: String,
+    pub language: String,
+    pub cell: bool,
+    /// Whether several cells are selected.
+    pub several: bool,
+    pub markup: bool,
+    pub editing: bool,
+    pub running: bool,
+    pub success: Option<bool>,
+    pub outputs: bool,
+    pub any_outputs: bool,
+    pub any_running: bool,
+    pub kernel: bool,
+    pub interruptible: bool,
+    pub input_hidden: bool,
+    pub output_hidden: bool,
+    pub lines: Option<bool>,
+    /// Whether text is selected, or at more than one place.
+    pub selection: bool,
+    pub cursors: bool,
+    /// Whether the cursor is in the first or last row, and at its end.
+    pub first_row: bool,
+    pub last_row: bool,
+    pub at_start: bool,
+    pub at_end: bool,
+    /// The setting that lets Up and Down leave a cell.
+    pub leaves_cell: bool,
+}
+
+impl State {
+    /// The value of a VS Code context key. Nothing means that it is not one
+    /// of notebooks.
+    pub(in crate::workbench) fn get<'a>(state: Option<&'a Self>, key: &str) -> Option<&'a str> {
+        if !key.starts_with("notebook") {
+            return None;
+        }
+        let Some(s) = state else {
+            return Some(match key {
+                "notebookType" | "notebookCellType" | "notebookCellExecutionState" => "",
+                _ => "false",
+            });
+        };
+        let yes = match key {
+            "notebookType" => return Some(&s.view_type),
+            "notebookCellType" => {
+                return Some(match (s.cell, s.markup) {
+                    (false, _) => "",
+                    (true, true) => "markup",
+                    (true, false) => "code",
+                });
+            }
+            "notebookCellExecutionState" => {
+                return Some(match (s.running, s.success) {
+                    _ if s.markup || !s.cell => "",
+                    (true, _) => "executing",
+                    (_, Some(true)) => "succeeded",
+                    (_, Some(false)) => "failed",
+                    (_, None) => "idle",
+                });
+            }
+            "notebookCellLineNumbers" => {
+                return Some(match s.lines {
+                    Some(true) => "on",
+                    Some(false) => "off",
+                    None => "inherit",
+                });
+            }
+            "notebookEditorFocused" => s.list || s.text,
+            "notebookCellListFocused" | "notebookCellFocused" => s.cell && (s.list || s.text),
+            "notebookCellEditorFocused" => s.cell && s.text,
+            "notebookEditable" => true,
+            "notebookCellEditable" => s.cell,
+            "notebookCellMarkdownEditMode" => s.markup && s.editing,
+            "notebookCellHasOutputs" => s.outputs,
+            "notebookHasOutputs" => s.any_outputs,
+            "notebookCellExecuting" => s.running,
+            "notebookHasRunningCell" | "notebookHasSomethingRunning" => s.any_running,
+            "notebookKernelSelected" => s.kernel,
+            "notebookInterruptibleKernel" => s.interruptible,
+            "notebookCellInputIsCollapsed" => s.input_hidden,
+            "notebookCellOutputIsCollapsed" => s.output_hidden,
+            _ => return None,
+        };
+        Some(if yes { "true" } else { "false" })
+    }
+}
+
+impl Workbench {
+    /// The editor of the selected cell.
+    pub(in crate::workbench) fn focused_cell(&self) -> Option<&Entity<EditorState>> {
+        let Some(Tab::Notebook(book)) = self.tabs.get(self.active) else {
+            return None;
+        };
+        let cell = book.cells.get(book.selection.focus)?;
+        Some(&cell.editor)
+    }
+
+    pub(in crate::workbench) fn notebook_state(&self, w: &Window, cx: &App) -> Option<State> {
+        let Some(Tab::Notebook(book)) = self.tabs.get(self.active) else {
+            return None;
+        };
+        let options = self
+            .settings
+            .notebook(book.path.as_deref(), &book.view_type);
+        let running = book.cells.iter().any(|cell| cell.running);
+        let mut state = State {
+            list: book.list.as_ref().is_some_and(|list| list.is_focused(w)),
+            view_type: book.view_type.clone(),
+            several: book.selection.indices().len() > 1,
+            any_outputs: book.cells.iter().any(Cell::has_output),
+            any_running: running || book.kernel.busy,
+            kernel: book.kernel.label.is_some(),
+            interruptible: book.kernel.interruptible,
+            leaves_cell: options.leaves_cell,
+            ..Default::default()
+        };
+        let Some(cell) = book.cells.get(book.selection.focus) else {
+            return Some(state);
+        };
+        state.cell = true;
+        state.language = cell.language.clone();
+        state.markup = cell.markup;
+        state.editing = cell.look.editing;
+        state.running = cell.running;
+        state.success = cell.success;
+        state.outputs = cell.has_output();
+        state.input_hidden = cell.look.input;
+        state.output_hidden = cell.look.output;
+        state.lines = cell.look.lines;
+        let editor = cell.editor.read(cx);
+        if !cell.editor.focus_handle(cx).is_focused(w) {
+            return Some(state);
+        }
+        state.text = true;
+        state.selection = !editor.selected_range().is_empty();
+        state.cursors = editor.selections().len() > 1;
+        let (at, len) = (editor.cursor(), editor.text().len());
+        state.at_start = at == 0;
+        state.at_end = at == len;
+        // Long lines of Markdown take several rows.
+        let row = |at: usize| Some(editor.range_to_bounds(&(at..at))?.origin.y);
+        let same = |other: usize| match (row(at), row(other)) {
+            (Some(row), Some(other)) => Some(row == other),
+            _ => None,
+        };
+        let line = editor.cursor_position().line as usize;
+        let last = editor.text().lines_len().saturating_sub(1);
+        state.first_row = line == 0 && same(0).unwrap_or(true);
+        state.last_row = line == last && same(len).unwrap_or(true);
+        Some(state)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn conditions_have_the_values_of_vs_code() {
+        let state = State {
+            text: true,
+            cell: true,
+            markup: true,
+            editing: true,
+            view_type: "jupyter-notebook".into(),
+            ..Default::default()
+        };
+        let get = |key| State::get(Some(&state), key);
+        assert_eq!(get("notebookCellType"), Some("markup"));
+        assert_eq!(get("notebookType"), Some("jupyter-notebook"));
+        for key in [
+            "notebookEditorFocused",
+            "notebookCellListFocused",
+            "notebookCellEditorFocused",
+            "notebookCellEditable",
+            "notebookCellMarkdownEditMode",
+        ] {
+            assert_eq!(get(key), Some("true"), "{key}");
+        }
+        assert_eq!(get("notebookCellHasOutputs"), Some("false"));
+        assert_eq!(get("notebookCellLineNumbers"), Some("inherit"));
+        assert_eq!(get("notebookCellExecutionState"), Some(""));
+        // Unknown keys must not make a condition true by a negation.
+        assert_eq!(get("notebookInlineChatFocused"), None);
+        assert_eq!(get("editorFocus"), None);
+        let list = State {
+            list: true,
+            cell: true,
+            success: Some(false),
+            ..Default::default()
+        };
+        let get = |key| State::get(Some(&list), key);
+        assert_eq!(get("notebookCellEditorFocused"), Some("false"));
+        assert_eq!(get("notebookCellExecutionState"), Some("failed"));
+        assert_eq!(State::get(None, "notebookEditorFocused"), Some("false"));
+        assert_eq!(State::get(None, "notebookCellType"), Some(""));
+    }
+}

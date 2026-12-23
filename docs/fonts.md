@@ -53,7 +53,7 @@ Sizes are in pixels.
 | `terminal.integrated.fontLigatures.featureSettings` | `"calt" on` | Features that are on when ligatures are |
 | `debug.console.fontFamily`, `fontSize`, `lineHeight` | `default`, `12`, `0` | Debug Console |
 | `notebook.output.fontFamily`, `fontSize`, `lineHeight` | empty, `0`, `0` | Text that a cell prints. A row height below 9 is a multiple. |
-| `notebook.markup.fontFamily`, `fontSize` | empty, `0` | Formatted text that a cell prints. With 0 its size is 120% of the editor's. |
+| `notebook.markup.fontFamily`, `fontSize` | empty, `0` | Formatted text in Markdown cells and outputs. With 0 its size is 120% of the editor's. |
 | `notebook.markdown.lineHeight` | `0` | Row height of that text |
 | `scm.inputFontFamily`, `scm.inputFontSize` | `default`, `13` | Commit messages. `editor` means the font of the editor. |
 

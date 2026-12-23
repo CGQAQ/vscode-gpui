@@ -52,7 +52,7 @@ impl Selection {
 
     // Native gestures merge adjacent ranges. Keep the range containing
     // the focused cell first, including when extending a selection upward.
-    fn from_indices(indices: BTreeSet<usize>, focus: usize, anchor: usize) -> Self {
+    pub(super) fn from_indices(indices: BTreeSet<usize>, focus: usize, anchor: usize) -> Self {
         let mut ranges = Vec::<Range<usize>>::new();
         for index in indices {
             if let Some(last) = ranges.last_mut()

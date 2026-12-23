@@ -1,0 +1,305 @@
+//! Keys of notebooks. While a cell is chosen in the list, letters are
+//! commands. In the text of a cell most keys belong to its editor.
+use super::*;
+use gpui::{KeyBinding, OperatingSystem};
+
+/// A key was pressed in a notebook. What it does depends on the cell.
+#[derive(Clone, Debug, PartialEq, gpui::Action)]
+#[action(no_json)]
+pub(in crate::workbench) struct Pressed(pub &'static str);
+
+type When = fn(&State) -> bool;
+
+/// Moves in the list, which VS Code leaves to its lists.
+pub(super) const DOWN: &str = "list.focusDown";
+pub(super) const UP: &str = "list.focusUp";
+pub(super) const EXTEND_DOWN: &str = "list.expandSelectionDown";
+pub(super) const EXTEND_UP: &str = "list.expandSelectionUp";
+pub(super) const ALL: &str = "list.selectAll";
+pub(super) const ONE: &str = "list.clear";
+
+const LIST: When = |s| s.list;
+const CELL: When = |s| s.list && s.cell;
+const TEXT: When = |s| s.text;
+const BOTH: When = |s| s.cell;
+const ONE_PLACE: When = |s| s.text && !s.selection && !s.cursors;
+
+type Row = (&'static str, &'static str, When);
+
+/// The keys with their commands. The first one that applies runs.
+fn table(os: OperatingSystem) -> Vec<Row> {
+    let mac = os == OperatingSystem::Mac;
+    let windows = os == OperatingSystem::Windows;
+    let key = |on_mac, elsewhere| if mac { on_mac } else { elsewhere };
+    let mut rows: Vec<Row> = vec![
+        ("enter", "notebook.cell.edit", CELL),
+        ("escape", ONE, |s| s.list && s.several),
+        ("escape", "notebook.cell.quitEdit", ONE_PLACE),
+        ("down", DOWN, CELL),
+        ("up", UP, CELL),
+        ("shift-down", EXTEND_DOWN, CELL),
+        ("shift-up", EXTEND_UP, CELL),
+        ("down", "notebook.focusNextEditor", |s| {
+            ONE_PLACE(s) && s.leaves_cell && s.last_row && s.at_end
+        }),
+        ("up", "notebook.focusPreviousEditor", |s| {
+            ONE_PLACE(s) && s.leaves_cell && s.first_row && s.at_start
+        }),
+        // VS Code's cursor goes to the end of the text first.
+        ("down", "cursorBottom", |s| {
+            ONE_PLACE(s) && s.last_row && !s.at_end
+        }),
+        ("up", "cursorTop", |s| {
+            ONE_PLACE(s) && s.first_row && !s.at_start
+        }),
+        (key("cmd-up", "ctrl-home"), "notebook.focusTop", LIST),
+        (key("cmd-down", "ctrl-end"), "notebook.focusBottom", LIST),
+        ("cmd-a", ALL, CELL),
+        ("ctrl-enter", "notebook.cell.execute", BOTH),
+        ("shift-enter", "notebook.cell.executeAndSelectBelow", BOTH),
+        ("alt-enter", "notebook.cell.executeAndInsertBelow", BOTH),
+        ("cmd-shift-enter", "notebook.cell.insertCodeCellAbove", CELL),
+        ("alt-up", "notebook.cell.moveUp", CELL),
+        ("alt-down", "notebook.cell.moveDown", CELL),
+        ("shift-alt-up", "notebook.cell.copyUp", CELL),
+        ("shift-alt-down", "notebook.cell.copyDown", CELL),
+        ("cmd-k cmd-shift-\\", "notebook.cell.split", TEXT),
+        (
+            key("ctrl-alt-j", "super-alt-j"),
+            "notebook.cell.joinBelow",
+            BOTH,
+        ),
+        (
+            key("ctrl-alt-shift-j", "super-alt-shift-j"),
+            "notebook.cell.joinAbove",
+            BOTH,
+        ),
+        (key("cmd-backspace", "delete"), "notebook.cell.delete", CELL),
+        ("d d", "notebook.cell.delete", CELL),
+        ("alt-delete", "notebook.cell.clearOutputs", |s| {
+            s.list && s.outputs
+        }),
+        ("y", "notebook.cell.changeToCode", |s| CELL(s) && s.markup),
+        ("m", "notebook.cell.changeToMarkdown", |s| {
+            CELL(s) && !s.markup
+        }),
+        ("cmd-k cmd-c", "notebook.cell.collapseCellInput", |s| {
+            CELL(s) && !s.input_hidden
+        }),
+        ("cmd-k cmd-c", "notebook.cell.expandCellInput", CELL),
+        ("cmd-k t", "notebook.cell.collapseCellOutput", |s| {
+            s.list && s.outputs && !s.output_hidden
+        }),
+        ("cmd-k t", "notebook.cell.expandCellOutput", |s| {
+            s.list && s.outputs
+        }),
+        ("cmd-k y", "notebook.cell.toggleOutputScrolling", |s| {
+            s.list && s.outputs
+        }),
+        ("cmd-c", "notebook.cell.copy", CELL),
+        ("cmd-x", "notebook.cell.cut", CELL),
+        ("cmd-v", "notebook.cell.paste", LIST),
+        ("cmd-shift-v", "notebook.cell.pasteAbove", LIST),
+        ("cmd-z", "undo", LIST),
+        (key("cmd-shift-z", "ctrl-y"), "redo", LIST),
+        ("left", "notebook.fold", CELL),
+        ("right", "notebook.unfold", CELL),
+        (key("cmd-alt-[", "ctrl-shift-["), "notebook.fold", CELL),
+        (key("cmd-alt-]", "ctrl-shift-]"), "notebook.unfold", CELL),
+    ];
+    if mac {
+        rows.extend([
+            ("cmd-enter", "notebook.cell.insertCodeCellBelow", CELL),
+            ("ctrl-l", "notebook.centerActiveCell", BOTH),
+        ] as [Row; 2]);
+    }
+    if windows {
+        rows.extend([
+            ("ctrl-alt-enter", "notebook.cell.execute", BOTH),
+            ("ctrl-insert", "notebook.cell.copy", CELL),
+            ("shift-delete", "notebook.cell.cut", CELL),
+            ("shift-insert", "notebook.cell.paste", LIST),
+        ] as [Row; 4]);
+    }
+    rows
+}
+
+/// Keys and commands for the Keyboard Shortcuts page.
+pub(in crate::workbench) fn listed(
+    os: OperatingSystem,
+) -> impl Iterator<Item = (&'static str, &'static str)> {
+    let rows = table(os).into_iter();
+    rows.filter(|(_, id, _)| commands::handles(id))
+        .map(|(key, id, _)| (id, key))
+}
+
+/// The first key of a command, for the command palette.
+pub(in crate::workbench) fn key_of(id: &str, cx: &App) -> Option<&'static str> {
+    let os = cx.platform_info().os;
+    let found = commands::handles(id).then(|| listed(os).find(|row| row.0 == id));
+    found.flatten().map(|(_, key)| key)
+}
+
+/// Whether a key can do something in the text of a cell. The others must not
+/// be bound there: "d" would wait for another one before it is typed.
+fn is_for_text(key: &str, os: OperatingSystem) -> bool {
+    let at = |end| State {
+        text: true,
+        cell: true,
+        first_row: true,
+        last_row: true,
+        at_start: end,
+        at_end: end,
+        leaves_cell: true,
+        ..Default::default()
+    };
+    let states = [at(true), at(false)];
+    table(os)
+        .iter()
+        .any(|(other, _, when)| *other == key && states.iter().any(when))
+}
+
+pub fn bind(cx: &mut App) {
+    let os = cx.platform_info().os;
+    let mut seen = std::collections::HashSet::new();
+    for (key, _, _) in table(os) {
+        if !seen.insert(key) {
+            continue;
+        }
+        let places: &[_] = if is_for_text(key, os) {
+            &["NotebookList", "Notebook > Input"]
+        } else {
+            &["NotebookList"]
+        };
+        let strokes = menus::user::native_keys(key, os);
+        // What the keyboard sends for keys such as Shift+[.
+        #[cfg(not(windows))]
+        let typed = shifted::typed(&strokes, os);
+        #[cfg(windows)]
+        let typed = None;
+        for strokes in std::iter::once(strokes).chain(typed) {
+            for place in places {
+                let context = gpui::KeyBindingContextPredicate::parse(place).unwrap();
+                let action = Box::new(Pressed(key));
+                let context = Some(context.into());
+                let binding = KeyBinding::load(&strokes, action, context, false, None, cx);
+                cx.bind_keys([binding.unwrap()]);
+            }
+        }
+    }
+}
+
+impl Workbench {
+    pub(super) fn notebook_key(
+        &mut self,
+        pressed: &Pressed,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let state = self.notebook_state(w, cx).filter(|s| s.list || s.text);
+        let os = cx.platform_info().os;
+        let row = state.and_then(|state| {
+            table(os).into_iter().find(|(key, id, when)| {
+                *key == pressed.0 && when(&state) && !self.is_removed(id, key, w, cx)
+            })
+        });
+        match row {
+            Some((_, id, _)) => self.notebook_command(id, w, cx),
+            None => cx.propagate(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(os: OperatingSystem, key: &str, state: &State) -> Option<&'static str> {
+        let rows = table(os).into_iter();
+        { rows }
+            .find(|(k, _, when)| *k == key && when(state))
+            .map(|(_, id, _)| id)
+    }
+
+    #[test]
+    fn letters_and_arrows_are_commands_in_the_list_only() {
+        let os = OperatingSystem::Windows;
+        let list = State {
+            list: true,
+            cell: true,
+            leaves_cell: true,
+            ..Default::default()
+        };
+        let text = State {
+            list: false,
+            text: true,
+            ..list.clone()
+        };
+        let has = |key, state: &State| run(os, key, state);
+        assert_eq!(has("m", &list), Some("notebook.cell.changeToMarkdown"));
+        assert_eq!(has("y", &list), None);
+        assert_eq!(has("d d", &list), Some("notebook.cell.delete"));
+        for key in ["m", "y", "d d", "enter", "left", "cmd-c", "cmd-z", "delete"] {
+            assert_eq!(has(key, &text), None, "{key}");
+        }
+        for key in ["m", "y", "d d", "enter", "left", "cmd-k cmd-c", "cmd-z"] {
+            assert!(!is_for_text(key, os), "{key}");
+        }
+        for key in ["escape", "up", "down", "shift-enter", "cmd-k cmd-shift-\\"] {
+            assert!(is_for_text(key, os), "{key}");
+        }
+        assert_eq!(has("ctrl-enter", &text), Some("notebook.cell.execute"));
+        assert_eq!(has("down", &list), Some(DOWN));
+        assert_eq!(has("escape", &list), None);
+        assert_eq!(has("cmd-enter", &list), None);
+        let mac = run(OperatingSystem::Mac, "cmd-enter", &list);
+        assert_eq!(mac, Some("notebook.cell.insertCodeCellBelow"));
+    }
+
+    #[test]
+    fn up_and_down_leave_a_cell_at_the_ends_of_its_text() {
+        let has = |key, state: &State| run(OperatingSystem::Linux, key, state);
+        let mut state = State {
+            text: true,
+            cell: true,
+            leaves_cell: true,
+            last_row: true,
+            ..Default::default()
+        };
+        assert_eq!(has("down", &state), Some("cursorBottom"));
+        assert_eq!(has("up", &state), None);
+        state.at_end = true;
+        assert_eq!(has("down", &state), Some("notebook.focusNextEditor"));
+        state.selection = true;
+        assert_eq!(has("down", &state), None);
+        assert_eq!(has("escape", &state), None);
+        state.selection = false;
+        assert_eq!(has("escape", &state), Some("notebook.cell.quitEdit"));
+        state.leaves_cell = false;
+        assert_eq!(has("down", &state), None);
+    }
+
+    #[test]
+    fn every_key_can_be_read_and_every_command_is_known() {
+        for os in [
+            OperatingSystem::Mac,
+            OperatingSystem::Windows,
+            OperatingSystem::Linux,
+        ] {
+            for (key, id, _) in table(os) {
+                for stroke in menus::user::native_keys(key, os).split(' ') {
+                    assert!(
+                        gpui::Keystroke::parse_with_os(stroke, os).is_ok(),
+                        "{stroke}"
+                    );
+                }
+                let own = [DOWN, UP, EXTEND_DOWN, EXTEND_UP, ALL, ONE];
+                let editor = ["undo", "redo", "cursorBottom", "cursorTop"];
+                assert!(
+                    own.contains(&id) || editor.contains(&id) || commands::handles(id),
+                    "{id}"
+                );
+            }
+        }
+    }
+}

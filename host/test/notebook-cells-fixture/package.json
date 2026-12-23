@@ -1,0 +1,20 @@
+{
+  "name": "notebook-cells",
+  "publisher": "code-gpui",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.90.0" },
+  "main": "./extension.cjs",
+  "contributes": {
+    "commands": [
+      { "command": "test.cells", "title": "Inspect Cells" },
+      { "command": "test.commands", "title": "Run Cell Commands" },
+      { "command": "cells.look", "title": "Inspect Look" }
+    ],
+    "keybindings": [
+      { "command": "cells.look", "key": "ctrl+alt+1", "when": "notebookEditorFocused && notebookCellListFocused && !inputFocus" },
+      { "command": "cells.look", "key": "ctrl+alt+2", "when": "notebookCellEditorFocused && editorTextFocus" },
+      { "command": "cells.look", "key": "ctrl+alt+3", "when": "notebookCellInputIsCollapsed && notebookCellLineNumbers == 'on'" },
+      { "command": "cells.look", "key": "ctrl+alt+4", "when": "notebookCellMarkdownEditMode" }
+    ]
+  }
+}

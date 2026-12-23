@@ -456,6 +456,9 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.undoes_cells(editor, true, w, cx) {
+            return true;
+        }
         self.before_replay(editor, true, w, cx);
         false
     }
@@ -466,6 +469,9 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.undoes_cells(editor, false, w, cx) {
+            return true;
+        }
         self.before_replay(editor, false, w, cx);
         false
     }
