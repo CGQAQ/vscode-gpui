@@ -305,7 +305,7 @@ pub(super) async fn exercise(
     wait_for!(stopped(4));
     let logged = view.read_with(cx, |app, _| {
         let mut output = app.repl.output().iter();
-        output.any(|line| line.contains("Count 7"))
+        output.any(|line| line.text.contains("Count 7"))
     });
     assert!(logged);
 

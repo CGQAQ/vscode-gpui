@@ -33,6 +33,7 @@ use host::debug::{
     Breakpoint, DataBreakpoint, Frame, FunctionBreakpoint, GeneratedBreakpoint, SourceBinding,
     Status, Update, Variable,
 };
+pub(super) use list::step;
 pub(super) use points::glyph;
 pub(super) use session::session_menu;
 use std::{
@@ -400,7 +401,8 @@ impl Workbench {
                 return;
             }
             Update::ConsoleItems { context, id, items } => {
-                self.repl.receive(id, context, items, cx);
+                let recalls = self.settings.get("debug.console.historySuggestions", "") != false;
+                self.repl.receive(id, context, items, recalls, cx);
                 return;
             }
             Update::Sessions { selected, sessions } => {
@@ -605,9 +607,10 @@ impl Workbench {
             Update::Output {
                 session,
                 console,
-                text,
+                output,
             } => {
-                self.repl.append(&session, &console, &text);
+                let limits = self.settings.console_limits();
+                self.repl.append(&session, &console, &output, limits);
                 return;
             }
         }

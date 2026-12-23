@@ -218,6 +218,8 @@ export const probes = [
     'Verified Variables, Watch and Call Stack with keys, values that stay open after a step, copies, and text from the editor.'],
   ['debug', 'DEBUG_SESSION', 'smoke/debug_session.rs',
     'Verified editors that are saved first, a restart in the same console, the focus at a stop, a program left running, and launch.json.'],
+  ['debug', 'DEBUG_LINES', 'smoke/debug_lines.rs',
+    'Verified console lines that grow, repeat and fold, copies, a filter, a search, long lines, suggestions, and a view that stays in place.'],
   ['debug', 'COMPOUND', 'smoke.rs',
     'Verified parallel DAP sessions, focus switching, independent stepping and compound stopAll.'],
   ['debug', 'CONTINUOUS', 'smoke.rs',

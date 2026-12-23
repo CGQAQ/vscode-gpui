@@ -473,6 +473,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = debug_session_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_DEBUG_LINES_PROBE").is_some() {
+        let launch = debug_lines_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_SUGGESTIONS_PROBE").is_some() {
         let launch = suggestions_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1502,6 +1506,8 @@ mod coverage_view_probe;
 mod crumbs_probe;
 #[path = "smoke/custom_navigation.rs"]
 mod custom_navigation_probe;
+#[path = "smoke/debug_lines.rs"]
+mod debug_lines_probe;
 #[path = "smoke/debug_session.rs"]
 mod debug_session_probe;
 #[path = "smoke/debug_terminal.rs"]
@@ -2345,6 +2351,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_DEBUG_SESSION_PROBE").is_some() {
         debug_session_probe::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_DEBUG_LINES_PROBE").is_some() {
+        debug_lines_probe::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_DEBUG_VALUES_PROBE").is_some() {
@@ -6219,7 +6229,7 @@ async fn exercise(
             .repl
             .output()
             .iter()
-            .any(|s| s == "Exception requests drained"));
+            .any(|line| line.text.contains("Exception requests drained")));
         view.read_with(cx, |app, _| {
             let info = app.debug.exception_info.as_ref().unwrap();
             assert_eq!(info.exception_id.as_deref(), Some("QueryError"));
@@ -6452,12 +6462,12 @@ async fn exercise(
                         .repl
                         .output()
                         .iter()
-                        .any(|line| line == "Breakpoints: 2")
+                        .any(|line| line.text.contains("Breakpoints: 2"))
                     && app
                         .repl
                         .output()
                         .iter()
-                        .any(|line| line.trim_end() == "Breakpoints:")
+                        .any(|line| line.text.trim_end().ends_with("Breakpoints:"))
                     && app.debug.points.is_empty());
                 draw(cx, "debug-run-to-cursor");
                 key(cx, "shift-f5");
@@ -6506,7 +6516,7 @@ async fn exercise(
                     .repl
                     .output()
                     .iter()
-                    .any(|line| line == "Restarted frame 0"));
+                    .any(|line| line.text.contains("Restarted frame 0")));
             draw(cx, "debug-frame-control");
             key(cx, "shift-f5");
             wait_for!(|app: &Workbench, _: &App| app.debug.status == Status::Idle

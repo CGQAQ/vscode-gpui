@@ -4215,6 +4215,17 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     ("debug.clearConsole", "Debug Console: Clear Console", ""),
     ("debug.copyConsole", "Debug Console: Copy All", ""),
+    ("debug.replCopy", "Debug Console: Copy", ""),
+    ("debug.replPaste", "Debug Console: Paste", ""),
+    ("debug.collapseRepl", "Debug Console: Collapse All", ""),
+    ("repl.action.acceptInput", "Debug Console: Accept Input", ""),
+    (repl::FILTER, "Debug Console: Focus Filter", ""),
+    (repl::FIND, "Debug Console: Focus Find", ""),
+    (
+        "debug.toggleReplIgnoreFocus",
+        "View: Toggle Debug Console",
+        "",
+    ),
     ("debug.watchAdd", "Debug: Add Watch Expression…", ""),
     (
         "debug.watchClear",
@@ -5145,6 +5156,7 @@ impl Workbench {
             }
             id if hierarchy::command(id).is_some() => self.hierarchy_command(id, window, cx),
             id if debug::handles(id) => self.debug_list_command(id, window, cx),
+            id if repl::handles(id) => self.console_command(id, window, cx),
             id if id.starts_with("debug.") => self.debug_action(&id[6..], window, cx),
             id if windows::handles(id) => self.windows_command(id, window, cx),
             "more" => self

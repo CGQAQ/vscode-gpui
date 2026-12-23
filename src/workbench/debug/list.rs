@@ -74,7 +74,7 @@ impl<T> List<T> {
 }
 
 /// Where a key leads from a row.
-pub(super) fn step(count: usize, at: Option<usize>, key: &str) -> Option<usize> {
+pub(in crate::workbench) fn step(count: usize, at: Option<usize>, key: &str) -> Option<usize> {
     let last = count.checked_sub(1)?;
     Some(match (key, at) {
         ("home", _) | ("down", None) => 0,

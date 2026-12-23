@@ -651,6 +651,11 @@ export async function setup(workspace, roots, report) {
   defaults['debug.showInStatusBar'] = 'onFirstSessionStart';
   defaults['debug.enableStatusBarColor'] = true;
   defaults['debug.console.closeOnEnd'] = false;
+  defaults['debug.console.wordWrap'] = true;
+  defaults['debug.console.historySuggestions'] = true;
+  defaults['debug.console.collapseIdenticalLines'] = true;
+  defaults['debug.console.acceptSuggestionOnEnter'] = 'off';
+  defaults['debug.console.maximumLines'] = 10000;
   defaults['debug.allowBreakpointsEverywhere'] = false;
   defaults['debug.showVariableTypes'] = false;
   defaults['debug.autoExpandLazyVariables'] = 'auto';

@@ -3,6 +3,7 @@
 - [Breakpoints](#breakpoints)
 - [Variables, Watch and Call Stack](#variables-watch-and-call-stack)
 - [Start, restart and leave a program](#start-restart-and-leave-a-program)
+- [Debug Console](#debug-console)
 
 Shortcuts are for Windows unless noted. The settings below are also in Settings and can differ for each language.
 
@@ -138,3 +139,51 @@ Select a thread in **Call Stack** and run **Debug: Terminate Thread**, or right-
 | `debug.confirmOnExit` | `always` asks before a window with running programs closes |
 
 A failed task is one that ends with an exit code other than 0. For a background task, errors in its first build count. Click the button beside the notice of a slow task to start the program without waiting, to open `tasks.json` or to stop.
+
+## Debug Console
+
+The console shows what a program prints and the values of what you type. It follows new lines while you are at the end. Scroll up to read, and it stays where you are.
+
+A line that a program repeats is there once, with a number beside it. Some programs print groups of lines. Click a group to open or close it, or press Enter on it.
+
+### Type an expression
+
+Press Enter to evaluate and Shift+Enter for another line. With Up and Down you get back what you typed before.
+
+Many debuggers offer suggestions while you type. Expressions that you typed before come after them, with a clock. Press Tab to take a suggestion.
+
+### Choose and copy lines
+
+Click a line, and Shift-click another one or drag to choose several. With the keyboard, use the arrow keys, and hold Shift for more lines. Ctrl+A chooses all of them.
+
+Press Ctrl+C or right-click and choose **Copy**. For a single value, the debugger can copy more than the console shows. **Copy All** takes every line that you can see. **Paste** adds the text of the clipboard to what you are typing.
+
+### Leave lines out
+
+Press Ctrl+F in the console and type in **Filter**. Only lines with that text stay. What you typed yourself and its values always stay.
+
+| Filter | Shows |
+| --- | --- |
+| `error` | Lines with this text, in small or capital letters |
+| `error, warning` | Lines with one of them |
+| `!debug` | Lines without this text |
+| `GET*404` | Lines with both texts in this order |
+| `\!` | Lines with an exclamation mark |
+
+Press Escape to see all lines again.
+
+### Find text
+
+Press Ctrl+Alt+F in the console. Enter goes to the next line with the text and Shift+Enter to the previous one. It does not look into closed groups. Escape closes the field.
+
+### Settings of the console
+
+| Setting | What it does |
+| --- | --- |
+| `debug.console.wordWrap` | `false` keeps long lines in one row. Scroll sideways to read them |
+| `debug.console.collapseIdenticalLines` | `false` shows each line, also when it repeats |
+| `debug.console.historySuggestions` | `false` suggests only what the debugger offers |
+| `debug.console.acceptSuggestionOnEnter` | `on` takes a suggestion with Enter. Press Enter again to evaluate |
+| `debug.console.maximumLines` | How many lines the console keeps, `10000` at first. The oldest ones go first |
+
+The font has [settings of its own](fonts.md).

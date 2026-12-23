@@ -597,15 +597,15 @@ test('a launching DAP adapter can wait for child approval without holding the pi
 
 test('separate consoles route delayed evaluations, adapter and extension output by session', async t => {
   const { h, action, command, start, running, until } = await setup(t);
-  const output = async (session, text) => {
+  const output = async (session, text, extra = { stream: 'stdout' }) => {
     const update = await until('output');
-    assert.deepEqual(update, { kind: 'output', session, console: session, text });
+    assert.deepEqual(update, { kind: 'output', session, console: session, text, ...extra });
   };
   await start('Server');
   const { selected: a } = await running(1);
   const first = await until('console', u => u.session === a);
   action('repl', { sessionId: a, context: first.context, expression: 'delay-console' });
-  await output(a, '> delay-console');
+  await output(a, '> delay-console', { input: true });
   await output(a, 'Evaluation pending');
   await start('Front');
   const { selected: b, sessions } = await running(2);
@@ -613,13 +613,13 @@ test('separate consoles route delayed evaluations, adapter and extension output 
   const second = await until('console', u => u.session === b);
   command('inline.consoleOutput', a, 'Server listening');
   await output(a, 'Server listening');
-  await output(a, 'delayed answer');
+  await output(a, 'delayed answer', { expression: 'delay-console' });
   command('inline.appendConsole', 'Extension message');
   await output(b, 'Extension message\n');
   action('repl', { sessionId: a, context: first.context, expression: 'stale' });
   action('repl', { sessionId: b, context: second.context, expression: 'current' });
-  await output(b, '> current');
-  await output(b, 'repl:original');
+  await output(b, '> current', { input: true });
+  await output(b, 'repl:original', { expression: 'current' });
   await h.stop();
 });
 
@@ -638,7 +638,7 @@ test('MergeWithParent shares a console across generations until the parent ends'
   assert.deepEqual(sessions.map(s => s.console), [root, root, root]);
   const log = async (session, owner) => {
     command('inline.consoleOutput', session, 'Test');
-    assert.deepEqual(await until('output'), { kind: 'output', session, console: owner, text: 'Test' });
+    assert.deepEqual(await until('output'), { kind: 'output', session, console: owner, text: 'Test', stream: 'stdout' });
   };
   await log(inner, root);
   await log(worker, root);
@@ -652,7 +652,7 @@ test('MergeWithParent shares a console across generations until the parent ends'
   action('focusConsole', { id: worker });
   assert.equal((await running(3, 'Inner')).selected, inner);
   action('repl', { sessionId: inner, context: (await until('console')).context, expression: 'test' });
-  assert.deepEqual(await until('output'), { kind: 'output', session: inner, console: worker, text: '> test' });
+  assert.deepEqual(await until('output'), { kind: 'output', session: inner, console: worker, text: '> test', input: true });
   await h.stop();
 });
 

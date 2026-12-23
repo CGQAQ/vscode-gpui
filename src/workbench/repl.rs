@@ -1,11 +1,21 @@
 //! The console input has its own history and completion lifetime. It must
 //! never edit a source buffer or apply a suggestion from a different pause.
+mod commands;
 mod consoles;
+mod filter;
+mod rows;
+mod transcript;
 use super::*;
+pub(super) use commands::{FILTER, FIND, handles};
 use consoles::Consoles;
-use gpui::{App, Keystroke, ScrollHandle};
+use filter::Filter;
+use gpui::{App, FocusHandle, Keystroke, ScrollHandle};
 use gpui_kit::component::input::TextareaState;
-use host::debug::ConsoleItem;
+use host::debug::{ConsoleItem, Output};
+use regex::Regex;
+pub(super) use rows::{Look, Rows};
+use std::ops::Range;
+pub(super) use transcript::{Limits, Line, preferences};
 
 pub(super) struct Repl {
     pub input: Entity<TextareaState>,
@@ -16,6 +26,14 @@ pub(super) struct Repl {
     triggers: Option<Vec<String>>,
     generation: u64,
     accepted: Option<SharedString>,
+    pub lines_focus: FocusHandle,
+    pub filter_field: Entity<InputState>,
+    filter: Filter,
+    /// How often the filter changed.
+    edits: u64,
+    pub find_field: Entity<InputState>,
+    find_word: Option<Regex>,
+    pub is_finding: bool,
 }
 
 pub(super) struct Request {
@@ -72,6 +90,30 @@ impl History {
         }
         self.entries.get(*index).cloned()
     }
+
+    /// What was typed before and fits the text at the cursor, newest first.
+    fn suggest(&self, text: &str, cursor: usize) -> Vec<ConsoleItem> {
+        let start = text[..cursor].rfind('\n').map_or(0, |at| at + 1);
+        let (above, typed) = text[..cursor].split_at(start);
+        let letters = typed.to_lowercase();
+        let fits = |entry: &&String| {
+            let rest = entry.strip_prefix(above);
+            rest.is_some_and(|rest| rest != typed && rest.to_lowercase().contains(&letters))
+        };
+        let entries = self.entries.iter().rev().filter(fits);
+        entries
+            .map(|entry| ConsoleItem {
+                label: entry.replace('\n', " "),
+                kind: "history".into(),
+                insert: entry[start..].to_owned(),
+                start,
+                end: cursor,
+                anchor: entry.len() - start,
+                head: entry.len() - start,
+                ..ConsoleItem::default()
+            })
+            .collect()
+    }
 }
 
 impl Repl {
@@ -127,6 +169,22 @@ impl Repl {
         input
     }
 
+    fn new_field(
+        hint: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Workbench>,
+    ) -> Entity<InputState> {
+        let field = cx.new(|cx| InputState::new(window, cx).placeholder(hint));
+        cx.subscribe(&field, |app, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                app.repl.read_fields(cx);
+                cx.notify();
+            }
+        })
+        .detach();
+        field
+    }
+
     pub(super) fn new(window: &mut Window, cx: &mut Context<Workbench>) -> Self {
         Self {
             input: Self::new_input(window, cx),
@@ -137,6 +195,13 @@ impl Repl {
             context: None,
             generation: 0,
             accepted: None,
+            lines_focus: cx.focus_handle().tab_stop(true),
+            filter_field: Self::new_field("Filter (e.g. text, !exclude, \\escape)", window, cx),
+            filter: Filter::default(),
+            edits: 0,
+            find_field: Self::new_field("Find", window, cx),
+            find_word: None,
+            is_finding: false,
         }
     }
 
@@ -157,16 +222,13 @@ impl Repl {
             && self.consoles.current().is_some_and(|entry| entry.live)
     }
 
-    pub(super) fn output(&self) -> &VecDeque<String> {
+    #[cfg(feature = "smoke")]
+    pub(super) fn output(&self) -> &VecDeque<Line> {
         self.consoles.output()
     }
 
-    pub(super) fn append(&mut self, session: &str, owner: &str, text: &str) {
-        self.consoles.append(session, owner, text);
-    }
-
-    pub(super) fn scroll(&self) -> Option<&ScrollHandle> {
-        self.consoles.current().map(|c| &c.scroll)
+    pub(super) fn append(&mut self, session: &str, owner: &str, output: &Output, limits: Limits) {
+        self.consoles.append(session, owner, output, limits);
     }
 
     pub(super) fn label(&self) -> Option<String> {
@@ -224,10 +286,25 @@ impl Repl {
         self.menu = None;
     }
 
-    pub(super) fn receive(&mut self, id: u64, context: String, items: Vec<ConsoleItem>, cx: &App) {
+    pub(super) fn receive(
+        &mut self,
+        id: u64,
+        context: String,
+        mut items: Vec<ConsoleItem>,
+        recalls: bool,
+        cx: &App,
+    ) {
         if self.context.as_ref() == Some(&context)
             && let Some(menu) = self.menu.as_mut().filter(|m| m.id == id)
         {
+            let history = self.consoles.current().map(|console| &console.history);
+            let typed = history.filter(|_| recalls);
+            let typed = typed.map(|history| history.suggest(&menu.text, menu.cursor));
+            for item in typed.into_iter().flatten() {
+                if !items.iter().any(|other| other.label == item.label) {
+                    items.push(item);
+                }
+            }
             if items.is_empty() || !menu.valid(self.input.read(cx)) {
                 self.menu = None;
             } else {
@@ -293,14 +370,9 @@ impl Workbench {
                 cx.notify();
             }
             "copyConsole" => {
-                let lines = self.repl.output();
-                if !lines.is_empty() {
-                    let text = lines
-                        .iter()
-                        .map(String::as_str)
-                        .collect::<Vec<_>>()
-                        .join("\n");
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+                let text = self.repl.visible_text(false);
+                if !text.is_empty() {
+                    self.copy_text(text, cx);
                 }
             }
             _ => {
@@ -351,7 +423,7 @@ impl Workbench {
         );
         if let Some(item) = self.repl.consoles.current_mut() {
             item.history.record(expression);
-            item.scroll.scroll_to_bottom();
+            item.rows.borrow().follow();
         }
         true
     }
@@ -379,6 +451,15 @@ impl Workbench {
             self.message("info", "The program can't evaluate text right now.", cx);
         }
         cx.notify();
+    }
+
+    fn accept_console_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.dismiss_console_items(cx);
+        let expression = self.repl.input.read(cx).value();
+        if self.repl.enabled() && self.submit_console(&expression, cx) {
+            let input = &self.repl.input;
+            input.update(cx, |input, cx| input.set_value("", window, cx));
+        }
     }
 
     fn dismiss_console_items(&mut self, cx: &mut Context<Self>) {
@@ -540,6 +621,14 @@ impl Workbench {
             }
             return true;
         }
+        let accepts = self
+            .settings
+            .get("debug.console.acceptSuggestionOnEnter", "")
+            == "on";
+        if key.key == "enter" && !accepts {
+            self.accept_console_input(window, cx);
+            return true;
+        }
         if let Some(menu) = self.repl.menu.as_mut().filter(|m| !m.items.is_empty()) {
             let count = menu.items.len();
             match key.key.as_str() {
@@ -578,14 +667,7 @@ impl Workbench {
                     });
                 }
             }
-            "enter" => {
-                self.dismiss_console_items(cx);
-                if self.submit_console(&expression, cx) {
-                    self.repl
-                        .input
-                        .update(cx, |q, cx| q.set_value("", window, cx));
-                }
-            }
+            "enter" => self.accept_console_input(window, cx),
             _ => return false,
         }
         true
@@ -610,5 +692,34 @@ mod tests {
         assert_eq!(history.step(false, "101").as_deref(), Some("42"));
         assert_eq!(history.step(false, "42").as_deref(), Some("🌕"));
         assert_eq!(history.step(false, "🌕"), None);
+    }
+
+    #[test]
+    fn suggests_what_was_typed_before() {
+        let mut history = History::default();
+        for text in ["count + 1", "total", "Count", "if a:\ncount"] {
+            history.record(text);
+        }
+        let labels = |text: &str| {
+            let items = history.suggest(text, text.len()).into_iter();
+            items
+                .map(|i| (i.label, i.insert, i.start))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(labels("Count").len(), 2);
+        assert_eq!(labels("co")[0].0, "if a: count");
+        assert_eq!(
+            labels("co")[1..],
+            [
+                ("Count".into(), "Count".into(), 0),
+                ("count + 1".into(), "count + 1".into(), 0)
+            ]
+        );
+        assert_eq!(
+            labels("if a:\nc"),
+            [("if a: count".into(), "count".into(), 6)]
+        );
+        assert_eq!(labels("").len(), 4);
+        assert!(labels("x").is_empty());
     }
 }

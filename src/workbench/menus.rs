@@ -241,6 +241,7 @@ impl Contributions {
                     // Input's own arrow keys run before view key listeners.
                     || wb.search_editor_key(&event.keystroke, window, cx)
                     || wb.console_cycle_key(&event.keystroke, window, cx)
+                    || wb.console_part_key(&event.keystroke, window, cx)
                     || wb.terminal_key(&event.keystroke, window, cx)
                     || wb.terminal_shortcut(&event.keystroke, window, cx)
                     || wb.empty_hint_key(&event.keystroke, window, cx)

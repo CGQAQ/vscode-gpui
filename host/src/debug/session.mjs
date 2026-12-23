@@ -314,7 +314,7 @@ export class Session {
         this.#initialized = true;
         return this.#configureIfReady();
       case 'output':
-        if (body.category !== 'telemetry') this.publish({ kind: 'output', text: body.output || '' });
+        if (body.category !== 'telemetry') this.#print(body);
         break;
       case 'stopped':
         // Restore even for unrelated stops. A slow adapter must not block
@@ -682,7 +682,11 @@ export class Session {
 
   /** A debugger that can prepares the whole value for the clipboard. */
   async copyValue({ context, view, expression, value }) {
-    if (!context || context !== this.context || typeof expression !== 'string') return;
+    if (typeof expression !== 'string') return;
+    if (view === 'console' && (!context || context !== this.consoleContext || !this.#capabilities.supportsClipboardContext)) {
+      return this.publish({ kind: 'copy', text: value });
+    }
+    if (view !== 'console' && (!context || context !== this.context)) return;
     let text = value;
     try {
       const reply = await this.request('evaluate', { expression, frameId: this.#frame,
@@ -854,15 +858,23 @@ export class Session {
     this.publish({ kind: 'consoleItems', context, id, items: consoleItems({ text, offset }, reply?.targets) });
   }
 
+  /** Pieces of a line belong together only if the program wrote them to the same place. */
+  #print({ output, category, group }) {
+    this.publish({
+      kind: 'output', text: output || '', stream: ['stderr', 'console'].includes(category) ? category : 'stdout',
+      group: ['start', 'startCollapsed', 'end'].includes(group) ? group : undefined,
+    });
+  }
+
   async evaluate(expression, context) {
     if (!context || context !== this.consoleContext || typeof expression !== 'string' || !expression.trim()) return;
     this.cancelCompletions();
-    this.publish({ kind: 'output', text: '> ' + expression });
+    this.publish({ kind: 'output', text: '> ' + expression, input: true });
     try {
       const { result } = await this.request('evaluate', { expression, frameId: this.#frame, context: 'repl' });
-      if (!this.#stopping) this.publish({ kind: 'output', text: String(result) });
+      if (!this.#stopping) this.publish({ kind: 'output', text: String(result), expression });
     } catch (error) {
-      if (!this.#stopping) this.publish({ kind: 'output', text: error.message });
+      if (!this.#stopping) this.publish({ kind: 'output', text: error.message, expression });
     }
   }
 

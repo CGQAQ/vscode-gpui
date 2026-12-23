@@ -3,40 +3,20 @@
 //! independent and a background adapter cannot steal the input field.
 use super::*;
 use host::debug::Session;
+use std::cell::RefCell;
+use transcript::Transcript;
 
-const MAX_LINES: usize = 1_000;
-const MAX_BYTES: usize = 1024 * 1024;
 const MAX_ENDED: usize = 16;
-
-#[derive(Default, Clone)]
-struct Transcript {
-    lines: VecDeque<String>,
-    bytes: usize,
-}
-
-impl Transcript {
-    fn append(&mut self, text: &str) {
-        for line in text.lines() {
-            let start = line.ceil_char_boundary(line.len().saturating_sub(MAX_BYTES));
-            let line = &line[start..];
-            self.bytes += line.len();
-            self.lines.push_back(line.to_string());
-            while self.lines.len() > MAX_LINES || self.bytes > MAX_BYTES {
-                self.bytes -= self.lines.pop_front().unwrap().len();
-            }
-        }
-    }
-}
 
 #[derive(Default)]
 pub(super) struct Console {
     pub id: String,
     name: String,
     pub live: bool,
-    pub scroll: ScrollHandle,
+    pub rows: RefCell<Rows>,
     pub input: Option<Entity<TextareaState>>,
     pub history: History,
-    log: Transcript,
+    pub log: Transcript,
 }
 
 #[derive(Default)]
@@ -108,22 +88,19 @@ impl Consoles {
         Some(self.items[next % len].id.clone())
     }
 
-    pub fn output(&self) -> &VecDeque<String> {
-        static EMPTY: VecDeque<String> = VecDeque::new();
-        self.current().map_or(&EMPTY, |c| &c.log.lines)
+    #[cfg(any(test, feature = "smoke"))]
+    pub fn output(&self) -> &VecDeque<Line> {
+        static EMPTY: VecDeque<Line> = VecDeque::new();
+        self.current().map_or(&EMPTY, |c| c.log.lines())
     }
 
-    pub fn append(&mut self, session: &str, owner: &str, text: &str) {
+    pub fn append(&mut self, session: &str, owner: &str, output: &Output, limits: Limits) {
         if !self.routes.get(session).is_some_and(|id| id == owner) {
             return;
         }
-        let Some(item) = self.items.iter_mut().find(|c| c.live && c.id == owner) else {
-            return;
-        };
-        if item.scroll.offset().y + item.scroll.max_offset().y <= gpui::px(1.) {
-            item.scroll.scroll_to_bottom();
+        if let Some(item) = self.items.iter_mut().find(|c| c.live && c.id == owner) {
+            item.log.append(output, limits);
         }
-        item.log.append(text);
     }
 
     fn fallback(&mut self) {
@@ -135,8 +112,8 @@ impl Consoles {
             return;
         };
         if item.live {
-            item.log = Transcript::default();
-            item.scroll.scroll_to_bottom();
+            item.log.clear();
+            item.rows.borrow().follow();
         } else {
             self.ended.retain(|id| Some(id) != self.selected.as_ref());
             self.items.retain(|c| Some(&c.id) != self.selected.as_ref());
@@ -153,8 +130,8 @@ impl Consoles {
             return;
         };
         to.clone_into(&mut item.id);
-        item.log = Transcript::default();
-        item.scroll.scroll_to_bottom();
+        item.log.clear();
+        item.rows.borrow().follow();
         for id in [&mut self.selected, &mut self.focused] {
             if id.as_deref() == Some(from) {
                 *id = Some(to.to_owned());
@@ -201,7 +178,7 @@ impl Consoles {
                 item.live = false;
                 item.input = None;
                 item.history = History::default();
-                if !item.log.lines.is_empty() {
+                if !item.log.lines().is_empty() {
                     self.ended.push_back(item.id.clone());
                 }
             }
@@ -228,6 +205,15 @@ impl Consoles {
 mod tests {
     use super::*;
 
+    /// A message as the program writes it without a line break.
+    fn write(c: &mut Consoles, session: &str, owner: &str, text: &str) {
+        let output = Output {
+            text: text.into(),
+            ..Output::default()
+        };
+        c.append(session, owner, &output, Limits::default());
+    }
+
     fn session(id: &str, owner: &str) -> Session {
         serde_json::from_value(json!({"id":id,"name":"Counter","status":"paused","console":owner}))
             .unwrap()
@@ -238,9 +224,9 @@ mod tests {
         let mut c = Consoles::default();
         let sessions = [session("a", "a"), session("b", "b")];
         c.sync(&sessions, Some("a"), true);
-        c.append("a", "a", "a1\na2\n");
-        c.append("b", "b", "b1");
-        c.append("a", "b", "mismatched");
+        write(&mut c, "a", "a", "a1\na2\n");
+        write(&mut c, "b", "b", "b1");
+        write(&mut c, "a", "b", "mismatched");
         c.current_mut().unwrap().history.record("alpha");
         assert_eq!(c.output(), &["a1", "a2"]);
         c.sync(&sessions, Some("b"), true);
@@ -261,15 +247,15 @@ mod tests {
     fn a_restarted_program_keeps_its_console_without_the_old_output() {
         let mut c = Consoles::default();
         c.sync(&[session("a", "a"), session("b", "b")], Some("a"), true);
-        c.append("a", "a", "old");
-        c.append("b", "b", "other");
+        write(&mut c, "a", "a", "old");
+        write(&mut c, "b", "b", "other");
         c.current_mut().unwrap().history.record("alpha");
         c.restart("a", "a2");
         c.sync(&[session("a2", "a2"), session("b", "b")], Some("a2"), true);
         assert!(c.output().is_empty());
         assert_eq!(c.choices().len(), 2);
-        c.append("a2", "a2", "new");
-        c.append("a", "a", "late");
+        write(&mut c, "a2", "a2", "new");
+        write(&mut c, "a", "a", "late");
         assert_eq!(c.output(), &["new"]);
         assert_eq!(
             c.current_mut().unwrap().history.step(true, "").as_deref(),
@@ -277,21 +263,21 @@ mod tests {
         );
         c.restart("a2", "a2");
         assert!(c.output().is_empty());
-        c.append("a2", "a2", "again");
+        write(&mut c, "a2", "a2", "again");
         assert_eq!(c.output(), &["again"]);
-        assert_eq!(c.get("b").unwrap().log.lines, ["other"]);
+        assert_eq!(c.get("b").unwrap().log.lines(), &["other"]);
     }
 
     #[test]
     fn merged_child_detaches_without_losing_or_sharing_transcript() {
         let mut c = Consoles::default();
         c.sync(&[session("a", "a"), session("b", "a")], Some("b"), true);
-        c.append("a", "a", "parent");
-        c.append("b", "a", "child");
+        write(&mut c, "a", "a", "parent");
+        write(&mut c, "b", "a", "child");
         assert_eq!(c.choices().len(), 1);
         c.sync(&[session("b", "b")], Some("b"), false);
-        c.append("a", "a", "late");
-        c.append("b", "b", "detached");
+        write(&mut c, "a", "a", "late");
+        write(&mut c, "b", "b", "detached");
         assert_eq!(c.output(), &["parent", "child", "detached"]);
         c.selected = c.neighbor(true);
         c.sync(&[session("b", "b")], Some("b"), false);
@@ -308,7 +294,7 @@ mod tests {
         for i in 0..MAX_ENDED + 1 {
             let id = i.to_string();
             c.sync(&[session(&id, &id)], Some(&id), true);
-            c.append(&id, &id, "visible");
+            write(&mut c, &id, &id, "visible");
             c.sync(&[], None, true);
         }
         assert_eq!(c.choices().len(), MAX_ENDED);
@@ -317,10 +303,7 @@ mod tests {
         c.clear();
         assert_eq!(c.choices().len(), MAX_ENDED - 1);
         c.sync(&[session("x", "x")], Some("x"), true);
-        c.append("x", "x", &"line\n".repeat(MAX_LINES + 1));
-        assert_eq!(c.output().len(), MAX_LINES);
-        c.append("x", "x", &"🐈".repeat(MAX_BYTES / 4 + 1));
-        assert_eq!(c.output().len(), 1);
-        assert_eq!(c.output()[0].len(), MAX_BYTES);
+        write(&mut c, "x", "x", "line\nline\n");
+        assert_eq!(c.output(), &["line"]);
     }
 }

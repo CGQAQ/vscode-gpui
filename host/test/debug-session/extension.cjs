@@ -45,6 +45,12 @@ function adapter({ configuration, name }) {
           respond({});
           threads = threads.filter(({ id }) => !args.threadIds.includes(id));
           return args.threadIds.forEach(threadId => event('thread', { reason: 'exited', threadId }));
+        // The rest is for the console.
+        case 'print':
+          respond({});
+          return args.forEach(body => event('output', body));
+        case 'evaluate': return respond({ result: configuration.answers?.[args.context] ?? args.expression, variablesReference: 0 });
+        case 'completions': return respond({ targets: configuration.completions });
         case 'disconnect': return respond({});
         default: return respond({});
       }
@@ -60,6 +66,7 @@ exports.activate = context => {
       createDebugAdapterDescriptor: session => new vscode.DebugAdapterInlineImplementation(adapter(session)),
     }),
     vscode.commands.registerCommand('session.seen', () => show({ seen: seen.splice(0), live })),
+    vscode.commands.registerCommand('session.print', (...bodies) => vscode.debug.activeDebugSession.customRequest('print', bodies)),
     vscode.commands.registerCommand('session.start', (config, options) =>
       vscode.debug.startDebugging(vscode.workspace.workspaceFolders[0], config, options).then(ok => show({ ok }))),
   );

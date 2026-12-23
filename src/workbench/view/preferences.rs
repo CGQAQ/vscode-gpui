@@ -2616,6 +2616,30 @@ const SETTINGS: &[Setting] = &[
         values: &["false", "true"],
     },
     Setting {
+        key: "debug.console.wordWrap",
+        title: "Debug · Console · Word Wrap",
+        help: "Wrap long lines in the Debug Console. Turn off to scroll sideways.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "debug.console.collapseIdenticalLines",
+        title: "Debug · Console · Collapse Identical Lines",
+        help: "Show a line that a program repeats once, with a number beside it.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "debug.console.historySuggestions",
+        title: "Debug · Console · History Suggestions",
+        help: "Suggest what you typed in the Debug Console before, together with the suggestions of the debugger.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "debug.console.acceptSuggestionOnEnter",
+        title: "Debug · Console · Accept Suggestion on Enter",
+        help: "Enter takes the suggestion. When off, it evaluates what you typed, and Tab takes the suggestion.",
+        values: &["off", "on"],
+    },
+    Setting {
         key: "debug.inlineValues",
         title: "Debug · Inline Values",
         help: "Show values beside source lines while paused. Auto uses language providers. On also matches local variable names.",
@@ -2974,6 +2998,7 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
         .chain(local_history::preferences())
         .chain(settings::other_preferences())
         .chain(crate::workbench::source_control::merge::options::preferences())
+        .chain(crate::workbench::repl::preferences())
 }
 
 #[test]

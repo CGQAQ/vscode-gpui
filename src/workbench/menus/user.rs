@@ -357,7 +357,10 @@ impl Keys {
             point_type: wb.debug.chosen_type(),
             terminals: wb.terminal_keys(window, cx),
             debug_types: wb.debug.chosen_types(),
-            debug_view: wb.debug.focused_view(window),
+            debug_view: wb.debug.focused_view(window).or_else(|| {
+                let has = wb.repl.has_focus(window, cx);
+                has.then_some("workbench.panel.repl.view")
+            }),
             terminal_editor: matches!(tab, Some(Tab::Terminal(_))),
             terminal_editor_focus: matches!(tab,Some(Tab::Terminal(page)) if wb.editor_terminal(page).is_some_and(|t| t.focus_handle(cx).is_focused(window))),
             notebook,
@@ -769,7 +772,7 @@ pub(in crate::workbench) fn alias(id: &str) -> Option<&'static str> {
         "workbench.debug.action.focusRepl" => "debug.console",
         "workbench.debug.action.toggleRepl" => "debug.toggleConsole",
         "workbench.debug.panel.action.clearReplAction" => "debug.clearConsole",
-        "repl.action.copyAll" => "debug.copyConsole",
+        "repl.action.copyAll" | "workbench.debug.action.copyAll" => "debug.copyConsole",
         tasks::MANAGE => tasks::MANAGE,
         tasks::CONFIGURE => tasks::CONFIGURE,
         tasks::DEFAULT_BUILD => tasks::DEFAULT_BUILD,

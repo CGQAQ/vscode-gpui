@@ -277,3 +277,42 @@ test('debug.saveBeforeStart can depend on the language', async t => {
   assert.ok(!f.h.pendingTypes().includes('saveRequest'));
   await f.h.stop();
 });
+
+test('the console learns where text comes from, and copies the whole value of an answer', async t => {
+  const f = await fixture(t, [{ name: 'App', stops: true, can: { supportsClipboardContext: true },
+    answers: { repl: 'a long…', clipboard: 'a long value' } }, { name: 'Plain', stops: true }]);
+  // The console takes expressions once the frame of the stop is there.
+  const paused = async () => {
+    const { context } = await f.update('stack');
+    return (await f.update('console', update => update.context === context)).context;
+  };
+  await f.start();
+  const context = await paused();
+  const print = async (...bodies) => {
+    f.h.send({ type: 'command', id: 'session.print', args: bodies });
+    const rows = [];
+    for (const _ of bodies) {
+      const { text, stream, group } = await f.update('output');
+      rows.push([text, stream, group]);
+    }
+    return rows;
+  };
+  assert.deepEqual(await print({ output: 'a' }, { output: 'b', category: 'stderr' }, { output: 'c', category: 'console' },
+    { output: 'd', category: 'important', group: 'startCollapsed' }, { group: 'end' }, { output: 'e', group: 'other' }), [
+    ['a', 'stdout', undefined], ['b', 'stderr', undefined], ['c', 'console', undefined],
+    ['d', 'stdout', 'startCollapsed'], ['', 'stdout', 'end'], ['e', 'stdout', undefined],
+  ]);
+  f.send('repl', { context, expression: 'text' });
+  assert.equal((await f.update('output')).input, true);
+  assert.equal((await f.update('output')).expression, 'text');
+  const copy = async data => {
+    f.send('copyValue', { view: 'console', expression: 'text', value: 'a long…', ...data });
+    return (await f.update('copy')).text;
+  };
+  assert.equal(await copy({ context }), 'a long value');
+  // The program went on, so the value can be another one now.
+  assert.equal(await copy({ context: 'old' }), 'a long…');
+  await f.start(1);
+  assert.equal(await copy({ context: await paused() }), 'a long…');
+  await f.h.stop();
+});

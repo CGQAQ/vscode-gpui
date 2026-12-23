@@ -1861,43 +1861,44 @@ impl Workbench {
                 })
             })
             .when(self.bottom == Bottom::Debug, |s| {
-                s.when_some(self.repl.label(), |s, label| {
-                    s.child(
-                        row()
-                            .id("debug-console-list")
-                            .gap(px(5.))
-                            .min_w_0()
-                            .max_w(px(220.))
-                            .px(px(6.))
-                            .h(px(22.))
-                            .cursor_pointer()
-                            .bg(rgb(colors.input))
-                            .border_1()
-                            .border_color(rgb(colors.input_border))
-                            .text_size(px(12.))
-                            .child(div().min_w_0().truncate().child(label))
-                            .child(icon(
-                                self.product_icons.get("chevron-down", icons::CHEVRON_DOWN),
-                                14.,
-                                colors.text,
-                            ))
-                            .on_click(cx.listener(|app, _, w, cx| {
-                                app.command(&Cmd("debug.selectConsole"), w, cx)
-                            })),
-                    )
-                })
-                .child(tool(
-                    "debug.copyConsole",
-                    self.product_icons.get("copy", &COPY),
-                    "Copy All",
-                    cx,
-                ))
-                .child(tool(
-                    "debug.clearConsole",
-                    self.product_icons.get("clear-all", &CLEAR),
-                    "Clear Console",
-                    cx,
-                ))
+                s.children(self.console_filter(cx))
+                    .when_some(self.repl.label(), |s, label| {
+                        s.child(
+                            row()
+                                .id("debug-console-list")
+                                .gap(px(5.))
+                                .min_w_0()
+                                .max_w(px(220.))
+                                .px(px(6.))
+                                .h(px(22.))
+                                .cursor_pointer()
+                                .bg(rgb(colors.input))
+                                .border_1()
+                                .border_color(rgb(colors.input_border))
+                                .text_size(px(12.))
+                                .child(div().min_w_0().truncate().child(label))
+                                .child(icon(
+                                    self.product_icons.get("chevron-down", icons::CHEVRON_DOWN),
+                                    14.,
+                                    colors.text,
+                                ))
+                                .on_click(cx.listener(|app, _, w, cx| {
+                                    app.command(&Cmd("debug.selectConsole"), w, cx)
+                                })),
+                        )
+                    })
+                    .child(tool(
+                        "debug.copyConsole",
+                        self.product_icons.get("copy", &COPY),
+                        "Copy All",
+                        cx,
+                    ))
+                    .child(tool(
+                        "debug.clearConsole",
+                        self.product_icons.get("clear-all", &CLEAR),
+                        "Clear Console",
+                        cx,
+                    ))
             })
             .when(self.bottom == Bottom::Output, |s| {
                 static LOCK: std::sync::LazyLock<Vec<u8>> =

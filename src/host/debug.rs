@@ -260,7 +260,7 @@ pub struct Session {
     pub reason: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Default, Debug, Deserialize)]
 pub struct ConsoleItem {
     pub label: String,
     pub detail: String,
@@ -271,6 +271,34 @@ pub struct ConsoleItem {
     pub end: usize,
     pub anchor: usize,
     pub head: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Group {
+    Start,
+    StartCollapsed,
+    End,
+}
+
+/// Text for the console.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Output {
+    pub text: String,
+    /// Where the program wrote it to, or nothing for a message of the debugger.
+    pub stream: Option<String>,
+    pub group: Option<Group>,
+    /// The user typed this.
+    pub input: bool,
+    /// What the user typed to get this.
+    pub expression: Option<String>,
+}
+
+impl Output {
+    pub fn is_answer(&self) -> bool {
+        self.input || self.expression.is_some()
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -404,6 +432,7 @@ pub enum Update {
     Output {
         session: String,
         console: String,
-        text: String,
+        #[serde(flatten)]
+        output: Output,
     },
 }

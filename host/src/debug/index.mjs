@@ -787,7 +787,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
         if (!session) throw new Error('Debug session ended');
         return session.request(command, args);
       },
-      $appendDebugConsole(text) { active?.publish({ kind: 'output', text }); },
+      $appendDebugConsole(text) { active?.publish({ kind: 'output', text, stream: 'stdout' }); },
       $getDebugProtocolBreakpoint: (id, bp) => sessions.get(id)?.results.get(bp),
       async $registerBreakpoints(groups) {
         const removed = [];

@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.412.0
+
+The Debug Console now shows whole lines. Text that a program prints in pieces stays on one line, a line that repeats is there once with a number beside it, and groups of lines open and close. The console keeps ten thousand lines, and the view stays where you are reading while more arrive. The [guide](docs/debugging.md#debug-console) explains all of it.
+
+Type in **Filter** or press Ctrl+F in the console to see only some lines, as in `error, !known`. What you typed yourself always stays. Press Ctrl+Alt+F to go from one place of a text to the next.
+
+Choose lines with the mouse or the arrow keys and copy them with Ctrl+C. For a single value, the debugger can copy more than the console shows. A right-click has **Copy**, **Copy All**, **Paste**, **Collapse All** and **Clear Console**.
+
+Expressions that you typed before are suggested after the ones of the debugger. Turn this off with `debug.console.historySuggestions`.
+
+Enter now always evaluates what you typed, and Tab takes a suggestion, as in VS Code. Set `debug.console.acceptSuggestionOnEnter` to `on` to take it with Enter too.
+
+Long lines wrap unless `debug.console.wordWrap` is `false`. `debug.console.collapseIdenticalLines` and `debug.console.maximumLines` choose how lines are kept.
+
 ## 0.411.0
 
 **Test Coverage** now lists folders, files and functions instead of files only. Each row has its percentage and a bar for statements, functions and branches. Open a file to see its functions, and click one to go to it. Sort by location, coverage or name.
