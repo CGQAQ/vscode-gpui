@@ -393,6 +393,11 @@ export async function setup(workspace, roots, report) {
   const minimap = { enabled: true, side: 'right', size: 'proportional', showSlider: 'mouseover',
     renderCharacters: true, scale: 1, maxColumn: 120 };
   for (const [key, value] of Object.entries(minimap)) defaults['editor.minimap.' + key] = value;
+  const brackets = { matchBrackets: 'always', 'bracketPairColorization.enabled': true,
+    'bracketPairColorization.independentColorPoolPerBracketType': false, 'guides.bracketPairs': false,
+    'guides.bracketPairsHorizontal': 'active', 'guides.highlightActiveBracketPair': true,
+    'language.brackets': null, 'language.colorizedBracketPairs': null };
+  for (const [key, value] of Object.entries(brackets)) defaults['editor.' + key] = value;
   defaults['editor.guides.highlightActiveIndentation'] = true;
   defaults['editor.lineHeight'] = 0;
   defaults['editor.lineNumbers'] = 'on';
@@ -428,7 +433,7 @@ export async function setup(workspace, roots, report) {
   const resourceKeys = new Set([
     ...Object.keys(saving), ...Object.keys(outline).filter(key => /^outline\.(show|collapse)/.test(key)),
     ...Object.keys(minimap).map(key => 'editor.minimap.' + key),
-    ...Object.keys({ ...typing, ...cursor, ...suggesting }).map(key => 'editor.' + key),
+    ...Object.keys({ ...typing, ...cursor, ...suggesting, ...brackets }).map(key => 'editor.' + key),
     'editor.stickyScroll.enabled', 'editor.stickyScroll.defaultModel',
     'editor.stickyScroll.maxLineCount', 'editor.stickyScroll.scrollWithEditor',
     'editor.fontSize', 'editor.lineHeight', 'editor.lineNumbers', 'editor.renderWhitespace', 'editor.rulers',

@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.353.0
+
+Brackets now have a color for their depth, and a bracket without a partner is red. The pair at the cursor is marked. This also works for scripts inside HTML, code blocks in Markdown, notebook cells and editors in their own window.
+
+Set `editor.guides.bracketPairs` to `true` to connect pairs with lines, or to `active` for the one around the cursor. The [brackets guide](docs/brackets.md) lists all settings and colors.
+
+Typing `(` no longer adds a `)` if one without a partner follows. Editors in their own window now show indentation guides, column rulers and marks for spaces, too.
+
 ## 0.352.0
 
 The list of suggestions now works as in VS Code. It gets shorter as you type, finds words when you leave letters out, and puts the best match first. Press Ctrl+Space again to read the documentation of the selected suggestion next to the list. The [suggestions guide](docs/suggestions.md) has all keys and settings.

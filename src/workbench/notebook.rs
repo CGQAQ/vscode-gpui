@@ -53,6 +53,12 @@ impl Notebook {
         self.cells.get(index).map(|cell| cell.handle)
     }
 
+    /// The text of each cell and its language.
+    pub(super) fn code(&self) -> impl Iterator<Item = (&Entity<EditorState>, &str)> {
+        let cells = self.cells.iter();
+        cells.map(|cell| (&cell.editor, cell.language.as_str()))
+    }
+
     pub(super) fn saving(&self) -> bool {
         self.saving.is_some()
     }

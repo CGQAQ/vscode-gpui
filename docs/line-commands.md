@@ -46,6 +46,8 @@ This differs from VS Code in a few ways.
 - If the three auto closing settings differ, the strictest one decides which character may follow a new pair.
 - Languages that share a grammar, such as CSS, SCSS and Less, share their closing pairs.
 - Closing pairs that need certain text before them are left out.
+
+A closing bracket is not added if one [without a partner](brackets.md) already follows.
 - Scripts and styles inside HTML follow the HTML rules.
 - Pasted lines keep their indentation.
 

@@ -8,7 +8,7 @@ mod extension;
 mod file_drop;
 mod find_row;
 mod gallery;
-mod guide_layer;
+pub(super) mod guide_layer;
 mod hierarchy_view;
 mod hints;
 mod inline_toolbar;
@@ -2950,6 +2950,7 @@ impl Render for Workbench {
         self.sync_title(window, cx);
         self.sync_linked(window, cx);
         self.sync_highlight_peers(cx);
+        self.sync_brackets(window, cx);
         self.sync_search_marks(cx);
         self.sync_output(window, cx);
         self.sync_gutters(cx);

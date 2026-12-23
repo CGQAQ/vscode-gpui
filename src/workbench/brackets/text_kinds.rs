@@ -1,0 +1,291 @@
+//! Where a document has strings, comments and other languages. Brackets in
+//! strings and comments have no partner, as in Code OSS.
+use super::{host, syntax_tokens};
+use gpui_kit::component::highlighter::LanguageRegistry;
+use std::{
+    ops::{ControlFlow, Range},
+    time::{Duration, Instant},
+};
+use tree_sitter::{ParseOptions, ParseState, Parser, Query, QueryCursor, StreamingIterator, Tree};
+
+/// Enough for a few megabytes. A longer document keeps its plain brackets.
+const BUDGET: Duration = Duration::from_millis(1_500);
+const MOST_EMBEDDED: usize = 4_096;
+
+/// A range of one language.
+#[derive(Debug, Default, PartialEq)]
+pub struct Part {
+    pub language: String,
+    pub range: Range<usize>,
+    /// Text to leave out, in document order.
+    pub literals: Vec<Range<usize>>,
+    /// Where `<` and `>` enclose types.
+    pub angles: Vec<usize>,
+    /// Nothing here can read the language.
+    pub is_guess: bool,
+}
+
+/// The name that Code OSS has for the language of a code block.
+fn full_name(name: &str) -> &str {
+    match name {
+        "js" | "mjs" | "cjs" | "node" => "javascript",
+        "jsx" => "javascriptreact",
+        "ts" => "typescript",
+        "tsx" => "typescriptreact",
+        "py" => "python",
+        "rs" => "rust",
+        "sh" | "bash" | "zsh" | "shell" => "shellscript",
+        "yml" => "yaml",
+        "c++" => "cpp",
+        "golang" => "go",
+        "md" => "markdown",
+        "htm" => "html",
+        other => other,
+    }
+}
+
+/// Whether a language has blocks of others. Some have blocks for tools that
+/// the editor does not have.
+pub fn has_embedded(language: &str) -> bool {
+    matches!(language, "html" | "markdown" | "vue" | "svelte" | "php")
+}
+
+/// None means that the time ran out.
+pub fn parts(language: &str, text: &str) -> Option<Vec<Part>> {
+    let end = Instant::now() + BUDGET;
+    let whole = 0..text.len();
+    let Some((mut main, tree)) = read(language, text, whole.clone(), end)? else {
+        return Some(vec![Part {
+            language: language.into(),
+            range: whole,
+            is_guess: language != "plaintext",
+            ..Default::default()
+        }]);
+    };
+    let mut parts = Vec::new();
+    if has_embedded(language) {
+        let mut literals = Vec::new();
+        for (name, range) in embedded(language, text, &tree) {
+            let name = full_name(&name);
+            let at = main.literals.partition_point(|l| l.end <= range.start);
+            let is_literal = main.literals.get(at).is_some_and(|l| l.start < range.end);
+            if range.is_empty() || is_literal {
+                continue;
+            }
+            let Some((part, _)) = read(name, text, range, end)? else {
+                continue;
+            };
+            // The text between the blocks of a document is still Markdown.
+            if name == "markdown_inline" {
+                literals.extend(part.literals);
+            } else {
+                literals.push(part.range.clone());
+                parts.push(part);
+            }
+        }
+        main.literals.extend(literals);
+        main.literals.sort_unstable_by_key(|range| range.start);
+    }
+    parts.push(main);
+    Some(parts)
+}
+
+/// The outer None means that the time ran out, the inner one that no parser
+/// knows this language.
+#[allow(clippy::option_option)]
+fn read(
+    language: &str,
+    text: &str,
+    range: Range<usize>,
+    end: Instant,
+) -> Option<Option<(Part, Tree)>> {
+    let name = crate::document::grammar(language);
+    let grammar = LanguageRegistry::singleton().language(name);
+    let Some(grammar) = grammar.and_then(|config| config.language) else {
+        return Some(None);
+    };
+    let mut parser = Parser::new();
+    if parser.set_language(&grammar).is_err() {
+        return Some(None);
+    }
+    let mut in_time = |_: &ParseState| match Instant::now() < end {
+        true => ControlFlow::Continue(()),
+        false => ControlFlow::Break(()),
+    };
+    let inner = text.get(range.clone())?;
+    let options = ParseOptions::new().progress_callback(&mut in_time);
+    let source = &mut |at: usize, _| &inner.as_bytes()[at..];
+    let tree = parser.parse_with_options(source, None, Some(options))?;
+    let mut part = Part {
+        language: language.into(),
+        range: range.clone(),
+        ..Default::default()
+    };
+    walk(&tree, range.start, &mut part);
+    Some(Some((part, tree)))
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Code,
+    /// A string, a comment or a regular expression.
+    Literal,
+    /// Code inside a string, such as `${name}`.
+    Hole,
+    Angle,
+    /// Has types between `<` and `>`.
+    Types,
+}
+
+fn kind(name: &str, is_named: bool) -> Kind {
+    if !is_named {
+        return match name {
+            "<" | ">" => Kind::Angle,
+            _ => Kind::Code,
+        };
+    }
+    match name {
+        "interpolation" | "template_substitution" | "template_type" | "substitution" => Kind::Hole,
+        "char_literal"
+        | "character_literal"
+        | "rune_literal"
+        | "regex"
+        | "regex_literal"
+        | "regex_pattern"
+        | "template_literal_type"
+        | "quoted_attribute_value"
+        | "attribute_value"
+        | "double_quote_scalar"
+        | "single_quote_scalar"
+        | "block_scalar"
+        | "heredoc_body"
+        | "code_span" => Kind::Literal,
+        _ if name.contains("comment") || name.contains("string") => Kind::Literal,
+        _ if name.contains("type_arg")
+            || name.contains("type_param")
+            || name.contains("template_arg")
+            || name.contains("template_param") =>
+        {
+            Kind::Types
+        }
+        _ => Kind::Code,
+    }
+}
+
+fn walk(tree: &Tree, base: usize, part: &mut Part) {
+    let language = tree.language();
+    let kinds: Vec<_> = (0..language.node_kind_count())
+        .map(|id| id as u16)
+        .map(|id| {
+            let name = language.node_kind_for_id(id).unwrap_or("");
+            kind(name, language.node_kind_is_named(id))
+        })
+        .collect();
+    let kind = |id: u16| kinds.get(usize::from(id)).copied().unwrap_or(Kind::Code);
+    /// A string that is open, and code inside of it.
+    struct Open {
+        end: usize,
+        from: usize,
+        is_literal: bool,
+    }
+    let mut open: Vec<Open> = Vec::new();
+    let mut types: Vec<usize> = Vec::new();
+    let close = |open: &mut Vec<Open>, at: usize, literals: &mut Vec<Range<usize>>| {
+        while let Some(last) = open.pop_if(|last| last.end <= at) {
+            if last.is_literal {
+                literals.push(base + last.from..base + last.end);
+            } else if let Some(outer) = open.last_mut() {
+                outer.from = last.end;
+            }
+        }
+    };
+    let mut cursor = tree.walk();
+    let mut depth = 0;
+    loop {
+        let node = cursor.node();
+        let range = node.byte_range();
+        close(&mut open, range.start, &mut part.literals);
+        while types.last().is_some_and(|level| *level >= depth) {
+            types.pop();
+        }
+        let kind = kind(node.kind_id());
+        if !range.is_empty() {
+            let inside = open.last_mut().filter(|last| last.is_literal);
+            match (inside, kind) {
+                (Some(outer), Kind::Hole) => {
+                    part.literals.push(base + outer.from..base + range.start);
+                    open.push(Open {
+                        end: range.end,
+                        from: range.start,
+                        is_literal: false,
+                    });
+                }
+                (None, Kind::Literal) => open.push(Open {
+                    end: range.end,
+                    from: range.start,
+                    is_literal: true,
+                }),
+                (None, Kind::Angle) if types.last() == Some(&(depth - 1)) => {
+                    part.angles.push(base + range.start);
+                }
+                (None, Kind::Types) => types.push(depth),
+                _ => {}
+            }
+        }
+        if cursor.goto_first_child() {
+            depth += 1;
+            continue;
+        }
+        while !cursor.goto_next_sibling() {
+            if !cursor.goto_parent() {
+                close(&mut open, usize::MAX, &mut part.literals);
+                part.literals.sort_unstable_by_key(|range| range.start);
+                part.literals.retain(|range| !range.is_empty());
+                return;
+            }
+            depth -= 1;
+        }
+    }
+}
+
+fn embedded(language: &str, text: &str, tree: &Tree) -> Vec<(String, Range<usize>)> {
+    let name = crate::document::grammar(language);
+    let Some(config) = LanguageRegistry::singleton().language(name) else {
+        return Vec::new();
+    };
+    let query = config.language.as_ref();
+    let Some(query) = query.and_then(|language| Query::new(language, &config.injections).ok())
+    else {
+        return Vec::new();
+    };
+    let mut cursor = QueryCursor::new();
+    let mut found = Vec::new();
+    let mut matches = cursor.matches(&query, tree.root_node(), text.as_bytes());
+    while let Some(hit) = matches.next()
+        && found.len() < MOST_EMBEDDED
+    {
+        found.extend(syntax_tokens::injection(&query, hit, text));
+    }
+    // One range has one language.
+    found.sort_by_key(|(_, range)| (range.start, range.end));
+    found.dedup_by(|next, last| next.1.start < last.1.end);
+    found
+}
+
+/// Comments and strings of a language without a parser. Most of them have
+/// the same quotes.
+pub fn guess(text: &str, comments: Option<&host::CommentSyntax>) -> Option<Vec<Range<usize>>> {
+    let mut patterns = Vec::new();
+    if let Some([open, close]) = comments.and_then(|c| c.block.as_ref()) {
+        let [open, close] = [open, close].map(|text| regex::escape(text));
+        patterns.push(format!(r"{open}(?s:.*?)(?:{close}|\z)"));
+    }
+    if let Some(line) = comments.and_then(|c| c.line.as_ref()) {
+        patterns.push(format!(r"{}[^\n]*", regex::escape(line)));
+    }
+    for quote in ['"', '\'', '`'] {
+        patterns.push(format!(r"{quote}(?:[^\\{quote}\n]|\\.)*{quote}"));
+    }
+    let pattern = regex::Regex::new(&patterns.join("|")).ok()?;
+    Some(pattern.find_iter(text).map(|hit| hit.range()).collect())
+}

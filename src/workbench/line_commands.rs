@@ -89,6 +89,7 @@ pub(super) struct Options {
 }
 
 pub(super) mod brackets;
+pub(super) use brackets::valid as valid_brackets;
 mod case;
 mod comments;
 #[cfg(test)]

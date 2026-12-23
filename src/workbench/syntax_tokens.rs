@@ -53,7 +53,11 @@ fn token_type(name: &str, node: &str) -> u8 {
     }
 }
 
-fn injection(query: &Query, m: &QueryMatch<'_, '_>, text: &str) -> Option<(String, Range<usize>)> {
+pub(super) fn injection(
+    query: &Query,
+    m: &QueryMatch<'_, '_>,
+    text: &str,
+) -> Option<(String, Range<usize>)> {
     let mut language = query
         .property_settings(m.pattern_index)
         .iter()

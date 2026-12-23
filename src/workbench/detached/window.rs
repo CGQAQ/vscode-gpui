@@ -11,6 +11,8 @@ pub(super) struct EditorWindow {
     readonly: bool,
     language: String,
     indent: Option<document::indentation::Indent>,
+    brackets: Option<Entity<brackets::Brackets>>,
+    guides: Option<guides::Guides>,
     metrics: typography::Metrics,
     wrap: bool,
     path: Option<PathBuf>,
@@ -109,6 +111,8 @@ impl EditorWindow {
             readonly: false,
             language: String::new(),
             indent: None,
+            brackets: None,
+            guides: None,
             metrics: typography::Metrics {
                 font: 13.,
                 height: 20.,
@@ -181,11 +185,22 @@ impl EditorWindow {
             self.title(doc, app, w, cx);
             w.refresh();
         }
-        let metrics = app.metrics(doc.path.as_deref(), doc.language());
+        let (path, language) = (doc.path.as_deref(), doc.language());
+        let metrics = app.metrics(path, language);
         if self.metrics != metrics {
             self.metrics = metrics;
             w.refresh();
         }
+        let guides = Some(app.settings.guides(path, language, Some(doc.indent)));
+        if self.guides != guides {
+            self.guides = guides;
+            w.refresh();
+        }
+        let setup = app.bracket_setup(path, language, doc.indent.editor().tab_size);
+        self.brackets = Some(app.configure_brackets(&link.input.clone(), setup, cx));
+        let (Some(link), Some(doc)) = (app.detached.get(self.id), app.tabs[ix].doc()) else {
+            return;
+        };
         if self.zoom != app.frame.zoom() {
             self.zoom = app.frame.zoom();
             w.refresh();
@@ -280,6 +295,10 @@ impl Render for EditorWindow {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.fit.sync(self.zoom, w, cx, |view| &mut view.fit);
         let colors = theme::palette(cx);
+        if let Some((input, brackets)) = self.input.as_ref().zip(self.brackets.as_ref()) {
+            let has_focus = input.focus_handle(cx).is_focused(w);
+            brackets.update(cx, |brackets, cx| brackets.sync(has_focus, cx));
+        }
         let root = div()
             .flex()
             .flex_col()
@@ -326,6 +345,7 @@ impl Render for EditorWindow {
         }
         root.child(bar).child(
             div()
+                .relative()
                 .flex_1()
                 .min_h_0()
                 .capture_action(cx.listener(|view, action: &input::Enter, w, cx| {
@@ -355,7 +375,11 @@ impl Render for EditorWindow {
                                 .with_line_number_color(rgb(colors.line_number).into())
                                 .with_active_line_number_color(rgb(colors.text).into()),
                         ),
-                ),
+                )
+                .children(self.guides.clone().map(|guides| {
+                    let (font, brackets) = (self.metrics.font, self.brackets.clone());
+                    view::guide_layer::layer(input, font, guides, brackets, None)
+                })),
         )
     }
 }

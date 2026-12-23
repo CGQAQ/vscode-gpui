@@ -1,5 +1,6 @@
 mod activity;
 mod auto_indent;
+mod brackets;
 mod bridge;
 mod browsers;
 mod centered;
@@ -2762,6 +2763,7 @@ pub struct Workbench {
     modes: Vec<String>,
     comment_syntax: BTreeMap<String, host::CommentSyntax>,
     bracket_pairs: BTreeMap<String, Vec<[String; 2]>>,
+    brackets: brackets::Store,
     language_rules: auto_indent::Languages,
     // The editor and caret of a line break whose change is still to come.
     line_break: Option<(gpui::EntityId, usize)>,
@@ -2952,6 +2954,7 @@ impl Workbench {
             modes: Default::default(),
             comment_syntax: Default::default(),
             bracket_pairs: Default::default(),
+            brackets: Default::default(),
             language_rules: Default::default(),
             typing: Default::default(),
             cursor_blink: Default::default(),

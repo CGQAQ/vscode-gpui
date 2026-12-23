@@ -286,6 +286,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = quick_access_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_BRACKET_COLORS_PROBE").is_some() {
+        let launch = brackets_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_SUGGESTIONS_PROBE").is_some() {
         let launch = suggestions_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1237,6 +1241,8 @@ macro_rules! wait_until {
 mod auto_indent_probe;
 #[path = "smoke/folder_tasks.rs"]
 mod automatic_tasks_probe;
+#[path = "smoke/brackets.rs"]
+mod brackets_probe;
 #[path = "smoke/browsers.rs"]
 mod browser_probe;
 #[path = "smoke/bulk.rs"]
@@ -1790,6 +1796,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_QUICK_ACCESS_PROBE").is_some() {
         quick_access_probe::exercise(&view, handle, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_BRACKET_COLORS_PROBE").is_some() {
+        brackets_probe::exercise(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_SUGGESTIONS_PROBE").is_some() {

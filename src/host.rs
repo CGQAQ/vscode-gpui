@@ -26,7 +26,7 @@ use std::{
     time::Duration,
 };
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CommentSyntax {
     pub line: Option<String>,
@@ -87,6 +87,8 @@ impl From<Vec<String>> for ClosingPair {
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct LanguageRules {
     pub brackets: Option<Vec<[String; 2]>>,
+    /// Brackets that are colored, if not all of them are.
+    pub colored: Option<Vec<[String; 2]>>,
     pub pairs: Option<Vec<ClosingPair>>,
     pub before: Option<String>,
     pub surround: Option<Vec<[String; 2]>>,

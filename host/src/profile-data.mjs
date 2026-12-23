@@ -9,7 +9,8 @@ import { appendShortcuts, decodeShortcuts, encodeShortcuts, shortcutRows } from 
 // No free-form strings, environment, paths, executable settings or workspaces.
 const toggles = new Set([
   'editor.insertSpaces', 'editor.detectIndentation', 'editor.comments.insertSpace',
-  'editor.comments.ignoreEmptyLines', 'editor.guides.indentation',
+  'editor.comments.ignoreEmptyLines', 'editor.guides.indentation', 'editor.guides.highlightActiveBracketPair',
+  'editor.bracketPairColorization.enabled', 'editor.bracketPairColorization.independentColorPoolPerBracketType',
   'editor.occurrencesHighlightFromAllProviders', 'editor.formatOnSave', 'editor.formatOnPaste',
   'editor.codeActions.triggerOnFocusChange', 'files.autoSaveWorkspaceFilesOnly', 'files.autoSaveWhenNoErrors',
   'files.trimTrailingWhitespace', 'files.trimTrailingWhitespaceInRegexAndStrings', 'files.insertFinalNewline',
@@ -77,6 +78,10 @@ const variants = new Map([
   ['files.autoSave', ['off', 'afterDelay', 'onFocusChange', 'onWindowChange']],
   ['files.saveConflictResolution', ['askUser', 'overwriteFileOnDisk']],
   ['editor.renderWhitespace', ['none', 'boundary', 'selection', 'trailing', 'all']],
+  ['editor.matchBrackets', ['always', 'near', 'never']],
+  ['editor.guides.bracketPairs', [true, false, 'active']],
+  ['editor.guides.bracketPairsHorizontal', [true, false, 'active']],
+  ['editor.guides.highlightActiveIndentation', [true, false, 'always']],
   ['editor.wordWrap', ['off', 'on', 'wordWrapColumn', 'bounded']],
   ['editor.quickSuggestions', [true, false, 'on', 'inline', 'off', 'offWhenInlineCompletions']],
   ['editor.acceptSuggestionOnEnter', ['on', 'smart', 'off']],

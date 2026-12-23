@@ -22,6 +22,9 @@ test('a configuration becomes compact rules and drops what cannot be followed', 
     indentationRules: { increaseIndentPattern: 'a' },
     onEnterRules: [{ beforeText: 'a' }, { beforeText: { pattern: 'a', flags: 'gi' }, action: { indentAction: 2, removeText: -1 } }],
   }), { pairs: [['(', ')'], ['{', '}', 'comment']], surround: [], before: '', enter: [{ before: ['a', 'i'], action: 'indentOutdent' }] });
+  assert.deepEqual(languageRules({ colorizedBracketPairs: [['<', '>'], ['(', 1], 'x', ['', '']] }), { colored: [['<', '>']] });
+  // An empty list turns the colors off, which is not the same as no list.
+  assert.deepEqual(languageRules({ colorizedBracketPairs: [] }), { colored: [] });
 });
 
 test('native receives declared rules at startup and later ones by key', async t => {

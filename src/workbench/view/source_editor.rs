@@ -144,6 +144,7 @@ impl Workbench {
                 metrics.font,
                 self.settings
                     .guides(path, language, local.map(|doc| doc.indent)),
+                self.brackets.of(state.entity_id()).cloned(),
                 self.selection_anchor(state),
             ))
             .children(cursor_layer::layer(

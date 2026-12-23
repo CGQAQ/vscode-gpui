@@ -3,6 +3,7 @@
 //   pairs     [open, close, 'string comment']  closed automatically
 //   before    characters that allow closing a pair in front of them
 //   surround  [open, close]  put around a selection
+//   colored   [open, close]  brackets that have a color for their depth
 //   indent    patterns for the lines around a new line
 //   enter     patterns around the caret with the action Enter takes
 //   word      a pattern for one word
@@ -65,6 +66,7 @@ export function languageRules(data) {
   const set = (key, value) => { if (value) result[key] = value; };
   set('pairs', list(data?.autoClosingPairs ?? support?.autoClosingPairs)?.map(closing).filter(Boolean));
   set('surround', list(data?.surroundingPairs)?.map(pair).filter(Boolean));
+  set('colored', list(data?.colorizedBracketPairs, 64)?.map(pair).filter(Boolean));
   if (short(data?.autoCloseBefore)) result.before = data.autoCloseBefore;
   set('indent', indentation(data?.indentationRules));
   set('enter', list(data?.onEnterRules)?.map(onEnter).filter(Boolean));

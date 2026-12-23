@@ -1065,8 +1065,44 @@ const SETTINGS: &[Setting] = &[
     Setting {
         key: "editor.guides.highlightActiveIndentation",
         title: "Editor · Guides · Highlight Active Indentation",
-        help: "Highlight the indentation guide for the block at the cursor.",
+        help: "Highlight the indentation guide for the block at the cursor. Always does so next to bracket guides, too.",
         values: &["true", "false", "always"],
+    },
+    Setting {
+        key: "editor.matchBrackets",
+        title: "Editor · Match Brackets",
+        help: "Mark the pair around the cursor, or only a pair that the cursor touches.",
+        values: &["always", "near", "never"],
+    },
+    Setting {
+        key: "editor.bracketPairColorization.enabled",
+        title: "Editor · Bracket Pair Colorization",
+        help: "Give brackets a color for their depth, and red to a bracket without a partner.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "editor.bracketPairColorization.independentColorPoolPerBracketType",
+        title: "Editor · Bracket Pair Colorization · Independent Color Pool Per Bracket Type",
+        help: "Count the depth of round, square and curly brackets separately.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "editor.guides.bracketPairs",
+        title: "Editor · Guides · Bracket Pairs",
+        help: "Connect both brackets of a pair with a line, or only those of the pair around the cursor.",
+        values: &["false", "true", "active"],
+    },
+    Setting {
+        key: "editor.guides.bracketPairsHorizontal",
+        title: "Editor · Guides · Bracket Pairs Horizontal",
+        help: "Continue these lines from side to side, up to the brackets.",
+        values: &["active", "true", "false"],
+    },
+    Setting {
+        key: "editor.guides.highlightActiveBracketPair",
+        title: "Editor · Guides · Highlight Active Bracket Pair",
+        help: "Draw a stronger line for the pair around the cursor.",
+        values: &["true", "false"],
     },
     Setting {
         key: "editor.minimap.enabled",

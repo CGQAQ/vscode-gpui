@@ -262,6 +262,8 @@ export const probes = [
     'Verified live Markdown preview, title actions, editor groups, lock, source reveal and webview scroll state.'],
   ['languages', 'RENAME_SUGGESTIONS', 'smoke.rs',
     'Verified automatic and manual rename suggestions, typed names, Escape, navigation and mouse acceptance.'],
+  ['languages', 'BRACKET_COLORS', 'smoke/brackets.rs',
+    'Verified bracket colors, wrong brackets, pairs at the cursors, guide lines, embedded languages and closing.'],
   ['languages', 'SUGGESTIONS', 'smoke/suggestions.rs',
     'Verified suggestion details, sizes, places, keys, commit characters, Tab completion, grey text and memory.'],
   ['languages', 'TYPESCRIPT', 'smoke.rs',

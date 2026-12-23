@@ -14,17 +14,18 @@ pub(super) enum Whitespace {
     All,
 }
 
-#[derive(PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub(super) struct Ruler {
     pub column: usize,
     pub color: Option<u32>,
 }
 
-#[derive(PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub(super) struct Guides {
     pub whitespace: Whitespace,
     pub rulers: Vec<Ruler>,
     pub indentation: Option<Indentation>,
+    pub brackets: Option<BracketGuides>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -32,7 +33,38 @@ pub(super) struct Indentation {
     pub tab_size: usize,
     pub step: usize,
     pub highlight: bool,
+    /// Next to lines between brackets, too.
+    pub always: bool,
     pub off_side: bool,
+}
+
+/// Pairs of brackets that have a line.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Which {
+    None,
+    /// The one around the cursor.
+    Active,
+    All,
+}
+
+impl Which {
+    fn read(value: &Value, usual: Self) -> Self {
+        match value {
+            Value::Bool(true) => Self::All,
+            Value::Bool(false) => Self::None,
+            Value::String(value) if value == "active" => Self::Active,
+            _ => usual,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) struct BracketGuides {
+    pub pairs: Which,
+    /// Also from side to side, up to the bracket.
+    pub across: Which,
+    pub highlight: bool,
+    pub tab_size: usize,
 }
 
 fn command_value(id: &str, current: &Value) -> Option<&'static str> {
@@ -63,6 +95,22 @@ impl Workbench {
 }
 
 impl settings::Settings {
+    pub(super) fn bracket_guides(
+        &self,
+        path: Option<&Path>,
+        language: &str,
+        tab_size: usize,
+    ) -> Option<BracketGuides> {
+        let at = |key| self.at(path, key, language);
+        let pairs = Which::read(at("editor.guides.bracketPairs"), Which::None);
+        (pairs != Which::None).then(|| BracketGuides {
+            pairs,
+            across: Which::read(at("editor.guides.bracketPairsHorizontal"), Which::Active),
+            highlight: at("editor.guides.highlightActiveBracketPair") != false,
+            tab_size,
+        })
+    }
+
     pub(super) fn guides(
         &self,
         path: Option<&Path>,
@@ -95,23 +143,24 @@ impl settings::Settings {
             })
             .collect();
         rulers.sort_by_key(|r| r.column);
+        let style = local.unwrap_or_else(|| self.indentation(path, language).style);
+        // Local tabs use the document's live input options. Virtual editors
+        // display tabs at the configured tab stops.
+        let tab_size = local.map_or(style.tab_size, |i| i.editor().tab_size);
+        let highlight = self.at(path, "editor.guides.highlightActiveIndentation", language);
         let indentation =
-            (self.at(path, "editor.guides.indentation", language) != false).then(|| {
-                let style = local.unwrap_or_else(|| self.indentation(path, language).style);
-                Indentation {
-                    // Local tabs use the document's live input options. Virtual
-                    // editors display tabs at the configured tab stops.
-                    tab_size: local.map_or(style.tab_size, |i| i.editor().tab_size),
-                    step: style.step(),
-                    highlight: self.at(path, "editor.guides.highlightActiveIndentation", language)
-                        != false,
-                    off_side: matches!(language, "python" | "yaml" | "coffeescript" | "pug"),
-                }
+            (self.at(path, "editor.guides.indentation", language) != false).then(|| Indentation {
+                tab_size,
+                step: style.step(),
+                highlight: highlight != false,
+                always: highlight == "always",
+                off_side: matches!(language, "python" | "yaml" | "coffeescript" | "pug"),
             });
         Guides {
             whitespace,
             rulers,
             indentation,
+            brackets: self.bracket_guides(path, language, tab_size),
         }
     }
 }
@@ -135,7 +184,8 @@ mod tests {
             Guides {
                 whitespace: Whitespace::Trailing,
                 rulers: vec![],
-                indentation: None
+                indentation: None,
+                brackets: None,
             }
         );
         let general = settings.guides(None, "go", None);
@@ -146,6 +196,27 @@ mod tests {
         );
         assert_eq!(general.rulers[1].color, Some(0x9944aacc));
         assert_eq!(general.rulers[3].color, None);
+    }
+
+    #[test]
+    fn lines_between_brackets_are_off_until_asked_for() {
+        let mut settings = settings::Settings::default();
+        assert_eq!(settings.bracket_guides(None, "rust", 4), None);
+        settings.user = json!({"editor.guides.bracketPairs":"active"});
+        let guides = settings.bracket_guides(None, "rust", 4).unwrap();
+        assert_eq!(
+            (guides.pairs, guides.across),
+            (Which::Active, Which::Active)
+        );
+        assert!(guides.highlight);
+        settings.workspace = json!({
+            "editor.guides.bracketPairs":true,
+            "editor.guides.bracketPairsHorizontal":false,
+            "editor.guides.highlightActiveBracketPair":false,
+        });
+        let guides = settings.bracket_guides(None, "rust", 4).unwrap();
+        assert_eq!((guides.pairs, guides.across), (Which::All, Which::None));
+        assert!(!guides.highlight);
     }
 
     #[test]
@@ -166,6 +237,7 @@ mod tests {
                 tab_size: 8,
                 step: 2,
                 highlight: true,
+                always: false,
                 off_side: true
             }
         );
@@ -181,6 +253,7 @@ mod tests {
                 tab_size: 6,
                 step: 3,
                 highlight: false,
+                always: false,
                 off_side: false
             }
         );
@@ -192,7 +265,7 @@ mod tests {
             .guides(None, "rust", Some(spaces))
             .indentation
             .unwrap();
-        assert!(rust.highlight);
+        assert!(rust.highlight && rust.always);
         assert_eq!((rust.tab_size, rust.step), (2, 2));
     }
 

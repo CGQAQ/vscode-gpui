@@ -175,7 +175,7 @@ fn defaults(language: &str) -> Vec<[String; 2]> {
     )
 }
 
-fn valid(pairs: &[[String; 2]]) -> bool {
+pub(in crate::workbench) fn valid(pairs: &[[String; 2]]) -> bool {
     pairs.len() <= 64
         && pairs.iter().flatten().all(|token| {
             token.len() <= 128 && !token.trim().is_empty() && !token.contains(['\0', '\n', '\r'])

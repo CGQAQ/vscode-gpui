@@ -473,13 +473,20 @@ impl Workbench {
         let surrounds = selected && rules.closing_for(typed).is_some();
         let indents = may_indent(&rules, new, &carets, typed);
         let bracket = closing_bracket(&rules, new, &carets);
-        if !surrounds && !indents && bracket.is_none() {
+        let unneeded = (!selected)
+            .then(|| self.unneeded_closing(editor, &target, &rules, (&old.text, new), typed, cx))
+            .flatten();
+        if !surrounds && !indents && bracket.is_none() && unneeded.is_none() {
             return false;
         }
         let ranges = old.ranges();
         let old = &old.text;
         if !replaced(old, &ranges, typed, new, &carets) {
             return false;
+        }
+        if let Some(change) = unneeded {
+            apply(editor, change, w, cx);
+            return true;
         }
         let change = surrounds
             .then(|| self.surround(&target, old, &ranges, typed, &carets))
@@ -509,6 +516,39 @@ impl Workbench {
         };
         apply(editor, change, w, cx);
         true
+    }
+
+    /// The closing bracket that the editor added, if a later one belongs to
+    /// the typed bracket. "always" keeps both.
+    fn unneeded_closing(
+        &self,
+        editor: &Entity<EditorState>,
+        target: &Target,
+        rules: &Rules,
+        (old, new): (&str, &str),
+        typed: char,
+        cx: &App,
+    ) -> Option<Change> {
+        let [(caret, _)] = editor.read(cx).selections().try_into().ok()?;
+        let mut pairs = rules.brackets.iter();
+        let [_, close] = pairs.find(|[open, _]| open.strip_prefix(typed) == Some(""))?;
+        let end = caret.end + close.len();
+        if new.len() != old.len() + typed.len_utf8() + close.len()
+            || new.get(caret.end..end) != Some(close)
+            || self
+                .settings
+                .at(target.path.as_deref(), BRACKETS, &target.language)
+                == "always"
+        {
+            return None;
+        }
+        let brackets = self.brackets.of(editor.entity_id())?.read(cx);
+        brackets
+            .lacks_opening(old, new, end, close)
+            .then(|| Change {
+                edits: vec![(caret.end..end, String::new())],
+                ranges: vec![(caret, false)],
+            })
     }
 
     fn surround(
@@ -681,6 +721,7 @@ impl Workbench {
 
     /// Give the editor each language's pairs, as the settings allow them.
     pub(super) fn refresh_closing_pairs(&self, cx: &mut App) {
+        self.brackets.forget_rules();
         let mut languages = self
             .language_rules
             .names()

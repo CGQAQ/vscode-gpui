@@ -316,7 +316,7 @@ impl Languages {
         self.custom.contains_key(language)
     }
 
-    pub(super) fn names(&self) -> impl Iterator<Item = &str> {
+    pub(in crate::workbench) fn names(&self) -> impl Iterator<Item = &str> {
         self.custom
             .keys()
             .chain(BUILTINS.keys())
@@ -335,6 +335,16 @@ impl Languages {
         let layers = self.layers(language);
         let before = layers.find(|r| r.before.as_ref()).cloned();
         (layers.brackets(), layers.pairs(), before)
+    }
+
+    /// All brackets, and those with colors if somebody chose them.
+    pub(in crate::workbench) fn brackets(
+        &self,
+        language: &str,
+    ) -> (Vec<[String; 2]>, Option<Vec<[String; 2]>>) {
+        let layers = self.layers(language);
+        let colored = layers.find(|r| r.colored.as_ref()).cloned();
+        (layers.brackets(), colored)
     }
 
     pub(in crate::workbench) fn get(&self, language: &str) -> Rc<Rules> {

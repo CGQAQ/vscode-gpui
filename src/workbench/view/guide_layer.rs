@@ -4,8 +4,9 @@ use super::*;
 use gpui::{App, Bounds, ContentMask, PathBuilder, Pixels, Point, canvas, fill, point, rgba, size};
 use gpui_kit::component::{ActiveTheme, input::Rope};
 use guides::{Guides, Indentation, Whitespace};
+mod bracket_guides;
 mod indent_guides;
-use std::ops::Range;
+use std::{collections::HashMap, ops::Range};
 
 pub(super) fn visible_rows(
     editor: &EditorState,
@@ -68,16 +69,37 @@ impl Layout {
         })
     }
 
+    /// Whether a line at this place stays left of the text of wrapped lines.
+    /// GPUI may cap or drop their indentation.
+    fn reaches_wraps(
+        &self,
+        editor: &EditorState,
+        row: usize,
+        bounds: Bounds<Pixels>,
+        x: Pixels,
+    ) -> bool {
+        if bounds.size.height <= self.height {
+            return true;
+        }
+        let map = editor.display_map();
+        map.buffer_line_to_display_row_range(row)
+            .filter(|span| span.len() > 1)
+            .and_then(|span| {
+                let offset = map.display_row_column_to_offset(span.start + 1, 0);
+                editor.range_to_bounds(&(offset..offset))
+            })
+            .is_some_and(|caret| x + px(1.) <= caret.left())
+    }
+
     fn paint_indents(
         &self,
         editor: &EditorState,
         style: Indentation,
         colors: &[[u32; 2]],
+        rows: &[usize],
+        taken: &HashMap<usize, bracket_guides::Taken>,
         window: &mut Window,
     ) {
-        let Some(visible) = editor.visible_row_range() else {
-            return;
-        };
         if colors.is_empty() || self.cell <= px(0.) {
             return;
         }
@@ -85,7 +107,6 @@ impl Layout {
         let start = (f32::from(self.clip.left() - self.origin) / f32::from(step))
             .floor()
             .max(0.) as usize;
-        let rows: Vec<_> = visible_rows(editor, visible).collect();
         let caret = if style.highlight {
             editor.cursor_position().line as usize
         } else {
@@ -95,42 +116,36 @@ impl Layout {
             editor.text(),
             style.tab_size,
             style.step,
-            &rows,
+            rows,
             caret,
             style.off_side,
         );
-        for (row, guide) in rows.into_iter().zip(guides) {
+        for (&row, guide) in rows.iter().zip(guides) {
             if guide.depth <= start {
                 continue;
             }
             let Some(bounds) = editor.row_bounds(row) else {
                 continue;
             };
-            // GPUI may cap or drop the indentation on continuation rows.
-            // Never paint through their first glyph.
-            let continuation = if bounds.size.height > self.height {
-                let map = editor.display_map();
-                map.buffer_line_to_display_row_range(row)
-                    .filter(|span| span.len() > 1)
-                    .and_then(|span| {
-                        let offset = map.display_row_column_to_offset(span.start + 1, 0);
-                        editor.range_to_bounds(&(offset..offset))
-                    })
-                    .map(|caret| caret.left())
-            } else {
-                None
-            };
+            let taken = taken.get(&row);
+            let has_active = style.always || taken.is_none();
             for level in start..guide.depth {
+                let column = level * style.step;
+                if taken.is_some_and(|taken| taken.columns.contains(&column)) {
+                    continue;
+                }
                 let x = self.origin + step * level as f32;
                 if x >= self.clip.right() {
                     break;
                 }
-                let height = if continuation.is_some_and(|limit| x + px(1.) <= limit) {
+                // Never paint through the first glyph of a wrapped line.
+                let height = if self.reaches_wraps(editor, row, bounds, x) {
                     bounds.size.height
                 } else {
                     self.height.min(bounds.size.height)
                 };
-                let active = usize::from(guide.active_depth == Some(level + 1));
+                let is_active = has_active && guide.active_depth == Some(level + 1);
+                let active = usize::from(is_active);
                 let color = colors[level % colors.len()][active];
                 window.paint_quad(fill(
                     Bounds::new(point(x, bounds.top()), size(px(1.), height)),
@@ -340,10 +355,11 @@ fn spaces<'a>(
         })
 }
 
-pub(super) fn layer(
+pub(in crate::workbench) fn layer(
     state: &Entity<EditorState>,
     font: f32,
     guides: Guides,
+    brackets: Option<Entity<brackets::Brackets>>,
     anchor: Option<usize>,
 ) -> impl IntoElement + use<> {
     let state = state.clone();
@@ -362,10 +378,21 @@ pub(super) fn layer(
             if marks.is_empty()
                 && guides.rulers.is_empty()
                 && guides.indentation.is_none()
+                && guides.brackets.is_none()
                 && anchor.is_none()
             {
                 return;
             }
+            let rows: Vec<_> = match editor.visible_row_range() {
+                Some(rows) => visible_rows(editor, rows).collect(),
+                None => vec![],
+            };
+            let lines = guides.brackets.zip(brackets.as_ref());
+            let lines = lines.and_then(|(style, brackets)| {
+                bracket_guides::Lines::read(editor, brackets.read(cx), style)
+            });
+            let taken = lines.as_ref().map(|lines| lines.taken(&rows));
+            let taken = taken.unwrap_or_default();
             let color = rgba(theme::ink(
                 cx,
                 "editorWhitespace.foreground",
@@ -377,7 +404,10 @@ pub(super) fn layer(
             let clip = layout.clip;
             window.with_content_mask(Some(ContentMask { bounds: clip }), |window| {
                 if let (Some(style), Some(colors)) = (guides.indentation, &indent_colors) {
-                    layout.paint_indents(editor, style, colors, window);
+                    layout.paint_indents(editor, style, colors, &rows, &taken, window);
+                }
+                if let Some(lines) = &lines {
+                    lines.paint(&layout, editor, &rows, window);
                 }
                 for guide in &guides.rulers {
                     let x = layout.origin + layout.column * guide.column as f32;

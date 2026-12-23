@@ -722,6 +722,8 @@ With a matching language extension loaded, type a trigger such as `(` in a saved
 
 ## Navigate and edit brackets
 
+Brackets have a color for their depth, and the pair at the cursor is marked. A red bracket has no partner. To connect pairs with lines, set `editor.guides.bracketPairs` to `true` or `active`. The [brackets guide](docs/brackets.md) lists all settings and colors.
+
 Place the cursor next to a bracket and press **Cmd+Shift+\\** on macOS or **Ctrl+Shift+\\** on Windows to jump to its partner. Inside a pair, this command goes to the closing bracket. Run **Select to Bracket** from the Command Palette to select a pair and its contents.
 
 Press **Cmd+Option+Backspace** on macOS or **Ctrl+Alt+Backspace** on Windows to remove the pair and keep its contents. These commands work at multiple cursors. One undo restores all removed pairs.
@@ -792,7 +794,7 @@ Add `"editor.rulers": [80, {"column": 120, "color": "#ff880080"}]` in settings.j
 
 Indentation guides show the nesting of each block. Move the cursor to highlight the current block. On a header or closing line the editor looks for an adjacent child block. A blank line between blocks uses the neighboring indentation, with dedent rules for Python, YAML, CoffeeScript and Pug.
 
-Set `editor.guides.indentation` to false to hide guides, or `editor.guides.highlightActiveIndentation` to false to keep a uniform color. Both default to true. The `"always"` option currently behaves like true. To color levels separately, pair `editorIndentGuide.background1` with `editorIndentGuide.activeBackground1` and repeat for levels 2 through 6 in `workbench.colorCustomizations`. Colors repeat at deeper levels.
+Set `editor.guides.indentation` to false to hide guides, or `editor.guides.highlightActiveIndentation` to false to keep a uniform color. Both default to true. With `"always"`, the current block also stands out next to [bracket lines](docs/brackets.md#connect-a-pair-with-a-line). To color levels separately, pair `editorIndentGuide.background1` with `editorIndentGuide.activeBackground1` and repeat for levels 2 through 6 in `workbench.colorCustomizations`. Colors repeat at deeper levels.
 
 To keep large files responsive, the editor checks up to 2,048 neighboring lines in each direction for scope and blank-line context and skips guides on lines with over 4,096 leading whitespace bytes.
 

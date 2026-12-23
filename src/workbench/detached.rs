@@ -30,6 +30,12 @@ pub(super) struct State {
 
 impl State {
     /// The editor in the main window that shows the same text.
+    #[cfg(feature = "smoke")]
+    pub(super) fn window(&self) -> Option<(AnyWindowHandle, Entity<EditorState>)> {
+        let link = self.live.as_ref()?;
+        Some((link.window, link.input.clone()))
+    }
+
     pub(super) fn source_of(&self, input: &Entity<EditorState>) -> Option<&Entity<EditorState>> {
         let link = self.live.as_ref()?;
         (link.input == *input).then_some(&link.source)
