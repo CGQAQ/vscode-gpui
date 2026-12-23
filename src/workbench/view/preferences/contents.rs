@@ -78,7 +78,7 @@ fn entry_row(
         .text_color(rgb(if chosen { p.bright } else { p.text }))
         .when(chosen && focused, |s| s.bg(rgb(p.line)))
         .when(chosen, |s| s.font_weight(FontWeight::BOLD))
-        .hover(move |s| s.bg(rgb(p.hover)))
+        .hover(move |s| s.hovered(p))
         .child(chevron)
         .child(div().min_w_0().truncate().child(entry.label.clone()))
         .when(searching, |s| {

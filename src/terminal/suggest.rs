@@ -3,6 +3,7 @@
 //! contents of the terminal viewport to completion providers.
 use super::*;
 use crate::host::terminals::{Completion, CompletionOptions};
+use crate::theme::Marks as _;
 use gpui::Div;
 use std::time::Duration;
 
@@ -457,11 +458,10 @@ impl Terminal {
                     .cursor_pointer()
                     .when(index == state.index, |el| {
                         el.bg(rgb(palette.active))
+                            .outlined(palette)
                             .text_color(rgb(palette.active_text))
                     })
-                    .when(index != state.index, |el| {
-                        el.hover(|s| s.bg(rgb(palette.hover)))
-                    })
+                    .when(index != state.index, |el| el.hover(|s| s.hovered(palette)))
                     .child(
                         div()
                             .flex_1()

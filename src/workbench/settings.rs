@@ -393,12 +393,12 @@ impl Workbench {
         self.write_setting(workspace, &[key], value, cx)
     }
 
-    /// Write a setting below another one, such as `[rust]`.
+    /// Write a setting below another one, such as `[rust]`, or remove it.
     pub(super) fn write_setting(
         &mut self,
         workspace: bool,
         keys: &[&str],
-        value: Value,
+        value: impl Into<Option<Value>>,
         cx: &mut Context<Self>,
     ) -> Result<()> {
         ensure!(
@@ -427,7 +427,7 @@ impl Workbench {
         // comments and formatting in the outer file as well as the settings block.
         let outer = saved.then_some("settings");
         let keys: Vec<_> = outer.into_iter().chain(keys.iter().copied()).collect();
-        let next = storage::change(&file.text, &keys, Some(&value))?;
+        let next = storage::change(&file.text, &keys, value.into().as_ref())?;
         let mut snapshot = jsonc(&next)?;
         if saved {
             snapshot = snapshot["settings"].take();

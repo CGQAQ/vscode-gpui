@@ -507,8 +507,7 @@ impl Workbench {
     /// Put back what undoing or redoing a step has disturbed.
     fn replayed(&mut self, editor: &Entity<EditorState>, cx: &mut App) {
         if let Some((edits, marks)) = settle(editor, cx) {
-            self.decorations
-                .follow(editor, marks, &edits, &self.themes, cx);
+            self.decorations.follow(editor, marks, &edits, cx);
         }
     }
 
@@ -527,8 +526,7 @@ impl Workbench {
     ) {
         let marks = self.decorations.marks(editor, cx);
         apply(editor, edits, new, ranges, keep, w, cx);
-        self.decorations
-            .follow(editor, marks, edits, &self.themes, cx);
+        self.decorations.follow(editor, marks, edits, cx);
     }
 
     /// Edit a document for an extension, which leaves the cursors to us.

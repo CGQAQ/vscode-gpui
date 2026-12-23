@@ -2,6 +2,7 @@
 import { build } from 'esbuild';
 import { mcpAdapters } from './build-mcp.mjs';
 import { buildEmmet } from './build-emmet.mjs';
+import { buildIcons } from './build-icons.mjs';
 import { buildMarkdown } from './build-markdown.mjs';
 import { buildNotebooks } from './build-notebooks.mjs';
 import { buildExtensions } from './build-extensions.mjs';
@@ -50,6 +51,7 @@ await buildEmmet(source + '/extensions/emmet', license);
 await buildTypeScript(utf8, license);
 await buildMarkdown(utf8, license);
 await buildNotebooks(utf8, license);
+buildIcons(utf8);
 await buildExtensions(utf8, license);
 await buildSchemas();
 // Extensions look for the name of the application next to its code.

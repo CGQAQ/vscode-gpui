@@ -247,7 +247,11 @@ impl Workbench {
             &disabled,
             self.builtin_languages(),
             self.profiles.host_files(),
-            [window.is_window_active(), self.activity.active()],
+            host::WindowState {
+                focused: window.is_window_active(),
+                active: self.activity.active(),
+                theme: self.chosen_theme(cx),
+            },
             self.channels.extension_logs().as_deref(),
         ) {
             Ok(pair) => pair,

@@ -1,6 +1,7 @@
 //! What is around the lines of a comparison: its header with the buttons,
 //! notices, and the controls in the list.
 use super::{commands as ids, *};
+use crate::theme::Marks as _;
 use gpui::{AnyElement, Stateful, WeakEntity};
 use gpui_kit::component::native_menu::NativeMenu;
 
@@ -34,7 +35,7 @@ fn button(
         .justify_center()
         .cursor_pointer()
         .rounded(px(3.))
-        .hover(move |s| s.bg(rgb(colors.hover)))
+        .hover(move |s| s.hovered(colors))
         .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
         .child(
             svg()
@@ -54,7 +55,7 @@ fn link(id: (&'static str, usize), label: &'static str, colors: Palette) -> Stat
         .rounded(px(3.))
         .text_size(px(12.))
         .text_color(rgb(colors.link))
-        .hover(move |s| s.bg(rgb(colors.hover)))
+        .hover(move |s| s.hovered(colors))
         .child(label)
 }
 

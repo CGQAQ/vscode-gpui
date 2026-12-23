@@ -650,7 +650,9 @@ impl Workbench {
             .text_size(px(13.))
             .role(gpui::Role::MenuItem)
             .aria_label(spoken)
-            .when(selected, |s| s.bg(rgb(back)).text_color(rgb(ink)))
+            .when(selected, |s| {
+                s.bg(rgb(back)).text_color(rgb(ink)).outlined(colors)
+            })
             .hover(|s| s.bg(rgb(back)).text_color(rgb(ink)))
             .map(|s| match (name.is_empty(), self.menu_bar.letters) {
                 (true, _) => s.child(icon(
@@ -847,7 +849,7 @@ impl Workbench {
             .aria_label(SharedString::from(label(item).to_owned()))
             .text_color(rgb(color))
             .when(!enabled, |s| s.opacity(0.45))
-            .when(lit, |s| s.bg(rgb(back)))
+            .when(lit, |s| s.bg(rgb(back)).outlined(colors))
             .child(
                 row()
                     .w(px(26.))

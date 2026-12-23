@@ -1,7 +1,7 @@
 //! Native file and product icon themes from the host’s extracted extensions.
 //! Discover themes and decode selected artwork off the UI thread.
 use super::*;
-use gpui::{AnyElement, App, Image, Img, img, px};
+use gpui::{AnyElement, App, Div, Image, img, px};
 use resvg::{tiny_skia, usvg};
 use std::{fs, io::Read, sync::Arc};
 
@@ -21,6 +21,27 @@ pub(super) enum Kind {
 const PRODUCT_SETTING: &str = "workbench.productIconTheme";
 const DEFAULT_PRODUCT: &str = "Default";
 const SETTING: &str = "workbench.iconTheme";
+const DEFAULT: &str = "vs-seti";
+/// The small set of icons that needs no files.
+const SIMPLE: &str = "";
+/// Folders with the icon themes of Code - OSS, next to the extension host.
+const BUNDLED: [&str; 3] = ["theme-seti", "theme-defaults", "theme-modern-icons"];
+
+/// The value of a setting for icons that needs no entry.
+pub(super) fn usual(key: &str) -> Option<&'static str> {
+    match key {
+        SETTING => Some(DEFAULT),
+        PRODUCT_SETTING => Some(DEFAULT_PRODUCT),
+        _ => None,
+    }
+}
+
+fn bundled() -> Vec<PathBuf> {
+    let Some(dir) = host::script().and_then(|file| Some(file.parent()?.join("icons"))) else {
+        return vec![];
+    };
+    BUNDLED.map(|name| dir.join(name)).into()
+}
 
 pub(super) struct Entry {
     pub id: Option<String>,
@@ -67,10 +88,7 @@ fn contributions(root: &Path, kind: Kind) -> Vec<(Entry, PathBuf)> {
                         .or_else(|| messages[key]["message"].as_str())
                 })
                 .unwrap_or(label);
-            let detail = match package["name"].as_str() {
-                Some(name) => format!("{name} · {id}"),
-                None => id.to_owned(),
-            };
+            let detail = if label == id { "" } else { id }.to_owned();
             Some((
                 Entry {
                     id: Some(id.to_owned()),
@@ -86,32 +104,42 @@ fn contributions(root: &Path, kind: Kind) -> Vec<(Entry, PathBuf)> {
 #[derive(Default)]
 pub(super) struct FileIcons {
     selected: Option<String>,
+    roots: Vec<PathBuf>,
     hidden: bool,
     theme: Option<Theme>,
     loading: Option<Task<()>>,
 }
 
 impl Workbench {
+    /// The folders of all extensions with icons. Those of Code - OSS are
+    /// there without an extension host too.
+    fn icon_roots(&self, kind: Kind) -> Vec<PathBuf> {
+        let mut roots = if kind == Kind::File {
+            bundled()
+        } else {
+            vec![]
+        };
+        if let Some(host) = &self.host {
+            roots.extend(host.extension_roots.iter().cloned());
+        }
+        roots
+    }
+
     pub(super) fn pick_icon_theme(
         &mut self,
         kind: Kind,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let roots = self
-            .host
-            .as_ref()
-            .map(|h| h.extension_roots.clone())
-            .unwrap_or_default();
+        let roots = self.icon_roots(kind);
         let load = cx.background_spawn(async move {
             let mut seen = std::collections::BTreeSet::new();
-            let mut entries: Vec<_> = roots
+            let entries: Vec<_> = roots
                 .iter()
                 .filter_map(|root| root.canonicalize().ok())
                 .flat_map(|root| contributions(&root, kind))
                 .filter_map(|(entry, _)| seen.insert(entry.id.clone()).then_some(entry))
                 .collect();
-            entries.sort_by_cached_key(|item| item.label.to_lowercase());
             entries
         });
         let task = cx.spawn(async move |this, cx| {
@@ -119,6 +147,8 @@ impl Workbench {
             let _ = this.update(cx, |app, cx| {
                 if let Some(Picker::IconThemes { items, .. }) = &mut app.picker {
                     items.extend(entries);
+                    // "None" and the usual product icons stay at the top.
+                    items[1..].sort_by_cached_key(|item| item.label.to_lowercase());
                     app.filter(cx);
                 }
             });
@@ -126,19 +156,19 @@ impl Workbench {
         let items = match kind {
             Kind::Product => vec![Entry {
                 id: Some(DEFAULT_PRODUCT.into()),
-                label: "Default".into(),
-                detail: "Built-in product icons".into(),
+                label: DEFAULT_PRODUCT.into(),
+                detail: String::new(),
             }],
             Kind::File => vec![
                 Entry {
-                    id: Some(String::new()),
-                    label: "Default".into(),
-                    detail: "Built-in file icons".into(),
-                },
-                Entry {
                     id: None,
                     label: "None".into(),
-                    detail: "Hide file icons".into(),
+                    detail: "Disable File Icons".into(),
+                },
+                Entry {
+                    id: Some(SIMPLE.into()),
+                    label: "Simple (Code GPUI)".into(),
+                    detail: "Icons for a few kinds of files".into(),
                 },
             ],
         };
@@ -153,84 +183,112 @@ impl Workbench {
         );
     }
 
-    pub(super) fn active_file_icons(&self) -> Option<&str> {
-        match self
-            .settings
-            .workspace
-            .get(SETTING)
-            .or_else(|| self.settings.user.get(SETTING))
-        {
-            Some(Value::Null) => None,
-            Some(Value::String(id)) => Some(id),
-            _ => Some(""),
-        }
-    }
-
-    pub(super) fn active_icon_theme(&self, kind: Kind) -> Option<&str> {
+    /// The icon theme of the settings. No theme hides the icons of files.
+    fn icon_theme(&self, kind: Kind) -> Option<&str> {
+        let get = |key| {
+            let workspace = self.settings.workspace.get(key);
+            workspace.or_else(|| self.settings.user.get(key))
+        };
         match kind {
-            Kind::File => self.active_file_icons(),
-            Kind::Product => Some(
-                self.settings
-                    .workspace
-                    .get(PRODUCT_SETTING)
-                    .or_else(|| self.settings.user.get(PRODUCT_SETTING))
-                    .and_then(Value::as_str)
-                    .filter(|id| !id.is_empty())
-                    .unwrap_or(DEFAULT_PRODUCT),
-            ),
+            Kind::File => match get(SETTING) {
+                Some(Value::Null) => None,
+                Some(Value::String(id)) => Some(id),
+                _ => Some(DEFAULT),
+            },
+            Kind::Product => get(PRODUCT_SETTING)
+                .and_then(Value::as_str)
+                .filter(|id| !id.is_empty())
+                .or(Some(DEFAULT_PRODUCT)),
         }
     }
 
-    pub(super) fn select_icon_theme(&mut self, kind: Kind, entry: &Entry, cx: &mut Context<Self>) {
-        // Change an existing workspace override where it is defined. Otherwise
-        // retain the user's choice across workspaces.
+    /// The icon theme that is shown, which may be a preview.
+    fn active_icon_theme(&self, kind: Kind) -> Option<&str> {
+        match &self.icon_preview {
+            Some((shown, id)) if *shown == kind => id.as_deref(),
+            _ => self.icon_theme(kind),
+        }
+    }
+
+    pub(super) fn active_file_icons(&self) -> Option<&str> {
+        self.active_icon_theme(Kind::File)
+    }
+
+    /// The row to start at.
+    pub(super) fn current_icons(&self, kind: Kind, items: &[Entry]) -> Option<usize> {
+        let id = self.icon_theme(kind);
+        items.iter().position(|item| item.id.as_deref() == id)
+    }
+
+    pub(super) fn choose_icons(
+        &mut self,
+        kind: Kind,
+        entry: Option<&Entry>,
+        cx: &mut Context<Self>,
+    ) {
         let key = match kind {
             Kind::File => SETTING,
             Kind::Product => PRODUCT_SETTING,
         };
-        let workspace = self.settings.workspace.get(key).is_some();
-        self.set_preference(workspace, key, json!(entry.id), cx);
+        if let Some(entry) = entry {
+            self.save_theme(key, json!(entry.id), cx);
+        }
+        self.end_theme_preview(cx);
     }
 
     pub(super) fn refresh_file_icons(&mut self, cx: &mut Context<Self>) {
         self.refresh_product_icons(cx);
         self.file_icons.hidden = self.active_file_icons().is_none();
-        let selected = self
-            .active_file_icons()
-            .filter(|id| {
-                !id.is_empty()
-                    && self
-                        .host
-                        .as_ref()
-                        .is_some_and(|host| !host.extension_roots.is_empty())
-            })
-            .map(str::to_owned);
-        if self.file_icons.selected == selected {
+        let selected = self.active_file_icons().filter(|id| *id != SIMPLE);
+        let selected = selected.map(str::to_owned);
+        let roots = self.icon_roots(Kind::File);
+        let icons = &mut self.file_icons;
+        if icons.selected == selected && (selected.is_none() || icons.roots == roots) {
             return;
         }
         // Dropping the task on host shutdown or a new selection also prevents
         // stale results from replacing the new theme.
-        self.file_icons.loading = None;
-        self.file_icons.theme = None;
-        self.file_icons.selected = selected;
-        if let (Some(host), Some(id)) = (&self.host, self.file_icons.selected.clone()) {
-            let roots = host.extension_roots.clone();
-            let task =
-                cx.background_spawn(
-                    async move { roots.iter().find_map(|root| Theme::load(root, &id)) },
-                );
-            self.file_icons.loading = Some(cx.spawn(async move |this, cx| {
-                let theme = task.await;
-                let _ = this.update(cx, |app, cx| {
-                    app.file_icons.theme = theme;
-                    cx.notify();
-                });
-            }));
-        }
+        icons.loading = None;
+        icons.selected = selected;
+        icons.roots = roots.clone();
+        let Some(id) = icons.selected.clone() else {
+            icons.theme = None;
+            cx.notify();
+            return;
+        };
+        let task = cx.background_spawn(async move {
+            let load = |id: &str| roots.iter().find_map(|root| Theme::load(root, id));
+            // An extension with the theme may be gone, or not there yet.
+            load(&id).or_else(|| load(DEFAULT))
+        });
+        // The icons of before stay until the new ones are there.
+        icons.loading = Some(cx.spawn(async move |this, cx| {
+            let theme = task.await;
+            let _ = this.update(cx, |app, cx| {
+                app.file_icons.theme = theme;
+                app.file_icons.loading = None;
+                cx.notify();
+            });
+        }));
     }
 }
 
 impl FileIcons {
+    #[cfg(feature = "smoke")]
+    pub(super) fn is_ready(&self) -> bool {
+        self.loading.is_none()
+    }
+
+    /// Icons of the theme that could not be read.
+    #[cfg(feature = "smoke")]
+    pub(super) fn missing(&self) -> Vec<&String> {
+        let Some(theme) = &self.theme else {
+            return vec![];
+        };
+        let all = theme.rules["iconDefinitions"].as_object().unwrap().keys();
+        all.filter(|key| !theme.icons.contains_key(*key)).collect()
+    }
+
     pub(super) fn has_file(&self, path: &Path) -> bool {
         self.theme
             .as_ref()
@@ -242,29 +300,54 @@ impl FileIcons {
         if self.hidden {
             return gpui::div().into_any_element();
         }
-        self.theme
-            .as_ref()
-            .and_then(|theme| theme.file(path, language, &cx.global::<theme::Active>().kind))
-            .map(|icon| element(icon).into_any_element())
-            .unwrap_or_else(|| view::default_file_icon(path).into_any_element())
+        let Some(theme) = &self.theme else {
+            return match self.loading {
+                Some(_) => space().into_any_element(),
+                None => view::default_file_icon(path).into_any_element(),
+            };
+        };
+        theme
+            .file(path, language, &cx.global::<theme::Active>().kind)
+            .map_or_else(space, |art| art.element(cx))
+            .into_any_element()
     }
 
-    pub(super) fn folder(&self, path: &Path, root: bool, expanded: bool, cx: &App) -> Option<Img> {
-        let theme = self.theme.as_ref()?;
+    pub(super) fn folder(&self, path: &Path, root: bool, expanded: bool, cx: &App) -> Option<Div> {
+        let theme = self.theme.as_ref().filter(|_| !self.hidden)?;
         theme
             .folder(path, root, expanded, &cx.global::<theme::Active>().kind)
-            .map(element)
+            .map(|art| art.element(cx))
     }
 }
 
-fn element(image: &Arc<Image>) -> Img {
-    img(image.clone()).size(px(16.)).flex_shrink_0()
+fn space() -> Div {
+    gpui::div().relative().size(px(16.)).flex_shrink_0()
+}
+
+/// An image, and a shape above it in the color of the text.
+#[derive(Clone, Default)]
+struct Art {
+    image: Option<Arc<Image>>,
+    mask: Option<Arc<Vec<u8>>>,
+}
+
+impl Art {
+    fn element(&self, cx: &App) -> Div {
+        let image = |image: &Arc<Image>| img(image.clone()).absolute().size_full();
+        let mask = |shape: &Arc<Vec<u8>>| {
+            let color = theme::palette(cx).text;
+            view::icon(shape, 16., color).absolute().size_full()
+        };
+        space()
+            .children(self.image.as_ref().map(image))
+            .children(self.mask.as_ref().map(mask))
+    }
 }
 
 struct Theme {
     rules: Value,
-    icons: BTreeMap<String, Arc<Image>>,
-    light_glyphs: BTreeMap<String, Arc<Image>>,
+    icons: BTreeMap<String, Art>,
+    light_glyphs: BTreeMap<String, Art>,
 }
 
 fn local(root: &Path, dir: &Path, relative: &str) -> Option<PathBuf> {
@@ -285,31 +368,43 @@ impl Theme {
         let definitions = rules["iconDefinitions"].as_object()?;
         let mut icons = BTreeMap::new();
         let mut budget = 12 * 1024 * 1024;
-        let mut cache = BTreeMap::new();
+        let mut images = BTreeMap::new();
+        let mut masks = BTreeMap::new();
+        let shapes = rules["usesCurrentColor"] == true;
         for (key, value) in definitions.iter().take(2048) {
             if budget == 0 {
                 break;
             }
-            let Some(file) = value["iconPath"]
-                .as_str()
-                .and_then(|asset| local(&root, path.parent()?, asset))
-            else {
-                continue;
+            let find = |field: &str| local(&root, path.parent()?, value[field].as_str()?);
+            let [image, mask] = match shapes {
+                true => [None, find("iconPath").or_else(|| find("iconMaskPath"))],
+                false => ["iconPath", "iconMaskPath"].map(find),
             };
-            let image = cache
-                .entry(file)
-                .or_insert_with_key(|path| read_icon(path, &mut budget));
-            if let Some(image) = image {
-                icons.insert(key.clone(), image.clone());
+            let image = image.and_then(|file| {
+                let load = |path: &PathBuf| read_icon(path, &mut budget);
+                images.entry(file).or_insert_with_key(load).clone()
+            });
+            let mask = mask.and_then(|file| {
+                let load = |path: &PathBuf| read_mask(path, &mut budget);
+                masks.entry(file).or_insert_with_key(load).clone()
+            });
+            if image.is_some() || mask.is_some() {
+                icons.insert(key.clone(), Art { image, mask });
             }
         }
-        let light = font::load(&root, path.parent()?, &rules, &mut budget, &mut icons);
+        let mut glyphs = BTreeMap::new();
+        let light = font::load(&root, path.parent()?, &rules, &mut budget, &mut glyphs);
+        let art = |(key, image)| {
+            let image = Some(image);
+            (key, Art { image, mask: None })
+        };
+        icons.extend(glyphs.into_iter().map(art));
         let mut theme = Self::new(rules, icons);
-        theme.light_glyphs = light;
+        theme.light_glyphs = light.into_iter().map(art).collect();
         Some(theme)
     }
 
-    fn new(mut rules: Value, icons: BTreeMap<String, Arc<Image>>) -> Self {
+    fn new(mut rules: Value, icons: BTreeMap<String, Art>) -> Self {
         for variant in [None, Some("light"), Some("highContrast")] {
             let section = match variant {
                 Some(key) => rules.get_mut(key),
@@ -342,7 +437,7 @@ impl Theme {
         }
     }
 
-    fn lookup(&self, kind: &str, field: &str, key: Option<&str>) -> Option<&Arc<Image>> {
+    fn lookup(&self, kind: &str, field: &str, key: Option<&str>) -> Option<&Art> {
         let find = |section: &Value| {
             let rule = section.get(field)?;
             let id = match key {
@@ -368,7 +463,7 @@ impl Theme {
             .or_else(|| find(&self.rules))
     }
 
-    fn named(&self, kind: &str, field: &str, path: &Path, key: &str) -> Option<&Arc<Image>> {
+    fn named(&self, kind: &str, field: &str, path: &Path, key: &str) -> Option<&Art> {
         if let Some(parent) = path.parent().and_then(Path::file_name) {
             let qualified = format!("{}/{}", parent.to_string_lossy().to_lowercase(), key);
             if let Some(icon) = self.lookup(kind, field, Some(&qualified)) {
@@ -378,7 +473,7 @@ impl Theme {
         self.lookup(kind, field, Some(key))
     }
 
-    fn file(&self, path: &Path, language: &str, kind: &str) -> Option<&Arc<Image>> {
+    fn file(&self, path: &Path, language: &str, kind: &str) -> Option<&Art> {
         let name = name(path).to_lowercase();
         self.named(kind, "fileNames", path, &name)
             .or_else(|| {
@@ -390,7 +485,7 @@ impl Theme {
             .or_else(|| self.lookup(kind, "file", None))
     }
 
-    fn folder(&self, path: &Path, root: bool, expanded: bool, kind: &str) -> Option<&Arc<Image>> {
+    fn folder(&self, path: &Path, root: bool, expanded: bool, kind: &str) -> Option<&Art> {
         let name = name(path).to_lowercase();
         let fields = [
             (root && expanded, "rootFolderNamesExpanded"),
@@ -455,6 +550,13 @@ fn read_icon(path: &Path, budget: &mut usize) -> Option<Arc<Image>> {
         _ => return None,
     };
     png(pixmap)
+}
+
+/// A shape that is painted in one color. It must be as simple as an image.
+fn read_mask(path: &Path, budget: &mut usize) -> Option<Arc<Vec<u8>>> {
+    let bytes = read_asset(path, 64 * 1024, budget)?;
+    raster_svg(&bytes)?;
+    Some(Arc::new(bytes))
 }
 
 fn png(pixmap: tiny_skia::Pixmap) -> Option<Arc<Image>> {
@@ -530,13 +632,17 @@ mod tests {
             .into_iter()
             .enumerate()
             .map(|(i, id)| {
-                (
-                    id.to_string(),
-                    Arc::new(Image::from_bytes(gpui::ImageFormat::Png, vec![i as u8])),
-                )
+                let image = Image::from_bytes(gpui::ImageFormat::Png, vec![i as u8]);
+                let image = Some(Arc::new(image));
+                (id.to_string(), Art { image, mask: None })
             })
             .collect();
         Theme::new(data, icons)
+    }
+
+    fn same(one: Option<&Art>, other: &Art) -> bool {
+        let image = |art: &Art| art.image.as_ref().map(Arc::as_ptr);
+        one.is_some_and(|one| image(one) == image(other))
     }
 
     #[test]
@@ -561,8 +667,8 @@ mod tests {
             ("untitled", "unknown", "hcDark", "one"),
         ] {
             assert!(
-                Arc::ptr_eq(
-                    theme.file(Path::new(path), language, kind).unwrap(),
+                same(
+                    theme.file(Path::new(path), language, kind),
                     &theme.icons[expected]
                 ),
                 "{path}"
@@ -589,10 +695,8 @@ mod tests {
             ("tests", false, false, "one"),
         ] {
             assert!(
-                Arc::ptr_eq(
-                    theme
-                        .folder(Path::new(path), root, expanded, "dark")
-                        .unwrap(),
+                same(
+                    theme.folder(Path::new(path), root, expanded, "dark"),
                     &theme.icons[expected]
                 ),
                 "{path}"
@@ -652,16 +756,15 @@ mod tests {
         assert!(Theme::load(&root, "wrong").is_none());
         let theme = Theme::load(&root, "sample").unwrap();
         assert_eq!(theme.icons.len(), 3);
-        assert!(Arc::ptr_eq(&theme.icons["svg"], &theme.icons["dup"]));
-        let svg = tiny_skia::Pixmap::decode_png(theme.icons["svg"].bytes()).unwrap();
+        assert!(same(theme.icons.get("svg"), &theme.icons["dup"]));
+        let pixels = |id: &str| {
+            let image = theme.icons[id].image.as_ref().unwrap();
+            tiny_skia::Pixmap::decode_png(image.bytes()).unwrap()
+        };
+        let svg = pixels("svg");
         assert_eq!((svg.width(), svg.height()), (32, 32));
         assert_eq!(&svg.data()[..4], &[0xee, 0x11, 0x22, 0xff]);
-        assert_eq!(
-            tiny_skia::Pixmap::decode_png(theme.icons["png"].bytes())
-                .unwrap()
-                .width(),
-            16
-        );
+        assert_eq!(pixels("png").width(), 16);
         let oversized = root.join("oversized.png");
         fs::write(
             &oversized,

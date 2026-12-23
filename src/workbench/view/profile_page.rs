@@ -24,8 +24,10 @@ fn choice(
         .px(px(9.))
         .py(px(3.))
         .rounded(px(2.))
-        .bg(rgb(if on { p.button } else { p.input }))
-        .text_color(rgb(if on { p.button_text } else { p.text }))
+        .map(|s| match on {
+            true => s.filled(p).outlined(p),
+            false => s.bg(rgb(p.input)).text_color(rgb(p.text)).lined(p.edge),
+        })
         .hover(move |s| s.bg(rgb(if on { p.button_hover } else { p.hover })))
         .child(div().truncate().child(title.into()))
         .on_click(cx.listener(move |app, _, w, cx| app.profile_action(act.clone(), w, cx)))
@@ -81,11 +83,7 @@ fn switch(
                     .border_1()
                     .border_color(rgb(p.dim))
                     .text_size(px(12.))
-                    .when(on, |s| {
-                        s.bg(rgb(p.button))
-                            .text_color(rgb(p.button_text))
-                            .child("✓")
-                    }),
+                    .when(on, |s| s.filled(p).child("✓")),
             )
             .child(div().min_w_0().child(about))
             .on_click(cx.listener(move |app, _, w, cx| app.profile_action(act.clone(), w, cx))),
@@ -120,8 +118,8 @@ impl Workbench {
             .cursor_pointer()
             .text_color(rgb(tint))
             .map(|s| match shown {
-                true => s.bg(rgb(p.active)),
-                false => s.hover(move |s| s.bg(rgb(p.hover))),
+                true => s.bg(rgb(p.active)).outlined(p),
+                false => s.hover(move |s| s.hovered(p)),
             })
             .child(icon(glyph(icon_name), 16., tint))
             .child(div().flex_1().min_w_0().truncate().child(name))
@@ -276,7 +274,7 @@ impl Workbench {
                         let on = chosen.unwrap_or("settings-gear") == name;
                         tool_button(("profile-icon-choice", ix), name, cx)
                             .size(px(28.))
-                            .when(on, |s| s.bg(rgb(p.active)))
+                            .when(on, |s| s.bg(rgb(p.active)).outlined(p))
                             .child(icon(icons::drawn(glyph), 16., p.text))
                             .on_click(cx.listener(move |app, _, w, cx| {
                                 app.profile_action(act.clone(), w, cx)
@@ -438,7 +436,7 @@ impl Workbench {
                     .gap(px(4.))
                     .min_w_0()
                     .rounded(px(3.))
-                    .hover(move |s| s.bg(rgb(p.hover)))
+                    .hover(move |s| s.hovered(p))
                     .child(div().flex_1().min_w_0().truncate().child(text))
                     .child(tool(
                         "folder-window",

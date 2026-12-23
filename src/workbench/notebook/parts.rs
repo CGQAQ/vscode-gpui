@@ -227,7 +227,7 @@ fn insert(handle: Option<u64>, cx: &mut Context<Workbench>) -> Div {
             .cursor_pointer()
             .bg(rgb(colors.panel))
             .text_color(rgb(colors.text))
-            .hover(|s| s.bg(rgb(colors.hover)).text_color(rgb(colors.bright)))
+            .hover(|s| s.hovered(colors).text_color(rgb(colors.bright)))
             .tooltip(move |w, cx| Tooltip::new(title(command)).build(w, cx))
             .child(label);
         runs(button, command, handle, cx)
@@ -301,7 +301,7 @@ fn placeholder(
         .cursor_pointer()
         .text_size(px(12.))
         .text_color(rgb(colors.dim))
-        .hover(|s| s.bg(rgb(colors.hover)).text_color(rgb(colors.bright)))
+        .hover(|s| s.hovered(colors).text_color(rgb(colors.bright)))
         .tooltip(move |w, cx| Tooltip::new(title(command)).build(w, cx))
         .child(div().min_w_0().truncate().child(text))
         .child("…");

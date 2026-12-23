@@ -149,8 +149,7 @@ impl Workbench {
                         .py(px(4.))
                         .rounded(px(4.))
                         .text_size(px(12.))
-                        .bg(rgb(p.button))
-                        .text_color(rgb(p.button_text))
+                        .filled(p)
                         .hover(move |s| s.bg(rgb(p.button_hover)))
                         .child(title)
                         .on_click(cx.listener(|app, _, w, cx| {

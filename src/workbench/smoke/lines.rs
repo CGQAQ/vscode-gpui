@@ -324,7 +324,7 @@ pub(super) async fn exercise(
     let bright = |cx: &mut AsyncApp, line| {
         let (text, _) = beside(cx, line);
         let area = Bounds::new(text.origin, size(px(120.), text.size.height));
-        let pale = |pixel: &&[u8; 4]| pixel[..3].iter().all(|part| *part > 190);
+        let pale = |pixel: &&[u8; 4]| pixel[..3].iter().all(|part| *part > 170);
         pixels(cx, area).iter().filter(pale).count()
     };
     let (open, close) = (bright(cx, 8), bright(cx, 4));

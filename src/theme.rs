@@ -1,6 +1,9 @@
 //! GPUI Kit shares its theme across application windows. Install workbench,
 //! editor and webview colors together so each window observes the same switch.
 mod custom;
+mod marks;
+mod registry;
+pub use marks::{Marks, frame};
 pub mod status;
 pub mod terminal;
 use crate::webview::WebTheme;
@@ -8,7 +11,10 @@ use gpui::{App, Global, px, rgb};
 use gpui_kit::component::{Theme, ThemeMode};
 use serde::Deserialize;
 use serde_json::json;
-use std::collections::BTreeMap;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::LazyLock,
+};
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 pub struct ColorTheme {
@@ -17,44 +23,54 @@ pub struct ColorTheme {
     pub kind: String,
     pub source: String,
     pub colors: BTreeMap<String, String>,
+    #[serde(default)]
     pub tokens: BTreeMap<String, String>,
+    /// What the theme itself says where a setting has another color.
+    #[serde(skip)]
+    pub replaced: BTreeMap<String, Option<String>>,
 }
 
-pub const DARK: &str = "Default Dark Modern";
-pub const LIGHT: &str = "Default Light Modern";
-const BUILT_IN: &str = "Built-in";
+pub const DARK: &str = "Dark 2026";
+pub const LIGHT: &str = "Light 2026";
+pub const CONTRAST_DARK: &str = "Default High Contrast";
+pub const CONTRAST_LIGHT: &str = "Default High Contrast Light";
 
-/// Colors of the text in dark and light themes that don't have their own.
-const TOKENS: [(&str, u32, u32); 9] = [
-    ("keyword", 0x569cd6, 0x0000ff),
-    ("string", 0xce9178, 0xa31515),
-    ("number", 0xb5cea8, 0x098658),
-    ("function", 0xdcdcaa, 0x795e26),
-    ("type", 0x4ec9b0, 0x267f99),
-    ("comment", 0x6a9955, 0x008000),
-    ("variable", 0x9cdcfe, 0x001080),
-    ("property", 0x9cdcfe, 0x001080),
-    ("constant", 0x4fc1ff, 0x0070c1),
-];
+static BUNDLED: LazyLock<Vec<ColorTheme>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../host/src/themes.json")).expect("bundled themes are valid")
+});
 
+/// The color themes of Code OSS.
 pub fn builtins() -> Vec<ColorTheme> {
-    [(DARK, "dark"), (LIGHT, "light")]
-        .into_iter()
-        .map(|(id, kind)| ColorTheme {
-            id: id.into(),
-            label: id.trim_start_matches("Default ").into(),
-            kind: kind.into(),
-            source: BUILT_IN.into(),
-            colors: Default::default(),
-            tokens: Default::default(),
-        })
-        .collect()
+    BUNDLED.clone()
 }
+
+pub fn find(id: &str) -> Option<ColorTheme> {
+    BUNDLED.iter().find(|theme| theme.id == id).cloned()
+}
+
+/// Settings may still have the name that a theme had in an earlier version.
+pub fn current_id(id: &str) -> &str {
+    match id {
+        "Default Dark Modern" => "Dark Modern",
+        "Default Light Modern" => "Light Modern",
+        "Default Dark+" => "Dark+",
+        "Default Light+" => "Light+",
+        "Experimental Dark" | "VS Code Dark" => DARK,
+        "Experimental Light" | "VS Code Light" => LIGHT,
+        _ => id,
+    }
+}
+
+type Resolved = BTreeMap<String, Option<u32>>;
 
 pub struct Active {
     pub id: String,
     pub kind: String,
     palette: Palette,
+    /// By name, with the opacity last. A color without a value isn't drawn.
+    pub colors: Resolved,
+    /// The names that the theme or a setting gives a color.
+    defined: BTreeSet<String>,
     pub terminal: terminal::Colors,
 }
 impl Global for Active {}
@@ -83,6 +99,8 @@ pub struct Palette {
     pub button: u32,
     pub button_text: u32,
     pub button_hover: u32,
+    /// Lines have an alpha, and are 0 in themes without them.
+    pub button_line: u32,
     pub hover: u32,
     pub selected: u32,
     pub active: u32,
@@ -97,40 +115,60 @@ pub struct Palette {
     pub selection: u32,
     pub picker: u32,
     pub input: u32,
+    pub input_text: u32,
     pub input_border: u32,
     pub command: u32,
     pub modified: u32,
     pub added: u32,
+    /// Around a row that is chosen or below the mouse, in high contrast.
+    pub outline: u32,
+    /// Around badges and other small parts, in high contrast.
+    pub edge: u32,
 }
 
 pub fn palette(cx: &App) -> Palette {
     cx.global::<Active>().palette
 }
 
+/// A color of the theme on a surface, if it has one.
 pub fn named_color(cx: &App, name: &str, background: u32) -> Option<u32> {
-    parse(
-        cx.global::<WebTheme>().0["colors"].get(name)?.as_str()?,
-        background,
-    )
+    let color = (*cx.global::<Active>().colors.get(name)?)?;
+    Some(over(color, background))
+}
+
+/// Whether the theme or a setting has a color of its own.
+pub fn defines(cx: &App, name: &str) -> bool {
+    cx.global::<Active>().defined.contains(name)
 }
 
 /// An opaque color of the theme, or the usual one for its kind.
 pub(crate) fn tint(cx: &App, key: &str, dark: u32, light: u32) -> u32 {
-    let opaque = |color: u32| color << 8 | 0xff;
-    ink(cx, key, opaque(dark), opaque(light)) >> 8
+    let active = cx.global::<Active>();
+    match active.colors.get(key) {
+        Some(Some(color)) => over(*color, active.palette.editor),
+        _ if active.is_light() => light,
+        _ => dark,
+    }
 }
 
 // Keep alpha until the destination surface is known.
 pub(crate) fn ink(cx: &App, key: &str, dark: u32, light: u32) -> u32 {
-    let fallback = match cx.global::<Active>().kind.as_str() {
-        "light" | "hcLight" => light,
-        _ => dark,
-    };
-    cx.global::<WebTheme>().0["colors"]
-        .get(key)
-        .and_then(|value| value.as_str())
-        .and_then(rgba)
-        .unwrap_or(fallback)
+    let active = cx.global::<Active>();
+    match active.colors.get(key) {
+        Some(color) => color.unwrap_or(0),
+        None if active.is_light() => light,
+        None => dark,
+    }
+}
+
+impl Active {
+    pub fn is_light(&self) -> bool {
+        is_light(&self.kind)
+    }
+}
+
+fn is_light(kind: &str) -> bool {
+    matches!(kind, "light" | "hcLight")
 }
 
 pub(crate) fn rgba(value: &str) -> Option<u32> {
@@ -195,137 +233,191 @@ fn foreground(fallback: u32, surface: u32) -> u32 {
     }
 }
 
-impl ColorTheme {
-    fn light(&self) -> bool {
-        matches!(self.kind.as_str(), "light" | "hcLight")
+/// The colors of a theme on their surfaces.
+struct Colors<'a> {
+    theme: &'a ColorTheme,
+    named: &'a Resolved,
+}
+
+impl Colors<'_> {
+    fn on(&self, key: &str, surface: u32) -> Option<u32> {
+        self.named.get(key)?.map(|color| over(color, surface))
     }
-    pub fn is_builtin(&self) -> bool {
-        self.source == BUILT_IN
+
+    /// The color of letters. A theme that only has the surface may leave
+    /// them unreadable.
+    fn text(&self, key: &str, usual: u32, surface: u32) -> u32 {
+        let color = self.on(key, surface).unwrap_or(usual);
+        if self.theme.colors.contains_key(key) {
+            color
+        } else {
+            foreground(color, surface)
+        }
     }
-    fn token(&self, name: &str, background: u32) -> u32 {
-        let own = self.tokens.get(name).and_then(|v| parse(v, background));
-        own.unwrap_or_else(|| {
-            let entry = TOKENS.iter().find(|(token, ..)| *token == name);
-            entry.map_or(0, |&(_, dark, pale)| if self.light() { pale } else { dark })
-        })
-    }
-    /// The color of each kind of text.
-    pub fn token_colors(&self) -> BTreeMap<&'static str, String> {
-        let background = self.palette().editor;
-        TOKENS
-            .iter()
-            .map(|&(name, ..)| (name, format!("#{:06x}", self.token(name, background))))
-            .collect()
-    }
-    fn color(&self, key: &str, fallback: u32, background: u32) -> u32 {
-        self.colors
-            .get(key)
-            .and_then(|s| parse(s, background))
-            .unwrap_or(fallback)
-    }
+
     fn palette(&self) -> Palette {
-        let defaults = |dark, light| if self.light() { light } else { dark };
-        let background = defaults(0x1f1f1f, 0xffffff);
-        let editor = self.color("editor.background", background, background);
-        let chrome = self.color("sideBar.background", defaults(0x181818, 0xf8f8f8), editor);
-        let c = |key, dark, light| self.color(key, defaults(dark, light), chrome);
-        let text = c("foreground", 0xcccccc, 0x3b3b3b);
-        let bright = defaults(0xf2f2f2, 0x1f1f1f);
-        let title = self.color("titleBar.activeBackground", chrome, chrome);
-        let activity = self.color("activityBar.background", chrome, chrome);
-        let badge = self.color(
-            "activityBarBadge.background",
-            defaults(0x0078d4, 0x005fb8),
-            activity,
-        );
-        let status = self.color("statusBar.background", chrome, chrome);
-        let panel = self.color("panel.background", chrome, editor);
-        let active = c("quickInputList.focusBackground", 0x04395e, 0x0060c0);
-        let accent = c("focusBorder", 0x0078d4, 0x005fb8);
-        let editor_text = self.color("editor.foreground", defaults(0xd4d4d4, 0x3b3b3b), editor);
-        let tab = self.color("tab.activeBackground", editor, editor);
+        let by_kind = |dark, light| if self.theme.light() { light } else { dark };
+        let base = by_kind(0x000000, 0xffffff);
+        let editor = self.on("editor.background", base).unwrap_or(base);
+        let on = |key, usual| self.on(key, editor).unwrap_or(usual);
+        let chrome = on("sideBar.background", editor);
+        let title = on("titleBar.activeBackground", chrome);
+        let activity = on("activityBar.background", chrome);
+        let status = on("statusBar.background", chrome);
+        let panel = on("panel.background", editor);
+        let picker = on("quickInput.background", chrome);
+        let tab = on("tab.activeBackground", editor);
+        let c = |key, usual| self.on(key, chrome).unwrap_or(usual);
+        let text = c("foreground", by_kind(0xcccccc, 0x616161));
+        let badge = self
+            .on("activityBarBadge.background", activity)
+            .unwrap_or(activity);
+        let button = c("button.background", chrome);
+        let active = self
+            .on("quickInputList.focusBackground", picker)
+            .unwrap_or(picker);
+        let border = c("panel.border", chrome);
+        let line = |key| self.named.get(key).copied().flatten().unwrap_or(0);
         Palette {
             chrome,
             title,
             status,
             panel,
             text,
-            bright,
+            bright: by_kind(0xffffff, 0x1f1f1f),
             active,
-            accent,
+            accent: c("focusBorder", text),
             editor,
-            editor_text,
+            editor_text: self.on("editor.foreground", editor).unwrap_or(text),
             tab,
-            title_text: self.color("titleBar.activeForeground", foreground(text, title), title),
+            title_text: self.text("titleBar.activeForeground", text, title),
             sidebar: chrome,
-            sidebar_text: self.color("sideBar.foreground", foreground(text, chrome), chrome),
+            sidebar_text: self.text("sideBar.foreground", text, chrome),
             activity,
             badge,
-            badge_text: self.color(
-                "activityBarBadge.foreground",
-                foreground(0xffffff, badge),
-                badge,
-            ),
-            activity_text: self.color(
-                "activityBar.foreground",
-                foreground(bright, activity),
-                activity,
-            ),
-            activity_dim: self.color(
-                "activityBar.inactiveForeground",
-                foreground(defaults(0x929292, 0x616161), activity),
-                activity,
-            ),
-            status_text: self.color("statusBar.foreground", foreground(text, status), status),
-            border: c("panel.border", 0x2b2b2b, 0xe5e5e5),
-            dim: c("descriptionForeground", 0x9d9d9d, 0x616161),
-            link: c("textLink.foreground", 0x4daafc, 0x005fb8),
-            button: c("button.background", 0x0078d4, 0x005fb8),
-            button_text: c("button.foreground", 0xf2f2f2, 0xffffff),
-            button_hover: c("button.hoverBackground", 0x026ec1, 0x0258a8),
-            hover: c("list.hoverBackground", 0x2a2d2e, 0xe8e8e8),
-            selected: c("list.inactiveSelectionBackground", 0x37373d, 0xe4e6f1),
-            active_text: self.color(
-                "quickInputList.focusForeground",
-                foreground(0xffffff, active),
-                active,
-            ),
-            inactive_tab: self.color("tab.inactiveBackground", chrome, chrome),
-            tab_text: self.color("tab.activeForeground", foreground(bright, tab), tab),
-            line_number: self.color(
-                "editorLineNumber.foreground",
-                defaults(0x858585, 0x6e7681),
-                editor,
-            ),
-            line: self.color(
-                "editor.lineHighlightBackground",
-                defaults(0x262626, 0xf6f8fa),
-                editor,
-            ),
-            selection: self.color(
-                "editor.selectionBackground",
-                defaults(0x264f78, 0xadd6ff),
-                editor,
-            ),
-            picker: c("quickInput.background", 0x252526, 0xf8f8f8),
-            input: c("input.background", 0x313131, 0xffffff),
-            input_border: c("input.border", 0x404040, 0xcecece),
-            command: c("commandCenter.background", 0x222222, 0xffffff),
-            modified: c(
-                "gitDecoration.modifiedResourceForeground",
-                0xe2c08d,
-                0x895503,
-            ),
-            added: c(
-                "gitDecoration.untrackedResourceForeground",
-                0x89d185,
-                0x237a38,
-            ),
+            badge_text: self.text("activityBarBadge.foreground", text, badge),
+            activity_text: self.text("activityBar.foreground", text, activity),
+            activity_dim: self.text("activityBar.inactiveForeground", text, activity),
+            status_text: self.text("statusBar.foreground", text, status),
+            border,
+            dim: c("descriptionForeground", text),
+            link: c("textLink.foreground", text),
+            button,
+            button_text: self.text("button.foreground", text, button),
+            button_hover: c("button.hoverBackground", button),
+            button_line: line("button.border"),
+            hover: c("list.hoverBackground", chrome),
+            selected: c("list.inactiveSelectionBackground", chrome),
+            active_text: self.text("quickInputList.focusForeground", text, active),
+            inactive_tab: on("tab.inactiveBackground", editor),
+            tab_text: self.text("tab.activeForeground", text, tab),
+            line_number: on("editorLineNumber.foreground", text),
+            line: on("editor.lineHighlightBackground", editor),
+            selection: on("editor.selectionBackground", editor),
+            picker,
+            input: c("input.background", editor),
+            input_text: c("input.foreground", text),
+            input_border: c("input.border", border),
+            command: self.on("commandCenter.background", title).unwrap_or(title),
+            modified: c("gitDecoration.modifiedResourceForeground", text),
+            added: c("gitDecoration.untrackedResourceForeground", text),
+            outline: line("contrastActiveBorder"),
+            edge: line("contrastBorder"),
         }
+    }
+}
+
+/// Names of the native grammars, each with another that stands in for it in
+/// themes that don't know it.
+const ROLES: [(&str, &str); 31] = [
+    ("keyword", ""),
+    ("string", ""),
+    ("number", ""),
+    ("function", ""),
+    ("type", ""),
+    ("comment", ""),
+    ("variable", ""),
+    ("property", "variable"),
+    ("constant", "variable"),
+    ("attribute", "property"),
+    ("boolean", "keyword"),
+    ("comment.doc", "comment"),
+    ("constructor", "type"),
+    ("emphasis", "none"),
+    ("emphasis.strong", "none"),
+    ("enum", "type"),
+    ("label", "none"),
+    ("link_uri", "none"),
+    ("operator", "none"),
+    ("preproc", "keyword"),
+    ("punctuation", "none"),
+    ("punctuation.list_marker", "none"),
+    ("punctuation.special", "keyword"),
+    ("string.escape", "string"),
+    ("string.regex", "string"),
+    ("string.special", "string"),
+    ("tag", "keyword"),
+    ("tag.doctype", "keyword"),
+    ("text.literal", "string"),
+    ("title", "keyword"),
+    ("variable.special", "keyword"),
+];
+
+impl ColorTheme {
+    fn light(&self) -> bool {
+        is_light(&self.kind)
+    }
+
+    #[cfg(test)]
+    fn palette(&self) -> Palette {
+        let named = &self.resolved();
+        Colors { theme: self, named }.palette()
+    }
+
+    /// The theme that a window of this kind starts with.
+    fn usual_theme(&self) -> &'static Self {
+        let id = match self.kind.as_str() {
+            "light" => "Light+",
+            "hcDark" => CONTRAST_DARK,
+            "hcLight" => CONTRAST_LIGHT,
+            _ => "Dark+",
+        };
+        BUNDLED
+            .iter()
+            .find(|theme| theme.id == id)
+            .expect("a bundled theme")
+    }
+
+    /// The colors of the native grammars.
+    fn syntax(&self, surface: u32) -> serde_json::Value {
+        let usual = &self.usual_theme().tokens;
+        let style = |role: &str, other: &str| {
+            let own = self.tokens.get(role).or_else(|| self.tokens.get(other));
+            let text = own.or_else(|| usual.get(role))?;
+            let words: Vec<_> = text.split_whitespace().collect();
+            let color = parse(words.first()?, surface).map(|color| format!("#{color:06x}"));
+            Some((
+                role.to_owned(),
+                json!({
+                    "color": color,
+                    "font_style": words.contains(&"italic").then_some("italic"),
+                    "font_weight": words.contains(&"bold").then_some(700),
+                }),
+            ))
+        };
+        ROLES
+            .iter()
+            .filter_map(|(role, other)| style(role, other))
+            .collect()
     }
 
     pub fn apply(&self, cx: &mut App) {
-        let p = self.palette();
+        let resolved = self.resolved();
+        let named = Colors {
+            theme: self,
+            named: &resolved,
+        };
+        let p = named.palette();
         let light = self.light();
         Theme::change(
             if light {
@@ -337,105 +429,56 @@ impl ColorTheme {
             cx,
         );
         Theme::update(cx, |theme| {
-            theme.colors.background = rgb(p.editor).into();
-            theme.colors.foreground = rgb(p.text).into();
-            theme.colors.selection = rgb(p.selection).into();
-            theme.colors.ring = rgb(p.accent).into();
-            theme.colors.border = rgb(p.border).into();
-            theme.colors.muted_foreground = rgb(p.dim).into();
-            theme.colors.link = rgb(p.link).into();
-            theme.colors.link_hover = theme.colors.link;
-            theme.colors.link_active = theme.colors.link;
+            let color = |value: u32| rgb(value).into();
+            let on = |key, surface, usual| rgb(named.on(key, surface).unwrap_or(usual)).into();
+            let card = named.on("editorHoverWidget.background", p.editor);
+            let card = card.unwrap_or(p.picker);
+            let colors = &mut theme.colors;
+            colors.background = color(p.editor);
+            colors.foreground = color(p.text);
+            colors.selection = color(p.selection);
+            colors.ring = color(p.accent);
+            colors.border = color(p.border);
+            colors.input = color(p.input_border);
+            colors.caret = color(p.text);
+            colors.muted = color(p.chrome);
+            colors.muted_foreground = color(p.dim);
+            colors.link = color(p.link);
+            colors.link_hover = on("textLink.activeForeground", p.editor, p.link);
+            colors.link_active = colors.link_hover;
+            colors.popover = color(card);
+            colors.popover_foreground = on("editorHoverWidget.foreground", card, p.text);
+            colors.accent = color(p.hover);
+            colors.accent_foreground = color(p.text);
+            colors.list = color(p.chrome);
+            colors.list_hover = color(p.hover);
+            colors.list_active = color(p.active);
+            colors.list_active_border = color(p.accent);
             theme.mono_font_size = px(13.);
             theme.radius = px(2.);
             theme.focus_ring = false;
             let style = &mut std::sync::Arc::make_mut(&mut theme.highlight_theme).style;
-            style.editor_background = Some(rgb(p.editor).into());
+            style.editor_background = Some(color(p.editor));
             style.editor_gutter_background =
-                Some(rgb(self.color("editorGutter.background", p.editor, p.editor)).into());
-            style.editor_active_line = Some(rgb(p.line).into());
-            let token = |name: &str| {
-                let color = self.token(name, p.editor);
-                Some(serde_json::from_value(json!({"color":format!("#{color:06x}")})).unwrap())
-            };
-            let syntax = &mut style.syntax;
-            syntax.keyword = token("keyword");
-            syntax.string = token("string");
-            syntax.number = token("number");
-            syntax.function = token("function");
-            syntax.type_ = token("type");
-            syntax.comment = token("comment");
-            syntax.variable = token("variable");
-            syntax.property = token("property");
-            syntax.constant = token("constant");
+                Some(on("editorGutter.background", p.editor, p.editor));
+            style.editor_active_line = Some(color(p.line));
+            style.syntax = serde_json::from_value(self.syntax(p.editor)).unwrap_or_default();
         });
-        let terminal = terminal::Colors::new(self, p);
-        let mut colors = self.colors.clone();
-        for (key, value) in terminal.defaults() {
-            colors.entry(key).or_insert_with(|| format!("#{value:06x}"));
-        }
-        for (key, value) in [
-            ("statusBar.background", p.status),
-            ("statusBar.foreground", p.status_text),
-            ("errorForeground", if light { 0xa1260d } else { 0xf48771 }),
-            (
-                "editorWarning.foreground",
-                if light { 0x855f00 } else { 0xcca700 },
-            ),
-            ("foreground", p.text),
-            ("descriptionForeground", p.dim),
-            (
-                "editorError.foreground",
-                if light { 0xe51400 } else { 0xf14c4c },
-            ),
-            (
-                "editorInfo.foreground",
-                if light { 0x1a85ff } else { 0x3794ff },
-            ),
-            ("gitDecoration.addedResourceForeground", p.added),
-            ("gitDecoration.untrackedResourceForeground", p.added),
-            ("gitDecoration.modifiedResourceForeground", p.modified),
-            (
-                "gitDecoration.deletedResourceForeground",
-                if light { 0xad0707 } else { 0xc74e39 },
-            ),
-            ("gitDecoration.ignoredResourceForeground", p.dim),
-            ("focusBorder", p.accent),
-            ("editor.background", p.editor),
-            ("editor.foreground", p.editor_text),
-            (
-                "editor.selectionBackground",
-                match self.kind.as_str() {
-                    "hcDark" => 0xf3f518,
-                    "hcLight" => 0x0f4a85,
-                    _ => p.selection,
-                },
-            ),
-            ("sideBar.background", p.sidebar),
-            ("panel.border", p.border),
-            ("button.background", p.button),
-            ("button.foreground", p.button_text),
-            ("button.hoverBackground", p.button_hover),
-            ("button.secondaryBackground", p.input),
-            ("button.secondaryForeground", p.text),
-            ("button.secondaryHoverBackground", p.hover),
-            ("input.background", p.input),
-            ("input.foreground", p.text),
-            ("input.border", p.input_border),
-            ("textLink.foreground", p.link),
-            ("textLink.activeForeground", p.link),
-            ("textCodeBlock.background", p.chrome),
-            ("list.hoverBackground", p.hover),
-            ("list.activeSelectionBackground", p.active),
-            ("list.activeSelectionForeground", p.active_text),
-        ] {
-            colors
-                .entry(key.into())
-                .or_insert_with(|| format!("#{value:06x}"));
-        }
+        let terminal = terminal::Colors::new(&named, p);
         let earlier = cx.try_global::<WebTheme>();
         let earlier = |key| earlier.map(|page| page.0[key].clone());
         let (fonts, motion) = (earlier("fonts"), earlier("motion"));
+        let colors: serde_json::Map<_, _> = resolved
+            .iter()
+            .filter_map(|(id, color)| {
+                let color = (*color)?;
+                let text = match color & 0xff {
+                    0xff => format!("#{:06x}", color >> 8),
+                    _ => format!("#{color:08x}"),
+                };
+                Some((id.clone(), text.into()))
+            })
+            .collect();
         cx.set_global(WebTheme(json!({
             "id":self.id, "label":self.label, "kind":self.kind, "colors":colors,
             "fonts":fonts, "motion":motion,
@@ -444,6 +487,8 @@ impl ColorTheme {
             id: self.id.clone(),
             kind: self.kind.clone(),
             palette: p,
+            defined: self.colors.keys().cloned().collect(),
+            colors: resolved,
             terminal,
         });
     }
@@ -470,8 +515,30 @@ mod tests {
         assert_eq!(parse("#ffffff00", 0xabcdef), Some(0xabcdef));
         assert_eq!(parse("bogus", 0), None);
         assert_eq!(foreground(0x101010, 0x181818), 0xffffff);
-        let themes = builtins();
-        assert_eq!(themes[0].palette().editor, 0x1f1f1f);
-        assert_eq!(themes[1].palette().editor, 0xffffff);
+        assert_eq!(find("Dark Modern").unwrap().palette().editor, 0x1f1f1f);
+        assert_eq!(find("Light Modern").unwrap().palette().editor, 0xffffff);
+        assert_eq!(find(current_id("Default Dark+")).unwrap().label, "Dark+");
+        assert_eq!([DARK, LIGHT].map(|id| find(id).is_some()), [true; 2]);
+    }
+
+    #[test]
+    fn high_contrast_gets_lines_instead_of_filled_rows() {
+        let dark = find(CONTRAST_DARK).unwrap().palette();
+        assert_eq!((dark.outline, dark.edge), (0xf38518ff, 0x6fc3dfff));
+        assert_eq!((dark.active, dark.border), (dark.picker, 0x6fc3df));
+        let plain = find("Monokai").unwrap().palette();
+        assert_eq!((plain.outline, plain.edge), (0, 0));
+    }
+
+    #[test]
+    fn a_theme_without_a_role_uses_a_similar_one() {
+        let mut theme = find("Dark+").unwrap();
+        let color = |theme: &ColorTheme, role: &str| theme.syntax(0)[role]["color"].clone();
+        assert_eq!(color(&theme, "keyword"), "#569cd6");
+        assert_eq!(color(&theme, "tag"), "#569cd6");
+        theme.tokens = [("keyword".to_owned(), "#123456 bold".to_owned())].into();
+        assert_eq!(color(&theme, "tag"), "#123456");
+        assert_eq!(theme.syntax(0)["tag"]["font_weight"], 700);
+        assert_eq!(color(&theme, "string"), "#ce9178");
     }
 }

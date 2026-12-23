@@ -32,7 +32,7 @@ impl Workbench {
             bar = bar.child(
                 items
                     .add(format!("scm-status-{index}"), label, press, cx)
-                    .hover(|s| s.bg(rgb(colors.hover)))
+                    .hover(|s| s.hovered(colors))
                     .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx)),
             );
         }
@@ -108,8 +108,7 @@ impl Workbench {
                             .justify_center()
                             .rounded(px(2.))
                             .text_size(px(12.))
-                            .bg(rgb(colors.button))
-                            .text_color(rgb(colors.button_text))
+                            .filled(colors)
                             .child(div().truncate().child(title.clone()))
                             .when(!enabled, |s| s.opacity(0.5))
                             .when(enabled, |s| {

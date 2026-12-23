@@ -67,7 +67,7 @@ impl Workbench {
                     .h(px(26.))
                     .rounded(px(2.))
                     .cursor_pointer()
-                    .hover(|s| s.bg(rgb(colors.hover)))
+                    .hover(|s| s.hovered(colors))
                     .child("Cancel")
                     .on_click(
                         cx.listener(|app, _, w, cx| app.replacement_action(Action::Cancel, w, cx)),
@@ -110,7 +110,7 @@ impl Workbench {
                     .gap(px(8.))
                     .id("review-toggle-all")
                     .cursor_pointer()
-                    .hover(|s| s.bg(rgb(colors.hover)))
+                    .hover(|s| s.hovered(colors))
                     .child(check(count, review.checked.len(), colors))
                     .child(if self.search.truncated {
                         "Shown matches only (truncated)"
@@ -145,8 +145,8 @@ impl Workbench {
                                     .pl(px(if item.hit.is_none() { 12. } else { 30. }))
                                     .when_else(
                                         active,
-                                        |s| s.bg(rgb(colors.selected)),
-                                        |s| s.hover(|s| s.bg(rgb(colors.hover))),
+                                        |s| s.chosen(colors),
+                                        |s| s.hover(|s| s.hovered(colors)),
                                     )
                                     .child(
                                         row()

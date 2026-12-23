@@ -247,9 +247,7 @@ impl Workbench {
                         s.border_1().border_color(rgb(color))
                     })
             })
-            .when(!active, |s| {
-                s.hover(|s| s.bg(rgb(theme::palette(cx).hover)))
-            })
+            .when(!active, |s| s.hover(|s| s.hovered(theme::palette(cx))))
             .when(
                 self.active_suggest_flag("editor.suggest.showIcons", true),
                 |s| {

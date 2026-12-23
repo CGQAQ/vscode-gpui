@@ -158,9 +158,8 @@ fn count_badge(value: u64, colors: theme::Palette) -> Div {
         .px(px(4.))
         .justify_center()
         .rounded_full()
-        .bg(rgb(colors.badge))
+        .badged(colors)
         .text_size(px(10.))
-        .text_color(rgb(colors.badge_text))
         .child(div().truncate().child(badge_label(value)))
 }
 
@@ -248,7 +247,7 @@ pub(super) fn tool_button(
         .rounded(px(4.))
         .cursor_pointer()
         .text_color(rgb(colors.text))
-        .hover(|s| s.bg(rgb(colors.hover)).text_color(rgb(colors.bright)))
+        .hover(|s| s.hovered(colors).text_color(rgb(colors.bright)))
         .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
 }
 fn tool(
@@ -280,8 +279,7 @@ fn button_base(id: &'static str, text: &'static str, cx: &gpui::App) -> Stateful
         .px(px(10.))
         .text_size(px(12.))
         .justify_center()
-        .bg(rgb(colors.button))
-        .text_color(rgb(colors.button_text))
+        .filled(colors)
         .rounded(px(2.))
         .hover(|s| s.bg(rgb(colors.button_hover)))
         .cursor_pointer()
@@ -296,8 +294,8 @@ fn list_row(ix: usize, selected: bool, colors: theme::Palette) -> Stateful<Div> 
         .pr(px(8.))
         .cursor_pointer()
         .overflow_hidden()
-        .when(selected, |s| s.bg(rgb(colors.selected)))
-        .when(!selected, |s| s.hover(|s| s.bg(rgb(colors.hover))))
+        .when(selected, |s| s.chosen(colors))
+        .when(!selected, |s| s.hover(|s| s.hovered(colors)))
 }
 fn severity(level: &str) -> gpui::Svg {
     let (glyph, color) = match level {
@@ -393,7 +391,7 @@ impl Workbench {
                         .rounded(px(6.))
                         .text_size(px(12.))
                         .cursor_pointer()
-                        .hover(|s| s.bg(rgb(colors.hover)).border_color(rgb(colors.dim)))
+                        .hover(|s| s.hovered(colors).border_color(rgb(colors.dim)))
                         .child(icon(
                             self.product_icons.get("search", icons::SEARCH),
                             14.,
@@ -1484,7 +1482,7 @@ impl Workbench {
                                 .flex_1()
                                 .min_w_0()
                                 .ml(px(5.))
-                                .child(Input::new(&page.address)),
+                                .child(Input::new(&page.address).field(colors)),
                         ),
                     )
                     .child(
@@ -2119,7 +2117,7 @@ impl Workbench {
         );
         tool_button(SharedString::from(format!("quick-{item:?}-{handle}")), button.tooltip.clone(), cx)
             .child(icon(svg, 15., colors.text))
-            .when(button.checked == Some(true), |s| s.bg(rgb(colors.selected)))
+            .when(button.checked == Some(true), |s| s.chosen(colors))
             .on_click(cx.listener(move |app,_,_,cx| {
                 cx.stop_propagation();
                 if app.live_input() != Some(live) {return;}
@@ -2259,7 +2257,10 @@ impl Workbench {
                         .focus_bordered(false)
                         .h(px(28.)),
                 )
-                .children(paths.map(|dialog| self.path_accept(dialog, cx))),
+                .children(paths.map(|dialog| self.path_accept(dialog, cx)))
+                .when(matches!(picker, Picker::Themes), |s| {
+                    s.child(self.theme_button(cx))
+                }),
         );
         if let Some(note) = paths.and_then(|dialog| self.path_note(dialog, cx)) {
             picker_view = picker_view.child(note);
@@ -2327,10 +2328,12 @@ impl Workbench {
                                     })
                                     .when(!choice.header, |s| s.cursor_pointer())
                                     .when(active, |s| {
-                                        s.bg(rgb(colors.active)).text_color(rgb(colors.active_text))
+                                        s.bg(rgb(colors.active))
+                                            .outlined(colors)
+                                            .text_color(rgb(colors.active_text))
                                     })
                                     .when(!active && !choice.header, |s| {
-                                        s.hover(|s| s.bg(rgb(colors.selected)))
+                                        s.hover(|s| s.chosen(colors))
                                     })
                                     .when_some(
                                         this.picker.as_ref().and_then(Picker::checked),

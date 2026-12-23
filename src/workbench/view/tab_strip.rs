@@ -325,6 +325,9 @@ impl Workbench {
                         .bg(rgb(if changed { MODIFIED } else { shown })),
                 )
             })
+            .when(!single, |s| {
+                s.children(theme::frame(colors, 4., active, "editor-tab"))
+            })
             .when_some(tooltip, |s, label| {
                 s.tooltip(move |w, cx| Tooltip::new(label.clone()).build(w, cx))
             })
@@ -466,7 +469,7 @@ impl Workbench {
                 .when(pinned, |s| {
                     s.tooltip(|w, cx| Tooltip::new("Unpin Editor").build(w, cx))
                 })
-                .hover(|s| s.bg(rgb(colors.hover)))
+                .hover(|s| s.hovered(colors))
                 .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
                     cx.stop_propagation();
                     if pinned {

@@ -44,7 +44,7 @@ export const nativeCommands = new Set([
   'workbench.action.toggleEditorGroupLayout', 'workbench.action.joinAllGroups',
   'workbench.action.pinEditor', 'workbench.action.unpinEditor', 'workbench.action.keepEditor',
   'workbench.action.unpinActiveEditor', 'workbench.action.toggleKeepEditors', 'workbench.action.closeOtherEditorTabInGroup',
-  'workbench.action.reopenWithEditor', 'reopenActiveEditorWith', 'workbench.action.reopenTextEditor',
+  'workbench.action.reopenWithEditor', 'workbench.action.reopenTextEditor',
   'workbench.action.toggleEditorType',
   'workbench.action.closeActiveEditor', 'workbench.action.closeUnmodifiedEditors',
   'workbench.action.nextEditor', 'workbench.action.previousEditor',

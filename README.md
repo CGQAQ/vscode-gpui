@@ -1066,13 +1066,13 @@ The editor maps common TextMate scopes to the active theme’s syntax colors. An
 
 ## Color themes
 
-Use **Preferences: Color Theme** with **⌘K** then **⌘T** to select Dark Modern, Light Modern or a theme provided by a loaded extension. Try the included [Paper theme](examples/paper-theme) on a Rust file.
+Use **Preferences: Color Theme** with **⌘K** then **⌘T** to select one of the color themes of VS Code or of a loaded extension. The window shows each theme while you move through the list. Try the included [Paper theme](examples/paper-theme) on a Rust file.
 
 ```sh
 cargo run --locked -- . src/main.rs --extension examples/paper-theme
 ```
 
-Select **Paper** to apply it across windows. Select **Dark Modern** to restore the default. The picker saves `workbench.colorTheme` in user settings unless a trusted workspace already overrides it. Built-in theme choices persist even with extensions disabled. Keep the theme extension loaded to use its colors across sessions. The [guide to color themes](docs/themes.md) shows how to follow the light or dark mode of the system, find more themes and make your own.
+Select **Paper** to apply it across windows. Select **Dark 2026** to restore the default. The picker saves `workbench.colorTheme` in user settings unless a trusted workspace already overrides it. Built-in theme choices persist even with extensions disabled. Keep the theme extension loaded to use its colors across sessions. The [guide to themes and icons](docs/themes.md) lists the themes, and shows how to follow the light, dark or high contrast mode of the system, find more themes and make your own.
 
 Use `workbench.colorCustomizations` for individual colors and `editor.tokenColorCustomizations` for syntax groups. Put overrides in a bracketed theme ID to limit them to that theme. For example, add these entries to `settings.json`.
 
@@ -1080,7 +1080,7 @@ Use `workbench.colorCustomizations` for individual colors and `editor.tokenColor
 {
   "workbench.colorCustomizations": {
     "terminal.ansiGreen": "#29b782",
-    "[Default Dark Modern]": { "editor.background": "#161a20" }
+    "[Dark 2026]": { "editor.background": "#161a20" }
   },
   "editor.tokenColorCustomizations": {
     "[*Dark*]": { "comments": "#92ac92" }
@@ -1088,7 +1088,7 @@ Use `workbench.colorCustomizations` for individual colors and `editor.tokenColor
 }
 ```
 
-Removing an override restores the theme’s value. Set a workbench color to `"default"` to use the built-in fallback instead.
+Removing an override restores the theme’s value. Set a workbench color to `"default"` to use its usual value instead.
 
 The terminal follows theme changes without restarting the shell. Themes can set the 16 ANSI colors, foreground, background, cursor, active and inactive selections and Find highlights. Indexed colors 16–255 and true-color output keep their original values. Set `terminal.integrated.drawBoldTextInBrightColors` to `false` to keep bold text in its normal ANSI color.
 
@@ -1108,15 +1108,15 @@ Extensions can place clickable status items on either side of the status bar. Hi
 
 ## Product icon themes
 
-Run **Preferences: Product Icon Theme** to change the activity bar, toolbar, status bar and other workbench controls. The picker lists loaded extensions that contribute product icons. Choose **Default** to restore the built-in icons. Code GPUI saves the selection in `workbench.productIconTheme`. Missing icons keep their built-in artwork. File icons have their own picker.
+Run **Preferences: Product Icon Theme** to change the activity bar, toolbar, status bar and other workbench controls. The picker lists loaded extensions that contribute product icons. The window shows each while you move through the list. Choose **Default** to restore the built-in icons. Code GPUI saves the selection in `workbench.productIconTheme`. Missing icons keep their built-in artwork. File icons have their own picker.
 
 Extensions can supply their own status bar and action icons or refer to icons from another loaded extension by name. Product themes can override either the alias or its target. Choosing **Default** restores the extension’s artwork.
 
 ## File icon themes
 
-Install or load an extension with a file icon theme. Open **Preferences: File Icon Theme** from the Command Palette and choose the theme, **Default** for the built-in icons or **None** to hide icons. Code GPUI saves the choice in `workbench.iconTheme` in your user profile, or in the workspace if it already overrides that setting.
+Open **Preferences: File Icon Theme** from the Command Palette and choose the [icons of VS Code](docs/themes.md#file-icons), those of a loaded extension, a few simple ones or **None** to hide icons. Code GPUI saves the choice in `workbench.iconTheme` in your user profile, or in the workspace if it already overrides that setting.
 
-Explorer, editor tabs, breadcrumbs, Search and Source Control support local PNG and simple SVG assets and glyphs from TrueType, OpenType and WOFF 1 fonts. File icon themes can choose a font, color and size for each glyph. WOFF 2 files and complex SVGs fall back to the built-in icons.
+Explorer, editor tabs, breadcrumbs, Search and Source Control support local PNG and simple SVG assets and glyphs from TrueType, OpenType and WOFF 1 fonts. File icon themes can choose a font, color and size for each glyph. Shapes can take the color of the text. WOFF 2 files and complex SVGs are left out.
 
 ## Keyboard shortcuts
 

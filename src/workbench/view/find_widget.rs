@@ -225,9 +225,7 @@ impl Finder {
             .size(px(20.))
             .border_1()
             .border_color(gpui::transparent_black())
-            .when(on, |s| {
-                s.bg(rgb(colors.selected)).border_color(rgb(colors.accent))
-            })
+            .when(on, |s| s.chosen(colors).border_color(rgb(colors.accent)))
             .child(self.picture(art, colors.text))
             .on_click(cx.listener(click))
     }

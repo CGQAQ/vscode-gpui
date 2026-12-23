@@ -1,6 +1,7 @@
 //! A selection borrows both immutable, complete snapshots. Only a real Git
 //! comparison can attach a local review and turn one into an index operation.
 use super::*;
+use crate::theme::Marks as _;
 use anyhow::{Result, ensure};
 use std::sync::Arc;
 
@@ -168,7 +169,7 @@ impl DiffEditor {
                 .cursor_pointer()
                 .rounded(px(3.))
                 .text_color(rgb(colors.text))
-                .hover(move |s| s.bg(rgb(colors.hover)))
+                .hover(move |s| s.hovered(colors))
                 .child(label)
                 .on_click(
                     cx.listener(move |app, _, w, cx| app.partial_command(id, Some(version), w, cx)),

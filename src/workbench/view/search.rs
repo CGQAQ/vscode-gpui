@@ -207,7 +207,7 @@ impl Workbench {
             .border_1()
             .border_color(gpui::transparent_black())
             .when(active, |s| {
-                s.bg(rgb(colors.selected)).border_color(rgb(colors.accent))
+                s.chosen(colors).border_color(rgb(colors.accent))
             })
             .child(icon(glyph, 16., colors.text))
             .on_click(cx.listener(move |app, _, w, cx| {
@@ -267,7 +267,10 @@ impl Workbench {
                 w.focus(&field.focus_handle(cx), cx);
                 app.run_search(cx);
             }));
-        let query = Input::new(&state.query).cleanable(true).suffix(toggles);
+        let query = Input::new(&state.query)
+            .field(colors)
+            .cleanable(true)
+            .suffix(toggles);
         let fields = col()
             .flex_1()
             .min_w_0()
@@ -281,7 +284,7 @@ impl Workbench {
         let details = row().mx(px(10.)).h(px(18.)).child(spacer()).child(
             tool_button("search-filters", "Toggle Search Details", cx)
                 .h(px(18.))
-                .when(filtered && !state.filters, |s| s.bg(rgb(colors.selected)))
+                .when(filtered && !state.filters, |s| s.chosen(colors))
                 .child(icon(
                     self.product_icons.get("ellipsis", icons::ELLIPSIS),
                     16.,
@@ -321,7 +324,10 @@ impl Workbench {
                     cx,
                 );
                 let field = |input, suffix| {
-                    let input = Input::new(input).cleanable(true).suffix(suffix);
+                    let input = Input::new(input)
+                        .field(colors)
+                        .cleanable(true)
+                        .suffix(suffix);
                     div().ml(px(20.)).mr(px(10.)).mb(px(3.)).child(input)
                 };
                 s.child(field(&state.include, open))
@@ -352,6 +358,7 @@ impl Workbench {
             false => "Replace All… (Ctrl+Alt+Enter)",
         };
         let input = Input::new(&state.replacement)
+            .field(colors)
             .cleanable(true)
             .suffix(preserve);
         row()
@@ -438,8 +445,7 @@ impl Workbench {
                 .flex_shrink_0()
                 .px(px(5.))
                 .rounded(px(8.))
-                .bg(rgb(colors.badge))
-                .text_color(rgb(colors.badge_text))
+                .badged(colors)
                 .text_size(px(10.))
                 .child(count.to_string())
         };

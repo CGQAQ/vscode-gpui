@@ -47,6 +47,7 @@ impl Shell {
                 colors.inactive_tab
             }))
             .when(!active, |s| s.hover(|s| s.bg(rgb(colors.hover))))
+            .children(theme::frame(colors, 4., active, "window-tab"))
             .when(active, |s| {
                 s.child(
                     div()
@@ -107,7 +108,7 @@ impl Shell {
                 .px(px(7.))
                 .py(px(3.))
                 .text_color(rgb(colors.link))
-                .hover(|s| s.bg(rgb(colors.hover)))
+                .hover(|s| s.hovered(colors))
                 .child(label)
                 .on_click(cx.listener(move |view, _, w, cx| view.act(id, w, cx)))
         };
@@ -171,7 +172,7 @@ impl Shell {
                 .gap(px(8.))
                 .rounded(px(3.))
                 .cursor_pointer()
-                .hover(|s| s.bg(rgb(colors.hover)))
+                .hover(|s| s.hovered(colors))
                 .child(div().flex_shrink_0().child(file.name.clone()))
                 .child(
                     div()

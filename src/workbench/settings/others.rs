@@ -2,7 +2,6 @@
 use super::*;
 use host::Preference;
 
-use color_themes::THEME;
 const ICON_THEME: &str = "workbench.iconTheme";
 const PRODUCT_ICON_THEME: &str = "workbench.productIconTheme";
 
@@ -35,6 +34,12 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
             vec![json!(false), json!(true)],
         ),
         choice(
+            color_themes::DETECT_CONTRAST,
+            "Window · Auto Detect High Contrast",
+            "Take the color theme from `workbench.preferredHighContrastColorTheme` or `workbench.preferredHighContrastLightColorTheme` while the system uses high contrast.",
+            switch(),
+        ),
+        choice(
             "comments.openView",
             "Comments · Open View",
             "When the Comments view opens by itself: with every file that has comments, or only with the first one.",
@@ -63,9 +68,9 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
     ];
     let typed = fonts::typed(vec![
         (
-            THEME,
+            color_themes::THEME,
             "Workbench · Color Theme",
-            "The colors of the window and of the text, unless `window.autoDetectColorScheme` is on.",
+            "The colors of the window and of the text, unless the system chooses another theme.",
             json!(theme::DARK),
             None,
         ),
@@ -79,8 +84,8 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
         (
             ICON_THEME,
             "Workbench · File Icon Theme",
-            "The icons of files and folders. Leave it empty for the icons of the editor.",
-            json!(""),
+            "The icons of files and folders. An empty text means a few simple icons, and `null` no icons.",
+            json!("vs-seti"),
             None,
         ),
         (
@@ -113,25 +118,33 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
         ),
     ]);
     let kinds = [
-        "The color theme while the system is dark and `window.autoDetectColorScheme` is on. The command to toggle between light and dark themes also uses it.",
-        "The color theme while the system is light and `window.autoDetectColorScheme` is on. The command to toggle between light and dark themes also uses it.",
-        "The dark color theme with high contrast for the command to toggle between light and dark themes.",
-        "The light color theme with high contrast for the command to toggle between light and dark themes.",
+        (
+            "Dark",
+            "The color theme while the system is dark, if `window.autoDetectColorScheme` is on.",
+        ),
+        (
+            "Light",
+            "The color theme while the system is light, if `window.autoDetectColorScheme` is on.",
+        ),
+        (
+            "High Contrast",
+            "The color theme while the system uses a dark high contrast, if `window.autoDetectHighContrast` is on.",
+        ),
+        (
+            "High Contrast Light",
+            "The color theme while the system uses a light high contrast, if `window.autoDetectHighContrast` is on.",
+        ),
     ];
-    let titles = ["Dark", "Light", "High Contrast", "High Contrast Light"];
-    let themes = color_themes::PREFERRED
-        .into_iter()
-        .zip(titles)
-        .zip(kinds)
-        .map(|(((_, key, default), name), help)| Preference {
-            key: key.into(),
-            title: format!("Workbench · Preferred {name} Color Theme"),
-            help: help.into(),
-            kind: "string".into(),
-            scope: "window".into(),
-            default: json!(default),
-            ..Default::default()
-        });
+    let themes = color_themes::PREFERRED.into_iter().zip(kinds);
+    let themes = themes.map(|((_, key, default), (name, help))| Preference {
+        key: key.into(),
+        title: format!("Workbench · Preferred {name} Color Theme"),
+        help: format!("{help} The command to toggle between light and dark themes also uses it."),
+        kind: "string".into(),
+        scope: "window".into(),
+        default: json!(default),
+        ..Default::default()
+    });
     let application = |key: &str, title: &str, help: &str, kind: &str, default| Preference {
         key: key.into(),
         title: title.into(),

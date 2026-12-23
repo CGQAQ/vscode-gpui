@@ -86,7 +86,7 @@ impl Workbench {
                         .text_size(px(12.))
                         .bg(rgb(colors.input))
                         .cursor_pointer()
-                        .hover(|s| s.bg(rgb(colors.hover)))
+                        .hover(|s| s.hovered(colors))
                         .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
                         .child(icon(icons::SOURCE_CONTROL, 14., colors.sidebar_text))
                         .child(

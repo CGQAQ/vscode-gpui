@@ -9,7 +9,7 @@ import {
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { version as codeOSS } from '../host/code-oss.mjs';
-import { checkHost, hostFiles, licenses } from './package-resources.mjs';
+import { checkHost, hostFiles, iconFiles, licenses } from './package-resources.mjs';
 
 const marker = 'code-gpui-bundle.json';
 const product = 'local.code-gpui.editor/windows/1';
@@ -68,7 +68,7 @@ function checkLayout(root, version, arch) {
   const resources = join(root, 'Resources');
   const host = join(resources, 'host');
   const required = [
-    ...hostFiles.map(file => join(host, file)),
+    ...[...hostFiles, ...iconFiles].map(file => join(host, file)),
     ...[...Object.values(licenses), 'Node-LICENSE.txt', 'THIRD-PARTY-NOTICES.txt']
       .map(file => join(resources, 'Notices', file)),
   ];

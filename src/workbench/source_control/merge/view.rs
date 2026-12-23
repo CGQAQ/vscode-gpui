@@ -50,7 +50,7 @@ fn tool(
         .justify_center()
         .cursor_pointer()
         .rounded(px(3.))
-        .hover(move |s| s.bg(rgb(colors.hover)))
+        .hover(move |s| s.hovered(colors))
         .tooltip(move |w, cx| Tooltip::new(title).build(w, cx))
         .child(
             svg()
@@ -78,9 +78,7 @@ fn button(
         .cursor_pointer()
         .text_size(px(12.))
         .text_color(rgb(colors.text))
-        .when(active, |d| {
-            d.bg(rgb(colors.button)).text_color(rgb(colors.button_text))
-        })
+        .when(active, |d| d.filled(colors))
         .hover(move |s| {
             s.bg(rgb(if active {
                 colors.button_hover

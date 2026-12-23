@@ -34,7 +34,7 @@
     };
     const classes = { dark: "vscode-dark", light: "vscode-light", hcDark: "vscode-high-contrast",
         hcLight: "vscode-high-contrast-light" };
-    let current = { kind: "dark", id: "Default Dark Modern", label: "Dark Modern", colors: {} };
+    let current = { kind: "dark", id: "Dark 2026", label: "Dark 2026", colors: {} };
     let keys = [];
     const still = window.matchMedia("(prefers-reduced-motion: reduce)");
     still.addEventListener("change", () => apply());

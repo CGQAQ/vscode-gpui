@@ -156,8 +156,8 @@ impl Picker {
             Self::IconThemes {
                 kind: file_icons::Kind::Product,
                 ..
-            } => "Select Product Icon Theme",
-            Self::IconThemes { .. } => "Select File Icon Theme",
+            } => "Select Product Icon Theme (Up/Down Keys to Preview)",
+            Self::IconThemes { .. } => "Select File Icon Theme (Up/Down Keys to Preview)",
             Self::Repositories(_) => "Select a Git repository",
             Self::ActiveRepository(_) => {
                 "Select the active repository, type to filter all repositories"
@@ -594,15 +594,9 @@ impl Workbench {
                     add(i, &mode_name(id), id);
                 }
             }
-            Picker::IconThemes { kind, items, .. } => {
-                let active = self.active_icon_theme(*kind);
+            Picker::IconThemes { items, .. } => {
                 for (i, item) in items.iter().enumerate() {
-                    let mark = if item.id.as_deref() == active {
-                        "✓ "
-                    } else {
-                        ""
-                    };
-                    add(i, &item.label, &format!("{mark}{}", item.detail));
+                    add(i, &item.label, &item.detail);
                 }
             }
             Picker::FolderTasks(menu) => {
@@ -761,9 +755,7 @@ impl Workbench {
                 choice.glyph = menu.glyph();
             }
         }
-        if matches!(picker, Picker::Themes) {
-            self.finish_theme_rows(&mut list, query);
-        }
+        self.finish_theme_rows(picker, query, &mut list);
         if let Picker::Profiles(menu) = picker {
             for row in &mut list {
                 row.glyph = menu.glyph(row.index);
@@ -780,6 +772,9 @@ impl Workbench {
             Picker::Snooze(menu) if query.is_empty() => menu.current(),
             Picker::Themes if query.is_empty() => self.current_theme(),
             Picker::Zoom(menu) if query.is_empty() => menu.current(),
+            Picker::IconThemes { kind, items, .. } if query.is_empty() => {
+                self.current_icons(*kind, items)
+            }
             _ => picker.input().and_then(|input| input.options.active),
         };
         self.selected = active
@@ -1076,9 +1071,7 @@ impl Workbench {
                 }
             }
             Picker::IconThemes { kind, items, .. } => {
-                if let Some(choice) = item.and_then(|i| items.get(i)) {
-                    self.select_icon_theme(kind, choice, cx);
-                }
+                self.choose_icons(kind, item.and_then(|i| items.get(i)), cx);
             }
             Picker::Match(_) => self.go_to_match(item.unwrap_or(0), cx),
             Picker::FolderTasks(menu) => menu.submit(self, item, window, cx),

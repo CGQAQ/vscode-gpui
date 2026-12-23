@@ -119,7 +119,7 @@ impl Workbench {
                         .child("Load More")
                         .text_color(rgb(colors.link))
                         .cursor_pointer()
-                        .hover(|s| s.bg(rgb(colors.hover)))
+                        .hover(|s| s.hovered(colors))
                         .on_click(cx.listener(|app, _, _, cx| app.refresh_timeline(true, cx)))
                 } else if state.loading() {
                     status.child("Loading…")

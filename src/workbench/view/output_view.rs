@@ -25,7 +25,9 @@ impl Workbench {
     /// The filter, and what else can be done with the text.
     fn output_bar(&self, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
-        let query = Input::new(&self.channels.query).cleanable(true);
+        let query = Input::new(&self.channels.query)
+            .field(colors)
+            .cleanable(true);
         let bar = row()
             .flex_shrink_0()
             .px(px(12.))
@@ -42,7 +44,7 @@ impl Workbench {
             };
             let button = tool_button("output-levels", "Filter by Level", cx)
                 .child(shown(name, icons::drawn(glyph)))
-                .when(hides, |s| s.bg(rgb(colors.selected)));
+                .when(hides, |s| s.chosen(colors));
             bar.child(
                 button.on_click(cx.listener(|app, event: &gpui::ClickEvent, w, cx| {
                     app.output_levels(event.position(), w, cx);

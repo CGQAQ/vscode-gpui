@@ -24,8 +24,8 @@ fn button(
         .py(px(4.))
         .rounded(px(3.))
         .text_size(px(12.))
-        .text_color(rgb(if primary { p.button_text } else { p.link }))
-        .when(primary, |s| s.bg(rgb(p.button)))
+        .text_color(rgb(p.link))
+        .when(primary, |s| s.filled(p))
         .hover(move |s| s.bg(rgb(if primary { p.button_hover } else { p.hover })))
         .child(label)
         .on_click(cx.listener(move |app, _, w, cx| app.shortcut_action(action, w, cx)))
@@ -157,7 +157,7 @@ impl Workbench {
             wide,
         );
         area = area
-            .child(Input::new(&page.query).cleanable(true))
+            .child(Input::new(&page.query).field(p).cleanable(true))
             .child(
                 actions
                     .child(div().flex_1())
@@ -199,11 +199,9 @@ impl Workbench {
                                     .h(px(46.))
                                     .cursor_pointer()
                                     .when(selected, |s| {
-                                        s.bg(rgb(p.selected))
-                                            .border_l_2()
-                                            .border_color(rgb(p.accent))
+                                        s.chosen(p).border_l_2().border_color(rgb(p.accent))
                                     })
-                                    .when(!selected, |s| s.hover(|s| s.bg(rgb(p.hover))))
+                                    .when(!selected, |s| s.hover(|s| s.hovered(p)))
                                     .on_click(cx.listener(
                                         move |app, event: &gpui::ClickEvent, w, cx| {
                                             app.shortcut_action(Action::Select(i), w, cx);

@@ -47,7 +47,7 @@ pub(super) fn render(
             }
             content = content
                 .child(div().text_color(rgb(p.dim)).child(hint))
-                .child(Input::new(&page.input).cleanable(true));
+                .child(Input::new(&page.input).field(p).cleanable(true));
         } else {
             let mut choices = row().gap(px(6.)).flex_wrap();
             for i in 0..spec.choices.len() {
@@ -166,7 +166,7 @@ pub(super) fn render(
                 .py(px(4.))
                 .cursor_pointer()
                 .when(list.selected == i, |r| r.bg(rgb(p.line)))
-                .hover(move |s| s.bg(rgb(p.hover)))
+                .hover(move |s| s.hovered(p))
                 .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
                     let command = if event.click_count() > 1 {
                         Command::Edit(i)

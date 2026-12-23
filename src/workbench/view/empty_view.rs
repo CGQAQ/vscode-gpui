@@ -54,8 +54,7 @@ impl Workbench {
             .px(px(10.))
             .gap(px(5.))
             .justify_center()
-            .bg(rgb(colors.button))
-            .text_color(rgb(colors.button_text))
+            .filled(colors)
             .rounded(px(2.));
         let button = self.status_label(
             button,

@@ -405,6 +405,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = settings::probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_COLOR_THEMES_PROBE").is_some() {
+        let launch = color_themes_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_FILE_DIALOGS_PROBE").is_some() {
         let launch = file_dialogs_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -913,13 +917,18 @@ pub(crate) fn run(cx: &mut App) {
     if std::env::var_os("CODE_GPUI_COLOR_SETTINGS_PROBE").is_some() {
         launch.disable_extensions = true;
         fs::create_dir_all(root.join(".vscode")).unwrap();
-        fs::write(root.join(".vscode/settings.json"), serde_json::to_vec(&json!({
-            "workbench.colorTheme":"Default Dark Modern",
-            "workbench.colorCustomizations":{
-                "sideBar.background":"#221144",
-                "[Default Light Modern]":{"sideBar.background":"#ffede3", "terminal.ansiGreen":"#275831"}
-            }
-        })).unwrap()).unwrap();
+        fs::write(
+            root.join(".vscode/settings.json"),
+            serde_json::to_vec(&json!({
+                "workbench.colorTheme":"Dark Modern",
+                "workbench.colorCustomizations":{
+                    "sideBar.background":"#221144",
+                    "[Light 2026]":{"sideBar.background":"#ffede3", "terminal.ansiGreen":"#275831"}
+                }
+            }))
+            .unwrap(),
+        )
+        .unwrap();
     }
     if std::env::var_os("CODE_GPUI_WEBVIEW_RESTORE_PROBE").is_some() {
         launch.files.clear();
@@ -1596,6 +1605,8 @@ mod bulk_probe;
 mod changes_view_probe;
 #[path = "smoke/cli.rs"]
 mod cli_probe;
+#[path = "smoke/color_themes.rs"]
+mod color_themes_probe;
 #[path = "smoke/colors.rs"]
 mod colors_probe;
 #[path = "smoke/comments_view.rs"]
@@ -2435,6 +2446,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_SETTINGS_COMMANDS_PROBE").is_some() {
         settings_commands_probe::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_COLOR_THEMES_PROBE").is_some() {
+        color_themes_probe::exercise(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_FILE_DIALOGS_PROBE").is_some() {
@@ -4719,7 +4734,7 @@ async fn exercise(
         wait_for!(|_: &Workbench, cx: &App| theme::palette(cx).sidebar == 0xffede3);
         let path = root.join(".vscode/settings.json");
         let settings = settings::read(&path, json!({})).unwrap();
-        assert_eq!(settings["workbench.colorTheme"], "Default Light Modern");
+        assert_eq!(settings["workbench.colorTheme"], "Light 2026");
         assert_eq!(
             settings["workbench.colorCustomizations"]["sideBar.background"],
             "#221144"
@@ -7584,8 +7599,9 @@ async fn exercise(
         open(cx);
         wait_for!(|app: &Workbench, _: &App| app
             .choices
-            .iter()
-            .any(|item| item.title == "Vector Icons" && item.detail.starts_with('✓')));
+            .get(app.selected)
+            .is_some_and(|item| item.title == "Vector Icons"));
+        key(cx, "up");
         key(cx, "enter");
         wait_for!(|app: &Workbench, _: &App| app.product_icons.lookup("files").is_none());
         assert!(before == icon_pixels(cx), "Product icons did not reset");
@@ -7608,7 +7624,10 @@ async fn exercise(
         for ch in ["s", "e", "t", "i", "enter"] {
             key(cx, ch);
         }
-        wait_for!(|app: &Workbench, _: &App| app.file_icons.has_file(&root.join("app.js")));
+        wait_for!(
+            |app: &Workbench, _: &App| app.active_file_icons() == Some("vs-seti")
+                && app.file_icons.is_ready()
+        );
         for _ in 0..30 {
             draw(cx, "");
             let frame = handle
@@ -11752,11 +11771,10 @@ async fn exercise(
     draw(cx, "paper");
     key(cx, "cmd-k");
     key(cx, "cmd-t");
-    for ch in ["d", "a", "r", "k"] {
+    for ch in ["d", "a", "r", "k", "enter"] {
         key(cx, ch);
     }
-    key(cx, "enter");
-    wait_for!(|_: &Workbench, cx: &App| theme::palette(cx).editor == 0x1f1f1f);
+    wait_for!(|_: &Workbench, cx: &App| theme::palette(cx).editor == 0x121314);
     println!(
         "Verified color theme selection, syntax and workbench colors, extension API events and default restoration."
     );
@@ -11807,8 +11825,8 @@ async fn exercise(
     open_icons(cx);
     wait_for!(|a: &Workbench, _: &App| a
         .choices
-        .iter()
-        .any(|c| c.title == "Inspector Icons" && c.detail.starts_with('✓')));
+        .get(a.selected)
+        .is_some_and(|c| c.title == "Inspector Icons"));
     draw(cx, "file-icon-theme-picker");
     for ch in ["n", "o", "n", "e"] {
         key(cx, ch);
@@ -11818,7 +11836,9 @@ async fn exercise(
         |a: &Workbench, _: &App| a.active_file_icons().is_none() && !a.file_icons.has_file(&file)
     );
     open_icons(cx);
-    key(cx, "enter");
+    for ch in ["s", "i", "m", "p", "l", "e", "enter"] {
+        key(cx, ch);
+    }
     wait_for!(|a: &Workbench, _: &App| a.active_file_icons() == Some(""));
     println!("Verified file icon theme selection, persisted settings, active choice and reset.");
     view.read_with(cx, |app, _| app.execute("test.view.focus"));

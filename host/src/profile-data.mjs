@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { parse } from 'vs/base/common/json.js';
 import { applyEdits, setProperty } from 'vs/base/common/jsonEdit.js';
 import { checkFiles, commitProfileFiles, profileFile, profileLimit } from './profile-files.mjs';
+import colorThemes from './theme-rules.json' with { type: 'json' };
 import { appendShortcuts, decodeShortcuts, encodeShortcuts, shortcutRows } from './profile-shortcuts.mjs';
 
 // Deliberately limit both directions to preferences with a known shape.
@@ -41,7 +42,7 @@ const toggles = new Set([
   'workbench.editor.limit.perEditorGroup', 'workbench.editor.mouseBackForwardToNavigate',
   'window.enableMenuBarMnemonics', 'window.customMenuBarAltFocus', 'window.commandCenter', 'window.zoomPerWindow',
   'window.restoreFullscreen', 'window.closeWhenEmpty', 'window.confirmSaveUntitledWorkspace',
-  'window.doubleClickIconToClose', 'window.autoDetectColorScheme',
+  'window.doubleClickIconToClose', 'window.autoDetectColorScheme', 'window.autoDetectHighContrast',
   'workbench.layoutControl.enabled', 'workbench.navigationControl.enabled', 'workbench.view.alwaysShowHeaderActions',
   'workbench.statusBar.visible', 'workbench.activityBar.compact', 'workbench.activityBar.autoHide',
   'workbench.panel.showLabels', 'workbench.secondarySideBar.showLabels', 'workbench.tips.enabled',
@@ -176,8 +177,13 @@ const closing = ['always', 'languageDefined', 'beforeWhitespace', 'never'];
 const goingCommands = ['', ...['referenceSearch.trigger', 'goToReferences', 'peekImplementation', 'goToImplementation',
   'peekTypeDefinition', 'goToTypeDefinition', 'peekDeclaration', 'revealDeclaration', 'peekDefinition',
   'revealDefinitionAside', 'revealDefinition'].map(name => 'editor.action.' + name)];
+// Themes of extensions stay out, because a profile may come without them.
+const themes = Object.keys(colorThemes);
 const variants = new Map([
   ['editor.accessibilitySupport', ['auto', 'on', 'off']],
+  ...['colorTheme', 'preferredDarkColorTheme', 'preferredLightColorTheme', 'preferredHighContrastColorTheme',
+    'preferredHighContrastLightColorTheme'].map(name => ['workbench.' + name, themes]),
+  ['workbench.iconTheme', ['vs-seti', 'vs-minimal', 'vscode-modern-icons', 'vscode-modern-color-icons', null]],
   ['editor.autoIndent', ['none', 'keep', 'brackets', 'advanced', 'full']],
   ['editor.autoClosingBrackets', closing], ['editor.autoClosingQuotes', closing], ['editor.autoClosingComments', closing],
   ['editor.autoClosingOvertype', ['always', 'auto', 'never']], ['editor.autoClosingDelete', ['always', 'auto', 'never']],

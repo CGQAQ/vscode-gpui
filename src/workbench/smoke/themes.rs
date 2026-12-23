@@ -1,9 +1,10 @@
 //! Color themes with a preview, themes that follow the system, theme files,
 //! and the choice between several formatters.
 use super::*;
+use color_themes::System;
 use gpui::AsyncApp;
 
-const DARK: u32 = 0x1f1f1f;
+const DARK: u32 = 0x121314;
 const LIGHT: u32 = 0xffffff;
 const PAPER: u32 = 0xfffaf0;
 const THEME_FILE: &str = r##"{
@@ -115,31 +116,40 @@ pub(super) async fn exercise(
         answers::install(cx);
         cx.set_global(modal::MessageProbe::default());
     });
-    wait_for!(|app: &Workbench, _: &App| app.themes.len() == 3 && app.formatters.documents);
-    view.update(cx, |app, cx| {
-        app.color_themes.set_system(true);
-        app.refresh_color_themes(None, cx);
-    });
+    // The theme of the extension is after the bundled ones.
+    wait_for!(|app: &Workbench, _: &App| app.themes.len() == 20 && app.formatters.documents);
+    let named = |cx: &mut AsyncApp, name: &str| {
+        view.read_with(cx, |app, _| {
+            app.choices
+                .iter()
+                .position(|row| row.title == name)
+                .unwrap()
+        })
+    };
 
     // The list starts at the theme of now and shows each row that is selected.
     key(cx, "cmd-k");
     key(cx, "cmd-t");
     wait_for!(|app: &Workbench, _: &App| matches!(app.picker, Some(Picker::Themes)));
-    assert_eq!(
-        titles(cx),
-        [
-            "light themes|Light Modern|Default Light",
-            "|Paper|code-gpui.paper-theme",
-            "dark themes|Dark Modern|✓ Default Dark",
-            "|Install Additional Color Themes...|",
-        ]
-    );
+    let rows = titles(cx);
+    assert_eq!(rows[0], "light themes|Light 2026|Default Light");
+    for row in [
+        "|Paper|Code GPUI Paper",
+        "dark themes|Dark 2026|Default Dark",
+    ] {
+        assert!(rows.iter().any(|known| known == row), "{rows:?}");
+    }
+    let more = "|Install Additional Color Themes...|";
+    assert_eq!(rows.last().unwrap(), more);
     assert_eq!(
         hint(cx),
         "Select Color Theme (detect system color mode disabled)"
     );
-    assert_eq!(view.read_with(cx, |app, _| app.selected), 2);
-    key(cx, "up");
+    let (here, paper) = (named(cx, "Dark 2026"), named(cx, "Paper"));
+    assert_eq!(view.read_with(cx, |app, _| app.selected), here);
+    for _ in paper..here {
+        key(cx, "up");
+    }
     wait_for!(shows(PAPER));
     draw(cx, "themes-preview");
     assert_eq!(setting(cx, "workbench.colorTheme"), None);
@@ -154,9 +164,20 @@ pub(super) async fn exercise(
     assert!(view.read_with(cx, shows(LIGHT)));
     assert_eq!(
         setting(cx, "workbench.colorTheme"),
-        Some(json!("Default Light Modern"))
+        Some(json!("Light 2026"))
     );
     run(cx, "workbench.action.toggleLightDarkThemes");
+    assert!(view.read_with(cx, shows(DARK)));
+    // The usual theme needs no entry.
+    assert_eq!(setting(cx, "workbench.colorTheme"), None);
+    write(cx, "workbench.colorTheme", json!("Default High Contrast"));
+    assert!(view.read_with(cx, shows(0)));
+    run(cx, "workbench.action.toggleLightDarkThemes");
+    assert_eq!(
+        setting(cx, "workbench.colorTheme"),
+        Some(json!("Default High Contrast Light"))
+    );
+    write(cx, "workbench.colorTheme", Value::Null);
     assert!(view.read_with(cx, shows(DARK)));
     let light = "workbench.preferredLightColorTheme";
     write(cx, light, json!("Code GPUI Paper"));
@@ -167,9 +188,9 @@ pub(super) async fn exercise(
 
     // The system decides.
     let system = |cx: &mut AsyncApp, dark: bool| {
+        let contrast = false;
         view.update(cx, |app, cx| {
-            app.color_themes.set_system(dark);
-            app.refresh_color_themes(None, cx);
+            app.system_changed(System { dark, contrast }, cx)
         });
         draw(cx, "");
     };
@@ -179,11 +200,14 @@ pub(super) async fn exercise(
     assert!(view.read_with(cx, shows(PAPER)));
     run(cx, "theme");
     assert_eq!(hint(cx), "Select Color Theme for System Light Mode");
-    assert_eq!(view.read_with(cx, |app, _| app.selected), 1);
-    key(cx, "up");
+    let paper = named(cx, "Paper");
+    assert_eq!(view.read_with(cx, |app, _| app.selected), paper);
+    for _ in 0..paper {
+        key(cx, "up");
+    }
     key(cx, "enter");
     wait_for!(shows(LIGHT));
-    assert_eq!(setting(cx, light), Some(json!("Default Light Modern")));
+    assert_eq!(setting(cx, light), None);
     system(cx, true);
     assert!(view.read_with(cx, shows(DARK)));
     let question = "Cannot toggle between light and dark themes when `window.autoDetectColorScheme` is enabled in settings.";
@@ -195,19 +219,25 @@ pub(super) async fn exercise(
             if page.rows.len() < 5 && page.rows.iter().any(|row| row.key == "window.autoDetectColorScheme"))
     });
     draw(cx, "themes-settings");
-    for name in ["down", "down", "enter"] {
+    let rows = view.read_with(cx, |app, _| match &app.tabs[app.active] {
+        Tab::Settings(page) => (page.rows.iter())
+            .position(|row| row.key == "workbench.preferredDarkColorTheme")
+            .unwrap(),
+        _ => unreachable!(),
+    });
+    for name in std::iter::repeat_n("down", rows).chain(["enter"]) {
         key(cx, name);
         draw(cx, "");
     }
     assert_eq!(hint(cx), "Select Color Theme for System Dark Mode");
-    assert!(titles(cx)[0].starts_with("dark themes|Dark Modern|✓"));
+    assert_eq!(titles(cx)[0], "dark themes|Dark 2026|Default Dark");
     for name in ["p", "a", "p", "e", "r", "enter"] {
         key(cx, name);
     }
     wait_for!(shows(PAPER));
     let dark = "workbench.preferredDarkColorTheme";
     assert_eq!(setting(cx, dark), Some(json!("Code GPUI Paper")));
-    write(cx, dark, json!("Default Dark Modern"));
+    write(cx, dark, Value::Null);
     write(cx, "window.autoDetectColorScheme", json!(false));
 
     // A theme file shows its colors before anybody installs it.
@@ -226,8 +256,9 @@ pub(super) async fn exercise(
     assert!(toast.starts_with("This is a preview of night-color-theme.json."));
     write(cx, "editor.tabSize", json!(4));
     assert!(view.read_with(cx, shows(0x102030)));
+    // The file itself is not in the list.
     run(cx, "theme");
-    assert_eq!(titles(cx).len(), 4);
+    assert_eq!(titles(cx).len(), 21);
     key(cx, "escape");
     wait_for!(shows(DARK));
     assert!(view.read_with(cx, |app, _| app.toast.is_none()));
@@ -250,9 +281,9 @@ pub(super) async fn exercise(
     for part in [
         "\"type\": \"dark\"",
         "\"editor.background\": \"#331122\"",
-        "//\"badge.background\"",
+        "//\"banner.background\"",
         "\"tokenColors\"",
-        "\"foreground\": \"#569cd6\"",
+        "\"foreground\": \"#ff7b72\"",
     ] {
         assert!(text.contains(part), "{part} is missing in {text}");
     }
@@ -263,19 +294,19 @@ pub(super) async fn exercise(
     // Another theme in the settings ends it too.
     write(cx, "workbench.colorTheme", json!("Paper"));
     assert!(view.read_with(cx, shows(PAPER)));
-    write(cx, "workbench.colorTheme", json!("Default Dark Modern"));
+    write(cx, "workbench.colorTheme", json!("Dark 2026"));
     assert!(view.read_with(cx, shows(DARK)));
 
     // More themes are in the Extensions view.
     run(cx, "workbench.action.browseColorThemesInMarketplace");
     assert_eq!(searched(cx), "category:themes");
     run(cx, "theme");
-    for name in ["s", "o", "l"] {
+    for name in ["n", "o", "r", "d"] {
         key(cx, name);
     }
-    assert_eq!(titles(cx), ["|Install Additional Color Themes...|"]);
+    assert_eq!(titles(cx), [more]);
     key(cx, "enter");
-    assert_eq!(searched(cx), "category:themes sol");
+    assert_eq!(searched(cx), "category:themes nord");
 
     // Two formatters need a default.
     let code = base.join("sum.js");

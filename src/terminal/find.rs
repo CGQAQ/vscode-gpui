@@ -1,6 +1,7 @@
 //! Per-pane terminal search. Keep the input outside the PTY's input handlers:
 //! pasting into Find or typing a query must never send bytes to a shell.
 use super::*;
+use crate::theme::Marks as _;
 use gpui::{Div, Modifiers, Task};
 use gpui_kit::component::{
     input::{Input, InputEvent, InputState},
@@ -243,7 +244,12 @@ impl Terminal {
             .items_center()
             .gap(px(2.))
             .text_size(px(12.))
-            .child(div().flex_1().min_w_0().child(Input::new(&find.query)));
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(Input::new(&find.query).field(colors)),
+            );
         let narrow = self.bounds.size.width < px(340.);
         let mut second = div().flex().items_center().gap(px(3.)).text_size(px(11.));
         let status = find.status(cx);
@@ -288,13 +294,11 @@ impl Terminal {
                 .rounded(px(3.))
                 .cursor_pointer()
                 .when(active, |s| {
-                    s.bg(rgb(colors.selected))
-                        .border_1()
-                        .border_color(rgb(colors.accent))
+                    s.chosen(colors).border_1().border_color(rgb(colors.accent))
                 })
                 .when(action == "toggleFindWholeWord", |s| s.underline())
                 .when(!action.starts_with("toggle"), |s| s.text_size(px(16.)))
-                .hover(|s| s.bg(rgb(colors.hover)))
+                .hover(|s| s.hovered(colors))
                 .child(icon)
                 .tooltip(move |w, cx| Tooltip::new(title).build(w, cx))
                 .on_click(cx.listener(move |this, _, w, cx| this.find_command(action, w, cx)));

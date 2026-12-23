@@ -29,8 +29,7 @@ fn part(id: &'static str, enabled: bool, cx: &gpui::App) -> Stateful<Div> {
         .id(id)
         .h(px(26.))
         .justify_center()
-        .bg(rgb(colors.button))
-        .text_color(rgb(colors.button_text))
+        .filled(colors)
         .when(!enabled, |s| s.opacity(0.5))
         .when(enabled, |s| {
             s.cursor_pointer().hover(|s| s.bg(rgb(colors.button_hover)))

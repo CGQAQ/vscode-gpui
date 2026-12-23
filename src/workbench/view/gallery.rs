@@ -77,6 +77,7 @@ impl Workbench {
                 .child(
                     div().flex_1().min_w_0().child(
                         Input::new(&self.gallery.query)
+                            .field(colors)
                             .prefix(icon(icons::SEARCH, 14., colors.dim))
                             .cleanable(true),
                     ),
@@ -148,7 +149,7 @@ impl Workbench {
                             .justify_center()
                             .rounded(px(3.))
                             .cursor_pointer()
-                            .hover(|s| s.bg(rgb(colors.hover)))
+                            .hover(|s| s.hovered(colors))
                             .child(icon(icons::REFRESH, 14., colors.sidebar_text))
                             .tooltip(|w, cx| Tooltip::new("Refresh Search Results").build(w, cx))
                             .on_click(cx.listener(|app, _, _, cx| app.search_extensions(cx))),
@@ -205,7 +206,7 @@ impl Workbench {
                     .border_color(rgb(colors.border))
                     .text_color(rgb(colors.link))
                     .cursor_pointer()
-                    .hover(|s| s.bg(rgb(colors.hover)))
+                    .hover(|s| s.hovered(colors))
                     .child("Show More")
                     .on_click(cx.listener(|app, _, _, cx| app.more_results(cx))),
             )
@@ -249,8 +250,7 @@ impl Workbench {
                 .px(px(8.))
                 .rounded(px(2.))
                 .text_size(px(11.))
-                .bg(rgb(colors.button))
-                .text_color(rgb(colors.button_text))
+                .filled(colors)
                 .child(if update { "Update" } else { "Install" })
                 .when(self.gallery.installing.is_some(), |s| s.opacity(0.5))
                 .when(self.gallery.installing.is_none(), |s| {
@@ -266,16 +266,14 @@ impl Workbench {
         let listing = item.clone();
         Self::row_with_menu(format!("listing-{}", item.id), &item.id, cx)
             .cursor_pointer()
-            .when(self.previewing(&item.id, false), |s| {
-                s.bg(rgb(colors.selected))
-            })
+            .when(self.previewing(&item.id, false), |s| s.chosen(colors))
             .on_click(cx.listener(move |app, _, w, cx| app.preview_listing(listing.clone(), w, cx)))
             .w_full()
             .h(px(78.))
             .gap(px(9.))
             .px(px(12.))
             .overflow_hidden()
-            .hover(|s| s.bg(rgb(colors.hover)))
+            .hover(|s| s.hovered(colors))
             .tooltip(move |w, cx| Tooltip::new(details.clone()).build(w, cx))
             .when(self.side_width(Sidebar::Extensions) >= 230., |s| {
                 if let Some(Tab::Extension(page)) = self.tabs.get(self.active)
@@ -446,8 +444,8 @@ impl Workbench {
         Self::row_with_menu(format!("local-extension-{id}"), id, cx)
             .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
             .cursor_pointer()
-            .when(self.previewing(id, true), |s| s.bg(rgb(colors.selected)))
-            .hover(|s| s.bg(rgb(colors.hover)))
+            .when(self.previewing(id, true), |s| s.chosen(colors))
+            .hover(|s| s.hovered(colors))
             .on_click(cx.listener(move |app, _, w, cx| app.preview_local(&target, w, cx)))
             .px(px(12.))
             .gap(px(9.))
@@ -477,7 +475,7 @@ impl Workbench {
             .px(px(12.))
             .gap(px(8.))
             .cursor_pointer()
-            .hover(|s| s.bg(rgb(colors.hover)))
+            .hover(|s| s.hovered(colors))
             .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
             .child(div().flex_1().min_w_0().truncate().child(id.clone()))
             .child(icon(icons::SEARCH, 14., colors.dim))
@@ -517,8 +515,8 @@ impl Workbench {
                                 .px(px(8.))
                                 .w_full()
                                 .cursor_pointer()
-                                .hover(|s| s.bg(rgb(colors.hover)))
-                                .when(ix == suggest.selected, |s| s.bg(rgb(colors.selected)))
+                                .hover(|s| s.hovered(colors))
+                                .when(ix == suggest.selected, |s| s.chosen(colors))
                                 .child(div().truncate().child(name))
                                 .on_mouse_down(MouseButton::Left, press),
                         )
@@ -563,7 +561,7 @@ impl Workbench {
                     .h(px(24.))
                     .gap(px(8.))
                     .cursor_pointer()
-                    .hover(|s| s.bg(rgb(colors.hover)))
+                    .hover(|s| s.hovered(colors))
                     .child(div().flex_shrink_0().child(name))
                     .child(
                         div()
@@ -755,7 +753,7 @@ impl Workbench {
                     .px(px(12.))
                     .py(px(3.))
                     .cursor_pointer()
-                    .hover(|s| s.bg(rgb(colors.hover)))
+                    .hover(|s| s.hovered(colors))
                     .child(icon(glyph, 15., colors.dim))
                     .child(div().flex_1().child(title))
                     .on_click(cx.listener(move |app, _, w, cx| app.command(&Cmd(id), w, cx))),

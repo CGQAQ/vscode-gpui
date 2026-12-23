@@ -253,10 +253,11 @@ impl Workbench {
                                 .cursor_pointer()
                                 .when(focused && selected == i, |s| {
                                     s.bg(rgb(colors.hover))
+                                        .outlined(colors)
                                         .border_1()
                                         .border_color(rgb(colors.link))
                                 })
-                                .hover(move |s| s.bg(rgb(colors.hover)))
+                                .hover(move |s| s.hovered(colors))
                                 .child(content)
                                 .on_mouse_down(MouseButton::Left, move |event, window, cx| {
                                     window.prevent_default();

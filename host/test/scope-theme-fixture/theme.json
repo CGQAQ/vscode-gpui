@@ -1,4 +1,5 @@
 {
+  "semanticHighlighting": true,
   "include": "./base.json",
   "tokenColors": [
     { "scope": ["source.quartz string.quoted", "source.js string.quoted"], "settings": { "foreground": "#ff55dd" } },

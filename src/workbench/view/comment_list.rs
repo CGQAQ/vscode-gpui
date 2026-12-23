@@ -107,7 +107,7 @@ impl Workbench {
             })
             .child(
                 tool_button("comment-filters", "More Filters...", cx)
-                    .when(hides, |s| s.bg(rgb(colors.selected)))
+                    .when(hides, |s| s.chosen(colors))
                     .child(icon(icons::list_filter(), 16., colors.text))
                     .on_click(cx.listener(|app, event: &gpui::ClickEvent, w, cx| {
                         let memory = &app.comments.memory;
@@ -253,6 +253,7 @@ impl Workbench {
                     .px(px(4.))
                     .rounded(px(3.))
                     .bg(rgb(colors.hover))
+                    .lined(colors.edge)
             } else {
                 dim("·", colors)
             })

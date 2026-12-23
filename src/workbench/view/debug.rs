@@ -119,7 +119,7 @@ fn control(
         .justify_center()
         .rounded(px(3.))
         .cursor_pointer()
-        .hover(|s| s.bg(rgb(colors.hover)))
+        .hover(|s| s.hovered(colors))
         .text_color(rgb(colors.link))
         .child(content)
         .tooltip(move |w, cx| Tooltip::new(title).build(w, cx))
@@ -153,11 +153,11 @@ impl Workbench {
             .gap(px(5.))
             .flex_shrink_0()
             .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
-            .when(selected, |s| s.bg(rgb(colors.selected)))
+            .when(selected, |s| s.chosen(colors))
             .when(thread.paused, |s| {
                 let session = session.clone();
                 s.cursor_pointer()
-                    .when(!selected, |s| s.hover(|s| s.bg(rgb(colors.hover))))
+                    .when(!selected, |s| s.hover(|s| s.hovered(colors)))
                     .child(icon(
                         if selected {
                             icons::CHEVRON_DOWN
@@ -176,6 +176,7 @@ impl Workbench {
             })
             .when(is_chosen, |s| {
                 s.bg(rgb(colors.hover))
+                    .outlined(colors)
                     .child(in_view(&self.debug.stack.reveal, &self.debug.scroll))
             })
             .when(self.debug.ends_threads, |s| {
@@ -278,7 +279,7 @@ impl Workbench {
                     .flex_shrink_0()
                     .pl(px(indent))
                     .when(is_chosen, |s| {
-                        s.when(!is_selected, |s| s.bg(rgb(colors.hover)))
+                        s.when(!is_selected, |s| s.bg(rgb(colors.hover)).outlined(colors))
                             .child(in_view(&self.debug.stack.reveal, &self.debug.scroll))
                     })
                     .child(div().truncate().child(frame.name.clone()))
@@ -328,6 +329,7 @@ impl Workbench {
                     .pl(px(indent))
                     .when(is_chosen, |s| {
                         s.bg(rgb(colors.hover))
+                            .outlined(colors)
                             .child(in_view(&self.debug.stack.reveal, &self.debug.scroll))
                     })
                     .text_color(rgb(colors.link))
@@ -672,8 +674,8 @@ impl Workbench {
                         .gap(px(6.))
                         .flex_shrink_0()
                         .cursor_pointer()
-                        .when(selected.is_some(), |s| s.bg(rgb(colors.selected)))
-                        .when(selected.is_none(), |s| s.hover(|s| s.bg(rgb(colors.hover))))
+                        .when(selected.is_some(), |s| s.chosen(colors))
+                        .when(selected.is_none(), |s| s.hover(|s| s.hovered(colors)))
                         .child(icon(ICON, 15., color))
                         .child(names)
                         .child(
@@ -846,7 +848,7 @@ impl Workbench {
             .px(px(9.))
             .gap(px(4.))
             .cursor_pointer()
-            .hover(|s| s.bg(rgb(colors.hover)))
+            .hover(|s| s.hovered(colors))
             .tooltip(move |w, cx| Tooltip::new(help.clone()).build(w, cx))
             .child(
                 div()
@@ -919,7 +921,7 @@ impl Workbench {
             .px(px(9.))
             .gap(px(4.))
             .cursor_pointer()
-            .hover(|s| s.bg(rgb(colors.hover)))
+            .hover(|s| s.hovered(colors))
             .tooltip(move |w, cx| Tooltip::new(help.clone()).build(w, cx))
             .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
                 if event.click_count() > 1 {
@@ -1004,7 +1006,7 @@ impl Workbench {
             .min_h(px(23.))
             .px(px(9.))
             .gap(px(4.))
-            .hover(|s| s.bg(rgb(colors.hover)))
+            .hover(|s| s.hovered(colors))
             .tooltip(move |w, cx| Tooltip::new(help.clone()).build(w, cx))
             .child(
                 tool_button(

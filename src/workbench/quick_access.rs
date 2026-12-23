@@ -832,7 +832,10 @@ impl Workbench {
 
     /// The list closes, or another one takes its place.
     pub(super) fn quick_closed(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.picker, Some(Picker::Themes)) {
+        if matches!(
+            self.picker,
+            Some(Picker::Themes | Picker::IconThemes { .. })
+        ) {
             self.end_theme_preview(cx);
         }
         self.quick.held = false;

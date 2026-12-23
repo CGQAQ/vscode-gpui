@@ -42,9 +42,9 @@ impl Workbench {
         let id = page.id;
         let buttons = page.why.buttons().into_iter().enumerate();
         let buttons = buttons.map(|(at, (text, step))| {
-            let (back, over, front) = match at {
-                0 => (colors.button, colors.button_hover, colors.button_text),
-                _ => (colors.input, colors.hover, colors.text),
+            let over = match at {
+                0 => colors.button_hover,
+                _ => colors.hover,
             };
             row()
                 .id(text)
@@ -52,8 +52,13 @@ impl Workbench {
                 .px(px(12.))
                 .text_size(px(12.))
                 .rounded(px(2.))
-                .bg(rgb(back))
-                .text_color(rgb(front))
+                .map(|s| match at {
+                    0 => s.filled(colors),
+                    _ => {
+                        let s = s.bg(rgb(colors.input)).text_color(rgb(colors.text));
+                        s.lined(colors.edge)
+                    }
+                })
                 .hover(move |s| s.bg(rgb(over)))
                 .cursor_pointer()
                 .child(text)

@@ -83,7 +83,7 @@ impl Bar {
                 .when_some(entry.action, |s, action| {
                     let target = self.target.clone();
                     s.cursor_pointer()
-                        .hover(|s| s.bg(rgb(colors.hover)).text_color(rgb(colors.bright)))
+                        .hover(|s| s.hovered(colors).text_color(rgb(colors.bright)))
                         .on_click(cx.listener(move |app, _, window, cx| {
                             cx.stop_propagation();
                             app.click_cell_status(&target, action, window, cx);

@@ -287,6 +287,8 @@ export const probes = [
     'Verified live user chord loading and command dispatch.'],
   ['settings', 'COLOR_SETTINGS', 'smoke.rs',
     'Verified theme overrides, native persistence without a host, settings reload and reset.'],
+  ['settings', 'COLOR_THEMES', 'smoke/color_themes.rs',
+    'Verified bundled color themes and file icons without a host, their lists, previews and settings, and themes that follow the system.'],
   ['settings', 'CONTRIBUTED_ICONS', 'smoke.rs',
     'Verified contributed status icon, alias resolution, theme override and reset.'],
   ['settings', 'PRODUCT_ICONS', 'smoke.rs',

@@ -43,8 +43,8 @@ pub(super) async fn exercise(
         && app.themes.iter().any(|theme| theme.id == "Nested Scopes")
         && app.tabs[app.active].doc().unwrap().language() == language);
     let nested = [0xff55dd, 0x55cc33, 0x00bbff];
-    let light = [0xa31515, 0x098658, 0x795e26];
-    for (step, colors) in [[0xce9178, 0xb5cea8, 0xdcdcaa], nested, light, light]
+    let light = [0x0a3069, 0x098658, 0x8250df];
+    for (step, colors) in [[0xa5d6ff, 0xb5cea8, 0xd2a8ff], nested, light, light]
         .into_iter()
         .enumerate()
     {
@@ -55,7 +55,7 @@ pub(super) async fn exercise(
             let (id, keys) = if step == 1 {
                 ("Nested Scopes", ["n", "e", "s", "t", "e", "enter"])
             } else {
-                ("Default Light Modern", ["l", "i", "g", "h", "t", "enter"])
+                ("Light 2026", ["l", "i", "g", "h", "t", "enter"])
             };
             for ch in keys {
                 key(cx, ch);

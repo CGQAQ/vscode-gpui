@@ -17,16 +17,13 @@ fn button(
         .text_size(px(12.))
         .flex_shrink_0()
         .cursor_pointer()
-        .bg(rgb(if primary {
-            colors.button
-        } else {
-            colors.selected
-        }))
-        .text_color(rgb(if primary {
-            colors.button_text
-        } else {
-            colors.text
-        }))
+        .map(|s| match primary {
+            true => s.filled(colors),
+            false => {
+                let s = s.bg(rgb(colors.selected)).text_color(rgb(colors.text));
+                s.lined(colors.edge)
+            }
+        })
         .hover(move |s| {
             s.bg(rgb(if primary {
                 colors.button_hover

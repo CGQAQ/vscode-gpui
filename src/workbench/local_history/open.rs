@@ -456,7 +456,7 @@ pub(in crate::workbench) fn bar(
             .cursor_pointer()
             .rounded(px(3.))
             .text_color(rgb(colors.link))
-            .hover(move |s| s.bg(rgb(colors.hover)))
+            .hover(move |s| s.hovered(colors))
             .child("Restore…")
             .on_click(cx.listener(move |app, _, w, cx| app.ask_restore(entry.clone(), w, cx))),
     )

@@ -26,8 +26,7 @@ impl Workbench {
                         .px(px(6.))
                         .rounded(px(3.))
                         .cursor_pointer()
-                        .bg(rgb(colors.badge))
-                        .text_color(rgb(colors.badge_text))
+                        .badged(colors)
                         .tooltip(|w, cx| Tooltip::new("Open Unsaved Editor").build(w, cx))
                         .on_click(cx.listener(|app, _, w, cx| app.show_unsaved_editor(w, cx))),
                 )
@@ -267,7 +266,7 @@ impl Workbench {
             .size(px(20.))
             .flex_shrink_0()
             .rounded(px(4.))
-            .hover(|s| s.bg(rgb(colors.hover)))
+            .hover(|s| s.hovered(colors))
             .map(|s| {
                 if pinned {
                     return s.child(center().child(icon(

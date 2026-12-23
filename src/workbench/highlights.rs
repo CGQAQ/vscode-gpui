@@ -1,7 +1,7 @@
 //! Language-provider occurrences have their own decoration layer, independent
 //! of search matches, diagnostics and extension-created decorations.
 use super::*;
-use gpui::{App, HighlightStyle, rgba};
+use gpui::{App, HighlightStyle};
 use gpui_kit::component::input::{TextDecoration, TextDecorationCollection};
 use host::Highlight;
 
@@ -269,19 +269,11 @@ impl Workbench {
             return;
         }
         let active = cx.global::<theme::Active>();
-        let theme = self.themes.iter().find(|t| t.id == active.id);
-        let light = matches!(active.kind.as_str(), "light" | "hcLight");
-        let color = |name, dark, pale| {
-            decorations::color(name, theme)
-                .unwrap_or_else(|| rgba(if light { pale } else { dark }).into())
-        };
-        let text = color("editor.wordHighlightTextBackground", 0x91919138, 0x57575728);
-        let read = color("editor.wordHighlightBackground", 0x575757b8, 0x57575740);
-        let write = color(
-            "editor.wordHighlightStrongBackground",
-            0x004972cf,
-            0x0e639c55,
-        );
+        let color =
+            |name| decorations::color(name, &active.colors).unwrap_or_else(gpui::transparent_black);
+        let text = color("editor.wordHighlightTextBackground");
+        let read = color("editor.wordHighlightBackground");
+        let write = color("editor.wordHighlightStrongBackground");
         let peers = self.highlights.peers.as_deref().unwrap_or_default();
         let mut layers = Vec::new();
         for (ix, tab) in self.tabs.iter_mut().enumerate() {

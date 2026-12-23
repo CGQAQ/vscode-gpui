@@ -24,7 +24,7 @@ fn action(
         .flex_shrink_0()
         .rounded(px(4.))
         .cursor_pointer()
-        .hover(|s| s.bg(rgb(colors.hover)).text_color(rgb(colors.bright)))
+        .hover(|s| s.hovered(colors).text_color(rgb(colors.bright)))
         .child(label.into());
     parts::runs(button, command, handle, cx)
 }
@@ -189,7 +189,7 @@ impl Notebook {
                 let heading = row()
                     .id(("cell-heading", handle))
                     .cursor_pointer()
-                    .hover(|s| s.bg(rgb(colors.hover)));
+                    .hover(|s| s.hovered(colors));
                 let own_tools = if options.cell_tools == Side::Hidden || width < 500. {
                     vec![]
                 } else {

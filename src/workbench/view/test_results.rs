@@ -399,7 +399,9 @@ impl Workbench {
                         .overflow_hidden()
                         .cursor_pointer()
                         .bg(rgb(colors.editor))
-                        .when(own, |s| s.bg(rgb(bg.unwrap_or(colors.selected))))
+                        .when(own, |s| {
+                            s.bg(rgb(bg.unwrap_or(colors.selected))).outlined(colors)
+                        })
                         .font_family(fonts::mono(cx))
                         .text_size(px(12.))
                         .child(

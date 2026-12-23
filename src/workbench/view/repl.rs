@@ -59,7 +59,7 @@ impl Workbench {
                 EDGE + STEP * line.depth as f32 - f32::from(line.group.is_some()) * STEP
             ))
             .pr(px(EDGE))
-            .when(is_chosen, |s| s.bg(rgb(colors.selected)))
+            .when(is_chosen, |s| s.chosen(colors))
             .when_some(line.group, |s, open| {
                 let glyph = if open {
                     icons::CHEVRON_DOWN
@@ -269,9 +269,11 @@ impl Workbench {
                         .gap(px(6.))
                         .cursor_pointer()
                         .when(selected, |s| {
-                            s.bg(rgb(colors.active)).text_color(rgb(colors.active_text))
+                            s.bg(rgb(colors.active))
+                                .outlined(colors)
+                                .text_color(rgb(colors.active_text))
                         })
-                        .when(!selected, |s| s.hover(|s| s.bg(rgb(colors.hover))))
+                        .when(!selected, |s| s.hover(|s| s.hovered(colors)))
                         .when_some(icons::codicon(symbol(&item.kind)), |s, svg| {
                             s.child(icon(
                                 &svg,

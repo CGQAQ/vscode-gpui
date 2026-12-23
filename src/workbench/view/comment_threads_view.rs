@@ -43,12 +43,8 @@ impl Target {
             .px(px(6.))
             .min_w_0()
             .text_size(px(12.))
-            .text_color(rgb(if primary {
-                colors.button_text
-            } else {
-                colors.link
-            }))
-            .when(primary, |s| s.bg(rgb(colors.button)))
+            .text_color(rgb(colors.link))
+            .when(primary, |s| s.filled(colors))
             .when(!enabled, |s| s.opacity(0.55))
             .when(enabled, |s| {
                 s.cursor_pointer()
@@ -183,7 +179,7 @@ impl Workbench {
                 .border_color(rgb(colors.border))
                 .py(px(4.))
                 .when(active && self.comments.selected == Some(c.id), |s| {
-                    s.bg(rgb(colors.selected))
+                    s.chosen(colors)
                 })
                 .child(
                     row()

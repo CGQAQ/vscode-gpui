@@ -440,7 +440,7 @@ impl Workbench {
                 .flex_shrink_0()
                 .rounded(px(4.))
                 .cursor_pointer()
-                .hover(|s| s.bg(rgb(colors.hover)))
+                .hover(|s| s.hovered(colors))
                 .child(icon(mark(glyph), 16., colors.text))
                 .child(text)
                 .on_click(cx.listener(move |app, _, w, cx| app.command(&Cmd(id), w, cx)))
@@ -495,7 +495,7 @@ impl Workbench {
                         .gap(px(4.))
                         .rounded(px(4.))
                         .cursor_pointer()
-                        .hover(|s| s.bg(rgb(colors.hover)))
+                        .hover(|s| s.hovered(colors))
                         .child(icon(testing::FILTER, 16., colors.text))
                         .child(tests)
                         .on_click(cx.listener(|app, _, w, cx| {

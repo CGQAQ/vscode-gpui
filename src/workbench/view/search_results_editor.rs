@@ -27,9 +27,7 @@ impl Workbench {
             tools = tools.child(
                 tool_button(command, hint, cx)
                     .when(active, |s| {
-                        s.bg(rgb(colors.selected))
-                            .border_1()
-                            .border_color(rgb(colors.accent))
+                        s.chosen(colors).border_1().border_color(rgb(colors.accent))
                     })
                     .child(
                         div()
@@ -53,7 +51,7 @@ impl Workbench {
                     "Toggle Search Details",
                     cx,
                 )
-                .when(filtered || state.filters, |s| s.bg(rgb(colors.selected))),
+                .when(filtered || state.filters, |s| s.chosen(colors)),
             )
             .child(if state.searching {
                 tool(editor::CANCEL, icons::CLOSE, "Cancel Search (Esc)", cx)
@@ -63,7 +61,7 @@ impl Workbench {
         let query = div()
             .min_w_0()
             .flex_1()
-            .child(Input::new(&state.query).cleanable(true));
+            .child(Input::new(&state.query).field(colors).cleanable(true));
         let mut controls = col()
             .flex_shrink_0()
             .gap(px(5.))
@@ -89,11 +87,11 @@ impl Workbench {
             let include = div()
                 .min_w_0()
                 .flex_1()
-                .child(Input::new(&state.include).cleanable(true));
+                .child(Input::new(&state.include).field(colors).cleanable(true));
             let exclude = div()
                 .min_w_0()
                 .flex_1()
-                .child(Input::new(&state.exclude).cleanable(true));
+                .child(Input::new(&state.exclude).field(colors).cleanable(true));
             controls = if width < 460. {
                 controls
                     .child(row().child(include))
@@ -115,9 +113,7 @@ impl Workbench {
                         .w_auto()
                         .px(px(5.))
                         .when(on, |s| {
-                            s.bg(rgb(colors.selected))
-                                .border_1()
-                                .border_color(rgb(colors.accent))
+                            s.chosen(colors).border_1().border_color(rgb(colors.accent))
                         })
                         .child(label)
                         .on_click(
@@ -162,7 +158,7 @@ impl Workbench {
                     tool_button(editor::CONTEXT, "Toggle Context Lines", cx)
                         .w_auto()
                         .px(px(5.))
-                        .when(context > 0, |s| s.bg(rgb(colors.selected)))
+                        .when(context > 0, |s| s.chosen(colors))
                         .child(if context == 0 {
                             "Context".to_owned()
                         } else {
@@ -335,9 +331,7 @@ impl Workbench {
                         .font_family(cx.theme().mono_font_family.clone())
                         .text_color(rgb(colors.editor_text))
                         .when(page.selected == Some(i), |s| s.bg(rgb(colors.selection)))
-                        .when(page.selected != Some(i), |s| {
-                            s.hover(|s| s.bg(rgb(colors.hover)))
-                        })
+                        .when(page.selected != Some(i), |s| s.hover(|s| s.hovered(colors)))
                         .child(
                             div()
                                 .min_w(px(64.))

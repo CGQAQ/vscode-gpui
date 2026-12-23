@@ -231,6 +231,13 @@ impl Workbench {
                 .w_full()
                 .h(px(if small { 28. } else { 48. }))
                 .relative()
+                .group("activity")
+                .children(theme::frame(
+                    colors,
+                    if small { 2. } else { 6. },
+                    active,
+                    "activity",
+                ))
                 .map(|s| match self.side_right() {
                     true => s.border_r_2().pl(px(2.)),
                     false => s.border_l_2().pr(px(2.)),

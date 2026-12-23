@@ -63,16 +63,15 @@ impl Workbench {
                     .flex_1()
                     .min_w_0()
                     .mr(px(6.))
-                    .child(Input::new(&panel.query).cleanable(true)),
+                    .child(Input::new(&panel.query).field(colors).cleanable(true)),
             )
             .children(panel.filtered().map(|text| {
                 div()
                     .flex_shrink_0()
                     .px(px(6.))
                     .rounded(px(8.))
-                    .bg(rgb(colors.badge))
+                    .badged(colors)
                     .text_size(px(11.))
-                    .text_color(rgb(colors.badge_text))
                     .child(text)
             }));
         for (index, (id, label, level)) in [
@@ -88,7 +87,7 @@ impl Workbench {
                     .w_auto()
                     .px(px(5.))
                     .gap(px(3.))
-                    .when(!panel.filter.hidden[index], |s| s.bg(rgb(colors.selected)))
+                    .when(!panel.filter.hidden[index], |s| s.chosen(colors))
                     .when(panel.filter.hidden[index], |s| s.opacity(0.5))
                     .child(severity(level))
                     .child(panel.rows.counts[index].to_string())
@@ -114,9 +113,7 @@ impl Workbench {
             let glyph = self.product_icons.get(toggle.name, toggle.glyph);
             bar = bar.child(
                 tool(toggle.id, glyph, toggle.title, cx).when(toggle.on, |s| {
-                    s.bg(rgb(colors.selected))
-                        .border_1()
-                        .border_color(rgb(colors.accent))
+                    s.chosen(colors).border_1().border_color(rgb(colors.accent))
                 }),
             );
         }
@@ -489,7 +486,7 @@ impl Workbench {
                 .id(("problem-column", column as usize))
                 .gap(px(4.))
                 .cursor_pointer()
-                .hover(|s| s.bg(rgb(colors.hover)))
+                .hover(|s| s.hovered(colors))
                 .font_weight(FontWeight::SEMIBOLD)
                 .children((!column.title().is_empty()).then(|| column.title()))
                 .children(arrow)

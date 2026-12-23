@@ -64,8 +64,16 @@ export function createSemanticTokens({ ext, docs, activate, providers, send, con
   const queries = editorQueries(docs, send);
   const { fresh, cancel, invalidate, dismiss } = queries;
 
+  let highlighting = true;
   function enabled(doc) {
-    return documentSettings(configuration, doc).getValue('editor.semanticHighlighting.enabled') !== false;
+    const value = documentSettings(configuration, doc).getValue('editor.semanticHighlighting.enabled');
+    return typeof value === 'boolean' ? value : highlighting;
+  }
+  // Unless a setting says so, the theme decides about semantic colors.
+  function setTheme(rules, semantic) {
+    const changed = highlighting !== !!semantic;
+    highlighting = !!semantic;
+    return grammars.setTheme(rules) || changed;
   }
 
   const notify = () => send({ type: 'refreshSemanticTokens', enabled: grammars.enabled || legends.size > 0 });
@@ -190,7 +198,7 @@ export function createSemanticTokens({ ext, docs, activate, providers, send, con
       for (const [event, owner] of events) if (owner === handle) events.delete(event);
       refresh();
     },
-    request, inspect, cancel, refresh, api, setTheme: grammars.setTheme,
+    request, inspect, cancel, refresh, api, setTheme,
     dismiss, invalidate,
     async execute(id, resource, range) {
       const uri = URI.revive(resource);

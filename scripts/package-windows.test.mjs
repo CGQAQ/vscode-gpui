@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { version as codeOSS } from '../host/code-oss.mjs';
-import { hostFiles, hostFolders, licenses, stageResources } from './package-resources.mjs';
+import { hostFiles, hostFolders, iconFiles, licenses, stageResources } from './package-resources.mjs';
 import { checkPE, publish, seal, verify } from './windows-bundle.mjs';
 
 const repo = resolve(import.meta.dirname, '..');
@@ -43,6 +43,7 @@ function fixture(t) {
     put(join(source, 'host', name), name.startsWith('dist/') ? 'fixture' : readFileSync(join(repo, 'host', name)));
   }
   for (const folder of hostFolders) put(join(source, 'host', folder, 'sample/files/a.json'), folder);
+  for (const name of iconFiles) put(join(source, 'host', name));
   for (const file of Object.keys(licenses)) {
     put(join(source, file), file.startsWith('host/dist/') ? 'fixture' : readFileSync(join(repo, file)));
   }

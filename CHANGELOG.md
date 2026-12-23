@@ -1,5 +1,21 @@
 # Milestones
 
+## 0.441.0
+
+All **color themes and file icons of VS Code** are now part of the editor. The list has 19 themes from Dark 2026 to Tomorrow Night Blue, in groups for light, dark and high contrast. They need no extension and no extension host.
+
+A new window starts with **Dark 2026** and the **Seti** file icons, as VS Code does. Minimal, Modern and Modern Color are in the list of file icons too. The lists of file icons and product icons now show each row in the window while you move through them.
+
+While your system uses **high contrast**, the window does too. `window.autoDetectHighContrast` turns this off. `workbench.preferredHighContrastColorTheme` and `workbench.preferredHighContrastLightColorTheme` choose the themes for it.
+
+**High contrast themes** now draw their lines in all parts of the window: around views, buttons, fields, menus, tabs and the selected row, and dashed around the row under the pointer.
+
+`workbench.colorCustomizations` and `editor.tokenColorCustomizations` take the names of the new themes, earlier names such as `Default Dark Modern`, and font styles for the groups of code. A color that isn't set now gets the usual value of VS Code for this kind of theme, derived from the colors that you did set.
+
+A theme file from **Developer: Generate Color Theme From Current Settings** now has all rules for code of the active theme.
+
+The guide to [themes and icons](docs/themes.md) lists them all.
+
 ## 0.440.0
 
 A box in front of a color in the text shows how it looks. It replaces the colored background behind the text.

@@ -101,9 +101,7 @@ impl Workbench {
             .rounded(px(3.))
             .cursor_pointer()
             .hover(move |s| s.text_color(rgb(colors.text)))
-            .when(active, |s| {
-                s.text_color(rgb(colors.text)).bg(rgb(colors.selected))
-            })
+            .when(active, |s| s.text_color(rgb(colors.text)).chosen(colors))
             .children(image)
             .children(more)
             .child(text)

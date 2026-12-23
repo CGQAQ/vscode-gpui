@@ -2248,6 +2248,14 @@ pub enum Event {
     Stopped,
 }
 
+/// How the window is while the host starts.
+pub struct WindowState {
+    pub focused: bool,
+    pub active: bool,
+    /// The name of the color theme in the settings, and its kind.
+    pub theme: [String; 2],
+}
+
 pub struct BuiltinLanguages {
     pub git: bool,
     pub typescript: bool,
@@ -2272,6 +2280,14 @@ pub struct Host {
     _archives: Vec<tempfile::TempDir>,
 }
 
+/// The script of the extension host, with other data beside it.
+pub fn script() -> Option<PathBuf> {
+    let exe = env::current_exe().ok()?;
+    let bundled = exe.parent()?.join("../Resources/host/dist/host.mjs");
+    let built = Path::new(env!("CARGO_MANIFEST_DIR")).join("host/dist/host.mjs");
+    [bundled, built].into_iter().find(|path| path.is_file())
+}
+
 impl Host {
     #[cfg(target_os = "macos")]
     pub fn process_id(&self) -> Option<u32> {
@@ -2284,22 +2300,14 @@ impl Host {
         disabled: &crate::installed::enablement::Disabled,
         builtins: BuiltinLanguages,
         user: [Option<PathBuf>; 2],
-        // Whether the window has the focus, and whether somebody uses it.
-        [focused, active]: [bool; 2],
+        window: WindowState,
         logs: Option<&Path>,
     ) -> Result<(Self, async_channel::Receiver<Event>)> {
         let exe = env::current_exe()?;
         let dir = exe.parent().unwrap();
-        let bundled = dir.join("../Resources/host/dist/host.mjs");
-        let host = if bundled.is_file() {
-            bundled
-        } else {
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("host/dist/host.mjs")
-        };
-        ensure!(
-            host.is_file(),
-            "Build the extension host with npm ci --prefix host && npm run build --prefix host"
-        );
+        let host = script().context(
+            "Build the extension host with npm ci --prefix host && npm run build --prefix host",
+        )?;
         let builtin_root = host.parent().unwrap().to_owned();
         let bundled_node = dir.join(format!("node{}", env::consts::EXE_SUFFIX));
         let node = if bundled_node.is_file() {
@@ -2342,8 +2350,13 @@ impl Host {
                 "0"
             },
         );
-        command.env("CODE_GPUI_WINDOW_FOCUSED", if focused { "1" } else { "0" });
-        command.env("CODE_GPUI_WINDOW_ACTIVE", if active { "1" } else { "0" });
+        let flag = |on| if on { "1" } else { "0" };
+        command.env("CODE_GPUI_WINDOW_FOCUSED", flag(window.focused));
+        command.env("CODE_GPUI_WINDOW_ACTIVE", flag(window.active));
+        command.env(
+            "CODE_GPUI_COLOR_THEME",
+            serde_json::to_string(&window.theme)?,
+        );
         command.env(
             "CODE_GPUI_DISABLED_EXTENSIONS",
             serde_json::to_string(disabled)?,

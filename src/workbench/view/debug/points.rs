@@ -75,7 +75,7 @@ impl Workbench {
                     &ACTIVATE,
                     cx,
                 )
-                .when(is_off, |s| s.bg(rgb(colors.selected))),
+                .when(is_off, |s| s.chosen(colors)),
             )
             .child(header_button(
                 "workbench.debug.viewlet.action.removeAllBreakpoints",
@@ -190,7 +190,7 @@ impl Workbench {
             .w_full()
             .flex_shrink_0()
             .when(is_chosen, |s| {
-                s.bg(rgb(colors.selected))
+                s.chosen(colors)
                     .child(in_view(&self.debug.list.reveal, &self.debug.scroll))
             })
             .child(inner)
@@ -240,7 +240,7 @@ impl Workbench {
             .gap(px(4.))
             .px(px(9.))
             .cursor_pointer()
-            .hover(|s| s.bg(rgb(colors.hover)))
+            .hover(|s| s.hovered(colors))
             .tooltip(move |w, cx| Tooltip::new(help.clone()).build(w, cx))
             .child(
                 tool_button("enable-breakpoint", enable_title(enabled), cx)

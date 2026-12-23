@@ -100,10 +100,10 @@ impl Workbench {
             .flex_shrink_0()
             .cursor_pointer()
             .when(is_chosen, |s| {
-                s.bg(rgb(colors.selected))
+                s.chosen(colors)
                     .child(in_view(&list.reveal, &self.debug.scroll))
             })
-            .when(!is_chosen, |s| s.hover(|s| s.bg(rgb(colors.hover))))
+            .when(!is_chosen, |s| s.hover(|s| s.hovered(colors)))
             // Names line up, with an arrow before them or not.
             .child(div().flex_none().w(px(13.)).when(expands, |s| {
                 let glyph = match is_open {

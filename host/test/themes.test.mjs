@@ -1,8 +1,30 @@
 import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
-import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import test from 'node:test';
+import { files, text } from '../theme-data.mjs';
 import { launch, project } from './helpers.mjs';
+
+test('the bundled themes and colors are those of the pinned Code OSS release', async () => {
+  for (const [name, content] of Object.entries(await text())) {
+    assert.ok(readFileSync(files[name], 'utf8').replaceAll('\r\n', '\n') === content, 'run `npm run themes --prefix host`');
+  }
+});
+
+test('a host starts with the theme of the window, whichever setting it comes from', async t => {
+  const p = project(t);
+  for (const [theme, kind] of [
+    [['Default High Contrast', 'hcDark'], 3], [['Default Light Modern', 'light'], 1], [['Quiet Light', 'light'], 1],
+    // Its extension is gone, so the window shows the usual theme.
+    [['Unknown', 'dark'], 2], [undefined, 2],
+  ]) {
+    p.env = { CODE_GPUI_COLOR_THEME: theme && JSON.stringify(theme) };
+    const host = await launch(t, p, resolve('test/theme-fixture'));
+    host.command('test.theme');
+    assert.equal((await host.next('message')).text, 'Theme kind ' + kind);
+    await host.stop();
+  }
+});
 
 test('loads a theme-only extension, resolves includes and broadcasts changes through Code - OSS', async t => {
   const projectRoot = project(t);
@@ -22,7 +44,7 @@ test('loads a theme-only extension, resolves includes and broadcasts changes thr
   host.send({ type: 'colorTheme', id: theme.id, kind: theme.kind, persist: true });
   assert.equal((await host.next('message')).text, 'Theme kind 1');
   assert.equal((await host.next('message')).text, theme.id);
-  host.send({ type: 'colorTheme', id: 'Default Dark Modern', kind: 'dark' });
+  host.send({ type: 'colorTheme', id: 'Dark 2026', kind: 'dark' });
   assert.equal((await host.next('message')).text, 'Theme kind 2');
   host.command('workbench.action.selectTheme');
   await host.next('selectTheme');
@@ -32,7 +54,7 @@ test('loads a theme-only extension, resolves includes and broadcasts changes thr
   restarted.command('test.theme');
   assert.equal((await restarted.next('message')).text, 'Theme kind 1');
   writeFileSync(join(projectRoot.dir, 'state', 'settings.json'), '{}');
-  assert.equal((await restarted.next('themes')).selected, 'Default Dark Modern');
+  assert.equal((await restarted.next('themes')).selected, 'Dark 2026');
   await restarted.stop();
 });
 
@@ -82,7 +104,7 @@ test('the colors of now become a theme file with the defaults commented out', as
   const h = await launch(t, p, resolve('../examples/paper-theme'));
   const [theme] = (await h.next('themes')).items;
   h.send({ type: 'colorTheme', id: theme.id, kind: theme.kind });
-  h.send({ type: 'generateColorTheme', kind: theme.kind, colors: { ...theme.colors, 'demo.own': '#abc' }, tokens: { keyword: '#010203' } });
+  h.send({ type: 'generateColorTheme', kind: theme.kind, colors: { ...theme.colors, 'demo.own': '#abc' } });
   const doc = await h.next('virtualDocument');
   assert.equal(doc.languageId, 'jsonc');
   assert.equal(doc.preview, false);
@@ -94,17 +116,19 @@ test('the colors of now become a theme file with the defaults commented out', as
   assert.equal(data.colors['editor.background'], '#fffaf0');
   assert.equal(data.colors['terminal.selectionBackground'], '#26756755');
   assert.equal(data.colors['demo.own'], '#aabbcc');
-  assert.ok(data.tokenColors.length && !data.tokenColors.some(rule => rule.settings.foreground === '#010203'));
+  assert.ok(data.tokenColors.length);
   assert.deepEqual(Object.keys(data.colors), Object.keys(data.colors).toSorted());
   assert.match(doc.text, /^\t\t\/\/"badge\.background": "#c4c4c4",$/m);
   assert.match(doc.text, /^\t\t\/\/"contrastBorder": null,?$/m);
 
-  // A built-in theme has no rules. Its few colors stand for them.
-  h.send({ type: 'colorTheme', id: 'Default Dark Modern', kind: 'dark' });
-  h.send({ type: 'generateColorTheme', kind: 'dark', colors: { 'editor.background': '#1f1f1f' }, tokens: { keyword: '#010203' } });
+  // The rules of a bundled theme are with the host.
+  h.send({ type: 'colorTheme', id: 'Dark+', kind: 'dark' });
+  h.send({ type: 'generateColorTheme', kind: 'dark', colors: { 'editor.background': '#1f1f1f' } });
   const plain = await h.next('virtualDocument');
   h.result(plain);
-  assert.deepEqual(parsed(plain.text).tokenColors, [{ scope: ['keyword', 'storage'], settings: { foreground: '#010203' } }]);
+  const { tokenColors } = parsed(plain.text);
+  assert.ok(tokenColors.length > 20);
+  assert.ok(tokenColors.some(({ scope, settings }) => [scope].flat().includes('comment') && settings.foreground.toLowerCase() === '#6a9955'));
   await h.stop();
 });
 
@@ -176,11 +200,11 @@ test('extensions see the defaults of the settings for themes and formatters', as
     name: 'defaults', publisher: 'local', version: '1.0.0', engines: { vscode: '^1.110.0' }, main: 'test.cjs', activationEvents: ['*'],
   }));
   writeFileSync(join(p.dir, 'test.cjs'), `const v = require('vscode');
-    const names = ['window.autoDetectColorScheme', 'workbench.colorTheme', 'workbench.preferredDarkColorTheme', 'workbench.preferredLightColorTheme',
+    const names = ['window.autoDetectColorScheme', 'window.autoDetectHighContrast', 'workbench.iconTheme', 'workbench.colorTheme', 'workbench.preferredDarkColorTheme', 'workbench.preferredLightColorTheme',
       'workbench.preferredHighContrastColorTheme', 'workbench.preferredHighContrastLightColorTheme', 'editor.defaultFormatter'];
     exports.activate = () => v.window.showInformationMessage(JSON.stringify(names.map(name => v.workspace.getConfiguration().inspect(name).defaultValue)));`);
   const h = await launch(t, p, p.dir);
-  assert.deepEqual(await h.message(), [false, 'Default Dark Modern', 'Default Dark Modern', 'Default Light Modern',
+  assert.deepEqual(await h.message(), [false, true, 'vs-seti', 'Dark 2026', 'Dark 2026', 'Light 2026',
     'Default High Contrast', 'Default High Contrast Light', null]);
   await h.stop();
 });

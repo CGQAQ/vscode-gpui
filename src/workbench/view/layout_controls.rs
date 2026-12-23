@@ -70,7 +70,9 @@ impl Workbench {
         let colors = theme::palette(cx);
         tool("secondary", glyph, "Toggle Secondary Side Bar", cx)
             .relative()
-            .when(self.secondary.visible, |s| s.bg(rgb(colors.hover)))
+            .when(self.secondary.visible, |s| {
+                s.bg(rgb(colors.hover)).outlined(colors)
+            })
             .when(!self.secondary.visible, |s| {
                 let count = self.secondary_badge_count();
                 s.when(count > 0, |s| {

@@ -3272,8 +3272,10 @@ fn button(
         .px(px(9.))
         .py(px(3.))
         .rounded(px(2.))
-        .bg(rgb(if active { p.button } else { p.input }))
-        .text_color(rgb(if active { p.button_text } else { p.text }))
+        .map(|s| match active {
+            true => s.filled(p).outlined(p),
+            false => s.bg(rgb(p.input)).text_color(rgb(p.text)).lined(p.edge),
+        })
         .hover(move |s| s.bg(rgb(if active { p.button_hover } else { p.hover })))
         .child(div().truncate().child(title.into()))
         .on_click(cx.listener(move |app, _, w, cx| {
@@ -3409,8 +3411,8 @@ fn setting_row(
         .py(px(8.))
         .border_l_2()
         .border_color(rgb(if slot.is_some() { p.accent } else { p.editor }))
-        .when(index == page.selected, |s| s.bg(rgb(p.line)))
-        .hover(move |s| s.bg(rgb(p.hover)))
+        .when(index == page.selected, |s| s.bg(rgb(p.line)).outlined(p))
+        .hover(move |s| s.hovered(p))
         .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
             app.preference_action(
                 if event.click_count() > 1 {
@@ -3525,7 +3527,7 @@ impl Workbench {
             } else if draft.reset {
                 content=content.child("Remove this setting from the selected scope? Inherited settings will still apply.");
             } else if item.choices.is_empty() {
-                content = content.child(Input::new(&page.input).cleanable(true));
+                content = content.child(Input::new(&page.input).field(p).cleanable(true));
             } else {
                 let mut choices = row().gap(px(6.)).flex_wrap();
                 for i in 0..item.choices.len() {
@@ -3605,34 +3607,36 @@ impl Workbench {
         let hint = format!(
             "{count} settings    ·    ↑ ↓ select{categories}    ·    Alt+← → change scope    ·    Enter edit    ·    Delete reset"
         );
-        area = area.child(Input::new(&page.filter).cleanable(true)).child(
-            scopes
-                .child(spacer())
-                .child(button(
-                    "language",
-                    0,
-                    lang,
-                    Action::Language,
-                    !page.language.is_empty(),
-                    cx,
-                ))
-                .child(button(
-                    "modified",
-                    0,
-                    "Modified",
-                    Action::Modified,
-                    modified,
-                    cx,
-                ))
-                .child(button(
-                    "settings-json",
-                    0,
-                    "Open JSON",
-                    Action::Json,
-                    false,
-                    cx,
-                )),
-        );
+        area = area
+            .child(Input::new(&page.filter).field(p).cleanable(true))
+            .child(
+                scopes
+                    .child(spacer())
+                    .child(button(
+                        "language",
+                        0,
+                        lang,
+                        Action::Language,
+                        !page.language.is_empty(),
+                        cx,
+                    ))
+                    .child(button(
+                        "modified",
+                        0,
+                        "Modified",
+                        Action::Modified,
+                        modified,
+                        cx,
+                    ))
+                    .child(button(
+                        "settings-json",
+                        0,
+                        "Open JSON",
+                        Action::Json,
+                        false,
+                        cx,
+                    )),
+            );
         if !page.groups.is_empty() {
             let mut groups = row()
                 .id("language-groups")

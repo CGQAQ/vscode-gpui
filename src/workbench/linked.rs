@@ -260,7 +260,7 @@ impl Workbench {
         doc.editor.update(cx, |state, cx| next.restore(state, cx));
         view.editor.update(cx, |state, cx| old.restore(state, cx));
         self.decorations
-            .exchange_views(&doc.editor, &view.editor, &self.themes, cx);
+            .exchange_views(&doc.editor, &view.editor, cx);
         std::mem::swap(&mut doc.view_id, &mut view.view_id);
         doc.snippet = None;
         doc.capture_selections(cx);

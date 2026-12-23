@@ -160,7 +160,7 @@ impl Current {
         let active = theme::ink(cx, "editor.lineHighlightBackground", 0, 0);
         let key = "editor.lineHighlightBorder";
         // A border would hide a background, unless the theme asks for both.
-        let bordered = active & 0xff != 0xff || theme::named_color(cx, key, 0).is_some();
+        let bordered = active & 0xff != 0xff || theme::defines(cx, key);
         Self {
             background: if focused {
                 active

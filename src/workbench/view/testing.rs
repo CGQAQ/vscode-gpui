@@ -121,10 +121,11 @@ impl Workbench {
             .gap(px(4.))
             .text_size(px(12.))
             .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(Input::new(&self.test_filter.query).cleanable(true)),
+                div().flex_1().min_w_0().child(
+                    Input::new(&self.test_filter.query)
+                        .field(colors)
+                        .cleanable(true),
+                ),
             )
             .child(
                 tool_button("test-filters", "More Filters...", cx)
@@ -201,7 +202,7 @@ impl Workbench {
             .pl(px(4. + item.depth as f32 * 12.))
             .pr(px(6.))
             .gap(px(4.))
-            .hover(|s| s.bg(rgb(colors.hover)))
+            .hover(|s| s.hovered(colors))
             .cursor_pointer()
             .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
             .on_click(cx.listener(move |app, _, window, cx| {
@@ -286,7 +287,7 @@ impl Workbench {
                         .flex_shrink_0()
                         .justify_center()
                         .rounded(px(3.))
-                        .hover(|s| s.bg(rgb(colors.selected)))
+                        .hover(|s| s.chosen(colors))
                         .tooltip(|w, cx| Tooltip::new("Run Test").build(w, cx))
                         .child(icon(RUN, 15., colors.added))
                         .on_click(cx.listener(move |app, _, _, cx| {

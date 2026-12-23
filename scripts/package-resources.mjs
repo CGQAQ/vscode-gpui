@@ -24,8 +24,11 @@ export const hostFiles = [
   'builtin/git/provider.cjs', 'builtin/json/contributed.cjs',
 ];
 
-// The build fills these with extensions and schemas of VS Code.
-export const hostFolders = ['dist/extensions', 'dist/schemas'];
+// The build fills these with extensions, schemas and file icons of VS Code.
+export const hostFolders = ['dist/extensions', 'dist/schemas', 'dist/icons'];
+// What must be there for the file icons.
+export const iconFiles = ['theme-seti/package.json', 'theme-seti/icons/vs-seti-icon-theme.json', 'theme-seti/icons/seti.woff',
+  'theme-defaults/package.json', 'theme-modern-icons/package.json'].map(file => 'dist/icons/' + file);
 
 export const licenses = {
   'host/CODE-OSS-LICENSE.txt': 'CODE-OSS-LICENSE.txt',

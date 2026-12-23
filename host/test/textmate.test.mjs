@@ -124,7 +124,7 @@ test('TextMate resolves included rules, parents, inherited foreground and font r
     [2, ''], [4, '@tm/0/#FF55DD']]);
   h.result(req, null);
   await h.message();
-  h.send({ type: 'colorTheme', id: 'Default Dark Modern', kind: 'dark' });
+  h.send({ type: 'colorTheme', id: 'Dark 2026', kind: 'dark' });
   await h.next('refreshSemanticTokens');
   assert.deepEqual((await highlight(h, doc)).find(row => row[1] === 5), [0, 5, 2, 'string']);
   await h.stop();
@@ -143,7 +143,7 @@ test('built-in syntax responds to a theme without any contributed grammar and re
   assert.deepEqual(spans.find(row => row[1] === 5), [0, 5, 5, '@tm/0/#FF55DD']);
   assert.deepEqual(spans.find(row => row[1] === 13), [0, 13, 5, '@tm/0/#55CC33']);
   assert.ok(spans.every(row => row[1] >= 4));
-  h.send({ type: 'colorTheme', id: 'Default Dark Modern', kind: 'dark' });
+  h.send({ type: 'colorTheme', id: 'Dark 2026', kind: 'dark' });
   assert.equal((await h.next('refreshSemanticTokens')).enabled, false);
   assert.deepEqual(await highlight(h, doc, start, to), []);
   await h.stop();
@@ -172,7 +172,7 @@ test('scoped workspace settings override the selected theme and a live reset res
       keywords: { foreground: '#00f', fontStyle: 'bold italic' },
       textMateRules: [rule('#ff0000')],
       '[Other][Nested*]': { textMateRules: [rule('#004488')] },
-      '[Default Dark Modern]': { textMateRules: [rule('#cc1122')] },
+      '[Dark 2026]': { textMateRules: [rule('#cc1122')] },
     },
   }));
   const h = await launch(t, p, fixture, scopeTheme);

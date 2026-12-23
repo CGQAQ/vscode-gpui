@@ -442,7 +442,7 @@ impl Workbench {
             .text_color(rgb(if selected { chosen_text } else { text }))
             .when(selected, |s| s.bg(rgba(chosen)))
             .when(selected && focused, |s| s.border_color(rgb(colors.accent)))
-            .when(!selected, |s| s.hover(|s| s.bg(rgb(colors.hover))))
+            .when(!selected, |s| s.hover(|s| s.hovered(colors)))
             .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
                 let mods = event.modifiers();
                 let side = mods.alt || mods.secondary(cx);

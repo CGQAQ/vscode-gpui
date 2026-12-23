@@ -1,44 +1,96 @@
-# Color themes
+# Themes and icons
 
-A color theme sets the colors of the window and of your code. Code GPUI has Dark Modern and Light Modern. Extensions bring more.
+The color themes and file icons of VS Code are part of the editor. You can use them without an extension, find more online and make your own.
 
-## Choose a theme
+## Choose a color theme
 
-Press ⌘K ⌘T, or Ctrl+K Ctrl+T on Windows. The list starts at your theme. Move through it with **↑** and **↓**, and the window shows each theme after a moment. **Enter** keeps the theme, and **Escape** goes back to the one that you had. Light, dark and high contrast themes have their own groups.
+Press **⌘K** then **⌘T** on macOS, or **Ctrl+K** then **Ctrl+T**, to open the list. The window shows each theme while you move through the list. Press **Enter** to keep one or **Escape** to go back.
 
-The choice is saved in `workbench.colorTheme`, in the workspace settings if they already have a theme and in your user settings otherwise.
+| Light | Dark | High contrast |
+| --- | --- | --- |
+| Light 2026 | Dark 2026 | Dark High Contrast |
+| Light Modern | Dark Modern | Light High Contrast |
+| Light+ | Dark+ | |
+| Light (Visual Studio) | Dark (Visual Studio) | |
+| Quiet Light | Abyss | |
+| Solarized Light | Kimbie Dark | |
+| | Monokai, Monokai Dimmed | |
+| | Red | |
+| | Solarized Dark | |
+| | Tomorrow Night Blue | |
 
-**Install Additional Color Themes...** at the end of the list searches Open VSX for themes with what you typed. **Preferences: Browse Color Themes in Marketplace** opens the same search without a word.
+Dark 2026 is the usual theme. Themes of extensions are in the same list. **Install Additional Color Themes...** at its end searches Open VSX for themes with what you typed. **Preferences: Browse Color Themes in Marketplace** opens the same search without a word.
+
+Your choice is saved in `workbench.colorTheme` in your user settings, or in the workspace if it has the setting already. Names that VS Code used earlier, such as `Default Dark Modern`, still work.
 
 ## Change between light and dark
 
-**Preferences: Toggle between Light/Dark Themes** changes from a light theme to a dark one and back. To let the system decide, set `window.autoDetectColorScheme` to `true`. The window then follows the light or dark mode of the system. The toggle command only offers to open the setting then, because the system would decide again.
+**Preferences: Toggle between Light/Dark Themes** changes from a light theme to a dark one and back. A theme with high contrast changes to the other one with high contrast. The command uses the themes of the four settings below.
 
-Both use the themes in these settings:
+## Follow the system
 
-| Setting | Default |
-| --- | --- |
-| `workbench.preferredDarkColorTheme` | `Default Dark Modern` |
-| `workbench.preferredLightColorTheme` | `Default Light Modern` |
-| `workbench.preferredHighContrastColorTheme` | `Default High Contrast` |
-| `workbench.preferredHighContrastLightColorTheme` | `Default High Contrast Light` |
+Your system can decide instead. The button beside the search field of the list opens the setting for it.
 
-While the system decides, ⌘K ⌘T changes the theme for the current mode. In **Settings**, click **Edit** beside one of the four to choose from the list.
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `window.autoDetectColorScheme` | `false` | Uses one theme while the system is dark, and another while it is light |
+| `window.autoDetectHighContrast` | `true` | Uses a high contrast theme while the system uses high contrast |
+| `workbench.preferredDarkColorTheme` | `Dark 2026` | The theme for a dark system |
+| `workbench.preferredLightColorTheme` | `Light 2026` | The theme for a light system |
+| `workbench.preferredHighContrastColorTheme` | `Default High Contrast` | The theme for a dark system with high contrast |
+| `workbench.preferredHighContrastLightColorTheme` | `Default High Contrast Light` | The theme for a light system with high contrast |
 
-The two for high contrast are only for the toggle command: a dark theme with high contrast changes to the light one. Code GPUI has no such themes of its own, so install an extension and set its themes first.
+While the system decides, the list of themes changes the setting for the mode of now, and the command to toggle only offers to open the setting. In **Settings**, click **Edit** beside one of the four themes to choose it from the list. High contrast is known on Windows and macOS. On Linux, choose a high contrast theme yourself.
+
+## High contrast
+
+High contrast themes draw lines around the parts of the window. A line marks the selected row of a list, and a dashed line the row under the pointer.
+
+## Change colors
+
+`workbench.colorCustomizations` changes colors of the window, and `editor.tokenColorCustomizations` those of code. Write the name of a theme in brackets to change only that theme. A `*` stands for any text.
+
+```json
+{
+  "workbench.colorCustomizations": {
+    "[Dark 2026]": { "editor.background": "#161a20" }
+  },
+  "editor.tokenColorCustomizations": {
+    "[*Dark*]": { "comments": { "foreground": "#92ac92", "fontStyle": "italic" } }
+  }
+}
+```
+
+Set a color of the window to `"default"` to use its usual value instead of the one of the theme.
+
+Some themes leave the more precise colors of language extensions out. Set `editor.semanticHighlighting.enabled` to `true` or `false` to decide this yourself.
 
 ## Make a theme
 
-**Developer: Generate Color Theme From Current Settings** opens a new file with all colors that you see now, including your changes in `workbench.colorCustomizations`. Colors with their default value are comments. Remove the `//` to change one.
+**Developer: Generate Color Theme From Current Settings** opens a new file with all colors that you see now, including your own changes. Colors with their usual value are comments. Remove the `//` to change one.
 
-**Developer: Preview Color Theme File** shows the colors of the theme file in the active editor. You don't have to save or install it. The command is in the Command Palette while a JSON file with a theme is active: its name ends with `-color-theme.json`, or it contains `tokenColors` or the theme schema. Run the command again after a change. To end the preview, open the list of themes and press **Escape**.
+**Developer: Preview Color Theme File** shows the colors of the theme file in the active editor. You don't have to save or install it. The Command Palette has the command while a JSON file with a theme is active: its name ends with `-color-theme.json`, or it contains `tokenColors` or the theme schema. Run the command again after a change. To end the preview, open the list of themes and press **Escape**.
 
-To use the theme every day, put the file in an extension like the [Paper theme](../examples/paper-theme).
+Both need a running extension host. To use the theme every day, put the file in an extension like the [Paper theme](../examples/paper-theme).
 
-Both commands need a running extension host.
+## File icons
+
+Run **Preferences: File Icon Theme** to choose the icons of files and folders. The list shows them as you move through it.
+
+| Name | Value of `workbench.iconTheme` |
+| --- | --- |
+| Seti (Visual Studio Code), the usual one | `"vs-seti"` |
+| Minimal (Visual Studio Code) | `"vs-minimal"` |
+| VS Code Modern Icons | `"vscode-modern-icons"` |
+| VS Code Modern Color Icons | `"vscode-modern-color-icons"` |
+| Simple (Code GPUI) | `""` |
+| None | `null` |
+
+Extensions can add more. If the extension with your icons is gone, the usual icons are shown.
+
+**Preferences: Product Icon Theme** changes the icons of buttons and views in the same way. The editor brings only the usual ones, and extensions add others.
 
 ## Limits
 
 - The windows of one app share their colors.
-- `window.autoDetectHighContrast` has no effect. The system can choose between light and dark only.
 - An extension can preview a theme that is installed with `workbench.action.previewColorTheme`. Themes from the catalog have to be installed first.

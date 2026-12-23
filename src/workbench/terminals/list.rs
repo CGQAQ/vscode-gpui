@@ -122,7 +122,7 @@ fn button(name: &'static str, tip: &'static str, id: Id, colors: Palette) -> Sta
         .items_center()
         .justify_center()
         .rounded(px(3.))
-        .hover(|s| s.bg(rgb(colors.active)))
+        .hover(|s| s.hovered(colors))
         .tooltip(move |w, cx| Tooltip::new(tip).build(w, cx))
 }
 
@@ -499,8 +499,8 @@ impl Workbench {
             .border_1()
             .border_color(gpui::transparent_black())
             .when(here, |s| s.border_color(rgb(colors.accent)))
-            .when(active, |s| s.bg(rgb(colors.selected)))
-            .when(!active, |s| s.hover(|s| s.bg(rgb(colors.hover))))
+            .when(active, |s| s.chosen(colors))
+            .when(!active, |s| s.hover(|s| s.hovered(colors)))
             .map(|s| match narrow {
                 true => s.justify_center(),
                 false => s.pl(px(9.)).pr(px(4.)),
@@ -645,7 +645,7 @@ impl Workbench {
             .rounded(px(3.))
             .cursor_pointer()
             .text_size(px(12.))
-            .hover(|s| s.bg(rgb(colors.hover)))
+            .hover(|s| s.hovered(colors))
             .child(self.terminal_icon(id, 15., colors.text, cx))
             .child(div().truncate().child(label))
             .when(pane.bell.is_some(), |s| {
@@ -692,8 +692,8 @@ impl Workbench {
                 .flex_shrink_0()
                 .cursor_pointer()
                 .text_size(px(12.))
-                .when(active, |s| s.bg(rgb(colors.selected)))
-                .hover(|s| s.bg(rgb(colors.hover)))
+                .when(active, |s| s.chosen(colors))
+                .hover(|s| s.hovered(colors))
                 .flex()
                 .items_center()
                 .gap(px(4.))

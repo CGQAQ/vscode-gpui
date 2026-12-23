@@ -89,7 +89,7 @@ pub(super) fn mount(browser: &Rc<WebView>, window: &mut Window, cx: &mut App) ->
         // SAFETY: Wry retains this WKWebView. It has just been detached from
         // the initial parent on the UI thread. GPUI now owns its placement.
         let native = unsafe { NativeView::new(NonNull::from(&*view).cast(), window, cx)? };
-        native.set_background(rgb(0x1f1f1f), cx);
+        native.set_background(rgb(crate::theme::palette(cx).editor), cx);
         Ok(native)
     }
     #[cfg(windows)]

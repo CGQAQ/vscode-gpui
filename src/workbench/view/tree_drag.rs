@@ -71,7 +71,7 @@ impl Render for Preview {
             .py(px(4.))
             .rounded(px(3.))
             .shadow_md()
-            .bg(rgb(colors.selected))
+            .chosen(colors)
             .text_color(rgb(colors.sidebar_text))
             .child(self.0.clone())
     }

@@ -1,7 +1,9 @@
-//! The list of color themes with its preview, themes that follow the system,
-//! and theme files.
+//! The color theme of the settings or of the system, the list of all themes
+//! with its preview, and theme files.
 use super::*;
-use theme::{ColorTheme, DARK, LIGHT};
+use gpui::App;
+use picker::{Choice, Picker};
+use theme::{CONTRAST_DARK, CONTRAST_LIGHT, ColorTheme, DARK, LIGHT};
 
 pub(super) const TOGGLE: &str = "workbench.action.toggleLightDarkThemes";
 pub(super) const BROWSE: &str = "workbench.action.browseColorThemesInMarketplace";
@@ -10,6 +12,7 @@ pub(super) const PREVIEW: &str = "codeGPUI.previewThemeFile";
 
 pub(super) const THEME: &str = "workbench.colorTheme";
 pub(super) const DETECT: &str = "window.autoDetectColorScheme";
+pub(super) const DETECT_CONTRAST: &str = "window.autoDetectHighContrast";
 /// The settings with a theme for each kind, and their defaults.
 pub(super) const PREFERRED: [(&str, &str, &str); 4] = [
     ("dark", "workbench.preferredDarkColorTheme", DARK),
@@ -17,12 +20,12 @@ pub(super) const PREFERRED: [(&str, &str, &str); 4] = [
     (
         "hcDark",
         "workbench.preferredHighContrastColorTheme",
-        "Default High Contrast",
+        CONTRAST_DARK,
     ),
     (
         "hcLight",
         "workbench.preferredHighContrastLightColorTheme",
-        "Default High Contrast Light",
+        CONTRAST_LIGHT,
     ),
 ];
 
@@ -64,9 +67,20 @@ fn group(kind: &str) -> &'static str {
     }
 }
 
+/// The letters are together somewhere, or the first ones of words.
+fn close(row: &Choice, query: &str) -> bool {
+    let has = |text: &str| {
+        let words = text.split(|c: char| !c.is_alphanumeric());
+        let initials: String = words.filter_map(|word| word.chars().next()).collect();
+        text.to_lowercase().contains(query) || initials.to_lowercase().contains(query)
+    };
+    has(&row.title) || has(&row.detail)
+}
+
 fn named<'a>(themes: &'a [ColorTheme], id: &str) -> Option<&'a ColorTheme> {
-    let find = |by: fn(&ColorTheme) -> &str| themes.iter().find(|theme| by(theme) == id);
-    find(|theme| &theme.id).or_else(|| find(|theme| &theme.label))
+    let find = |id: &str, by: fn(&ColorTheme) -> &str| themes.iter().find(|theme| by(theme) == id);
+    let current = theme::current_id(id);
+    find(current, |theme| &theme.id).or_else(|| find(id, |theme| &theme.label))
 }
 
 /// The themes of the list, with those of one kind first.
@@ -94,6 +108,101 @@ fn is_theme(name: &str, text: &str) -> bool {
         || text.contains("\"tokenColors\"")
 }
 
+/// How the system looks.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct System {
+    pub dark: bool,
+    pub contrast: bool,
+}
+
+impl System {
+    #[cfg(not(any(test, feature = "smoke")))]
+    fn read(w: &Window) -> Self {
+        use gpui::WindowAppearance::*;
+        let dark = matches!(w.appearance(), Dark | VibrantDark);
+        match contrast() {
+            Some(dark) => Self {
+                dark: dark.unwrap_or(matches!(w.appearance(), Dark | VibrantDark)),
+                contrast: true,
+            },
+            None => Self {
+                dark,
+                contrast: false,
+            },
+        }
+    }
+
+    /// Checks must not depend on the settings of the computer.
+    #[cfg(any(test, feature = "smoke"))]
+    fn read(_: &Window) -> Self {
+        Self {
+            dark: true,
+            contrast: false,
+        }
+    }
+
+    /// The kind of theme that fits the system, if the settings ask for one.
+    fn kind(self, contrast: bool, scheme: bool) -> Option<&'static str> {
+        match self.contrast && contrast {
+            true if self.dark => Some("hcDark"),
+            true => Some("hcLight"),
+            false if !scheme => None,
+            false if self.dark => Some("dark"),
+            false => Some("light"),
+        }
+    }
+}
+
+/// Whether the system asks for high contrast, and a dark one if it knows.
+#[cfg(all(windows, not(any(test, feature = "smoke"))))]
+fn contrast() -> Option<Option<bool>> {
+    use ::windows::Win32::{Graphics::Gdi, UI::WindowsAndMessaging as ui};
+    #[repr(C)]
+    struct Contrast {
+        size: u32,
+        flags: u32,
+        scheme: *mut u16,
+    }
+    let size = size_of::<Contrast>() as u32;
+    let mut state = Contrast {
+        size,
+        flags: 0,
+        scheme: std::ptr::null_mut(),
+    };
+    let place = Some((&raw mut state).cast());
+    let asked = unsafe {
+        ui::SystemParametersInfoW(ui::SPI_GETHIGHCONTRAST, size, place, Default::default())
+    };
+    // The first flag tells that it is on.
+    if asked.is_err() || state.flags & 1 == 0 {
+        return None;
+    }
+    let brightness = |color: u32| {
+        let [blue, green, red] = [16, 8, 0].map(|shift| (color >> shift) & 0xff);
+        red * 299 + green * 587 + blue * 114
+    };
+    let [back, text] = [Gdi::COLOR_WINDOW, Gdi::COLOR_WINDOWTEXT]
+        .map(|name| brightness(unsafe { Gdi::GetSysColor(name) }));
+    Some(Some(back < text))
+}
+
+#[cfg(all(target_os = "macos", not(any(test, feature = "smoke"))))]
+fn contrast() -> Option<Option<bool>> {
+    use objc2::{class, msg_send, rc::Retained, runtime::AnyObject};
+    // SAFETY: Both selectors take no arguments and return what they are read
+    // as. The window calls this on the main thread.
+    let asked: bool = unsafe {
+        let workspace: Retained<AnyObject> = msg_send![class!(NSWorkspace), sharedWorkspace];
+        msg_send![&workspace, accessibilityDisplayShouldIncreaseContrast]
+    };
+    asked.then_some(None)
+}
+
+#[cfg(not(any(windows, target_os = "macos", test, feature = "smoke")))]
+fn contrast() -> Option<Option<bool>> {
+    None
+}
+
 #[derive(Default)]
 pub(super) struct State {
     /// Shown instead of the theme of the settings.
@@ -103,7 +212,7 @@ pub(super) struct State {
     next: Option<Task<()>>,
     /// The setting that the list changes, if the settings page opened it.
     target: Option<&'static str>,
-    dark: bool,
+    system: System,
 }
 
 impl State {
@@ -115,34 +224,37 @@ impl State {
         }
         self.preview.as_deref().unwrap_or(configured)
     }
-
-    #[cfg(feature = "smoke")]
-    pub fn set_system(&mut self, dark: bool) {
-        self.dark = dark;
-    }
 }
 
 impl Workbench {
     pub(super) fn watch_appearance(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        self.color_themes.dark = dark(w);
-        cx.observe_window_appearance(w, |app, w, cx| {
-            app.color_themes.dark = dark(w);
-            app.refresh_color_themes(None, cx);
+        self.color_themes.system = System::read(w);
+        cx.observe_window_appearance(w, |app, w, cx| app.system_changed(System::read(w), cx))
+            .detach();
+        // Windows doesn't tell a window about high contrast, but switching to
+        // it takes the focus away for a moment.
+        cx.observe_window_activation(w, |app, w, cx| {
+            if w.is_window_active() {
+                app.system_changed(System::read(w), cx);
+            }
         })
         .detach();
     }
 
-    fn follows_system(&self) -> bool {
-        self.settings.get(DETECT, "") == true
+    pub(super) fn system_changed(&mut self, system: System, cx: &mut Context<Self>) {
+        if std::mem::replace(&mut self.color_themes.system, system) != system {
+            self.refresh_color_themes(None, cx);
+        }
     }
 
     /// The setting with the theme for now.
-    fn theme_setting(&self) -> &'static str {
-        match (self.follows_system(), self.color_themes.dark) {
-            (false, _) => THEME,
-            (_, true) => preferred("dark"),
-            (_, false) => preferred("light"),
-        }
+    pub(super) fn theme_setting(&self) -> &'static str {
+        let contrast = self.settings.get(DETECT_CONTRAST, "") != false;
+        let scheme = self.settings.get(DETECT, "") == true;
+        self.color_themes
+            .system
+            .kind(contrast, scheme)
+            .map_or(THEME, preferred)
     }
 
     fn theme_in(&self, key: &str) -> String {
@@ -151,6 +263,12 @@ impl Workbench {
             .or(setting(key).map(|(_, default)| default))
             .unwrap_or_default()
             .to_owned()
+    }
+
+    /// The name in the settings, and the kind of theme that is shown.
+    pub(super) fn chosen_theme(&self, cx: &App) -> [String; 2] {
+        let id = self.theme_in(self.theme_setting());
+        [id, cx.global::<theme::Active>().kind.clone()]
     }
 
     /// `selected` is a newer value that the extension host has seen.
@@ -219,23 +337,38 @@ impl Workbench {
             .unwrap_or_else(|| self.theme_setting())
     }
 
+    /// The button next to the search field.
+    pub(super) fn theme_button(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let title = match self.settings.get(DETECT, "") == true {
+            true => "Detect system color mode enabled. Click to configure.",
+            false => "Detect system color mode disabled. Click to configure.",
+        };
+        let glyph = view::icon(icons::drawn('\u{eac6}'), 16., theme::palette(cx).text);
+        view::tool_button("theme-mode", title, cx)
+            .child(glyph)
+            .on_click(cx.listener(|app, _, w, cx| {
+                app.dismiss(w, cx);
+                app.show_settings(Some(DETECT), w, cx);
+            }))
+    }
+
     /// The rows in their order, and the texts next to them.
     pub(super) fn theme_rows(&self) -> Vec<(usize, String)> {
         let key = self.list_setting();
         let kind = PREFERRED.iter().find(|(_, name, _)| *name == key);
-        let current = self.current_theme();
-        let rows = order(&self.themes, kind.map_or("light", |(kind, ..)| kind));
         let detail = |ix: usize| {
             let theme = &self.themes[ix];
-            let mark = if Some(ix) == current { "✓ " } else { "" };
-            let source = match theme.id.as_str() {
-                DARK => "Default Dark",
-                LIGHT => "Default Light",
-                _ => &theme.source,
-            };
-            format!("{mark}{source}")
+            match theme.id.as_str() {
+                DARK => "Default Dark".into(),
+                LIGHT => "Default Light".into(),
+                id if id == theme.label => String::new(),
+                id => id.to_owned(),
+            }
         };
-        rows.into_iter().map(|ix| (ix, detail(ix))).collect()
+        order(&self.themes, kind.map_or("light", |(kind, ..)| kind))
+            .into_iter()
+            .map(|ix| (ix, detail(ix)))
+            .collect()
     }
 
     /// The row to start at.
@@ -245,52 +378,83 @@ impl Workbench {
         self.themes.iter().position(|other| other.id == theme.id)
     }
 
-    /// Names of groups, and the way to more themes at the end.
-    pub(super) fn finish_theme_rows(&self, rows: &mut Vec<Choice>, query: &str) {
-        if query.is_empty() {
-            let mut last = "";
-            for row in rows.iter_mut() {
-                let name = group(&self.themes[row.index].kind);
-                row.group = (name != last).then(|| name.into());
-                last = name;
-            }
+    /// Keep the order of the list while filtering it, name the groups, and
+    /// offer more themes at the end.
+    pub(super) fn finish_theme_rows(&self, picker: &Picker, query: &str, rows: &mut Vec<Choice>) {
+        // Without an order by rank, scattered letters would find too much.
+        if matches!(picker, Picker::Themes | Picker::IconThemes { .. }) {
+            rows.retain(|row| close(row, query));
         }
-        if !self.disable_extensions {
-            rows.push(Choice {
-                index: self.themes.len(),
-                title: "Install Additional Color Themes...".into(),
-                score: usize::MAX,
-                ..Default::default()
-            });
+        match picker {
+            Picker::Themes => {
+                let order: Vec<_> = self.theme_rows().into_iter().map(|(ix, _)| ix).collect();
+                rows.sort_by_key(|row| order.iter().position(|ix| *ix == row.index));
+                let mut last = "";
+                for row in rows.iter_mut() {
+                    let name = group(&self.themes[row.index].kind);
+                    row.group = (name != last).then(|| name.into());
+                    last = name;
+                }
+                if !self.disable_extensions {
+                    rows.push(Choice {
+                        index: self.themes.len(),
+                        title: "Install Additional Color Themes...".into(),
+                        score: usize::MAX,
+                        ..Default::default()
+                    });
+                }
+            }
+            Picker::IconThemes { kind, .. } => {
+                rows.sort_by_key(|row| row.index);
+                if let Some(row) = rows.first_mut() {
+                    row.group = Some(match kind {
+                        file_icons::Kind::File => "file icon themes".into(),
+                        file_icons::Kind::Product => "product icon themes".into(),
+                    });
+                }
+            }
+            _ => {}
         }
     }
 
     /// Show the theme of the selected row soon.
     pub(super) fn preview_theme_row(&mut self, cx: &mut Context<Self>) {
-        if !matches!(self.picker, Some(Picker::Themes)) {
+        if !matches!(
+            self.picker,
+            Some(Picker::Themes | Picker::IconThemes { .. })
+        ) {
             return;
         }
-        let row = self.choices.get(self.selected).map(|row| row.index);
-        let theme = row.and_then(|ix| self.themes.get(ix));
-        let id = theme.map(|theme| theme.id.clone());
         self.color_themes.next = Some(cx.spawn(async move |this, cx| {
             let delay = Duration::from_millis(200);
             cx.background_executor().timer(delay).await;
             let _ = this.update(cx, |app, cx| {
-                app.color_themes.preview = id;
-                app.refresh_color_themes(None, cx);
+                let row = app.choices.get(app.selected).map(|row| row.index);
+                if let Some(Picker::IconThemes { kind, items, .. }) = &app.picker {
+                    let entry = row.and_then(|ix| items.get(ix));
+                    app.icon_preview = entry.map(|entry| (*kind, entry.id.clone()));
+                    app.refresh_file_icons(cx);
+                    cx.notify();
+                } else {
+                    let theme = row.and_then(|ix| app.themes.get(ix));
+                    app.color_themes.preview = theme.map(|theme| theme.id.clone());
+                    app.refresh_color_themes(None, cx);
+                }
             });
         }));
     }
 
     /// Back to the theme of the settings.
     pub(super) fn end_theme_preview(&mut self, cx: &mut Context<Self>) {
-        let dark = self.color_themes.dark;
+        let system = self.color_themes.system;
         self.color_themes = State {
-            dark,
+            system,
             ..Default::default()
         };
         self.refresh_color_themes(None, cx);
+        if self.icon_preview.take().is_some() {
+            self.refresh_file_icons(cx);
+        }
     }
 
     pub(super) fn choose_theme(
@@ -303,18 +467,26 @@ impl Workbench {
         let key = self.list_setting();
         let theme = row.and_then(|ix| self.themes.get(ix));
         if let Some(id) = theme.map(|theme| theme.id.clone()) {
-            self.save_theme(key, &id, cx);
+            self.save_theme(key, json!(id), cx);
         } else if row.is_some() {
             self.search_themes(query, w, cx);
         }
         self.end_theme_preview(cx);
     }
 
-    /// Write the setting where it is set now.
-    fn save_theme(&mut self, key: &str, id: &str, cx: &mut Context<Self>) {
-        if self.theme_in(key) != id {
-            let workspace = self.settings.workspace.get(key).is_some();
-            self.set_preference(workspace, key, json!(id), cx);
+    /// Write the setting where it is set now. The usual value needs no entry
+    /// in the settings of the user.
+    pub(super) fn save_theme(&mut self, key: &'static str, id: Value, cx: &mut Context<Self>) {
+        let workspace = self.settings.workspace.get(key).is_some();
+        let own = self.settings.user.get(key);
+        let usual = setting(key).map(|(_, default)| json!(default));
+        let usual = usual.or_else(|| file_icons::usual(key).map(Value::from));
+        let value = Some(id).filter(|id| workspace || usual.as_ref() != Some(id));
+        if !workspace && own == value.as_ref() {
+            return;
+        }
+        if let Err(e) = self.write_setting(workspace, &[key], value, cx) {
+            self.message("error", format!("Could not update preferences. {e:#}"), cx);
         }
     }
 
@@ -331,10 +503,19 @@ impl Workbench {
         }
     }
 
+    /// Whoever decides about the theme now, the command can't.
+    fn decides(&self) -> Option<&'static str> {
+        if self.settings.get(DETECT, "") == true {
+            Some(DETECT)
+        } else {
+            (self.theme_setting() != THEME).then_some(DETECT_CONTRAST)
+        }
+    }
+
     fn toggle_theme(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.follows_system() {
+        if let Some(setting) = self.decides() {
             let text = format!(
-                "Cannot toggle between light and dark themes when `{DETECT}` is enabled in settings."
+                "Cannot toggle between light and dark themes when `{setting}` is enabled in settings."
             );
             let prompt = w.prompt(
                 PromptLevel::Info,
@@ -345,7 +526,8 @@ impl Workbench {
             );
             cx.spawn_in(w, async move |this, cx| {
                 if matches!(prompt.await, Ok(0)) {
-                    let _ = this.update_in(cx, |app, w, cx| app.show_settings(Some(DETECT), w, cx));
+                    let _ =
+                        this.update_in(cx, |app, w, cx| app.show_settings(Some(setting), w, cx));
                 }
             })
             .detach();
@@ -355,7 +537,7 @@ impl Workbench {
         let wanted = self.theme_in(key);
         match named(&self.themes, &wanted).map(|theme| theme.id.clone()) {
             Some(id) => {
-                self.save_theme(THEME, &id, cx);
+                self.save_theme(THEME, json!(id), cx);
                 self.end_theme_preview(cx);
             }
             None => self.message(
@@ -415,13 +597,8 @@ impl Workbench {
                 let Some(theme) = self.themes.iter().find(|theme| theme.id == active.id) else {
                     return;
                 };
-                let colors = match theme.is_builtin() {
-                    true => cx.global::<crate::webview::WebTheme>().0["colors"].clone(),
-                    false => json!(theme.colors),
-                };
                 self.send(json!({
-                    "type": "generateColorTheme", "kind": theme.kind,
-                    "colors": colors, "tokens": theme.token_colors(),
+                    "type": "generateColorTheme", "kind": theme.kind, "colors": theme.colors,
                 }));
             }
             PREVIEW => match self.theme_file() {
@@ -435,66 +612,74 @@ impl Workbench {
     }
 }
 
-fn dark(w: &Window) -> bool {
-    use gpui::WindowAppearance::*;
-    matches!(w.appearance(), Dark | VibrantDark)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn theme(id: &str, label: &str, kind: &str, source: &str) -> ColorTheme {
+    fn theme(id: &str, label: &str, kind: &str) -> ColorTheme {
         ColorTheme {
             id: id.into(),
             label: label.into(),
             kind: kind.into(),
-            source: source.into(),
+            source: "x.y".into(),
             colors: Default::default(),
             tokens: Default::default(),
+            replaced: Default::default(),
         }
+    }
+
+    #[test]
+    fn a_filter_leaves_out_scattered_letters() {
+        let row = |title: &str, detail: &str| Choice {
+            title: title.into(),
+            detail: detail.into(),
+            ..Default::default()
+        };
+        assert!(close(&row("Seti (Visual Studio Code)", "vs-seti"), "seti"));
+        assert!(!close(&row("Inspector Icons", "smoke"), "seti"));
+        assert!(close(&row("Dark High Contrast", ""), "dhc"));
+        assert!(close(&row("Light+", "Default Light+"), "default"));
+        assert!(close(&row("Light+", ""), ""));
     }
 
     #[test]
     fn themes_are_in_groups_with_the_default_first() {
         let mut themes = theme::builtins();
-        themes.extend([
-            theme("a", "Zebra", "light", "x.y"),
-            theme("b", "contrast", "hcLight", "x.y"),
-            theme("c", "Apple", "dark", "x.y"),
-            theme("d", "Contrast", "hcDark", "x.y"),
-            theme("e", "amber", "light", "x.y"),
-            theme("theme file", "my.json", "dark", DRAFT),
-        ]);
+        themes.push(theme("c", "Apple", "dark"));
+        themes.push(ColorTheme {
+            source: DRAFT.into(),
+            ..theme("theme file", "my.json", "dark")
+        });
         let ids = |first| -> Vec<_> {
             let rows = order(&themes, first).into_iter();
-            rows.map(|ix| themes[ix].id.as_str()).collect()
+            rows.map(|ix| themes[ix].label.as_str()).collect()
         };
-        assert_eq!(ids("light"), [LIGHT, "e", "a", DARK, "c", "b", "d"]);
-        assert_eq!(ids("dark"), [DARK, "c", LIGHT, "e", "a", "b", "d"]);
-        assert_eq!(ids("hcDark"), ["b", "d", LIGHT, "e", "a", DARK, "c"]);
-    }
-
-    #[test]
-    fn a_theme_is_found_by_its_id_before_its_name() {
-        let themes = [
-            theme("One", "Two", "dark", ""),
-            theme("Two", "x", "dark", ""),
+        let light = [
+            LIGHT,
+            "Light (Visual Studio)",
+            "Light Modern",
+            "Light+",
+            "Quiet Light",
+            "Solarized Light",
         ];
-        assert_eq!(named(&themes, "Two").unwrap().id, "Two");
-        assert_eq!(named(&themes, "x").unwrap().id, "Two");
-        assert!(named(&themes, "Three").is_none());
-    }
-
-    #[test]
-    fn every_kind_has_a_setting_and_an_opposite() {
-        for (kind, key, default) in PREFERRED {
-            assert_eq!(opposite(opposite(kind)), kind);
-            assert_eq!(preferred(kind), key);
-            assert_eq!(setting(key), Some((key, default)));
-        }
-        assert_eq!(setting(THEME), Some((THEME, DARK)));
-        assert_eq!(setting("workbench.iconTheme"), None);
+        let dark = [
+            DARK,
+            "Abyss",
+            "Apple",
+            "Dark (Visual Studio)",
+            "Dark Modern",
+            "Dark+",
+            "Kimbie Dark",
+            "Monokai",
+            "Monokai Dimmed",
+            "Red",
+            "Solarized Dark",
+            "Tomorrow Night Blue",
+        ];
+        let contrast = ["Dark High Contrast", "Light High Contrast"];
+        assert_eq!(ids("light"), [&light[..], &dark, &contrast].concat());
+        assert_eq!(ids("dark"), [&dark[..], &light, &contrast].concat());
+        assert_eq!(ids("hcDark"), [&contrast[..], &light, &dark].concat());
     }
 
     #[test]
@@ -522,5 +707,46 @@ mod tests {
         ));
         assert!(is_theme("paper.json", "{\"tokenColors\": []}"));
         assert!(!is_theme("paper.json", "{\"colors\": {}}"));
+    }
+
+    #[test]
+    fn a_theme_is_found_by_its_id_before_its_name() {
+        let mut themes = vec![theme("One", "Two", "dark"), theme("Two", "x", "dark")];
+        assert_eq!(named(&themes, "Two").unwrap().id, "Two");
+        assert_eq!(named(&themes, "x").unwrap().id, "Two");
+        assert!(named(&themes, "Three").is_none());
+        // The name in settings from before a theme was renamed.
+        themes.extend(theme::builtins());
+        assert_eq!(
+            named(&themes, "Default Light Modern").unwrap().id,
+            "Light Modern"
+        );
+    }
+
+    #[test]
+    fn the_system_decides_only_if_the_settings_say_so() {
+        let kinds = |dark, contrast| {
+            let system = System { dark, contrast };
+            [(false, false), (true, false), (false, true), (true, true)]
+                .map(|(contrast, scheme)| system.kind(contrast, scheme))
+        };
+        let dark = Some("dark");
+        assert_eq!(kinds(true, false), [None, None, dark, dark]);
+        assert_eq!(kinds(false, false)[3], Some("light"));
+        let both = Some("hcDark");
+        assert_eq!(kinds(true, true), [None, both, dark, both]);
+        assert_eq!(kinds(false, true)[1], Some("hcLight"));
+    }
+
+    #[test]
+    fn every_kind_has_a_setting_with_a_theme() {
+        for (kind, key, default) in PREFERRED {
+            assert_eq!(opposite(opposite(kind)), kind);
+            assert_eq!(preferred(kind), key);
+            assert_eq!(setting(key), Some((key, default)));
+            assert_eq!(theme::find(default).unwrap().kind, kind);
+        }
+        assert_eq!(setting(THEME), Some((THEME, DARK)));
+        assert_eq!(setting("workbench.iconTheme"), None);
     }
 }

@@ -21,7 +21,7 @@ fn matches_scope(key: &str, id: &str) -> bool {
             (true, true) => id.contains(part),
             (true, false) => id.ends_with(part),
             (false, true) => id.starts_with(part),
-            (false, false) => id == part,
+            (false, false) => id == current_id(part),
         }
     })
 }
@@ -77,10 +77,14 @@ impl ColorTheme {
                 ("variables", &["variable", "property"]),
             ] {
                 if let Some(value) = map.get(group)
-                    && let Some(c) = color(value.get("foreground").unwrap_or(value))
+                    && let Some(mut style) = color(value.get("foreground").unwrap_or(value))
                 {
+                    if let Some(font) = value.get("fontStyle").and_then(Value::as_str) {
+                        style += " ";
+                        style += font;
+                    }
                     for role in roles {
-                        self.tokens.insert((*role).into(), c.clone());
+                        self.tokens.insert((*role).into(), style.clone());
                     }
                 }
             }
@@ -93,11 +97,14 @@ impl ColorTheme {
                 {
                     continue;
                 }
-                if value == "default" {
-                    self.colors.remove(id);
+                let own = if value == "default" {
+                    self.colors.remove(id)
                 } else if let Some(c) = color(value) {
-                    self.colors.insert(id.to_owned(), c);
-                }
+                    self.colors.insert(id.to_owned(), c)
+                } else {
+                    continue;
+                };
+                self.replaced.entry(id.to_owned()).or_insert(own);
             }
         }
     }
@@ -135,20 +142,20 @@ mod tests {
 
     #[test]
     fn customizations_combine_scopes_and_can_reset_contributed_values() {
-        let mut base = builtins().remove(0);
+        let mut base = find("Dark Modern").unwrap();
         base.colors
             .insert("panel.background".into(), "#664422".into());
         let user = json!({
             "workbench.colorCustomizations":{
                 "editor.background":"#abc", "editor.foreground":"#123", "ignored":"url(unsafe)",
-                "[Default Dark Modern]":{"sideBar.background":"#efefef","terminal.ansiBlue":"#789"}
+                "[Dark Modern]":{"sideBar.background":"#efefef","terminal.ansiBlue":"#789"}
             },
             "editor.tokenColorCustomizations":{"variables":"#111","functions":{"foreground":"#abc"}}
         });
         let workspace = json!({
             "workbench.colorCustomizations":{
                 "editor.background":"#ccc", "editor.foreground":null, "panel.background":"default",
-                "sideBar.background":"#ff0000", "[Default Dark Modern]":{"terminal.ansiBlue":"#135"},
+                "sideBar.background":"#ff0000", "[Dark Modern]":{"terminal.ansiBlue":"#135"},
                 "[*Light*]":{"statusBar.background":"#00f"}
             },
             "editor.tokenColorCustomizations":{"[*Dark*]":{"variables":"#cde"}}
@@ -160,10 +167,11 @@ mod tests {
         assert_eq!(effective.palette().sidebar, 0xefefef);
         assert_eq!(effective.colors["terminal.ansiBlue"], "#113355");
         assert!(!effective.colors.contains_key("ignored"));
-        assert!(!effective.colors.contains_key("statusBar.background"));
+        assert_eq!(effective.colors["statusBar.background"], "#181818");
         assert!(!effective.colors.contains_key("panel.background"));
         assert_eq!(effective.tokens["property"], "#ccddee");
         assert_eq!(effective.tokens["function"], "#aabbcc");
         assert_eq!(base.palette().panel, 0x664422);
+        assert_eq!(effective.palette().panel, 0xcccccc);
     }
 }

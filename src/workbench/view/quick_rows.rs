@@ -127,7 +127,7 @@ impl Workbench {
             let checked = button == Button::Zero && self.quick.stored.zero_offset;
             buttons = buttons.child(
                 tool_button((id, ix), tip, cx)
-                    .when(checked, |s| s.bg(rgb(colors.selected)))
+                    .when(checked, |s| s.chosen(colors))
                     .child(icon(glyph, 14., color(colors.text)))
                     .on_click(cx.listener(move |app, _, w, cx| {
                         cx.stop_propagation();

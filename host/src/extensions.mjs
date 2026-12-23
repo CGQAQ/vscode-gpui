@@ -336,6 +336,7 @@ export async function setup(workspace, roots, report) {
   }
   const defaults = Object.create(null);
   defaults['workbench.productIconTheme'] = 'Default';
+  defaults['workbench.iconTheme'] = 'vs-seti';
   defaults['workbench.editor.centeredLayoutAutoResize'] = true;
   defaults['workbench.editor.centeredLayoutFixedWidth'] = false;
   defaults['workbench.editor.closeEmptyGroups'] = true;
@@ -410,14 +411,14 @@ export async function setup(workspace, roots, report) {
     'customTitleBarVisibility': 'auto', 'zoomLevel': 0, 'zoomPerWindow': true,
     'restoreWindows': 'all', 'restoreFullscreen': false, 'newWindowDimensions': 'default',
     'openFoldersInNewWindow': 'default', 'confirmBeforeClose': 'never', 'closeWhenEmpty': false,
-    'newWindowProfile': null, 'autoDetectColorScheme': false,
+    'newWindowProfile': null, 'autoDetectColorScheme': false, 'autoDetectHighContrast': true,
     'confirmSaveUntitledWorkspace': true, 'openWithoutArgumentsInNewWindow': mac ? 'off' : 'on',
     'doubleClickIconToClose': false, 'border': 'default',
   };
   for (const [key, value] of Object.entries(frame)) defaults['window.' + key] = value;
   const themes = {
-    'workbench.colorTheme': 'Default Dark Modern', 'workbench.preferredDarkColorTheme': 'Default Dark Modern',
-    'workbench.preferredLightColorTheme': 'Default Light Modern',
+    'workbench.colorTheme': 'Dark 2026', 'workbench.preferredDarkColorTheme': 'Dark 2026',
+    'workbench.preferredLightColorTheme': 'Light 2026',
     'workbench.preferredHighContrastColorTheme': 'Default High Contrast',
     'workbench.preferredHighContrastLightColorTheme': 'Default High Contrast Light',
   };

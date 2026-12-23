@@ -138,8 +138,8 @@ impl Workbench {
             .flex_shrink_0()
             .h(px(41.))
             .pr(px(5.))
-            .when(selected, |s| s.bg(rgb(colors.selected)))
-            .when(!selected, |s| s.hover(|s| s.bg(rgb(colors.hover))))
+            .when(selected, |s| s.chosen(colors))
+            .when(!selected, |s| s.hover(|s| s.hovered(colors)))
             .child(
                 row()
                     .id(("hierarchy-location", i))

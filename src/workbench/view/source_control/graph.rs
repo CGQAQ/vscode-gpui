@@ -356,7 +356,7 @@ impl Workbench {
                         .rounded(px(3.))
                         .text_size(px(12.))
                         .cursor_pointer()
-                        .hover(|s| s.bg(rgb(colors.hover)))
+                        .hover(|s| s.hovered(colors))
                         .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
                         .child(icon(
                             self.product_icons.get("git-branch", icons::GIT_BRANCH),

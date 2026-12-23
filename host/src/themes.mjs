@@ -4,6 +4,8 @@ import { parse } from 'vs/base/common/json.js';
 import { parse as parsePlist } from 'vs/workbench/services/themes/common/plistParser.js';
 import { ConfigurationTarget } from 'vs/platform/configuration/common/configuration.js';
 import { themeDocument } from './theme-document.mjs';
+import { migrateThemeSettingsId } from 'vs/workbench/services/themes/common/workbenchThemeService.js';
+import bundled from './theme-rules.json' with { type: 'json' };
 
 const kinds = new Map([['vs', 'light'], ['vs-dark', 'dark'], ['hc-light', 'hcLight'], ['hc-black', 'hcDark']]);
 export const roles = new Map([
@@ -21,7 +23,7 @@ function color(value) {
 
 // Only the flat fallback palette is published with the theme picker. Keep
 // the original ordered selectors for the host's TextMate registry.
-const selectors = new WeakMap();
+const selectors = new WeakMap(), highlighting = new WeakMap();
 function tokenColors(rules, target, theme) {
   if (!Array.isArray(rules)) return;
   for (const rule of rules) {
@@ -85,7 +87,7 @@ function customizedRules(theme, id, { userLocal, workspace }) {
         if (pattern === '*') return true;
         if (!part || /[\[\]*]/.test(part)) return false;
         return head ? tail ? id.includes(part) : id.endsWith(part)
-          : tail ? id.startsWith(part) : id === part;
+          : tail ? id.startsWith(part) : id === migrateThemeSettingsId(part);
       })) add(entry);
     }
   }
@@ -106,6 +108,7 @@ function readTheme(root, file, theme, stack = [], draft) {
   const errors = [];
   const data = text.trimStart().startsWith('<') ? parsePlist(text) : parse(text, errors, { allowTrailingComma: true });
   if (!data || errors.length) throw new Error('Invalid theme data');
+  if (data.semanticHighlighting === true) highlighting.set(theme, true);
   const load = name => readTheme(root, resolve(dirname(path), name), theme, [...stack, path]);
   if (typeof data.include === 'string') load(data.include);
   if (typeof data.tokenColors === 'string') load(data.tokenColors);
@@ -160,22 +163,25 @@ export function createThemes({ extensions, ext, settings, send, semanticTokens, 
     const selected = value('workbench.colorTheme');
     return typeof selected === 'string' && !detects() ? selected : undefined;
   };
-  const defaultId = 'Default Dark Modern', draftId = 'theme file', draftSource = 'Theme file';
+  const defaultId = 'Dark 2026', draftId = 'theme file', draftSource = 'Theme file';
+  const find = id => items.find(theme => theme.id === id) ?? items.find(theme => theme.label === id);
   let activeId = defaultId;
   let activeSyntaxRevision;
   let selected = preference();
   function applyRules() {
     const theme = items.find(t => t.id === activeId);
     const rules = customizedRules(theme, activeId, settings.configuration);
-    return semanticTokens.setTheme(rules);
+    return semanticTokens.setTheme(rules, theme ? highlighting.get(theme) : bundled[activeId]?.highlighting);
   }
   return {
     async initialize() {
-      const item = items.find(theme => theme.id === selected || theme.label === selected);
-      if (item || ['Default Light Modern', 'Light Modern'].includes(selected)) {
-        activeId = item?.id ?? 'Default Light Modern';
-        await ext.ExtHostTheming.$onColorThemeChange(item?.kind ?? 'light');
-      }
+      // The window may follow the system instead of the setting.
+      const [name = selected, shown] = JSON.parse(process.env.CODE_GPUI_COLOR_THEME ?? '[]');
+      const id = migrateThemeSettingsId(name ?? defaultId);
+      const item = Object.hasOwn(bundled, id) ? { id, kind: bundled[id].kind } : find(name);
+      activeId = item?.id ?? defaultId;
+      const kind = item?.kind ?? shown ?? 'dark';
+      if (kind !== 'dark') await ext.ExtHostTheming.$onColorThemeChange(kind);
       if (applyRules()) semanticTokens.refresh();
     },
     publish() { send({ type: 'themes', items, selected }); },
@@ -214,12 +220,9 @@ export function createThemes({ extensions, ext, settings, send, semanticTokens, 
       send({ type: 'previewTheme', id: draftId });
       if (activeId === draftId && applyRules()) semanticTokens.refresh();
     },
-    // `tokens` are the colors of a theme that has no rules of its own.
-    async generate({ kind, colors, tokens }) {
+    async generate({ kind, colors }) {
       const own = customizedRules(items.find(theme => theme.id === activeId), activeId, settings.configuration);
-      const plain = [...roles].filter(([, role]) => tokens?.[role]).map(([scope, role]) => ({ scope, settings: { foreground: tokens[role] } }));
-      const rules = items.some(theme => theme.id === activeId) ? own : [...plain, ...own];
-      await open(themeDocument(kind, colors, rules), 'jsonc');
+      await open(themeDocument(kind, colors, [...bundled[activeId]?.rules ?? [], ...own]), 'jsonc');
     },
     async apply({ id, kind, persist, syntaxRevision }) {
       const changed = activeId !== id;
