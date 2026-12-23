@@ -60,6 +60,55 @@ impl Render for TabDrag {
 }
 
 impl Workbench {
+    pub(super) fn drag_tab_row(
+        &self,
+        row: Stateful<Div>,
+        ix: usize,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let drag = TabDrag {
+            owner: cx.entity_id(),
+            id: self.tabs[ix].tab_id(),
+            title: self.tab_name(ix),
+        };
+        row.on_drag(drag, |item, _, _, cx| cx.new(|_| item.clone()))
+    }
+
+    /// A row of Open Editors takes tabs before or after its own. A group
+    /// takes them at its start.
+    pub(super) fn tab_row_target(
+        &self,
+        row: Stateful<Div>,
+        group: usize,
+        slot: Option<usize>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        if !cx.has_active_drag() || self.open_editors_sorted() {
+            return row;
+        }
+        let accent = theme::palette(cx).accent;
+        row.children([false, true].map(|after| {
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .h(relative(0.5))
+                .map(|s| if after { s.bottom_0() } else { s.top_0() })
+                .drag_over::<TabDrag>(move |s, _, _, _| {
+                    let s = s.border_color(rgb(accent));
+                    if after || slot.is_none() {
+                        s.border_b_2()
+                    } else {
+                        s.border_t_2()
+                    }
+                })
+                .on_drop(cx.listener(move |app, drag: &TabDrag, w, cx| {
+                    let slot = slot.map_or(0, |slot| slot + usize::from(after));
+                    app.drop_tab(drag, group, slot, w, cx);
+                }))
+        }))
+    }
+
     pub(super) fn draggable_tab(
         &self,
         row: Stateful<Div>,
@@ -69,12 +118,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let accent = theme::palette(cx).accent;
-        let drag = TabDrag {
-            owner: cx.entity_id(),
-            id: self.tabs[ix].tab_id(),
-            title: self.tab_name(ix),
-        };
-        row.on_drag(drag, |item, _, _, cx| cx.new(|_| item.clone()))
+        self.drag_tab_row(row, ix, cx)
             .when(cx.has_active_drag(), |tab| {
                 tab.children([false, true].map(|after| {
                     div()

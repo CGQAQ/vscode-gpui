@@ -521,6 +521,7 @@ The [guide to files in Explorer](docs/explorer.md) lists the commands, shortcuts
 
 - [Sort files, join folders and nest related files](docs/explorer.md#arrange-files).
 - [Find the active file](docs/explorer.md#find-a-file-in-the-tree) in the tree or type to go to a name.
+- [List open editors, or the symbols of the active one](docs/explorer.md#show-other-views), next to the files.
 - [Delete permanently](docs/explorer.md#delete) or skip the question before a file goes to the Recycle Bin.
 - [Paste or drop files](docs/explorer.md#copy-move-and-drop) from other programs.
 - [Copy paths, compare two files or open a terminal](docs/explorer.md#commands-for-a-file) in a folder.
@@ -545,7 +546,7 @@ Set `git.blame.ignoreWhitespace` to ignore whitespace-only edits. Customize `git
 
 ### Review the Timeline
 
-In a trusted workspace, **Timeline** appears below the Explorer tree when there is history for the active local file. Click a Git commit to compare that file with its first parent in a read-only diff. The initial version compares against an empty file. History follows renames detected by Git under local HEAD. Hover over a move to see both paths. A rewrite that Git treats as a new file may start a fresh history. Click an extension entry to run its command, or hover for its source and date.
+In a trusted workspace, **Timeline** below the Explorer tree shows the history of the active local file. Click its header to open it. Click a Git commit to compare that file with its first parent in a read-only diff. The initial version compares against an empty file. History follows renames detected by Git under local HEAD. Hover over a move to see both paths. A rewrite that Git treats as a new file may start a fresh history. Click an extension entry to run its command, or hover for its source and date.
 
 Right-click a file and choose **Open Timeline** to pin its history without switching editors. The pin button toggles whether Timeline follows the active editor. **Timeline: Show Workspace** pins the history supplied by workspace providers. Use **Timeline: Show Active File** to return. **View: Focus on Timeline** lets you select rows with the arrow keys and press Enter to open a change.
 
@@ -1075,6 +1076,7 @@ On Windows, use **Ctrl** for **⌘**, **Shift** for **⇧**, **Alt** for **⌥**
 | Go to Line/Column | ⌃G |
 | Expand / shrink selection | ⌃⌘⇧→ / ⌃⌘⇧← |
 | Go to Symbol in Editor | ⇧⌘O or ⌘P then `@` |
+| Focus on Open Editors | ⌘K E |
 | Go to Symbol in Workspace | ⌘T or ⌘P then `#` |
 | Open file / folder in a new window | ⌘O / ⌘K then ⌘O |
 | New file / save / Save As | ⌘N / ⌘S / ⇧⌘S |

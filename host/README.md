@@ -445,7 +445,7 @@ An enabled extension can contribute a local language pack for a built-in extensi
 
 ### Menu conditions and shortcuts
 
-The [menu adapter](src/menus.mjs) uses Code - OSS’s `ContextKeyExpr` and `KeybindingParser`. An extension can contribute `commandPalette`, `editor/context`, `editor/title` and `explorer/context` items. Menus pass the clicked resource as a `vscode.Uri`. Disabled commands are omitted from the palette and shown disabled in native menus. Explorer sorts contributed items into its own groups by `group` and `order`.
+The [menu adapter](src/menus.mjs) uses Code - OSS’s `ContextKeyExpr` and `KeybindingParser`. An extension can contribute `commandPalette`, `editor/context`, `editor/title`, `editor/title/context`, `openEditors/context` and `explorer/context` items. Menus pass the clicked resource as a `vscode.Uri`. Disabled commands are omitted from the palette and shown disabled in native menus. Explorer sorts contributed items into its own groups by `group` and `order`.
 
 Extensions can run [file commands](../docs/explorer.md#commands-for-a-file) such as `revealFileInOS`, `copyFilePath` and `openInIntegratedTerminal` with a `vscode.Uri`. A command that cannot run for that file rejects.
 
@@ -505,6 +505,7 @@ Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `p
 | `inlayHints`, `dismissInlayHints` | Request `session, path, version, start, end, debugContext?` for a visible document, including the current pause context for inline values. Cancel by session |
 | `selectionRanges`, `dismissSelectionRanges` | Request `session, path, version, position` at the caret, cancel by session |
 | `documentSymbols`, `dismissDocumentSymbols` | Request `session, path, version` for a saved document with optional custom panel `id`, or cancel by `session` |
+| `outline`, `dismissOutline` | Observe `session, path, version` of a saved document for the Outline view. Changes of a provider send it again until it is dismissed |
 | `customNavigation` | Send a panel `id` and `op` to capture, release or restore a numbered `state`, reveal a `range` with optional `selection` and `preserveFocus`, or cancel a reveal |
 | `signature` | `session, path, version, position, automatic, triggerCharacter?, previous?, activeSignature?` requests hints at a UTF-16 position. The previous visible session identifies retriggers |
 | `dismissSignature` | `session` cancels the query and releases its cached provider result |
@@ -580,6 +581,7 @@ Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `p
 | `gotoSymbol` | Open the document symbol picker |
 | `customNavigation` | `id, enabled, version?, selection?` updates a custom text editor. An omitted selection clears the cursor indicator |
 | `documentSymbols` | `session, path, version, items` returns up to 2,000 names, kinds, containers and UTF-16 selections. `vscode.executeDocumentSymbolProvider` retains the full tree |
+| `outline` | `session, path, version, items` returns up to 5,000 symbols from the top down, each with `depth, kind, name, detail, body, start, end` and `deprecated` |
 | `signatureTriggers` | `open, retrigger` contain the characters registered by providers |
 | `triggerSignature` | Request parameter hints for the focused editor |
 | `signatures` | `session, path, version, signatures, activeSignature, activeParameter` updates the current popup. An empty list hides it |

@@ -41,6 +41,17 @@ impl Workbench {
         } else {
             (0..self.tabs.len()).collect()
         };
+        self.save_tabs(tabs, id != FILES, w, cx);
+    }
+
+    /// Save these editors. `untitled` also asks for the names of new ones.
+    pub(in crate::workbench) fn save_tabs(
+        &mut self,
+        tabs: Vec<usize>,
+        untitled: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         // Two views of one file share its unsaved changes.
         let models: BTreeSet<_> = tabs
             .into_iter()
@@ -53,7 +64,7 @@ impl Workbench {
         for ix in named {
             self.request_save(ix, Reason::Manual, w, cx);
         }
-        if id != FILES {
+        if untitled {
             self.save_unnamed(unnamed, Reason::Manual, w, cx);
         }
     }

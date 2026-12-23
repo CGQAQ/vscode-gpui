@@ -47,6 +47,9 @@
         { "command": "menus.inspect", "when": "activeEditorIsPinned && multipleEditorGroups && activeEditorGroupIndex == 2", "group": "navigation@1" },
         { "command": "menus.tab", "when": "activeEditorIsUntitled || editorReadonly || editorTitleContextEditorId == fixture.custom" }
       ],
+      "openEditors/context": [
+        { "command": "menus.tab", "when": "resourceExtname == .txt && !activeEditorIsDirty" }
+      ],
       "menus.tabs": [
         { "command": "menus.tab", "when": "resourceExtname == .txt && !filesExplorerFocus" }
       ],

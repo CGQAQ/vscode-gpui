@@ -128,6 +128,10 @@ struct Snapshot {
     closed_editors: reopen::History,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     explorer: Option<workspace::tree::Memory>,
+    #[serde(default)]
+    sections: explorer::sections::Memory,
+    #[serde(default)]
+    outline: outline::Memory,
     sidebar: bool,
     primary_width: f32,
     #[serde(default)]
@@ -554,6 +558,8 @@ impl Workbench {
                 .map(|watch| watch.name.clone())
                 .collect(),
             explorer: Some(self.workspace.memory()),
+            sections: self.sections.memory(),
+            outline: self.outline.memory,
             sidebar: self.zen.before.map_or(self.sidebar_visible, |s| s.sidebar),
             primary_width: self.sidebar_width,
             centered: centered::Mode {
@@ -648,6 +654,8 @@ impl Workbench {
             let open_only = self.settings.get(key, "") != false;
             self.workspace.recall(memory, open_only);
         }
+        self.sections.recall(state.sections);
+        self.outline.memory = state.outline;
         self.sidebar_visible = state.sidebar;
         self.centered = state.centered;
         self.frame.restore_zoom(state.zoom);
@@ -1686,6 +1694,8 @@ mod tests {
             exception_settings: vec![],
             closed_editors: Default::default(),
             explorer: None,
+            sections: Default::default(),
+            outline: Default::default(),
             sidebar: true,
             primary_width: 280.,
             centered: Default::default(),

@@ -128,6 +128,7 @@ impl Workbench {
     }
 
     pub(super) fn refresh_problems(&mut self) {
+        self.outline.problems_changed();
         let active = self.problem_file();
         let panel = &mut self.problem_view;
         panel.path = active;

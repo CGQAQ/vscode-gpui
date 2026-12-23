@@ -6,6 +6,7 @@ use workspace::{operations, transfer};
 mod deletion;
 pub(super) mod naming;
 mod outside;
+pub(super) mod sections;
 mod selection;
 mod settings;
 mod transfers;
@@ -33,7 +34,7 @@ pub(super) struct Explorer {
     copying: Option<transfers::CopyWork>,
     pub edit: Option<Edit>,
     trashing: Option<PathBuf>,
-    typed: naming::Typed,
+    typed: type_ahead::TypeAhead,
     /// The name was accepted because the keyboard went elsewhere. Stay there.
     left: bool,
     /// The file that others are compared with.

@@ -66,6 +66,8 @@ mod navigation;
 #[cfg(target_os = "macos")]
 mod negotiate;
 mod notebook;
+mod open_editors;
+mod outline;
 mod output;
 mod panel_position;
 mod paste;
@@ -111,6 +113,7 @@ mod tasks;
 mod terminals;
 mod timeline;
 mod trust;
+mod type_ahead;
 mod typing;
 mod typography;
 mod view;
@@ -943,6 +946,29 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "File: Open and Stay in Explorer",
         "",
     ),
+    (
+        open_editors::FOCUS,
+        "File: Focus on Open Editors View",
+        "cmd-k e",
+    ),
+    (
+        "workbench.explorer.openEditorsView.toggleVisibility",
+        "View: Toggle Open Editors View",
+        "",
+    ),
+    (outline::FOCUS, "View: Focus on Outline View", ""),
+    ("outline.toggleVisibility", "View: Toggle Outline View", ""),
+    (outline::COLLAPSE, "Outline: Collapse All", ""),
+    (outline::EXPAND, "Outline: Expand All", ""),
+    (outline::FOLLOW, "Outline: Follow Cursor", ""),
+    (outline::FILTER, "Outline: Filter on Type", ""),
+    (outline::BY_POSITION, "Outline: Sort By Position", ""),
+    (outline::BY_NAME, "Outline: Sort By Name", ""),
+    (outline::BY_CATEGORY, "Outline: Sort By Category", ""),
+    (outline::FIND, "List: Find", ""),
+    (outline::CLOSE_FIND, "List: Close Find", ""),
+    (outline::FIND_MODE, "List: Toggle Find Mode", ""),
+    (outline::FIND_MATCH, "List: Toggle Find Match Type", ""),
     ("files.openTimeline", "Timeline: Show Active File", ""),
     (
         "timeline.showWorkspaceTimeline",
@@ -951,6 +977,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     ("timeline.refresh", "Timeline: Refresh", ""),
     ("timeline.focus", "View: Focus on Timeline", ""),
+    (
+        "timeline.toggleVisibility",
+        "View: Toggle Timeline View",
+        "",
+    ),
     (
         "timeline.toggleFollowActiveEditor",
         "Timeline: Toggle Pin",
@@ -2196,6 +2227,7 @@ enum Resize {
     },
     Secondary,
     Panel(panel_position::Drag),
+    Section(explorer::sections::Drag),
 }
 
 struct WebPane {
@@ -2395,6 +2427,9 @@ pub struct Workbench {
     #[cfg(feature = "smoke")]
     eol_bounds: Option<gpui::Bounds<gpui::Pixels>>,
     blame: blame::LineBlame,
+    sections: explorer::sections::Sections,
+    open_editors: open_editors::OpenEditors,
+    outline: outline::Outline,
     timeline: timeline::Timeline,
     contributions: menus::Contributions,
     contributed_themes: Vec<theme::ColorTheme>,
@@ -2580,6 +2615,9 @@ impl Workbench {
             #[cfg(feature = "smoke")]
             eol_bounds: None,
             blame: Default::default(),
+            sections: explorer::sections::Sections::load(),
+            open_editors: open_editors::OpenEditors::new(cx),
+            outline: outline::Outline::new(window, cx),
             timeline: timeline::Timeline::new(cx),
             contributions: menus::Contributions::new(window, cx),
             contributed_themes: Vec::new(),
@@ -2961,6 +2999,11 @@ impl Workbench {
             id if navigation::handles(id) => self.navigate(id, window, cx),
             id if frame::handles(id) => self.frame_command(id, window, cx),
             id if file_commands::handles(id) => self.file_command(id, None, window, cx),
+            id if outline::handles(id) => self.outline_command(id, window, cx),
+            open_editors::FOCUS => self.focus_open_editors(window, cx),
+            id if explorer::sections::toggled(id).is_some() => {
+                self.toggle_section(explorer::sections::toggled(id).unwrap(), window, cx)
+            }
             id if id.starts_with("explorer.") || explorer::compact(id).is_some() => {
                 self.explorer_command(id, window, cx)
             }

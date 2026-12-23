@@ -13,6 +13,8 @@ mod hints;
 mod inline_toolbar;
 pub(super) mod language_status;
 pub(super) mod menu_bar;
+mod open_editors_view;
+mod outline_view;
 mod panel;
 pub(super) mod preferences;
 mod problem_list;
@@ -21,6 +23,7 @@ mod replace_review;
 mod search;
 mod search_results_editor;
 mod secondary;
+mod section;
 mod source_control;
 mod source_editor;
 pub(super) mod status;
@@ -856,6 +859,19 @@ impl Workbench {
                     cx,
                 ))
             })
+            .when(side == Sidebar::Explorer, |s| {
+                s.child(
+                    tool_button("explorer-more", "Views and More Actions…", cx)
+                        .child(icon(
+                            self.product_icons.get("ellipsis", icons::ELLIPSIS),
+                            16.,
+                            colors.text,
+                        ))
+                        .on_click(cx.listener(|app, event: &gpui::ClickEvent, w, cx| {
+                            app.sections_menu(event.position(), w, cx)
+                        })),
+                )
+            })
             .when(
                 side == Sidebar::Extensions && !self.disable_extensions,
                 |s| {
@@ -1045,10 +1061,29 @@ impl Workbench {
         row
     }
 
+    /// Explorer: the files, with the other views around them.
     fn tree(&self, cx: &mut Context<Self>) -> Div {
-        if self.workspace.project.is_empty() {
-            return self.no_folder("No folder is open.", cx);
-        }
+        let files = if self.workspace.project.is_empty() {
+            col().child(self.no_folder("No folder is open.", cx))
+        } else {
+            self.files(cx)
+        };
+        col()
+            .flex_1()
+            .min_h_0()
+            .children(self.open_editors_view(cx))
+            .child(files.map(|s| {
+                if self.files_open() {
+                    s.flex_1().min_h(px(90.))
+                } else {
+                    s.flex_shrink_0()
+                }
+            }))
+            .children(self.outline_view(cx))
+            .children(self.timeline_view(cx))
+    }
+
+    fn files(&self, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
         let edit = self.explorer.edit.as_ref().and_then(|edit| {
             let (index, depth) = edit.row(&self.workspace)?;
@@ -1056,8 +1091,6 @@ impl Workbench {
         });
         let inserted = edit.is_some_and(|(_, _, _, insert)| insert);
         col()
-            .flex_1()
-            .min_h_0()
             .child(
                 row()
                     .id("root")
@@ -1161,8 +1194,6 @@ impl Workbench {
                     ),
                 )
             })
-            .when(!self.expanded, |s| s.child(spacer()))
-            .children(self.timeline_view(cx))
     }
 }
 
@@ -2935,6 +2966,9 @@ impl Render for Workbench {
         self.sync_editor_spacers(cx);
         self.sync_document_links(cx);
         self.sync_blame(false, cx);
+        self.sync_sections(window, cx);
+        self.sync_open_editors();
+        self.sync_outline(cx);
         self.sync_timeline(cx);
         self.sync_timeline_context(window);
         let size = window.viewport_size();
@@ -2960,6 +2994,7 @@ impl Render for Workbench {
             .line_height(px(19.))
             .on_action(cx.listener(Self::command))
             .on_action(cx.listener(Self::tab_action))
+            .on_action(cx.listener(Self::group_action))
             .on_action(cx.listener(Self::edit_point))
             .on_action(cx.listener(Self::edit_function))
             .on_action(cx.listener(Self::edit_data))
@@ -3061,6 +3096,11 @@ impl Render for Workbench {
                             this.sidebar_width =
                                 (f32::from(e.position.x) - this.activity_width()).max(155.)
                         }
+                        Resize::Section(drag) => this.drag_section(
+                            drag,
+                            f32::from(e.position.y),
+                            f32::from(window.viewport_size().height),
+                        ),
                         Resize::Panel(drag) => this.drag_panel(
                             drag,
                             [f32::from(e.position.x), f32::from(e.position.y)],

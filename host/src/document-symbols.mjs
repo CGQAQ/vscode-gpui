@@ -1,7 +1,7 @@
 import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
 import { Range } from 'vs/editor/common/core/range.js';
-import { SymbolKind } from 'vs/editor/common/languages.js';
+import { SymbolKind, SymbolTag } from 'vs/editor/common/languages.js';
 import { EditPositions } from './text-edits.mjs';
 
 const display = (value, limit) => typeof value === 'string'
@@ -14,6 +14,45 @@ function documentOrder({ range: a }, { range: b }) {
     b.endLineNumber - a.endLineNumber || b.endColumn - a.endColumn;
 }
 
+function isSymbol({ kind, range, selectionRange }) {
+  return Number.isInteger(kind) && kind >= SymbolKind.File && kind <= SymbolKind.TypeParameter &&
+    Range.isIRange(range) && Range.isIRange(selectionRange) && Range.containsRange(range, selectionRange);
+}
+
+// The Outline view keeps the hierarchy: every symbol comes with its depth and
+// before the ones in it. A symbol that cannot be shown leaves its place to them.
+function outline(roots, text) {
+  const positions = new EditPositions(text);
+  const items = [];
+  let remaining = 10000;
+  function span(range) {
+    const { startLineNumber: sl, startColumn: sc, endLineNumber: el, endColumn: ec } = range;
+    if (positions.offset(sl, sc) > positions.offset(el, ec)) throw new Error('Inverted range');
+    return [{ line: sl - 1, character: sc - 1 }, { line: el - 1, character: ec - 1 }];
+  }
+  function visit(symbols, depth) {
+    for (const symbol of symbols) {
+      if (--remaining < 0 || items.length >= 5000) return;
+      const name = display(symbol.name, 256);
+      let inside = depth;
+      if (name && isSymbol(symbol)) {
+        try {
+          const body = span(symbol.range);
+          const [start, end] = span(symbol.selectionRange);
+          items.push({
+            depth, kind: symbol.kind, name, body, start, end, detail: display(symbol.detail, 512) || undefined,
+            deprecated: symbol.tags?.includes(SymbolTag.Deprecated) || undefined,
+          });
+          inside++;
+        } catch { /* Ignore a provider's invalid UTF-16 range. */ }
+      }
+      if (symbol.children?.length && depth < 64) visit(symbol.children, inside);
+    }
+  }
+  visit(roots, 0);
+  return items;
+}
+
 function flatten(roots, text, includeBody = false) {
   const positions = new EditPositions(text);
   const items = [];
@@ -24,8 +63,7 @@ function flatten(roots, text, includeBody = false) {
       const { kind, range, selectionRange: selection } = symbol;
       const name = display(symbol.name, 256);
       const container = ancestry || display(symbol.containerName, 512);
-      if (name && Number.isInteger(kind) && kind >= SymbolKind.File && kind <= SymbolKind.TypeParameter &&
-          Range.isIRange(selection) && Range.containsRange(range, selection)) {
+      if (name && isSymbol(symbol)) {
         const { startLineNumber: sl, startColumn: sc, endLineNumber: el, endColumn: ec } = selection;
         try {
           if (includeBody) {
@@ -59,8 +97,10 @@ export function createDocumentSymbols({ ext, docs, active, activate, providers, 
   const registry = new Map();
   let pending;
   // Visible editors observe outlines independently of the navigation picker.
-  // A split may continue to be visible after its sibling takes focus.
+  // A split may continue to be visible after its sibling takes focus. The
+  // Outline view observes one more, with every symbol in it.
   const outlines = new Map();
+  const observer = ({ view, session }) => view ? 'view' : session;
 
   async function query(doc, state) {
     await activate('onLanguage:' + doc.languageId);
@@ -127,28 +167,32 @@ export function createDocumentSymbols({ ext, docs, active, activate, providers, 
     }
   }
 
-  function removeOutline({ session }) {
-    const previous = outlines.get(session);
-    outlines.delete(session);
+  function removeOutline(event) {
+    const key = observer(event);
+    const previous = outlines.get(key);
+    outlines.delete(key);
     previous?.source.dispose(true);
   }
 
-  async function observe({ session, path, version }) {
+  async function observe({ session, path, version, view }) {
     if (!Number.isSafeInteger(session)) return;
-    removeOutline({ session });
+    const event = { session, path, version, view };
+    removeOutline(event);
     const doc = docs.get(path);
     if (!doc || doc.version !== version) return;
-    const event = { session, path, version };
     const state = {
       event, languageId: doc.languageId, text: doc.text,
       source: new CancellationTokenSource(), queries: new Map(),
     };
-    outlines.set(session, state);
-    const valid = () => outlines.get(session) === state && freshOutline(state);
+    outlines.set(observer(event), state);
+    const valid = () => outlines.get(observer(event)) === state && freshOutline(state);
     let ranges = [];
+    let items = [];
     try {
       const roots = await query(doc, state);
-      if (valid()) {
+      if (valid() && view) {
+        items = outline(roots, state.text);
+      } else if (valid()) {
         ranges = flatten(roots, state.text, true)
           .filter(item => item.start.line < item.body[1].line)
           .map(item => [item.start.line, item.body[1].line]);
@@ -156,7 +200,7 @@ export function createDocumentSymbols({ ext, docs, active, activate, providers, 
     } catch {
       // Native folds and indentation remain available if activation fails.
     } finally {
-      if (valid()) send({ type: 'stickyOutline', ...event, ranges });
+      if (valid()) send(view ? { type: 'outline', session, path, version, items } : { type: 'stickyOutline', session, path, version, ranges });
     }
   }
 
@@ -172,7 +216,9 @@ export function createDocumentSymbols({ ext, docs, active, activate, providers, 
     queueMicrotask(() => {
       scheduled = false;
       for (const { event } of [...outlines.values()]) {
-        send({ type: 'stickyOutline', ...event, ranges: [] });
+        const { view, ...rest } = event;
+        // The view keeps its rows until the new ones are there.
+        if (!view) send({ type: 'stickyOutline', ...rest, ranges: [] });
         void observe(event);
       }
     });

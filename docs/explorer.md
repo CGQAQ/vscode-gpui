@@ -42,6 +42,51 @@ With the keyboard in the tree, type the first letters of a name to go to it.
 
 Files that other programs add, rename or remove show up within about a second. Folders you opened are open again when you return to a workspace.
 
+## Show other views
+
+Explorer can show three more views around the files. Click the header of a view to open or close it, and drag the line above a header to change its size. Choose which views to show in the **…** menu of the Explorer header. A workspace remembers sizes and closed views, and your profile remembers which views you hid.
+
+The buttons in a header appear while you point at the view or use it with the keyboard. Set `workbench.view.alwaysShowHeaderActions` to `true` to keep them.
+
+### Open Editors
+
+**Open Editors** lists the editors of all groups above the files. It is hidden at first. Show it from the **…** menu, or press Ctrl+K E (⌘K E on macOS) to go to it.
+
+- Click a row to go to that editor, or double-click it to keep a preview open. Middle-click closes it.
+- Move over a group to save or close all of its editors.
+- Drag rows to move editors within a group or to another one.
+- The number in the header counts the unsaved editors. Click it to go to the next one.
+
+`explorer.openEditors.visible` sets how many rows show before the list scrolls, and `explorer.openEditors.minVisible` how many it keeps with fewer editors. Set `explorer.openEditors.sortOrder` to `alphabetical` or `fullPath` for another order.
+
+### Outline
+
+**Outline** lists the symbols of the active editor. A language extension has to provide them. Click a symbol to go to it, double-click to select all of it, or hold Ctrl (⌘ on macOS) to open it to the side.
+
+| Key | Action |
+| --- | --- |
+| Enter | Go to the symbol and into the editor |
+| Ctrl+Enter | Open to the side |
+| ← and → | Close or open a symbol |
+| F3 or Ctrl+Alt+F | Find a symbol |
+| Letters | Go to a symbol by name |
+
+The buttons in the header collapse or expand everything. The **…** menu turns on **Follow Cursor** and sorts by position, name or category. While you search, **Filter on Type** hides everything that does not match.
+
+Names of symbols with errors or warnings are colored and show their number. Set `outline.problems.colors` or `outline.problems.badges` to `false` to stop that, or `outline.problems.enabled` for both. Hide kinds of symbols with settings such as `outline.showVariables`, also for one language:
+
+```json
+{
+  "[javascript]": { "outline.showVariables": false }
+}
+```
+
+Set `outline.collapseItems` to `alwaysCollapse` to start with closed symbols. `outline.icons` hides the icons.
+
+### Timeline
+
+**Timeline** shows [the history of the active file](timeline.md).
+
 ## Create and rename
 
 Enter a path such as `parts/button.css` to create the folders along with the file. The field warns you about a name that is taken or not allowed.
@@ -90,4 +135,4 @@ Commands that extensions add stand in the same groups and order as in VS Code. E
 
 ## Not available yet
 
-Undo for file operations, the Open Editors list and a search field inside the tree are missing. Two untitled files cannot be compared.
+Undo for file operations and a search field among the files are missing. Two untitled files cannot be compared. **Outline** does not show notebooks or comparisons, and symbols cannot be dragged out of it.

@@ -1,5 +1,5 @@
 use super::*;
-use crate::workbench::timeline::Row;
+use crate::workbench::{explorer::sections::Section, timeline::Row};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 fn age(now: i64, timestamp: i64) -> String {
@@ -18,75 +18,45 @@ fn age(now: i64, timestamp: i64) -> String {
 impl Workbench {
     pub(super) fn timeline_view(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let state = &self.timeline;
-        let title = state.label()?;
+        let section = Section::Timeline;
+        if !self.sections.shown(section) {
+            return None;
+        }
+        let open = self.sections.open(section);
         let colors = theme::palette(cx);
-        let arrow = if state.collapsed {
-            self.product_icons
-                .get("chevron-right", icons::CHEVRON_RIGHT)
-        } else {
-            self.product_icons.get("chevron-down", icons::CHEVRON_DOWN)
-        };
         let pinned = state.pinned();
         let (pin, glyph, tip) = if pinned {
             ("pinned", icons::pinned(false), "Unpin Current Timeline")
         } else {
             ("pin", icons::pin(), "Pin Current Timeline")
         };
-        let header = row()
-            .h(px(25.))
-            .flex_shrink_0()
-            .pl(px(3.))
-            .pr(px(6.))
-            .gap(px(3.))
-            .child(
-                row()
-                    .id("timeline-heading")
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .gap(px(3.))
-                    .cursor_pointer()
-                    .child(icon(arrow, 16., colors.sidebar_text))
-                    .child(label("TIMELINE").flex_shrink_0())
-                    .child(
-                        div()
-                            .ml(px(5.))
-                            .truncate()
-                            .text_size(px(11.))
-                            .text_color(rgb(colors.dim))
-                            .child(title),
-                    )
-                    .on_click(cx.listener(|app, _, w, cx| {
-                        app.timeline.collapsed = !app.timeline.collapsed;
-                        w.focus(&app.timeline.focus, cx);
-                        cx.notify();
-                    })),
-            )
+        let count = state.rows.len();
+        let height = self.section_height(section, count);
+        let header = self
+            .section_header(section, state.label(), &state.focus, Some(height), cx)
             .when_some(
-                state.actions(None, self.side_width(Sidebar::Explorer)),
+                state
+                    .actions(None, self.side_width(Sidebar::Explorer))
+                    .filter(|_| self.section_tools(section)),
                 |header, actions| header.child(self.timeline_buttons(&actions, None, cx)),
             )
-            .child(tool(
-                "timeline.toggleFollowActiveEditor",
-                self.product_icons.get(pin, glyph),
-                tip,
-                cx,
-            ))
-            .child(tool(
-                "timeline.refresh",
-                self.product_icons.get("refresh", icons::REFRESH),
-                "Refresh Timeline",
-                cx,
-            ));
-        let count = state.rows.len();
-        let mut section = col()
-            .border_t_1()
-            .border_color(rgb(colors.border))
-            .flex_shrink_0()
-            .max_h(relative(0.4))
-            .overflow_hidden()
-            .child(header);
-        if !state.collapsed {
+            .when(self.section_tools(section), |s| {
+                s.child(tool(
+                    "timeline.toggleFollowActiveEditor",
+                    self.product_icons.get(pin, glyph),
+                    tip,
+                    cx,
+                ))
+                .child(tool(
+                    "timeline.refresh",
+                    self.product_icons.get("refresh", icons::REFRESH),
+                    "Refresh Timeline",
+                    cx,
+                ))
+            });
+        let fill = self.section_fills(section);
+        let mut section = self.section_box(section, cx).child(header);
+        if open {
             if count > 0 {
                 section = section.child(
                     uniform_list(
@@ -100,7 +70,7 @@ impl Workbench {
                             range.filter_map(|i| app.timeline_row(i, now, cx)).collect()
                         }),
                     )
-                    .h(px((count.min(8) * 22) as f32))
+                    .map(|s| if fill { s.flex_1() } else { s.h(px(height)) })
                     .min_h_0()
                     .track_scroll(&state.scroll),
                 );
@@ -122,6 +92,8 @@ impl Workbench {
                         .on_click(cx.listener(|app, _, _, cx| app.refresh_timeline(true, cx)))
                 } else if state.loading() {
                     status.child("Loading…")
+                } else if state.label().is_none() {
+                    status.child("The active editor cannot provide timeline information.")
                 } else {
                     status.child("No timeline entries")
                 });
@@ -134,6 +106,10 @@ impl Workbench {
         Some(
             section
                 .id("timeline")
+                .on_hover(cx.listener(|app, hovered, _, cx| {
+                    app.sections.point(Section::Timeline, *hovered);
+                    cx.notify();
+                }))
                 .track_focus(&state.focus)
                 .on_key_down(cx.listener(Self::timeline_key)),
         )

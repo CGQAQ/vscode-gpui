@@ -8,6 +8,18 @@ struct Setting {
     values: &'static [&'static str],
 }
 
+/// Whether the Outline view shows one kind of symbol.
+macro_rules! outline_kind {
+    ($key:literal, $kind:literal) => {
+        Setting {
+            key: $key,
+            title: concat!("Outline · Show ", $kind),
+            help: "Show symbols of this kind in the Outline view. Hiding a kind also hides what is in it.",
+            values: &["true", "false"],
+        }
+    };
+}
+
 // The first entry is the built-in default.
 const CURSORS: &[&str] = &[
     "line",
@@ -241,6 +253,86 @@ const SETTINGS: &[Setting] = &[
         help: "The separator in paths that Copy Relative Path puts on the clipboard.",
         values: &["auto", "/", "\\"],
     },
+    Setting {
+        key: "explorer.openEditors.visible",
+        title: "Explorer · Open Editors: Visible",
+        help: "How many rows Open Editors shows before it scrolls.",
+        values: &["9", "5", "15", "30"],
+    },
+    Setting {
+        key: "explorer.openEditors.minVisible",
+        title: "Explorer · Open Editors: Min Visible",
+        help: "How many rows Open Editors keeps even with fewer editors.",
+        values: &["0", "3", "5", "9"],
+    },
+    Setting {
+        key: "explorer.openEditors.sortOrder",
+        title: "Explorer · Open Editors: Sort Order",
+        help: "List editors as their tabs, by name or by path.",
+        values: &["editorOrder", "alphabetical", "fullPath"],
+    },
+    Setting {
+        key: "outline.icons",
+        title: "Outline · Icons",
+        help: "Show the kind of each symbol as an icon.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "outline.collapseItems",
+        title: "Outline · Collapse Items",
+        help: "Start with every symbol open or closed.",
+        values: &["alwaysExpand", "alwaysCollapse"],
+    },
+    Setting {
+        key: "outline.problems.enabled",
+        title: "Outline · Problems: Enabled",
+        help: "Mark symbols with errors and warnings.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "outline.problems.colors",
+        title: "Outline · Problems: Colors",
+        help: "Color the names of symbols with errors and warnings.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "outline.problems.badges",
+        title: "Outline · Problems: Badges",
+        help: "Count the errors and warnings of each symbol.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "problems.visibility",
+        title: "Problems · Visibility",
+        help: "Mark symbols of the Outline view that have problems.",
+        values: &["true", "false"],
+    },
+    outline_kind!("outline.showFiles", "Files"),
+    outline_kind!("outline.showModules", "Modules"),
+    outline_kind!("outline.showNamespaces", "Namespaces"),
+    outline_kind!("outline.showPackages", "Packages"),
+    outline_kind!("outline.showClasses", "Classes"),
+    outline_kind!("outline.showMethods", "Methods"),
+    outline_kind!("outline.showProperties", "Properties"),
+    outline_kind!("outline.showFields", "Fields"),
+    outline_kind!("outline.showConstructors", "Constructors"),
+    outline_kind!("outline.showEnums", "Enums"),
+    outline_kind!("outline.showInterfaces", "Interfaces"),
+    outline_kind!("outline.showFunctions", "Functions"),
+    outline_kind!("outline.showVariables", "Variables"),
+    outline_kind!("outline.showConstants", "Constants"),
+    outline_kind!("outline.showStrings", "Strings"),
+    outline_kind!("outline.showNumbers", "Numbers"),
+    outline_kind!("outline.showBooleans", "Booleans"),
+    outline_kind!("outline.showArrays", "Arrays"),
+    outline_kind!("outline.showObjects", "Objects"),
+    outline_kind!("outline.showKeys", "Keys"),
+    outline_kind!("outline.showNull", "Null"),
+    outline_kind!("outline.showEnumMembers", "Enum Members"),
+    outline_kind!("outline.showStructs", "Structs"),
+    outline_kind!("outline.showEvents", "Events"),
+    outline_kind!("outline.showOperators", "Operators"),
+    outline_kind!("outline.showTypeParameters", "Type Parameters"),
     Setting {
         key: "terminal.explorerKind",
         title: "Terminal · Explorer Kind",
@@ -558,6 +650,12 @@ const SETTINGS: &[Setting] = &[
         title: "Window · Command Center",
         help: "Show the command box in the title bar. The window title takes its place.",
         values: &["true", "false"],
+    },
+    Setting {
+        key: "workbench.view.alwaysShowHeaderActions",
+        title: "Workbench · View: Always Show Header Actions",
+        help: "Show the buttons of a view even while it is not in use.",
+        values: &["false", "true"],
     },
     Setting {
         key: "workbench.navigationControl.enabled",

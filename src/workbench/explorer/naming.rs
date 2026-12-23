@@ -1,13 +1,6 @@
 //! What is typed into Explorer: the name of an entry, or the start of a name
 //! to go to.
 use super::*;
-use std::time::Instant;
-
-/// Letters typed one after another within this time belong together.
-const TOGETHER: Duration = Duration::from_millis(800);
-
-pub(super) type Typed = Option<(String, Instant)>;
-
 fn separator(c: char) -> bool {
     c == '/' || cfg!(windows) && c == '\\'
 }
@@ -67,19 +60,6 @@ pub(in crate::workbench) fn note(edit: &Edit, value: &str) -> Option<(bool, Stri
 
 /// The next row whose name starts with the letters or, after the first
 /// letter, contains them.
-fn find(names: &[String], current: Option<usize>, letters: &str) -> Option<usize> {
-    let letters = letters.to_lowercase();
-    let single = letters.chars().nth(1).is_none();
-    // A single letter goes on. More letters may still fit the same row.
-    let start = current.map_or(0, |ix| ix + usize::from(single));
-    (0..names.len())
-        .map(|offset| (start + offset) % names.len())
-        .find(|ix| {
-            let name = names[*ix].to_lowercase();
-            name.starts_with(&letters) || !single && name.contains(&letters)
-        })
-}
-
 impl Workbench {
     /// F2 goes through the name without its extension, all of it, and the
     /// extension alone.
@@ -116,24 +96,9 @@ impl Workbench {
     }
 
     pub(super) fn type_to_row(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
-        let mods = event.keystroke.modifiers;
-        let letters = event
-            .keystroke
-            .key_char
-            .as_deref()
-            .filter(|text| !text.chars().any(char::is_control));
-        let (Some(letters), true) = (letters, self.expanded) else {
-            return false;
-        };
-        if mods.control || mods.platform || mods.alt {
+        if !self.expanded {
             return false;
         }
-        let now = Instant::now();
-        let mut typed = match self.explorer.typed.take() {
-            Some((typed, at)) if now.duration_since(at) < TOGETHER => typed,
-            _ => String::new(),
-        };
-        typed.push_str(letters);
         let rows = self.workspace.rows();
         let names: Vec<_> = rows
             .iter()
@@ -146,14 +111,16 @@ impl Workbench {
             .collect();
         let cursor = self.explorer.selection.cursor.as_ref();
         let current = cursor.and_then(|path| self.workspace.position(path));
-        if let Some(ix) = find(&names, current, &typed) {
+        let Some(found) = self.explorer.typed.go(event, &names, current) else {
+            return false;
+        };
+        if let Some(ix) = found {
             self.explorer
                 .selection
                 .select(&self.workspace, ix, false, false);
             self.tree_scroll.scroll_to_item(ix, ScrollStrategy::Nearest);
             cx.notify();
         }
-        self.explorer.typed = Some((typed, now));
         true
     }
 }
@@ -209,18 +176,5 @@ mod tests {
         assert_eq!(error(&rename, "HERE.txt"), None);
         assert_eq!(error(&rename, "lib"), Some(true));
         Ok(())
-    }
-
-    #[test]
-    fn letters_go_to_the_next_fitting_row() {
-        let names = ["src/main", "sample.txt", "Same.txt", "main.rs"].map(String::from);
-        assert_eq!(find(&names, None, "s"), Some(0));
-        assert_eq!(find(&names, Some(0), "s"), Some(1));
-        assert_eq!(find(&names, Some(2), "s"), Some(0));
-        assert_eq!(find(&names, Some(1), "sam"), Some(1));
-        assert_eq!(find(&names, Some(1), "same"), Some(2));
-        assert_eq!(find(&names, None, "ma"), Some(0));
-        assert_eq!(find(&names, None, "x"), None);
-        assert_eq!(find(&[], None, "x"), None);
     }
 }

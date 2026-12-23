@@ -2,6 +2,7 @@
 //! or a background Git read into a newer file or workspace.
 pub(super) mod actions;
 use super::*;
+use explorer::sections::Section;
 use source_control::{Repository, Revision};
 use std::cmp::Reverse;
 
@@ -37,11 +38,9 @@ pub(super) struct Timeline {
     git_more: bool,
     provider_more: bool,
     loading: bool,
-    explicit: bool,
     pinned: Option<Target>,
     page: usize,
     at_end: bool,
-    pub collapsed: bool,
     pub version: u64,
     pub rows: Vec<Row>,
     pub scroll: UniformListScrollHandle,
@@ -67,11 +66,9 @@ impl Timeline {
             git_more: false,
             provider_more: false,
             loading: false,
-            explicit: false,
             pinned: None,
             page: PAGE,
             at_end: false,
-            collapsed: false,
             rows: Vec::new(),
             scroll: UniformListScrollHandle::new(),
             selection: Default::default(),
@@ -93,10 +90,11 @@ impl Timeline {
     }
 
     pub fn label(&self) -> Option<String> {
-        if self.target.is_none() || (!self.explicit && self.rows.is_empty() && !self.more()) {
-            return None;
-        }
-        Some(self.path().map(name).unwrap_or_else(|| "Workspace".into()))
+        let target = self.target.as_ref()?;
+        Some(match target {
+            Target::File(path) => name(path),
+            Target::Workspace => "Workspace".into(),
+        })
     }
 
     pub fn pinned(&self) -> bool {
@@ -139,7 +137,7 @@ impl Timeline {
 
 impl Workbench {
     fn timeline_target(&self) -> Option<Target> {
-        if !self.side_visible(Sidebar::Explorer) || !self.trust.trusted {
+        if !self.section_open(Section::Timeline) || !self.trust.trusted {
             return None;
         }
         if let Some(target) = &self.timeline.pinned {
@@ -158,7 +156,7 @@ impl Workbench {
         let state = &mut self.timeline;
         if state.target == target && state.host == host {
             let end = state.scroll.is_scrolled_to_end() == Some(true);
-            let load = end && !state.at_end && !state.collapsed && state.more();
+            let load = end && !state.at_end && state.more();
             state.at_end = end;
             if load && self.settings.at(state.path(), "timeline.pageOnScroll", "") != false {
                 self.refresh_timeline(true, cx);
@@ -167,7 +165,6 @@ impl Workbench {
         }
         state.id += 1;
         state.version += 1;
-        state.explicit = state.pinned();
         state.host = host;
         state.target = target;
         state.rows.clear();
@@ -255,14 +252,12 @@ impl Workbench {
             "timeline.focus" | "timeline.refresh" => {}
             _ => return,
         }
-        self.show_side(Sidebar::Explorer, w, cx);
+        self.open_section(Section::Timeline, w, cx);
         self.sync_timeline(cx);
         if self.timeline.target.is_none() {
             self.message("info", "Open a local file to see its Timeline.", cx);
             return;
         }
-        self.timeline.collapsed = false;
-        self.timeline.explicit = true;
         w.focus(&self.timeline.focus, cx);
         if id == "timeline.refresh" {
             self.refresh_timeline(false, cx);
@@ -389,15 +384,17 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.timeline.focus.is_focused(w) || self.timeline.label().is_none() {
+        if !self.timeline.focus.is_focused(w) {
             return;
         }
         let state = &mut self.timeline;
         let last = state.rows.len().saturating_sub(1);
         match event.keystroke.key.as_str() {
-            "left" => state.collapsed = true,
-            "right" => state.collapsed = false,
-            "enter" if state.collapsed => state.collapsed = false,
+            "left" => self.sections.collapse(Section::Timeline, true),
+            "right" => self.sections.collapse(Section::Timeline, false),
+            "enter" if self.sections.collapsed(Section::Timeline) => {
+                self.sections.collapse(Section::Timeline, false)
+            }
             "enter" => {
                 if let Some(index) = state.selection.focus {
                     let version = state.version;
@@ -405,7 +402,6 @@ impl Workbench {
                 }
             }
             "home" | "end" | "up" | "down" if !state.rows.is_empty() => {
-                state.collapsed = false;
                 let index = match event.keystroke.key.as_str() {
                     "home" => 0,
                     "end" => last,

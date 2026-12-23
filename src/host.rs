@@ -159,6 +159,18 @@ pub struct Symbol {
     pub container: Option<String>,
     pub start: Pos,
     pub end: Pos,
+    /// How many symbols are around it. Only the Outline view gets it.
+    #[serde(default)]
+    pub depth: usize,
+    #[serde(default)]
+    pub deprecated: bool,
+}
+
+impl Symbol {
+    /// All of its text, or only its name when that is all there is.
+    pub fn extent(&self) -> (Pos, Pos) {
+        self.body.unwrap_or((self.start, self.end))
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -425,6 +437,8 @@ pub struct Menus {
     pub explorer: bool,
     #[serde(default)]
     pub tab: bool,
+    #[serde(default, rename = "openEditors")]
+    pub open_editors: bool,
     pub path: Option<PathBuf>,
     pub palette: std::collections::BTreeMap<String, u32>,
     pub editor: Vec<MenuEntry>,
@@ -1553,6 +1567,12 @@ pub enum Event {
     EditorViewCommand {
         request_id: u64,
         id: String,
+    },
+    Outline {
+        session: u64,
+        path: PathBuf,
+        version: u64,
+        items: Vec<Symbol>,
     },
     StickyOutline {
         session: u64,

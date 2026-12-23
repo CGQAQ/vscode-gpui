@@ -94,6 +94,36 @@ pub fn pin() -> &'static [u8] {
         std::sync::LazyLock::new(|| codicon('\u{eb2b}').unwrap());
     &PIN
 }
+pub fn expand_all() -> &'static [u8] {
+    static EXPAND: std::sync::LazyLock<Vec<u8>> =
+        std::sync::LazyLock::new(|| codicon('\u{eb95}').unwrap());
+    &EXPAND
+}
+pub fn list_filter() -> &'static [u8] {
+    static FILTER: std::sync::LazyLock<Vec<u8>> =
+        std::sync::LazyLock::new(|| codicon('\u{eb83}').unwrap());
+    &FILTER
+}
+pub fn search_fuzzy() -> &'static [u8] {
+    static FUZZY: std::sync::LazyLock<Vec<u8>> =
+        std::sync::LazyLock::new(|| codicon('\u{ec0d}').unwrap());
+    &FUZZY
+}
+pub fn save_all() -> &'static [u8] {
+    static SAVE: std::sync::LazyLock<Vec<u8>> =
+        std::sync::LazyLock::new(|| codicon('\u{eb49}').unwrap());
+    &SAVE
+}
+pub fn close_all() -> &'static [u8] {
+    static CLOSE_ALL: std::sync::LazyLock<Vec<u8>> =
+        std::sync::LazyLock::new(|| codicon('\u{eac1}').unwrap());
+    &CLOSE_ALL
+}
+pub fn editor_layout() -> &'static [u8] {
+    static LAYOUT: std::sync::LazyLock<Vec<u8>> =
+        std::sync::LazyLock::new(|| codicon('\u{eae3}').unwrap());
+    &LAYOUT
+}
 pub fn git_commit() -> &'static [u8] {
     static COMMIT: std::sync::LazyLock<Vec<u8>> =
         std::sync::LazyLock::new(|| codicon('\u{eafc}').unwrap());

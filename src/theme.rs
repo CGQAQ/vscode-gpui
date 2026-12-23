@@ -97,6 +97,12 @@ pub fn named_color(cx: &App, name: &str, background: u32) -> Option<u32> {
     )
 }
 
+/// An opaque color of the theme, or the usual one for its kind.
+pub(crate) fn tint(cx: &App, key: &str, dark: u32, light: u32) -> u32 {
+    let opaque = |color: u32| color << 8 | 0xff;
+    ink(cx, key, opaque(dark), opaque(light)) >> 8
+}
+
 // Keep alpha until the destination surface is known.
 pub(crate) fn ink(cx: &App, key: &str, dark: u32, light: u32) -> u32 {
     let fallback = match cx.global::<Active>().kind.as_str() {

@@ -30,6 +30,8 @@ type Pointer = gpui::Point<gpui::Pixels>;
 
 struct TabRequest {
     id: u64,
+    /// From Open Editors.
+    list: bool,
     context: Value,
     position: Pointer,
     _fallback: Task<()>,
@@ -601,9 +603,40 @@ impl Workbench {
         self.contributions.state.as_ref().is_some_and(|s| s.tab)
     }
 
+    /// The menu of an editor in Open Editors.
+    pub(super) fn open_list_menu(
+        &mut self,
+        ix: usize,
+        position: Pointer,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let own = self
+            .contributions
+            .state
+            .as_ref()
+            .is_some_and(|state| state.open_editors);
+        self.request_tab_menu(ix, true, own, position, window, cx);
+    }
+
     pub(super) fn open_tab_menu(
         &mut self,
         ix: usize,
+        position: Pointer,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let own = self.has_tab_contributions();
+        self.request_tab_menu(ix, false, own, position, window, cx);
+    }
+
+    /// Extensions fill in their entries first, when they have any. `list`
+    /// asks for the menu of Open Editors.
+    fn request_tab_menu(
+        &mut self,
+        ix: usize,
+        list: bool,
+        contributed: bool,
         position: Pointer,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -613,8 +646,8 @@ impl Workbench {
         let Some(context) = self.tab_context(ix, cx) else {
             return;
         };
-        if !self.has_tab_contributions() {
-            self.tab_menu(ix, NativeMenu::new())
+        if !contributed {
+            self.menu_of_tab(ix, list, NativeMenu::new())
                 .show(position, window, cx);
             return;
         }
@@ -626,9 +659,10 @@ impl Workbench {
                 .await;
             let _ = this.update_in(cx, |wb, window, cx| wb.tab_reply(id, &[], window, cx));
         });
-        self.send(json!({"type":"tabMenu","id":id,"tab":context}));
+        self.send(json!({"type":"tabMenu","id":id,"tab":context,"list":list}));
         self.contributions.tab = Some(TabRequest {
             id,
+            list,
             context,
             position,
             _fallback: fallback,
@@ -664,7 +698,11 @@ impl Workbench {
         let menu = Contributions::build_menu(items, 1, &|item, command| {
             (
                 item.title.clone(),
-                Box::new(tabs::TabAction::Extension(tab_id.into(), command.into())),
+                Box::new(tabs::TabAction::Extension(
+                    tab_id.into(),
+                    command.into(),
+                    request.list,
+                )),
             )
         });
         #[cfg(feature = "smoke")]
@@ -673,7 +711,16 @@ impl Workbench {
             smoke::select_tab_command(items, tab_id, window, cx);
             return;
         }
-        self.tab_menu(ix, menu).show(request.position, window, cx);
+        self.menu_of_tab(ix, request.list, menu)
+            .show(request.position, window, cx);
+    }
+
+    fn menu_of_tab(&self, ix: usize, list: bool, menu: NativeMenu) -> NativeMenu {
+        if list {
+            self.list_menu(ix, menu)
+        } else {
+            self.tab_menu(ix, menu)
+        }
     }
 
     pub(super) fn run_menu(
@@ -1050,7 +1097,11 @@ mod tests {
             actions.borrow_mut().push((id.to_owned(), entry.enabled));
             (
                 entry.title.clone(),
-                Box::new(tabs::TabAction::Extension("text:1".into(), id.into())),
+                Box::new(tabs::TabAction::Extension(
+                    "text:1".into(),
+                    id.into(),
+                    false,
+                )),
             )
         });
         assert!(!menu.is_empty());

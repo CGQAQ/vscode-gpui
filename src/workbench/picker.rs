@@ -535,7 +535,10 @@ impl Workbench {
                     if browsers::handles(id) && !self.browser_available(id) {
                         continue;
                     }
-                    if file_commands::hidden(id) || explorer::compact(id).is_some() {
+                    if file_commands::hidden(id)
+                        || outline::finds(id)
+                        || explorer::compact(id).is_some()
+                    {
                         continue;
                     }
                     if !self.partial_available(id) || !self.merge_available(id) {
@@ -1106,6 +1109,8 @@ impl Workbench {
         } else if self.sticky_key(event, window, cx)
             || self.hierarchy_key(event, window, cx)
             || self.explorer_key(event, window, cx)
+            || self.open_editors_key(event, window, cx)
+            || self.outline_key(event, window, cx)
         {
             // Focused sidebar controls own tree navigation and inline editing.
         } else if self.picker.is_some() {

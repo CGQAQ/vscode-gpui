@@ -116,7 +116,7 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
   };
   const changed = state => !last || Object.keys(state).some(key => state[key] !== last[key]);
 
-  function refresh(explorer, scope, tab) {
+  function refresh(explorer, scope, tab, list) {
     const book = activeNotebook();
     const state = active(book);
     const sameBook = book && last?.notebook === state.notebook;
@@ -222,7 +222,7 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
       }
       return items.sort(compare);
     }
-    if (tab) return build('editor/title/context');
+    if (tab) return build(list ? 'openEditors/context' : 'editor/title/context');
     if (scope?.review) return reviewActions(scope, build);
     if (scope) return build(scope.name);
     if (explorer) {
@@ -287,7 +287,7 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
       }
     } else notebook = undefined;
     send({
-      type: 'menus', notebook, panel: state.panel, tab: menus.has('editor/title/context'), explorer: menus.has('explorer/context'), path: provider ? undefined : path, virtualUri,
+      type: 'menus', notebook, panel: state.panel, tab: menus.has('editor/title/context'), openEditors: menus.has('openEditors/context'), explorer: menus.has('explorer/context'), path: provider ? undefined : path, virtualUri,
       diffUri, palette, editor: build('editor/context'), title: currentTitle,
       bindings: bindings.map(({ id, key, args, when, owner }) => ({
         id, key, args, owner, when: typeof when === 'string' ? when : undefined,
@@ -317,8 +317,8 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
     },
     refresh: () => refresh(),
     explorer: event => refresh(event),
-    tab({ id, tab }) {
-      send({ type: 'tabMenu', id, items: refresh(undefined, undefined, tab) });
+    tab({ id, tab, list }) {
+      send({ type: 'tabMenu', id, items: refresh(undefined, undefined, tab, list) });
     },
     notebookCellArguments(event) {
       const book = currentNotebook(event);
@@ -348,9 +348,9 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
       if (!enabledCommand(currentTitle, command, mask)) return;
       return [uri ? URI.parse(uri, true) : URI.file(file), { groupId }];
     },
-    tabArguments({ tab, command }) {
+    tabArguments({ tab, command, list }) {
       // Native popups can outlive a setContext call, tab move, or a save.
-      if (!enabledCommand(refresh(undefined, undefined, tab), command)) return;
+      if (!enabledCommand(refresh(undefined, undefined, tab, list), command)) return;
       const uri = tabResource(tab);
       const context = { groupId: tab.groupId, editorIndex: tab.editorIndex };
       return uri ? [uri, context] : [context];

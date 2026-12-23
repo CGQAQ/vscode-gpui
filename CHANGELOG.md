@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.348.0
+
+See the symbols of the active editor in the new **Outline** view of Explorer. Click a symbol to go to it, sort by position, name or category, and let the view follow the cursor. Search in it with F3. Symbols with errors or warnings are marked.
+
+List the editors of all groups in **Open Editors**. It counts unsaved editors and can save or close a whole group. The view starts hidden. Show it from the **…** menu of the Explorer header or with Ctrl+K E.
+
+Show, hide, close and resize the views in Explorer. Your profile and each workspace remember the arrangement. The [Explorer guide](docs/explorer.md#show-other-views) lists the keys and settings.
+
+**Timeline** now starts closed, as in VS Code, and stays in place when a file has no history. Click its header to open it. Buttons in the header of a view appear while you use it.
+
+Extensions can add commands to the menu of an open editor in the list.
+
 ## 0.347.0
 
 Arrange Explorer as you like. Folders with nothing but another folder in them now share a row, as in VS Code. Choose the sort order and nest related files under one file. The [Explorer guide](docs/explorer.md) lists the settings.

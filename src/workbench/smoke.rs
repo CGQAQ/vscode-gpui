@@ -278,6 +278,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = explorer_selection::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_EXPLORER_VIEWS_PROBE").is_some() {
+        let launch = explorer_views::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_EXPLORER_FILES_PROBE").is_some() {
         let launch = explorer_files::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1243,6 +1247,8 @@ mod excludes_probe;
 mod explorer_files;
 #[path = "smoke/explorer_selection.rs"]
 mod explorer_selection;
+#[path = "smoke/explorer_views.rs"]
+mod explorer_views;
 #[path = "smoke/extension_profiles.rs"]
 mod extension_profiles;
 #[path = "smoke/frame.rs"]
@@ -1401,6 +1407,7 @@ pub(super) fn select_tab_command(
         Box::new(tabs::TabAction::Extension(
             tab_id.into(),
             item.id.clone().unwrap(),
+            false,
         )),
         cx,
     );
@@ -1742,6 +1749,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_EXPLORER_SELECTION_PROBE").is_some() {
         explorer_selection::exercise(&view, cx, &root, draw, key, modified_click, drag).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_EXPLORER_VIEWS_PROBE").is_some() {
+        explorer_views::exercise(&view, cx, &root, draw, key, modified_click, drag).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_EXPLORER_FILES_PROBE").is_some() {
@@ -2679,11 +2690,12 @@ async fn exercise(
                     _ => None,
                 })
         };
-        wait_for!(|app: &Workbench, _: &App| !app.timeline.loading()
-            && locate(app, "Saved four").is_some());
+        // The view starts closed.
         view.downgrade()
             .update_in(cx, |app, w, cx| app.command(&Cmd("timeline.focus"), w, cx))
             .unwrap();
+        wait_for!(|app: &Workbench, _: &App| !app.timeline.loading()
+            && locate(app, "Saved four").is_some());
         draw(cx, "");
         let [(a, one), (b, two), (_, note)] = view.read_with(cx, |app, _| {
             ["Saved one", "Saved two", "Saved three"].map(|label| locate(app, label).unwrap())
@@ -2789,6 +2801,12 @@ async fn exercise(
                 && matches!(app.timeline.rows.first(),
                 Some(timeline::Row::Provider(item)) if item.label.starts_with(label))
         };
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                assert!(!app.section_open(explorer::sections::Section::Timeline));
+                app.command(&Cmd("timeline.focus"), w, cx);
+            })
+            .unwrap();
         wait_for!(|app: &Workbench, _: &App| first(app, "Saved notes.txt") && app.timeline.more());
         draw(cx, "explorer-timeline");
         let bounds = view.read_with(cx, |app, _| app.timeline.bounds.clone());
@@ -2814,7 +2832,12 @@ async fn exercise(
         draw(cx, "explorer-timeline-git");
         let title = view.read_with(cx, |app, _| app.timeline.bounds[0]);
         click(cx, f32::from(title.left()) + 12., title.center().y.into());
-        view.read_with(cx, |app, _| assert!(app.timeline.collapsed));
+        view.read_with(cx, |app, _| {
+            assert!(
+                app.sections
+                    .collapsed(explorer::sections::Section::Timeline)
+            )
+        });
         let command = |cx: &mut gpui::AsyncApp, id| {
             view.downgrade()
                 .update_in(cx, |app, w, cx| app.command(&Cmd(id), w, cx))
@@ -2823,7 +2846,9 @@ async fn exercise(
         command(cx, "timeline.refresh");
         wait_for!(|app: &Workbench, _: &App| first(app, "Saved notes.txt")
             && app.timeline.more()
-            && !app.timeline.collapsed);
+            && !app
+                .sections
+                .collapsed(explorer::sections::Section::Timeline));
         command(cx, "timeline.toggleFollowActiveEditor");
         view.downgrade()
             .update_in(cx, |app, w, cx| {
@@ -6629,7 +6654,7 @@ async fn exercise(
                         let (x, y) = (x as f32 / scale, y as f32 / scale);
                         if (10.0..38.0).contains(&x) && (45.0..73.0).contains(&y) {
                             areas[0].push(pixel.0);
-                        } else if (193.0..219.0).contains(&x) && (35.0..69.0).contains(&y) {
+                        } else if (168.0..194.0).contains(&x) && (35.0..69.0).contains(&y) {
                             areas[1].push(pixel.0);
                         } else if (42.0..65.0).contains(&x) && y > 739.0 {
                             areas[2].push(pixel.0);
@@ -9620,7 +9645,7 @@ async fn exercise(
     // Select the workspace root and exercise both Explorer title buttons.
     click(cx, 110., 82.);
     click(cx, 110., 82.);
-    click(cx, 229., 52.);
+    click(cx, 204., 52.);
     wait_for!(|a: &Workbench, _: &App| a
         .explorer
         .edit
@@ -9630,7 +9655,7 @@ async fn exercise(
         key(cx, ch)
     }
     wait_for!(|a: &Workbench, _: &App| a.output.iter().any(|s| s == "Explorer create draft"));
-    click(cx, 204., 52.);
+    click(cx, 179., 52.);
     wait_for!(|a: &Workbench, _: &App| a
         .explorer
         .edit

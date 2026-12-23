@@ -17,7 +17,11 @@ pub(super) enum TabAction {
     Split(String, &'static str),
     /// Run a file command for the file of this tab.
     File(String, &'static str),
-    Extension(String, String),
+    /// Go to this tab and run a command there.
+    Run(String, &'static str),
+    /// A command from a menu of an extension. The flag tells the menu of
+    /// Open Editors from the one of the tab itself.
+    Extension(String, String, bool),
 }
 
 impl Tab {
@@ -224,7 +228,8 @@ impl Workbench {
             | TabAction::Keep(id)
             | TabAction::Close(id)
             | TabAction::MoveTerminalToPanel(id)
-            | TabAction::Extension(id, _)
+            | TabAction::Extension(id, _, _)
+            | TabAction::Run(id, _)
             | TabAction::Split(id, _)
             | TabAction::File(id, _)
             | TabAction::CloseMany(id, _) => id,
@@ -233,12 +238,18 @@ impl Workbench {
             return;
         };
         match action {
-            TabAction::Extension(_, command) => {
+            TabAction::Extension(_, command, list) => {
                 if self.require_trust(cx)
                     && let Some(tab) = self.tab_context(ix, cx)
                 {
-                    self.send(json!({"type":"tabCommand", "command":command, "tab":tab}));
+                    self.send(
+                        json!({"type":"tabCommand", "command":command, "tab":tab, "list":list}),
+                    );
                 }
+            }
+            TabAction::Run(_, command) => {
+                self.activate(ix, w, cx);
+                self.command(&Cmd(command), w, cx);
             }
             TabAction::Window(_, returning) => {
                 if self.detached_tab(ix) == *returning {

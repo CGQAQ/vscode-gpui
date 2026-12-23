@@ -1,0 +1,308 @@
+use super::*;
+use crate::workbench::{
+    closing,
+    explorer::sections::{ROW, Section},
+    open_editors::{GroupAction, Key, Row},
+    saving,
+};
+
+impl Workbench {
+    pub(super) fn open_editors_view(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        let section = Section::OpenEditors;
+        if !self.sections.shown(section) {
+            return None;
+        }
+        let colors = theme::palette(cx);
+        let state = &self.open_editors;
+        let open = self.sections.open(section);
+        let unsaved = self.unsaved_editors();
+        let header = self
+            .section_header(section, None, &state.focus, None, cx)
+            .when(unsaved > 0, |s| {
+                s.child(
+                    label(format!("{unsaved} unsaved"))
+                        .id("unsaved-editors")
+                        .flex_shrink_0()
+                        .px(px(6.))
+                        .rounded(px(3.))
+                        .cursor_pointer()
+                        .bg(rgb(colors.badge))
+                        .text_color(rgb(colors.badge_text))
+                        .tooltip(|w, cx| Tooltip::new("Open Unsaved Editor").build(w, cx))
+                        .on_click(cx.listener(|app, _, w, cx| app.show_unsaved_editor(w, cx))),
+                )
+            })
+            .when(self.section_tools(section), |s| {
+                s.child(tool(
+                    "new",
+                    self.product_icons.get("new-file", icons::NEW_FILE),
+                    "New Untitled Text File",
+                    cx,
+                ))
+                .when(self.groups.len() > 1, |s| {
+                    s.child(tool(
+                        "group.toggleLayout",
+                        self.product_icons
+                            .get("editor-layout", icons::editor_layout()),
+                        "Toggle Vertical/Horizontal Editor Layout",
+                        cx,
+                    ))
+                })
+                .child(tool(
+                    "saveAll",
+                    self.product_icons.get("save-all", icons::save_all()),
+                    "Save All",
+                    cx,
+                ))
+                .child(tool(
+                    closing::ALL,
+                    self.product_icons.get("close-all", icons::close_all()),
+                    "Close All Editors",
+                    cx,
+                ))
+            });
+        let rows = self.open_editor_rows();
+        let height = self.open_editors_height(rows.len());
+        let section = col()
+            .flex_shrink_0()
+            .max_h(relative(0.6))
+            .border_b_1()
+            .border_color(rgb(colors.border))
+            .child(header)
+            .when(open, |s| {
+                s.child(
+                    uniform_list(
+                        "open-editors-rows",
+                        rows.len(),
+                        cx.processor(move |app, range: std::ops::Range<usize>, _, cx| {
+                            range
+                                .filter_map(|index| {
+                                    let row = *rows.get(index)?;
+                                    app.open_editor_row(index, row, cx)
+                                })
+                                .collect()
+                        }),
+                    )
+                    .h(px(height))
+                    .min_h_0()
+                    .track_scroll(&state.scroll),
+                )
+            });
+        #[cfg(feature = "smoke")]
+        let section = section.on_children_prepainted(cx.processor(|app, bounds, _, _| {
+            app.open_editors.bounds = bounds;
+        }));
+        Some(
+            section
+                .id("open-editors")
+                .on_hover(cx.listener(|app, hovered, _, cx| {
+                    app.sections.point(Section::OpenEditors, *hovered);
+                    cx.notify();
+                }))
+                .track_focus(&state.focus),
+        )
+    }
+
+    fn open_editor_row(
+        &self,
+        index: usize,
+        row: Row,
+        cx: &mut Context<Self>,
+    ) -> Option<Stateful<Div>> {
+        let colors = theme::palette(cx);
+        // A closed editor can still be in the rows of the last frame.
+        if matches!(row, Row::Editor { ix, .. } if ix >= self.tabs.len())
+            || matches!(row, Row::Group(group) if group >= self.groups.len())
+        {
+            return None;
+        }
+        let key = self.row_key(row);
+        let selected = self.open_editors.selected.as_ref() == Some(&key);
+        let menu = key.clone();
+        let clicked = key.clone();
+        let base = list_row(index, selected, colors)
+            .group("open-editor")
+            .relative()
+            .h(px(ROW))
+            .pl(px(8.))
+            .text_color(rgb(colors.sidebar_text))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
+                    cx.stop_propagation();
+                    app.open_editors_menu(&menu, event.position, w, cx);
+                }),
+            )
+            .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
+                let side = event.modifiers().secondary(cx) || event.modifiers().alt;
+                let twice = event.click_count() == 2;
+                if twice
+                    && let Key::Editor(id) = &clicked
+                    && let Some(ix) = app.tabs.iter().position(|tab| tab.tab_id() == *id)
+                {
+                    app.keep_preview(ix, cx);
+                }
+                app.open_from_list(&clicked, !twice, side, w, cx);
+            }));
+        Some(match row {
+            Row::Group(group) => {
+                let id = self.groups.id(group);
+                let action = |name: &'static str, glyph, tip, command, cx: &mut Context<Self>| {
+                    tool_button(name, tip, cx)
+                        .size(px(20.))
+                        .invisible()
+                        .group_hover("open-editor", |s| s.visible())
+                        .child(icon(glyph, 15., colors.sidebar_text))
+                        .on_click(cx.listener(move |app, _, w, cx| {
+                            cx.stop_propagation();
+                            app.group_action(&GroupAction(id, command), w, cx);
+                        }))
+                };
+                let save = self.product_icons.get("save-all", icons::save_all());
+                let close = self.product_icons.get("close-all", icons::close_all());
+                base.child(
+                    label(format!("GROUP {}", group + 1))
+                        .flex_1()
+                        .min_w_0()
+                        .text_color(rgb(colors.dim)),
+                )
+                .child(action(
+                    "save-group",
+                    save,
+                    "Save All in Group",
+                    saving::commands::GROUP,
+                    cx,
+                ))
+                .child(action(
+                    "close-group",
+                    close,
+                    "Close Group",
+                    closing::WHOLE_GROUP,
+                    cx,
+                ))
+                .map(|s| self.tab_row_target(s, group, None, cx))
+            }
+            Row::Editor { group, ix } => {
+                let tab = &self.tabs[ix];
+                let folder = tab
+                    .path()
+                    .and_then(Path::parent)
+                    .map(|folder| self.workspace.project.relative(folder))
+                    .map(|folder| folder.to_string_lossy().into_owned())
+                    .filter(|folder| !folder.is_empty() && folder != ".");
+                let tip = tab.path().map(|path| path.display().to_string());
+                let slot = self
+                    .groups
+                    .indices(group)
+                    .iter()
+                    .position(|other| *other == ix)?;
+                base.child(self.open_editor_button(ix, selected, cx))
+                    .child(self.tab_icon(tab, cx))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .when(self.groups.preview(group) == Some(ix), |s| s.italic())
+                            .child(self.tab_name(ix)),
+                    )
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex_1()
+                            .truncate()
+                            .text_size(px(11.))
+                            .text_color(rgb(colors.dim))
+                            .children(folder),
+                    )
+                    .when_some(tab.decoration_path(), |s, path| {
+                        self.decorate_file_row(s, path, false, cx)
+                    })
+                    .when_some(tip, |s, tip| {
+                        s.tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                    })
+                    .on_mouse_up(
+                        MouseButton::Middle,
+                        cx.listener(move |app, _, w, cx| {
+                            cx.stop_propagation();
+                            if !app.keeps_pinned(ix, closing::By::Mouse) {
+                                app.close(ix, w, cx);
+                            }
+                        }),
+                    )
+                    .map(|s| self.drag_tab_row(s, ix, cx))
+                    .map(|s| self.tab_row_target(s, group, Some(slot), cx))
+            }
+        })
+    }
+
+    /// Close or unpin an editor. Unsaved ones show their mark until the
+    /// pointer comes.
+    fn open_editor_button(
+        &self,
+        ix: usize,
+        selected: bool,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let colors = theme::palette(cx);
+        let pinned = self.groups.is_pinned(ix);
+        let dirty = self.tabs[ix].dirty();
+        let close = self.product_icons.get("close", icons::CLOSE);
+        let circle = self
+            .product_icons
+            .get("circle-filled", icons::CIRCLE_FILLED);
+        let center = || row().absolute().inset_0().items_center().justify_center();
+        div()
+            .id("close-open-editor")
+            .relative()
+            .size(px(20.))
+            .flex_shrink_0()
+            .rounded(px(4.))
+            .hover(|s| s.bg(rgb(colors.hover)))
+            .map(|s| {
+                if pinned {
+                    return s.child(center().child(icon(
+                        icons::pinned(dirty),
+                        14.,
+                        colors.sidebar_text,
+                    )));
+                }
+                let cross = center().child(icon(close, 14., colors.sidebar_text));
+                if dirty {
+                    s.child(
+                        center()
+                            .group_hover("open-editor", |s| s.invisible())
+                            .child(icon(circle, 10., colors.sidebar_text)),
+                    )
+                    .child(
+                        cross
+                            .invisible()
+                            .group_hover("open-editor", |s| s.visible()),
+                    )
+                } else if selected {
+                    s.child(cross)
+                } else {
+                    s.child(
+                        cross
+                            .invisible()
+                            .group_hover("open-editor", |s| s.visible()),
+                    )
+                }
+            })
+            .tooltip(move |w, cx| {
+                let text = if pinned {
+                    "Unpin Editor"
+                } else {
+                    "Close Editor"
+                };
+                Tooltip::new(text).build(w, cx)
+            })
+            .on_click(cx.listener(move |app, _, w, cx| {
+                cx.stop_propagation();
+                if pinned {
+                    app.pin_tab(ix, false, cx);
+                } else {
+                    app.close(ix, w, cx);
+                }
+            }))
+    }
+}

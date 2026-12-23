@@ -877,6 +877,8 @@ const events = {
   dismissDocumentSymbols: docs.documentSymbols.dismiss,
   stickyOutline(event) { dispatch(docs.documentSymbols.observe(event)); },
   dismissStickyOutline: docs.documentSymbols.removeOutline,
+  outline(event) { dispatch(docs.documentSymbols.observe({ ...event, view: true })); },
+  dismissOutline() { docs.documentSymbols.removeOutline({ view: true }); },
   signature(event) { dispatch(docs.signatures.request(event)); },
   dismissSignature: docs.signatures.dismiss,
   inlineCompletions(event) { dispatch(docs.inline.complete(event)); },

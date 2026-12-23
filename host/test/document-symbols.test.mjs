@@ -128,6 +128,27 @@ test('sticky outlines survive focus changes and remain separate from Go to Symbo
   await h.stop();
 });
 
+test('the Outline view gets every symbol with its depth and range', async t => {
+  const { h, doc } = await setup(t);
+  const observe = { type: 'outline', path: doc.path, version: 1, session: 3 };
+  h.send(observe);
+  const { items, ...event } = await h.next('outline');
+  assert.deepEqual(event, observe);
+  const animal = { depth: 0, name: 'Animal', kind: 4, detail: 'class Animal', body: [pos(0, 0), pos(2, 1)], start: pos(0, 6), end: pos(0, 12) };
+  const speak = { depth: 1, name: 'speak', kind: 5, detail: 'speak()', body: [pos(1, 2), pos(1, 19)], start: pos(1, 9), end: pos(1, 14) };
+  assert.deepEqual(items, [animal, speak, { ...answer, depth: 0, body: [answer.start, answer.end] }]);
+  // An editor with the same session has its own observer.
+  h.send({ ...observe, type: 'stickyOutline' });
+  assert.deepEqual((await h.next('stickyOutline')).ranges, [[0, 2]]);
+  h.command('test.removeSymbols');
+  assert.deepEqual((await h.next('outline')).items, [items[2]]);
+  h.send({ type: 'dismissOutline' });
+  h.send({ ...observe, version: 9 });
+  h.send(observe);
+  assert.equal((await h.next('outline')).items.length, 1);
+  await h.stop();
+});
+
 test('sticky outlines cancel on dismissal, edit and provider removal', async t => {
   const { h, doc } = await setup(t);
   for (const [session, change] of [

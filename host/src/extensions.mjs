@@ -294,6 +294,7 @@ export async function setup(workspace, roots, report) {
     'compactFolders': true, 'sortOrder': 'default', 'sortOrderLexicographicOptions': 'default',
     'sortOrderReverse': false, 'expandSingleFolderWorkspaces': true, 'enableDragAndDrop': true,
     'confirmDragAndDrop': true, 'confirmDelete': true, 'confirmPasteNative': true,
+    'openEditors.visible': 9, 'openEditors.minVisible': 0, 'openEditors.sortOrder': 'editorOrder',
     'incrementalNaming': 'simple', 'autoOpenDroppedFile': true, 'copyPathSeparator': 'auto',
     'copyRelativePathSeparator': 'auto', 'fileNesting.enabled': false, 'fileNesting.expand': true,
     'fileNesting.patterns': {
@@ -303,6 +304,17 @@ export async function setup(workspace, roots, report) {
     },
   };
   for (const [key, value] of Object.entries(explorer)) defaults['explorer.' + key] = value;
+  const outline = {
+    'outline.icons': true, 'outline.collapseItems': 'alwaysExpand', 'outline.problems.enabled': true,
+    'outline.problems.colors': true, 'outline.problems.badges': true,
+    ...Object.fromEntries([
+      'Files', 'Modules', 'Namespaces', 'Packages', 'Classes', 'Methods', 'Properties', 'Fields',
+      'Constructors', 'Enums', 'Interfaces', 'Functions', 'Variables', 'Constants', 'Strings', 'Numbers',
+      'Booleans', 'Arrays', 'Objects', 'Keys', 'Null', 'EnumMembers', 'Structs', 'Events', 'Operators',
+      'TypeParameters',
+    ].map(kind => ['outline.show' + kind, true])),
+  };
+  Object.assign(defaults, outline, { 'problems.visibility': true });
   defaults['files.enableTrash'] = true;
   defaults['terminal.explorerKind'] = 'integrated';
   defaults['workbench.editor.customLabels.patterns'] = {};
@@ -324,6 +336,7 @@ export async function setup(workspace, roots, report) {
   defaults['security.workspace.trust.emptyWindow'] = true;
   defaults['workbench.layoutControl.enabled'] = true;
   defaults['workbench.navigationControl.enabled'] = true;
+  defaults['workbench.view.alwaysShowHeaderActions'] = false;
   defaults['terminal.integrated.allowMnemonics'] = false;
   defaults['workbench.panel.defaultLocation'] = 'bottom';
   defaults['workbench.editor.openPositioning'] = 'right';
@@ -381,7 +394,7 @@ export async function setup(workspace, roots, report) {
   defaults['debug.enableStatusBarColor'] = true;
   defaults['debug.console.closeOnEnd'] = false;
   const resourceKeys = new Set([
-    ...Object.keys(saving),
+    ...Object.keys(saving), ...Object.keys(outline).filter(key => /^outline\.(show|collapse)/.test(key)),
     ...Object.keys(minimap).map(key => 'editor.minimap.' + key),
     ...Object.keys({ ...typing, ...cursor }).map(key => 'editor.' + key),
     'editor.stickyScroll.enabled', 'editor.stickyScroll.defaultModel',

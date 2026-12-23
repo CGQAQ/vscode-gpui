@@ -129,6 +129,32 @@ test('tab context scopes submenus and actions to inactive resources without acti
   await h.stop();
 });
 
+test('the Open Editors list has a menu of its own', async t => {
+  const p = project(t);
+  const h = await launch(t, p, fixture);
+  assert.equal((await h.next('menus')).openEditors, true);
+  h.send({ ...snapshot(p.root), path: p.path, languageId: 'javascript' });
+  await h.next('menus');
+  const path = join(p.root, 'inactive.txt');
+  const tab = {
+    kind: 'text', path, languageId: 'plaintext', pinned: false, preview: false, dirty: false,
+    groupId: 1, groupCount: 1, editorIndex: 1, groupSize: 2,
+  };
+  const menu = async changes => {
+    h.send({ type: 'tabMenu', id: 1, tab: { ...tab, ...changes }, list: true });
+    return (await h.next('tabMenu')).items.map(item => item.id);
+  };
+  assert.deepEqual(await menu(), ['menus.tab']);
+  assert.deepEqual(await menu({ dirty: true }), []);
+  h.send({ type: 'tabCommand', command: 'menus.tab', tab });
+  h.send({ type: 'tabCommand', command: 'menus.tab', tab: { ...tab, dirty: true }, list: true });
+  h.send({ type: 'tabCommand', command: 'menus.tab', tab, list: true });
+  assert.deepEqual(await h.message(), { uri: path, group: 1, slot: 1, active: p.path });
+  h.command('menus.action');
+  assert.deepEqual(await h.message(), ['palette', 'exa']);
+  await h.stop();
+});
+
 test('tab context uses the actual custom, untitled, virtual and modified diff URIs', async t => {
   const p = project(t);
   const h = await launch(t, p, fixture);

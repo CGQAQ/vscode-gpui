@@ -184,6 +184,7 @@ impl Workbench {
         }
         self.refresh_folder_tasks(cx);
         self.refresh_zen(cx);
+        self.outline.configure();
         self.names = tab_names::Names::read(&self.settings);
         self.navigation.read(&self.settings);
         self.frame.read(&self.settings);
@@ -317,6 +318,16 @@ impl Workbench {
                 "afterDelay" => self.auto_save_delay(doc) <= 1000,
                 _ => false,
             }
+    }
+
+    /// A timer saves this file in a moment.
+    pub(super) fn saves_soon(&self, ix: usize) -> bool {
+        let doc = self.model_index(ix).and_then(|ix| self.tabs[ix].doc());
+        doc.is_some_and(|doc| {
+            doc.path.is_some()
+                && self.auto_mode_of(doc) == "afterDelay"
+                && self.auto_save_delay(doc) <= 1000
+        })
     }
 
     /// Another program changed the file, and the settings do not allow

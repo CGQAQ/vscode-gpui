@@ -123,6 +123,14 @@ enum Name {
     Unicode(Vec<u16>),
 }
 
+/// Sorts any names the way that Explorer sorts files.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+pub struct NameKey(Name);
+
+pub fn name_key(name: &str) -> NameKey {
+    NameKey(Name::new(name, Letters::Default))
+}
+
 impl Name {
     fn new(text: &str, letters: Letters) -> Self {
         // Names that start with neither case keep their usual place on either

@@ -3,7 +3,7 @@
 pub mod nesting;
 mod order;
 pub use nesting::Nesting;
-pub use order::{Letters, Order};
+pub use order::{Letters, Order, name_key};
 
 use super::{Excludes, Project};
 use serde::{Deserialize, Serialize};
