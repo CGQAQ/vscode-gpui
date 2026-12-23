@@ -75,6 +75,8 @@ pub(super) struct DiffEditor {
     pub timeline_path: Option<std::path::PathBuf>,
     pub merge_labels: Option<(&'static str, &'static str)>,
     pub history: Option<Rc<super::local_history::Shown>>,
+    /// The file that could not be saved, because it has other changes.
+    pub conflict: Option<std::path::PathBuf>,
     pub partial: Option<super::source_control::PartialReview>,
     state: Rc<State>,
 }
@@ -208,6 +210,7 @@ impl DiffEditor {
             timeline_path: None,
             merge_labels: None,
             history: None,
+            conflict: None,
             partial: None,
             state: Rc::new(State {
                 viewport: Cell::new(None),
@@ -370,6 +373,7 @@ impl DiffEditor {
             .overflow_hidden()
             .bg(rgb(colors.editor))
             .children(self.history_bar(colors, key, cx))
+            .children(self.conflict_bar(colors, key, cx))
             .child(self.header(&model, style, key, place.is_some(), cx));
         let actionable = self.partial.is_some() && model.actionable();
         if actionable {

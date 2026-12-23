@@ -350,6 +350,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = notebook_cells_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_UNOPENED_PROBE").is_some() {
+        let launch = unopened_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_TAB_FOCUS_PROBE").is_some() {
         let launch = tab_focus_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1574,6 +1578,8 @@ mod tracking_probe;
 mod typing_probe;
 #[path = "smoke/typography.rs"]
 mod typography_probe;
+#[path = "smoke/unopened.rs"]
+mod unopened_probe;
 #[path = "smoke/versions.rs"]
 mod versions_probe;
 #[path = "smoke/view_containers.rs"]
@@ -2135,6 +2141,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_KEYS_PROBE").is_some() {
         notebook_cells_probe::exercise(&view, cx, &root, draw, key, click_count).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_UNOPENED_PROBE").is_some() {
+        unopened_probe::exercise(&view, cx, &root, draw, key, click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_TAB_FOCUS_PROBE").is_some() {

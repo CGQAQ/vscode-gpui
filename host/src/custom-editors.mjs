@@ -191,8 +191,9 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
     const defaults = matchesPath.filter(({ priority }) =>
       !['option', 'explicit'].includes(typeof priority === 'string' ? priority : priority?.textEditor));
     if (!viewType && !pick && defaults.length === 1) viewType = defaults[0].viewType;
-    if (pick || (!viewType && (defaults.length > 1 || (readError && matchesPath.length)))) {
+    if (pick || (!viewType && defaults.length > 1)) {
       const choices = [...matchesPath, textEditor];
+      if (pick && readError && choices.length === 1) return send({ type: 'noEditor', path, text: true });
       const response = await request({
         type: 'pick', placeholder: 'Select editor for ' + basename(path),
         items: choices.map(({ displayName, viewType }, handle) => ({
@@ -202,8 +203,11 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
       if (!response.ok) return;
       viewType = choices[response.value]?.viewType;
     }
+    // Native code shows what is wrong with a file that is no text, or the
+    // text that can be made of it.
+    if (readError && viewType === 'default') return send({ type: 'noEditor', path, text: true });
     if (!viewType && auto) {
-      if (readError) throw new Error(readError);
+      if (readError) send({ type: 'noEditor', path });
       return;
     }
     const [position, opts] = Array.isArray(options) ? options : [options?.position, options];
@@ -223,7 +227,10 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
     try {
       await activate('onCustomEditor:' + viewType);
       const provider = providers.get(viewType);
-      if (!provider) throw new Error('No custom editor registered for ' + viewType);
+      if (!provider) {
+        if (readError) send({ type: 'noEditor', path });
+        throw new Error('No custom editor registered for ' + viewType);
+      }
       if (restored && (!provider.binary || provider.owner !== restored.extension || viewType !== restored.viewType)) {
         throw new Error('A different custom editor owns this recovered draft');
       }

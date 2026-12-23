@@ -1,0 +1,528 @@
+//! The page in place of a file that can't be shown as text. It says why, and
+//! has buttons for what helps.
+use super::*;
+use std::io::Read as _;
+
+/// No text editor opens more than this.
+const MOST: u64 = 16 * 1024 * 1024;
+/// How much of a binary file is shown as text.
+const SHOWN: u64 = 1024 * 1024;
+const LIMIT: &str = "workbench.editorLargeFileConfirmation";
+const BINARY: &str = "workbench.editor.defaultBinaryEditor";
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Why {
+    Missing {
+        /// The name could be the name of a new file.
+        create: bool,
+    },
+    Folder {
+        /// It is part of the workspace.
+        inside: bool,
+    },
+    Large {
+        size: u64,
+        /// The user may open it anyway.
+        asks: bool,
+    },
+    Binary,
+    /// Text whose encoding isn't the expected one.
+    Encoding,
+    Failed(String),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Step {
+    Create,
+    NewWindow,
+    Reveal,
+    Anyway,
+    Limit,
+    Encoding,
+    Retry,
+    Logs,
+}
+
+pub(super) struct Page {
+    pub id: u64,
+    pub path: PathBuf,
+    pub title: String,
+    pub why: Why,
+    /// The file as text, which can't be changed.
+    pub editor: Option<Entity<EditorState>>,
+    /// Looks whether a missing file is there again.
+    _watch: Option<Task<()>>,
+}
+
+impl Page {
+    /// The file has another name now.
+    pub fn moved(&mut self, path: PathBuf) {
+        self.title = name(&path);
+        self.path = path;
+    }
+}
+
+/// An editor of an extension may still open the file.
+pub(super) struct Asked {
+    why: Why,
+    placement: host::Placement,
+    /// The editor that the settings name was asked too.
+    last: bool,
+}
+
+/// Sizes are written as VS Code writes them.
+fn size_text(bytes: u64) -> String {
+    let units = [(1 << 30, "GB"), (1 << 20, "MB"), (1 << 10, "KB")];
+    match units.into_iter().find(|(unit, _)| bytes >= *unit) {
+        Some((unit, name)) => format!("{:.2}{name}", bytes as f64 / unit as f64),
+        None => format!("{bytes}B"),
+    }
+}
+
+impl Why {
+    /// What keeps a file from being read at all. `limit` is in bytes.
+    fn before(path: &Path, limit: u64) -> Option<Self> {
+        let meta = match std::fs::metadata(path) {
+            Ok(meta) => meta,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                let name = path.file_name().and_then(|name| name.to_str());
+                let create =
+                    name.is_some_and(|name| workspace::operations::validate_name(name).is_ok());
+                return Some(Self::Missing { create });
+            }
+            Err(error) => return Some(Self::Failed(error.to_string())),
+        };
+        let size = meta.len();
+        if meta.is_dir() {
+            Some(Self::Folder { inside: false })
+        } else if size > MOST {
+            Some(Self::Large { size, asks: false })
+        } else {
+            (size > limit).then_some(Self::Large { size, asks: true })
+        }
+    }
+
+    /// Why a file that was read is no text.
+    fn after(path: &Path, error: &anyhow::Error) -> Self {
+        let unreadable = || Self::Failed(format!("{error:#}"));
+        if error.downcast_ref::<std::io::Error>().is_some() {
+            return unreadable();
+        }
+        match std::fs::File::open(path) {
+            Ok(file) => {
+                let mut bytes = vec![];
+                match file.take(MOST).read_to_end(&mut bytes) {
+                    Ok(_) if bytes.contains(&0) => Self::Binary,
+                    Ok(_) if std::str::from_utf8(&bytes).is_err() => Self::Encoding,
+                    _ => unreadable(),
+                }
+            }
+            Err(_) => unreadable(),
+        }
+    }
+
+    pub fn text(&self) -> String {
+        match self {
+            Self::Missing { .. } => {
+                "The editor could not be opened because the file was not found.".into()
+            }
+            Self::Folder { .. } => {
+                "The file is not displayed in the text editor because it is a directory.".into()
+            }
+            Self::Large { size, asks } => {
+                let size = size_text(*size);
+                let mut text = format!(
+                    "The file is not displayed in the text editor because it is very large ({size})."
+                );
+                if !asks {
+                    text.push_str(" The editor can show up to 16 MB.");
+                }
+                text
+            }
+            Self::Binary | Self::Encoding => {
+                "The file is not displayed in the text editor because it is either binary or uses an unsupported text encoding.".into()
+            }
+            Self::Failed(error) => {
+                format!("The editor could not be opened due to an unexpected error: {error}")
+            }
+        }
+    }
+
+    pub fn buttons(&self) -> Vec<(&'static str, Step)> {
+        match self {
+            Self::Missing { create: true } => vec![("Create File", Step::Create)],
+            Self::Missing { .. } => vec![],
+            Self::Folder { inside } => {
+                let mut buttons = vec![("Open Folder", Step::NewWindow)];
+                if *inside {
+                    buttons.push(("Reveal Folder", Step::Reveal));
+                }
+                buttons
+            }
+            Self::Large { asks: true, .. } => vec![
+                ("Open Anyway", Step::Anyway),
+                ("Configure Limit", Step::Limit),
+            ],
+            Self::Large { .. } => vec![],
+            Self::Binary => vec![("Open Anyway", Step::Anyway)],
+            Self::Encoding => vec![
+                ("Open Anyway", Step::Anyway),
+                ("Choose Encoding", Step::Encoding),
+            ],
+            Self::Failed(_) => vec![("Try Again", Step::Retry), ("Show Logs", Step::Logs)],
+        }
+    }
+
+    /// Extensions can have editors for files that aren't text, or that are
+    /// too large for the text editor.
+    fn asks_extensions(&self) -> bool {
+        matches!(self, Self::Large { .. } | Self::Binary | Self::Encoding)
+    }
+}
+
+/// Bytes that aren't text, as well as they can be shown.
+fn lossy(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes)
+        .replace("\r\n", "\n")
+        .replace('\0', "\u{2400}")
+}
+
+impl Workbench {
+    pub(super) fn unopened_index(&self, path: &Path) -> Option<usize> {
+        let shows = |tab: &Tab| matches!(tab, Tab::Unopened(page) if page.path == path);
+        self.tabs.iter().position(shows)
+    }
+
+    /// The size from which opening a file has to be confirmed.
+    fn large_file(&self, path: &Path) -> u64 {
+        let megabytes = self.settings.at(Some(path), LIMIT, "").as_f64();
+        (megabytes.unwrap_or(1024.).max(1.) * 1024. * 1024.) as u64
+    }
+
+    /// Read a file, or tell why it can't be shown as text.
+    pub(super) fn read_file(&self, path: &Path) -> Result<document::FileContents, Why> {
+        let limit = if self.unopened.anyway.as_deref() == Some(path) {
+            MOST
+        } else {
+            self.large_file(path)
+        };
+        if let Some(mut why) = Why::before(path, limit) {
+            if let Why::Folder { inside } = &mut why {
+                *inside = self.workspace.project.folder(path).is_some();
+            }
+            return Err(why);
+        }
+        let fallback = self.settings.default_encoding(Some(path)).encoding;
+        document::read_as(path, None, fallback).map_err(|error| Why::after(path, &error))
+    }
+
+    /// Show what keeps `path` from being opened. Extensions are asked first.
+    /// The result is the tab, or `NO_EDITOR` while the answer is open.
+    pub(super) fn cannot_open(
+        &mut self,
+        path: PathBuf,
+        why: Why,
+        placement: host::Placement,
+        ask: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> usize {
+        // Text that was opened anyway stays.
+        if let Some(ix) = self.unopened_index(&path)
+            && matches!(&self.tabs[ix], Tab::Unopened(page) if page.editor.is_some())
+        {
+            return self.place_tab(ix, placement, w, cx);
+        }
+        if ask && self.host.is_some() && why.asks_extensions() {
+            let error = format!("{} • {}", name(&path), why.text());
+            self.send(json!({"type":"openEditor","path":path,"auto":true,"readError":error}));
+            let asked = Asked {
+                why,
+                placement,
+                last: false,
+            };
+            self.unopened.asked.insert(path, asked);
+            return NO_EDITOR;
+        }
+        self.show_unopened(path, why, placement, w, cx)
+    }
+
+    /// No editor of an extension opened the file. `text` tells that the user
+    /// chose the text editor.
+    pub(super) fn no_editor(
+        &mut self,
+        path: &Path,
+        text: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if text {
+            return self.show_as_text(path, w, cx);
+        }
+        let Some(mut asked) = self.unopened.asked.remove(path) else {
+            return;
+        };
+        let wanted = self.settings.at(Some(path), BINARY, "").as_str();
+        match wanted.unwrap_or_default() {
+            "default" if asked.why == Why::Binary => {
+                self.show_unopened(path.to_owned(), asked.why, asked.placement, w, cx);
+                self.show_as_text(path, w, cx);
+            }
+            id if !id.is_empty() && asked.why == Why::Binary && !asked.last => {
+                let error = asked.why.text();
+                self.send(json!({"type":"openEditor","path":path,"viewType":id,
+                    "readError":error}));
+                asked.last = true;
+                self.unopened.asked.insert(path.to_owned(), asked);
+            }
+            _ => {
+                self.show_unopened(path.to_owned(), asked.why, asked.placement, w, cx);
+            }
+        }
+    }
+
+    fn show_unopened(
+        &mut self,
+        path: PathBuf,
+        why: Why,
+        placement: host::Placement,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> usize {
+        let watch = matches!(why, Why::Missing { .. }).then(|| watch(path.clone(), w, cx));
+        let ix = if let Some(ix) = self.unopened_index(&path) {
+            if let Tab::Unopened(page) = &mut self.tabs[ix] {
+                page.why = why;
+                page._watch = watch;
+            }
+            ix
+        } else {
+            self.unopened.last += 1;
+            self.tabs.push(Tab::Unopened(Box::new(Page {
+                id: self.unopened.last,
+                title: name(&path),
+                path,
+                why,
+                editor: None,
+                _watch: watch,
+            })));
+            self.tabs.len() - 1
+        };
+        self.place_tab(ix, placement, w, cx)
+    }
+
+    /// An editor opened the file.
+    pub(super) fn unopened_answered(&mut self, path: &Path) {
+        self.unopened.asked.remove(path);
+    }
+
+    /// The page of a file gives its place to the editor at the end of the
+    /// tabs.
+    pub(super) fn replace_unopened(&mut self, path: &Path, ix: usize) -> usize {
+        self.unopened_answered(path);
+        match self.unopened_index(path) {
+            Some(page) if ix + 1 == self.tabs.len() => {
+                self.tabs.swap_remove(page);
+                page
+            }
+            _ => ix,
+        }
+    }
+
+    fn show_as_text(&mut self, path: &Path, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(ix) = self.unopened_index(path) else {
+            return;
+        };
+        let mut bytes = vec![];
+        let read =
+            std::fs::File::open(path).and_then(|file| file.take(SHOWN).read_to_end(&mut bytes));
+        if let Err(error) = read {
+            return self.message("error", format!("{} • {error}", name(path)), cx);
+        }
+        let editor = cx.new(|cx| {
+            EditorState::new(w, cx)
+                .language("text")
+                .indent_guides(false)
+                .soft_wrap(self.wrap)
+                .default_value(lossy(&bytes))
+        });
+        if let Tab::Unopened(page) = &mut self.tabs[ix] {
+            page.editor = Some(editor);
+        }
+        self.activate(ix, w, cx);
+    }
+
+    pub(super) fn page_button(
+        &mut self,
+        id: u64,
+        step: Step,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let shows = |tab: &Tab| matches!(tab, Tab::Unopened(page) if page.id == id);
+        let Some(ix) = self.tabs.iter().position(shows) else {
+            return;
+        };
+        let Tab::Unopened(page) = &self.tabs[ix] else {
+            return;
+        };
+        let (path, why) = (page.path.clone(), page.why.clone());
+        self.groups.keep(ix);
+        match step {
+            Step::Create => {
+                if let Err(error) = self.create_missing(&path, w, cx) {
+                    self.message("error", format!("{error:#}"), cx);
+                }
+            }
+            Step::NewWindow => {
+                let project = workspace::Project::open(vec![path]);
+                self.open_project(project, windows::Place::New, w, cx);
+            }
+            Step::Reveal => self.file_command(file_commands::SHOW, Some(path), w, cx),
+            Step::Anyway if matches!(why, Why::Large { .. }) => {
+                self.unopened.anyway = Some(path.clone());
+                self.open_file(&path, None, w, cx);
+                self.unopened.anyway = None;
+            }
+            Step::Anyway if self.host.is_some() => self.send(json!({
+                "type":"openEditor", "path":path, "pick":true, "readError":why.text()
+            })),
+            Step::Anyway => self.show_as_text(&path, w, cx),
+            Step::Limit => self.show_settings(Some(LIMIT), w, cx),
+            Step::Encoding => {
+                self.pick(Picker::Encoding(encoding::Menu::open(path)), w, cx);
+            }
+            Step::Retry => {
+                self.open_file(&path, None, w, cx);
+            }
+            Step::Logs => self.show_bottom(Bottom::Output, w, cx),
+        }
+    }
+
+    fn create_missing(
+        &mut self,
+        path: &Path,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<()> {
+        if self.workspace.project.folder(path).is_some() {
+            return self.create_file(path, w, cx);
+        }
+        if let Some(folder) = path.parent() {
+            std::fs::create_dir_all(folder)?;
+        }
+        std::fs::File::create_new(path)?;
+        self.open_file(path, None, w, cx);
+        Ok(())
+    }
+}
+
+/// Open a missing file as soon as it is there.
+fn watch(path: PathBuf, w: &mut Window, cx: &mut Context<Workbench>) -> Task<()> {
+    cx.spawn_in(w, async move |this, cx| {
+        loop {
+            cx.background_executor()
+                .timer(Duration::from_millis(950))
+                .await;
+            let look = path.clone();
+            if cx.background_spawn(async move { look.exists() }).await {
+                break;
+            }
+        }
+        let _ = this.update_in(cx, |app, w, cx| {
+            let Some(ix) = app.unopened_index(&path) else {
+                return;
+            };
+            match app.read_file(&path) {
+                Ok(contents) => {
+                    let active = app.active;
+                    let doc = app.add_doc(Some(path.clone()), contents, w, cx);
+                    app.replace_unopened(&path, doc);
+                    app.start_script_host(w, cx);
+                    if active == ix {
+                        app.activate(ix, w, cx);
+                    } else {
+                        app.title(w);
+                    }
+                }
+                Err(why) => {
+                    if let Tab::Unopened(page) = &mut app.tabs[ix] {
+                        page.why = why;
+                    }
+                }
+            }
+            cx.notify();
+        });
+    })
+}
+
+#[derive(Default)]
+pub(super) struct State {
+    last: u64,
+    asked: BTreeMap<PathBuf, Asked>,
+    /// The large file that is being opened although it is large.
+    anyway: Option<PathBuf>,
+    #[cfg(feature = "smoke")]
+    pub buttons:
+        std::rc::Rc<std::cell::RefCell<BTreeMap<&'static str, gpui::Bounds<gpui::Pixels>>>>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn labels(why: &Why) -> Vec<&'static str> {
+        why.buttons().into_iter().map(|(text, _)| text).collect()
+    }
+
+    #[test]
+    fn a_page_names_the_reason_and_what_helps() {
+        let folder = tempfile::tempdir().unwrap();
+        let base = folder.path();
+        let limit = 2 * 1024 * 1024;
+        let missing = Why::before(&base.join("gone.txt"), limit).unwrap();
+        assert_eq!(missing, Why::Missing { create: true });
+        assert_eq!(labels(&missing), ["Create File"]);
+        let inside = Why::before(base, limit).unwrap();
+        assert_eq!(labels(&inside), ["Open Folder"]);
+        assert_eq!(
+            labels(&Why::Folder { inside: true }),
+            ["Open Folder", "Reveal Folder"]
+        );
+
+        let large = base.join("large.txt");
+        fs::write(&large, vec![b'a'; limit as usize]).unwrap();
+        assert_eq!(Why::before(&large, limit), None);
+        fs::write(&large, vec![b'a'; limit as usize + 1]).unwrap();
+        let why = Why::before(&large, limit).unwrap();
+        assert_eq!(labels(&why), ["Open Anyway", "Configure Limit"]);
+        assert!(why.text().ends_with("very large (2.00MB)."));
+        let why = Why::Large {
+            size: MOST + 1,
+            asks: false,
+        };
+        assert!(labels(&why).is_empty() && why.text().contains("16 MB"));
+    }
+
+    #[test]
+    fn bytes_that_are_no_text_are_told_from_other_encodings() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("a.bin");
+        let why = |bytes: &[u8]| {
+            fs::write(&path, bytes).unwrap();
+            let error = document::read(&path).err().unwrap();
+            Why::after(&path, &error)
+        };
+        assert_eq!(why(b"PK\x03\x00"), Why::Binary);
+        assert_eq!(why(b"caf\xe9"), Why::Encoding);
+        assert_eq!(lossy(b"a\0\r\ncaf\xe9"), "a\u{2400}\ncaf\u{fffd}");
+    }
+
+    #[test]
+    fn sizes_have_two_digits_after_the_point() {
+        assert_eq!(size_text(12), "12B");
+        assert_eq!(size_text(1536), "1.50KB");
+        assert_eq!(size_text(3 << 30), "3.00GB");
+    }
+}

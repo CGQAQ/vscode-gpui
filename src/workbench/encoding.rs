@@ -298,6 +298,7 @@ impl Workbench {
             }
         } else {
             let ix = self.add_doc(Some(path.clone()), saved, w, cx);
+            let ix = self.replace_unopened(&path, ix);
             if let Some(doc) = self.tabs[ix].doc_mut() {
                 doc.preloaded = placement.background;
             }

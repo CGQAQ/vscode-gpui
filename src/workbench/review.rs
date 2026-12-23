@@ -174,20 +174,26 @@ impl Workbench {
     }
 
     pub(super) fn compare_saved(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.compare_active(None, window, cx);
+        self.compare_active(None, false, window, cx);
+    }
+
+    /// Show the file next to the version that can't be saved over it.
+    pub(super) fn compare_conflict(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.compare_active(None, true, window, cx);
     }
 
     pub(super) fn compare_clipboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(text) = self.clipboard_text(cx) else {
             return self.message("info", "Copy some text to compare the file with.", cx);
         };
-        self.compare_active(Some(text), window, cx);
+        self.compare_active(Some(text), false, window, cx);
     }
 
     /// Compare the active file with other text, or with its saved version.
     fn compare_active(
         &mut self,
         other: Option<String>,
+        conflict: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -208,7 +214,13 @@ impl Workbench {
         } else {
             ("code-gpui-saved:", "Saved")
         };
-        let title = format!("{} ({side} ↔ Working)", doc.title);
+        let title = if conflict {
+            let name = &doc.title;
+            format!("{name} (in file) ↔ {name} (in Code GPUI) - Resolve save conflict")
+        } else {
+            format!("{} ({side} ↔ Working)", doc.title)
+        };
+        let settles = conflict.then(|| path.clone());
         let original = file.as_str().replacen("file:", scheme, 1);
         let version = doc.version;
         let encoding = doc.format();
@@ -238,6 +250,7 @@ impl Workbench {
                     Ok(prepared) => {
                         let mut editor = DiffEditor::new(title, original, file.into(), prepared);
                         editor.encoding = encoding;
+                        editor.conflict = settles;
                         this.show_diff(editor, Default::default(), window, cx);
                     }
                     Err(err) => this.message("error", err.to_string(), cx),

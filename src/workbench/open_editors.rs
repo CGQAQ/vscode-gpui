@@ -32,6 +32,7 @@ pub(super) struct OpenEditors {
     pub focus: FocusHandle,
     pub scroll: UniformListScrollHandle,
     pub selected: Option<Key>,
+    pub chosen: chosen_editors::Chosen,
     /// The editor and group that had the last word on the selection.
     active: Option<Key>,
     pub typed: type_ahead::TypeAhead,
@@ -45,6 +46,7 @@ impl OpenEditors {
             focus: cx.focus_handle().tab_stop(true),
             scroll: UniformListScrollHandle::new(),
             selected: None,
+            chosen: Default::default(),
             active: None,
             typed: Default::default(),
             #[cfg(feature = "smoke")]
@@ -141,6 +143,7 @@ impl Workbench {
             return;
         }
         self.open_editors.selected = Some(active.clone());
+        self.open_editors.chosen.clear();
         self.open_editors.active = Some(active);
         self.reveal_open_row();
     }
@@ -187,6 +190,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         self.open_editors.selected = Some(key.clone());
+        self.open_editors.chosen.clear();
         cx.notify();
         let Some(Row::Editor { ix, .. }) = self.row_of(key) else {
             return;
@@ -230,7 +234,12 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         self.open_editors.selected = Some(key.clone());
+        w.focus(&self.open_editors.focus, cx);
         cx.notify();
+        if let Some(editors) = self.chosen_editors(w).filter(|editors| editors.len() > 1) {
+            return self.chosen_menu(&editors).show(position, w, cx);
+        }
+        self.open_editors.chosen.clear();
         match key {
             Key::Group(id) => NativeMenu::new()
                 .menu(
@@ -330,6 +339,23 @@ impl Workbench {
         let at = current.unwrap_or(0);
         let key = event.keystroke.key.as_str();
         let mods = event.keystroke.modifiers;
+        if mods.secondary(cx) && !mods.shift && !mods.alt && key == "a" {
+            self.choose_all_editors(cx);
+            return true;
+        }
+        let extends = mods.shift && !mods.alt && !mods.control && !mods.platform;
+        if extends && matches!(key, "up" | "down") {
+            let next = if key == "up" {
+                at.saturating_sub(1)
+            } else {
+                (at + 1).min(last)
+            };
+            if let Some(row) = rows.get(next) {
+                self.choose_editor_row(&self.row_key(*row), true, w, cx);
+                self.reveal_open_row();
+            }
+            return true;
+        }
         let next = match key {
             "enter" if !mods.shift && !mods.alt => {
                 if let Some(row) = current {
@@ -374,6 +400,7 @@ impl Workbench {
         };
         if let Some(row) = rows.get(next) {
             self.open_editors.selected = Some(self.row_key(*row));
+            self.open_editors.chosen.clear();
             self.reveal_open_row();
         }
         true

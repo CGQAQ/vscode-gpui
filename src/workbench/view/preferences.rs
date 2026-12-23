@@ -164,6 +164,24 @@ const SETTINGS: &[Setting] = &[
         values: &["askUser", "overwriteFileOnDisk"],
     },
     Setting {
+        key: "files.restoreUndoStack",
+        title: "Files · Restore Undo Stack",
+        help: "Keep the undo steps of a file for when you open it again.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "workbench.editorLargeFileConfirmation",
+        title: "Workbench · Editor Large File Confirmation",
+        help: "Ask before opening files larger than this many MB. The editor itself opens files up to 16 MB.",
+        values: &["1024", "1", "4", "8"],
+    },
+    Setting {
+        key: "workbench.editor.defaultBinaryEditor",
+        title: "Workbench · Editor: Default Binary Editor",
+        help: "The editor for files that are not text, by its ID. Use default for the text editor. Leave it empty to choose each time.",
+        values: &[],
+    },
+    Setting {
         key: "files.readonlyInclude",
         title: "Files · Readonly Include",
         help: "Open matching files as read-only. Patterns are relative to the workspace folder unless they are absolute.",
@@ -222,6 +240,18 @@ const SETTINGS: &[Setting] = &[
         title: "Explorer · Auto Reveal Exclude",
         help: "Files that match these patterns are not selected when you open them.",
         values: &[],
+    },
+    Setting {
+        key: "explorer.decorations.colors",
+        title: "Explorer · Decorations: Colors",
+        help: "Color the names of changed files, and of those that extensions mark.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "explorer.decorations.badges",
+        title: "Explorer · Decorations: Badges",
+        help: "Show the letters of changed files, and the badges of extensions, beside file names.",
+        values: &["true", "false"],
     },
     Setting {
         key: "explorer.compactFolders",

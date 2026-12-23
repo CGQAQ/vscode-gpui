@@ -127,18 +127,43 @@ impl Workbench {
             self.revert_virtual(doc, window, cx);
             return;
         }
-        let Some(probe) = self
-            .tabs
-            .get(self.active)
-            .and_then(Tab::doc)
-            .and_then(Probe::new)
-        else {
-            return;
+        self.revert_tabs(vec![self.active], window, cx);
+    }
+
+    /// The files of these tabs, each once, and how many have changes.
+    fn reverted(&self, tabs: &[usize]) -> (Vec<Probe>, usize) {
+        let models: std::collections::BTreeSet<_> = (tabs.iter())
+            .filter_map(|ix| self.model_index(*ix))
+            .collect();
+        let probes: Vec<_> = (models.into_iter())
+            .filter_map(|ix| self.tabs[ix].doc().and_then(Probe::new))
+            .collect();
+        let dirty = probes.iter().filter(|probe| probe.dirty).count();
+        (probes, dirty)
+    }
+
+    /// Bring files back to what is on disk. Unsaved changes are lost, so this
+    /// asks first.
+    pub(super) fn revert_tabs(
+        &self,
+        tabs: Vec<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (probes, dirty) = self.reverted(&tabs);
+        let title = match probes
+            .iter()
+            .filter(|probe| probe.dirty)
+            .collect::<Vec<_>>()[..]
+        {
+            [] => String::new(),
+            [probe] => format!("Revert {} to the version on disk?", name(&probe.path)),
+            _ => format!("Revert {dirty} files to the versions on disk?"),
         };
-        let prompt = probe.dirty.then(|| {
+        let prompt = (dirty > 0).then(|| {
             window.prompt(
                 PromptLevel::Warning,
-                &format!("Revert {} to the version on disk?", name(&probe.path)),
+                &title,
                 Some("Your unsaved changes will be discarded."),
                 &["Cancel", "Revert"],
                 cx,
@@ -150,16 +175,31 @@ impl Workbench {
             {
                 return;
             }
-            let fallback = probe.saved.format().fallback();
-            let path = probe.path.clone();
-            let result = cx
-                .background_spawn(async move { document::read_as(&path, None, fallback) })
-                .await;
-            let _ = this.update_in(cx, |app, w, cx| {
-                app.finish_reload(probe, result, true, w, cx)
-            });
+            let _ = this.update_in(cx, |app, w, cx| app.read_again(probes, w, cx));
         })
         .detach();
+    }
+
+    /// The same without a question, when the user has already answered one.
+    pub(super) fn revert_now(&self, tabs: Vec<usize>, window: &mut Window, cx: &mut Context<Self>) {
+        let (probes, _) = self.reverted(&tabs);
+        self.read_again(probes, window, cx);
+    }
+
+    fn read_again(&self, probes: Vec<Probe>, window: &mut Window, cx: &mut Context<Self>) {
+        for probe in probes {
+            cx.spawn_in(window, async move |this, cx| {
+                let fallback = probe.saved.format().fallback();
+                let path = probe.path.clone();
+                let result = cx
+                    .background_spawn(async move { document::read_as(&path, None, fallback) })
+                    .await;
+                let _ = this.update_in(cx, |app, w, cx| {
+                    app.finish_reload(probe, result, true, w, cx)
+                });
+            })
+            .detach();
+        }
     }
 
     fn finish_reload(

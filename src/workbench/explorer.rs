@@ -601,6 +601,22 @@ impl Workbench {
         self.begin_file_operation(operation, w, cx)
     }
 
+    /// Make an empty file of the workspace, which then opens.
+    pub(super) fn create_file(
+        &mut self,
+        path: &Path,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        let operation = Operation {
+            path: path.to_owned(),
+            folder: false,
+            kind: Kind::Create,
+            origin: Origin::User,
+        };
+        self.begin_file_operation(operation, w, cx)
+    }
+
     #[cfg(feature = "smoke")]
     pub(super) fn exercise_rename(
         &mut self,
@@ -838,6 +854,7 @@ impl Workbench {
             !self
                 .tabs
                 .iter()
+                .filter(|t| !matches!(t, Tab::Unopened(_)))
                 .any(|t| entry_path(t).is_some_and(|p| p.starts_with(destination))),
             "An editor at the destination is already open."
         );
@@ -929,6 +946,11 @@ impl Workbench {
         if let Some(new) = new {
             let mut moved = Vec::new();
             for (ix, tab) in self.tabs.iter_mut().enumerate() {
+                if let Tab::Unopened(page) = tab
+                    && page.path.starts_with(old)
+                {
+                    page.moved(remap(&page.path, old, new));
+                }
                 let Tab::Doc(doc) = tab else { continue };
                 let Some(path) = doc.path.as_ref().filter(|p| p.starts_with(old)) else {
                     continue;

@@ -53,14 +53,17 @@ pub(super) fn prepare(root: &Path, launch: &mut Launch) {
 
 /// The answers to the questions, in the order in which they are asked.
 pub(super) fn answer(n: usize, text: &str) -> usize {
+    let conflict = "Failed to save 'a.txt': The content of the file is newer.";
     let (question, answer) = [
-        ("a.txt changed on disk. Overwrite it with your version?", 1),
-        ("a.txt changed on disk. Overwrite it with your version?", 0),
-        ("a.txt changed on disk. Overwrite it with your version?", 2),
+        (conflict, 1),
+        (conflict, 0),
+        (conflict, 2),
+        (conflict, 1),
         (
             "locked.txt is a read-only file. Make it writeable and save?",
             2,
         ),
+        ("Revert 2 files to the versions on disk?", 1),
     ][n];
     assert_eq!(text, question);
     answer
@@ -153,21 +156,43 @@ pub(super) async fn run(
 
     // Another program changes the file. Compare, cancel, then overwrite.
     edit(cx, &editor, "mine\n");
-    fs::write(&a, "theirs\n").unwrap();
+    fs::write(&a, "early\n").unwrap();
     key(cx, "cmd-s");
     prompts!(1);
     wait_until!(view, cx, |app: &Workbench, _: &App| matches!(
-        app.tabs.get(app.active), Some(Tab::Diff(diff, _)) if diff.title.contains("Saved")
+        app.tabs.get(app.active), Some(Tab::Diff(diff, _)) if diff.title.ends_with("Resolve save conflict")
     ));
     draw(cx, "saving-conflict");
-    command(cx, "close");
-    open(cx, &a);
+    key(cx, "cmd-s");
+    view.read_with(cx, |app, _| {
+        let text = &app.toast.as_ref().unwrap().1;
+        assert_eq!(text, saving::conflict::HELP);
+    });
+    // The version in the file wins, and the comparison closes.
+    command(cx, saving::conflict::DISCARD);
+    wait_until!(view, cx, |app: &Workbench, _: &App| {
+        let diffs = app.tabs.iter().filter(|tab| matches!(tab, Tab::Diff(..)));
+        diffs.count() == 0 && active(app) == ("early\n".into(), false)
+    });
+    edit(cx, &editor, "mine\n");
+    fs::write(&a, "theirs\n").unwrap();
     key(cx, "cmd-s");
     prompts!(2);
     assert_eq!(fs::read_to_string(&a).unwrap(), "theirs\n");
     key(cx, "cmd-s");
     prompts!(3);
     saved!(&a, "mine\n");
+    // This time the version of the editor wins.
+    edit(cx, &editor, "mine too\n");
+    fs::write(&a, "newer\n").unwrap();
+    key(cx, "cmd-s");
+    prompts!(4);
+    wait_until!(view, cx, |app: &Workbench, _: &App| app
+        .active_conflict()
+        .is_some());
+    command(cx, saving::conflict::ACCEPT);
+    saved!(&a, "mine too\n");
+    view.read_with(cx, |app, _| assert_eq!(app.active_path(), Some(&*a)));
     // Local History has the version that was replaced.
     let versions = view.read_with(cx, |app, _| {
         app.history_texts(&a).unwrap_or_else(|err| panic!("{err}"))
@@ -286,7 +311,7 @@ pub(super) async fn run(
     let editor = open(cx, &locked);
     edit(cx, &editor, "changed\n");
     key(cx, "cmd-s");
-    prompts!(4);
+    prompts!(5);
     saved!(&locked, "changed\n");
     assert!(!fs::metadata(&locked).unwrap().permissions().readonly());
     set_readonly(&locked, true);
@@ -347,7 +372,65 @@ pub(super) async fn run(
     edit(cx, &editor, "last  ");
     command(cx, saving::commands::GROUP);
     saved!(&b, "last\n");
+
+    // Open Editors saves and reverts the chosen files, and leaves the others.
+    command(cx, open_editors::FOCUS);
+    let files = [&a, &b, &locked];
+    let editors = files.map(|path| open(cx, path));
+    for (editor, text) in editors.iter().zip(["x\n", "y\n", "z\n"]) {
+        edit(cx, editor, text);
+    }
+    command(cx, open_editors::FOCUS);
+    draw(cx, "");
+    let choose = |cx: &mut AsyncApp, paths: [&Path; 2]| {
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.open_editors.chosen.clear();
+                app.open_editors.selected = None;
+                for path in paths {
+                    let ix = app.index(path).unwrap();
+                    let group = app.groups.group_of(ix).unwrap();
+                    let row = app.row_key(open_editors::Row::Editor { group, ix });
+                    app.choose_editor_row(&row, false, w, cx);
+                }
+            })
+            .unwrap();
+    };
+    choose(cx, [&a, &b]);
+    draw(cx, "saving-chosen");
+    key(cx, "cmd-s");
+    saved!(&a, "x\n");
+    saved!(&b, "y\n");
+    view.read_with(cx, |app, _| {
+        assert!(app.tabs[app.index(&locked).unwrap()].dirty());
+    });
+    edit(cx, &editors[1], "lost\n");
+    choose(cx, [&b, &locked]);
+    command(cx, "revert");
+    prompts!(6);
+    saved!(&b, "y\n");
+    saved!(&locked, "changed\n");
+
+    // The marks of source control can be hidden.
+    for (settings, picture) in [
+        (
+            r#", "explorer.decorations.badges": false"#,
+            "saving-no-badges",
+        ),
+        (
+            r#", "explorer.decorations.colors": false"#,
+            "saving-no-colors",
+        ),
+    ] {
+        configure(root, settings);
+        let key = settings.split('"').nth(1).unwrap().to_owned();
+        wait_until!(view, cx, |app: &Workbench, _: &App| app
+            .settings
+            .get(&key, "")
+            == false);
+        draw(cx, picture);
+    }
     println!(
-        "Verified save steps, modified lines, conflicts, write-protected and read-only files, Auto Save conditions, and the save and compare commands."
+        "Verified save steps, modified lines, conflicts, write-protected and read-only files, Auto Save conditions, chosen editors, and the save and compare commands."
     );
 }

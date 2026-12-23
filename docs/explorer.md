@@ -6,6 +6,8 @@ Shortcuts are for Windows unless noted. The settings below are also in Settings.
 
 A folder that contains only one other folder shares its row, for example `java\com\acme`. Click a part of the row to choose that folder, or use the left and right arrow keys. Set `explorer.compactFolders` to `false` to give every folder its own row.
 
+Changed files have a color and a letter from source control, and extensions can add their own. Set `explorer.decorations.colors` or `explorer.decorations.badges` to `false` to hide either.
+
 `explorer.sortOrder` decides what comes first:
 
 | Value | Order |
@@ -66,6 +68,8 @@ The buttons in a header appear while you point at the view or use it with the ke
 
 - Click a row to go to that editor, or double-click it to keep a preview open. Middle-click closes it.
 - Move over a group to save or close all of its editors.
+- Hold Ctrl (⌘ on macOS) and click to choose several editors, or Shift for all in between. Shift+Up and Shift+Down do the same, and Ctrl+A chooses all. Save, **Revert File**, **Copy Path** and Close then work on all of them, also from the menu. With two files, the menu compares them.
+- Hold Alt and click to open an editor to the side.
 - Drag rows to move editors within a group or to another one.
 - The number in the header counts the unsaved editors. Click it to go to the next one.
 

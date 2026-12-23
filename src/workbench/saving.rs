@@ -4,6 +4,7 @@ use super::*;
 use settings::Settings;
 use std::collections::BTreeSet;
 pub(super) mod commands;
+pub(super) mod conflict;
 mod tidy;
 mod workspace_save;
 
@@ -721,7 +722,7 @@ impl Workbench {
             self.reply(id, result.is_ok(), Value::Null);
         }
         match (result, reason) {
-            (Err(err), _) => self.message("error", err.to_string(), cx),
+            (Err(err), _) => self.ask_failed(ix, reason, err, w, cx),
             (Ok(()), Reason::Close | Reason::SavedAs { close: true }) => self.remove(ix, w, cx),
             _ => {}
         }
@@ -757,42 +758,6 @@ impl Workbench {
                             .as_deref()
                             .map_or(Ok(()), document::unlock)
                             .and_then(|()| app.save(ix, None, w, cx));
-                        app.wrote(ix, reason, result, w, cx);
-                    }
-                    _ => {}
-                }
-            });
-        })
-        .detach();
-    }
-
-    fn ask_conflict(&mut self, ix: usize, reason: Reason, w: &mut Window, cx: &mut Context<Self>) {
-        let doc = self.tabs[ix].doc().unwrap();
-        let (editor, version) = (doc.editor.clone(), doc.version);
-        let ask = w.prompt(
-            PromptLevel::Warning,
-            &format!(
-                "{} changed on disk. Overwrite it with your version?",
-                doc.title
-            ),
-            Some("Compare the two versions first, or cancel and use Save As to keep both."),
-            &["Cancel", "Compare", "Overwrite"],
-            cx,
-        );
-        cx.spawn_in(w, async move |this, cx| {
-            let answer = ask.await;
-            let _ = this.update_in(cx, |app, w, cx| {
-                let Some(ix) = app.editor_index(&editor) else {
-                    return;
-                };
-                match answer {
-                    Ok(1) => {
-                        app.activate(ix, w, cx);
-                        app.compare_saved(w, cx);
-                    }
-                    // The answer was about the text that was shown.
-                    Ok(2) if app.tabs[ix].doc().is_some_and(|doc| doc.version == version) => {
-                        let result = app.save_over(ix, None, document::Existing::Anything, w, cx);
                         app.wrote(ix, reason, result, w, cx);
                     }
                     _ => {}

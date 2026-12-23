@@ -32,6 +32,7 @@ impl Tab {
         match self {
             Self::Custom(editor) => Some(&editor.path),
             Self::Linked(view) => view.path.as_deref(),
+            Self::Unopened(page) => Some(&page.path),
             _ => self.doc()?.path.as_deref(),
         }
     }
@@ -181,7 +182,10 @@ impl Workbench {
             self.send(json!({"type":"dispose","id":pane.id}));
             return;
         }
-        let index = ix.unwrap_or(self.tabs.len());
+        // The page in place of a file gives way to an editor for it.
+        let page = self.unopened_index(&path).filter(|_| ix.is_none());
+        self.unopened_answered(&path);
+        let index = ix.or(page).unwrap_or(self.tabs.len());
         self.groups.keep(index);
         let foreground = !custom.auto || ix.is_none() || self.active == index;
         let mut document = None;
@@ -193,6 +197,8 @@ impl Workbench {
             } else {
                 document = Some(doc);
             }
+        } else if page.is_some() {
+            self.tabs.remove(index);
         }
         configure(&pane);
         self.tabs.insert(

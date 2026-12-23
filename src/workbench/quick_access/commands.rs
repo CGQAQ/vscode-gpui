@@ -180,6 +180,7 @@ impl Workbench {
             || !self.merge_available(id)
             || !self.comparison_available(id)
             || !self.problem_command_listed(id)
+            || (saving::conflict::handles(id) && self.active_conflict().is_none())
             || !self.sizing_available(id)
             || !self.layout_available(id)
             || (notebook::handles(id) && !matches!(tab, Some(Tab::Notebook(_))))

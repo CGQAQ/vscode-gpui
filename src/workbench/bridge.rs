@@ -1370,6 +1370,7 @@ impl Workbench {
                     self.message("warn", format!("Could not clear missing custom editor backup. {e}"), cx);
                 }
             }
+            Event::NoEditor { path, text } => self.no_editor(&path, text, window, cx),
             Event::CustomBackup { request_id, id, revision, draft } => {
                 let result = self.checkpoint_custom(&id, revision, *draft);
                 let ok = matches!(result, Ok(true));

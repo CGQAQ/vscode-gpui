@@ -6,9 +6,9 @@ impl Workbench {
         self.tabs.get(self.active)?.doc()?.path.as_deref()
     }
     pub(super) fn index(&self, path: &Path) -> Option<usize> {
-        self.tabs
-            .iter()
-            .position(|tab| !matches!(tab, Tab::Linked(_)) && tab.path() == Some(path))
+        self.tabs.iter().position(|tab| {
+            !matches!(tab, Tab::Linked(_) | Tab::Unopened(_)) && tab.path() == Some(path)
+        })
     }
     // A late reply for a closed view must never target a different editor
     // that happens to have the same file open.
@@ -104,6 +104,12 @@ impl Workbench {
             self.terminals.panel_focused = false;
         }
         self.sync_terminal_selection();
+        if let Some(Tab::Unopened(page)) = self.tabs.get(self.active)
+            && !matches!(page.why, unopened::Why::Missing { .. })
+        {
+            let path = page.path.clone();
+            self.reveal_active(&path);
+        }
         if let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc)
             && let Some(path) = &doc.path
         {
@@ -257,20 +263,26 @@ impl Workbench {
         let ix = if let Some(ix) = existing {
             ix
         } else {
-            let fallback = self.settings.default_encoding(Some(&path)).encoding;
-            let contents = match document::read_as(&path, None, fallback) {
-                Ok(content) => content,
-                Err(err) if try_custom => {
-                    self.send(json!({"type":"openEditor","path":path,"auto":true,
-                        "readError":format!("{} • {err}", name(&path))}));
-                    return Some(NO_EDITOR);
+            let contents = if auto || position.is_some() {
+                match self.read_file(&path) {
+                    Ok(contents) => contents,
+                    Err(why) => {
+                        return Some(self.cannot_open(path, why, placement, auto, window, cx));
+                    }
                 }
-                Err(err) => {
-                    self.message("error", format!("{} • {err}", name(&path)), cx);
-                    return None;
+            } else {
+                // The caller needs the text, and a page can't give it.
+                let fallback = self.settings.default_encoding(Some(&path)).encoding;
+                match document::read_as(&path, None, fallback) {
+                    Ok(contents) => contents,
+                    Err(err) => {
+                        self.message("error", format!("{} • {err}", name(&path)), cx);
+                        return None;
+                    }
                 }
             };
-            self.add_doc(Some(path.clone()), contents, window, cx)
+            let ix = self.add_doc(Some(path.clone()), contents, window, cx);
+            self.replace_unopened(&path, ix)
         };
         let mut view = ix;
         let mut added = false;
@@ -395,16 +407,29 @@ impl Workbench {
         let cursor_style = self.settings.cursor_style(path.as_deref(), lang);
         let indent_defaults = self.settings.indentation(path.as_deref(), lang);
         let indent = indent_defaults.resolve(&text);
-        let editor = cx.new(|cx| {
-            EditorState::new(window, cx)
-                .language(document::highlighter(lang))
-                .indent_guides(false)
-                .auto_close(false)
-                .searchable(false)
-                .soft_wrap(self.wrap)
-                .tab_size(indent.editor())
-                .default_value(text.clone())
-        });
+        let kept = path
+            .as_deref()
+            .and_then(|path| self.take_undo(path, &saved, cx));
+        let (editor, eol_history) = if let Some((editor, eol_history)) = kept {
+            editor.update(cx, |state, cx| {
+                state.set_highlighter(document::highlighter(lang).to_owned(), cx);
+                state.set_soft_wrap(self.wrap, window, cx);
+                state.set_tab_size(indent.editor(), cx);
+            });
+            (editor, eol_history)
+        } else {
+            let editor = cx.new(|cx| {
+                EditorState::new(window, cx)
+                    .language(document::highlighter(lang))
+                    .indent_guides(false)
+                    .auto_close(false)
+                    .searchable(false)
+                    .soft_wrap(self.wrap)
+                    .tab_size(indent.editor())
+                    .default_value(text.clone())
+            });
+            (editor, Default::default())
+        };
         self.attach_language(&editor, cx);
         self.attach_layers(&editor, cx);
         let icons = self.settings.has_icon_column(path.as_deref(), lang);
@@ -570,7 +595,7 @@ impl Workbench {
             default_cursor_style: cursor_style,
             output_encoding: None,
             crlf: saved.crlf,
-            eol_history: Default::default(),
+            eol_history,
             saved,
             disk_warning: false,
             readonly: None,
@@ -867,6 +892,9 @@ impl Workbench {
         if !save_as && self.active_merge().is_some() {
             return self.merge_command(source_control::merge::ACCEPT, window, cx);
         }
+        if !save_as && self.active_conflict().is_some() {
+            return self.message("info", saving::conflict::HELP, cx);
+        }
         if let Some(Tab::Search(page)) = self.tabs.get(self.active) {
             if save_as || page.path().is_none() {
                 self.prompt_search_file(self.active, window, cx);
@@ -1072,6 +1100,9 @@ impl Workbench {
             }
             self.layers.cancel(path, self.host.as_ref());
             self.send(json!({"type":"close","path":path}));
+        }
+        if let Tab::Doc(doc) = tab {
+            self.keep_undo(*doc, window, cx);
         }
         self.groups.removed(ix)
     }

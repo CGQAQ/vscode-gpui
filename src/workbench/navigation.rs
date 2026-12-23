@@ -132,6 +132,7 @@ impl Tab {
             Self::Custom(editor) => Some(&editor.path),
             Self::Notebook(book) => book.path.as_deref(),
             Self::Search(page) => page.path(),
+            Self::Unopened(page) => Some(&page.path),
             _ => None,
         }
     }

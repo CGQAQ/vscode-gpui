@@ -137,6 +137,10 @@ impl Workbench {
     }
 
     fn chosen_files(&self, w: &Window) -> Vec<PathBuf> {
+        if let Some(editors) = self.chosen_editors(w) {
+            let paths = editors.iter().filter_map(|ix| self.tabs[*ix].path());
+            return paths.map(Path::to_owned).collect();
+        }
         if !self.explorer.focus.is_focused(w) || self.workspace.project.is_empty() {
             return self.editor_file().into_iter().collect();
         }

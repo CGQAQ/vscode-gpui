@@ -325,6 +325,7 @@ export async function setup(workspace, roots, report) {
   const explorer = {
     'autoReveal': true, 'autoRevealExclude': { '**/node_modules': true, '**/bower_components': true },
     'compactFolders': true, 'sortOrder': 'default', 'sortOrderLexicographicOptions': 'default',
+    'decorations.colors': true, 'decorations.badges': true,
     'sortOrderReverse': false, 'expandSingleFolderWorkspaces': true, 'enableDragAndDrop': true,
     'confirmDragAndDrop': true, 'confirmDelete': true, 'confirmPasteNative': true,
     'openEditors.visible': 9, 'openEditors.minVisible': 0, 'openEditors.sortOrder': 'editorOrder',
@@ -549,6 +550,8 @@ export async function setup(workspace, roots, report) {
     'files.trimTrailingWhitespaceInRegexAndStrings': true, 'files.insertFinalNewline': false,
     'files.trimFinalNewlines': false, 'files.saveConflictResolution': 'askUser', 'files.readonlyInclude': {},
     'files.readonlyExclude': {}, 'files.readonlyFromPermissions': false, 'editor.formatOnSave': false,
+    'files.restoreUndoStack': true, 'workbench.editorLargeFileConfirmation': 1024,
+    'workbench.editor.defaultBinaryEditor': '',
     'editor.formatOnSaveMode': 'file', 'editor.codeActionsOnSave': {},
   };
   Object.assign(defaults, saving);

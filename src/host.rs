@@ -1619,6 +1619,13 @@ pub enum Event {
         path: PathBuf,
         revision: u64,
     },
+    /// Extensions have no editor for a file that isn't text. `text` tells
+    /// that the user chose the text editor.
+    NoEditor {
+        path: PathBuf,
+        #[serde(default)]
+        text: bool,
+    },
     CustomState {
         id: String,
         revision: u64,

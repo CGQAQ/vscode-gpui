@@ -127,11 +127,13 @@ impl Workbench {
             .rev()
             .find(|change| change.path == path)
             .map(|change| change.status.as_str());
-        let color = match status {
+        let shows = |key| self.settings.at(Some(&path), key, "") != false;
+        let color = match status.filter(|_| shows("explorer.decorations.colors")) {
             Some("U" | "A") => 0x73c991,
             Some(_) => colors.modified,
             _ => colors.sidebar_text,
         };
+        let badge = status.filter(|_| shows("explorer.decorations.badges"));
         let folder = if entry.is_dir {
             path.clone()
         } else {
@@ -209,7 +211,7 @@ impl Workbench {
             })
             .when(entry.is_dir, |s| s.children(self.found_badge(&path, cx)))
             .map(|s| self.decorate_file_row(s, &path, "explorer", cx))
-            .when_some(status, |s, text| {
+            .when_some(badge, |s, text| {
                 s.child(label(text.to_string()).text_color(rgb(color)))
             })
             .on_mouse_down(

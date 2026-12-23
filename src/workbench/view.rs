@@ -58,6 +58,7 @@ mod timeline_actions;
 mod timeline_view;
 mod tree_actions;
 mod tree_drag;
+mod unopened_view;
 pub(super) mod viewport;
 #[cfg(feature = "smoke")]
 pub(super) use search::Link as SearchLink;
@@ -1011,6 +1012,10 @@ impl Workbench {
                 doc.language(),
                 cx,
             ),
+            Tab::Unopened(page) => {
+                let language = document::language(&page.path);
+                self.file_icons.file(&page.path, language, cx)
+            }
         }
     }
 
@@ -1414,6 +1419,7 @@ impl Workbench {
             Tab::Settings(page) => area.child(self.preferences_view(page, cx)),
             Tab::Shortcuts(page) => area.child(self.shortcuts_view(page, width, cx)),
             Tab::Extension(page) => area.child(self.extension_view(page, cx)),
+            Tab::Unopened(page) => area.child(self.unopened_view(page, cx)),
             Tab::Custom(editor) => {
                 let Some(nav) = editor.navigation.as_ref() else {
                     return area.child(editor.view(cx));

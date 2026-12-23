@@ -117,7 +117,8 @@ impl Workbench {
             return None;
         }
         let key = self.row_key(row);
-        let selected = self.open_editors.selected.as_ref() == Some(&key);
+        let selected = self.open_editors.selected.as_ref() == Some(&key)
+            || self.open_editors.chosen.keys.contains(&key);
         let menu = key.clone();
         let clicked = key.clone();
         let base = list_row(index, selected, colors)
@@ -134,7 +135,11 @@ impl Workbench {
                 }),
             )
             .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
-                let side = event.modifiers().secondary(cx) || event.modifiers().alt;
+                let mods = event.modifiers();
+                if mods.secondary(cx) || mods.shift {
+                    return app.choose_editor_row(&clicked, mods.shift, w, cx);
+                }
+                let side = mods.alt;
                 let twice = event.click_count() == 2;
                 if !app.click_opens(event) {
                     app.open_editors.selected = Some(clicked.clone());

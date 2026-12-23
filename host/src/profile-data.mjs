@@ -65,7 +65,7 @@ const toggles = new Set([
   'files.enableTrash', 'explorer.compactFolders', 'explorer.sortOrderReverse', 'explorer.fileNesting.enabled',
   'explorer.fileNesting.expand', 'explorer.expandSingleFolderWorkspaces', 'explorer.enableDragAndDrop',
   'explorer.confirmDragAndDrop', 'explorer.confirmDelete', 'explorer.confirmPasteNative', 'explorer.autoOpenDroppedFile',
-  'explorer.enableUndo',
+  'explorer.enableUndo', 'explorer.decorations.colors', 'explorer.decorations.badges', 'files.restoreUndoStack',
   'scm.compactFolders', 'scm.autoReveal', 'scm.alwaysShowActions', 'scm.alwaysShowRepositories', 'scm.showActionButton',
   'editor.suggestOnTriggerCharacters', 'editor.acceptSuggestionOnCommitCharacter', 'editor.parameterHints.enabled',
   'editor.parameterHints.cycle', 'editor.inlineSuggest.suppressSuggestions', 'editor.suggest.filterGraceful',
@@ -127,6 +127,7 @@ const ranges = new Map([
   ['diffEditor.maxFileSize', [0, 2147483647]],
   ['workbench.localHistory.maxFileSize', [1, 2147483647]], ['workbench.localHistory.maxFileEntries', [0, 2147483647]],
   ['workbench.localHistory.mergeWindow', [1, 2147483647]],
+  ['workbench.editorLargeFileConfirmation', [1, 1048576]],
   ...['contextLineCount', 'minimumLineCount', 'revealLineCount'].map(name =>
     ['diffEditor.hideUnchangedRegions.' + name, [1, 2147483647]]),
   ['editor.hover.delay', [0, 10000]], ['editor.hover.hidingDelay', [0, 600000]],

@@ -250,6 +250,50 @@ impl DiffEditor {
         Some(crate::workbench::local_history::bar(shown, key, colors, cx))
     }
 
+    /// How to settle the save conflict that this comparison shows.
+    pub(super) fn conflict_bar(
+        &self,
+        colors: Palette,
+        key: usize,
+        cx: &mut Context<Workbench>,
+    ) -> Option<Div> {
+        use crate::workbench::saving::conflict;
+        self.conflict.as_ref()?;
+        let version = self.version;
+        let action = |id: &'static str, label, tip: &'static str| {
+            link((id, key), label, colors)
+                .tooltip(move |w, cx| Tooltip::new(tip).build(w, cx))
+                .on_click(cx.listener(move |app, _, w, cx| {
+                    app.settle_conflict(id, Some(version), w, cx);
+                }))
+        };
+        Some(
+            row()
+                .flex_shrink_0()
+                .px(px(12.))
+                .py(px(4.))
+                .gap(px(8.))
+                .text_size(px(12.))
+                .border_b_1()
+                .border_color(rgb(colors.border))
+                .child(
+                    div().min_w_0().flex_1().text_color(rgb(colors.dim)).child(
+                        "The file has other changes. Keep your version or the one in the file.",
+                    ),
+                )
+                .child(action(
+                    conflict::ACCEPT,
+                    "Overwrite File",
+                    "Use your changes and overwrite file contents",
+                ))
+                .child(action(
+                    conflict::DISCARD,
+                    "Discard My Changes",
+                    "Discard your changes and revert to file contents",
+                )),
+        )
+    }
+
     /// Why a comparison is not as exact as others.
     pub(super) fn notice(
         &self,

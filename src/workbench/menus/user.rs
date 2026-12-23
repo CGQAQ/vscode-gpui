@@ -172,6 +172,7 @@ pub(in crate::workbench) struct Keys {
     // Whether Go Back and similar commands lead anywhere.
     navigation: Vec<(&'static str, bool)>,
     diff: bool,
+    conflict: bool,
     snippet: bool,
     suggest: completions::keys::Context,
     hover: hovers::keys::Context,
@@ -292,6 +293,7 @@ impl Keys {
                 .chain(wb.list_context(window))
                 .collect(),
             diff: wb.diff_uri().is_some(),
+            conflict: wb.active_conflict().is_some(),
             snippet: doc.is_some_and(|d| d.snippet.is_some()),
             suggest: wb.suggest_context(cx),
             hover: wb.hover_context(window, cx),
@@ -384,6 +386,7 @@ impl Keys {
             "editorReadonly" | "activeEditorIsReadonly" => self.diff || self.readonly,
             "activeEditorCanToggleReadonly" => self.scheme.as_deref() == Some("file"),
             "isInDiffEditor" => self.diff,
+            "saveConflictResolutionContext" => self.conflict,
             "activeEditorIsDirty" => self.dirty,
             "activeEditorIsPinned" => self.pinned,
             "activeEditorIsNotPreview" => !self.preview,

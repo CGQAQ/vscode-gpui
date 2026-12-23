@@ -99,6 +99,7 @@ export const nativeCommands = new Set([
   'workbench.action.revertAndCloseActiveEditor', 'workbench.action.files.setActiveEditorReadonlyInSession',
   'workbench.action.files.setActiveEditorWriteableInSession', 'workbench.action.files.toggleActiveEditorReadonlyInSession',
   'workbench.action.files.resetActiveEditorReadonlyInSession', 'workbench.action.toggleAutoSave', 'workbench.action.files.saveWithoutFormatting', 'workbench.action.files.saveFiles',
+  'workbench.files.action.acceptLocalChanges', 'workbench.files.action.revertLocalChanges',
   'workbench.files.action.saveAllInGroup', 'workbench.files.action.compareWithSaved', 'workbench.files.action.compareWithClipboard',
   'workbench.action.openWorkspace', 'workbench.action.addRootFolder', 'workbench.action.saveWorkspaceAs',
   'workbench.action.openSettings', 'workbench.action.openSettings2', 'workbench.action.openSettingsJson',

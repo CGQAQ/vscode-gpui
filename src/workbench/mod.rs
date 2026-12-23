@@ -5,6 +5,7 @@ mod brackets;
 mod bridge;
 mod browsers;
 mod centered;
+mod chosen_editors;
 pub(crate) mod clipboard;
 mod closing;
 pub(crate) mod code_actions;
@@ -61,6 +62,7 @@ mod indentation;
 mod inline;
 mod insets;
 mod installs;
+mod kept_undo;
 mod keys;
 mod language;
 mod layers;
@@ -147,6 +149,7 @@ mod trust;
 mod type_ahead;
 mod typing;
 mod typography;
+mod unopened;
 mod view;
 mod view_locations;
 mod virtual_editor;
@@ -945,6 +948,16 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("save", "File: Save", "cmd-s"),
     ("saveAs", "File: Save As…", "cmd-shift-s"),
     ("revert", "File: Revert File", ""),
+    (
+        saving::conflict::ACCEPT,
+        "File: Use Your Changes and Overwrite File Contents",
+        "",
+    ),
+    (
+        saving::conflict::DISCARD,
+        "File: Discard Your Changes and Revert to File Contents",
+        "",
+    ),
     (REVERT_CLOSE, "View: Revert and Close Editor", ""),
     (
         "compareSaved",
@@ -4044,12 +4057,15 @@ enum Tab {
     Web(Box<WebPane>),
     Custom(Box<custom::CustomEditor>),
     Notebook(Box<notebook::Notebook>),
+    /// A file that can't be shown as text.
+    Unopened(Box<unopened::Page>),
 }
 impl Tab {
     fn editor(&self) -> Option<&Entity<EditorState>> {
         match self {
             Self::Linked(view) => Some(&view.editor),
             Self::Virtual(doc) => Some(&doc.editor),
+            Self::Unopened(page) => page.editor.as_ref(),
             _ => self.doc().map(|doc| &doc.editor),
         }
     }
@@ -4067,6 +4083,7 @@ impl Tab {
             | Self::Notebook(_)
             | Self::Extension(_)
             | Self::Shortcuts(_)
+            | Self::Unopened(_)
             | Self::Settings(_) => None,
         }
     }
@@ -4085,6 +4102,7 @@ impl Tab {
             Self::Browser(page) => &page.title,
             Self::Notebook(book) => &book.title,
             Self::Custom(editor) => &editor.pane.title,
+            Self::Unopened(page) => &page.title,
         }
     }
     fn dirty(&self) -> bool {
@@ -4139,6 +4157,8 @@ pub struct Workbench {
     wrap: bool,
     editor_zoom: i8,
     closed_editors: reopen::History,
+    kept_undo: kept_undo::Closed,
+    unopened: unopened::State,
     navigation: navigation::Navigation,
     tab_focus: tab_focus::TabFocus,
     finders: finder::Finders,
@@ -4358,6 +4378,8 @@ impl Workbench {
             wrap: false,
             editor_zoom: 0,
             closed_editors: Default::default(),
+            kept_undo: Default::default(),
+            unopened: Default::default(),
             navigation: Default::default(),
             tab_focus: Default::default(),
             finders: finder::Finders::new(cx),
@@ -4699,7 +4721,11 @@ impl Workbench {
             cx.propagate();
             return;
         }
+        if self.chosen_command(cmd.0, window, cx) {
+            return;
+        }
         match cmd.0 {
+            id if saving::conflict::handles(id) => self.settle_conflict(id, None, window, cx),
             id if browsers::handles(id) => self.browser_command(id, window, cx),
             id if line_commands::is_command(id) => {
                 self.line_command(id, Default::default(), window, cx);

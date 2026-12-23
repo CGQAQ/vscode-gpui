@@ -209,7 +209,7 @@ impl Workbench {
             .collect()
     }
 
-    fn close_all(
+    pub(super) fn close_all(
         &mut self,
         tabs: &[usize],
         groups: &[usize],

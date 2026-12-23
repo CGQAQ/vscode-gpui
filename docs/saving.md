@@ -44,7 +44,16 @@ Read-only files and files that another program changed are never saved automatic
 
 ## Resolve a conflict
 
-If another program changed the file since you opened it, saving asks what to do. **Compare** opens the version on disk next to yours. **Overwrite** replaces it. The replaced version goes into [local history](../README.md#restore-local-file-history) when history covers that file. Cancel and use **Save As** to keep both.
+If another program changed the file since you opened it, saving asks what to do.
+
+| Button | What it does |
+| --- | --- |
+| **Compare** | Opens the version in the file next to yours. **Overwrite File** and **Discard My Changes** above the comparison settle the conflict and go back to the file. |
+| **Overwrite** | Replaces the file. The replaced version goes into [local history](../README.md#restore-local-file-history) when history covers that file. |
+| **Save As…** | Keeps both versions. |
+| **Revert** | Discards your changes and shows the file as it is on disk. |
+
+If a file can't be written, for example because the disk is full, you can try again, save it somewhere else or revert it.
 
 Set `files.saveConflictResolution` to `overwriteFileOnDisk` to replace the file without asking. This also applies to Auto Save.
 
@@ -67,6 +76,8 @@ Settings files and the workspace file always stay writeable. If a rename or anot
 | **Save All** (⌥⌘S, or Ctrl+K S on Windows) | Every changed editor. It asks where to save each untitled document in turn and stops when you cancel. |
 | **Save All Files** | Changed files, without untitled documents. |
 | **Save All in Group** | The changed editors in the focused group. |
+
+To save only some, choose them under [Open Editors](explorer.md#open-editors) in Explorer and press Ctrl+S. **Revert File** works there too. It asks once for all of them.
 
 ## Compare before saving
 

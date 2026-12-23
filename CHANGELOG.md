@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.396.0
+
+When a file can't be shown as text, its tab now says why and offers what helps. Before, you got a message and no tab.
+
+A missing file has a **Create File** button, and the tab opens the file as soon as another program creates it. A folder can be opened in a new window or shown in Explorer. Files over the limit in `workbench.editorLargeFileConfirmation` ask first. For a binary file, choose the editor of an extension or read it as text. Set `workbench.editor.defaultBinaryEditor` to always use the same editor. The [guide to opening files](docs/opening.md) has the details.
+
+If another program changed a file, saving now also offers **Save As…** and **Revert**. **Compare** shows both versions, and two links above the comparison settle the conflict. If the disk refuses a file, you can try again, save it somewhere else or revert it.
+
+Choose several rows under Open Editors with Ctrl or Shift and the mouse, with Shift+Up and Shift+Down, or with Ctrl+A. Save, Revert, Copy Path and Close then work on all of them. To open an editor to the side, hold Alt instead of Ctrl.
+
+A file that you close and open again keeps its undo steps if it is the same on disk. Set `files.restoreUndoStack` to `false` to turn this off.
+
+`explorer.decorations.colors` and `explorer.decorations.badges` hide the colors or the letters of changed files in Explorer.
+
 ## 0.395.0
 
 Turn on `extensions.autoCheckUpdates` to look for updates of extensions when a window opens and every 12 hours. The icon in the activity bar shows how many there are. Nothing is downloaded or installed. The setting is off at first and only counts in your user settings.

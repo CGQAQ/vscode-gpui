@@ -77,6 +77,10 @@ impl Edit {
 }
 
 impl Tracked {
+    pub fn changed(&self) -> bool {
+        !self.0.is_empty()
+    }
+
     /// Sorted, disjoint replacements of an earlier text, with the length of
     /// what is new.
     pub fn new(edits: impl IntoIterator<Item = (Range<usize>, usize)>) -> Self {

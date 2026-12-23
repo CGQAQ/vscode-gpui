@@ -42,6 +42,7 @@ impl Tab {
             Self::Settings(_) => "settings".into(),
             Self::Shortcuts(_) => "keybindings".into(),
             Self::Extension(page) => format!("extension:{}", page.listing.id),
+            Self::Unopened(page) => format!("unopened:{}", page.id),
         }
     }
 
@@ -68,6 +69,7 @@ impl Tab {
             Self::Shortcuts(_) => json!({"kind":"keybindings"}),
             Self::Search(_) => json!({"kind":"searchEditor"}),
             Self::Extension(_) => json!({"kind":"extension"}),
+            Self::Unopened(_) => json!({"kind":"unopened"}),
         };
         item["id"] = self.tab_id().into();
         // Expose the Code OSS input kind without disclosing private profile
@@ -356,7 +358,7 @@ impl Workbench {
         } else if placement.preview == Some(true)
             && matches!(
                 self.tabs[ix],
-                Tab::Doc(_) | Tab::Linked(_) | Tab::Virtual(_)
+                Tab::Doc(_) | Tab::Linked(_) | Tab::Virtual(_) | Tab::Unopened(_)
             )
             && let Some(old) = self.groups.preview_tab(ix)
             && match &self.tabs[old] {
@@ -369,6 +371,7 @@ impl Workbench {
                     .is_some_and(|doc| {
                         !doc.dirty() && !doc.disk_warning && doc.editor.read(cx).value() == doc.text
                     }),
+                Tab::Unopened(_) => true,
                 _ => false,
             }
         {

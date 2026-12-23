@@ -81,6 +81,7 @@ impl DiffEditor {
             timeline_path: self.timeline_path.clone(),
             merge_labels: self.merge_labels,
             history: self.history.clone(),
+            conflict: self.conflict.clone(),
             // Git needs a saved file.
             partial: None,
             state: Rc::new(next),
