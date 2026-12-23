@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.395.0
+
+Turn on `extensions.autoCheckUpdates` to look for updates of extensions when a window opens and every 12 hours. The icon in the activity bar shows how many there are. Nothing is downloaded or installed. The setting is off at first and only counts in your user settings.
+
+Turn on `extensions.closeExtensionDetailsOnViewChange` to close the pages of extensions when you go to another view.
+
+A failed check for updates no longer hides the updates that an earlier check found.
+
 ## 0.394.0
 
 The minimap shows the names of regions, such as `// #region Parser`, and of comments with a mark, such as `// MARK: Parser`. A dash in front of a mark's name draws a line above it. Set `editor.minimap.autohide` to hide the minimap until the mouse is there, or until the text scrolls.

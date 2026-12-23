@@ -90,4 +90,10 @@ The Command Palette can add the extension whose page is open to the recommendati
 
 **Extensions: Check for Extension Updates** sends the IDs of your installed extensions to Open VSX. It downloads nothing. If there are newer stable versions that fit this editor, the view lists them and its icon shows how many. The result stays until you close the window.
 
-Click **Update** next to an extension to download the new version. You see its details and confirm before it replaces the old one. **Extensions: Update All Extensions** checks and updates all of them in one step.
+To have this done for you, turn on `extensions.autoCheckUpdates` in your user settings. Code GPUI then sends the IDs when a window opens and every 12 hours. Only the number on the icon and the **Update** links tell you about the result. If a check fails, the reason is in Output. The setting is off at first, and a workspace can't turn it on.
+
+Click **Update** next to an extension to download the new version. You see its details and confirm before it replaces the old one. Updates are never installed on their own, because that closes terminals and panels of extensions. **Extensions: Update All Extensions** checks and updates all of them in one step.
+
+## Close pages with the view
+
+Turn on `extensions.closeExtensionDetailsOnViewChange` to close the pages of extensions when you go from the Extensions view to another view in the side bar. Other editors stay open.

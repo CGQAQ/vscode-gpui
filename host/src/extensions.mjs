@@ -388,6 +388,9 @@ export async function setup(workspace, roots, report) {
   defaults['workbench.quickOpen.preserveInput'] = false;
   defaults['workbench.commandPalette.history'] = 50;
   defaults['workbench.commandPalette.preserveInput'] = false;
+  // VS Code checks by default. Here IDs only leave the computer when someone asks for it.
+  defaults['extensions.autoCheckUpdates'] = false;
+  defaults['extensions.closeExtensionDetailsOnViewChange'] = false;
   defaults['extensions.ignoreRecommendations'] = false;
   defaults['extensions.showRecommendationsOnlyOnDemand'] = false;
   defaults['workbench.list.defaultFindMode'] = 'highlight';

@@ -673,6 +673,18 @@ const SETTINGS: &[Setting] = &[
         values: &["false", "true"],
     },
     Setting {
+        key: "extensions.autoCheckUpdates",
+        title: "Extensions · Auto Check Updates",
+        help: "Send the IDs of installed extensions to Open VSX when a window opens and every 12 hours, and mark those that have an update. Nothing is downloaded or installed.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "extensions.closeExtensionDetailsOnViewChange",
+        title: "Extensions · Close Extension Details On View Change",
+        help: "Close the pages of extensions when you go from the Extensions view to another view.",
+        values: &["false", "true"],
+    },
+    Setting {
         key: "extensions.showRecommendationsOnlyOnDemand",
         title: "Extensions · Show Recommendations Only On Demand",
         help: "List recommended extensions only when you search for @recommended, and do not ask about them.",
@@ -2610,6 +2622,8 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
                     || setting.key == "files.enableTrash"
                 {
                     "window"
+                } else if setting.key == crate::workbench::gallery::updates::AUTO {
+                    "application"
                 } else if setting.key.starts_with("editor.") {
                     "language-overridable"
                 } else if setting.key.starts_with("files.")
@@ -2644,6 +2658,8 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
 fn native_settings_keep_exclusion_maps_and_editor_choices_in_their_scopes() {
     let rows: Vec<_> = native().collect();
     let get = |key: &str| rows.iter().find(|item| item.key == key).unwrap();
+    // A workspace can't make the editor send the installed IDs.
+    assert_eq!(get("extensions.autoCheckUpdates").scope, "application");
     for key in ["files.exclude", "search.exclude"] {
         assert_eq!(get(key).kind, "object");
         assert_eq!(

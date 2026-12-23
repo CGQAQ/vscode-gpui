@@ -1,8 +1,15 @@
 //! Which installed extensions have a newer version, and which got one lately.
 use super::*;
-use std::{collections::HashMap, time::SystemTime};
+use std::{
+    collections::HashMap,
+    time::{Instant, SystemTime},
+};
 
 pub(in crate::workbench) const CHECK: &str = "workbench.extensions.action.checkForUpdates";
+pub(in crate::workbench) const AUTO: &str = "extensions.autoCheckUpdates";
+
+/// Time between two checks that nobody asked for.
+const INTERVAL: Duration = Duration::from_secs(12 * 60 * 60);
 
 /// How long an update stays in the list of recent ones.
 const RECENT: Duration = Duration::from_secs(7 * 24 * 60 * 60);
@@ -17,6 +24,7 @@ pub(in crate::workbench) struct Updates {
     pub checked: bool,
     pub checking: bool,
     task: Option<Task<()>>,
+    watch: Option<Task<()>>,
 }
 
 fn modified(path: &Path) -> Option<SystemTime> {
@@ -25,6 +33,21 @@ fn modified(path: &Path) -> Option<SystemTime> {
 
 fn recent(date: SystemTime, now: SystemTime) -> bool {
     now.duration_since(date).is_ok_and(|age| age < RECENT)
+}
+
+/// The next versions to show. An extension that could not be checked keeps
+/// what an earlier check found.
+fn merged(
+    mut old: HashMap<String, String>,
+    mut found: HashMap<String, String>,
+    failed: &[(String, String)],
+) -> HashMap<String, String> {
+    for (id, _) in failed {
+        if let Some(entry) = old.remove_entry(&id.to_ascii_lowercase()) {
+            found.insert(entry.0, entry.1);
+        }
+    }
+    found
 }
 
 impl Workbench {
@@ -65,6 +88,37 @@ impl Workbench {
         self.gallery.updates.replaced = dated.collect();
     }
 
+    /// Check at the start and twice a day, while the user's settings say so.
+    /// A workspace can't turn this on, because it sends the installed IDs.
+    pub(in crate::workbench) fn watch_extension_updates(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.gallery.updates.watch = Some(cx.spawn_in(window, async move |this, cx| {
+            let mut last: Option<Instant> = None;
+            loop {
+                let open = this.update_in(cx, |app, w, cx| {
+                    if app.settings.user[AUTO] != true {
+                        last = None;
+                    } else if last.is_none_or(|at| at.elapsed() >= INTERVAL)
+                        && app.trust.trusted
+                        && !app.disable_extensions
+                        && !app.installed.is_empty()
+                        && !app.gallery.updates.checking
+                    {
+                        last = Some(Instant::now());
+                        app.look_for_updates(true, w, cx);
+                    }
+                });
+                if open.is_err() {
+                    return;
+                }
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+            }
+        }));
+    }
+
     /// Ask Open VSX for newer versions. Nothing is downloaded.
     pub(in crate::workbench) fn check_extension_updates(
         &mut self,
@@ -79,6 +133,11 @@ impl Workbench {
             );
             return;
         }
+        self.look_for_updates(false, window, cx);
+    }
+
+    /// A quiet check only marks extensions. Its errors go to Output.
+    fn look_for_updates(&mut self, quiet: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.gallery.updates.checking {
             return;
         }
@@ -121,7 +180,7 @@ impl Workbench {
                         found.insert(id.to_ascii_lowercase(), version.to_string());
                     }
                     Ok(None) => {}
-                    Err(error) => failed.push(format!("{id}: {error:#}")),
+                    Err(error) => failed.push((id, format!("{error:#}"))),
                 }
             }
             (found, failed)
@@ -130,26 +189,29 @@ impl Workbench {
             let (found, failed) = check.await;
             let _ = this.update_in(cx, |app, w, cx| {
                 let updates = &mut app.gallery.updates;
-                updates.found = found;
+                updates.found = merged(std::mem::take(&mut updates.found), found, &failed);
                 updates.checking = false;
                 updates.checked = true;
-                for line in &failed {
-                    app.log(format!("Could not check for updates of {line}"));
+                for (id, error) in &failed {
+                    app.log(format!("Could not check for updates of {id}: {error}"));
+                }
+                cx.notify();
+                if quiet {
+                    return;
                 }
                 if app.outdated_count() > 0 {
                     app.search_for_extensions("@outdated ", w, cx);
                 } else if failed.is_empty() {
                     app.message("info", "All extensions are up to date.", cx);
                 }
-                if let Some(line) = failed.first() {
+                if let Some((id, error)) = failed.first() {
                     let more = match failed.len() {
                         1 => String::new(),
                         count => format!(" Output lists {} more.", count - 1),
                     };
-                    let text = format!("Could not check for updates of {line}.{more}");
+                    let text = format!("Could not check for updates of {id}: {error}.{more}");
                     app.message("error", text, cx);
                 }
-                cx.notify();
             });
         }));
     }
@@ -183,6 +245,20 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_check_keeps_what_was_known() {
+        let map = |items: &[(&str, &str)]| {
+            let items = items.iter();
+            items
+                .map(|(id, version)| (id.to_string(), version.to_string()))
+                .collect::<HashMap<_, _>>()
+        };
+        let old = map(&[("a.one", "2.0.0"), ("a.two", "2.0.0"), ("a.three", "2.0.0")]);
+        let failed = [("A.one".to_owned(), "offline".to_owned())];
+        let next = merged(old, map(&[("a.two", "3.0.0")]), &failed);
+        assert_eq!(next, map(&[("a.one", "2.0.0"), ("a.two", "3.0.0")]));
+    }
 
     #[test]
     fn an_update_is_recent_for_a_week() {

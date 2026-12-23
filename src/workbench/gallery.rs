@@ -32,6 +32,8 @@ pub(super) struct Gallery {
     pub pending_install: Option<installs::PendingInstall>,
     pub next: Option<usize>,
     recommend: recommend::State,
+    /// Whether the view was open in this window.
+    visited: bool,
     recommendations: Vec<String>,
     recommendation_task: Option<Task<()>>,
     task: Option<Task<()>>,
@@ -77,6 +79,7 @@ impl Gallery {
             pending_install: None,
             next: None,
             recommend: Default::default(),
+            visited: false,
             recommendations: vec![],
             recommendation_task: None,
             task: None,
@@ -89,6 +92,22 @@ impl Gallery {
 }
 
 impl Workbench {
+    /// Another view opened in the side bar. `before` was there.
+    pub(super) fn leave_view(&mut self, before: Sidebar, w: &mut Window, cx: &mut Context<Self>) {
+        let now = self.sidebar == Sidebar::Extensions;
+        self.gallery.visited |= now || before == Sidebar::Extensions;
+        let key = "extensions.closeExtensionDetailsOnViewChange";
+        if now || !self.gallery.visited || self.settings.get(key, "") != true {
+            return;
+        }
+        let pages: Vec<_> = (0..self.tabs.len())
+            .filter(|&ix| matches!(self.tabs[ix], Tab::Extension(_)))
+            .collect();
+        if !pages.is_empty() {
+            self.remove_tabs(pages, &[], true, w, cx);
+        }
+    }
+
     pub(super) fn lookup_extension(
         &mut self,
         id: &str,

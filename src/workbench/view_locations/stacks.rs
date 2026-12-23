@@ -486,9 +486,12 @@ impl Workbench {
             self.reveal_secondary_tab();
         } else {
             self.view_locations.select_primary();
-            self.view_locations.primary = Some(id.to_owned());
-            self.sidebar = Sidebar::Views;
-            self.sidebar_visible = true;
+            let view = self.view_locations.primary.replace(id.to_owned());
+            let before = std::mem::replace(&mut self.sidebar, Sidebar::Views);
+            let shown = std::mem::replace(&mut self.sidebar_visible, true);
+            if before != Sidebar::Views || view.as_deref() != Some(id) || !shown {
+                self.leave_view(before, w, cx);
+            }
         }
         if self.on_screen(id) {
             self.request_view(id, preserve);

@@ -345,13 +345,15 @@ test('local history has the settings and commands of VS Code', async t => {
   await h.stop();
 });
 
-test('settings of the Extensions view have the defaults of VS Code', async t => {
+test('settings of the Extensions view are quiet by default', async t => {
   const h = await run(t, project(t), async () => {
     const config = v.workspace.getConfiguration('extensions');
-    const names = ['ignoreRecommendations', 'showRecommendationsOnlyOnDemand'];
+    const names = [
+      'autoCheckUpdates', 'closeExtensionDetailsOnViewChange', 'ignoreRecommendations', 'showRecommendationsOnlyOnDemand',
+    ];
     await v.window.showInformationMessage(JSON.stringify(names.map(name => config.inspect(name).defaultValue)));
   });
-  assert.deepEqual(await h.message(), [false, false]);
+  assert.deepEqual(await h.message(), [false, false, false, false]);
   await h.stop();
 });
 

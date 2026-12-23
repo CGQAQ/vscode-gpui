@@ -4515,6 +4515,7 @@ impl Workbench {
             }
         }
         this.refresh_recommendations(cx);
+        this.watch_extension_updates(window, cx);
         Self::observe_zen(window, cx);
         this.start_session(window, cx);
         if let Some(entry) = recent::Entry::project(&this.workspace.project) {
@@ -4614,8 +4615,11 @@ impl Workbench {
             self.reveal_secondary_tab();
         } else {
             self.view_locations.select_primary();
-            self.sidebar = side;
-            self.sidebar_visible = true;
+            let before = std::mem::replace(&mut self.sidebar, side);
+            let shown = std::mem::replace(&mut self.sidebar_visible, true);
+            if before != side || !shown {
+                self.leave_view(before, window, cx);
+            }
         }
         self.note_view_focus(secondary);
         self.load_views();
