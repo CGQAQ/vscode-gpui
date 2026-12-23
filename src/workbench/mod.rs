@@ -74,6 +74,7 @@ mod open_editors;
 mod outline;
 mod output;
 mod panel_position;
+mod parts;
 mod paste;
 mod picker;
 mod placement;
@@ -180,6 +181,133 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (
         "workbench.action.quickTextSearch",
         "Search: Quick Search",
+        "",
+    ),
+    (
+        "workbench.action.focusNextPart",
+        "View: Focus Next Part",
+        "f6",
+    ),
+    (
+        "workbench.action.focusPreviousPart",
+        "View: Focus Previous Part",
+        "shift-f6",
+    ),
+    (
+        "workbench.action.focusSideBar",
+        "View: Focus into Primary Side Bar",
+        "cmd-0",
+    ),
+    (
+        "workbench.action.focusAuxiliaryBar",
+        "View: Focus into Secondary Side Bar",
+        "",
+    ),
+    ("workbench.action.focusPanel", "View: Focus into Panel", ""),
+    (
+        "workbench.action.focusActivityBar",
+        "View: Focus Activity Bar",
+        "",
+    ),
+    (
+        "workbench.action.focusStatusBar",
+        "View: Focus Status Bar",
+        "",
+    ),
+    (
+        "workbench.action.focusTitleBar",
+        "View: Focus Title Bar",
+        "",
+    ),
+    (
+        "workbench.actions.menubar.focus",
+        "Focus Application Menu",
+        "",
+    ),
+    (
+        "workbench.action.navigateLeft",
+        "View: Navigate to the View on the Left",
+        "",
+    ),
+    (
+        "workbench.action.navigateRight",
+        "View: Navigate to the View on the Right",
+        "",
+    ),
+    (
+        "workbench.action.navigateUp",
+        "View: Navigate to the View Above",
+        "",
+    ),
+    (
+        "workbench.action.navigateDown",
+        "View: Navigate to the View Below",
+        "",
+    ),
+    (
+        "workbench.action.nextSideBarView",
+        "View: Next Primary Side Bar View",
+        "",
+    ),
+    (
+        "workbench.action.previousSideBarView",
+        "View: Previous Primary Side Bar View",
+        "",
+    ),
+    (
+        "workbench.action.nextAuxiliaryBarView",
+        "View: Next Secondary Side Bar View",
+        "",
+    ),
+    (
+        "workbench.action.previousAuxiliaryBarView",
+        "View: Previous Secondary Side Bar View",
+        "",
+    ),
+    (
+        "workbench.action.nextPanelView",
+        "View: Next Panel View",
+        "",
+    ),
+    (
+        "workbench.action.previousPanelView",
+        "View: Previous Panel View",
+        "",
+    ),
+    (
+        "workbench.action.closeSidebar",
+        "View: Close Primary Side Bar",
+        "",
+    ),
+    (
+        "workbench.action.closeAuxiliaryBar",
+        "View: Hide Secondary Side Bar",
+        "",
+    ),
+    ("workbench.action.closePanel", "View: Hide Panel", ""),
+    (
+        "workbench.statusBar.focusPrevious",
+        "Status Bar: Focus Previous Item",
+        "",
+    ),
+    (
+        "workbench.statusBar.focusNext",
+        "Status Bar: Focus Next Item",
+        "",
+    ),
+    (
+        "workbench.statusBar.focusFirst",
+        "Status Bar: Focus First Item",
+        "",
+    ),
+    (
+        "workbench.statusBar.focusLast",
+        "Status Bar: Focus Last Item",
+        "",
+    ),
+    (
+        "workbench.statusBar.clearFocus",
+        "Status Bar: Leave Item",
         "",
     ),
     ("workbench.action.openView", "View: Open View…", ""),
@@ -2655,7 +2783,7 @@ pub struct Workbench {
     column_selections: BTreeMap<String, cursor_motion::column_select::Memory>,
     focus: FocusHandle,
     detached: detached::State,
-    parts: group_sizing::Parts,
+    parts: parts::Parts,
     workspace: Workspace,
     folder_changes: projects::FolderChanges,
     tabs: Vec<Tab>,
@@ -2855,7 +2983,7 @@ impl Workbench {
             column_selections: Default::default(),
             focus,
             detached: Default::default(),
-            parts: group_sizing::Parts::new(cx),
+            parts: parts::Parts::new(cx),
             workspace: Workspace::from_project(launch.project),
             folder_changes: Default::default(),
             tabs: vec![],
@@ -3122,37 +3250,10 @@ impl Workbench {
             self.sidebar_visible = true;
         }
         self.note_view_focus(secondary);
-        if matches!(side, Sidebar::Git | Sidebar::Debug | Sidebar::Testing)
-            || (side == Sidebar::Extensions && self.disable_extensions)
-        {
-            window.focus(
-                if secondary {
-                    &self.parts.secondary
-                } else {
-                    &self.parts.primary
-                },
-                cx,
-            );
-        }
-        if matches!(side, Sidebar::Tree(_)) {
-            window.focus(&self.parts.primary, cx);
-        }
         self.sync_panels();
-        #[cfg(any(target_os = "macos", windows))]
-        if let Sidebar::Contributed(ix) = side {
-            window.focus(&self.views[ix].panel.focus_handle(cx), cx);
-        }
-        if side == Sidebar::Hierarchy
-            && let Some(view) = &self.hierarchy
-        {
-            window.focus(&view.focus, cx);
-        }
-        if side == Sidebar::Search {
-            window.focus(&self.search.query.focus_handle(cx), cx);
-        }
+        self.focus_view(side, secondary, window, cx);
         if side == Sidebar::Extensions && !self.disable_extensions {
             self.refresh_recommendations(cx);
-            window.focus(&self.gallery.query.focus_handle(cx), cx);
         }
         if side == Sidebar::Testing {
             self.test_action("open", None, cx);
@@ -3163,7 +3264,6 @@ impl Workbench {
         }
         if side == Sidebar::Explorer {
             self.workspace.refresh();
-            window.focus(&self.explorer.focus, cx);
         }
         cx.notify()
     }
@@ -3354,6 +3454,7 @@ impl Workbench {
             "next" | "previous" => self.open_beside(cmd.0 == "next", window, cx),
             id if navigation::handles(id) => self.navigate(id, window, cx),
             id if frame::handles(id) => self.frame_command(id, window, cx),
+            id if parts::handles(id) => self.part_command(id, window, cx),
             id if file_commands::handles(id) => self.file_command(id, None, window, cx),
             id if outline::handles(id) => self.outline_command(id, window, cx),
             id if tree_find::handles(id) => self.find_command(id, window, cx),

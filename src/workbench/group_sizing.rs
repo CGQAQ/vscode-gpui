@@ -32,25 +32,6 @@ pub(super) fn handles(id: &str) -> bool {
     )
 }
 
-// These handles track descendants, including extension views. Remember the
-// previous focus when invoking Increase/Decrease View Size via the palette.
-pub(super) struct Parts {
-    pub primary: FocusHandle,
-    pub secondary: FocusHandle,
-    pub panel: FocusHandle,
-    pub previous: Option<gpui::WeakFocusHandle>,
-}
-impl Parts {
-    pub fn new(cx: &App) -> Self {
-        Self {
-            primary: cx.focus_handle(),
-            secondary: cx.focus_handle(),
-            panel: cx.focus_handle(),
-            previous: None,
-        }
-    }
-}
-
 impl Workbench {
     pub(super) fn sizing_available(&self, id: &str) -> bool {
         match id {

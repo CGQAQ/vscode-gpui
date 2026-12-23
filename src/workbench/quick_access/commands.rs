@@ -145,6 +145,7 @@ impl Workbench {
             || (find_view::handles(id) && !self.search_available(id))
             || file_commands::hidden(id)
             || tree_find::handles(id)
+            || id.starts_with("workbench.statusBar.")
             || keys::list_only(id)
             || completions::keys::list_only(id)
             || explorer::compact(id).is_some()

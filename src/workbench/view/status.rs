@@ -1,5 +1,6 @@
 use super::*;
 use host::{StatusEntry, StatusPart};
+use parts::{Items, run};
 
 pub(in crate::workbench) fn glyphs<'a>(
     parts: impl IntoIterator<Item = &'a StatusPart>,
@@ -72,7 +73,12 @@ impl Workbench {
         label
     }
 
-    fn extension_status_item(&self, item: &StatusItem, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn extension_status_item(
+        &self,
+        item: &StatusItem,
+        items: &Items,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let entry = &item.entry;
         let style = theme::status::style(
             cx,
@@ -80,8 +86,16 @@ impl Workbench {
             entry.color.as_ref(),
             entry.background.as_deref(),
         );
-        let mut label = row()
-            .id(SharedString::from(format!("status-{}", entry.id)))
+        let press = (entry.command.is_some())
+            .then(|| {
+                let id = entry.id.clone();
+                let revision = entry.revision;
+                run(move |app, _, _| {
+                    app.send(json!({"type":"statusClick","id":id,"revision":revision}));
+                })
+            })
+            .flatten();
+        let label = row()
             .h_full()
             .min_w_0()
             .max_w(px(300.))
@@ -89,38 +103,192 @@ impl Workbench {
             .text_color(rgb(style.foreground))
             .when(entry.background.is_some(), |s| {
                 s.px(px(5.)).bg(rgb(style.background))
+            })
+            .when(entry.parts.is_empty(), |s| {
+                s.child(div().truncate().child(entry.text.clone()))
             });
-        if entry.parts.is_empty() {
-            label = label.child(div().truncate().child(entry.text.clone()));
-        }
+        let order = if entry.left {
+            f64::INFINITY
+        } else {
+            entry.priority
+        };
+        let label = items.add_at(order, format!("status-{}", entry.id), label, press, cx);
         self.status_label(label, &entry.parts, &item.glyphs, style.foreground)
             .when_some(entry.tooltip.clone(), |s, text| {
                 s.tooltip(move |w, cx| Tooltip::new(text.clone()).build(w, cx))
             })
             .when(entry.command.is_some(), |s| {
-                let id = entry.id.clone();
-                let revision = entry.revision;
-                s.cursor_pointer()
-                    .hover(move |s| {
-                        s.bg(rgb(style.hover))
-                            .text_color(rgb(style.hover_foreground))
-                    })
-                    .on_click(cx.listener(move |this, _, _, _| {
-                        this.send(json!({"type":"statusClick","id":id,"revision":revision}));
-                    }))
+                s.hover(move |s| {
+                    s.bg(rgb(style.hover))
+                        .text_color(rgb(style.hover_foreground))
+                })
             })
     }
 
-    pub(super) fn status_items(&self, mut bar: Div, cx: &mut Context<Self>) -> Div {
+    pub(super) fn status_bar(&self, w: &Window, cx: &mut Context<Self>) -> Div {
+        let colors = self.status_palette(cx);
+        let glyph = |name, glyph, size| {
+            icon(
+                self.product_icons.get(name, glyph),
+                size,
+                colors.status_text,
+            )
+        };
+        let ring = theme::named_color(cx, "statusBar.focusBorder", colors.status);
+        let items = (self.parts.status).draw(ring.unwrap_or(colors.status_text), 4., w);
+        let command = |id| run(move |app, w, cx| app.command(&Cmd(id), w, cx));
+        let mut status = row()
+            .h(px(self.status_height()))
+            .flex_shrink_0()
+            .relative()
+            .text_size(px(12.))
+            .gap(px(5.))
+            .pr(px(7.))
+            .overflow_hidden()
+            .bg(rgb(colors.status))
+            .text_color(rgb(colors.status_text))
+            .border_t_1()
+            .border_color(rgb(colors.border))
+            .track_focus(&self.parts.status.focus)
+            .capture_any_mouse_down(|_, w, _| w.prevent_default())
+            .on_key_down(cx.listener(Self::status_key));
+        let remote = row()
+            .w(px(35.))
+            .h_full()
+            .bg(rgb(colors.accent))
+            .justify_center()
+            .child(icon(
+                self.product_icons.get("remote", icons::REMOTE),
+                15.,
+                colors.button_text,
+            ));
+        status = status.child(items.add("quick-access", remote, command("commands"), cx));
+        if let Some(label) = self.zoom_label() {
+            let item = row().child(label.clone());
+            status = status.child(
+                items
+                    .add("zoom-status", item, command(frame::ZOOM_RESET), cx)
+                    .tooltip(move |w, cx| {
+                        Tooltip::new(format!("Zoom: {label}. Click to reset.")).build(w, cx)
+                    }),
+            );
+        }
+        if !self.trust.trusted {
+            let item = row()
+                .gap(px(4.))
+                .child(glyph("warning", icons::WARNING, 14.))
+                .child("Restricted Mode");
+            let press = run(|app, w, cx| app.manage_trust(w, cx));
+            status = status.child(
+                items
+                    .add("trust-status", item, press, cx)
+                    .tooltip(|w, cx| Tooltip::new("Manage Workspace Trust").build(w, cx)),
+            );
+        }
+        if !self.git.branch.is_empty() && self.scm.active.is_none() {
+            let label = if self.workspace.project.folders.len() > 1 {
+                format!("{} • {}", self.git_folder_name(), self.git.branch)
+            } else {
+                self.git.branch.clone()
+            };
+            let item = row()
+                .gap(px(4.))
+                .child(glyph("git-branch", icons::GIT_BRANCH, 14.))
+                .child(div().max_w(px(225.)).truncate().child(label));
+            let press = run(|app, w, cx| app.git_command("git.checkout", w, cx));
+            status = status.child(
+                items
+                    .add("branch", item, press, cx)
+                    .tooltip(|w, cx| Tooltip::new("Switch Branch").build(w, cx)),
+            );
+        }
+        status = self.scm_status_bar(status, &items, cx);
+        let count = |severity: &str| {
+            let found = self.problems.iter().filter(|p| p.severity == severity);
+            found.count().to_string()
+        };
+        let problems = row()
+            .gap(px(4.))
+            .child(glyph("error", icons::ERROR, 14.))
+            .child(count("error"))
+            .child(glyph("warning", icons::WARNING, 14.))
+            .child(count("warn"));
+        let press = run(|app, w, cx| app.show_bottom(Bottom::Problems, w, cx));
+        status = status.child(items.add("problem-count", problems, press, cx));
+        if self.debug_status_item() {
+            let launch = self.debug.last_launch.clone().unwrap_or_default();
+            let item = row()
+                .gap(px(4.))
+                .min_w_0()
+                .max_w(px(170.))
+                .child(glyph("debug-alt-small", debug::ICON, 15.))
+                .child(div().truncate().child(launch));
+            status = status.child(
+                items
+                    .add("debug-status", item, command("debug.selectAndStart"), cx)
+                    .tooltip(|w, cx| {
+                        Tooltip::new("Select and Start Debug Configuration").build(w, cx)
+                    }),
+            );
+        }
+        for progress in self.progress.values().rev() {
+            let id = progress.id;
+            let mut label = progress.title.clone();
+            if let Some(percent) = progress.percent {
+                label.push_str(&format!("  {percent:.0}%"));
+            }
+            if !progress.message.is_empty() {
+                label.push_str(" · ");
+                label.push_str(&progress.message);
+            }
+            let item = row()
+                .gap(px(5.))
+                .min_w_0()
+                .max_w(px(300.))
+                .child(glyph("refresh", icons::REFRESH, 13.))
+                .child(
+                    div()
+                        .id(("progress", id as usize))
+                        .truncate()
+                        .child(label.clone())
+                        .tooltip(move |w, cx| Tooltip::new(label.clone()).build(w, cx)),
+                )
+                .when(progress.cancellable, |s| {
+                    s.child(
+                        tool_button(("cancel-progress", id as usize), "Cancel", cx)
+                            .size(px(16.))
+                            .child(glyph("close", icons::CLOSE, 13.))
+                            .on_click(cx.listener(move |app, _, _, _| {
+                                app.send(json!({"type":"cancelProgress","id":id}))
+                            })),
+                    )
+                });
+            status = status.child(items.add(format!("progress-{id}"), item, None, cx));
+        }
+        status = self.status_items(status, &items, cx);
+        let bell = row().child(glyph("bell", icons::BELL, 14.));
+        let press = run(|app, w, cx| app.show_bottom(Bottom::Output, w, cx));
+        status
+            .child(items.add_at(f64::NEG_INFINITY, "notifications", bell, press, cx))
+            .children(items.finish())
+    }
+
+    fn status_items(&self, mut bar: Div, items: &Items, cx: &mut Context<Self>) -> Div {
         let mut right = Vec::new();
         for item in &self.status {
-            let label = self.extension_status_item(item, cx);
+            let label = self.extension_status_item(item, items, cx);
             if item.entry.left {
                 bar = bar.child(label);
             } else {
                 right.push((item.entry.priority, label.into_any_element()));
             }
         }
+        let mut push = |order, id, item, tip, command, cx: &mut Context<Self>| {
+            let press = run(move |app, w, cx| app.command(&Cmd(command), w, cx));
+            let item = (items.add_at(order, id, item, press, cx))
+                .tooltip(move |w, cx| Tooltip::new(tip).build(w, cx));
+            right.push((order, item.into_any_element()));
+        };
         if let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc) {
             let position = match &self.tabs[self.active] {
                 Tab::Custom(editor) if editor.navigation.is_some() => editor
@@ -139,55 +307,45 @@ impl Workbench {
             };
             let columns = self.tabs.get(self.active).and_then(Tab::editor);
             if columns.is_some_and(|editor| self.selects_columns(editor)) {
-                right.push((
+                push(
                     100.8,
-                    div()
-                        .id("column-selection-mode")
-                        .child("Column Selection")
-                        .cursor_pointer()
-                        .tooltip(|w, cx| Tooltip::new("Disable Column Selection Mode").build(w, cx))
-                        .on_click(cx.listener(|app, _, w, cx| {
-                            app.command(&Cmd(selecting::COLUMNS), w, cx);
-                        }))
-                        .into_any_element(),
-                ));
+                    "column-selection-mode",
+                    div().child("Column Selection"),
+                    "Disable Column Selection Mode",
+                    selecting::COLUMNS,
+                    cx,
+                );
             }
             // Editor indicators occupy the same priority range as in Code - OSS.
             if let Some(pos) = position {
-                right.push((
+                let place = format!("Ln {}, Col {}", pos.line + 1, pos.character + 1);
+                push(
                     100.5,
-                    div()
-                        .id("cursor")
-                        .cursor_pointer()
-                        .child(format!("Ln {}, Col {}", pos.line + 1, pos.character + 1))
-                        .on_click(cx.listener(|this, _, w, cx| this.command(&Cmd("line"), w, cx)))
-                        .into_any_element(),
-                ));
+                    "cursor",
+                    div().child(place),
+                    "Go to Line/Column",
+                    "line",
+                    cx,
+                );
             }
             if self.typing.overtype {
-                right.push((
+                push(
                     100.45,
-                    div()
-                        .id("editor-input-mode")
-                        .child("OVR")
-                        .cursor_pointer()
-                        .tooltip(|w, cx| Tooltip::new("Enable Insert Mode").build(w, cx))
-                        .on_click(
-                            cx.listener(|app, _, w, cx| app.command(&Cmd(typing::OVERTYPE), w, cx)),
-                        )
-                        .into_any_element(),
-                ));
+                    "editor-input-mode",
+                    div().child("OVR"),
+                    "Enable Insert Mode",
+                    typing::OVERTYPE,
+                    cx,
+                );
             }
-            right.push((
+            push(
                 100.4,
-                div()
-                    .id("editor-indentation")
-                    .child(indent)
-                    .cursor_pointer()
-                    .tooltip(|w, cx| Tooltip::new("Select Indentation").build(w, cx))
-                    .on_click(cx.listener(|app, _, w, cx| app.command(&Cmd("indentation"), w, cx)))
-                    .into_any_element(),
-            ));
+                "editor-indentation",
+                div().child(indent),
+                "Select Indentation",
+                "indentation",
+                cx,
+            );
             let encoding = div();
             #[cfg(feature = "smoke")]
             let encoding = encoding.on_children_prepainted(cx.processor(
@@ -195,33 +353,30 @@ impl Workbench {
                     app.encoding_bounds = bounds.last().copied();
                 },
             ));
-            right.push((
+            push(
                 100.3,
-                encoding
-                    .id("editor-encoding")
-                    .child(doc.format().label())
-                    .cursor_pointer()
-                    .tooltip(|w, cx| Tooltip::new("Change File Encoding").build(w, cx))
-                    .on_click(
-                        cx.listener(|app, _, w, cx| app.command(&Cmd(encoding::COMMAND), w, cx)),
-                    )
-                    .into_any_element(),
-            ));
-            right.push((
+                "editor-encoding",
+                encoding.child(doc.format().label()),
+                "Change File Encoding",
+                encoding::COMMAND,
+                cx,
+            );
+            let language = row()
+                .gap(px(4.))
+                .child(icon(
+                    self.product_icons.get("json", icons::JSON),
+                    14.,
+                    self.status_palette(cx).status_text,
+                ))
+                .child(lang);
+            push(
                 100.1,
-                row()
-                    .id("language-mode")
-                    .cursor_pointer()
-                    .gap(px(4.))
-                    .child(icon(
-                        self.product_icons.get("json", icons::JSON),
-                        14.,
-                        self.status_palette(cx).status_text,
-                    ))
-                    .child(lang)
-                    .on_click(cx.listener(|this, _, w, cx| this.choose_mode(w, cx)))
-                    .into_any_element(),
-            ));
+                "language-mode",
+                language,
+                "Select Language Mode",
+                "languageMode",
+                cx,
+            );
         }
         let crlf = match self.tabs.get(self.active) {
             Some(Tab::Doc(doc)) => Some(doc.crlf),
@@ -236,16 +391,14 @@ impl Workbench {
                     app.eol_bounds = bounds.last().copied();
                 },
             ));
-            right.push((
+            push(
                 100.2,
-                indicator
-                    .id("editor-eol")
-                    .child(if crlf { "CRLF" } else { "LF" })
-                    .cursor_pointer()
-                    .tooltip(|w, cx| Tooltip::new("Select End of Line Sequence").build(w, cx))
-                    .on_click(cx.listener(|app, _, w, cx| app.command(&Cmd(eol::COMMAND), w, cx)))
-                    .into_any_element(),
-            ));
+                "editor-eol",
+                indicator.child(if crlf { "CRLF" } else { "LF" }),
+                "Select End of Line Sequence",
+                eol::COMMAND,
+                cx,
+            );
         }
         if let Some(text) = &self.blame.status {
             let tip = self.blame.tooltip.clone();
@@ -258,7 +411,6 @@ impl Workbench {
                 },
             ));
             let bar_item = bar_item
-                .id("git-blame")
                 .h_full()
                 .min_w_0()
                 .max_w(px(270.))
@@ -270,20 +422,21 @@ impl Workbench {
                     14.,
                     self.status_palette(cx).status_text,
                 ))
-                .child(div().min_w_0().truncate().child(text.clone()))
+                .child(div().min_w_0().truncate().child(text.clone()));
+            let press = run(move |app, w, cx| {
+                if app.blame.generation == generation {
+                    app.git_command("git.viewCommit", w, cx);
+                }
+            });
+            let committed = self.blame.committed();
+            let press = press.filter(|_| committed);
+            let bar_item = items
+                .add_at(200., "git-blame", bar_item, press, cx)
                 .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
-                .when(self.blame.committed(), |item| {
-                    item.cursor_pointer()
-                        .hover(|s| s.bg(gpui::rgba(0x80808030)))
-                        .on_click(cx.listener(move |app, _, w, cx| {
-                            if app.blame.generation == generation {
-                                app.git_command("git.viewCommit", w, cx);
-                            }
-                        }))
-                });
+                .when(committed, |s| s.hover(|s| s.bg(gpui::rgba(0x80808030))));
             right.push((200., bar_item.into_any_element()));
         }
-        self.language_status_items(&mut right, cx);
+        self.language_status_items(&mut right, items, cx);
         right.sort_by(|a, b| b.0.total_cmp(&a.0));
         bar.child(spacer())
             .children(right.into_iter().map(|(_, element)| element))

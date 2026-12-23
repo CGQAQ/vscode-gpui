@@ -2,6 +2,7 @@
 use super::*;
 use gpui::{AnyElement, Pixels, TimedTransformation, Transformation};
 use host::LanguageStatusItem;
+use parts::{Items, run};
 use std::{collections::BTreeSet, fs, sync::LazyLock};
 
 type Pins = BTreeSet<String>;
@@ -106,6 +107,7 @@ impl Workbench {
     pub(super) fn language_status_items(
         &self,
         right: &mut Vec<(f64, AnyElement)>,
+        items: &Items,
         cx: &mut Context<Self>,
     ) {
         let state = &self.language_status;
@@ -138,20 +140,24 @@ impl Workbench {
             },
         ));
         let button = button
-            .id("language-status")
             .h_full()
             .px(px(3.))
             .gap(px(3.))
-            .cursor_pointer()
-            .hover(move |s| s.bg(rgb(hover)))
             .child(icon(symbol, 16., tint))
-            .when(busy, |s| s.child(self.status_spinner(tint)))
-            .on_hover(cx.listener(|this, over: &bool, w, cx| this.language_hover(*over, w, cx)))
-            .on_click(cx.listener(|this, _, w, cx| {
-                this.language_status.timer = None;
-                this.language_status.anchor = Some(w.mouse_position().x);
-                cx.notify();
-            }));
+            .when(busy, |s| s.child(self.status_spinner(tint)));
+        let press = run(|app, w, cx| {
+            // A key opens it at the end of the bar, where the item is.
+            let mouse = w.mouse_position();
+            let size = w.viewport_size();
+            let clicked = mouse.y >= size.height - px(app.status_height());
+            app.language_status.timer = None;
+            app.language_status.anchor = Some(if clicked { mouse.x } else { size.width });
+            cx.notify();
+        });
+        let button = items
+            .add_at(100.15, "language-status", button, press, cx)
+            .hover(move |s| s.bg(rgb(hover)))
+            .on_hover(cx.listener(|this, over: &bool, w, cx| this.language_hover(*over, w, cx)));
         right.push((100.15, button.into_any_element()));
 
         let revision = state.revision;
@@ -170,20 +176,25 @@ impl Workbench {
                 format!("{} — {}", item.name, item.detail)
             };
             let label = row()
-                .id(SharedString::from(format!("language-pin-{}", item.id)))
                 .h_full()
                 .min_w_0()
                 .max_w(px(230.))
                 .overflow_hidden()
-                .when(item.busy, |s| s.child(self.status_spinner(tint)))
+                .when(item.busy, |s| s.child(self.status_spinner(tint)));
+            let id = item.id.clone();
+            let press = run(move |app, _, cx| app.language_action(&id, revision, cx));
+            let press = press.filter(|_| item.command.is_some());
+            let label = items
+                .add_at(
+                    100.05,
+                    format!("language-pin-{}", item.id),
+                    label,
+                    press,
+                    cx,
+                )
                 .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
                 .when(item.command.is_some(), |s| {
-                    let id = item.id.clone();
-                    s.cursor_pointer()
-                        .hover(move |s| s.bg(rgb(hover)))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.language_action(&id, revision, cx)
-                        }))
+                    s.hover(move |s| s.bg(rgb(hover)))
                 });
             right.push((
                 100.05,

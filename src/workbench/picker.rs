@@ -226,6 +226,8 @@ impl Workbench {
         let typed = self.picker.is_some() && self.query.read(cx).value() == query;
         if self.picker.is_some() {
             self.dismiss(window, cx)
+        } else if !self.query.focus_handle(cx).is_focused(window) {
+            self.parts.previous = window.focused(cx).map(|focus| focus.downgrade());
         }
         // A host prompt can interrupt review. Never leave a hidden approval live.
         if self.search.review.is_some() {
@@ -888,7 +890,8 @@ impl Workbench {
                     }
                     if let Some((id, _, _)) = COMMANDS.get(i) {
                         if (matches!(*id, group_sizing::BIGGER | group_sizing::SMALLER)
-                            || panel_position::handles(id))
+                            || panel_position::handles(id)
+                            || parts::handles(id))
                             && let Some(focus) =
                                 self.parts.previous.take().and_then(|f| f.upgrade())
                         {

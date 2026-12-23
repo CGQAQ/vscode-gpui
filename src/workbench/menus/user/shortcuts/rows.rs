@@ -114,6 +114,7 @@ fn list_keys(os: OperatingSystem) -> impl Iterator<Item = (&'static str, &'stati
     quick_access::keys::keys(os)
         .chain(completions::keys::keys(os))
         .chain(crate::workbench::selecting::COLUMN_KEYS.iter().copied())
+        .chain(crate::workbench::parts::STATUS_KEYS)
 }
 
 pub(super) fn key_text(strokes: &[KeybindingKeystroke], os: OperatingSystem) -> String {

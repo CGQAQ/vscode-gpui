@@ -290,6 +290,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = selecting_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_PARTS_PROBE").is_some() {
+        let launch = parts_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_TAB_STOPS_PROBE").is_some() {
         let launch = pairs_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1343,6 +1347,8 @@ mod offline_rollback;
 mod pairs_probe;
 #[path = "smoke/panel_icon.rs"]
 mod panel_icon_probe;
+#[path = "smoke/parts.rs"]
+mod parts_probe;
 #[path = "smoke/places.rs"]
 mod places_probe;
 #[path = "smoke/ports.rs"]
@@ -1854,6 +1860,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_SELECTING_PROBE").is_some() {
         selecting_probe::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_PARTS_PROBE").is_some() {
+        parts_probe::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_TAB_STOPS_PROBE").is_some() {

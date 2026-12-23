@@ -36,6 +36,8 @@ export const probes = [
     'Verified empty secondary bar controls and focus, Zen Mode keyboard, tabs, session restore, notifications, double Escape priority, live settings and extension exit.'],
   ['layout', 'PANEL_POSITION', 'panel_position/probe.rs',
     'Verified panel settings, keyboard moves, resize on all four edges, terminal and Debug Console focus, tasks, reset and session recovery.'],
+  ['layout', 'PARTS', 'smoke/parts.rs',
+    'Verified the keyboard focus between the parts of the window, in the activity bar and the status bar, after lists close, by direction and with own keys.'],
   ['layout', 'MOVE_VIEWS', 'view_locations/probe.rs',
     'Verified keyboard view placement, webview state, simultaneous trees, built-in Explorer and Search, restart, reset and disposal.'],
   ['layout', 'DETACH', 'detached/probe.rs',

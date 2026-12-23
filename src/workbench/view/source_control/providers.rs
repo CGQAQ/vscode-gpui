@@ -1,10 +1,12 @@
 use super::*;
 use menus::ScmTarget;
+use parts::{Items, run};
 
 impl Workbench {
     pub(in crate::workbench::view) fn scm_status_bar(
         &self,
         mut bar: Div,
+        items: &Items,
         cx: &mut Context<Self>,
     ) -> Div {
         let Some(handle) = self.scm.active else {
@@ -14,27 +16,25 @@ impl Workbench {
         let version = model.status_version;
         let colors = self.status_palette(cx);
         for (index, item) in model.status.iter().enumerate() {
+            let press = run(move |app, _, cx| app.scm_status_command(handle, index, version, cx));
             let tip = item.tooltip.clone().unwrap_or_else(|| model.label.clone());
+            let label = row()
+                .max_w(px(200.))
+                .gap(px(4.))
+                .when_some(item.icon.and_then(icons::codicon), |s, glyph| {
+                    s.child(icon(
+                        self.product_icons
+                            .get(item.icon_id.as_deref().unwrap_or_default(), &glyph),
+                        14.,
+                        colors.status_text,
+                    ))
+                })
+                .child(div().truncate().child(item.text.clone()));
             bar = bar.child(
-                row()
-                    .id(("scm-status", index))
-                    .max_w(px(200.))
-                    .gap(px(4.))
-                    .cursor_pointer()
+                items
+                    .add(format!("scm-status-{index}"), label, press, cx)
                     .hover(|s| s.bg(rgb(colors.hover)))
-                    .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
-                    .when_some(item.icon.and_then(icons::codicon), |s, glyph| {
-                        s.child(icon(
-                            self.product_icons
-                                .get(item.icon_id.as_deref().unwrap_or_default(), &glyph),
-                            14.,
-                            colors.status_text,
-                        ))
-                    })
-                    .child(div().truncate().child(item.text.clone()))
-                    .on_click(cx.listener(move |app, _, _, cx| {
-                        app.scm_status_command(handle, index, version, cx)
-                    })),
+                    .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx)),
             );
         }
         bar

@@ -297,6 +297,14 @@ impl Workbench {
         cx.notify();
     }
 
+    /// Select the first menu, as pressing Alt does.
+    pub(in crate::workbench) fn focus_menus(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if !self.menu_bar.menus.is_empty() && self.menu_bar.mode != Mode::Hidden {
+            self.menu_bar.letters = true;
+            self.select_menu(Trail::default(), w, cx);
+        }
+    }
+
     pub(in crate::workbench) fn leave_menus(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.menu_bar.trail.take().is_none() {
             return;

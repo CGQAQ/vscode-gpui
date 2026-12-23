@@ -83,6 +83,33 @@ Hold Alt and press a menu's first letter to open it, for example Alt+F for **Fil
 
 Alt and a letter goes to the shell while a terminal has the focus. Set `terminal.integrated.allowMnemonics` to `true` to open menus from there too. Turn off `window.enableMenuBarMnemonics` to keep the letters for other shortcuts, or `window.customMenuBarAltFocus` to stop Alt alone from selecting the menu bar.
 
+## Move between the parts of the window
+
+Press F6 to move the keyboard focus to the next part of the window, and Shift+F6 for the previous one. The order is editor, panel, secondary side bar, status bar, activity bar, primary side bar. Hidden parts are left out. While a program runs in the debugger, F6 pauses it instead.
+
+| Command | Shortcut |
+| --- | --- |
+| Focus Next Part | F6 |
+| Focus Previous Part | Shift+F6 |
+| Focus into Primary Side Bar | Ctrl+0, or ⌘0 on macOS |
+
+These commands have no shortcut until you [choose one](../README.md#record-a-keyboard-shortcut):
+
+- **Focus into Panel**, **Focus into Secondary Side Bar**, **Focus Activity Bar**, **Focus Status Bar** and **Focus Title Bar** go straight to one part. The first two open it if it is closed.
+- **Navigate to the View on the Left**, **Right**, **Above** and **Below** move by direction. They visit every editor group on the way.
+- **Next Primary Side Bar View**, **Next Panel View** and **Next Secondary Side Bar View** switch between views. Each has a **Previous** counterpart.
+- **Close Primary Side Bar**, **Hide Panel** and **Hide Secondary Side Bar** close a part and never open it.
+
+A frame shows what has the focus in the activity bar and the status bar:
+
+| Key | Activity bar | Status bar |
+| --- | --- | --- |
+| Arrow keys, Home, End | Choose a view | Choose an item |
+| Enter or Space | Open the view, or close it if it is open | Run the item |
+| Escape | Return to the editor | Leave the item, then return to the editor |
+
+Escape in the Command Palette and other lists returns the focus to the part you opened them from.
+
 ## Zoom the window
 
 **View: Zoom In** (Ctrl+=) and **View: Zoom Out** (Ctrl+-) resize everything in the window by 20% per step, including extension pages. The status bar shows the level while it differs from `window.zoomLevel`. Click it to reset.

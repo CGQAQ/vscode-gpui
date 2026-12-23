@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.363.0
+
+You can now reach every part of the window by keyboard. F6 moves the focus from the editor to the panel, the side bars, the status bar and the activity bar, and Shift+F6 goes back. Ctrl+0, or ⌘0 on macOS, goes to the primary side bar and opens it if needed.
+
+In the activity bar and the status bar, choose an item with the arrow keys and press Enter. A frame shows where you are.
+
+New commands move the focus by direction, switch to the next or previous view of a side bar or the panel, and close a part. The [guide to the window](docs/window.md#move-between-the-parts-of-the-window) lists them all.
+
+Escape in the Command Palette and other lists now returns to the part you came from instead of always to the editor.
+
+F6 still pauses a program in the debugger, but only while it runs.
+
 ## 0.362.0
 
 The cursor can now treat spaces at the start of a line as if they were tabs. Turn on `editor.stickyTabStops`, and Left and Right go to the next tab stop there instead of moving by one space. Clicks and drags land on the nearest tab stop.

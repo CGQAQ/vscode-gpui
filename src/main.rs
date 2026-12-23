@@ -130,6 +130,11 @@ fn main() -> Result<()> {
                     let context = if id == workbench::frame::FULL_SCREEN {
                         // F11 steps into a call while debugging.
                         Some("!Debugging")
+                    } else if id == "workbench.action.focusNextPart" {
+                        // F6 pauses a program that runs.
+                        Some("!Running")
+                    } else if id == "debug.pause" {
+                        Some("Running")
                     } else if id == "debug.stepIn" {
                         Some("Debugging")
                     } else if id.starts_with("workbench.action.browser.") {

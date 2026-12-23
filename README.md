@@ -855,6 +855,7 @@ The [guide to navigation, menus and the window](docs/window.md) explains how to:
 - [Open and close windows](docs/window.md#open-and-close-windows), work without a folder, and choose which windows return at the next start.
 - [Go back](docs/window.md#go-back-to-where-you-were) to an earlier position in the same file or another one.
 - [Use the menu bar](docs/window.md#use-the-menu-bar) by keyboard, make it compact or hide it.
+- [Move between the parts of the window](docs/window.md#move-between-the-parts-of-the-window) with F6, and reach the activity bar and status bar by keyboard.
 - [Zoom the window](docs/window.md#zoom-the-window) on Windows, or [fill the screen](docs/window.md#fill-the-screen).
 - [Change the window title](docs/window.md#change-the-title) and choose which buttons the title bar shows.
 
@@ -1113,6 +1114,8 @@ On Windows, use **Ctrl** for **⌘**, **Shift** for **⇧**, **Alt** for **⌥**
 | Explorer / Extensions | ⇧⌘E / ⇧⌘X |
 | Toggle primary side bar / secondary side bar / bottom panel | ⌘B / ⌥⌘B / ⌘J |
 | Toggle integrated terminal | Control and backtick |
+| Next / previous part of the window | F6 / ⇧F6 |
+| Focus the primary side bar | ⌘0 |
 | Problems / Output | ⇧⌘M / ⇧⌘U |
 | Format Document / Format Selection | ⇧⌥F / ⌘K then ⌘F |
 | Trigger Suggest | ⌃Space |

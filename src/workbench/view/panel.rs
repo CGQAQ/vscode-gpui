@@ -31,6 +31,13 @@ impl Workbench {
             .show(w.mouse_position(), w, cx);
     }
 
+    pub(in crate::workbench) fn panel_views(&self) -> Vec<Bottom> {
+        let views = TABS.into_iter().map(|(view, _)| view);
+        views
+            .filter(|view| self.panel_tab_available(*view))
+            .collect()
+    }
+
     fn panel_tab_available(&self, tab: Bottom) -> bool {
         tab != Bottom::Comments || !self.comments.data.controllers.is_empty() || self.bottom == tab
     }

@@ -852,6 +852,7 @@ impl Workbench {
         if let Some(place) = place {
             self.return_to(place, w, cx);
         }
+        self.focus_previous(w, cx);
     }
 
     /// Someone clicked next to the list.
