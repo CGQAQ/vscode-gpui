@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.375.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.376.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -36,7 +36,7 @@ The protocol totals above say what an extension can call. They don't cover every
 <!-- parity:start -->
 | Code OSS 1.150.0 | Known by name | Missing |
 | --- | ---: | ---: |
-| Commands | 670/1587 (42.2%) | 917 |
+| Commands | 676/1587 (42.6%) | 911 |
 | Settings | 433/905 (47.8%) | 472 |
 <!-- parity:end -->
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.376** · [See characters that look like others](docs/line-display.md#characters-that-look-like-others), or that nobody can see, in a box that says which they are.
 - [x] **0.375** · [Compare a changed line](docs/changed-lines.md) with its old text right below it, go from change to change, and stage or undo just this one.
 - [x] **0.374** · [Filter extensions](docs/extensions.md#filters) with the words and menus of VS Code, and see which ones have an update.
 - [x] **0.373** · [Arrange the window](docs/window.md#arrange-the-window) from one list: move the side bars, the activity bar and the panel, or give the panel all the room.

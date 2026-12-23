@@ -453,6 +453,12 @@ export async function setup(workspace, roots, report) {
     emptySelectionClipboard: true, multiCursorPaste: 'spread', autoIndentOnPaste: false, autoIndentOnPasteWithinString: true,
     formatOnPaste: false,
   };
+  const letters = {
+    'unicodeHighlight.nonBasicASCII': 'inUntrustedWorkspace', 'unicodeHighlight.invisibleCharacters': true,
+    'unicodeHighlight.ambiguousCharacters': true, 'unicodeHighlight.includeComments': 'inUntrustedWorkspace',
+    'unicodeHighlight.includeStrings': true, 'unicodeHighlight.allowedCharacters': {},
+    'unicodeHighlight.allowedLocales': { _os: true, _vscode: true },
+  };
   const comparing = {
     renderSideBySide: true, renderSideBySideInlineBreakpoint: 900, useInlineViewWhenSpaceIsLimited: true,
     ignoreTrimWhitespace: true, 'hideUnchangedRegions.enabled': false, 'hideUnchangedRegions.contextLineCount': 3,
@@ -462,7 +468,7 @@ export async function setup(workspace, roots, report) {
     'experimental.showMoves': false, 'experimental.showEmptyDecorations': true,
   };
   for (const [key, value] of Object.entries(comparing)) defaults['diffEditor.' + key] = value;
-  for (const [key, value] of Object.entries({ ...scrolling, ...lines, ...selecting, ...finding, ...copying })) defaults['editor.' + key] = value;
+  for (const [key, value] of Object.entries({ ...scrolling, ...lines, ...selecting, ...finding, ...copying, ...letters })) defaults['editor.' + key] = value;
   for (const group of ['workbench.list.', 'terminal.integrated.']) {
     Object.assign(defaults, {
       [group + 'mouseWheelScrollSensitivity']: 1, [group + 'fastScrollSensitivity']: 5, [group + 'smoothScrolling']: false,
@@ -547,7 +553,7 @@ export async function setup(workspace, roots, report) {
   const resourceKeys = new Set([
     ...Object.keys(saving), ...Object.keys(outline).filter(key => /^outline\.(show|collapse)/.test(key)),
     ...Object.keys(minimap).map(key => 'editor.minimap.' + key),
-    ...Object.keys({ ...typing, ...cursor, ...suggesting, ...hovering, ...brackets, ...fonts, ...scrolling, ...lines, ...selecting, ...copying }).map(key => 'editor.' + key),
+    ...Object.keys({ ...typing, ...cursor, ...suggesting, ...hovering, ...brackets, ...fonts, ...scrolling, ...lines, ...selecting, ...copying, ...letters }).map(key => 'editor.' + key),
     ...Object.keys(comparing).map(key => 'diffEditor.' + key),
     'editor.stickyScroll.enabled', 'editor.stickyScroll.defaultModel',
     'editor.stickyScroll.maxLineCount', 'editor.stickyScroll.scrollWithEditor',

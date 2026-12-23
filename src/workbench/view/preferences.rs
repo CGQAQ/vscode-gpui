@@ -1267,6 +1267,48 @@ const SETTINGS: &[Setting] = &[
         values: &["selection", "none", "boundary", "trailing", "all"],
     },
     Setting {
+        key: "editor.unicodeHighlight.ambiguousCharacters",
+        title: "Editor · Unicode Highlight · Ambiguous Characters",
+        help: "Put a box around characters that look like others, unless they are usual in your language.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "editor.unicodeHighlight.invisibleCharacters",
+        title: "Editor · Unicode Highlight · Invisible Characters",
+        help: "Put a box around characters that take space or no space at all, and that nobody can see.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "editor.unicodeHighlight.nonBasicASCII",
+        title: "Editor · Unicode Highlight · Non Basic ASCII",
+        help: "Put a box around everything that is not between space and ~, always or only in Restricted Mode.",
+        values: &["inUntrustedWorkspace", "true", "false"],
+    },
+    Setting {
+        key: "editor.unicodeHighlight.includeComments",
+        title: "Editor · Unicode Highlight · Include Comments",
+        help: "Also put these boxes in comments, always or only in Restricted Mode.",
+        values: &["inUntrustedWorkspace", "true", "false"],
+    },
+    Setting {
+        key: "editor.unicodeHighlight.includeStrings",
+        title: "Editor · Unicode Highlight · Include Strings",
+        help: "Also put these boxes in strings, always or only in Restricted Mode.",
+        values: &["true", "false", "inUntrustedWorkspace"],
+    },
+    Setting {
+        key: "editor.unicodeHighlight.allowedCharacters",
+        title: "Editor · Unicode Highlight · Allowed Characters",
+        help: "Characters that never have a box.",
+        values: &[],
+    },
+    Setting {
+        key: "editor.unicodeHighlight.allowedLocales",
+        title: "Editor · Unicode Highlight · Allowed Locales",
+        help: "Languages whose letters have no box, such as ru or ja. _os stands for the language of your system.",
+        values: &[],
+    },
+    Setting {
         key: "editor.rulers",
         title: "Editor · Rulers",
         help: "Draw vertical lines at these columns. Use settings.json for custom columns and colors.",
@@ -2075,6 +2117,9 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
                         }
                         QUICK => {
                             json!({"other": "offWhenInlineCompletions", "comments": "off", "strings": "off"})
+                        }
+                        "editor.unicodeHighlight.allowedLocales" => {
+                            json!({"_os": true, "_vscode": true})
                         }
                         _ => json!({}),
                     }),

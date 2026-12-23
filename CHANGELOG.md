@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.376.0
+
+The editor now puts a box around characters that look like others, such as a Cyrillic `а` in an English word, and around characters that nobody can see, such as a zero-width space. Letters of other languages have no box if the rest of their word belongs to that language, or if they are usual in the language of your system.
+
+Rest the mouse on a box to read which character it is. **Adjust settings** there lets you allow this character, allow the letters of a language, or turn off this kind of box.
+
+A file with more than 1,000 such characters has a bar at the top instead of boxes. Its link turns off this kind of box.
+
+Boxes in comments, and around everything that is not an English letter, a digit or a usual sign, appear only in Restricted Mode. The seven settings under `editor.unicodeHighlight` change that, for all files or for one language. This works in files, separate windows and notebook cells. The [guide](docs/line-display.md#characters-that-look-like-others) lists them all.
+
 ## 0.375.0
 
 Click the mark beside a changed line to see what changed. The old and new lines open below it, without leaving the file. Alt+F3 opens the next change and Shift+Alt+F3 the previous one. On macOS use Option for Alt. Escape closes the comparison.

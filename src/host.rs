@@ -1300,6 +1300,9 @@ pub enum Event {
         brackets: std::collections::BTreeMap<String, Vec<[String; 2]>>,
         #[serde(default)]
         rules: std::collections::BTreeMap<String, LanguageRules>,
+        /// The language of the system, such as `de-de`.
+        #[serde(default)]
+        locale: String,
     },
     /// Editor commands that an extension registered over the built-in ones.
     TypingOverrides {

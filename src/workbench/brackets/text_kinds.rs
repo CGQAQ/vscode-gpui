@@ -248,6 +248,74 @@ fn walk(tree: &Tree, base: usize, part: &mut Part) {
     }
 }
 
+/// What a place in a document is part of.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Inside {
+    #[default]
+    Code,
+    Comment,
+    String,
+}
+
+/// The kinds of some places. None means that the time ran out.
+pub fn inside(
+    language: &str,
+    text: &str,
+    places: &[usize],
+    comments: Option<&host::CommentSyntax>,
+) -> Option<Vec<Inside>> {
+    let end = Instant::now() + BUDGET;
+    let Some((_, tree)) = read(language, text, 0..text.len(), end)? else {
+        let literals = guess(text, comments)?;
+        let kind = |at: &usize| {
+            let next = literals.partition_point(|range| range.end <= *at);
+            let range = literals.get(next).filter(|range| range.start <= *at);
+            match range {
+                Some(range) if text[range.start..].starts_with(['"', '\'', '`']) => Inside::String,
+                Some(_) => Inside::Comment,
+                None => Inside::Code,
+            }
+        };
+        return Some(places.iter().map(kind).collect());
+    };
+    let mut kinds: Vec<_> = places.iter().map(|at| kind_at(&tree, *at)).collect();
+    if has_embedded(language) {
+        for (name, range) in embedded(language, text, &tree) {
+            let first = places.partition_point(|at| *at < range.start);
+            let last = places.partition_point(|at| *at < range.end);
+            if first == last {
+                continue;
+            }
+            let Some((_, tree)) = read(full_name(&name), text, range.clone(), end)? else {
+                continue;
+            };
+            for index in first..last {
+                kinds[index] = kind_at(&tree, places[index] - range.start);
+            }
+        }
+    }
+    Some(kinds)
+}
+
+fn kind_at(tree: &Tree, at: usize) -> Inside {
+    let mut cursor = tree.walk();
+    let mut inside = Inside::Code;
+    while cursor.goto_first_child_for_byte(at).is_some() {
+        let node = cursor.node();
+        if node.start_byte() > at {
+            break;
+        }
+        let name = node.kind();
+        inside = match kind(name, node.is_named()) {
+            Kind::Literal if name.contains("comment") => return Inside::Comment,
+            Kind::Literal if !name.contains("regex") => Inside::String,
+            Kind::Hole => Inside::Code,
+            _ => inside,
+        };
+    }
+    inside
+}
+
 fn embedded(language: &str, text: &str, tree: &Tree) -> Vec<(String, Range<usize>)> {
     let name = crate::document::grammar(language);
     let Some(config) = LanguageRegistry::singleton().language(name) else {
@@ -288,4 +356,30 @@ pub fn guess(text: &str, comments: Option<&host::CommentSyntax>) -> Option<Vec<R
     }
     let pattern = regex::Regex::new(&patterns.join("|")).ok()?;
     Some(pattern.find_iter(text).map(|hit| hit.range()).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn places_are_in_comments_strings_or_code() {
+        let kinds = |language: &str, text: &str| {
+            let places: Vec<_> = text.match_indices('é').map(|(at, _)| at).collect();
+            let comments = host::CommentSyntax {
+                line: Some("#".into()),
+                ..Default::default()
+            };
+            inside(language, text, &places, Some(&comments)).unwrap()
+        };
+        use Inside::*;
+        let text = "é; // é\n'é' + `é ${é} é` + /é/;";
+        let expected = [Code, Comment, String, String, Code, String, Code];
+        assert_eq!(kinds("javascript", text), expected);
+        // Without a parser, quotes and the comments of the language count.
+        assert_eq!(kinds("nothing", "é 'é' # é"), [Code, String, Comment]);
+        let text = "<p title='é'>é</p><!-- é --><script>é; // é</script>é";
+        let expected = [String, Code, Comment, Code, Comment, Code];
+        assert_eq!(kinds("html", text), expected);
+    }
 }

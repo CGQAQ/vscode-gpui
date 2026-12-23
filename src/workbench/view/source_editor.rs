@@ -36,7 +36,8 @@ impl Workbench {
     ) -> Div {
         let content = self.source_editor_content(state, path, language, local, readonly, cx);
         let content = self.with_quick_diff(state, content, cx);
-        self.with_minimap(state, path, language, local, content, cx)
+        let content = self.with_minimap(state, path, language, local, content, cx);
+        self.with_letter_banner(state, content, cx)
     }
 
     pub(super) fn source_editor_content(

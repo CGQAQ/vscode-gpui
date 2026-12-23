@@ -67,6 +67,7 @@ mod linked;
 pub mod linked_editing;
 mod local_history;
 mod locations;
+mod lookalikes;
 pub(crate) mod main_menu;
 mod menus;
 mod minimap;
@@ -1846,6 +1847,36 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     (
+        "editor.action.unicodeHighlight.disableHighlightingOfAmbiguousCharacters",
+        "Disable highlighting of ambiguous characters",
+        "",
+    ),
+    (
+        "editor.action.unicodeHighlight.disableHighlightingOfInvisibleCharacters",
+        "Disable highlighting of invisible characters",
+        "",
+    ),
+    (
+        "editor.action.unicodeHighlight.disableHighlightingOfNonBasicAsciiCharacters",
+        "Disable highlighting of non basic ASCII characters",
+        "",
+    ),
+    (
+        "editor.action.unicodeHighlight.disableHighlightingInComments",
+        "Disable highlighting of characters in comments",
+        "",
+    ),
+    (
+        "editor.action.unicodeHighlight.disableHighlightingInStrings",
+        "Disable highlighting of characters in strings",
+        "",
+    ),
+    (
+        "editor.action.unicodeHighlight.showExcludeOptions",
+        "Show Exclude Options",
+        "",
+    ),
+    (
         "editor.action.renderWhitespace.none",
         "View: Set Render Whitespace to None",
         "",
@@ -3200,6 +3231,7 @@ pub struct Workbench {
     comment_syntax: BTreeMap<String, host::CommentSyntax>,
     bracket_pairs: BTreeMap<String, Vec<[String; 2]>>,
     brackets: brackets::Store,
+    lookalikes: lookalikes::Store,
     language_rules: auto_indent::Languages,
     // The editor and caret of a line break whose change is still to come.
     line_break: Option<(gpui::EntityId, usize)>,
@@ -3407,6 +3439,7 @@ impl Workbench {
             comment_syntax: Default::default(),
             bracket_pairs: Default::default(),
             brackets: Default::default(),
+            lookalikes: Default::default(),
             language_rules: Default::default(),
             typing: Default::default(),
             cursor_blink: Default::default(),
@@ -3941,6 +3974,7 @@ impl Workbench {
                     );
                 }
             }
+            id if lookalikes::handles(id) => self.lookalike_command(id, &Value::Null, window, cx),
             id if group_navigation::handles(id) => self.navigate_group(id, window, cx),
             id if detached::handles(id) => self.window_editor(id, self.active, window, cx),
             id if panel_position::handles(id) => self.position_panel(id, cx),

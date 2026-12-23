@@ -334,6 +334,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = tab_focus_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_LOOKALIKES_PROBE").is_some() {
+        let launch = lookalikes_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_TAB_STOPS_PROBE").is_some() {
         let launch = pairs_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1402,6 +1406,8 @@ mod layout_probe;
 mod lines_probe;
 #[path = "smoke/linked_editing.rs"]
 mod linked_editing_probe;
+#[path = "smoke/lookalikes.rs"]
+mod lookalikes_probe;
 #[path = "smoke/minimap.rs"]
 mod minimap_probe;
 #[path = "smoke/multi_highlight.rs"]
@@ -1989,6 +1995,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_TAB_FOCUS_PROBE").is_some() {
         tab_focus_probe::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_LOOKALIKES_PROBE").is_some() {
+        lookalikes_probe::exercise(&view, cx, &root, draw, key, click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_TAB_STOPS_PROBE").is_some() {

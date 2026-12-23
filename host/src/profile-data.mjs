@@ -19,6 +19,7 @@ const toggles = new Set([
   'editor.emptySelectionClipboard', 'editor.autoIndentOnPaste', 'editor.autoIndentOnPasteWithinString', 'editor.useTabStops',
   'editor.stickyTabStops', 'editor.tabFocusMode', 'editor.trimAutoWhitespace', 'editor.trimWhitespaceOnDelete',
   'editor.linkedEditing', 'editor.renameOnType',
+  'editor.unicodeHighlight.ambiguousCharacters', 'editor.unicodeHighlight.invisibleCharacters',
   'editor.renderLineHighlightOnlyWhenFocus', 'editor.glyphMargin', 'editor.foldingHighlight', 'editor.foldingImportsByDefault',
   'editor.unfoldOnClickAfterEndOfLine', 'editor.showUnused', 'editor.showDeprecated',
   'editor.hideCursorInOverviewRuler', 'workbench.list.smoothScrolling', 'terminal.integrated.smoothScrolling', 'editor.mouseWheelZoom', 'terminal.integrated.mouseWheelZoom',
@@ -124,6 +125,8 @@ const variants = new Map([
   ['files.saveConflictResolution', ['askUser', 'overwriteFileOnDisk']],
   ['editor.renderWhitespace', ['none', 'boundary', 'selection', 'trailing', 'all']],
   ['editor.matchBrackets', ['always', 'near', 'never']],
+  ...['nonBasicASCII', 'includeComments', 'includeStrings']
+    .map(name => ['editor.unicodeHighlight.' + name, [true, false, 'inUntrustedWorkspace']]),
   ['editor.guides.bracketPairs', [true, false, 'active']],
   ['editor.guides.bracketPairsHorizontal', [true, false, 'active']],
   ['editor.guides.highlightActiveIndentation', [true, false, 'always']],

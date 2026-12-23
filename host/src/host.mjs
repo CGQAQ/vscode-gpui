@@ -46,7 +46,7 @@ import { createDownloads } from './download.mjs';
 import { createDocumentDiff } from './structural-diff.mjs';
 import { setup } from './extensions.mjs';
 import { createExtensionRuntime } from './extension-runtime.mjs';
-import { createLocalization } from './localization.mjs';
+import { createLocalization, hostLanguage } from './localization.mjs';
 import { createLanguageStatus } from './language-status.mjs';
 import { createPower } from './power.mjs';
 import { createWorkspaceIdentity } from './workspace-identity.mjs';
@@ -757,7 +757,7 @@ workspaceReady.resolve();
 power.start();
 send({ type: 'ready', extensions: info, inactive, builtins, builtinCommands, preferences, icons, languages: [...languages],
   comments: syntax.snapshot('comments'), brackets: syntax.snapshot('brackets'),
-  rules: syntax.snapshot('rules') });
+  rules: syntax.snapshot('rules'), locale: hostLanguage() });
 menus.refresh();
 themes.publish();
 typing.publish();

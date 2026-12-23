@@ -149,6 +149,7 @@ impl Workbench {
             || tree_find::handles(id)
             || finder::is_local(id)
             || (id == finder::GO_TO && self.active_finder(cx).is_none())
+            || lookalikes::handles(id)
             || id.starts_with("workbench.statusBar.")
             || keys::list_only(id)
             || completions::keys::list_only(id)

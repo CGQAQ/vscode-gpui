@@ -1,0 +1,86 @@
+//! The bar above a document with too many unusual characters for boxes.
+use super::*;
+use lookalikes::Marks;
+
+const HEIGHT: f32 = 26.;
+
+pub(in crate::workbench) fn bar(
+    marks: &Entity<Marks>,
+    owner: &gpui::WeakEntity<Workbench>,
+    [warning, close]: [&[u8]; 2],
+    cx: &gpui::App,
+) -> Option<impl IntoElement + use<>> {
+    let crowd = marks.read(cx).crowd()?;
+    let (title, command) = crowd.link();
+    let colors = theme::palette(cx);
+    let color = |key, usual| theme::named_color(cx, key, colors.editor).unwrap_or(usual);
+    let usual = match cx.global::<theme::Active>().kind.as_str() {
+        // The selection is too bright for a bar in light themes.
+        "light" => mix_black(colors.active),
+        _ => colors.active,
+    };
+    let text = color("banner.foreground", colors.active_text);
+    let info = color("editorInfo.foreground", colors.link);
+    let (owner, marks) = (owner.clone(), marks.clone());
+    Some(
+        row()
+            .w_full()
+            .h(px(HEIGHT))
+            .flex_shrink_0()
+            .pl(px(10.))
+            .pr(px(6.))
+            .gap(px(6.))
+            .bg(rgb(color("banner.background", usual)))
+            .text_color(rgb(text))
+            .text_size(px(12.))
+            .child(icon(warning, 16., color("banner.iconForeground", info)))
+            .child(div().min_w_0().truncate().child(crowd.message()))
+            .child(
+                div()
+                    .id("letter-banner-link")
+                    .flex_shrink_0()
+                    .pl(px(9.))
+                    .underline()
+                    .cursor_pointer()
+                    .child(title)
+                    .on_click(move |_, _, cx| {
+                        let _ = owner.update(cx, |app, cx| app.stop_lookalikes(command, cx));
+                    }),
+            )
+            .child(spacer())
+            .child(
+                tool_button("letter-banner-close", "Close Banner", cx)
+                    .child(icon(close, 16., text))
+                    .on_click(move |_, _, cx| marks.update(cx, Marks::close)),
+            ),
+    )
+}
+
+fn mix_black(color: u32) -> u32 {
+    let part = |shift: u32| ((color >> shift & 0xff) * 7 / 10) << shift;
+    part(16) | part(8) | part(0)
+}
+
+impl Workbench {
+    /// An editor with this bar above it, if it needs one.
+    pub(super) fn with_letter_banner(
+        &self,
+        editor: &Entity<EditorState>,
+        content: Div,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let glyphs = [
+            self.product_icons.get("warning", icons::WARNING),
+            self.product_icons.get("close", icons::CLOSE),
+        ];
+        let marks = self.lookalikes.of(editor.entity_id());
+        match marks.and_then(|marks| bar(marks, &cx.weak_entity(), glyphs, cx)) {
+            None => content,
+            Some(bar) => col()
+                .size_full()
+                // It covers the space in front of the text, too.
+                .child(div().flex_shrink_0().ml(px(-10.)).child(bar))
+                .child(div().relative().flex_1().min_h_0().child(content)),
+        }
+    }
+}

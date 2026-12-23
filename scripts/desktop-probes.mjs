@@ -284,6 +284,8 @@ export const probes = [
     'Verified tag names that change together while typing, their undo steps, suggestions, input methods, the command and Escape.'],
   ['editor', 'TAB_FOCUS', 'smoke/tab_focus.rs',
     'Verified Tab that moves the focus out of editors, cells, separate windows and terminals, its setting, and Tab in a shell.'],
+  ['editor', 'LOOKALIKES', 'smoke/lookalikes.rs',
+    'Verified boxes around lookalike and invisible characters in every kind of editor, their settings, hover texts, the list of choices, the commands and the bar for many of them.'],
   ['editor', 'TAB_STOPS', 'smoke/stops.rs',
     'Verified a cursor that steps over spaces as if they were tabs, with keys, commands, clicks and drags, in every kind of editor.'],
   ['editor', 'WHITESPACE', 'smoke/whitespace.rs',

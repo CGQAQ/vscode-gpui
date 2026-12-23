@@ -780,6 +780,7 @@ impl Workbench {
                 preferences,
                 inactive,
                 languages,
+                locale,
             } => {
                 if self.finish_install(Some((&extensions, &inactive)), window, cx) {
                     return Ok(());
@@ -793,6 +794,7 @@ impl Workbench {
                 self.refresh_file_icons(cx);
                 self.register_icons(icons, cx);
                 self.modes = languages;
+                self.lookalikes.locale = locale;
                 self.comment_syntax = comments;
                 self.bracket_pairs = brackets;
                 self.language_rules.set(rules);

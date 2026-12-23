@@ -15,6 +15,7 @@ pub(super) struct EditorWindow {
     language: String,
     indent: Option<document::indentation::Indent>,
     brackets: Option<Entity<brackets::Brackets>>,
+    lookalikes: Option<Entity<lookalikes::Marks>>,
     guides: Option<guides::Guides>,
     metrics: typography::Metrics,
     font: gpui::Font,
@@ -118,6 +119,7 @@ impl EditorWindow {
             language: String::new(),
             indent: None,
             brackets: None,
+            lookalikes: None,
             guides: None,
             metrics: typography::Metrics {
                 font: 13.,
@@ -271,7 +273,10 @@ impl EditorWindow {
             w.refresh();
         }
         let setup = app.bracket_setup(path, language, doc.indent.editor().tab_size);
-        self.brackets = Some(app.configure_brackets(&link.input.clone(), setup, cx));
+        let letters = app.lookalikes_setup(path, language);
+        let input = link.input.clone();
+        self.brackets = Some(app.configure_brackets(&input, setup, cx));
+        self.lookalikes = Some(app.lookalikes_of(&input, letters, cx));
         let (Some(link), Some(doc)) = (app.detached.get(self.id), app.tabs[ix].doc()) else {
             return;
         };
@@ -429,6 +434,9 @@ impl Render for EditorWindow {
             let has_focus = input.focus_handle(cx).is_focused(w);
             brackets.update(cx, |brackets, cx| brackets.sync(has_focus, cx));
         }
+        if let Some(marks) = &self.lookalikes {
+            marks.update(cx, lookalikes::Marks::sync);
+        }
         let root = div()
             .flex()
             .flex_col()
@@ -486,6 +494,11 @@ impl Render for EditorWindow {
         }
         // This window has one editor, so its wheel applies everywhere.
         let root = root.child(self.motion.start(self.turns)).child(bar);
+        let glyphs = [icons::WARNING, icons::CLOSE];
+        let banner = self.lookalikes.as_ref();
+        let root = root.children(
+            banner.and_then(|marks| view::letter_banner::bar(marks, &self.owner, glyphs, cx)),
+        );
         let text = view::pointer::Text {
             brackets: self.brackets.clone(),
             has_link: std::rc::Rc::new(|_, _| false),

@@ -172,6 +172,36 @@ test('hover, lightbulb and inlay hint settings have the defaults of VS Code', as
   await h.stop();
 });
 
+test('settings for unusual characters have the defaults of VS Code and native commands', async t => {
+  const expected = {
+    nonBasicASCII: 'inUntrustedWorkspace', invisibleCharacters: true, ambiguousCharacters: true,
+    includeComments: 'inUntrustedWorkspace', includeStrings: true, allowedCharacters: {},
+    allowedLocales: { _os: true, _vscode: true },
+  };
+  const p = project(t);
+  mkdirSync(join(p.root, '.vscode'));
+  writeFileSync(join(p.root, '.vscode', 'settings.json'), JSON.stringify({
+    '[plaintext]': { 'editor.unicodeHighlight.ambiguousCharacters': false, 'editor.unicodeHighlight.allowedLocales': { ru: true } },
+  }));
+  writeFileSync(join(p.dir, 'names.json'), JSON.stringify(Object.keys(expected)));
+  const h = await run(t, p, async context => {
+    const names = require(context.asAbsolutePath('names.json'));
+    const config = v.workspace.getConfiguration('editor.unicodeHighlight');
+    const defaults = Object.fromEntries(names.map(name => [name, config.inspect(name).defaultValue]));
+    const plain = v.workspace.getConfiguration('editor.unicodeHighlight', { languageId: 'plaintext' });
+    const own = [plain.get('ambiguousCharacters'), plain.get('allowedLocales')];
+    const commands = (await v.commands.getCommands(true)).filter(id => id.startsWith('editor.action.unicodeHighlight.'));
+    await v.window.showInformationMessage(JSON.stringify({ defaults, own, commands: commands.length }));
+    v.commands.executeCommand('editor.action.unicodeHighlight.showExcludeOptions', { codePoint: 1072 });
+  });
+  assert.deepEqual(await h.message(), {
+    defaults: expected, own: [false, { _os: true, _vscode: true, ru: true }], commands: 6,
+  });
+  const request = await h.next('nativeCommand');
+  assert.equal(request.id, 'editor.action.unicodeHighlight.showExcludeOptions');
+  await h.stop();
+});
+
 test('copy and paste settings have the defaults of VS Code', async t => {
   const expected = {
     emptySelectionClipboard: true, multiCursorPaste: 'spread', autoIndentOnPaste: false, autoIndentOnPasteWithinString: true,

@@ -47,6 +47,10 @@ impl Workbench {
                 self.file_command(id, path, w, cx);
                 return true;
             }
+            id if lookalikes::handles(id) => {
+                self.lookalike_command(id, arg, w, cx);
+                return true;
+            }
             id if editor_walk::handles(id) => {
                 self.walk_editors(id, arg, w, cx);
                 return true;

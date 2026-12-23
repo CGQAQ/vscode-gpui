@@ -20,6 +20,7 @@ mod hover_card;
 mod inline_toolbar;
 pub(super) mod language_status;
 mod layout_controls;
+pub(super) mod letter_banner;
 mod lightbulb;
 pub(super) mod lines;
 pub(super) mod menu_bar;
@@ -2498,6 +2499,7 @@ impl Render for Workbench {
         self.sync_finders(cx);
         self.sync_highlight_peers(cx);
         self.sync_brackets(window, cx);
+        self.sync_lookalikes(cx);
         self.sync_search_marks(cx);
         self.sync_output(window, cx);
         self.sync_gutters(cx);

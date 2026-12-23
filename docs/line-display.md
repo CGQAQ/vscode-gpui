@@ -46,6 +46,28 @@ Arrows to fold code appear while the mouse is beside the text. Folded code alway
 
 The cursor does not glide if your system asks for reduced motion.
 
+## Characters that look like others
+
+Some letters of other alphabets look exactly like English ones, and some characters cannot be seen at all. In code they cause errors that are hard to find, or hide what the code does. The editor puts a box around them.
+
+A letter has no box if the rest of its word belongs to another alphabet, or if it is usual in the language of your system. Rest the mouse on a box to read which character it is. **Adjust settings** there lists ways to remove the box: allow this character, allow the letters of a language, or turn off this kind of box.
+
+A file with more than 1,000 such characters has a bar at the top instead of boxes. Its link turns off this kind of box in all files. If you only close the bar, it comes back the next time you go to the file.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `editor.unicodeHighlight.ambiguousCharacters` | `true` | Marks characters that look like others |
+| `editor.unicodeHighlight.invisibleCharacters` | `true` | Marks characters that nobody can see, other than usual spaces and tabs |
+| `editor.unicodeHighlight.nonBasicASCII` | `inUntrustedWorkspace` | Marks everything that is not an English letter, a digit or a usual sign |
+| `editor.unicodeHighlight.includeComments` | `inUntrustedWorkspace` | Also marks characters in comments |
+| `editor.unicodeHighlight.includeStrings` | `true` | Also marks characters in strings |
+| `editor.unicodeHighlight.allowedCharacters` | `{}` | Characters without a box, such as `{ "×": true }` |
+| `editor.unicodeHighlight.allowedLocales` | `{ "_os": true, "_vscode": true }` | Languages whose letters have no box, such as `ru` or `ja`. `_os` is the language of your system. |
+
+`inUntrustedWorkspace` means only in Restricted Mode, so code from people you don't know gets a closer look. `true` and `false` turn the setting on or off everywhere.
+
+Themes can choose the colors `editorUnicodeHighlight.border` and `editorUnicodeHighlight.background`.
+
 ## Problems in your code
 
 Wavy lines mark problems. Unused code is faded, and names that you should not use any more are struck out. This works in JavaScript and TypeScript, and in every language whose extension reports it.

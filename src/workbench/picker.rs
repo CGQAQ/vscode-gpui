@@ -28,6 +28,7 @@ pub(super) enum Picker {
     Encoding(encoding::Menu),
     Eol(eol::Menu),
     Indent(indentation::Menu),
+    Lookalikes(lookalikes::Menu),
     TerminalFolder(terminals::Destination),
     TerminalProfile(Box<terminals::profiles::Menu>),
     ViewLocation(Box<view_locations::Menu>),
@@ -118,6 +119,7 @@ impl Picker {
             Self::Encoding(menu) => menu.prompt(),
             Self::Eol(_) => "Select End of Line Sequence",
             Self::Indent(menu) => menu.prompt(),
+            Self::Lookalikes(_) => lookalikes::Menu::TITLE,
             Self::Modes(_) => "Select Language Mode",
             Self::TerminalProfile(menu) => menu.prompt(),
             Self::ViewLocation(menu) => menu.prompt(),
@@ -367,6 +369,7 @@ impl Workbench {
             Picker::Encoding(menu) => menu.choices(add),
             Picker::Eol(menu) => menu.choices(add),
             Picker::Indent(menu) => menu.choices(add),
+            Picker::Lookalikes(menu) => menu.choices(add),
             Picker::Editors(editors) => editors.choices(self, add),
             Picker::Transfer(review) => review.choices(&self.workspace, add),
             Picker::Versions(menu) => menu.choices(add),
@@ -878,6 +881,11 @@ impl Workbench {
             Picker::Indent(menu) => {
                 if let Some(item) = item {
                     menu.submit(item, self, window, cx);
+                }
+            }
+            Picker::Lookalikes(menu) => {
+                if let Some(item) = item {
+                    menu.submit(item, self, cx);
                 }
             }
             Picker::Breakpoint(edit) => self.submit_point(edit, &query, cx),

@@ -2,7 +2,7 @@
 //! of a pair.
 mod colors;
 pub(super) mod find;
-mod text_kinds;
+pub(super) mod text_kinds;
 use super::*;
 use colors::Colors;
 use find::{Bracket, Found, Language, Languages, Pair};

@@ -633,6 +633,21 @@ impl Workbench {
                 says: texts_of(hover, cx),
             });
         }
+        for note in self.letter_notes(editor.entity_id(), &anchor, cx) {
+            let text = HoverText {
+                value: format!("{} {}", note.text, note.link),
+                commands: Commands::Some(vec![lookalikes::CHOOSE.into()]),
+            };
+            let contents = vec![text];
+            let says = Hover {
+                contents,
+                ..Default::default()
+            };
+            parts.push(Part {
+                range: note.range,
+                says: texts_of(says, cx),
+            });
+        }
         if slow && !done {
             parts.push(Part {
                 range: anchor.clone(),
