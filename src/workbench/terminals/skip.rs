@@ -68,6 +68,16 @@ const SKIP: &[&str] = &[
     "workbench.action.terminal.focusAccessibleBuffer",
     "editor.action.accessibleView",
     "editor.action.accessibilityHelp",
+    "workbench.action.terminal.selectPrevSuggestion",
+    "workbench.action.terminal.selectPrevPageSuggestion",
+    "workbench.action.terminal.selectNextSuggestion",
+    "workbench.action.terminal.selectNextPageSuggestion",
+    "workbench.action.terminal.acceptSelectedSuggestion",
+    "workbench.action.terminal.acceptSelectedSuggestionEnter",
+    "workbench.action.terminal.hideSuggestWidget",
+    "workbench.action.terminal.hideSuggestWidgetAndNavigateHistory",
+    "workbench.action.terminal.suggestToggleDetails",
+    "workbench.action.terminal.suggestToggleDetailsFocus",
     "editor.action.toggleTabFocusMode",
     "notifications.hideList",
     "notifications.hideToasts",
@@ -207,7 +217,7 @@ impl Workbench {
         let Some(term) = self.focused_terminal(w, cx).cloned() else {
             return false;
         };
-        if !term.focus_handle(cx).is_focused(w) || term.read(cx).suggests_with(key) {
+        if !term.focus_handle(cx).is_focused(w) {
             return false;
         }
         let get = |key: &str| self.settings.get(&format!("terminal.integrated.{key}"), "");
@@ -227,7 +237,7 @@ impl Workbench {
             }
         };
         // A key that no shell knows runs its command.
-        sent && term.update(cx, |term, cx| term.type_key(key, w, cx))
+        sent && term.update(cx, |term, cx| term.type_key(key, cx))
     }
 
     fn bound(&self, key: &Keystroke, term: &Entity<Terminal>, w: &Window, cx: &App) -> Bound {

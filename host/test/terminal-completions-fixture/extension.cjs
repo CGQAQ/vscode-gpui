@@ -11,9 +11,12 @@ exports.activate = () => {
           resolve([{ label: 'stale', replacementRange: [0, 4] }]);
         }));
       }
+      if (commandLine === 'folder') {
+        return [{ label: 'here', detail: terminal.shellIntegration.cwd.fsPath, replacementRange: [0, 6] }];
+      }
       if (commandLine.startsWith('ls ')) {
         return new TerminalCompletionList([], { cwd: workspace.workspaceFolders[0].uri,
-          showFiles: true, showDirectories: false, globPattern: '*.js' });
+          showFiles: true, showDirectories: false, globPattern: '**/*.js' });
       }
       const range = [commandLine.lastIndexOf(' ', cursorIndex - 1) + 1, commandLine.length];
       const help = new TerminalCompletionItem({ label: '--help', description: terminal.name },
@@ -35,6 +38,9 @@ exports.activate = () => {
       },
     } });
     terminal.show();
+  });
+  commands.registerCommand('fixture.count', () => {
+    window.showInformationMessage(window.terminals.length + ' terminals');
   });
   commands.registerCommand('fixture.removeProvider', () => provider.dispose());
   commands.registerCommand('fixture.shell', () => { window.createTerminal({ shellPath: '/bin/bash' }); });

@@ -23,6 +23,20 @@ enum When {
     PowerShell,
     /// The window serves a screen reader.
     Reader,
+    /// There can be suggestions, but there is no list.
+    Suggests,
+    /// The list of suggestions is open.
+    Listed,
+    /// One of them is selected.
+    Chosen,
+    /// Someone went down in the list, so Up goes back.
+    Back,
+    /// Up goes to the last command.
+    History,
+    /// Enter inserts the selected suggestion.
+    Insert,
+    /// Enter can also run it.
+    Run,
 }
 
 pub(super) struct Key {
@@ -57,6 +71,51 @@ macro_rules! terminal {
         concat!("workbench.action.terminal.", $name)
     };
 }
+
+/// For the list of suggestions, before all others.
+static LIST: &[Key] = &[
+    run(terminal!("triggerSuggest"), "ctrl-space", When::Suggests),
+    run(
+        terminal!("suggestToggleDetails"),
+        "ctrl-space",
+        When::Chosen,
+    ),
+    run(
+        terminal!("suggestToggleDetails"),
+        "secondary-i",
+        When::Chosen,
+    ),
+    run(
+        terminal!("suggestToggleDetailsFocus"),
+        "ctrl-alt-space",
+        When::Listed,
+    ),
+    run(terminal!("selectPrevSuggestion"), "up", When::Back),
+    run(
+        terminal!("hideSuggestWidgetAndNavigateHistory"),
+        "up",
+        When::History,
+    ),
+    run(terminal!("selectNextSuggestion"), "down", When::Listed),
+    run(
+        terminal!("selectPrevPageSuggestion"),
+        "pageup",
+        When::Listed,
+    ),
+    run(
+        terminal!("selectNextPageSuggestion"),
+        "pagedown",
+        When::Listed,
+    ),
+    run(terminal!("acceptSelectedSuggestion"), "tab", When::Chosen),
+    run(
+        terminal!("acceptSelectedSuggestionEnter"),
+        "enter",
+        When::Run,
+    ),
+    run(terminal!("acceptSelectedSuggestion"), "enter", When::Insert),
+    run(terminal!("hideSuggestWidget"), "escape", When::Listed),
+];
 
 const ALL: &[Key] = &[
     run(terminal!("clearSelection"), "escape", When::Unsearched),
@@ -172,7 +231,7 @@ fn table(os: OperatingSystem) -> impl Iterator<Item = &'static Key> {
         OperatingSystem::Windows => (WINDOWS, OTHERS),
         _ => (LINUX, OTHERS),
     };
-    others.iter().chain(own).chain(ALL)
+    LIST.iter().chain(others).chain(own).chain(ALL)
 }
 
 pub(in crate::workbench) fn keys(
@@ -191,6 +250,7 @@ struct Now {
     split: bool,
     shell: Shell,
     reader: bool,
+    list: crate::terminal::suggest::Now,
 }
 
 impl When {
@@ -204,6 +264,13 @@ impl When {
             Self::Whole => !now.split,
             Self::PowerShell => now.shell == Shell::Pwsh,
             Self::Reader => now.reader,
+            Self::Suggests => now.list.available && !now.list.visible,
+            Self::Listed => now.list.visible,
+            Self::Chosen => now.list.row.is_some(),
+            Self::Back => now.list.visible && !now.list.history,
+            Self::History => now.list.visible && now.list.history,
+            Self::Insert => now.list.enter,
+            Self::Run => now.list.runs,
         }
     }
 }
@@ -241,6 +308,19 @@ impl Workbench {
         true
     }
 
+    /// What a key does with the list of suggestions, by the last part of the
+    /// name of its command.
+    pub(super) fn suggestion_key(
+        &self,
+        key: &Keystroke,
+        w: &Window,
+        cx: &App,
+    ) -> Option<&'static str> {
+        let found = self.shortcut_here(key, w, cx)?;
+        let own = LIST.iter().any(|entry| std::ptr::eq(entry, found));
+        own.then(|| found.id.rsplit('.').next()).flatten()
+    }
+
     pub(super) fn shortcut_here(
         &self,
         key: &Keystroke,
@@ -248,7 +328,9 @@ impl Workbench {
         cx: &App,
     ) -> Option<&'static Key> {
         // Alt Gr on Windows types letters with Ctrl and Alt.
-        let plain = key.key_char.is_some() && (!key.modifiers.modified() || alt_gr(key));
+        let types = |text: &String| !text.chars().all(char::is_control);
+        let plain =
+            key.key_char.as_ref().is_some_and(types) && (!key.modifiers.modified() || alt_gr(key));
         if self.picker.is_some() || plain || w.has_pending_keystrokes() {
             return None;
         }
@@ -264,6 +346,7 @@ impl Workbench {
             finds: state.finds(),
             shell: state.shell(),
             reader: self.reader_optimized(),
+            list: state.suggest_state(),
             split: !editor && self.terminals.layout.visible().len() > 1,
             editor,
         };

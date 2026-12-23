@@ -1,65 +1,50 @@
-import { opendir, stat } from 'node:fs/promises';
-import { homedir } from 'node:os';
-import { resolve } from 'node:path';
 import { raceCancellation, raceTimeout } from 'vs/base/common/async.js';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
-import { match } from 'vs/base/common/glob.js';
-import { URI } from 'vs/base/common/uri.js';
+import { isAbsolute } from 'node:path';
+import { terminalResources } from './terminal-resources.mjs';
 
-const limit = 200;
+const limit = 20000;
 const validText = text => typeof text === 'string' && text.length <= 4096 && text.isWellFormed() &&
   !/[\x00-\x1f\x7f-\x9f\u2028\u2029]/.test(text);
 const boundary = (text, pos) => Number.isSafeInteger(pos) && pos >= 0 && pos <= text.length &&
   !/[\uDC00-\uDFFF]/.test(text[pos]);
-const summary = value => typeof value === 'string' ? value.replace(/\s+/g, ' ').slice(0, 512).toWellFormed() : '';
+const summary = (value, most = 512) => typeof value === 'string' ? value.replace(/\s+/g, ' ').slice(0, most).toWellFormed() : '';
+const prose = value => typeof value === 'string' ? value.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '').slice(0, 8192).toWellFormed() : '';
+const kinds = new Set(['pwsh', 'cmd', 'gitbash', 'wsl', 'bash', 'zsh', 'fish']);
 
-function itemFor(item, { commandLine, cursorIndex }) {
+// Kinds as in `vscode.TerminalCompletionItemKind`.
+const Kind = { File: 0, Folder: 1, Method: 2 };
+
+function itemFor(item, { commandLine, cursorIndex }, shell) {
   const label = typeof item?.label === 'string' ? item.label : item?.label?.label;
   const range = item?.replacementRange;
   if (!label || !validText(label) || !Array.isArray(range) || range.length !== 2) return;
   const [start, end] = range;
   if (!boundary(commandLine, start) || !boundary(commandLine, end) || start > cursorIndex || end < cursorIndex) return;
-  const detail = summary(item.detail || item.label.detail || item.label.description);
-  const documentation = summary(item.documentation?.value ?? item.documentation);
+  const documentation = item.documentation;
+  const markdown = typeof documentation === 'object';
   const kind = Number.isInteger(item.kind) && item.kind >= 0 && item.kind <= 16 ? item.kind : undefined;
-  return { label, start, end, detail, documentation, kind };
+  return {
+    label, start, end, kind,
+    detail: prose(item.detail),
+    suffix: summary(item.label.detail) || undefined,
+    note: summary(item.label.description) || undefined,
+    documentation: prose(markdown ? documentation?.value : documentation),
+    markdown: markdown && !!documentation || undefined,
+    // PowerShell tells about programs as if they were commands.
+    file: shell === 'pwsh' && kind === Kind.Method && start === 0 || undefined,
+  };
 }
 
-// Resource requests use the provider's URI, never the host process's cwd.
-// Complete the final path component and leave the typed directory untouched.
-async function resources(options, context, token) {
-  const { cwd, showFiles, showDirectories, globPattern, pathSeparator } = options ?? {};
-  if (cwd?.scheme !== 'file' || !(showFiles || showDirectories)) return [];
-  const before = context.commandLine.slice(0, context.cursorIndex);
-  const word = before.match(/(?:[^\s\\]|\\.)*$/u)[0];
-  const split = word.lastIndexOf(pathSeparator) + 1;
-  const directory = word.slice(0, split).replace(/\\(.)/gu, '$1');
-  const partial = word.slice(split).replace(/\\(.)/gu, '$1').toLowerCase();
-  const path = directory.startsWith('~/') ? resolve(homedir(), directory.slice(2))
-    : resolve(URI.revive(cwd).fsPath, directory);
-  const replacementRange = [before.length - word.length + split, before.length];
-  const items = [];
-  const dir = await opendir(path);
-  for await (const entry of dir) {
-    if (token.isCancellationRequested || items.length >= limit) break;
-    if (!entry.name.toLowerCase().startsWith(partial) || !validText(entry.name)) continue;
-    if (globPattern && !match(globPattern, entry.name)) continue;
-    const link = entry.isSymbolicLink();
-    const type = link ? await stat(resolve(path, entry.name)).catch(() => undefined) : entry;
-    const folder = type?.isDirectory();
-    if (!(folder ? showDirectories : showFiles && type?.isFile())) continue;
-    const name = pathSeparator === '/' ? entry.name.replace(/[^\p{L}\p{N}_./-]/gu, '\\$&') : entry.name;
-    items.push({ label: name + (folder ? pathSeparator : ''), replacementRange,
-      kind: (link ? 8 : 0) + Number(folder), detail: folder ? 'Folder' : 'File' });
-  }
-  return items.sort((a, b) => a.label.localeCompare(b.label));
-}
-
-export function createTerminalCompletions({ api, emit, entries, active, configuration, log }) {
+export function createTerminalCompletions({ api, emit, own, entries, active, activate, configuration, log }) {
   const providers = new Map();
   let job;
   let enabled = [];
-  let settings;
+  const setting = key => {
+    const { defaults, userLocal, workspace } = configuration;
+    return defaults.merge(userLocal, workspace).getValue(key);
+  };
+  const resources = terminalResources(setting);
 
   function cancel(term, session) {
     if (!job || job.term !== term || session != null && job.session !== session) return;
@@ -71,72 +56,111 @@ export function createTerminalCompletions({ api, emit, entries, active, configur
     return term && !term.task && !term.closed && (term.custom || term.integration);
   }
 
+  const triggers = () => [...new Set(enabled.flatMap(p => p.triggers))];
+
+  // The workbench decides when to ask. It only has to know the providers.
   function options(term) {
-    return eligible(term) && enabled.length ? settings : undefined;
+    return eligible(term) && enabled.length ? { triggers: triggers() } : undefined;
+  }
+
+  // Nothing if nobody has suggestions. The shell keeps its keys then. Only
+  // shells that tell about their prompts want to know.
+  let shells = false;
+  const announce = () => shells && own(0, 'triggers', { characters: enabled.length ? triggers() : null });
+
+  async function wake(shell) {
+    for (const kind of ['*', shell]) await activate('onTerminalShellIntegration:' + kind);
   }
 
   function refresh() {
     if (!providers.size && !enabled.length) return;
-    const { defaults, userLocal, workspace } = configuration;
-    const config = defaults.merge(userLocal, workspace).getValue('terminal.integrated.suggest') ?? {};
+    const config = setting('terminal.integrated.suggest') ?? {};
     enabled = [...providers.values()].filter(p => config.enabled !== false && config.providers?.[p.id] !== false);
-    const quick = config.quickSuggestions;
-    settings = {
-      triggers: config.suggestOnTriggerCharacters === true ? [...new Set(enabled.flatMap(p => p.triggers))] : [],
-      commands: quick === true || quick?.commands === 'on',
-      arguments: quick === true || quick?.arguments === 'on',
-    };
     cancel(job?.term);
+    announce();
     for (const [id, term] of entries) {
       if (id === term.id && term.opened && eligible(term)) emit(term, 'completionProviders', { options: options(term) });
     }
   }
 
-  async function provide(provider, context, token) {
+  // A shell of the workbench is no terminal of the extension API.
+  const ask = (term, id, context, token) => term.own
+    ? api.$provideShellCompletions(id, context, { name: term.name, shell: term.shell, cwd: term.cwd, path: term.path }, token)
+    : api.$provideTerminalCompletions(id, context, token);
+
+  async function provide(provider, term, context, token) {
     const items = [];
     try {
-      const list = await api.$provideTerminalCompletions(provider.id, context, token);
+      const list = await ask(term, provider.id, context, token);
       if (!list || token.isCancellationRequested) return items;
+      const names = new Set();
       const append = candidates => {
-        for (const candidate of candidates) {
+        for (const candidate of candidates ?? []) {
           if (items.length >= limit) break;
-          const item = itemFor(candidate, context);
+          const item = itemFor(candidate, context, term.shell);
           if (item) items.push(item);
         }
       };
-      append(list.items ?? []);
-      if (list.resourceOptions && items.length < limit) append(await resources(list.resourceOptions, context, token));
+      append(list.items);
+      for (const { label } of items) names.add(label);
+      if (list.resourceOptions) {
+        const base = term.own ? term.cwd : term.integration?.folder();
+        const found = await resources(list.resourceOptions, context, provider.id, term.shell, base);
+        append(found?.filter(item => !names.has(item.label)));
+      }
     } catch (error) {
       if (!token.isCancellationRequested) log('Terminal completions from ' + provider.owner + ': ' + error.message);
     }
     return items;
   }
 
-  async function complete(term, { session, commandLine, cursorIndex, trigger }) {
-    if (!options(term) || !active(term) || !Number.isSafeInteger(session) ||
+  async function complete(term, { session, commandLine, cursorIndex, explicit }) {
+    if (!term.own && (!options(term) || !active(term)) || !Number.isSafeInteger(session) ||
         !validText(commandLine) || !boundary(commandLine, cursorIndex)) return;
     cancel(term);
-    if (term.integration && !term.integration.atPrompt()) return emit(term, 'completions', { session, items: [] });
-    const prefix = commandLine.slice(0, cursorIndex);
-    const selected = trigger ? enabled.filter(p => p.triggers.some(c => settings.triggers.includes(c) && prefix.endsWith(c))) : enabled;
+    const answer = items => term.own ? own(term.id, 'completions', { session, items })
+      : emit(term, 'completions', { session, items });
+    if (term.integration && !term.integration.atPrompt()) return answer([]);
     const source = new CancellationTokenSource();
     const current = job = { term, session, source };
     try {
-      const results = await raceTimeout(raceCancellation(Promise.all(selected.map(p =>
-        provide(p, { commandLine, cursorIndex }, source.token))), source.token), 5000, () => source.cancel());
-      if (current !== job || !active(term)) return;
-      const items = results?.flat().slice(0, limit) ?? [];
-      emit(term, 'completions', { session, items });
+      const wait = explicit ? 30000 : 5000;
+      const results = await raceCancellation(Promise.all(enabled.map(p =>
+        raceTimeout(provide(p, term, { commandLine, cursorIndex }, source.token), wait))), source.token);
+      if (current !== job || !term.own && !active(term)) return;
+      answer(results?.flatMap(items => items ?? []).slice(0, limit) ?? []);
     } finally {
       if (job === current) job = undefined;
-      source.dispose();
+      source.dispose(true);
     }
   }
 
+  // There is one at a time for all of them, because only one has the keyboard.
+  const shell = { own: true };
+
   return {
-    options, complete, cancel, refresh,
-    trigger(term) {
-      if (options(term)) emit(term, 'triggerSuggest');
+    options, complete, cancel, refresh, wake,
+    /** A shell of the workbench shows its first prompt, or asks. */
+    async shellReady({ shell: name }) {
+      if (!kinds.has(name) || setting('terminal.integrated.suggest.enabled') === false) return;
+      await wake(name);
+      shells = true;
+      announce();
+    },
+    async completeShell(event) {
+      const { id, shell: name, name: title, cwd, path } = event;
+      if (!Number.isSafeInteger(id) || !kinds.has(name)) return;
+      cancel(shell);
+      const asked = shell.asked = {};
+      await wake(name);
+      if (shell.asked !== asked) return;
+      Object.assign(shell, { id, shell: name, name: summary(title), path: typeof path === 'string' ? path : undefined,
+        cwd: typeof cwd === 'string' && isAbsolute(cwd) ? cwd : undefined });
+      await complete(shell, event);
+    },
+    cancelShell({ session }) {
+      if (shell.asked) shell.asked = undefined;
+      cancel(shell, session);
     },
     service: {
       $registerCompletionProvider(id, owner, ...characters) {

@@ -14,7 +14,7 @@ pub(crate) mod code_actions;
 mod color_themes;
 mod colors;
 mod comparing;
-mod completions;
+pub(crate) mod completions;
 mod control_letters;
 mod coverage;
 mod crumbs;
@@ -68,7 +68,7 @@ mod guides;
 mod hierarchy;
 mod highlights;
 mod hovers;
-mod icons;
+pub(crate) mod icons;
 mod indentation;
 mod inline;
 mod insets;
@@ -124,6 +124,7 @@ pub use readonly::Reason as ReadonlyReason;
 pub(crate) use source_control::key_context as git_key_context;
 pub(crate) use source_control::merge::key_context as merge_key_context;
 pub(crate) use texts::in_every_text;
+pub(crate) use view::suggestions::edges as suggestion_edges;
 mod recent;
 mod reduced_motion;
 pub(crate) mod refactor;
@@ -2499,6 +2500,96 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (
         "workbench.action.terminal.triggerSuggest",
         "Terminal: Trigger Suggest",
+        "",
+    ),
+    (
+        "workbench.action.terminal.selectPrevSuggestion",
+        "Terminal: Select the Previous Suggestion",
+        "",
+    ),
+    (
+        "workbench.action.terminal.selectPrevPageSuggestion",
+        "Terminal: Select the Previous Page Suggestion",
+        "",
+    ),
+    (
+        "workbench.action.terminal.selectNextSuggestion",
+        "Terminal: Select the Next Suggestion",
+        "",
+    ),
+    (
+        "workbench.action.terminal.selectNextPageSuggestion",
+        "Terminal: Select the Next Page Suggestion",
+        "",
+    ),
+    (
+        "workbench.action.terminal.acceptSelectedSuggestion",
+        "Terminal: Insert",
+        "",
+    ),
+    (
+        "workbench.action.terminal.acceptSelectedSuggestionEnter",
+        "Terminal: Accept Selected Suggestion (Enter)",
+        "",
+    ),
+    (
+        "workbench.action.terminal.hideSuggestWidget",
+        "Terminal: Hide Suggest Widget",
+        "",
+    ),
+    (
+        "workbench.action.terminal.hideSuggestWidgetAndNavigateHistory",
+        "Terminal: Hide Suggest Widget and Navigate History",
+        "",
+    ),
+    (
+        "workbench.action.terminal.suggestToggleDetails",
+        "Terminal: Suggest Toggle Details",
+        "",
+    ),
+    (
+        "workbench.action.terminal.suggestToggleDetailsFocus",
+        "Terminal: Suggest Toggle Suggestion Focus",
+        "",
+    ),
+    (
+        "workbench.action.terminal.resetSuggestWidgetSize",
+        "Terminal: Reset Suggest Widget Size",
+        "",
+    ),
+    (
+        "workbench.action.terminal.changeSelectionModeNever",
+        "Terminal: Selection Mode: None",
+        "",
+    ),
+    (
+        "workbench.action.terminal.changeSelectionModePartial",
+        "Terminal: Selection Mode: Partial (Tab)",
+        "",
+    ),
+    (
+        "workbench.action.terminal.changeSelectionModeAlways",
+        "Terminal: Selection Mode: Always (Tab or Enter)",
+        "",
+    ),
+    (
+        "workbench.action.terminal.doNotShowSuggestOnType",
+        "Terminal: Don't Show IntelliSense unless Triggered Explicitly",
+        "",
+    ),
+    (
+        "workbench.action.terminal.showSuggestOnType",
+        "Terminal: Show IntelliSense while Typing",
+        "",
+    ),
+    (
+        "workbench.action.terminal.suggestLearnMore",
+        "Terminal: Learn More",
+        "",
+    ),
+    (
+        "workbench.action.terminal.configureSuggestSettings",
+        "Terminal: Configure",
         "",
     ),
     (

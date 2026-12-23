@@ -275,6 +275,12 @@ impl Workbench {
         Ok((selected, face, command))
     }
 
+    /// What makes a shell tell about its prompts, unless a setting is off.
+    fn shell_scripts(&self) -> Option<PathBuf> {
+        let on = self.terminal_setting("shellIntegration.enabled") != false;
+        on.then(crate::terminal::integration::scripts).flatten()
+    }
+
     pub(super) fn launch_shell(
         &mut self,
         index: usize,
@@ -295,7 +301,7 @@ impl Workbench {
             None => self.usual_start(&folder.path, cx),
         };
         super::start::check(&start)?;
-        let terminal = Terminal::open(&start, command, window, cx)
+        let terminal = Terminal::open(&start, command, self.shell_scripts().as_deref(), window, cx)
             .context("The shell could not be started.")?;
         self.configure_terminal(&terminal, cx);
         let id = Id::Shell(terminal.entity_id().as_u64());
@@ -310,7 +316,8 @@ impl Workbench {
                 let result = app
                     .resolve_shell(&root, Some(selected.clone()), cx)
                     .and_then(|(_, _, command)| {
-                        term.update(cx, |term, cx| term.restart(command, cx))
+                        let scripts = app.shell_scripts();
+                        term.update(cx, |term, cx| term.restart(command, scripts.as_deref(), cx))
                             .context("Could not restart shell.")
                     });
                 if let Err(e) = result {
@@ -319,6 +326,7 @@ impl Workbench {
             },
         )
         .detach();
+        self.serve_shell(id, &terminal, cx);
         let _focus = self.track_terminal_focus(id, &terminal, window, cx);
         self.keep_terminal(
             id,

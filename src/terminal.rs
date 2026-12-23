@@ -10,6 +10,7 @@ mod debug;
 mod ending;
 mod extension;
 mod find;
+pub mod integration;
 mod keys;
 mod links;
 mod look;
@@ -20,7 +21,7 @@ mod paste;
 mod plain;
 mod program;
 mod rows;
-mod suggest;
+pub mod suggest;
 pub use actions::{Shell, sequence};
 pub use ending::End;
 pub use extension::TerminalEvent;
@@ -394,6 +395,8 @@ pub enum Wish {
     Ring,
     /// Its name can be another one now.
     Named,
+    /// Something about the suggestions.
+    Suggest(suggest::Ask),
     /// The program ended by itself.
     Ended(End),
 }
@@ -427,11 +430,13 @@ impl Terminal {
     pub fn open(
         root: &Path,
         command: CommandBuilder,
+        scripts: Option<&Path>,
         window: &mut Window,
         cx: &mut App,
     ) -> anyhow::Result<Entity<Self>> {
         let (shell, run) = (Shell::of(&command), ending::Run::new(&command));
         let program = program::Program::new(&command);
+        let command = integration::integrate(command, scripts);
         let (session, changed) =
             Session::spawn(root, PtySize::default(), command, OutputStream::Private)?;
         let terminal =
@@ -446,6 +451,7 @@ impl Terminal {
     pub fn restart(
         &mut self,
         command: CommandBuilder,
+        scripts: Option<&Path>,
         cx: &mut Context<Self>,
     ) -> anyhow::Result<()> {
         let Some(root) = &self.restart_dir else {
@@ -456,12 +462,14 @@ impl Terminal {
         }
         let (shell, run) = (Shell::of(&command), ending::Run::new(&command));
         let program = program::Program::new(&command);
+        let command = integration::integrate(command, scripts);
         let (session, changed) = Session::spawn(root, self.size(), command, OutputStream::Private)?;
         self.session = session;
         self.turn += 1;
         (self.shell, self.run) = (shell, Some(run));
         self.program = program;
         self.mouse.forget();
+        self.restart_suggestions(cx);
         self.walk = Default::default();
         self.refresh_find(true, cx);
         Self::watch(changed, self.turn, cx);
@@ -536,7 +544,7 @@ impl Terminal {
                             return;
                         }
                         this.refresh_find(false, cx);
-                        this.validate_suggestions(cx);
+                        this.follow_prompt(cx);
                         this.ring(cx);
                         this.notice(cx);
                         if !data.is_empty() && this.session.stream.enabled() {
@@ -658,7 +666,7 @@ impl Terminal {
         (self.buffer().view() + u64::from(row), col)
     }
 
-    fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+    fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         let stroke = &event.keystroke;
         let key = stroke.key.as_str();
         if self.restart_dir.is_some() && self.session.child.is_none() && key == "enter" {
@@ -668,19 +676,14 @@ impl Terminal {
             cx.stop_propagation();
             return;
         }
-        if !self.type_key(stroke, window, cx) {
+        if !self.type_key(stroke, cx) {
             return;
         }
         cx.stop_propagation();
     }
 
     /// Send a key to the shell. False if it means nothing there.
-    pub fn type_key(
-        &mut self,
-        stroke: &gpui::Keystroke,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
+    pub fn type_key(&mut self, stroke: &gpui::Keystroke, cx: &mut Context<Self>) -> bool {
         let parser = self.session.parser.lock().unwrap();
         let application_cursor = parser.screen().application_cursor();
         drop(parser);
@@ -692,7 +695,7 @@ impl Terminal {
         let Some(text) = keys::encode(stroke, mode) else {
             return false;
         };
-        self.typed_input(text, window, cx);
+        self.typed_input(text, cx);
         true
     }
 
@@ -717,7 +720,12 @@ impl Terminal {
     }
 
     fn send(&mut self, text: String, cx: &mut Context<Self>) {
-        self.dismiss_suggestions(cx);
+        self.forget_typing(cx);
+        self.write(text, cx);
+    }
+
+    /// Keeps the list of suggestions.
+    fn write(&mut self, text: String, cx: &mut Context<Self>) {
         self.walk = Default::default();
         self.blink.restart();
         self.buffer().typed(&text);
@@ -863,7 +871,7 @@ impl Render for Terminal {
             .overflow_hidden()
             .child(surface)
             .children(self.find_widget(screen, cx))
-            .children(self.suggestion_widget(screen, cx))
+            .children(self.suggestion_widget(cx))
             .on_action(
                 cx.listener(|this, _: &input::Search, w, cx| this.find_command("focusFind", w, cx)),
             )

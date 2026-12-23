@@ -2227,6 +2227,66 @@ const SETTINGS: &[Setting] = &[
         help: "Let shortcuts of two keys, such as Ctrl+K Ctrl+S, begin in a terminal. Turn this off to give the shell Ctrl+K.",
         values: &["true", "false"],
     },
+    Setting {
+        key: "terminal.integrated.shellIntegration.enabled",
+        title: "Terminal · Shell Integration: Enabled",
+        help: "Load a script into new PowerShell, bash, zsh and fish terminals, so that they tell where prompts and commands are. Suggestions need it.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "terminal.integrated.suggest.enabled",
+        title: "Terminal · Suggest: Enabled",
+        help: "Suggest commands, arguments, files and folders in terminals. The shell needs shell integration.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "terminal.integrated.suggest.suggestOnTriggerCharacters",
+        title: "Terminal · Suggest: Suggest On Trigger Characters",
+        help: "Open the suggestions when you type a dash behind a blank, a slash in a folder, or another character that an extension waits for.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "terminal.integrated.suggest.runOnEnter",
+        title: "Terminal · Suggest: Run On Enter",
+        help: "When Enter inserts a suggestion and also runs the command: never, if all of it was typed, the same without the end of a file name, or always.",
+        values: &["never", "exactMatch", "exactMatchIgnoreExtension", "always"],
+    },
+    Setting {
+        key: "terminal.integrated.suggest.selectionMode",
+        title: "Terminal · Suggest: Selection Mode",
+        help: "How the first suggestion is selected when the list opens by itself. With partial, only Tab inserts it. With never, press Down first.",
+        values: &["partial", "always", "never"],
+    },
+    Setting {
+        key: "terminal.integrated.suggest.showStatusBar",
+        title: "Terminal · Suggest: Show Status Bar",
+        help: "Show buttons for the settings below the suggestions in terminals.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "terminal.integrated.suggest.cdPath",
+        title: "Terminal · Suggest: Cd Path",
+        help: "Also suggest the folders in the variable CDPATH, with whole or with relative paths.",
+        values: &["absolute", "relative", "off"],
+    },
+    Setting {
+        key: "terminal.integrated.suggest.inlineSuggestion",
+        title: "Terminal · Suggest: Inline Suggestion",
+        help: "What to do with the grey text that the shell suggests: keep it at the top of the list, let an exact match come first, or leave it out.",
+        values: &["alwaysOnTop", "alwaysOnTopExceptExactMatch", "off"],
+    },
+    Setting {
+        key: "terminal.integrated.suggest.upArrowNavigatesHistory",
+        title: "Terminal · Suggest: Up Arrow Navigates History",
+        help: "Up closes the suggestions and shows the last command, until you went down in the list. If this is off, Up goes to the last suggestion.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "terminal.integrated.suggest.insertTrailingSpace",
+        title: "Terminal · Suggest: Insert Trailing Space",
+        help: "Type a blank after a suggestion and show the next ones. Folders never get one.",
+        values: &["false", "true"],
+    },
     #[cfg(target_os = "macos")]
     Setting {
         key: "terminal.integrated.macOptionIsMeta",

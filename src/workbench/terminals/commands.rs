@@ -4,7 +4,7 @@ use crate::terminal::{Command, sequence};
 use gpui::{App, ClipboardItem};
 use gpui_kit::component::RopeExt as _;
 
-const PREFIX: &str = "workbench.action.terminal.";
+pub(super) const PREFIX: &str = "workbench.action.terminal.";
 
 /// The colors for icons, named as in `terminal.ansiRed`.
 pub(super) const COLORS: [&str; 8] = [
@@ -24,7 +24,7 @@ pub(in crate::workbench) fn handles(id: &str) -> bool {
 
 /// Commands that take an argument, or that only a key binding needs.
 fn bound_only(name: &str) -> bool {
-    name.starts_with("focusAtIndex") || name == "renameWithArg"
+    name.starts_with("focusAtIndex") || name == "renameWithArg" || suggest::only_open(name)
 }
 
 /// What the terminal gets from an editor.
@@ -782,6 +782,7 @@ impl Workbench {
         let count = self.terminals.panes.len();
         let selected = term.is_some_and(Terminal::has_selection);
         let shown = self.tab_open(Bottom::Terminal);
+        let list = term.map(Terminal::suggest_state).unwrap_or_default();
         let flags = [
             ("terminalProcessSupported", true),
             ("terminalIsOpen", count > 0),
@@ -804,6 +805,16 @@ impl Workbench {
                 "terminalSuggestWidgetVisible",
                 term.is_some_and(Terminal::suggests),
             ),
+            (
+                "simpleSuggestWidgetHasFocusedSuggestion",
+                list.row.is_some(),
+            ),
+            (
+                "simpleSuggestWidgetFirstSuggestionFocused",
+                list.row == Some(0),
+            ),
+            ("simpleSuggestWidgetHasNavigated", list.navigated),
+            ("simpleSuggestWidgetExplicitlyInvoked", list.explicit),
         ];
         let flags = flags.map(|(name, on)| (name, on.to_string()));
         let mut keys = Vec::from(flags);

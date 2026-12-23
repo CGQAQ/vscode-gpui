@@ -4,11 +4,11 @@ use crate::workbench::completions::layout::{self, Drag, Panel, Placed};
 use gpui::{CursorStyle, DispatchPhase, MouseUpEvent};
 
 /// How far an edge can be missed on either side.
-pub(super) const OUTER: f32 = 3.;
+pub(crate) const OUTER: f32 = 3.;
 const INNER: f32 = 2.;
 const CORNER: f32 = 10.;
 
-fn cursor((x, y): (f32, f32)) -> CursorStyle {
+pub(crate) fn cursor((x, y): (f32, f32)) -> CursorStyle {
     if y == 0. {
         CursorStyle::ResizeLeftRight
     } else if x == 0. {
@@ -50,7 +50,7 @@ fn follow_pointer(cx: &mut Context<Workbench>) -> impl IntoElement + use<> {
 }
 
 /// The strips along the edges that move, and the corner between them.
-fn strips(frame: Frame, (x, y): (f32, f32)) -> [((f32, f32), Frame); 3] {
+pub(crate) fn strips(frame: Frame, (x, y): (f32, f32)) -> [((f32, f32), Frame); 3] {
     let both = OUTER + INNER;
     let left = if x > 0. {
         frame.right() - INNER

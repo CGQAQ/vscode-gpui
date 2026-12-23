@@ -2363,6 +2363,16 @@ pub struct BuiltinLanguages {
     pub bundled: &'static str,
 }
 
+/// The folder with the host and all that is built for it.
+pub fn dist() -> Option<PathBuf> {
+    let exe = env::current_exe().ok()?;
+    let bundled = exe.parent()?.join("../Resources/host/dist");
+    let own = Path::new(env!("CARGO_MANIFEST_DIR")).join("host/dist");
+    [bundled, own]
+        .into_iter()
+        .find(|dir| dir.join("host.mjs").is_file())
+}
+
 pub struct Host {
     pub power: power::Service,
     child: Arc<Mutex<Child>>,
@@ -2376,10 +2386,7 @@ pub struct Host {
 
 /// The script of the extension host, with other data beside it.
 pub fn script() -> Option<PathBuf> {
-    let exe = env::current_exe().ok()?;
-    let bundled = exe.parent()?.join("../Resources/host/dist/host.mjs");
-    let built = Path::new(env!("CARGO_MANIFEST_DIR")).join("host/dist/host.mjs");
-    [bundled, built].into_iter().find(|path| path.is_file())
+    Some(dist()?.join("host.mjs"))
 }
 
 impl Host {
@@ -2398,10 +2405,10 @@ impl Host {
     ) -> Result<(Self, async_channel::Receiver<Event>)> {
         let exe = env::current_exe()?;
         let dir = exe.parent().unwrap();
-        let host = script().context(
+        let builtin_root = dist().context(
             "Build the extension host with npm ci --prefix host && npm run build --prefix host",
         )?;
-        let builtin_root = host.parent().unwrap().to_owned();
+        let host = builtin_root.join("host.mjs");
         let bundled_node = dir.join(format!("node{}", env::consts::EXE_SUFFIX));
         let node = if bundled_node.is_file() {
             bundled_node

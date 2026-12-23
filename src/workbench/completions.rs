@@ -17,12 +17,12 @@ mod distance;
 mod follow;
 mod ghost;
 pub(super) mod keys;
-pub(super) mod layout;
+pub(crate) mod layout;
 mod memory;
 mod model;
 mod place;
 mod quick;
-pub(super) mod score;
+pub(crate) mod score;
 mod snippets;
 mod store;
 

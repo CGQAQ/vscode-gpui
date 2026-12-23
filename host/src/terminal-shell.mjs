@@ -197,6 +197,7 @@ function monitor(term, nonce, api, input, dispose, fixes, listeners) {
 
   return {
     atPrompt: () => !closed && !!cwd && !running,
+    folder: () => cwd,
     discardCommandOutput() {
       if (running) running.output = undefined;
     },

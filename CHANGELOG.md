@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.458.0
+
+<kbd>Ctrl+Space</kbd> at a prompt lists **what can follow**: commands, their subcommands and flags, files and folders. Type on to make the list shorter, <kbd>Tab</kbd> inserts a row, and <kbd>Ctrl+Space</kbd> again shows its details. It works in PowerShell, Bash, Zsh and Fish.
+
+`terminal.integrated.suggest.quickSuggestions` opens the list while you type.
+
+<kbd>Up</kbd> in the first row goes to the last command of the shell, as without the list.
+
+The suggestions come from the extension `terminal-suggest` of VS Code, which now is built in. It knows `cd`, `code`, `git`, `gh`, `npm`, `pnpm`, `yarn` and some more, and all programs, aliases and functions of the shell. Other extensions can add suggestions to your own terminals too, and learn the command line and the folder for that, but never what is on the screen.
+
+Drag an edge of the list to change its size, and use the buttons below it for the most important settings. The guide to the [terminal](docs/terminal.md) lists the keys and all settings.
+
+`terminal.integrated.shellIntegration.enabled` turns off the scripts that tell Code GPUI where commands begin.
+
 ## 0.457.0
 
 Comparisons now have the colors of their language on both sides, with the semantic colors of extensions.

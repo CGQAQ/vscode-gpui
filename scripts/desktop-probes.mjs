@@ -453,6 +453,8 @@ export const probes = [
     'Verified letter spacing, contrast, the shapes and blinking of the cursor, the number of kept lines and the bell of a terminal.'],
   ['terminals', 'TERMINAL_START', 'smoke/terminal_start.rs',
     'Verified where terminals start, split and open, questions before a running program is stopped, and shells that end by themselves.'],
+  ['terminals', 'TERMINAL_SUGGEST', 'smoke/terminal_suggest.rs',
+    'Verified suggestions of commands, files and folders in shells, their keys, details, buttons and settings.'],
   ['terminals', 'TERMINAL_TABS', 'smoke/terminal_tabs.rs',
     'Verified the list of terminals, its width, mouse and keys, names from templates, and icons and colors of terminals.'],
   ['terminals', 'TERMINAL_SPLIT', 'smoke.rs',

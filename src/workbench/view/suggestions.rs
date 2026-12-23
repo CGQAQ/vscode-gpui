@@ -9,7 +9,7 @@ use gpui::{
 use gpui_kit::{base::POPUP_PRIORITY, component::ActiveTheme};
 
 mod details;
-mod edges;
+pub(crate) mod edges;
 
 /// The icon and color of a kind, which Code - OSS numbers like this.
 fn symbol(kind: Option<u32>, text: u32) -> (char, &'static str, u32, u32) {

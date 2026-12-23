@@ -18,6 +18,7 @@ To turn one off, right-click it in the list and choose **Disable**, or open its 
 | `vscode.extension-editing` | [Help with the files of an extension](#files-of-an-extension) |
 | `vscode.git-base` | Languages for commit messages, `git-rebase-todo` and `.gitignore`, with colors and folding |
 | `vscode.search-result` | Colors, links and an outline for `.code-search` files that you open as text |
+| `vscode.terminal-suggest` | [Suggestions in terminals](terminal.md#suggestions-while-you-type): commands, their arguments, files and folders |
 
 Shortcuts are the same on all systems.
 

@@ -7,6 +7,7 @@ import { buildMarkdown } from './build-markdown.mjs';
 import { buildNotebooks } from './build-notebooks.mjs';
 import { buildExtensions } from './build-extensions.mjs';
 import { buildSchemas } from './build-schemas.mjs';
+import { buildTerminal } from './build-terminal.mjs';
 import { buildTextMate } from './build-textmate.mjs';
 import { buildTypeScript } from './build-typescript.mjs';
 import { createHash } from 'node:crypto';
@@ -54,6 +55,7 @@ await buildNotebooks(utf8, license);
 buildIcons(utf8);
 await buildExtensions(utf8, license);
 await buildSchemas();
+buildTerminal();
 // Extensions look for the name of the application next to its code.
 writeFileSync('dist/product.json', JSON.stringify({
   nameShort: 'Code GPUI', nameLong: 'Code GPUI', applicationName: 'code-gpui', urlProtocol: 'code-gpui',
@@ -474,8 +476,13 @@ await build({
         if (!source.includes(imports) || !source.includes(cache) || ![signature, token, result, save].every(part => method.includes(part))) {
           throw new Error('Review Code - OSS terminal quick fix lifetime');
         }
-        return { loader: 'ts', contents: source
-          .replace(body, body.replace(completion, '$provideTerminalCompletions(id, options, token)').replace(token, ''))
+        const shells = JSON.stringify(resolve('src/shell-completions.mjs'));
+        return { loader: 'ts', contents: `import { shellCompletions } from ${shells};\n` + source
+          .replace(body, body.replace(completion, '$provideTerminalCompletions(id, options, token)').replace(token, '') +
+            `public $provideShellCompletions(id, options, shell, token) {
+              return shellCompletions(this, this._completionProviders.get(id), options, shell, token);
+            }
+            `)
           .replace(imports, 'Disposable, DisposableMap }')
           .replace(cache, `private readonly _quickFixCommands = this._register(new DisposableMap());
             public $releaseTerminalQuickFixes(handle: number) { this._quickFixCommands.deleteAndDispose(handle); }`)

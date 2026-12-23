@@ -88,7 +88,7 @@ impl Workbench {
         if self.tab_focus.on {
             leave(back, w, cx);
         } else if let Some(term) = self.focused_terminal(w, cx) {
-            term.update(cx, |term, cx| term.type_key(key, w, cx));
+            term.update(cx, |term, cx| term.type_key(key, cx));
         }
         true
     }

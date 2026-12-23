@@ -633,7 +633,6 @@ async function execute(id, args = [], current) {
     return menus.setContext(...args);
   }
   if (terminalFind.has(id)) return terminals.find(id);
-  if (id === 'workbench.action.terminal.triggerSuggest') return terminals.triggerSuggest();
   if (id === 'workbench.action.terminal.showQuickFixes') return terminals.quickFixes();
   if (id === 'workbench.action.terminal.newWithProfile') return terminals.chooseProfile();
   if (tasks.commands.has(id)) return tasks.commands.get(id)(args[0]);
@@ -738,7 +737,7 @@ const services = {
       ...accounts.commands.keys(),
       'editor.action.wordHighlight.next', 'editor.action.wordHighlight.prev', 'editor.action.wordHighlight.trigger',
       'editor.action.smartSelect.expand', 'editor.action.smartSelect.grow', 'editor.action.smartSelect.shrink',
-      'workbench.action.terminal.newWithProfile', 'workbench.action.terminal.showQuickFixes', 'workbench.action.terminal.triggerSuggest', ...terminalFind,
+      'workbench.action.terminal.newWithProfile', 'workbench.action.terminal.showQuickFixes', ...terminalFind,
       'editor.action.formatDocument', 'editor.action.formatDocument.multiple', 'editor.action.formatDocument.none',
       'editor.action.formatSelection', 'editor.action.formatSelection.multiple', 'editor.action.formatChanges', 'editor.action.format', 'workbench.action.editor.changeEOL', 'workbench.action.editor.changeEncoding',
       ...indentationCommands, ...cursorCommands, ...movementCommands, ...editorPickers, ...editorZoom, ...whitespaceCommands, ...editorViewCommands,
@@ -834,6 +833,9 @@ docs.documentColors.refresh();
 await ext.ExtHostWorkspace.$initializeWorkspace(sharedWorkspace(init.workspace), 1, true);
 workspaceReady.resolve();
 power.start();
+// From now on an error in a callback of one extension, such as a program that
+// can't start, doesn't end the others. A closed pipe means that nobody reads.
+process.on('uncaughtException', error => { if (error?.code !== 'EPIPE') log(error?.stack || error); });
 send({ type: 'ready', extensions: info, inactive, builtins, builtinCommands, preferences, settingDefaults, icons, languages: [...languages],
   comments: syntax.snapshot('comments'), brackets: syntax.snapshot('brackets'),
   rules: syntax.snapshot('rules'), locale: hostLanguage() });

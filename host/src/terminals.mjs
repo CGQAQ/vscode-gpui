@@ -51,7 +51,8 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
   const listeners = {};
   const emit = (term, op, data = {}) => send({ type: 'terminal', event: { id: term.id, op, ...data } });
 
-  const completions = createTerminalCompletions({ api, emit, entries, configuration, log,
+  const own = (id, op, data) => send({ type: 'terminal', event: { id, own: true, op, ...data } });
+  const completions = createTerminalCompletions({ api, emit, own, entries, activate, configuration, log,
     active: term => active === term && !term.closed });
   const fixes = createTerminalFixes({ api, extensions, activate, execute, request, dispatch, emit, log,
     active: term => active === term && !term.closed });
@@ -259,7 +260,6 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
     task,
     desktopTask: taskTerminals && createTaskTerminals({ allocate, api, close, emit, start, input, reason: Reason }),
     refreshCompletions: completions.refresh,
-    triggerSuggest: () => completions.trigger(active),
     quickFixes: () => fixes.showActive(active),
     async shutdown() {
       completions.cancel(active);
@@ -313,6 +313,10 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
       const { op, id, text, columns, rows } = event;
       const term = entries.get(id);
       if (op === 'select') return select(term);
+      // Shells of the workbench only have suggestions in common with the rest.
+      if (op === 'shellReady') return void dispatch(completions.shellReady(event));
+      if (op === 'completeShell') return void dispatch(completions.completeShell(event));
+      if (op === 'cancelShell') return completions.cancelShell(event);
       if (!term || term.task && !term.desktopTask) return;
       if (term.desktopTask) {
         if (op === 'exit') {
@@ -355,7 +359,12 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
       }
       if (op === 'close') return close(term, Reason.User);
       if (op === 'exit') return close(term, Reason.Process, event.code);
-      if (op === 'pid') return api.$acceptTerminalProcessId(id, event.pid);
+      if (op === 'pid') {
+        term.shell = event.shell || undefined;
+        if (term.shell) api.$acceptTerminalShellType(id, term.shell);
+        if (term.shell && term.integration) dispatch(completions.wake(term.shell));
+        return api.$acceptTerminalProcessId(id, event.pid);
+      }
       if (op === 'input') {
         await api.$acceptTerminalInteraction(id);
         return input(term, text);

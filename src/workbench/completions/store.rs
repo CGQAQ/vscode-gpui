@@ -13,6 +13,8 @@ pub(in crate::workbench) struct Stored {
     pub details: bool,
     /// The width and height of the list, if somebody changed them.
     pub size: Option<(f32, f32)>,
+    /// The same for the list in terminals.
+    pub terminal_size: Option<(f32, f32)>,
     /// For "editor.suggest.shareSuggestSelections".
     pub memory: Memory,
 }
@@ -29,6 +31,7 @@ fn read(dir: &Path) -> Result<Stored> {
                 |(w, h): &(f32, f32)| (1. ..10_000.).contains(w) && (1. ..10_000.).contains(h);
             Ok(Stored {
                 size: stored.size.filter(fits),
+                terminal_size: stored.terminal_size.filter(fits),
                 ..stored
             })
         }
@@ -53,6 +56,14 @@ fn change(dir: &Path, change: impl FnOnce(&mut Stored)) -> Result<Stored> {
 }
 
 impl Stored {
+    /// What a list in a terminal needs of it.
+    pub fn terminal(&self) -> crate::terminal::suggest::Kept {
+        crate::terminal::suggest::Kept {
+            details: self.details,
+            size: self.terminal_size,
+        }
+    }
+
     pub fn load() -> Self {
         settings::profile()
             .and_then(|dir| read(&dir))
@@ -61,7 +72,11 @@ impl Stored {
 }
 
 impl Workbench {
-    pub(super) fn store_suggestions(&mut self, edit: impl Fn(&mut Stored), cx: &mut Context<Self>) {
+    pub(in crate::workbench) fn store_suggestions(
+        &mut self,
+        edit: impl Fn(&mut Stored),
+        cx: &mut Context<Self>,
+    ) {
         match settings::profile().and_then(|dir| change(&dir, &edit)) {
             Ok(stored) => self.completion.stored = stored,
             Err(error) => {

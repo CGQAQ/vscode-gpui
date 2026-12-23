@@ -5,11 +5,13 @@ pub enum TerminalEvent {
     Input(String),
     ShellOutput(Vec<u8>),
     ShellInput,
+    /// The first prompt with marks is there, so suggestions can work.
+    Ready,
     Complete {
         session: u64,
         command_line: String,
         cursor_index: usize,
-        trigger: bool,
+        explicit: bool,
     },
     CancelCompletion {
         session: u64,
@@ -145,7 +147,7 @@ impl Terminal {
             self.ring(cx);
             self.notice(cx);
             self.refresh_find(false, cx);
-            self.validate_suggestions(cx);
+            self.follow_prompt(cx);
             cx.notify();
         }
     }

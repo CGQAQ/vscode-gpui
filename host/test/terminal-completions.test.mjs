@@ -26,29 +26,29 @@ async function fixture(t, settings = {}, shell = false) {
     launchEvent = await next('open');
   }
   const send = (op, fields) => h.send({ type: 'terminal', op, id: launchEvent.id, ...fields });
-  const complete = (session, commandLine, cursorIndex = commandLine.length, trigger = false) =>
-    send('complete', { session, commandLine, cursorIndex, trigger });
+  const complete = (session, commandLine, cursorIndex = commandLine.length) =>
+    send('complete', { session, commandLine, cursorIndex, explicit: false });
   send('select');
   return { h, next, send, launchEvent, complete };
 }
 
-test('terminal provider registration, explicit and trigger suggestions, resource requests and disposal', async t => {
-  const { h, next, launchEvent, complete } = await fixture(t, { 'terminal.integrated.suggest.suggestOnTriggerCharacters': true });
-  assert.deepEqual(launchEvent.completions.triggers, ['-']);
-  h.command('workbench.action.terminal.triggerSuggest');
-  await next('triggerSuggest');
-  complete(1, '🐈 -suffix', 4, true);
+test('terminal provider registration, suggestions, files and disposal', async t => {
+  const { h, next, launchEvent, complete } = await fixture(t);
+  assert.deepEqual(launchEvent.completions, { triggers: ['-'] });
+  complete(1, '🐈 -suffix', 4);
   const { items } = await next('completions');
   assert.deepEqual(items, [
-    { label: '--help', detail: 'Suggest', kind: 7, documentation: 'Show **help**', start: 3, end: 10 },
+    { label: '--help', detail: '', note: 'Suggest', kind: 7, documentation: 'Show **help**', markdown: true, start: 3, end: 10 },
     { label: '--version', detail: '4', documentation: '', start: 3, end: 10 },
   ]);
-  complete(2, 'git', 3, true);
-  assert.deepEqual((await next('completions')).items, []);
-  complete(3, 'ls t');
+  complete(2, 'ls t');
   const files = (await next('completions')).items;
-  assert.deepEqual(files.map(i => i.label).sort(), [process.platform === 'win32' ? 'test file.js' : 'test\\ file.js', 'test.js'].sort());
-  assert.ok(files.every(i => i.kind === 0 && i.start === 3 && i.end === 4));
+  const separator = process.platform === 'win32' ? '\\' : '/';
+  assert.deepEqual(files.map(i => [i.label, i.kind]), [
+    ['.', 1], ['.' + separator + '.vscode' + separator, 1], ['.' + separator + 'test file.js', 0], ['.' + separator + 'test.js', 0],
+    ['..' + separator, 1], ['~', 1],
+  ]);
+  assert.ok(files.every(i => i.start === 3 && i.end === 4));
   h.command('fixture.removeProvider');
   assert.equal((await next('completionProviders')).options, undefined);
   await h.stop();
@@ -56,7 +56,6 @@ test('terminal provider registration, explicit and trigger suggestions, resource
 
 test('terminal completion cancellation reaches the extension and discards stale answers', async t => {
   const { h, next, send, complete, launchEvent } = await fixture(t);
-  assert.deepEqual(launchEvent.completions.triggers, []);
   complete(1, 'wait');
   assert.equal((await h.next('message')).text, 'waiting');
   complete(2, 'git');
@@ -72,6 +71,85 @@ test('terminal completion cancellation reaches the extension and discards stale 
   assert.equal((await h.next('message')).text, 'canceled');
   await next('completionProviders');
   await h.stop();
+});
+
+test('a shell of the workbench gets suggestions without being a terminal of extensions', async t => {
+  const p = project(t);
+  writeFileSync(join(p.root, 'test.js'), '');
+  const h = await launch(t, p, 'test/terminal-completions-fixture');
+  await h.next('menus');
+  const send = (op, fields) => h.send({ type: 'terminal', op, ...fields });
+  const next = async op => {
+    const { event } = await h.next('terminal');
+    assert.equal(event.op, op);
+    assert.equal(event.own, true);
+    return event;
+  };
+  send('shellReady', { shell: 'tcsh' });
+  send('shellReady', { shell: 'bash' });
+  assert.deepEqual((await next('triggers')).characters, null, 'the fixture is not there yet');
+  h.command('fixture.count');
+  assert.deepEqual((await next('triggers')).characters, ['-']);
+  assert.equal((await h.next('message')).text, '0 terminals');
+  const ask = (session, commandLine, more) => send('completeShell', { id: 77, session, commandLine, cursorIndex: commandLine.length,
+    explicit: true, shell: 'bash', name: 'My shell', cwd: p.root, path: '/bin/bash', ...more });
+  ask(1, 'git -');
+  const answer = await next('completions');
+  assert.deepEqual([answer.id, answer.session, answer.items[0].label, answer.items[0].note], [77, 1, '--help', 'My shell']);
+  ask(2, 'folder');
+  assert.equal((await next('completions')).items[0].detail, p.root);
+  ask(3, 'wait');
+  assert.equal((await h.next('message')).text, 'waiting');
+  send('cancelShell', { session: 3 });
+  assert.equal((await h.next('message')).text, 'canceled');
+  ask(4, 'git -', { shell: 'nonsense' });
+  ask(5, 'git\n-');
+  ask(6, 'x');
+  assert.equal((await next('completions')).session, 6);
+  h.command('fixture.removeProvider');
+  assert.equal((await next('triggers')).characters, null);
+  await h.stop();
+});
+
+test('the suggestions of VS Code know commands, flags and folders', async t => {
+  const p = project(t);
+  mkdirSync(join(p.root, 'src'));
+  const elsewhere = join(p.dir, 'elsewhere');
+  mkdirSync(join(elsewhere, 'shared folder'), { recursive: true });
+  p.env = { CODE_GPUI_BUILTIN_EXTENSIONS: 'terminal-suggest', CDPATH: elsewhere };
+  const h = await launch(t, p);
+  await h.next('menus');
+  // Windows has no such shell, which saves the time to ask it for its aliases.
+  const shell = process.platform === 'win32' ? 'zsh' : 'bash';
+  h.send({ type: 'terminal', op: 'shellReady', shell });
+  const { event } = await h.next('terminal');
+  assert.ok(event.characters.includes('/'), JSON.stringify(event));
+  let session = 0;
+  const ask = async commandLine => {
+    h.send({ type: 'terminal', op: 'completeShell', id: 1, session: ++session, commandLine, cursorIndex: commandLine.length,
+      explicit: true, shell, name: 'bash', cwd: p.root });
+    const { event } = await h.next('terminal');
+    assert.equal(event.session, session);
+    return new Map(event.items.map(item => [item.label, item]));
+  };
+  const folders = await ask('cd ');
+  const own = [...folders.values()].find(item => /^\.[/\\]+src[/\\]+$/.test(item.label));
+  assert.equal(own?.kind, 1, [...folders.keys()].join());
+  assert.ok([...folders.values()].some(item => item.detail === 'CDPATH' && item.label.includes('shared')), JSON.stringify([...folders.values()]));
+  // A folder without a dot counts from the folder of the shell as well.
+  mkdirSync(join(p.root, 'src', 'src'));
+  writeFileSync(join(p.root, 'src', 'main.js'), '');
+  const inside = [...(await ask('less src/')).values()].map(item => item.label.replaceAll(/[\\/]+/g, '/'));
+  for (const name of ['./src/src/', './src/main.js']) assert.ok(inside.includes(name), inside.join());
+  const deeper = [...(await ask('less src/src/')).values()].map(item => item.label.replaceAll(/[\\/]+/g, '/'));
+  assert.ok(deeper.includes('./src/src/') && !deeper.includes('./src/src/main.js'), deeper.join());
+  const git = await ask('git st');
+  assert.equal(git.get('status')?.kind, 2);
+  assert.equal(git.get('status').suffix, ' [<pathspec>]');
+  assert.equal((await ask('git commit --am')).get('--amend')?.kind, 7);
+  const log = await h.stop(shell === 'zsh' ? /Error: spawn zsh ENOENT/g : undefined);
+  // A shell tells its commands once, not at every key.
+  if (shell === 'zsh') assert.equal(log.split('spawn zsh ENOENT').length, 2, log);
 });
 
 test('disabled terminal providers are omitted', async t => {

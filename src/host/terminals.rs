@@ -4,6 +4,9 @@ use std::{collections::BTreeMap, path::PathBuf};
 #[derive(Debug, Deserialize)]
 pub struct TerminalEvent {
     pub id: u64,
+    /// For a shell of the workbench, not for a terminal of an extension.
+    #[serde(default)]
+    pub own: bool,
     #[serde(flatten)]
     pub action: Action,
 }
@@ -56,21 +59,27 @@ pub struct Launch {
     pub data_events: bool,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct CompletionOptions {
     pub triggers: Vec<String>,
-    pub commands: bool,
-    pub arguments: bool,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
 pub struct Completion {
     pub label: String,
+    /// Right behind the name.
+    pub suffix: Option<String>,
+    /// At the right edge of the row.
+    pub note: Option<String>,
     pub detail: String,
     pub documentation: String,
+    pub markdown: bool,
     pub kind: Option<u8>,
+    /// Also a file, whatever its kind is.
+    pub file: bool,
+    /// Where the text begins that it replaces, in UTF-16.
     pub start: usize,
-    pub end: usize,
 }
 
 #[derive(Debug, Deserialize)]
@@ -102,7 +111,11 @@ pub enum Action {
     CompletionProviders {
         options: Option<CompletionOptions>,
     },
-    TriggerSuggest,
+    /// What every shell of the workbench has. Nothing if no extension has
+    /// suggestions.
+    Triggers {
+        characters: Option<Vec<String>>,
+    },
     Completions {
         session: u64,
         items: Vec<Completion>,

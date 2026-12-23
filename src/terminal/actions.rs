@@ -161,7 +161,7 @@ impl Terminal {
 
     /// Whether a list of suggestions is open.
     pub fn suggests(&self) -> bool {
-        self.suggest.is_visible()
+        self.suggest_state().visible
     }
 
     /// The size of a letter.

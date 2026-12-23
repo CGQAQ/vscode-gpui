@@ -63,8 +63,39 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
         choices: std::iter::once(Value::Null).chain(colors).collect(),
         ..Default::default()
     };
+    let object = |key: &str, title: &str, help: &str, default, collection| Preference {
+        key: format!("terminal.integrated.suggest.{key}"),
+        title: format!("Terminal · Suggest: {title}"),
+        help: help.into(),
+        kind: "object".into(),
+        scope: "window".into(),
+        default,
+        collection: Some(collection),
+        ..Default::default()
+    };
     texts.chain([
         color,
+        object(
+            "quickSuggestions",
+            "Quick Suggestions",
+            "Open the suggestions while you type: for commands, which are the first word of a line, or for arguments, which are the rest.",
+            json!({ "commands": "off", "arguments": "off", "unknown": "off" }),
+            collection::choice_schema(&["commands", "arguments"], &["on", "off"]),
+        ),
+        object(
+            "providers",
+            "Providers",
+            "Extensions by their ID, such as vscode.terminal-suggest. One with false suggests nothing in terminals.",
+            json!({}),
+            collection::exclude_schema(),
+        ),
+        object(
+            "windowsExecutableExtensions",
+            "Windows Executable Extensions",
+            "Ends of file names, such as .rb, that count as programs on Windows. Set a usual one to false to leave it out.",
+            json!({}),
+            collection::exclude_schema(),
+        ),
         list(
             "terminal.integrated.commandsToSkipShell",
             "Terminal · Commands To Skip Shell",
@@ -115,6 +146,12 @@ mod tests {
         let color = row("tabs.defaultColor");
         assert_eq!((color.choices.len(), &color.default), (9, &Value::Null));
         assert_eq!(color.choices[2], "terminal.ansiRed");
+        let quick = row("suggest.quickSuggestions");
+        let fields = &quick.collection.as_ref().unwrap().fields;
+        assert_eq!(fields.len(), 2);
+        for field in fields {
+            assert!(field.choices.contains(&quick.default[&field.key]));
+        }
         for name in ["commandsToSkipShell", "ignoreProcessNames"] {
             let row = row(name);
             let entry = row.collection.as_ref().unwrap().entry.as_ref().unwrap();

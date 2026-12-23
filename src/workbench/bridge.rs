@@ -906,6 +906,7 @@ impl Workbench {
                 if self.side_visible(Sidebar::Testing) {
                     self.test_action("open", None, cx);
                 }
+                self.greet_shells(cx);
                 self.log(format!(
                     "Extension host started with {} extension(s).",
                     extensions.len()

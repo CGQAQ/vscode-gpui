@@ -65,7 +65,7 @@ mod stack;
 pub(super) mod status;
 mod sticky_scroll;
 pub(super) mod strip;
-mod suggestions;
+pub(crate) mod suggestions;
 mod tab_drag;
 pub(super) mod tab_strip;
 mod tab_style;
@@ -109,14 +109,18 @@ fn spacer() -> Div {
 
 // A WebView2 child window needs to yield the pixels under a GPUI overlay.
 // Measure the actual overlay after layout, before any browser is painted.
-pub(super) fn webview_cutout(_cx: &Context<Workbench>) -> Option<gpui::AnyElement> {
+pub(super) fn webview_cutout(cx: &Context<Workbench>) -> Option<gpui::AnyElement> {
+    cutout(cx.weak_entity())
+}
+
+/// For an overlay that another entity draws.
+pub(super) fn cutout(_workbench: gpui::WeakEntity<Workbench>) -> Option<gpui::AnyElement> {
     #[cfg(windows)]
     {
-        let workbench = _cx.weak_entity();
         Some(
             gpui::canvas(
                 move |bounds, _, cx| {
-                    if let Some(workbench) = workbench.upgrade() {
+                    if let Some(workbench) = _workbench.upgrade() {
                         let app = workbench.read(cx);
                         app.insets.exclude_overlay(bounds);
                         for tab in &app.tabs {

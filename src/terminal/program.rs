@@ -10,6 +10,8 @@ const PAUSE: Duration = Duration::from_millis(800);
 #[derive(Default)]
 pub(super) struct Program {
     name: String,
+    /// The shell itself.
+    path: PathBuf,
     folder: Option<PathBuf>,
     check: Option<gpui::Task<()>>,
     /// There was output since the last look.
@@ -27,6 +29,7 @@ impl Program {
     pub fn named(program: &Path) -> Self {
         Self {
             name: children::short(&program.to_string_lossy()).to_owned(),
+            path: program.to_owned(),
             ..Default::default()
         }
     }
@@ -67,6 +70,11 @@ fn is_program(title: &str) -> bool {
 }
 
 impl Terminal {
+    /// The shell that was started. Nothing for the one of the system.
+    pub fn path(&self) -> &Path {
+        &self.program.path
+    }
+
     pub fn about(&self) -> About {
         let buffer = self.buffer();
         let told = buffer.callbacks();

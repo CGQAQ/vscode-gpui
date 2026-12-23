@@ -21,6 +21,7 @@ pub(super) mod preferences;
 pub(super) mod profiles;
 pub(super) mod skip;
 mod start;
+mod suggest;
 mod symbols;
 
 mod variables;
@@ -151,14 +152,15 @@ impl Workbench {
         let Some(term) = self.focused_terminal(window, cx) else {
             return false;
         };
-        if term.focus_handle(cx).is_focused(window)
-            && matches!(
-                key.key.as_str(),
-                "space" | "tab" | "enter" | "up" | "down" | "pageup" | "pagedown" | "escape"
-            )
-            && term.update(cx, |term, cx| term.suggestion_key(key, window, cx))
-        {
-            return true;
+        if term.focus_handle(cx).is_focused(window) {
+            if term.update(cx, |term, cx| term.details_key(key, cx)) {
+                return true;
+            }
+            // The list comes before the search field and leaving with Tab.
+            if let Some(name) = self.suggestion_key(key, window, cx) {
+                term.update(cx, |term, cx| term.suggest_command(name, window, cx));
+                return true;
+            }
         }
         if self.terminal_tab(key, window, cx) {
             return true;
@@ -193,6 +195,11 @@ impl Workbench {
         };
         if let (Some(id), Some(name)) = (row, name) {
             return self.terminal_tab_action(&list::ListAction(id, name), window, cx);
+        }
+        if let Some(name) = command.strip_prefix(commands::PREFIX)
+            && self.suggest_command_here(name, window, cx)
+        {
+            return;
         }
         if self.run_terminal_command(command, &Value::Null, window, cx)
             || self.editor_terminal_command(command, window, cx)
@@ -290,6 +297,7 @@ impl Workbench {
             term.set_bright_bold(enabled, cx);
             term.set_look(look, cx);
         });
+        self.configure_suggestions(term, cx);
     }
 
     pub(super) fn configure_terminals(&mut self, cx: &mut Context<Self>) {
@@ -533,6 +541,7 @@ impl Workbench {
         for id in ids {
             self.remove_terminal(id, false, window, cx);
         }
+        self.forget_suggestions(cx);
     }
 
     pub(super) fn terminal_event(
@@ -541,7 +550,11 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> anyhow::Result<()> {
-        let TerminalEvent { id, action } = event;
+        let TerminalEvent { id, own, action } = event;
+        if own {
+            self.shell_event(id, action, window, cx);
+            return Ok(());
+        }
         let key = Id::Extension(id);
         let pane = self.terminals.panes.get(&key);
         match action {
@@ -571,7 +584,7 @@ impl Workbench {
                 cx.subscribe(&terminal, move |this, terminal, event, cx| {
                     if this.terminals.panes.get(&key).is_none_or(|p| p.terminal != terminal) { return; }
                     let message = match event {
-                        FromTerminal::Complete { session, command_line, cursor_index, trigger } => json!({"type":"terminal","op":"complete","id":id,"session":session,"commandLine":command_line,"cursorIndex":cursor_index,"trigger":trigger}),
+                        FromTerminal::Complete { session, command_line, cursor_index, explicit } => json!({"type":"terminal","op":"complete","id":id,"session":session,"commandLine":command_line,"cursorIndex":cursor_index,"explicit":explicit}),
                         FromTerminal::CancelCompletion { session } => json!({"type":"terminal","op":"cancelCompletion","id":id,"session":session}),
                         FromTerminal::Links { session, line } => json!({"type":"terminal","op":"links","id":id,"session":session,"line":line}),
                         FromTerminal::ActivateLink { session, link } => json!({"type":"terminal","op":"activateLink","id":id,"session":session,"link":link}),
@@ -581,7 +594,7 @@ impl Workbench {
                             }
                             json!({"type":"terminal","op":"shellInput","id":id})
                         }
-                        FromTerminal::ShellInput => return,
+                        FromTerminal::ShellInput | FromTerminal::Ready => return,
                         FromTerminal::ShellOutput(data) => json!({"type":"terminal","op":"shellOutput","id":id,"data":BASE64_STANDARD.encode(data)}),
                         FromTerminal::Input(text) => json!({"type":"terminal","op":"input","id":id,"text":text}),
                         FromTerminal::Resize { rows, columns } => json!({"type":"terminal","op":"resize","id":id,"rows":rows,"columns":columns}),
@@ -590,7 +603,7 @@ impl Workbench {
                     this.send(message);
                 }).detach();
                 if let Some(pid) = terminal.read(cx).pid() {
-                    self.send(json!({"type":"terminal","op":"pid","id":id,"pid":pid}));
+                    self.send(json!({"type":"terminal","op":"pid","id":id,"pid":pid,"shell":terminal.read(cx).shell().name()}));
                 }
                 let folder = shell_folders(&self.workspace.project, Some(&config.cwd))
                     .first()
@@ -645,13 +658,8 @@ impl Workbench {
                     terminal.update(cx, |term, cx| term.set_completion_providers(options, cx));
                 }
             }
-            Action::TriggerSuggest => {
-                if self.selected_terminal_id() == Some(key)
-                    && let Some(Pane { terminal, .. }) = pane
-                {
-                    terminal.update(cx, |term, cx| term.trigger_suggest(window, cx));
-                }
-            }
+            // Only shells of the workbench share them.
+            Action::Triggers { .. } => {}
             Action::Completions { session, items } => {
                 if let Some(Pane { terminal, .. }) = pane {
                     terminal.update(cx, |term, cx| {

@@ -28,6 +28,35 @@ const extensions = {
   'references-view': { main: 'src/extension.ts', files: ['media/icon.png'] },
   'search-result': { main: 'src/extension.ts', files: ['images/icon.png', 'syntaxes/searchResult.tmLanguage.json'] },
   'simple-browser': { main: 'src/extension.ts', files: ['media/icon.png'] },
+  // Only the commands that VS Code describes itself, not those from Fig.
+  'terminal-suggest': { main: 'src/terminalSuggestMain.ts', files: ['media/icon.png', 'ThirdPartyNotices.txt'],
+    plugins: [leaveOut(/^\.\/upstreamSpecs$/), change({
+      // Git for Windows doesn't put Bash on the path. The extension waits
+      // forever for the aliases of a shell that it can't start.
+      'shell/common.ts': [['const child = spawn(command, args, options);\n\t\tlet stdout',
+        'const child = spawn(command, args, options);\n\t\tchild.on(\'error\', reject);\n\t\tlet stdout']],
+      'terminalSuggestMain.ts': [
+        // Without an id it would ask the shell for its commands at every key.
+        ['const machineId = await vscode.env.machineId;', 'const machineId = await vscode.env.machineId || \'local\';'],
+        // Nor does it help to ask again soon when that did not work.
+        ['\t\t\t\tconsole.error(\'Error fetching builtin commands:\', error);\n\t\t\t}\n',
+          '\t\t\t\tconsole.error(\'Error fetching builtin commands:\', error);\n\t\t\t}\n\t\t\tcachedGlobals.set(cacheKey, { commands: [], existingCommands: existingCommands ? Array.from(existingCommands) : undefined, timestamp: Date.now() - CACHE_MAX_AGE_MS + 600_000 });\n'],
+        ['execShellType = TerminalShellType.Bash; // Git Bash is a bash shell', 'execShellType = gitBash() as TerminalShellType;'],
+        ['async function fetchAndCacheShellGlobals(', `// \`bash\` on the path of Windows is the one of WSL, if there is one.
+function gitBash(): string {
+	const fs = require('node:fs'), { join } = require('node:path');
+	for (const dir of (process.env.PATH ?? '').split(';')) {
+		const bash = join(dir, '..', 'bin', 'bash.exe');
+		if (dir && fs.existsSync(join(dir, 'git.exe')) && fs.existsSync(bash)) {
+			return bash;
+		}
+	}
+	return TerminalShellType.Bash;
+}
+
+async function fetchAndCacheShellGlobals(`],
+      ],
+    })] },
 };
 
 // Packages that are not in node_modules. Each file has what the extensions use.
@@ -42,6 +71,29 @@ const standIns = {
   which: 'which.mjs',
   'which-pm': 'which-pm.mjs',
 };
+
+function leaveOut(filter) {
+  return { name: 'leave-out', setup(context) {
+    context.onResolve({ filter }, ({ path }) => ({ path, namespace: 'left-out' }));
+    context.onLoad({ filter: /./, namespace: 'left-out' }, () => ({ contents: 'export {};', loader: 'js' }));
+  } };
+}
+
+/** Texts of files to replace, by the end of their paths. */
+function change(files) {
+  return { name: 'change', setup(context) {
+    context.onLoad({ filter: /\.ts$/ }, ({ path }) => {
+      const name = Object.keys(files).find(name => path.replaceAll('\\', '/').endsWith('/src/' + name));
+      if (!name) return;
+      let contents = readFileSync(path, 'utf8');
+      for (const [old, text] of files[name]) {
+        if (contents.split(old).length !== 2) throw new Error(`Review ${name}, which changed: ${old}`);
+        contents = contents.replace(old, () => text);
+      }
+      return { loader: 'ts', contents };
+    });
+  } };
+}
 
 function manifest(dir) {
   const { scripts, dependencies, devDependencies, browser, repository, bugs, aiKey, ...rest } =
@@ -63,7 +115,7 @@ export async function buildExtensions(utf8, license) {
   for (const name of readdirSync(output)) {
     if (!Object.hasOwn(extensions, name)) rmSync(join(output, name), { recursive: true });
   }
-  await Promise.all(Object.entries(extensions).map(async ([name, { main, files, packages }]) => {
+  await Promise.all(Object.entries(extensions).map(async ([name, { main, files, packages, plugins }]) => {
     const dir = join(source, 'extensions', name), target = join(output, name);
     const description = manifest(dir);
     if (description.publisher !== 'vscode' || description.name !== name) throw new Error('Review the manifest of ' + name);
@@ -77,6 +129,7 @@ export async function buildExtensions(utf8, license) {
       // jsonc-parser's UMD entry resolves AMD modules dynamically.
       mainFields: ['module', 'main'], logLevel: 'warning',
       banner: { js: `/* Code - OSS ${name}\n${license}\n*/` },
+      plugins,
       alias: Object.fromEntries(Object.entries({ ...standIns, ...packages }).map(([id, file]) => [id, resolve('stand-ins', file)])),
     });
   }));

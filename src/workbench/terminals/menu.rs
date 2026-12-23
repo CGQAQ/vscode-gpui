@@ -27,6 +27,7 @@ impl Workbench {
                 }
             }
             Wish::Ended(end) => app.terminal_ended(id, end, w, cx),
+            Wish::Suggest(ask) => app.suggest_wish(*ask, w, cx),
         })
     }
 

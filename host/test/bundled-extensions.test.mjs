@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { launch, project } from './helpers.mjs';
 
 const names = ['configuration-editing', 'debug-server-ready', 'extension-editing', 'git-base', 'grunt', 'gulp', 'jake',
-  'merge-conflict', 'npm', 'php-language-features', 'references-view', 'search-result', 'simple-browser'];
+  'merge-conflict', 'npm', 'php-language-features', 'references-view', 'search-result', 'simple-browser', 'terminal-suggest'];
 
 test('the small extensions of VS Code have their own names, titles and manifests', async t => {
   const p = project(t);

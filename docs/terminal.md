@@ -78,6 +78,46 @@ A shell uses many keys that also mean something to the window, such as Ctrl+B, C
 | `terminal.integrated.allowMnemonics` | `false` | Alt and a letter opens a menu instead of going to the shell |
 | `terminal.integrated.macOptionIsMeta` | `false` | Option works as Alt instead of typing other characters |
 
+## Suggestions while you type
+
+Press Ctrl+Space at a prompt to see what can follow: commands, their subcommands and flags, files and folders. On macOS this is ⌃Space. The list needs PowerShell, Bash, Zsh or Fish with [shell integration](#shells-that-tell-about-their-commands). The Command Prompt of Windows has none, so choose another profile with **Terminal: Select Default Profile**.
+
+| Key | What it does |
+| --- | --- |
+| Up, Down | Go to another row. Up in the first row shows the last command of the shell |
+| PageUp, PageDown | Go by a page |
+| Tab | Insert the row |
+| Enter | Insert the row, if you pressed Ctrl+Space or went down. Otherwise run what you typed |
+| Ctrl+Space | Show or hide the details of the row |
+| Escape | Close the list |
+
+Drag an edge to make the list larger. It keeps the size, and **Reset Suggest Widget Size** takes it back. The buttons below the list change the most important settings.
+
+To see suggestions without a key, turn them on for the first word of a line, for the rest, or for both:
+
+```json
+"terminal.integrated.suggest.quickSuggestions": { "commands": "on", "arguments": "on" }
+```
+
+The suggestions come from [an extension of VS Code](built-in-extensions.md). It knows the commands on your path, the aliases and functions of your shell, and the arguments of `cd`, `code`, `git`, `npm` and some more. Other extensions can add their own. An extension learns the command line and the folder of your shell, but not what is on the screen. The first list can take some seconds, because the extension asks your shell for all commands. It remembers them for a week.
+
+These settings start with `terminal.integrated.suggest`:
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `enabled` | `true` | Without it, Ctrl+Space goes to the shell |
+| `quickSuggestions` | both `off` | Open the list while you type `commands` or `arguments` |
+| `suggestOnTriggerCharacters` | `false` | Open it after a dash behind a blank, or a character that an extension waits for. The slash of a folder is one if the list shows folders |
+| `selectionMode` | `partial` | How the first row is selected if the list opened by itself: only for Tab, `always` also for Enter, or `never` |
+| `runOnEnter` | `never` | Enter also runs the command: `always`, or if you typed all of it (`exactMatch`), also without the end of a file name (`exactMatchIgnoreExtension`) |
+| `insertTrailingSpace` | `false` | Type a blank after a suggestion |
+| `upArrowNavigatesHistory` | `true` | Turn it off to go to the last row with Up |
+| `inlineSuggestion` | `alwaysOnTop` | Where the grey text of the shell is in the list. `alwaysOnTopExceptExactMatch` lets an exact match come first, `off` leaves it out |
+| `cdPath` | `absolute` | Suggest the folders in the variable `CDPATH` too, as whole or `relative` paths, or not at all with `off` |
+| `providers` | none | Turn extensions off by their ID, such as `"vscode.terminal-suggest": false` |
+| `windowsExecutableExtensions` | none | Other ends of file names that are programs on Windows, such as `".rb": true` |
+| `showStatusBar` | `true` | The buttons below the list |
+
 ## Edit the command line
 
 Ctrl+Backspace and Ctrl+Delete remove a word, and Alt with an arrow key moves by word in many shells. On macOS these are ⌥⌫, ⌥⌦ and ⌥←, ⌥→. There, ⌘⌫ removes everything before the cursor, and ⌘← and ⌘→ go to both ends of the line. In a split terminal on Windows and Linux, Alt with an arrow key goes to the next pane instead.
@@ -148,7 +188,9 @@ Code GPUI keeps the last 100 commands and folders in your user data.
 
 ### Shells that tell about their commands
 
-These lists need to know which commands ran. A shell can tell with shell integration, which writes hidden marks around each prompt. Code GPUI reads the marks of VS Code (`OSC 633`), the older `OSC 133` and the folder in `OSC 9;9`. It does not set this up in your own shells. Add the integration script of VS Code or one like it to your shell's start file. Without the marks, **Run Recent Command** still shows the history file of Bash, Zsh, Fish and PowerShell.
+These lists need to know which commands ran. A shell can tell with shell integration, which writes hidden marks around each prompt. Code GPUI loads the script of VS Code for this into new PowerShell, Bash, Zsh and Fish terminals. It changes no file of yours.
+
+The script is left out if the profile starts the shell with arguments of its own. Arguments for a login shell, `-NoLogo` and `-NoProfile` are fine. On Windows, PowerShell loads scripts only if its execution policy allows them. You can also add a script to the start file of your shell: the marks of VS Code (`OSC 633`), the older `OSC 133` and the folder in `OSC 9;9` work. Set `terminal.integrated.shellIntegration.enabled` to `false` to start shells without the script. Without the marks, **Run Recent Command** still shows the history file of Bash, Zsh, Fish and PowerShell.
 
 ## Use the list of terminals
 

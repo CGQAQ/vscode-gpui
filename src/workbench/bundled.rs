@@ -21,6 +21,7 @@ const PROBES: &[(&str, &str)] = &[
     ("CODE_GPUI_NPM_SCRIPTS_PROBE", "npm"),
     ("CODE_GPUI_PHP_PROBE", "php-language-features"),
     ("CODE_GPUI_REFERENCES_VIEW_PROBE", "references-view"),
+    ("CODE_GPUI_TERMINAL_SUGGEST_PROBE", "terminal-suggest"),
 ];
 
 /// All of them outside of workflows.

@@ -23,7 +23,11 @@ test('terminal settings have the defaults of VS Code', async t => {
     'tabs.showActiveTerminal': 'singleTerminalOrNarrow', 'tabs.showActions': 'singleTerminalOrNarrow', 'tabs.location': 'right',
     'tabs.focusMode': 'doubleClick', 'tabs.separator': ' - ', 'tabs.title': '${process}',
     'tabs.description': '${task}${separator}${local}${separator}${host}${separator}${cwdFolder}',
-    'tabs.defaultIcon': 'terminal', 'tabs.defaultColor': null,
+    'tabs.defaultIcon': 'terminal', 'tabs.defaultColor': null, 'shellIntegration.enabled': true,
+    'suggest.enabled': true, 'suggest.quickSuggestions': { commands: 'off', arguments: 'off', unknown: 'off' },
+    'suggest.suggestOnTriggerCharacters': false, 'suggest.runOnEnter': 'never', 'suggest.selectionMode': 'partial',
+    'suggest.showStatusBar': true, 'suggest.cdPath': 'absolute', 'suggest.inlineSuggestion': 'alwaysOnTop',
+    'suggest.upArrowNavigatesHistory': true, 'suggest.insertTrailingSpace': false,
   };
   writeFileSync(join(p.dir, 'test.cjs'), `const v = require('vscode');
 exports.activate = () => {
