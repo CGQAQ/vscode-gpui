@@ -202,6 +202,7 @@ impl Workbench {
         }
         self.history_changed();
         self.apply_git_settings(cx);
+        self.apply_associations(cx);
         self.refresh_preferences(cx);
         self.brackets.forget_rules();
         self.refresh_blinking(cx);

@@ -154,13 +154,13 @@ test('several formatters need a default, which a question offers to set for the 
   format();
   const question = await h.next('modalMessage');
   assert.equal(question.text, 'Configure Default Formatter');
-  assert.equal(question.detail, "There are multiple formatters for 'javascript' files. One of them should be configured as default formatter.");
+  assert.equal(question.detail, "There are multiple formatters for 'JavaScript' files. One of them should be configured as default formatter.");
   assert.match(question.buttons[0].label, /^&?Configure\.\.\.$/);
   h.result(question, undefined, false);
   format();
   h.result(await h.next('modalMessage'), 0);
   const picker = await h.next('pick');
-  assert.equal(picker.placeholder, "Select a default formatter for 'javascript' files");
+  assert.equal(picker.placeholder, "Select a default formatter for 'JavaScript' files");
   assert.equal(picker.items.length, 2);
   h.result(picker, picker.items.find(item => item.description === 'gpui.formatting-test').handle);
   await formatted();
@@ -182,7 +182,7 @@ test('a default that is gone or that cannot format the file is explained', async
     "Extension 'someone.gone' is configured as formatter but not available. Select a different default formatter to continue.");
   h.send({ type: 'command', id: 'test.setDefaultFormatter', args: ['gpui.test'] });
   assert.equal(await h.message(), 'updated');
-  assert.match(await detail(true), /^Extension '.+' is configured as formatter but it can only format 'javascript'-files as a whole, not selections or parts of it\.$/);
+  assert.match(await detail(true), /^Extension '.+' is configured as formatter but it can only format 'JavaScript'-files as a whole, not selections or parts of it\.$/);
   await h.stop();
 });
 
@@ -339,7 +339,7 @@ test('a save with several formatters and no default explains why it does not for
   h.send({ type: 'prepareSave', reason: 'manual', session: 1, path: doc.path, version: 1 });
   const { level, text } = await h.next('message');
   assert.deepEqual([level, text], ['info',
-    "There are multiple formatters for 'javascript' files. One of them should be configured as default formatter."]);
+    "There are multiple formatters for 'JavaScript' files. One of them should be configured as default formatter."]);
   assert.deepEqual(await h.next('preparedSave'), { type: 'preparedSave', path: doc.path, session: 1, version: 1 });
   await h.stop();
 });

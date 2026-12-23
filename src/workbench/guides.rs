@@ -156,7 +156,7 @@ impl settings::Settings {
                 step: style.step(),
                 highlight: highlight != false,
                 always: highlight == "always",
-                off_side: matches!(language, "python" | "yaml" | "coffeescript" | "pug"),
+                off_side: false,
             });
         Guides {
             whitespace,
@@ -165,6 +165,21 @@ impl settings::Settings {
             brackets: self.bracket_guides(path, language, tab_size),
             wraps: self.at(path, "editor.wordWrapIndicator", language) == true,
         }
+    }
+}
+
+impl Workbench {
+    pub(super) fn guides(
+        &self,
+        path: Option<&Path>,
+        language: &str,
+        local: Option<Indent>,
+    ) -> Guides {
+        let mut guides = self.settings.guides(path, language, local);
+        if let Some(style) = &mut guides.indentation {
+            style.off_side = self.language_rules.folding(language).off_side;
+        }
+        guides
     }
 }
 
@@ -242,7 +257,7 @@ mod tests {
                 step: 2,
                 highlight: true,
                 always: false,
-                off_side: true
+                off_side: false
             }
         );
         settings.workspace = json!({

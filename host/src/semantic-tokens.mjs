@@ -70,10 +70,10 @@ export function createSemanticTokens({ ext, docs, activate, providers, send, con
     return typeof value === 'boolean' ? value : highlighting;
   }
   // Unless a setting says so, the theme decides about semantic colors.
-  function setTheme(rules, semantic) {
+  function setTheme(rules, semantic, complete) {
     const changed = highlighting !== !!semantic;
     highlighting = !!semantic;
-    return grammars.setTheme(rules) || changed;
+    return grammars.setTheme(rules, complete) || changed;
   }
 
   const notify = () => send({ type: 'refreshSemanticTokens', enabled: grammars.enabled || legends.size > 0 });

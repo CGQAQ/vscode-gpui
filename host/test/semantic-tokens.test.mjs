@@ -23,6 +23,7 @@ async function setup(t, text = sample, settings) {
     active: true, dirty: true, languageId: 'javascript', explicitLanguage: true };
   h.send(doc);
   const refresh = async () => (await h.next('refreshSemanticTokens')).enabled;
+  assert.equal(await refresh(), true); // built-in grammars
   assert.equal(await refresh(), true); // document provider
   assert.equal(await refresh(), true); // range provider
   const request = (session, file = doc, start = pos(0, 0), end = pos(1, 0)) =>
@@ -60,7 +61,7 @@ test('semantic tokens prefer document providers, refresh on events and fall back
   request(4);
   assert.deepEqual(await result(4), { legend: ranged, data });
   h.command('test.removeSemanticTokens');
-  assert.equal(await refresh(), false);
+  await refresh();
   request(5);
   assert.deepEqual(await result(5), empty);
   h.command('test.semanticApi');

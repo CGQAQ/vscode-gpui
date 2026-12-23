@@ -8,7 +8,6 @@ import { providerWatchers } from './watchers.mjs';
 import { providerFiles } from './provider-files.mjs';
 import { consumerFiles } from './consumer-files.mjs';
 import { detectMode } from './modes.mjs';
-import fileLanguages from './file-languages.json' with { type: 'json' };
 
 // Native provider tabs have separate IDs and never enter the local-file map,
 // even when a URI's path is identical to an open file's absolute path.
@@ -90,8 +89,8 @@ export function createVirtualDocuments({ ext, activate, change, modelChanges, se
     }
     const content = validate(options.content ?? '');
     const settings = configuration.defaults.merge(configuration.userLocal, configuration.workspace);
-    const mode = options.language || detectMode(uri.path, content) || (associated
-      ? fileLanguages[posix.extname(uri.path).slice(1).toLowerCase()] : settings.getValue('files.defaultLanguage'));
+    const mode = options.language || detectMode(uri.path, content)
+      || (associated ? undefined : settings.getValue('files.defaultLanguage'));
     const languageId = languages.has(mode) ? mode : 'plaintext';
     const scoped = settings.override(languageId);
     const encoding = openEncoding(options.encoding) ?? openEncoding(scoped.getValue('files.encoding')) ?? 'utf8';

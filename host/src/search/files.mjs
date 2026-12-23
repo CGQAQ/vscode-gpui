@@ -6,7 +6,8 @@ import { parse, parseExcludeExpression, evaluateExcludeTreeEntry } from 'vs/base
 import { URI } from 'vs/base/common/uri.js';
 import { IgnoreFile } from 'vs/workbench/services/search/common/ignoreFile.js';
 import { containingFolder, isWithin } from '../workspace.mjs';
-import { decodeText, fileEncodings, openEncoding } from '../text-encoding.mjs';
+import { fileEncodings } from '../file-encodings.mjs';
+import { decodeText, openEncoding } from '../text-encoding.mjs';
 
 const filesExclude = { '**/.git': true, '**/.svn': true, '**/.hg': true, '**/.jj': true,
   '**/.DS_Store': true, '**/Thumbs.db': true };

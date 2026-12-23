@@ -166,10 +166,13 @@ pub(super) async fn run(
         })
     };
 
-    // The ruler marks the cursor in the color that `painted` looks for.
+    // Nothing else may have the color that `painted` looks for.
     view.update(cx, |app, cx| {
         let name = "editor.hideCursorInOverviewRuler";
         app.write_preference(false, name, json!(true), cx).unwrap();
+        let name = "workbench.colorCustomizations";
+        let colors = json!({"editorCursor.foreground": "#aeafad"});
+        app.write_preference(false, name, colors, cx).unwrap();
         app.apply_settings(cx);
     });
 

@@ -301,6 +301,8 @@ export const probes = [
     'Verified bundled color themes and file icons without a host, their lists, previews and settings, and themes that follow the system.'],
   ['settings', 'CONTRIBUTED_ICONS', 'smoke.rs',
     'Verified contributed status icon, alias resolution, theme override and reset.'],
+  ['settings', 'LANGUAGES', 'smoke/languages.rs',
+    'Verified languages by name, first line and association, their list, settings and colors.'],
   ['settings', 'PRODUCT_ICONS', 'smoke.rs',
     'Verified product icon picker, native activity bar glyphs, persistence and reset.'],
   ['settings', 'PROFILE', 'smoke.rs',

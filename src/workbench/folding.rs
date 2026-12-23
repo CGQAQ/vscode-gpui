@@ -8,6 +8,9 @@ use std::{
     rc::Rc,
 };
 
+mod lines;
+pub(super) use lines::Rules;
+
 #[derive(Default)]
 pub(super) struct Folding {
     providers: bool,
@@ -42,6 +45,12 @@ impl Options {
     }
 }
 
+/// Whether indentation says what can be folded, unless an extension does. A
+/// grammar of the window knows more.
+fn is_local(language: &str, options: Options) -> bool {
+    options.indent || !document::grammars::is_native(language)
+}
+
 struct Session {
     id: u64,
     editor: Entity<EditorState>,
@@ -49,6 +58,7 @@ struct Session {
     version: u64,
     language: String,
     options: Options,
+    rules: Rules,
     _timer: Option<Task<()>>,
     ranges: Option<Rc<Ranges>>,
     pending: bool,
@@ -63,9 +73,12 @@ impl Session {
             && self.language == doc.language()
     }
 
-    /// Whether the lines can be folded without a language provider.
+    fn is_for(&self, doc: &Document, options: Options, rules: &Rules) -> bool {
+        self.options == options && self.rules == *rules && self.matches(doc)
+    }
+
     fn is_local(&self) -> bool {
-        self.options.indent || self.language == "plaintext"
+        is_local(&self.language, self.options)
     }
 
     fn cancel(&self, host: Option<&Host>) {
@@ -191,64 +204,8 @@ impl Ranges {
     }
 }
 
-// Untitled buffers and windows without an extension host still have a local
-// indentation strategy. Empty lines at the end of a block remain visible.
-pub(super) fn indent_candidates(text: &str, size: usize) -> Vec<FoldRange> {
-    indentation(
-        text,
-        Options {
-            enabled: true,
-            indent: true,
-            size: size.max(1),
-            limit: 65535,
-        },
-    )
-    .folds
-}
-
-fn indentation(text: &str, options: Options) -> Ranges {
-    let mut ranges = Ranges::default();
-    let mut stack: Vec<(usize, usize)> = vec![];
-    let mut previous = None;
-    let mut end = 0;
-    for (line, content) in text.split('\n').enumerate() {
-        let mut width = 0;
-        let mut empty = true;
-        for byte in content.bytes() {
-            match byte {
-                b' ' => width += 1,
-                b'\t' => width += options.size - width % options.size,
-                b'\r' => {}
-                _ => {
-                    empty = false;
-                    break;
-                }
-            }
-        }
-        if empty {
-            continue;
-        }
-        while let Some(&(indent, index)) = stack.last() {
-            if indent < width {
-                break;
-            }
-            ranges.folds[index].end_line = end;
-            stack.pop();
-        }
-        if let Some((header, indent)) = previous
-            && width > indent
-            && ranges.folds.len() < options.limit
-        {
-            stack.push((indent, ranges.folds.len()));
-            ranges.folds.push(FoldRange::new(header, line + 1));
-        }
-        previous = Some((line, width));
-        end = line + 1;
-    }
-    for (_, index) in stack {
-        ranges.folds[index].end_line = end;
-    }
-    ranges
+pub(super) fn indent_candidates(text: &str, size: usize, rules: &Rules) -> Vec<FoldRange> {
+    lines::ranges(text, size.max(1), 65535, rules).folds
 }
 
 impl Workbench {
@@ -283,28 +240,33 @@ impl Workbench {
                 // Its lines stay next to those of the other editors.
                 let key = doc.editor.entity_id().as_u64();
                 options.enabled &= !self.git_merges.contains_key(&key);
-                Some((doc, options))
+                let language = doc.language();
+                let own = self.comment_syntax.get(language);
+                let comments = own.or_else(|| line_commands::comment_syntax(language));
+                let comment = comments.and_then(|syntax| syntax.block.as_ref());
+                let rules = Rules {
+                    comment: comment.map(|[start, _]| start.clone()),
+                    ..self.language_rules.folding(language)
+                };
+                Some((doc, options, rules))
             })
             .collect::<Vec<_>>();
         self.folding.visible.retain(|s| {
             if docs
                 .iter()
-                .any(|(doc, options)| s.options == *options && s.matches(doc))
+                .any(|(doc, options, rules)| s.is_for(doc, *options, rules))
             {
                 return true;
             }
             s.cancel(self.host.as_ref());
-            if docs
-                .iter()
-                .any(|(doc, options)| s.matches(doc) && s.options != *options)
-            {
+            if docs.iter().any(|(doc, ..)| s.matches(doc)) {
                 s.editor.update(cx, |state, cx| state.refresh(cx));
             }
             false
         });
 
         let earlier = std::mem::take(&mut self.folding.earlier);
-        for (doc, options) in docs {
+        for (doc, options, rules) in docs {
             if let Some(session) = self.folding.visible.iter().find(|s| s.matches(doc)) {
                 session.enforce(cx);
                 continue;
@@ -318,13 +280,14 @@ impl Workbench {
                 && self.folding.providers
                 && self.host.is_some()
                 && doc.key().is_some();
-            let local = options.enabled && (options.indent || doc.language() == "plaintext");
+            let local = options.enabled && is_local(doc.language(), options);
             let timer = (local || provider).then(|| {
-                let text = doc.text.clone();
+                let (text, rules) = (doc.text.clone(), rules.clone());
                 cx.spawn(async move |owner, cx| {
                     cx.background_executor().timer(Duration::from_millis(120)).await;
                     let fallback = if local {
-                        Some(cx.background_spawn(async move { indentation(&text, options) }).await)
+                        let ranges = async move { lines::ranges(&text, options.size, options.limit, &rules) };
+                        Some(cx.background_spawn(ranges).await)
                     } else {
                         None
                     };
@@ -343,7 +306,7 @@ impl Workbench {
                 })
             });
             let mut earlier = earlier.iter();
-            let earlier = earlier.find(|s| s.options == options && s.matches(doc));
+            let earlier = earlier.find(|s| s.is_for(doc, options, &rules));
             self.folding.visible.push(Session {
                 id,
                 editor: doc.editor.clone(),
@@ -351,6 +314,7 @@ impl Workbench {
                 language: doc.language().to_owned(),
                 path: doc.key().map(Path::to_owned),
                 options,
+                rules,
                 _timer: timer,
                 ranges: earlier.and_then(|session| session.ranges.clone()),
                 pending: provider,
@@ -561,7 +525,8 @@ impl Session {
             return;
         }
         if self.ranges.is_none() && (self.options.indent || empty) {
-            let fallback = indentation(&doc.text, self.options);
+            let Options { size, limit, .. } = self.options;
+            let fallback = lines::ranges(&doc.text, size, limit, &self.rules);
             self.editor
                 .update(cx, |state, cx| fallback.apply(state, cx));
         }
@@ -594,33 +559,6 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn options() -> Options {
-        Options {
-            enabled: true,
-            indent: true,
-            size: 4,
-            limit: 5000,
-        }
-    }
-
-    #[test]
-    fn indentation_handles_tabs_nested_regions_and_trailing_blank_lines() {
-        let ranges = indentation("head\n\tsub\n\t  code\n\n\tnext\n\nend\n", options());
-        assert_eq!(
-            ranges.folds,
-            vec![FoldRange::new(0, 5), FoldRange::new(1, 3)]
-        );
-        let limited = indentation(
-            "head\n child\n  leaf",
-            Options {
-                limit: 1,
-                ..options()
-            },
-        );
-        assert_eq!(limited.folds, [FoldRange::new(0, 3)]);
-        assert!(indentation("a\nb\nc", options()).folds.is_empty());
-    }
 
     #[test]
     fn cursor_finds_innermost_block_parent_and_recursive_children() {

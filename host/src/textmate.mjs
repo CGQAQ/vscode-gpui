@@ -10,6 +10,10 @@ const localRequire = createRequire(import.meta.url);
 
 const usualLine = 20000;
 
+// The window colors these with Tree-sitter, and needs no grammar for them.
+const native = new Set(['c', 'cpp', 'css', 'cuda-cpp', 'dockercompose', 'go', 'html', 'javascript', 'javascriptreact',
+  'json', 'jsonc', 'jsonl', 'markdown', 'python', 'rust', 'shellscript', 'snippets', 'typescript', 'typescriptreact', 'yaml']);
+
 export function createGrammars(extensions) {
   const entries = [], languages = new Map(), targets = new Set();
   for (const extension of extensions) {
@@ -24,6 +28,9 @@ export function createGrammars(extensions) {
       for (const target of injectTo) targets.add(target);
       if (scopeName(language)) languages.set(language, { scope, overlay: false });
     }
+  }
+  for (const [language, scope] of TEXTMATE_BUILTINS.languages) {
+    if (!languages.has(language) && !native.has(language)) languages.set(language, { scope, overlay: false });
   }
   // A contributed base wins. Register a fallback only for a targeted scope
   // (including parent scopes, as in Code - OSS TMGrammarFactory).
@@ -42,12 +49,14 @@ export function createGrammars(extensions) {
   const jobs = new Limiter(1);
   let worker;
   const builtins = new Map(TEXTMATE_BUILTINS.languages);
-  let theme = [], revision = '[]';
-  function setTheme(rules) {
-    const next = JSON.stringify(rules);
+  // Rules that change native colors, and all rules for the other languages.
+  let theme = [], complete = [], revision = '[[],[]]';
+  function setTheme(rules, all = rules) {
+    const next = JSON.stringify([rules, all]);
     if (next === revision) return false;
     revision = next;
     theme = rules;
+    complete = all;
     // A rule stack carries its old theme's palette indices. Terminate the
     // isolated worker to discard them and cancel any pending tokenization.
     if (worker) {
@@ -60,7 +69,7 @@ export function createGrammars(extensions) {
     const w = new Worker(TEXTMATE_WORKER, {
       eval: true, resourceLimits: { maxOldGenerationSizeMb: 128 },
       workerData: {
-        entries, builtins: TEXTMATE_BUILTINS.entries, roles: Array.from(roles), theme,
+        entries, builtins: TEXTMATE_BUILTINS.entries, roles: Array.from(roles), theme, complete,
         textmate: localRequire.resolve('vscode-textmate'),
         onig: localRequire.resolve('vscode-oniguruma'),
         wasm: localRequire.resolve('vscode-oniguruma/release/onig.wasm'),

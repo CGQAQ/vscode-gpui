@@ -197,7 +197,7 @@ impl EditorWindow {
             self.copying = Some(copying);
             w.refresh();
         }
-        let guides = Some(app.settings.guides(path, language, Some(doc.indent)));
+        let guides = Some(app.guides(path, language, Some(doc.indent)));
         if self.guides != guides {
             self.guides = guides;
             w.refresh();

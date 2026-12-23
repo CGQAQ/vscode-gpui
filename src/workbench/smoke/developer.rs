@@ -142,7 +142,8 @@ pub(super) async fn exercise(
     let logged = |app: &Workbench, text: &str| app.output.iter().any(|line| line.contains(text));
 
     wait_for!(|app: &Workbench, _: &App| {
-        app.is_loaded("fixture.tools") && app.modes.iter().any(|mode| mode == "quartz")
+        app.is_loaded("fixture.tools")
+            && (document::languages::list().iter()).any(|mode| mode.id == "quartz")
     });
     draw(cx, "");
 

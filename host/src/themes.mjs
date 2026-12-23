@@ -171,7 +171,9 @@ export function createThemes({ extensions, ext, settings, send, semanticTokens, 
   function applyRules() {
     const theme = items.find(t => t.id === activeId);
     const rules = customizedRules(theme, activeId, settings.configuration);
-    return semanticTokens.setTheme(rules, theme ? highlighting.get(theme) : bundled[activeId]?.highlighting);
+    if (theme) return semanticTokens.setTheme(rules, highlighting.get(theme), rules);
+    const own = bundled[activeId];
+    return semanticTokens.setTheme(rules, own?.highlighting, [...own?.rules ?? [], ...rules]);
   }
   return {
     async initialize() {

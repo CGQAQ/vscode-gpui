@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { launch, project } from './helpers.mjs';
 
 async function setup(t) {
   const p = project(t);
+  // The snippets of JavaScript would add actions of their own.
+  mkdirSync(join(p.root, '.vscode'));
+  writeFileSync(join(p.root, '.vscode/settings.json'), '{ "editor.snippets.codeActions.enabled": false }');
   const h = await launch(t, p, resolve('test/provider-fixture'));
   const doc = { type: 'document', path: p.path, active: true, version: 1, languageId: 'javascript',
     explicitLanguage: true, text: 'var value = 2;\r\n', dirty: true };

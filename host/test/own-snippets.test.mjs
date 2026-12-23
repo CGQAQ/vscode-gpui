@@ -74,13 +74,14 @@ test('templates are listed once for each of their languages', async t => {
 
 const wrap = name => ({ prefix: name.toLowerCase(), body: ['if (${1:' + name + '}) {', '\t$TM_SELECTED_TEXT', '}$0'] });
 
+// Rust, because VS Code has no snippets of its own for it.
 async function start(t, snippets, { text = 'run();', settings } = {}) {
   const p = places(t);
-  p.save(p.home, 'javascript.json', snippets);
+  p.save(p.home, 'rust.json', snippets);
   if (settings) p.save(p.folder, 'settings.json', settings);
   const h = await launch(t, p);
   const doc = {
-    type: 'document', path: p.path, version: 1, languageId: 'javascript', explicitLanguage: true, text,
+    type: 'document', path: p.path, version: 1, languageId: 'rust', explicitLanguage: true, text,
     anchor: pos(0, 0), activePosition: pos(0, text.length), dirty: false, active: true,
   };
   h.send(doc);
@@ -117,10 +118,11 @@ test('Surround with Snippet offers only snippets that keep the selection', async
 
 test('Fill File with Snippet replaces the text and changes the language first', async t => {
   const { h, home, save, path } = await start(t, { Other: wrap('Other') }, { text: 'old\ntext' });
+  // Languages of VS Code have a few templates, also without own snippets.
   h.command('workbench.action.populateFileFromSnippet');
-  h.command('editor.action.insertSnippet');
   const other = await h.next('pick');
-  assert.equal(other.title, 'Insert Snippet');
+  assert.deepEqual(other.items.map(({ label, group }) => [label, group]).slice(0, 2),
+    [['html doc', 'HTML'], ['class', 'JavaScript']]);
   h.result(other, 0, false);
   save(home, 'start.code-snippets', {
     Page: { scope: 'html', isFileTemplate: true, prefix: 'page', body: '$BLOCK_COMMENT_START ${1:Title} $BLOCK_COMMENT_END' },
@@ -128,7 +130,8 @@ test('Fill File with Snippet replaces the text and changes the language first', 
   });
   h.command('workbench.action.populateFileFromSnippet');
   const pick = await h.next('pick');
-  assert.deepEqual(pick.items.map(({ label, group }) => [label, group]), [['Any', undefined], ['page', 'HTML']]);
+  assert.deepEqual(pick.items.map(({ label, group }) => [label, group]).slice(0, 3),
+    [['Any', undefined], ['page', 'HTML'], ['html doc', 'HTML']]);
   h.result(pick, 1);
   assert.deepEqual({ ...await h.next('mode') }, { type: 'mode', path, languageId: 'html', version: 1 });
   const edit = await h.next('edit');

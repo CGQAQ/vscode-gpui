@@ -249,12 +249,10 @@ pub(in crate::workbench) fn layer(
                     return;
                 };
                 let color = color(cx);
-                let under = theme::ink(
-                    cx,
-                    "editorCursor.background",
-                    opposite(color),
-                    opposite(color),
-                );
+                let under = match theme::ink(cx, "editorCursor.background", 0, 0) {
+                    0 => opposite(color),
+                    under => under,
+                };
                 let mut cursors = Vec::new();
                 for (range, reversed) in editor.selections() {
                     let caret = if reversed { range.start } else { range.end };

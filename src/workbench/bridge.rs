@@ -193,11 +193,14 @@ impl Workbench {
             {
                 return true;
             }
+            if document::languages::needs_host(language) {
+                return true;
+            }
             match language {
                 "javascript" | "javascriptreact" | "typescript" | "typescriptreact" => {
                     builtins.typescript
                 }
-                "json" | "jsonc" => builtins.json,
+                "json" | "jsonc" | "snippets" => builtins.json,
                 "css" | "scss" | "less" => builtins.css,
                 "html" => builtins.html,
                 "markdown" => builtins.markdown,
@@ -412,7 +415,7 @@ impl Workbench {
         self.builtin_commands.clear();
         self.gallery.inactive.clear();
         self.gallery.builtins.clear();
-        self.modes.clear();
+        self.apply_languages(vec![], cx);
         self.comment_syntax.clear();
         self.bracket_pairs.clear();
         self.language_rules.set(Default::default());
@@ -873,7 +876,7 @@ impl Workbench {
                 preferences,
                 setting_defaults,
                 inactive,
-                languages,
+                modes,
                 locale,
             } => {
                 if self.finish_install(Some((&extensions, &inactive)), window, cx) {
@@ -888,7 +891,7 @@ impl Workbench {
                 self.note_updated_extensions();
                 self.refresh_file_icons(cx);
                 self.register_icons(icons, cx);
-                self.modes = languages;
+                self.apply_languages(modes, cx);
                 self.lookalikes.locale = locale;
                 self.comment_syntax = comments;
                 self.bracket_pairs = brackets;

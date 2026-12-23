@@ -6,16 +6,9 @@
   "version": "1.0.0",
   "engines": { "vscode": "^1.100.0" },
   "main": "./extension.cjs",
-  "activationEvents": ["onLanguage:json", "onLanguage:jsonc"],
+  "activationEvents": ["onLanguage:json", "onLanguage:jsonc", "onLanguage:snippets"],
   "contributes": {
-    "languages": [
-      { "id": "json", "extensions": [".json"] },
-      {
-        "id": "jsonc", "extensions": [".jsonc", ".code-workspace", ".code-snippets"],
-        "filenames": ["tsconfig.json", "jsconfig.json"],
-        "filenamePatterns": ["tsconfig.*.json", "jsconfig.*.json", "**/.vscode/*.json", "**/.code-gpui/snippets/*.json"]
-      }
-    ],
+    "languages": [{ "id": "json" }, { "id": "jsonc" }, { "id": "snippets" }],
     "configurationDefaults": {
       "[json]": { "editor.quickSuggestions": { "strings": true }, "editor.suggest.insertMode": "replace" },
       "[jsonc]": { "editor.quickSuggestions": { "strings": true }, "editor.suggest.insertMode": "replace" }

@@ -8,6 +8,8 @@
 //   enter     patterns around the caret with the action Enter takes
 //   word      a pattern for one word
 //   region    a pattern for the first line of a part that can fold
+//   regionEnd a pattern for its last line
+//   offSide   true if indentation alone says where a block ends
 // Native matches the patterns itself so that Enter never waits for the host.
 const actions = ['none', 'indent', 'indentOutdent', 'outdent'];
 const short = (value, limit = 128) => typeof value === 'string' && value.isWellFormed() && value.length <= limit;
@@ -73,5 +75,7 @@ export function languageRules(data) {
   set('enter', list(data?.onEnterRules)?.map(onEnter).filter(Boolean));
   set('word', wordPattern(data?.wordPattern));
   set('region', pattern(data?.folding?.markers?.start));
+  set('regionEnd', pattern(data?.folding?.markers?.end));
+  set('offSide', data?.folding?.offSide === true);
   if (Object.keys(result).length) return result;
 }

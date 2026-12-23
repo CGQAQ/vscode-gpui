@@ -73,6 +73,10 @@ async function load(file, budget) {
   const data = parse(content, errors, { allowTrailingComma: true });
   // What can be read of an own file still works while the rest is written.
   if ((errors.length && !file.kind) || !isObject(data)) return [];
+  return collect(file, data, budget);
+}
+
+function collect(file, data, budget) {
   const items = [];
   for (const [name, entry] of templates(data)) {
     if (!budget.count) break;
@@ -116,10 +120,11 @@ const rank = ({ kind = SnippetSource.Extension }) => kind;
 
 /**
  * Finds the snippets for a language. `own` names the folder of the user's
- * snippets and the folders of the workspace.
+ * snippets and the folders of the workspace. `bundled` has those of VS Code.
  */
-export function createSnippetFiles(extensions, own) {
-  const contributed = contributions(extensions);
+export function createSnippetFiles(extensions, own, bundled = []) {
+  const contributed = [...bundled.map(item => ({ ...item, languages: new Set(item.languages) })),
+    ...contributions(extensions).values()];
   const budget = allowance();
   const ownFiles = own && createOwnSnippets(own, file => load(file, allowance()));
 
@@ -128,10 +133,10 @@ export function createSnippetFiles(extensions, own) {
     const filename = basename(path);
     const matchesFile = pattern => match(pattern, pattern.includes('/') ? path : filename, { ignoreCase: true });
     const result = [];
-    for (const file of [...await ownFiles?.() ?? [], ...contributed.values()]) {
+    for (const file of [...await ownFiles?.() ?? [], ...contributed]) {
       if (!file.global && !accepts(file.languages)) continue;
       // A missing, malformed or inaccessible contribution affects only its own file.
-      file.loaded ??= load(file, budget).catch(() => []);
+      file.loaded ??= file.snippets ? collect(file, file.snippets, allowance()) : load(file, budget).catch(() => []);
       for (const { scopes, include, exclude, snippet } of await file.loaded) {
         if (scopes.length && !accepts(scopes)) continue;
         if (exclude.some(matchesFile) || (include.length && !include.some(matchesFile))) continue;

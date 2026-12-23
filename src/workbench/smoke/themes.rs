@@ -327,7 +327,7 @@ pub(super) async fn exercise(
     wait_for!(|app: &Workbench, _: &App| matches!(app.picker, Some(Picker::Extension { .. })));
     assert_eq!(
         hint(cx),
-        "Select a default formatter for 'javascript' files"
+        "Select a default formatter for 'JavaScript' files"
     );
     draw(cx, "themes-default-formatter");
     let pick = |cx: &mut AsyncApp, title: &str| {

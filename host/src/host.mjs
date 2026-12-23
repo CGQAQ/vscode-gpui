@@ -68,6 +68,8 @@ import { createResourceLabels } from './resource-labels.mjs';
 import { transformPlaceholders } from './snippet-transforms.mjs';
 import { createSnippetFiles } from './snippet-files.mjs';
 import { createPageMenus } from './page-menus.mjs';
+import languageSnippets from './language-snippets.json' with { type: 'json' };
+import { associate } from './modes.mjs';
 import { createTimeline, timelineCommands } from './timeline.mjs';
 import { createTrees } from './trees.mjs';
 import { createCustomEditors } from './custom-editors.mjs';
@@ -142,7 +144,7 @@ function request(message, token) {
 const [workspaceArg, ...roots] = process.argv.slice(2);
 if (!workspaceArg) throw new Error('Expected a workspace path followed by extension roots');
 const workspace = resolve(workspaceArg);
-const { info, inactive, builtins, builtinCommands, preferences, settingDefaults, schemaSources, views, containers, welcome, viewActions, icons, customEditors, init, configuration, languages, storage, settings, profileStorage, dataDir } = await setup(workspace, roots, report);
+const { info, inactive, builtins, builtinCommands, preferences, settingDefaults, schemaSources, views, containers, welcome, viewActions, icons, customEditors, init, configuration, languages, modes, storage, settings, profileStorage, dataDir } = await setup(workspace, roots, report);
 
 const toMain = new Emitter();
 const toHost = new Emitter();
@@ -156,7 +158,7 @@ const profiler = createProfiler({ extensions: init.extensions.allExtensions, sen
   folder: URI.revive(init.logsLocation).fsPath });
 const snippetFiles = createSnippetFiles(init.extensions.allExtensions, {
   home: join(dataDir, 'snippets'), folders: () => init.workspace.folders.map(folder => folder.uri.fsPath),
-});
+}, languageSnippets);
 const languageStatus = createLanguageStatus({ send, dispatch, execute });
 const syntax = await createLanguageSyntax(init.extensions.allExtensions, languages, send, language => lookup.changed(language));
 const lookup = createLanguageLookup(syntax, ext.ExtHostLanguageFeatures);
@@ -806,6 +808,7 @@ rpc.set(MainContext.MainThreadDataChannels, dataChannels.service);
 await tabs.initialize();
 settings.start(ext.ExtHostConfiguration, () => {
   watchers.rebind();
+  associate(configuration, languages);
   proxyAuth.revoke();
   dataChannels.refresh();
   notebooks.settingsChanged();
@@ -836,7 +839,7 @@ power.start();
 // From now on an error in a callback of one extension, such as a program that
 // can't start, doesn't end the others. A closed pipe means that nobody reads.
 process.on('uncaughtException', error => { if (error?.code !== 'EPIPE') log(error?.stack || error); });
-send({ type: 'ready', extensions: info, inactive, builtins, builtinCommands, preferences, settingDefaults, icons, languages: [...languages],
+send({ type: 'ready', extensions: info, inactive, builtins, builtinCommands, preferences, settingDefaults, icons, languages: [...languages], modes,
   comments: syntax.snapshot('comments'), brackets: syntax.snapshot('brackets'),
   rules: syntax.snapshot('rules'), locale: hostLanguage() });
 menus.refresh();

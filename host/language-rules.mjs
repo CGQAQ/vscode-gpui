@@ -66,8 +66,8 @@ export function cases(rules) {
   const patterns = new Map();
   const add = value => { if (value) patterns.set(JSON.stringify(value), value); };
   const words = new Map();
-  for (const { indent, enter, word, region } of Object.values(rules)) {
-    add(region);
+  for (const { indent, enter, word, region, regionEnd } of Object.values(rules)) {
+    [region, regionEnd].forEach(add);
     if (word) words.set(JSON.stringify(word), word);
     Object.values(indent ?? {}).forEach(add);
     for (const { before, after, previous } of enter ?? []) [before, after, previous].forEach(add);

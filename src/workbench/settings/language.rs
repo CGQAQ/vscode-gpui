@@ -3,6 +3,13 @@
 use super::*;
 use std::collections::{HashMap, HashSet};
 
+/// What Code - OSS sets for single languages, such as tabs for Go. As there,
+/// a general setting of the user doesn't change it, but one in `[go]` does.
+pub(super) static DEFAULTS: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../host/src/language-defaults.json"))
+        .expect("the bundled defaults of languages are valid")
+});
+
 fn identifiers(mut key: &str) -> Option<Vec<&str>> {
     let mut ids = vec![];
     let mut seen = HashSet::new();

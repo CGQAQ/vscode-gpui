@@ -101,8 +101,10 @@ impl Settings {
         let folder = path
             .and_then(|p| self.folders.iter().find(|(dir, _)| p.starts_with(dir)))
             .map(|(_, v)| v);
+        let own = (!language.is_empty()).then_some(&*language::DEFAULTS);
         language::resolve(
             &[
+                own,
                 Some(&self.defaults),
                 Some(&self.user),
                 Some(&self.workspace),

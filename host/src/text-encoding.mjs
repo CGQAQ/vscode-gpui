@@ -1,6 +1,3 @@
-import { extname } from 'node:path';
-import languages from './file-languages.json' with { type: 'json' };
-
 // Local file opens delegate decoding to the native editor. Unknown VS Code
 // identifiers use the normal file detection path instead of forcing a codec.
 const nativeEncodings = new Set([
@@ -21,26 +18,6 @@ export function openEncoding(id) {
 export function matchesEncoding(requested, actual) {
   return requested === actual || (requested === 'utf8' && actual === 'utf8bom')
     || (requested === 'utf8bom' && actual === 'utf8');
-}
-
-// Use the native editor's initial language and precedence. A language
-// override in user settings beats an unscoped folder setting. Search
-// snapshots one resolver per folder, so settings are stable while walking.
-export function fileEncodings(configuration, folder) {
-  const layers = [configuration.folders[folder?.index]?.[1], configuration.workspace,
-    configuration.userLocal].filter(Boolean);
-  const defaults = layers.map(layer => layer.getValue('files.encoding')).find(id => id !== undefined);
-  const cache = new Map();
-  return path => {
-    const extension = extname(path).slice(1).toLowerCase();
-    const language = Object.hasOwn(languages, extension) ? languages[extension] : 'plaintext';
-    if (!cache.has(language)) {
-      const override = layers.map(layer => layer.getOverrideValue('files.encoding', language))
-        .find(id => id !== undefined);
-      cache.set(language, openEncoding(override ?? defaults) ?? 'utf8');
-    }
-    return cache.get(language);
-  };
 }
 
 const labels = {

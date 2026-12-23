@@ -1,6 +1,6 @@
 # Snippets
 
-A snippet is a piece of text with fields to fill in. Extensions bring some, and you can write your own. Snippets work in saved files. In Restricted Mode there are none.
+A snippet is a piece of text with fields to fill in. Many [languages](languages.md) have some, extensions bring more, and you can write your own. Snippets work in saved files. In Restricted Mode there are none.
 
 ## Write your own
 

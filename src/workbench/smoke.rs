@@ -489,6 +489,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = references_view_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_LANGUAGES_PROBE").is_some() {
+        let launch = languages_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_TAB_FOCUS_PROBE").is_some() {
         let launch = tab_focus_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1794,6 +1798,8 @@ mod images_probe;
 mod inset_probe;
 #[path = "smoke/jupyter.rs"]
 mod jupyter_probe;
+#[path = "smoke/languages.rs"]
+mod languages_probe;
 #[path = "smoke/layout.rs"]
 mod layout_probe;
 #[path = "smoke/line_ends.rs"]
@@ -2674,6 +2680,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_REFERENCES_VIEW_PROBE").is_some() {
         references_view_probe::exercise(&view, cx, draw, key, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_LANGUAGES_PROBE").is_some() {
+        languages_probe::exercise(handle, &view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_TAB_FOCUS_PROBE").is_some() {

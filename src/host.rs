@@ -39,7 +39,7 @@ pub struct CommentSyntax {
 }
 
 /// A JavaScript pattern, with its flags unless it has none.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, PartialEq)]
 #[serde(untagged)]
 pub enum PatternSource {
     Plain(String),
@@ -88,6 +88,7 @@ impl From<Vec<String>> for ClosingPair {
 
 /// Written by host/src/language-rules.mjs. A missing key was not configured.
 #[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct LanguageRules {
     pub brackets: Option<Vec<[String; 2]>>,
     /// Brackets that are colored, if not all of them are.
@@ -99,6 +100,9 @@ pub struct LanguageRules {
     pub enter: Option<Vec<EnterSource>>,
     pub word: Option<PatternSource>,
     pub region: Option<PatternSource>,
+    pub region_end: Option<PatternSource>,
+    /// Whether indentation alone says where a block ends.
+    pub off_side: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1638,7 +1642,9 @@ pub enum Event {
         #[serde(default)]
         setting_defaults: Value,
         inactive: Vec<Extension>,
-        languages: Vec<String>,
+        /// The languages of extensions.
+        #[serde(default)]
+        modes: Vec<crate::document::languages::Language>,
         #[serde(default)]
         comments: std::collections::BTreeMap<String, CommentSyntax>,
         #[serde(default)]

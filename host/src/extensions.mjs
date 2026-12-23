@@ -12,6 +12,8 @@ import { isEngineValid } from 'vs/platform/extensions/common/extensionValidator.
 import { kindSettings } from './completion-items.mjs';
 import { bundleDirectory, hostLanguage, packageMessages } from './localization.mjs';
 import { registerModes } from './modes.mjs';
+import builtinModes from './languages.json' with { type: 'json' };
+import languageDefaults from './language-defaults.json' with { type: 'json' };
 import { networkDefaults } from './network.mjs';
 import { createSettings } from './settings.mjs';
 import { changedDefaults } from './default-settings.mjs';
@@ -812,9 +814,8 @@ export async function setup(workspace, roots, report) {
     'editor.tabSize', 'editor.insertSpaces', 'editor.comments.insertSpace', 'editor.comments.ignoreEmptyLines',
   ]);
   const applicationScope = new Set();
-  const languages = new Set(['plaintext', 'javascript', 'typescript', 'python', 'rust', 'json', 'markdown',
-    'javascriptreact', 'typescriptreact', 'jsonc', 'toml', 'css', 'html', 'yaml', 'c', 'cpp', 'go', 'shellscript',
-    'sql', 'java', 'ruby', 'swift', 'xml']);
+  Object.assign(defaults, languageDefaults);
+  const languages = new Set(builtinModes.map(mode => mode.id));
   for (const { description: { contributes } } of extensions) {
     for (const lang of many(contributes?.languages)) languages.add(lang.id);
     for (const group of many(contributes?.configuration)) {
@@ -865,7 +866,7 @@ export async function setup(workspace, roots, report) {
       view.art = artwork(view.icon, entry.rootIndex);
     }
   }
-  registerModes(allExtensions, settings.configuration, languages, report);
+  const modes = registerModes(allExtensions, settings.configuration, languages, report);
 
   return {
     // Only user extensions participate in install validation and the session list.
@@ -878,7 +879,7 @@ export async function setup(workspace, roots, report) {
     views, containers: [...containers.values()].map(({ id, title, art, location }) => ({ id, title, art, location })),
     welcome: extensions.flatMap(entry => entry.welcome),
     viewActions, icons,
-    languages,
+    languages, modes,
     schemaSources: { extensions: extensions.map(({ description, label }) => ({ description, label })), defaults, languages, home: dataDir },
     configuration: settings.configuration, settings, settingDefaults, preferences: collectSettings(extensions, defaults),
     storage: storageService, profileStorage, dataDir,

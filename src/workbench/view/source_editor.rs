@@ -210,8 +210,7 @@ impl Workbench {
             .child(guide_layer::layer(
                 state,
                 letters.clone(),
-                self.settings
-                    .guides(path, language, local.map(|doc| doc.indent)),
+                self.guides(path, language, local.map(|doc| doc.indent)),
                 self.brackets.of(state.entity_id()).cloned(),
                 self.selection_anchor(state),
             ))

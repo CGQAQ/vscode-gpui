@@ -1,5 +1,21 @@
 # Milestones
 
+## 0.460.0
+
+**All languages of VS Code** are now part of the editor. SQL, Dockerfiles, Java, C#, Ruby, PHP, Lua, PowerShell, Swift, LaTeX, diffs and dozens more open with their name, comments, brackets, indentation and colors, without an extension. The colors are the same as in VS Code.
+
+The **list of languages** shows all of them with their real names. Type a name or the ending of a file. **Configure File Association** gives all files with an ending a language, and **Auto Detect** goes back to the usual one. Files without an ending get their language from the first line, such as `#!/usr/bin/env python3`.
+
+`files.associations` works right away in open files, and without the extension host.
+
+17 languages have the **snippets** of VS Code, also under **Surround with Snippet** and **Fill File with Snippet**. Languages start with their usual settings: Go and makefiles use tabs, and Markdown wraps long lines.
+
+Files in languages without a parser of the editor **fold** by their indentation, and between markers such as `#region` and `#endregion`. **Fold All Regions** and **Fold All Block Comments** work there too.
+
+Files of snippets have a language of their own, so they can have comments.
+
+The guide to [languages](docs/languages.md) lists them all.
+
 ## 0.459.0
 
 Messages now look and work as in VS Code. Up to three are visible in the corner. A long one shows its first line and opens with a click. Buttons, links, the sender and a menu are part of it.

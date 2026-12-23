@@ -14,7 +14,7 @@ export const hostFiles = [
     ['package.json', 'package.nls.json'].map(file => 'dist/notebooks/' + name + '/' + file)),
   'dist/notebooks/ipynb/dist/ipynbMain.node.js', 'dist/notebooks/ipynb/dist/notebookSerializerWorker.js',
   'dist/notebooks/notebook-renderers/renderer-out/index.js',
-  'src/text-encoding.mjs', 'src/file-languages.json', 'src/webview-uri.mjs',
+  'src/text-encoding.mjs', 'src/webview-uri.mjs',
   'builtin/language.cjs', 'builtin/worker.mjs',
   ...['json', 'css', 'html', 'git'].flatMap(name =>
     ['extension.cjs', 'package.json'].map(file => 'builtin/' + name + '/' + file)),

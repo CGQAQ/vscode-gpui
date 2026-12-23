@@ -51,10 +51,13 @@ test('a code-free snippet pack participates in automatic completion and replaces
 
 test('manual suggestions skip prefixless entries and replace the entire hyphenated prefix', async t => {
   const { h, suggest, accept } = await setup(t, '  for-o');
-  const items = await suggest();
+  const own = ['for', 'for-of', 'loglevel', 'logpair', 'loop'];
+  const items = (await suggest()).filter(i => own.includes(i.label));
   // The editor filters. Only the one that was typed starts before the hyphen.
-  assert.deepEqual(items.map(i => [i.label, i.start]), [['for', 6], ['for-of', 2], ['loglevel', 6], ['logpair', 6], ['loop', 6]]);
-  accept(items[1]);
+  // JavaScript has a "for" of its own.
+  assert.deepEqual(items.map(i => [i.label, i.start]),
+    [['for', 6], ['for', 6], ['for-of', 2], ['loglevel', 6], ['logpair', 6], ['loop', 6]]);
+  accept(items[2]);
   const edit = await h.next('completionEdit');
   assert.equal(edit.text, '  for (const item of list) {}');
   h.result(edit);

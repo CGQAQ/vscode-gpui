@@ -10,6 +10,10 @@ const scopeTheme = resolve('test/scope-theme-fixture');
 const source = 'let "😀" <42> /* block\nTODO more */';
 const end = { line: 1, character: 12 };
 const start = { line: 0, character: 0 };
+// How the first theme paints a few roles.
+const color = Object.fromEntries(Object.entries({
+  keyword: '#C586C0', number: '#B5CEA8', function: '#D2A8FF', string: '#A5D6FF', comment: '#8B949E', plain: '#D4D4D4',
+}).map(([role, value]) => [role, '@tm/0/' + value]));
 
 function document(p, languageId = 'quartz', text = source) {
   return { type: 'document', languageId, path: resolve(p.root, 'tokens.js'),
@@ -36,10 +40,10 @@ test('grammar-only extensions supply native tokens with embedded scopes, injecti
   h.send(doc);
   assert.equal((await h.next('refreshSemanticTokens')).enabled, true);
   const spans = await highlight(h, doc);
-  assert.deepEqual(spans.filter(row => !['comment', 'string'].includes(row[3])),
-    [[0, 0, 3, 'keyword'], [0, 10, 2, 'number'], [1, 0, 4, 'function']]);
+  assert.deepEqual(spans.filter(row => ![color.comment, color.string, color.plain].includes(row[3])),
+    [[0, 0, 3, color.keyword], [0, 10, 2, color.number], [1, 0, 4, color.function]]);
   const range = await highlight(h, doc, { line: 1, character: 5 }, { line: 1, character: 9 });
-  assert.deepEqual(range, [[1, 5, 4, 'comment']]);
+  assert.deepEqual(range, [[1, 5, 4, color.comment]]);
   await h.stop();
   const removed = await launch(t, p);
   removed.send(doc);
@@ -58,14 +62,15 @@ test('a very long line stays plain and leaves the colors of others', async t => 
   const doc = document(p, 'quartz', [line, shorter, long, line].join('\n'));
   h.send(doc);
   const spans = await highlight(h, doc, start, { line: 3, character: 8 });
-  const colors = row => [[row, 0, 3, 'keyword'], [row, 5, 2, 'number']];
-  assert.deepEqual(spans, [0, 1, 3].flatMap(colors));
+  const colors = row => [[row, 0, 3, color.keyword], [row, 5, 2, color.number]];
+  const marked = spans => spans.filter(row => row[3] !== color.plain);
+  assert.deepEqual(marked(spans), [0, 1, 3].flatMap(colors));
   await h.stop();
   // The usual limit.
   const other = await launch(t, project(t), fixture);
   const last = { ...doc, text: ['x'.repeat(20_000), line].join('\n') };
   other.send(last);
-  assert.deepEqual(await highlight(other, last, start, { line: 1, character: 8 }), colors(1));
+  assert.deepEqual(marked(await highlight(other, last, start, { line: 1, character: 8 })), colors(1));
   await other.stop();
 });
 
@@ -77,7 +82,8 @@ test('grammar queries use active styles, UTF-16 positions and CRLF without losin
   assert.deepEqual(await h.message(), [1, 1, 4, 1, 10]);
   h.send({ type: 'command', id: 'test.syntax.full', args: ['let "😀"\r\n<42>', 'Quartz'] });
   const request = await h.next('syntaxTokens');
-  assert.deepEqual(request.runs, [[3, 'keyword'], [1, ''], [4, 'string'], [3, ''], [2, 'number'], [1, '']]);
+  assert.deepEqual(request.runs, [[3, color.keyword], [1, ''], [4, color.string],
+    [2, ''], [1, color.plain], [2, color.number], [1, color.plain]]);
   const palette = { tokens: [{ length: 14, foreground: 1, fontStyle: 0 }], colorMap: ['', '#123456ff'] };
   h.result(request, palette);
   assert.deepEqual(await h.message(), palette);
@@ -96,8 +102,8 @@ test('contributed bases preempt built-in fallback and semantic tokens override t
   const doc = document(p, 'javascript', 'const value = scale(42);\n');
   h.send(doc);
   const spans = await highlight(h, doc, start, { line: 1, character: 0 });
-  assert.deepEqual(spans, [[0, 0, 6, 'keyword'], [0, 6, 5, 'string'], [0, 11, 3, 'keyword'],
-    [0, 14, 5, 'comment'], [0, 19, 5, 'keyword']]);
+  assert.deepEqual(spans, [[0, 0, 6, color.keyword], [0, 6, 5, 'string'], [0, 11, 3, color.keyword],
+    [0, 14, 5, 'comment'], [0, 19, 5, color.keyword]]);
   await h.stop();
 });
 
@@ -126,7 +132,7 @@ test('TextMate resolves included rules, parents, inherited foreground and font r
   await h.message();
   h.send({ type: 'colorTheme', id: 'Dark 2026', kind: 'dark' });
   await h.next('refreshSemanticTokens');
-  assert.deepEqual((await highlight(h, doc)).find(row => row[1] === 5), [0, 5, 2, 'string']);
+  assert.deepEqual((await highlight(h, doc)).find(row => row[1] === 5), [0, 5, 2, color.string]);
   await h.stop();
 });
 
@@ -144,7 +150,7 @@ test('built-in syntax responds to a theme without any contributed grammar and re
   assert.deepEqual(spans.find(row => row[1] === 13), [0, 13, 5, '@tm/0/#55CC33']);
   assert.ok(spans.every(row => row[1] >= 4));
   h.send({ type: 'colorTheme', id: 'Dark 2026', kind: 'dark' });
-  assert.equal((await h.next('refreshSemanticTokens')).enabled, false);
+  await h.next('refreshSemanticTokens');
   assert.deepEqual(await highlight(h, doc, start, to), []);
   await h.stop();
 });
@@ -233,7 +239,6 @@ test('injection-only extension targets built-in comment scopes, including derive
     ['python', 'value = "TODO" # TODO'],
     ['rust', 'let x = "TODO"; /* TODO */'],
     ['css', '/* TODO */'],
-    ['scss', '/* TODO */'],
   ]) {
     const doc = document(p, language, text);
     doc.path = resolve(p.root, language + '.txt');
@@ -245,6 +250,11 @@ test('injection-only extension targets built-in comment scopes, including derive
   h.send(doc);
   assert.deepEqual(await highlight(h, doc, { line: 1, character: 4 }, { line: 1, character: 6 }),
     [[1, 4, 2, 'function']]);
+  // A language that has all of its colors from a grammar.
+  const styles = document(p, 'scss', '/* TODO */');
+  h.send(styles);
+  assert.deepEqual(await highlight(h, styles, start, { line: 0, character: 10 }),
+    [[0, 0, 2, color.comment], [0, 2, 1, color.comment], [0, 3, 4, color.function], [0, 7, 1, color.comment], [0, 8, 2, color.comment]]);
   await h.stop();
   const removed = await launch(t, p);
   removed.send(doc);

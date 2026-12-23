@@ -84,8 +84,8 @@ pub(super) struct Source {
 }
 
 impl Source {
-    fn parse(text: &str, language: &str, options: Options) -> Self {
-        let indent = folding::indent_candidates(text, options.tab_size);
+    fn parse(text: &str, language: &str, options: Options, rules: &folding::Rules) -> Self {
+        let indent = folding::indent_candidates(text, options.tab_size, rules);
         let mut highlights = Vec::new();
         let mut start = 0;
         syntax_tokens::visit(language, text, 0..text.len(), |span, name, _| {
@@ -227,6 +227,7 @@ impl Workbench {
             let session = pane.session;
             let language = pane.language.clone();
             let text = pane.text.clone();
+            let rules = self.language_rules.folding(&language);
             pane.task=Some(cx.spawn(async move |this,cx|{
                 cx.background_executor().timer(Duration::from_millis(120)).await;
                 let _=this.update(cx, |app,_| {
@@ -237,7 +238,7 @@ impl Workbench {
                         host.send(json!({"type":"stickyOutline", "session":session,"path":path,"version":p.version}));
                     }
                 });
-                let source=cx.background_spawn(async move { Source::parse(&text,&language,options) }).await;
+                let source=cx.background_spawn(async move { Source::parse(&text,&language,options,&rules) }).await;
                 let _=this.update(cx, |app,cx| {
                     if let Some(p)=app.sticky.panes.iter_mut().find(|p| p.session==session) {
                         p.source=Rc::new(source);

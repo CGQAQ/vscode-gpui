@@ -57,13 +57,13 @@ function createRegistry(entries) {
 }
 
 const registry = createRegistry([...workerData.builtins, ...workerData.entries]);
-let baseline;
+let baseline, whole;
 
 // Let the pinned TextMate engine resolve nested scopes, inherited rules
 // and direct-parent selectors. Its binary metadata has nine foreground bits.
 // Leave two palette slots for defaults and use an otherwise unused color
 // to distinguish a missing rule from an explicit black foreground.
-function installTheme(settings) {
+function installTheme(registry, settings) {
   if (!settings.length) return;
   const colors = new Set(settings.map(rule => rule.settings.foreground?.toUpperCase()).filter(Boolean));
   if (colors.size > 509) return;
@@ -72,7 +72,17 @@ function installTheme(settings) {
   registry.setTheme({ settings: [{ settings: { foreground: fallback } }, ...settings] });
   return registry.getColorMap().map(color => color === fallback ? undefined : color);
 }
-const palette = installTheme(workerData.theme);
+const changes = installTheme(registry, workerData.theme);
+
+// Languages without native colors take everything from the theme.
+function wholeTheme() {
+  if (workerData.complete.length === workerData.theme.length) return { registry, palette: changes };
+  if (!whole) {
+    const own = createRegistry([...workerData.builtins, ...workerData.entries]);
+    whole = { registry: own, palette: installTheme(own, workerData.complete) };
+  }
+  return whole;
+}
 
 // Keep the most specific recognizable role. Embedded expressions can reopen
 // normal syntax inside strings, while escapes retain the enclosing token type.
@@ -116,8 +126,9 @@ async function scopeRows({ scope, text }) {
 }
 
 async function tokenize({ scope, text, overlay, builtin, longest }) {
-  if (builtin && !palette) return;
-  const grammar = await registry.loadGrammar(scope);
+  if (builtin && !changes) return;
+  const { registry: source, palette } = overlay || builtin ? { registry, palette: changes } : wholeTheme();
+  const grammar = await source.loadGrammar(scope);
   if (!grammar) return;
   const base = overlay && await (baseline ??= createRegistry(workerData.builtins)).loadGrammar(scope);
   if (overlay && !base) return;
@@ -125,16 +136,16 @@ async function tokenize({ scope, text, overlay, builtin, longest }) {
   let state = tm.INITIAL, original = tm.INITIAL, count = 0, baseCount = 0, applied = !overlay && !builtin;
   const lines = text.split(/\r\n?|\n/);
   if (lines.length > 50_000) return;
-  // A first JS/TS line can also compile hundreds of bundled regexes. Keep
-  // the existing outer cancellation and worker timeout across both passes.
-  const lineLimit = overlay || builtin ? 200 : 50;
+  // The first line can also compile hundreds of bundled regexes. Keep the
+  // existing outer cancellation and worker timeout across both passes.
+  const lineLimit = 200;
   for (const line of lines) {
     if (line.length >= longest) {
       rows.push(line ? [[0, line.length, '', 0, false]] : []);
       continue;
     }
     const result = grammar.tokenizeLine(line, state, lineLimit);
-    if (result.stoppedEarly || (count += result.tokens.length) > 50_000) return;
+    if (result.stoppedEarly || (count += result.tokens.length) > 100_000) return;
     // The public API exposes scopes and styles separately. Start both
     // passes with the same line state. Styled tokens can merge adjacent
     // scopes, including those needed by $tokensAtPosition.
@@ -144,7 +155,7 @@ async function tokenize({ scope, text, overlay, builtin, longest }) {
     let prior, cursor = 0, styleIndex = 0;
     if (base) {
       prior = base.tokenizeLine(line, original, lineLimit);
-      if (prior.stoppedEarly || (baseCount += prior.tokens.length) > 50_000) return;
+      if (prior.stoppedEarly || (baseCount += prior.tokens.length) > 100_000) return;
       original = prior.ruleStack;
     }
     const row = [];

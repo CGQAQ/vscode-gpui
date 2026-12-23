@@ -120,6 +120,7 @@ fn main() -> Result<()> {
         .with_assets(workbench::EditorAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
+            document::grammars::adapt();
             theme::find(theme::DARK).unwrap().apply(cx);
             for &(id, _, key) in COMMANDS {
                 if !key.is_empty() && workbench::merge_key_context(id).is_none() {

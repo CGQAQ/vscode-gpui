@@ -1,8 +1,7 @@
 import { dirname, extname, join } from 'node:path';
 import { URI } from 'vs/base/common/uri.js';
 import { encodingExists, UTF8, UTF8_with_bom, UTF16le, UTF16be } from 'vs/workbench/services/textfile/common/encoding.js';
-import languages from './file-languages.json' with { type: 'json' };
-import { detectMode } from './modes.mjs';
+import { fileLanguage } from './modes.mjs';
 import { containingFolder, isWithin } from './workspace.mjs';
 
 // The upstream extension host owns the byte streams, detection and codecs.
@@ -22,8 +21,7 @@ export function workspaceEncodings({ init, docs, configuration }) {
     const forceUtf8 = extension === '.code-workspace' || path === settings || (path && isWithin(profiles, path))
       || (path && folders.some(f => isWithin(join(f.uri.fsPath, '.vscode'), path)));
     const document = path ? docs.editorDocument(path) : uri && docs.virtual.get(uri.toString());
-    const language = document?.languageId ?? (uri && (detectMode(path ?? uri.path, '')
-      ?? languages[extension.slice(1).toLowerCase()] ?? 'plaintext'));
+    const language = document?.languageId ?? (uri && fileLanguage(path ?? uri.path));
     const layers = [configuration.folders[folder?.index]?.[1], configuration.workspace,
       configuration.userLocal, configuration.defaults].filter(Boolean);
     function value(key) {

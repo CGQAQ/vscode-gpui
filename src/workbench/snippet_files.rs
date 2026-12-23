@@ -97,7 +97,7 @@ fn scopes(data: &Value, known: &HashSet<&str>) -> String {
     for snippet in snippets {
         let scopes = snippet["scope"].as_str().unwrap_or("").split(',');
         for id in scopes.map(str::trim).filter(|id| known.contains(id)) {
-            let name = picker::mode_name(id);
+            let name = document::languages::title(id);
             if names.contains(&name) {
                 continue;
             }
@@ -280,7 +280,8 @@ impl Workbench {
             Ok(dir) => dir.join("snippets"),
             Err(err) => return self.message("error", format!("{err:#}"), cx),
         };
-        let languages = self.languages();
+        let languages = document::languages::list();
+        let languages: Vec<_> = languages.into_iter().map(|language| language.id).collect();
         let active = self.tabs.get(self.active).and_then(Tab::doc);
         let active = active.map(|doc| doc.language().to_owned());
         let menu = self.snippet_menu(&home, &languages, active.as_deref());
@@ -321,7 +322,7 @@ impl Workbench {
         };
         let used: HashSet<_> = written.iter().map(|path| stem(path)).collect();
         entries.extend(written.into_iter().map(|path| {
-            let detail = format!("({})", picker::mode_name(&stem(&path)));
+            let detail = format!("({})", document::languages::title(&stem(&path)));
             Entry::new(file_name(&path), detail, Target::Open(path))
         }));
         if let Some(active) = active {
@@ -346,7 +347,7 @@ impl Workbench {
         let mut new: Vec<_> = ids
             .map(|id| {
                 let path = home.join(format!("{id}.json"));
-                let name = picker::mode_name(id);
+                let name = document::languages::title(id);
                 Entry::new(
                     name.clone(),
                     format!("({id})"),
@@ -436,7 +437,7 @@ impl Workbench {
         // These files have comments, whatever their name says.
         let doc = self.tabs.get(ix).and_then(Tab::doc);
         if doc.is_some_and(|doc| doc.language() == "json") {
-            self.set_mode(ix, "jsonc".into(), true, cx);
+            self.set_mode(ix, "snippets".into(), true, cx);
         }
     }
 }

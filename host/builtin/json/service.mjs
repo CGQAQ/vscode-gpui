@@ -125,7 +125,7 @@ serve(async (doc, job, dependencies) => {
   const parsed = service.parseJSONDocument(doc);
   switch (method) {
     case 'validate': {
-      const relaxed = languageId === 'jsonc';
+      const relaxed = languageId !== 'json';
       const diagnostics = await service.doValidation(doc, parsed, {
         comments: relaxed ? 'ignore' : 'error', trailingCommas: relaxed ? 'ignore' : 'error',
       });

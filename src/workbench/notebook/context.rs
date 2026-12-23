@@ -108,6 +108,14 @@ impl Workbench {
         Some(&cell.editor)
     }
 
+    pub(in crate::workbench) fn focused_cell_language(&self) -> Option<&str> {
+        let Some(Tab::Notebook(book)) = self.tabs.get(self.active) else {
+            return None;
+        };
+        let cell = book.cells.get(book.selection.focus)?;
+        Some(&cell.language)
+    }
+
     pub(in crate::workbench) fn notebook_state(&self, w: &Window, cx: &App) -> Option<State> {
         let Some(Tab::Notebook(book)) = self.tabs.get(self.active) else {
             return None;

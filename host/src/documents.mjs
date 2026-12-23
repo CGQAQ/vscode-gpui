@@ -3,7 +3,7 @@ import { applyResources, prepareExplorer } from './resource-edits.mjs';
 import { createDocumentLinks } from './document-links.mjs';
 import { createTransferEdits } from './transfer-edits.mjs';
 import { createRefactorPreview, wantsReview } from './refactor-preview.mjs';
-import { detectMode } from './modes.mjs';
+import { contributedMode } from './modes.mjs';
 import { containingFolder } from './workspace.mjs';
 import { readFile, stat } from 'node:fs/promises';
 import { createFormatting } from './formatting.mjs';
@@ -19,7 +19,8 @@ import { createDecorations } from './decorations.mjs';
 import { EditPositions } from './text-edits.mjs';
 import { describedChanges, trackedSpans } from './tracked-edits.mjs';
 import { editSequences, singleTextResource } from './edit-sequence.mjs';
-import { decodeText, fileEncodings, matchesEncoding, openEncoding } from './text-encoding.mjs';
+import { fileEncodings } from './file-encodings.mjs';
+import { decodeText, matchesEncoding, openEncoding } from './text-encoding.mjs';
 import { createWorkspaceSymbols } from './workspace-symbols.mjs';
 import { createDocumentHighlights } from './document-highlights.mjs';
 import { createDocumentColors } from './document-colors.mjs';
@@ -640,7 +641,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     event.lineNumbers = lineNumberStyle(event.lineNumbers, prev?.lineNumbers);
     event.cursorStyle = cursorStyle(event.cursorStyle, prev?.cursorStyle);
     const languageId = event.explicitLanguage ? event.languageId
-      : prev?.languageId ?? detectMode(path, text) ?? event.languageId;
+      : prev?.languageId ?? contributedMode(path, text) ?? event.languageId;
     if (languageId !== event.languageId) {
       event.languageId = languageId;
       send({ type: 'mode', path, languageId, version });

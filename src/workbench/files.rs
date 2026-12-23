@@ -445,10 +445,10 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> usize {
-        let lang = path
-            .as_deref()
-            .map(document::language)
-            .unwrap_or("plaintext");
+        let lang = match &path {
+            Some(path) => document::languages::detect(path, &saved.text),
+            None => document::languages::PLAIN,
+        };
         let title = path
             .as_deref()
             .map(name)
@@ -469,6 +469,7 @@ impl Workbench {
             (editor, Default::default())
         });
         let mut doc = self.new_text(path, title, lang, saved, editor, window, cx);
+        doc.usual = lang;
         doc.eol_history = eol_history;
         // Reopening the same path must invalidate responses from its previous editor.
         self.version += 1;
@@ -583,6 +584,7 @@ impl Workbench {
             disk_warning: false,
             readonly: None,
             mode: None,
+            usual: document::languages::PLAIN,
             text,
             selection: Default::default(),
             secondary: Vec::new(),
@@ -1015,6 +1017,7 @@ impl Workbench {
                 .set_provider(self.debug.markers(Some(&path), icons), cx);
             doc.title = name(&path);
             doc.mode = None;
+            doc.detect();
             doc.configure_editor(&self.settings, None, cx);
             let lang = document::highlighter(doc.language()).to_owned();
             doc.editor.update(cx, |s, cx| s.set_highlighter(lang, cx));

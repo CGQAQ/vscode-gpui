@@ -386,7 +386,7 @@ impl Workbench {
                     .map(|(_, at)| at),
                 _ => Some(doc.selection.1),
             };
-            let lang = picker::mode_name(doc.language());
+            let lang = document::languages::title(doc.language());
             let tab = doc.indent;
             let indent = if tab.insert_spaces {
                 format!("Spaces: {}", tab.step())

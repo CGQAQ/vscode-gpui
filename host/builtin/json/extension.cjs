@@ -52,7 +52,7 @@ function snapshot(doc, method) {
 
 exports.activate = context => {
   registerLanguage(v, context, {
-    languages: ['json', 'jsonc'], triggers: ['"', ':'],
+    languages: ['json', 'jsonc', 'snippets'], triggers: ['"', ':'],
     workerPath: join(__dirname, 'service.mjs'), snapshot, prepare,
     watch: { glob: '**/*.{json,jsonc}', matches: path => /\.jsonc?$/i.test(path) },
     validate: doc => config(doc).get('validate.enable', true),

@@ -187,21 +187,7 @@ fn file_name(name: &str, language: &str) -> Option<String> {
     if document::language(Path::new(name)) == language {
         return Some(name.to_owned());
     }
-    let extension = match language {
-        "javascript" => "js",
-        "javascriptreact" => "jsx",
-        "typescript" => "ts",
-        "typescriptreact" => "tsx",
-        "python" => "py",
-        "rust" => "rs",
-        "ruby" => "rb",
-        "markdown" => "md",
-        "shellscript" => "sh",
-        "c" | "cpp" | "css" | "scss" | "less" | "go" | "html" | "java" | "json" | "jsonc"
-        | "php" | "sql" | "swift" | "toml" | "xml" | "yaml" => language,
-        _ => return Some(name.to_owned()),
-    };
-    Some(format!("{name}.{extension}"))
+    Some(document::languages::suggest(name, language))
 }
 
 impl Workbench {

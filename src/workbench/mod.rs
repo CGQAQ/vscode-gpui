@@ -76,6 +76,7 @@ mod installs;
 mod kept_undo;
 mod keys;
 mod language;
+mod languages;
 mod layers;
 mod lenses;
 pub(crate) mod line_commands;
@@ -5442,7 +5443,6 @@ pub struct Workbench {
     extension_runtime: BTreeMap<String, host::ExtensionRuntime>,
     builtin_commands: Vec<host::Contribution>,
     preferences: Vec<host::Preference>,
-    modes: Vec<String>,
     comment_syntax: BTreeMap<String, host::CommentSyntax>,
     bracket_pairs: BTreeMap<String, Vec<[String; 2]>>,
     brackets: brackets::Store,
@@ -5518,8 +5518,10 @@ impl Workbench {
         })
         .detach();
         let weak = cx.weak_entity();
-        cx.on_release(|app, cx| {
+        let id = cx.entity_id().as_u64();
+        cx.on_release(move |app, cx| {
             app.detached.release(cx);
+            document::languages::forget(id);
             cx.defer(profiles::tidy);
         })
         .detach();
@@ -5703,7 +5705,6 @@ impl Workbench {
             extension_runtime: BTreeMap::new(),
             builtin_commands: vec![],
             preferences: vec![],
-            modes: Default::default(),
             comment_syntax: Default::default(),
             bracket_pairs: Default::default(),
             brackets: Default::default(),

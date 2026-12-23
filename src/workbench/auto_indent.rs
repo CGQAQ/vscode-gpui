@@ -19,7 +19,7 @@ use model::{Break, Model, Syntax};
 use std::{cell::OnceCell, ops::Range};
 
 pub(super) use follow::Follower;
-pub(super) use rules::{Languages, Rules, brackets as builtin_brackets};
+pub(super) use rules::{Languages, Rules, brackets as builtin_brackets, pattern};
 pub(super) use shift::Shift;
 
 type Ranges = Vec<(Range<usize>, bool)>;

@@ -1,6 +1,6 @@
 import { URI } from 'vs/base/common/uri.js';
 import { FontStyle, StandardTokenType } from 'vs/editor/common/encodedTokenAttributes.js';
-import fileLanguages from './file-languages.json' with { type: 'json' };
+import builtin from './languages.json' with { type: 'json' };
 import { documentSettings } from './settings.mjs';
 import { EditPositions } from './text-edits.mjs';
 
@@ -11,11 +11,13 @@ const types = new Set([StandardTokenType.Other, StandardTokenType.Comment, Stand
 // As in Code OSS, an exact registered language id wins over display names
 // and aliases. The built-in modes also accept the short names used in fences.
 function languageResolver(languages, extensions) {
-  const aliases = new Map(Object.entries(fileLanguages));
-  for (const [name, id] of Object.entries({
-    'plain text': 'plaintext', 'javascript react': 'javascriptreact', 'typescript react': 'typescriptreact',
-    'json with comments': 'jsonc', 'shell script': 'shellscript', 'c++': 'cpp', 'c#': 'csharp',
-  })) aliases.set(name, id);
+  const aliases = new Map();
+  for (const { id, extensions = [] } of builtin) {
+    for (const name of extensions) aliases.set(name.replace(/^\./, '').toLowerCase(), id);
+  }
+  for (const { id, aliases: names = [] } of builtin) {
+    for (const name of names) aliases.set(name.toLowerCase(), id);
+  }
   for (const id of languages) if (typeof id === 'string') aliases.set(id.toLowerCase(), id);
   for (const extension of extensions) {
     for (const mode of extension.contributes?.languages ?? []) {

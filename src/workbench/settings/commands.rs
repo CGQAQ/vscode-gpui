@@ -63,7 +63,7 @@ impl Menu {
             }
             Self::Language(ids) => {
                 for (i, id) in ids.iter().enumerate() {
-                    add(i, &picker::mode_name(id), &format!("({id})"));
+                    add(i, &document::languages::title(id), &format!("({id})"));
                 }
             }
         }
@@ -142,8 +142,8 @@ impl Workbench {
             DEFAULTS => self.show_default_settings(w, cx),
             DEFAULT_KEYS => self.show_default_keys(w, cx),
             LANGUAGE => {
-                let mut ids = self.languages();
-                ids.sort_by_cached_key(|id| picker::mode_name(id).to_lowercase());
+                let languages = document::languages::list().into_iter();
+                let ids = languages.map(|language| language.id).collect();
                 self.pick(Picker::Settings(Box::new(Menu::Language(ids))), w, cx);
             }
             EDIT_ITEM | REMOVE_ITEM | RESET_ITEM => self.list_item_command(id, w, cx),

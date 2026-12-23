@@ -61,7 +61,7 @@ pub(in crate::workbench) struct Rules {
     enter: Vec<EnterRule>,
 }
 
-fn pattern(source: &host::PatternSource) -> Option<Pattern> {
+pub(in crate::workbench) fn pattern(source: &host::PatternSource) -> Option<Pattern> {
     match source {
         host::PatternSource::Plain(source) => Pattern::new(source, ""),
         host::PatternSource::Flags(source, flags) => Pattern::new(source, flags),
@@ -346,6 +346,18 @@ impl Languages {
         match self.layers(language).find(|r| r.region.as_ref())?.clone() {
             host::PatternSource::Plain(source) => Some((source, String::new())),
             host::PatternSource::Flags(source, flags) => Some((source, flags)),
+        }
+    }
+
+    /// How lines fold, without the comments of the language.
+    pub(in crate::workbench) fn folding(&self, language: &str) -> folding::Rules {
+        let layers = self.layers(language);
+        let start = layers.find(|r| r.region.as_ref()).cloned();
+        let end = layers.find(|r| r.region_end.as_ref()).cloned();
+        folding::Rules {
+            off_side: layers.find(|r| r.off_side.as_ref()) == Some(&true),
+            region: start.zip(end).map(|(start, end)| [start, end]),
+            comment: None,
         }
     }
 

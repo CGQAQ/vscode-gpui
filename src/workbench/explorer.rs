@@ -957,7 +957,6 @@ impl Workbench {
                 let Some(path) = doc.path.as_ref().filter(|p| p.starts_with(old)) else {
                     continue;
                 };
-                let changed_extension = path == old && old.extension() != new.extension();
                 moved.push((ix, path.clone()));
                 let target = remap(path, old, new);
                 if let Some(host) = &self.host {
@@ -967,7 +966,7 @@ impl Workbench {
                 doc.version = self.version;
                 doc.title = name(&target);
                 doc.path = Some(target);
-                if changed_extension {
+                if doc.detect() {
                     doc.mode = None;
                     let grammar = document::highlighter(doc.language()).to_owned();
                     doc.editor

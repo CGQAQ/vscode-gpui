@@ -1063,11 +1063,15 @@ See [packaging notes](scripts/README.md) for runtime lookup and signing. The gen
 
 After building the host and release editor on Windows, run `node scripts/package-windows.mjs` to stage the editor and Node.js in `dist\Code GPUI`. The [Windows packaging guide](scripts/README.md#windows) lists toolchain requirements and the verification command.
 
+## Choose a language
+
+The editor knows the [languages of VS Code](docs/languages.md) with their files, comments, brackets, snippets and colors. Click the language in the status bar to choose another one or to give one to all files with the same ending.
+
 ## Use a language grammar
 
 Install a language extension in a trusted workspace. Open a matching file or choose **Change Language Mode**. Grammar-only extensions can color local files, include another contributed grammar and inject patterns into a contributed scope. Semantic highlighting takes priority over syntax colors where both apply.
 
-The editor maps common TextMate scopes to the active theme’s syntax colors. An extension can inject rules into a built-in language such as JavaScript, Rust or Python. Native colors stay visible outside the injected spans. Languages without a bundled TextMate grammar still need a contributed base. Theme extensions and `editor.tokenColorCustomizations.textMateRules` can target nested scopes. For example, `source.js string.quoted` selects quoted strings inside JavaScript and `comment > entity.name.function` matches an immediate parent. Foregrounds and font styles inherit independently. Use an empty `fontStyle` to clear inherited decoration. [Worker limits and syntax APIs](host/README.md#compatibility) describe how oversized or invalid grammars fall back.
+Text of such a grammar gets the colors of the active theme by its TextMate scopes. An extension can inject rules into a built-in language such as JavaScript, Rust or Python. Native colors stay visible outside the injected spans. A language without a grammar still needs a contributed base. Theme extensions and `editor.tokenColorCustomizations.textMateRules` can target nested scopes. For example, `source.js string.quoted` selects quoted strings inside JavaScript and `comment > entity.name.function` matches an immediate parent. Foregrounds and font styles inherit independently. Use an empty `fontStyle` to clear inherited decoration. [Worker limits and syntax APIs](host/README.md#compatibility) describe how oversized or invalid grammars fall back.
 
 ## Color themes
 
@@ -1194,7 +1198,7 @@ Use **⌘T** to search across files with a workspace symbol provider. Follow the
 
 With a range formatter installed, **⌘K then ⌘F** formats the primary selection, or the current line if nothing is selected. Undo with **⌘Z**. **⇧⌥F** formats the whole document and can use a range formatter when no document formatter is available. If several formatters match, [choose the default for the language](docs/saving.md#choose-a-formatter) or use **Format Document With...** for another one. The choice is saved in `editor.defaultFormatter`. Your cursors [stay with their text](docs/line-commands.md#when-something-else-changes-the-file).
 
-Press **⌥⌘[** to fold and **⌥⌘]** to unfold on macOS, or **Ctrl+Shift+[** and **Ctrl+Shift+]** on Windows. **Fold All** and **Unfold All** are available in the editor’s **…** menu. The Command Palette also offers recursive folds and levels 1–7. Comment, region and import commands use classified provider results. Set `editor.foldingStrategy` to `indentation` to use indentation or `editor.folding` to `false` to disable folding.
+Press **⌥⌘[** to fold and **⌥⌘]** to unfold on macOS, or **Ctrl+Shift+[** and **Ctrl+Shift+]** on Windows. **Fold All** and **Unfold All** are available in the editor’s **…** menu. The Command Palette also offers recursive folds and levels 1–7. Comment, region and import commands use classified provider results, or the [markers of the language](docs/languages.md#fold-code). Set `editor.foldingStrategy` to `indentation` to use indentation or `editor.folding` to `false` to disable folding.
 
 Use **Go → Show Call Hierarchy** (⌃⇧H) or **Show Type Hierarchy** on a symbol. Choose a direction, then use **↑** and **↓** to select a symbol. **→** explores that symbol and **←** goes back. **Enter** opens its source and leaves the hierarchy available in the Activity Bar. **Escape** closes the hierarchy while it has focus. Use **Start Linked Editing** in the editor context menu to edit matching ranges together. Set `"editor.formatOnType": true` for matching providers to format on typed trigger characters.
 

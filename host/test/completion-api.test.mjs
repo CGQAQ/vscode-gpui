@@ -4,6 +4,8 @@ import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { launch, project } from './helpers.mjs';
 
+// The language has snippets of its own too.
+const others = result => labels({ items: result.items.filter(item => item.kind !== 'Snippet') });
 const labels = result => result.items.map(item => item.label.label ?? item.label);
 const position = { line: 1, character: 3 };
 const fixture = resolve('test/completion-api-fixture');
@@ -73,7 +75,7 @@ test('Selection by language, pattern and priority falls through empty groups and
   h.send({ ...doc, path: resolve(doc.path, '../other.js'), active: false });
   const other = await query({ name: 'other.js' });
   assert.equal(other.invocation, undefined);
-  assert.deepEqual(labels(other), ['fallback', 'fallback', 'foobar', '🐈']);
+  assert.deepEqual(others(other), ['fallback', 'fallback', 'foobar', '🐈']);
   // The word at the cursor is no suggestion, and the other file has another language.
   h.send({ ...doc, version: 3, languageId: 'plaintext' });
   assert.deepEqual(labels(await query()), ['fallback', '🐈']);
@@ -115,7 +117,7 @@ test('an unopened file is read without an editor and preserves the active editor
   const { id } = items.find(item => item.label === 'beta');
   writeFileSync(resolve(doc.path, '../background.js'), doc.text);
   h.send({ type: 'command', id: 'test.completionApi', args: [{ name: 'background.js', at: [0, 0] }] });
-  assert.deepEqual(labels(await h.message()), ['fallback', 'foobar', '🐈']);
+  assert.deepEqual(others(await h.message()), ['fallback', 'foobar', '🐈']);
   assert.ok(!h.pendingTypes().includes('open'));
   h.send({ type: 'acceptCompletion', session: 8, id, version: 1, position });
   const edit = await h.next('completionEdit');

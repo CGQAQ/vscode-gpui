@@ -1,7 +1,10 @@
 mod encoding;
+pub mod grammars;
 pub mod indentation;
+pub mod languages;
 pub(crate) use encoding::decode_as;
 pub use encoding::{Encoding, TextEncoding};
+pub use languages::language;
 pub(crate) mod snippets;
 
 use anyhow::{Context as _, Result, ensure};
@@ -95,6 +98,8 @@ pub struct Document {
     /// Why the editor refuses changes to this file, if it does.
     pub readonly: Option<crate::workbench::ReadonlyReason>,
     pub mode: Option<String>,
+    /// The language by the name or the first line of the file.
+    pub usual: &'static str,
     pub text: SharedString,
     pub selection: (Pos, Pos),
     pub secondary: Vec<(Pos, Pos)>,
@@ -135,9 +140,16 @@ impl Document {
             || self.format() != self.saved.format()
     }
     pub fn language(&self) -> &str {
-        self.mode
-            .as_deref()
-            .unwrap_or_else(|| self.path.as_deref().map(language).unwrap_or("plaintext"))
+        self.mode.as_deref().unwrap_or(self.usual)
+    }
+
+    /// Look for the usual language again, after a new name or new settings.
+    pub fn detect(&mut self) -> bool {
+        let usual = match &self.path {
+            Some(path) => languages::detect(path, &self.text),
+            None => languages::PLAIN,
+        };
+        std::mem::replace(&mut self.usual, usual) != usual
     }
 
     pub fn snapshot(&self, active: bool) -> serde_json::Value {
@@ -582,25 +594,13 @@ pub fn name(path: &Path) -> String {
         .into_owned()
 }
 
-// Decoding a closed file has to select a language before parsing its text.
-// Share this initial mapping with the host's search, edits and local diffs.
-pub fn language(path: &Path) -> &'static str {
-    use std::{collections::HashMap, sync::LazyLock};
-    static LANGUAGES: LazyLock<HashMap<&str, &str>> = LazyLock::new(|| {
-        serde_json::from_str(include_str!("../host/src/file-languages.json")).unwrap()
-    });
-    path.extension()
-        .and_then(|s| s.to_str())
-        .and_then(|s| LANGUAGES.get(s.to_ascii_lowercase().as_str()).copied())
-        .unwrap_or("plaintext")
-}
-
 /// The name to give an editor for this language. The component leaves out
 /// problems and mixes up colors behind folds in editors without a parser. With
 /// one that fails, it uses a highlighter that has nothing to parse instead.
 pub fn highlighter(lang: &str) -> &str {
     static ADDED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
     let name = grammar(lang);
+    grammars::adapt();
     let registry = LanguageRegistry::singleton();
     let has_grammar = registry
         .language(name)
@@ -618,7 +618,9 @@ pub fn grammar(lang: &str) -> &str {
     match lang {
         "typescriptreact" => "tsx",
         "javascriptreact" => "javascript",
-        "jsonc" => "json",
+        "jsonc" | "jsonl" | "snippets" => "json",
+        "cuda-cpp" => "cpp",
+        "dockercompose" => "yaml",
         "scss" | "less" => "css",
         "shellscript" => "bash",
         other => other,
@@ -682,12 +684,7 @@ mod tests {
 
     #[test]
     fn stylesheet_languages_keep_distinct_ids_and_share_syntax_highlighting() {
-        for (file, id) in [
-            ("app.css", "css"),
-            ("_base.scss", "scss"),
-            ("theme.LESS", "less"),
-        ] {
-            assert_eq!(language(Path::new(file)), id);
+        for id in ["css", "scss", "less"] {
             assert_eq!(grammar(id), "css");
         }
     }

@@ -3,7 +3,7 @@
 import { Range } from 'vs/editor/common/core/range.js';
 import { SnippetSource } from 'vs/workbench/contrib/snippets/browser/snippetsFile.js';
 import { SnippetParser, Variable } from 'vs/editor/contrib/snippet/browser/snippetParser.js';
-import { languageName } from './language-names.mjs';
+import { languageName } from './modes.mjs';
 
 export const INSERT = 'editor.action.insertSnippet';
 export const SURROUND = 'editor.action.surroundWithSnippet';

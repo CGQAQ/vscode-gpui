@@ -28,7 +28,7 @@ pub(super) enum Picker {
     Debug(debug::DebugInput),
     Coverage(coverage::Menu),
     CoverageOrder,
-    Modes(Vec<String>),
+    Modes(Box<languages::Menu>),
     Encoding(encoding::Menu),
     Settings(Box<settings::commands::Menu>),
     Profiles(Box<profiles::Menu>),
@@ -142,7 +142,7 @@ impl Picker {
             Self::Snooze(menu) => menu.prompt(),
             Self::Zoom(_) => "Select zoom level",
             Self::ReportTarget(_) => developer::report::Menu::TITLE,
-            Self::Modes(_) => "Select Language Mode",
+            Self::Modes(menu) => menu.prompt(),
             Self::TerminalProfile(menu) => menu.prompt(),
             Self::Terminal(menu) => menu.prompt(),
             Self::ViewLocation(menu) => menu.prompt(),
@@ -601,11 +601,7 @@ impl Workbench {
                     add(i, &project.folders[i].name, &start.to_string_lossy());
                 }
             }
-            Picker::Modes(modes) => {
-                for (i, id) in modes.iter().enumerate() {
-                    add(i, &mode_name(id), id);
-                }
-            }
+            Picker::Modes(menu) => menu.choices(add),
             Picker::IconThemes { items, .. } => {
                 for (i, item) in items.iter().enumerate() {
                     add(i, &item.label, &item.detail);
@@ -767,6 +763,9 @@ impl Workbench {
             for row in &mut list {
                 row.glyph = menu.glyph(row.index);
             }
+        }
+        if let Picker::Modes(menu) = picker {
+            menu.finish(query, &mut list);
         }
         self.choices = list;
         let active = match picker {
@@ -1045,17 +1044,7 @@ impl Workbench {
             }
             Picker::Breakpoint(edit) => self.submit_point(edit, item, &query, window, cx),
             Picker::Debug(input) => self.submit_debug_input(input, &query, cx),
-            Picker::Modes(modes) => {
-                let id = item.and_then(|i| modes.get(i));
-                if self.focused_cell().is_some() {
-                    if let Some(id) = id {
-                        self.set_cell_language(id.clone(), window, cx);
-                    }
-                } else if let Some(id) = id {
-                    self.set_mode(self.active, id.clone(), true, cx);
-                    self.start_script_host(window, cx);
-                }
-            }
+            Picker::Modes(menu) => menu.submit(item, self, window, cx),
             Picker::Commands => {
                 if let Some(i) = item {
                     if let Some(id) = self.palette_id(i, cx) {
@@ -1284,48 +1273,7 @@ impl Workbench {
     }
 }
 
-pub(super) fn mode_name(id: &str) -> String {
-    match id {
-        "plaintext" => "Plain Text".into(),
-        "javascript" => "JavaScript".into(),
-        "typescript" => "TypeScript".into(),
-        "javascriptreact" => "JavaScript React".into(),
-        "typescriptreact" => "TypeScript React".into(),
-        "cpp" => "C++".into(),
-        "shellscript" => "Shell Script".into(),
-        "json" | "jsonc" | "css" | "scss" | "html" | "toml" | "yaml" | "sql" | "xml" => {
-            id.to_uppercase()
-        }
-        _ => {
-            let mut chars = id.chars();
-            chars
-                .next()
-                .map(|c| format!("{}{}", c.to_uppercase(), chars.as_str()))
-                .unwrap_or_default()
-        }
-    }
-}
-
 impl Workbench {
-    pub(super) fn choose_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let tab = self.tabs.get(self.active);
-        if tab.and_then(Tab::text).is_none() && self.focused_cell().is_none() {
-            return;
-        }
-        let modes = self.languages();
-        self.pick(Picker::Modes(modes), window, cx);
-    }
-
-    pub(super) fn languages(&self) -> Vec<String> {
-        let mut modes = self.modes.clone();
-        if modes.is_empty() {
-            modes = "plaintext javascript typescript javascriptreact typescriptreact json jsonc rust toml python markdown css scss less html yaml shellscript go c cpp java ruby sql xml swift"
-                .split_whitespace().map(str::to_owned).collect();
-        }
-        modes.sort();
-        modes
-    }
-
     pub(super) fn set_mode(
         &mut self,
         ix: usize,

@@ -131,14 +131,15 @@ pub(super) async fn exercise(
     draw(cx, "snippet-language-file");
     view.read_with(cx, |app, cx| {
         assert!(text(app, cx).contains("Place your snippets for Rust here."));
-        assert_eq!(app.tabs[app.active].doc().unwrap().language(), "jsonc");
+        assert_eq!(app.tabs[app.active].doc().unwrap().language(), "snippets");
     });
     assert!(
         fs::read_to_string(&rust)
             .unwrap()
             .contains("\"Print to console\"")
     );
-    wait_for!(|app: &Workbench, _: &App| app.host.is_some() && !app.modes.is_empty());
+    wait_for!(|app: &Workbench, _: &App| (app.output.iter())
+        .any(|line| line.starts_with("Extension host started")));
 
     // A wrong name can be corrected.
     command(cx, snippet_files::OPEN);
@@ -218,8 +219,10 @@ pub(super) async fn exercise(
     key(cx, "enter");
     wait_for!(|app: &Workbench, _: &App| choosing(app, "Surround with Snippet"));
     draw(cx, "snippet-surround");
+    // The snippets of the language come after the own ones.
     view.read_with(cx, |app, _| {
-        assert_eq!(rows(app), [("mylog", "Log"), ("when", "Only if")])
+        assert_eq!(rows(app)[..2], [("mylog", "Log"), ("when", "Only if")]);
+        assert!(rows(app).contains(&("trycatch", "Try-Catch Statement")));
     });
     typed(cx, "only if");
     key(cx, "enter");
@@ -242,7 +245,8 @@ pub(super) async fn exercise(
     draw(cx, "snippet-quick-fix");
     view.read_with(cx, |app, _| {
         let titles: Vec<_> = rows(app).into_iter().map(|row| row.0).collect();
-        assert_eq!(titles, ["Log", "Only if"]);
+        assert_eq!(titles[..2], ["Log", "Only if"]);
+        assert_eq!(titles[4..], ["More..."]);
     });
     key(cx, "enter");
     wait_for!(|app: &Workbench, cx: &App| text(app, cx) == "log(run(););");
@@ -270,7 +274,7 @@ pub(super) async fn exercise(
     typed(cx, "more");
     key(cx, "enter");
     wait_for!(|app: &Workbench, _: &App| choosing(app, "Surround with Snippet"));
-    view.read_with(cx, |app, _| assert_eq!(rows(app).len(), 5));
+    view.read_with(cx, |app, _| assert!(rows(app).len() > 5));
     key(cx, "escape");
 
     // A file can start with a snippet and gets its language.
