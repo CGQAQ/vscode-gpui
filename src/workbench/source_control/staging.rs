@@ -375,6 +375,10 @@ impl Flow {
         }
     }
 
+    pub(super) async fn discard_all(&mut self) -> Step {
+        self.act_on_all(Act::Discard, Which::All).await
+    }
+
     async fn act_on_all(&mut self, act: Act, which: Which) -> Step {
         let untracked = self.app(|app, _, _| app.untracked())?;
         let mixed = untracked == groups::Untracked::Mixed;

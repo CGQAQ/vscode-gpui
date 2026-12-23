@@ -8,6 +8,8 @@ const MOST: u64 = 1024 * 1024;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(in crate::workbench) struct Progress {
     pub merging: bool,
+    /// A cherry-pick stopped.
+    pub picking: bool,
     /// The message of the commit that a rebase stopped at.
     pub rebasing: Option<String>,
     /// From the merge, or from `commit.template`.
@@ -88,6 +90,7 @@ impl Progress {
             .filter(|text| !text.is_empty());
         Self {
             merging: dir.join("MERGE_HEAD").exists(),
+            picking: dir.join("CHERRY_PICK_HEAD").exists(),
             rebasing,
             template: (ready.next())
                 .or_else(|| template(repo))
@@ -103,7 +106,7 @@ impl Progress {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use actions::fixture::{run, write};
+    use fixture::{run, write};
 
     #[test]
     fn comments_are_no_message() {

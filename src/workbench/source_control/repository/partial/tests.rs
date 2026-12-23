@@ -1,4 +1,4 @@
-use super::super::actions::fixture::run;
+use super::super::fixture::run;
 use super::*;
 use crate::workbench::diff::{DiffEditor, Prepared};
 

@@ -474,17 +474,13 @@ impl Workbench {
         };
         let items = ids.iter().enumerate().map(|(handle, id)| PickItem {
             handle,
-            picked: false,
             label: self
                 .channels
                 .find(id.as_deref())
                 .map(|channel| channel.label.clone())
                 .unwrap_or_default(),
             description: Some(self.channels.origin(id.as_deref()).to_owned()),
-            detail: None,
-            group: None,
-            always_show: false,
-            buttons: vec![],
+            ..Default::default()
         });
         let picker = Picker::Extension {
             request_id,

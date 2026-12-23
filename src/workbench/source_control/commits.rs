@@ -142,15 +142,42 @@ fn counts(problem: &host::Problem, sources: &BTreeMap<String, String>) -> bool {
     !ignored && (reaches(source) || reaches("*"))
 }
 
-fn unsaved_question(names: &[String]) -> String {
-    match names {
-        [one] => format!(
-            "The following file has unsaved changes which won't be included in the commit if you proceed: {one}.\n\nWould you like to save it before committing?"
-        ),
-        _ => format!(
-            "There are {} unsaved files.\n\nWould you like to save them before committing?",
-            names.len()
-        ),
+/// What comes after the question about files that are not saved.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Unsaved {
+    Commit,
+    Stash,
+}
+
+impl Unsaved {
+    fn setting(self) -> &'static str {
+        match self {
+            Self::Commit => "promptToSaveFilesBeforeCommit",
+            Self::Stash => "promptToSaveFilesBeforeStash",
+        }
+    }
+
+    fn buttons(self) -> [&'static str; 2] {
+        match self {
+            Self::Commit => ["Save All & Commit Changes", "Commit Changes"],
+            Self::Stash => ["Save All & Stash", "Stash Anyway"],
+        }
+    }
+
+    fn question(self, names: &[String]) -> String {
+        let (what, before) = match self {
+            Self::Commit => ("commit", "committing"),
+            Self::Stash => ("stash", "stashing"),
+        };
+        match names {
+            [one] => format!(
+                "The following file has unsaved changes which won't be included in the {what} if you proceed: {one}.\n\nWould you like to save it before {before}?"
+            ),
+            _ => format!(
+                "There are {} unsaved files.\n\nWould you like to save them before {before}?",
+                names.len()
+            ),
+        }
     }
 }
 
@@ -180,18 +207,17 @@ impl Flow {
         })
     }
 
-    /// Offer to save files, so that the commit has what the editors show.
-    async fn save_first(&mut self, changes: &[Change]) -> Step {
+    /// Offer to save files, so that Git gets what the editors show.
+    pub(super) async fn save_first(&mut self, changes: &[Change], before: Unsaved) -> Step {
         let staged: Vec<_> = (changes.iter())
             .filter(|change| change.staged)
             .map(|change| change.path.clone())
             .collect();
         let found = self.app(|app, _, _| {
-            if app.git_setting_is("promptToSaveFilesBeforeCommit", "never") {
+            if app.git_setting_is(before.setting(), "never") {
                 return BTreeSet::new();
             }
-            let only_staged =
-                !staged.is_empty() || app.git_setting_is("promptToSaveFilesBeforeCommit", "staged");
+            let only_staged = !staged.is_empty() || app.git_setting_is(before.setting(), "staged");
             let dirty = app.tabs.iter().filter(|tab| tab.dirty());
             dirty
                 .filter_map(|tab| tab.path())
@@ -204,11 +230,14 @@ impl Flow {
             return Ok(());
         }
         let names: Vec<_> = found.iter().map(|path| name(path)).collect();
-        let buttons = ["Save All & Commit Changes", "Commit Changes"];
-        if self.ask(&unsaved_question(&names), &buttons).await? == 1 {
+        let question = before.question(&names);
+        if self.ask(&question, &before.buttons()).await? == 1 {
             return Ok(());
         }
         self.save(&found).await?;
+        if before == Unsaved::Stash {
+            return Ok(());
+        }
         let again: Vec<_> = found.into_iter().filter(|p| staged.contains(p)).collect();
         self.git(move |git| git.add(&again, false)).await?;
         self.reload().await
@@ -319,7 +348,7 @@ impl Flow {
         }
         let (mut state, mut changes) = self.state()?;
         if !wish.empty {
-            self.save_first(&changes).await?;
+            self.save_first(&changes, Unsaved::Commit).await?;
             (state, changes) = self.state()?;
             let mut smart = self.is_on("enableSmartCommit")?;
             if !smart && state.asks_for_all(wish) {
@@ -625,8 +654,10 @@ mod tests {
     fn questions_name_a_single_file() {
         let one = ["a.txt".to_owned()];
         let two = ["a".to_owned(), "b".to_owned()];
-        assert!(unsaved_question(&one).contains("if you proceed: a.txt.\n\n"));
-        assert!(unsaved_question(&two).starts_with("There are 2 unsaved files."));
+        let text = Unsaved::Commit.question(&one);
+        assert!(text.contains("in the commit if you proceed: a.txt.\n\n"));
+        let text = Unsaved::Stash.question(&two);
+        assert!(text.starts_with("There are 2 unsaved files.\n\n") && text.ends_with("stashing?"));
         assert!(problems_question(&one).contains("diagnostics: 'a.txt'."));
         assert!(problems_question(&two).starts_with("There are 2 files that have"));
     }

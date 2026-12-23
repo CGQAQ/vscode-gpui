@@ -1,5 +1,21 @@
 # Milestones
 
+## 0.433.0
+
+Work with branches in Git as in VS Code. **Git: Checkout to…** lists branches, branches of the remotes and tags with their last commit. Type a new name to create a branch. If your changes are in the way, stash them, take them along or discard them.
+
+Create a branch from anywhere, rename and delete branches, also on the remote. Merge, rebase and cherry-pick, and go back if there are conflicts.
+
+**Git: Pull**, **Push** and **Sync** use the login, the hooks and the configuration of Git on your computer. There are commands for all remotes, for another branch or remote, with a rebase, and for tags. New branches are published after a question.
+
+**Git: Push (Force)** needs `git.allowForcePush` and asks first. It refuses if somebody else has pushed since your last fetch.
+
+Stash everything, only what is staged, or new files as well, with a message. View, apply, pop and drop stashes.
+
+New branches can get a prefix, a pattern that names have to match, or a random name. 25 new settings are in the new [guide to branches](docs/branches.md).
+
+Extensions can run all these commands with their usual IDs, and name the branch or commit.
+
 ## 0.432.0
 
 Code GPUI can tell with a sound, or let a screen reader say, what is easy to miss without looking: errors, warnings, folded lines and breakpoints on the line of the cursor, inline suggestions, tasks, commands and bells in terminals, notebook cells, stops at breakpoints, changes in comparisons, code actions, long operations, and saved or formatted files.

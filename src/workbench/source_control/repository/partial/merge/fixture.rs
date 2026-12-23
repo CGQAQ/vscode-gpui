@@ -1,4 +1,4 @@
-use super::super::super::actions::fixture::run;
+use super::super::super::fixture::run;
 use super::*;
 
 pub(in crate::workbench) fn seed(root: &Path, file: &Path, style: &str) {

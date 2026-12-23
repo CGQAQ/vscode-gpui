@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.432.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.433.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.433** · [Branches, remotes, tags and stashes in Git as in VS Code](docs/branches.md), with the login and hooks of your computer.
 - [x] **0.432** · [Sounds and announcements](docs/accessibility.md) for errors, tasks, breakpoints and more.
 - [x] **0.431** · [See why the editor does what it does](docs/developer-tools.md): tokens, shortcuts, context keys and the start.
 - [x] **0.430** · [Choose a version of TypeScript, and build or watch a project](docs/typescript.md) without a tasks.json.

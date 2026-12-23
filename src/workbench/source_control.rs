@@ -1,6 +1,7 @@
 //! Git status, comparisons, and the commands that change files, the index and
 //! commits.
-mod actions;
+mod branch_names;
+mod branch_settings;
 mod branches;
 pub(super) mod calls;
 pub(super) mod changes;
@@ -21,10 +22,12 @@ pub(super) use repository::partial::PartialReview;
 mod providers;
 mod quick;
 mod ranges;
+mod ref_rows;
 mod remote;
 pub(super) mod repositories;
 mod repository;
 pub(super) mod staging;
+mod stashes;
 use super::*;
 pub(super) use folders::GitFolders;
 #[cfg(feature = "smoke")]
@@ -34,10 +37,9 @@ pub(super) use message::CommitBox;
 pub(super) use preferences::preferences as change_preferences;
 pub(super) use providers::Providers;
 pub(crate) use ranges::key_context;
-pub(super) use repository::actions::Plan as GitPlan;
 #[cfg(feature = "smoke")]
-pub(super) use repository::actions::fixture as git_fixture;
-pub(super) use repository::{Blame, Branches, Change, Repository, Revision};
+pub(super) use repository::fixture as git_fixture;
+pub(super) use repository::{Blame, Change, Repository, Revision};
 
 impl Workbench {
     // Trusted folders come exclusively from the current native project.
@@ -144,16 +146,11 @@ impl Workbench {
         if partial::handles(command) {
             return self.partial_command(command, None, w, cx);
         }
-        if let Some(action) = repository::actions::Action::parse(command) {
-            if self.scm.active.is_some() {
-                self.select_provider(None, cx);
-            }
-            return self.start_git_action(action, w, cx);
-        }
         if command.starts_with("git.blame.") || command == "git.viewCommit" {
             return self.blame_command(command, w, cx);
         }
         let is_own = command == "git.selectRepository"
+            || branches::handles(command)
             || commits::handles(command)
             || staging::handles(command);
         if self.scm.active.is_some() && is_own {
@@ -162,8 +159,8 @@ impl Workbench {
         if command == "git.selectRepository" {
             return self.pick_repository(w, cx);
         }
-        if matches!(command, "git.checkout" | "git.branch") {
-            return self.pick_branch(command == "git.branch", w, cx);
+        if branches::handles(command) {
+            return self.branch_command(command, None, w, cx);
         }
         if commits::handles(command) {
             return self.commit_command(command, w, cx);
@@ -208,6 +205,7 @@ impl Workbench {
             "git.stageSelectedRanges" | "git.revertSelectedRanges" => {
                 self.partial_available(id) || self.lines_available(id)
             }
+            id if branches::handles(id) => self.branch_command_fits(id),
             id if commits::handles(id) && id.ends_with("NoVerify") => {
                 self.git_setting_on("allowNoVerifyCommit")
             }

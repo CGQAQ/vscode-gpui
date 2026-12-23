@@ -1,17 +1,18 @@
 //! Read snapshots from Git porcelain v2. Index operations always name one literal path.
-pub(super) mod actions;
 mod blame;
-mod branches;
+#[cfg(any(test, feature = "smoke"))]
+pub(in crate::workbench) mod fixture;
 pub(in crate::workbench) mod graph;
 pub(super) mod partial;
 pub(super) mod progress;
+pub(super) mod refs;
+pub(super) mod remotes;
 pub(super) mod renames;
 mod timeline;
 pub(super) mod tool;
 use crate::document::{self, Encoding, TextEncoding};
 use anyhow::{Context, Result, bail, ensure};
 pub(in crate::workbench) use blame::Blame;
-pub(in crate::workbench) use branches::Branches;
 use std::{
     collections::BTreeSet,
     ffi::OsString,
@@ -105,42 +106,6 @@ fn git(root: &Path) -> Command {
     let mut cmd = git_process(root);
     cmd.args(["-c", "core.hooksPath=/dev/null"]);
     cmd
-}
-
-// Drain potentially verbose hooks to completion but keep only the last 8 KiB.
-fn run_mutation(command: &mut Command, operation: &str) -> Result<()> {
-    let mut child = command
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .with_context(|| format!("Could not start git {operation}"))?;
-    let mut errors = child.stderr.take().unwrap();
-    let mut tail = Vec::new();
-    let mut chunk = [0; 8192];
-    let read = loop {
-        match errors.read(&mut chunk) {
-            Ok(0) => break Ok(()),
-            Ok(n) => {
-                tail.extend_from_slice(&chunk[..n]);
-                let excess = tail.len().saturating_sub(8192);
-                tail.drain(..excess);
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(e) => break Err(e),
-        }
-    };
-    drop(errors);
-    let status = child.wait()?;
-    if !status.success() {
-        read?;
-        let detail = String::from_utf8_lossy(&tail);
-        ensure!(
-            !detail.trim().is_empty(),
-            "Git {operation} failed ({status})."
-        );
-        bail!("Git {operation} failed. {}", detail.trim());
-    }
-    Ok(())
 }
 
 // Bound output while the child is running, including for compressed blobs.
@@ -279,6 +244,11 @@ impl Repository {
     /// Nothing while a commit is checked out instead of a branch.
     pub fn own_branch(&self) -> Option<&str> {
         (!self.detached && !self.branch.is_empty()).then_some(&self.branch)
+    }
+
+    /// The commit that is checked out.
+    pub fn head(&self) -> &str {
+        if self.has_commits() { &self.head } else { "" }
     }
 
     pub fn has_commits(&self) -> bool {
@@ -912,7 +882,6 @@ mod tests {
         let repo = Repository::load(selected);
         assert_eq!(repo.changes.len(), 1);
         assert_eq!(repo.changes[0].path, inner.join("file"));
-        assert_eq!(Branches::load(selected)?.root, b.root);
         Ok(())
     }
 
@@ -933,35 +902,11 @@ mod tests {
         change.stage(true)?;
         assert_eq!(a.load(), first);
         b.run(&["commit", "-m", "second only"]);
-        Branches::load(selected)?.switch("second-branch", true)?;
+        let tool = tool::Tool::new(selected).unwrap();
+        tool.create_branch("second-branch", "HEAD").unwrap();
         assert_eq!(b.load().branch, "second-branch");
         assert!(b.load().changes.is_empty());
         assert_eq!(a.load(), first);
-        Ok(())
-    }
-
-    #[test]
-    fn switches_local_branches_and_respects_stale_refs() -> Result<()> {
-        let f = Fixture::new();
-        f.write("a", "one");
-        f.commit("one");
-        let list = Branches::load(&f.root)?;
-        list.switch("feature/one", true)?;
-        assert_eq!(f.load().branch, "feature/one");
-        assert!(list.switch("other", true).is_err());
-        f.write("a", "two");
-        f.commit("two");
-        let current = Branches::load(&f.root)?;
-        assert!(current.switch("--force", true).is_err());
-        assert!(current.switch("@{-1}", true).is_err());
-        assert!(current.switch("trunk", true).is_err());
-        assert!(current.switch("does-not-exist", false).is_err());
-        current.switch("trunk", false)?;
-        assert_eq!(fs::read_to_string(f.root.join("a"))?, "one");
-        let list = Branches::load(&f.root)?;
-        f.run(&["branch", "-f", "feature/one", "HEAD"]);
-        assert!(list.switch("feature/one", false).is_err());
-        assert_eq!(f.load().branch, "trunk");
         Ok(())
     }
 
@@ -977,13 +922,14 @@ mod tests {
         f.run(&["add", "-f", "private.txt"]);
         f.commit("change");
         f.run(&["switch", "trunk"]);
-        let list = Branches::load(&f.root)?;
+        let tool = tool::Tool::new(&f.root).unwrap();
         f.write("a", "work");
-        assert!(list.switch("topic", false).is_err());
+        let error = tool.checkout("topic", &[]).unwrap_err();
+        assert_eq!(error.reason, tool::Reason::DirtyWorktree);
         assert_eq!(fs::read_to_string(f.root.join("a"))?, "work");
         f.write("a", "initial");
         f.write("private.txt", "private");
-        assert!(list.switch("topic", false).is_err());
+        assert!(tool.checkout("topic", &[]).is_err());
         assert_eq!(fs::read_to_string(f.root.join("private.txt"))?, "private");
         assert_eq!(f.load().branch, "trunk");
         Ok(())

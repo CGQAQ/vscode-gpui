@@ -1,130 +1,540 @@
+//! The commands for branches and tags, and what a merge or a rebase needs.
 use super::*;
+use branch_names::{Rules, sanitize};
+use flow::{Flow, Step, Stop};
+use ref_rows::{Look, command};
+use repository::{
+    refs::{Kind, Ref},
+    tool::Reason,
+};
 
-impl Workbench {
-    pub(in crate::workbench) fn pick_branch(
-        &mut self,
-        create: bool,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.git_update.is_some() || self.git_commit.running {
-            return;
-        }
-        let root = self.git_root().to_owned();
-        let load = cx.background_spawn(async move { Branches::load(&root) });
-        let task = cx.spawn_in(w, async move |this, cx| {
-            let list = load.await;
-            let _ = this.update_in(cx, |app, w, cx| {
-                if !matches!(app.picker, Some(Picker::Branches { .. })) {
-                    return;
-                }
-                match list {
-                    Ok(branches) if create => app.pick(Picker::NewBranch(branches), w, cx),
-                    Ok(branches) => {
-                        if let Some(Picker::Branches { list, .. }) = &mut app.picker {
-                            *list = Some(branches);
-                            app.filter(cx);
-                        }
-                    }
-                    Err(e) => {
-                        app.dismiss(w, cx);
-                        app.message("warn", format!("{e:#}"), cx);
-                    }
-                }
-            });
-        });
-        self.pick(
-            Picker::Branches {
-                list: None,
-                _load: task,
-            },
-            w,
-            cx,
-        );
+const PLUS: char = '\u{ea60}';
+const DETACH: char = '\u{ead0}';
+
+const ALL: [Kind; 3] = [Kind::Branch, Kind::Remote, Kind::Tag];
+
+/// The names without `git.`
+const IDS: [&str; 44] = [
+    "checkout",
+    "checkoutDetached",
+    "branch",
+    "branchFrom",
+    "renameBranch",
+    "deleteBranch",
+    "deleteRemoteBranch",
+    "merge",
+    "mergeAbort",
+    "rebase",
+    "rebaseAbort",
+    "cherryPick",
+    "cherryPickAbort",
+    "createTag",
+    "deleteTag",
+    "deleteRemoteTag",
+    "addRemote",
+    "removeRemote",
+    "fetch",
+    "fetchPrune",
+    "fetchAll",
+    "pull",
+    "pullRebase",
+    "pullFrom",
+    "push",
+    "pushForce",
+    "pushTo",
+    "pushToForce",
+    "pushTags",
+    "pushWithTags",
+    "pushWithTagsForce",
+    "sync",
+    "syncRebase",
+    "publish",
+    "stash",
+    "stashStaged",
+    "stashIncludeUntracked",
+    "stashPop",
+    "stashPopLatest",
+    "stashApply",
+    "stashApplyLatest",
+    "stashDrop",
+    "stashDropAll",
+    "stashView",
+];
+
+pub(in crate::workbench) fn handles(id: &str) -> bool {
+    let name = id.strip_prefix("git.");
+    name.is_some_and(|name| IDS.contains(&name))
+}
+
+/// The kinds that `git.checkoutType` names. It can also be a single word.
+fn checkout_kinds(setting: &Value) -> Vec<Kind> {
+    let kind = |name: &str| match name {
+        "local" => Some(Kind::Branch),
+        "remote" => Some(Kind::Remote),
+        "tags" => Some(Kind::Tag),
+        _ => None,
+    };
+    let names = match setting {
+        Value::Array(names) => names.iter().filter_map(Value::as_str).collect(),
+        Value::String(name) if name != "all" => vec![name.as_str()],
+        _ => vec![],
+    };
+    if names.is_empty() {
+        return ALL.into();
+    }
+    names.into_iter().filter_map(kind).collect()
+}
+
+/// Whether a branch is the current one, or what that one follows.
+fn is_current(item: &Ref, refs: &[Ref], current: Option<&str>) -> bool {
+    let is_it = |other: &&Ref| other.kind == Kind::Branch && Some(&*other.name) == current;
+    let Some(own) = refs.iter().find(is_it) else {
+        return false;
+    };
+    item == own
+        || item.kind == Kind::Remote && own.upstream == format!("refs/remotes/{}", item.name)
+}
+
+/// The local branch that follows one of a remote.
+fn follower<'a>(item: &Ref, refs: &'a [Ref]) -> Option<&'a Ref> {
+    let full = format!("refs/remotes/{}", item.name);
+    let mut refs = refs.iter();
+    refs.find(|other| other.kind == Kind::Branch && other.upstream == full)
+}
+
+impl Flow {
+    pub(super) fn look(&mut self) -> Step<Look> {
+        self.app(|app, _, _| Look {
+            details: app.git_setting_on("showReferenceDetails"),
+            length: app.git_number("commitShortHashLength").clamp(7, 64),
+            now: jiff::Timestamp::now().as_second(),
+        })
     }
 
-    pub(in crate::workbench) fn confirm_branch(
+    pub(super) async fn refs(&mut self) -> Step<Vec<Ref>> {
+        let by_name =
+            self.app(|app, _, _| app.git_setting_is("branchSortOrder", "alphabetically"))?;
+        self.git(move |git| git.refs(by_name)).await
+    }
+
+    pub(super) fn current(&mut self) -> Step<Option<String>> {
+        self.app(|app, _, _| app.git.own_branch().map(str::to_owned))
+    }
+
+    /// Choose one of all branches and tags, except the current branch.
+    async fn choose_other(&mut self, placeholder: &str, kinds: &[Kind]) -> Step<Ref> {
+        let (look, mut refs) = (self.look()?, self.refs().await?);
+        let current = self.current()?;
+        let rows = look.rows(&refs, kinds, |item| {
+            !item.is_remote_head() && !is_current(item, &refs, current.as_deref())
+        });
+        let (row, _) = self.choose(placeholder, rows).await?;
+        Ok(refs.swap_remove(row))
+    }
+
+    async fn checkout(&mut self, mut detached: bool) -> Step {
+        let (look, refs) = (self.look()?, self.refs().await?);
+        let kinds = self.app(|app, _, _| checkout_kinds(app.git_setting("checkoutType")))?;
+        let (new, new_from, detach) = (refs.len(), refs.len() + 1, refs.len() + 2);
+        let row = loop {
+            let (placeholder, mut rows) = if detached {
+                ("Select a branch to checkout in detached mode", vec![])
+            } else {
+                let rows = vec![
+                    command(new, "Create new branch...", PLUS),
+                    command(new_from, "Create new branch from...", PLUS),
+                    command(detach, "Checkout detached...", DETACH),
+                ];
+                ("Select a branch or tag to checkout", rows)
+            };
+            let mut kinds = kinds.clone();
+            kinds.retain(|kind| !detached || *kind != Kind::Tag);
+            rows.extend(look.rows(&refs, &kinds, |item| detached || !item.is_remote_head()));
+            let (row, typed) = self.choose(placeholder, rows).await?;
+            if row == detach {
+                detached = true;
+            } else if row == new {
+                return self.new_branch(Some(typed), "HEAD").await;
+            } else if row == new_from {
+                return self.new_branch_from(Some(typed)).await;
+            } else {
+                break row;
+            }
+        };
+        let (item, follower) = (&refs[row], follower(&refs[row], &refs));
+        let (target, how): (_, &[&str]) = match (item.kind, follower) {
+            _ if detached => (&item.commit, &["--detach"]),
+            (Kind::Remote, Some(branch)) => (&branch.name, &[]),
+            (Kind::Remote, None) => (&item.name, &["--track"]),
+            _ => (&item.name, &[]),
+        };
+        let target = target.clone();
+        if !detached && item.kind == Kind::Branch && self.is_on("pullBeforeCheckout")? {
+            self.move_forward(target.clone()).await?;
+        }
+        self.wrote_files = true;
+        match self.switch(target.clone(), how).await {
+            Err(Stop::Failed(error)) if error.reason == Reason::DirtyWorktree => {}
+            done => return done,
+        }
+        let text = "Your local changes would be overwritten by checkout.";
+        let buttons = ["Stash & Checkout", "Migrate Changes", "Force Checkout"];
+        match self.ask(text, &buttons).await? {
+            2 => {
+                self.discard_all().await?;
+                self.switch(target, how).await
+            }
+            answer => {
+                self.stash(true, false).await?;
+                self.switch(target, how).await?;
+                if answer == 1 {
+                    self.unstash_latest(true).await?;
+                }
+                Ok(())
+            }
+        }
+    }
+
+    async fn switch(&mut self, target: String, how: &[&'static str]) -> Step {
+        let how = how.to_vec();
+        self.git(move |git| git.checkout(&target, &how)).await
+    }
+
+    /// Bring a branch to where its remote is, if nothing is lost by that.
+    async fn move_forward(&mut self, branch: String) -> Step {
+        self.git(move |git| {
+            if let Some(upstream) = git.upstream(&branch) {
+                let spec = format!("{}:{branch}", upstream.branch);
+                // Without the remote the branch is as good as before.
+                let _ = git.fetch(Some(&upstream.remote), Some(&spec), false);
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    async fn ask_branch_name(&mut self, current: Option<String>) -> Step<String> {
+        let refs = self.refs().await?;
+        let branches = refs.into_iter().filter(|item| item.kind == Kind::Branch);
+        let taken: Vec<_> = branches.map(|item| item.name).collect();
+        let rules = self.app(|app, _, _| app.branch_rules())?;
+        let value = current.unwrap_or_else(|| rules.proposal(&taken));
+        let units = |text: &str| text.encode_utf16().count();
+        let selection =
+            (value.starts_with(&rules.prefix)).then(|| [units(&rules.prefix), units(&value)]);
+        let space = rules.space.clone();
+        let check: quick_input::Check = Box::new(move |name| rules.check(name, &taken));
+        let prompt = "Please provide a new branch name";
+        let name = self.input_from(prompt, "Branch name".into(), value, selection, Some(check));
+        let name = sanitize(&name.await?, &space);
+        if name.is_empty() {
+            return Err(Stop::Quiet);
+        }
+        Ok(name)
+    }
+
+    /// Create a branch and check it out. Typed text is a name already.
+    pub(super) async fn new_branch(&mut self, typed: Option<String>, from: &str) -> Step {
+        let name = match typed.filter(|name| !name.is_empty()) {
+            Some(name) => {
+                let space = self.app(|app, _, _| app.branch_rules().space)?;
+                sanitize(&name, &space)
+            }
+            None => self.ask_branch_name(None).await?,
+        };
+        let from = from.to_owned();
+        self.wrote_files |= from != "HEAD";
+        self.git(move |git| git.create_branch(&name, &from)).await
+    }
+
+    async fn new_branch_from(&mut self, typed: Option<String>) -> Step {
+        let (look, refs) = (self.look()?, self.refs().await?);
+        let commit = self.app(|app, _, _| app.git.head().to_owned())?;
+        let mut rows = vec![host::PickItem {
+            handle: refs.len(),
+            label: "HEAD".into(),
+            description: Some(look.short(&commit).to_owned()),
+            always_show: true,
+            ..Default::default()
+        }];
+        rows.extend(look.rows(&refs, &ALL, |item| !item.is_remote_head()));
+        let placeholder = "Select a ref to create the branch from";
+        let (row, _) = self.choose(placeholder, rows).await?;
+        let from = refs.get(row).map_or("HEAD", |item| item.name.as_str());
+        self.new_branch(typed, from).await
+    }
+
+    async fn rename_branch(&mut self) -> Step {
+        let current = self.current()?;
+        let name = self.ask_branch_name(current).await?;
+        let new = name.clone();
+        let done = self.git(move |git| git.rename_branch(&new)).await;
+        match done {
+            Err(Stop::Failed(error)) if error.reason == Reason::NameTaken => {
+                let text = format!("A branch named \"{name}\" already exists");
+                Err(Stop::Say("error", text))
+            }
+            done => done,
+        }
+    }
+
+    async fn delete_branch(&mut self, name: Option<String>) -> Step {
+        let name = match name {
+            Some(name) => name,
+            None => {
+                let placeholder = "Select a branch to delete";
+                self.choose_other(placeholder, &[Kind::Branch]).await?.name
+            }
+        };
+        let branch = name.clone();
+        let done = self.git(move |git| git.delete_branch(&branch, false)).await;
+        match done {
+            Err(Stop::Failed(error)) if error.reason == Reason::NotMerged => {}
+            done => return done,
+        }
+        let text = format!("The branch \"{name}\" is not fully merged. Delete anyway?");
+        self.ask(&text, &["Delete Branch"]).await?;
+        self.git(move |git| git.delete_branch(&name, true)).await
+    }
+
+    async fn delete_remote_branch(&mut self) -> Step {
+        let placeholder = "Select a remote branch to delete";
+        let item = self.choose_other(placeholder, &[Kind::Remote]).await?;
+        let Some((remote, name)) = item.remote() else {
+            return Ok(());
+        };
+        let full = format!("refs/heads/{name}");
+        self.delete_on_remote("branch", remote, name, full).await
+    }
+
+    /// Others can have nothing else that keeps these commits.
+    pub(super) async fn delete_on_remote(
         &mut self,
-        branches: Branches,
-        name: String,
-        create: bool,
+        what: &str,
+        remote: &str,
+        name: &str,
+        full: String,
+    ) -> Step {
+        let text = format!(
+            "Are you sure you want to delete the {what} \"{name}\" of the remote \"{remote}\"?\n\nThis deletes it for everybody who uses this remote."
+        );
+        let button = if what == "tag" {
+            "Delete Tag"
+        } else {
+            "Delete Branch"
+        };
+        self.ask(&text, &[button]).await?;
+        let remote = remote.to_owned();
+        self.git(move |git| git.delete_remote_ref(&remote, &full))
+            .await
+    }
+
+    async fn merge(&mut self) -> Step {
+        let placeholder = "Select a branch or tag to merge from";
+        let item = self.choose_other(placeholder, &ALL).await?;
+        let sign = self.is_on("enableCommitSigning")?;
+        self.wrote_files = true;
+        self.git(move |git| git.merge(&item.name, sign)).await
+    }
+
+    async fn rebase(&mut self) -> Step {
+        let (look, refs) = (self.look()?, self.refs().await?);
+        let current = self.current()?;
+        let own = |item: &Ref| is_current(item, &refs, current.as_deref());
+        let upstream = |item: &Ref| item.kind == Kind::Remote && own(item);
+        let mut rows = vec![];
+        if let Some(ix) = refs.iter().position(upstream) {
+            rows.push(host::PickItem {
+                description: Some("(upstream)".into()),
+                ..look.row(ix, &refs[ix])
+            });
+        }
+        rows.extend(look.rows(&refs, &[Kind::Branch, Kind::Remote], |item| {
+            !item.is_remote_head() && !own(item)
+        }));
+        let placeholder = "Select a branch to rebase onto";
+        let (row, _) = self.choose(placeholder, rows).await?;
+        let onto = refs[row].name.clone();
+        self.wrote_files = true;
+        self.git(move |git| git.rebase(&onto)).await
+    }
+
+    /// Going back throws away what somebody has done about conflicts.
+    async fn abort(&mut self, what: &'static str) -> Step {
+        let progress = self.app(|app, _, _| app.git.progress.clone())?;
+        let waits = match what {
+            "merge" => progress.merging,
+            "rebase" => progress.rebasing.is_some(),
+            _ => progress.picking,
+        };
+        if !waits {
+            return Stop::info(format!("No {what} in progress."));
+        }
+        let text = format!(
+            "Are you sure you want to abort the {what}?\n\nThis also discards what you have changed since it stopped."
+        );
+        let button = match what {
+            "merge" => "Abort Merge",
+            "rebase" => "Abort Rebase",
+            _ => "Abort Cherry Pick",
+        };
+        self.ask(&text, &[button]).await?;
+        self.wrote_files = true;
+        self.git(move |git| git.abort(what)).await
+    }
+
+    async fn cherry_pick(&mut self, commit: Option<String>) -> Step {
+        let commit = match commit {
+            Some(commit) => commit,
+            None => {
+                let prompt = "Please provide the commit hash";
+                self.input(prompt, "Commit Hash".into()).await?
+            }
+        };
+        let commit = commit.trim().to_owned();
+        if commit.is_empty() {
+            return Ok(());
+        }
+        self.wrote_files = true;
+        self.git(move |git| git.cherry_pick(&commit)).await
+    }
+
+    async fn create_tag(&mut self) -> Step {
+        let prompt = "Please provide a tag name";
+        let name = self.input(prompt, "Tag name".into()).await?;
+        if name.is_empty() {
+            return Ok(());
+        }
+        let prompt = "Please provide a message to annotate the tag";
+        let message = self.input(prompt, "Message".into()).await?;
+        let name = sanitize(&name, "-");
+        self.git(move |git| git.create_tag(&name, &message)).await
+    }
+
+    async fn delete_tag(&mut self) -> Step {
+        let (look, refs) = (self.look()?, self.refs().await?);
+        let placeholder = "Select a tag to delete";
+        let mut rows = look.rows(&refs, &[Kind::Tag], |_| true);
+        if rows.is_empty() {
+            let text = "This repository has no tags.".into();
+            return self.nothing(placeholder, text).await;
+        }
+        // All of them are tags.
+        rows.iter_mut().for_each(|row| row.group = None);
+        let (row, _) = self.choose(placeholder, rows).await?;
+        let name = refs[row].name.clone();
+        self.git(move |git| git.delete_tag(&name)).await
+    }
+
+    async fn run_named(&mut self, id: &str, text: Option<String>) -> Step {
+        let name = id.strip_prefix("git.").unwrap_or(id);
+        match name {
+            "checkout" | "checkoutDetached" => {
+                let detached = name == "checkoutDetached";
+                let Some(target) = text else {
+                    return self.checkout(detached).await;
+                };
+                self.wrote_files = true;
+                let how: &[&str] = if detached { &["--detach"] } else { &[] };
+                self.switch(target, how).await
+            }
+            "branch" => self.new_branch(None, "HEAD").await,
+            "branchFrom" => self.new_branch_from(None).await,
+            "renameBranch" => self.rename_branch().await,
+            "deleteBranch" => self.delete_branch(text).await,
+            "deleteRemoteBranch" => self.delete_remote_branch().await,
+            "merge" => self.merge().await,
+            "mergeAbort" => self.abort("merge").await,
+            "rebase" => self.rebase().await,
+            "rebaseAbort" => self.abort("rebase").await,
+            "cherryPick" => self.cherry_pick(text).await,
+            "cherryPickAbort" => self.abort("cherry-pick").await,
+            "createTag" => self.create_tag().await,
+            "deleteTag" => self.delete_tag().await,
+            _ if name.starts_with("stash") => self.stash_command(name).await,
+            _ => self.remote_command(name).await,
+        }
+    }
+}
+
+impl Workbench {
+    /// Some extensions name a branch or a commit.
+    pub(super) fn branch_command(
+        &mut self,
+        id: &str,
+        text: Option<String>,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.git_update.is_some()
-            || self.git_commit.running
-            || !self.require_trust(cx)
-            || name.is_empty()
-            || (!create && name == branches.current)
-        {
-            return;
+        let id = id.to_owned();
+        self.git_flow(w, cx, async move |flow| flow.run_named(&id, text).await);
+    }
+
+    fn branch_rules(&self) -> Rules {
+        let text = |key| self.git_setting(key).as_str().map(str::to_owned);
+        let words = self.git_setting("branchRandomName.dictionary").as_array();
+        let words = words.filter(|_| self.git_setting_on("branchRandomName.enable"));
+        Rules {
+            prefix: text("branchPrefix").unwrap_or_default(),
+            space: text("branchWhitespaceChar").unwrap_or_else(|| "-".into()),
+            pattern: text("branchValidationRegex").unwrap_or_default(),
+            words: (words.into_iter().flatten())
+                .filter_map(|word| word.as_str().map(str::to_owned))
+                .collect(),
         }
-        if name.len() > 1024 || name.contains(char::is_control) || name.starts_with('-') {
-            return self.message("warn", "Invalid branch name.", cx);
-        }
-        let action = if create {
-            "Create and switch to"
-        } else {
-            "Switch to"
-        };
-        let title = format!("{action} {name}?");
-        let details = format!(
-            "{}\n\nCurrent branch    {}\n\nThis updates the entire worktree. Git may run hooks and filters. Unsaved edits stay in the editor.",
-            branches.root.display(),
-            branches.current
-        );
-        let prompt = w.prompt(
-            PromptLevel::Warning,
-            &title,
-            Some(&details),
-            &[
-                if create {
-                    "Create and Switch"
-                } else {
-                    "Switch"
-                },
-                "Cancel",
-            ],
-            cx,
-        );
-        self.git_update = Some(branches.root.clone());
-        self.git_task = None;
-        let root = self.git_root().to_owned();
-        cx.spawn_in(w, async move |this, cx| {
-            let approved = matches!(prompt.await, Ok(0));
-            let ready = this.update(cx, |app, cx| {
-                if !approved || !app.require_trust(cx) {
-                    app.git_update = None;
-                    cx.notify();
-                    return false;
-                }
-                true
-            });
-            if !matches!(ready, Ok(true)) {
-                return;
+    }
+
+    /// Whether such a command can do something now.
+    pub(super) fn branch_command_fits(&self, id: &str) -> bool {
+        let progress = &self.git.progress;
+        match id {
+            "git.mergeAbort" => progress.merging,
+            "git.rebaseAbort" => progress.rebasing.is_some(),
+            "git.cherryPickAbort" => progress.picking,
+            "git.pushForce" | "git.pushToForce" | "git.pushWithTagsForce" => {
+                self.git_setting_on("allowForcePush")
             }
-            let (result, git) = cx
-                .background_spawn(async move {
-                    let result = branches.switch(&name, create);
-                    (result, Repository::load(&root))
-                })
-                .await;
-            let _ = this.update(cx, |app, cx| {
-                app.git_update = None;
-                app.git_task = None;
-                app.git_diff = None;
-                app.git = git;
-                app.look_at_graph(cx);
-                app.sync_blame(true, cx);
-                app.workspace.refresh();
-                match result {
-                    Ok(()) => app.message("info", format!("Switched to {}.", app.git.branch), cx),
-                    Err(e) => app.message("error", format!("{e:#}"), cx),
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-        cx.notify();
+            _ => true,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_setting_names_what_a_checkout_offers() {
+        assert_eq!(checkout_kinds(&Value::Null), ALL);
+        assert_eq!(checkout_kinds(&json!([])), ALL);
+        assert_eq!(checkout_kinds(&json!("all")), ALL);
+        assert_eq!(checkout_kinds(&json!("tags")), [Kind::Tag]);
+        let own = json!(["remote", "x", "local"]);
+        assert_eq!(checkout_kinds(&own), [Kind::Remote, Kind::Branch]);
+    }
+
+    #[test]
+    fn the_current_branch_and_its_upstream_are_known() {
+        let new = |kind, name: &str, upstream: &str| Ref {
+            kind,
+            name: name.into(),
+            commit: "a".into(),
+            author: String::new(),
+            subject: String::new(),
+            time: 0,
+            upstream: upstream.into(),
+            apart: None,
+        };
+        let refs = [
+            new(Kind::Branch, "main", "refs/remotes/origin/main"),
+            new(Kind::Remote, "origin/main", ""),
+            new(Kind::Remote, "origin/topic", ""),
+            new(Kind::Tag, "main", ""),
+        ];
+        let current = |name| refs.each_ref().map(|item| is_current(item, &refs, name));
+        assert_eq!(current(Some("main")), [true, true, false, false]);
+        assert_eq!(current(None), [false; 4]);
+        assert_eq!(follower(&refs[1], &refs), Some(&refs[0]));
+        assert_eq!(follower(&refs[2], &refs), None);
     }
 }

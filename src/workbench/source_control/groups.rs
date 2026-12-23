@@ -125,7 +125,7 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use repository::actions::fixture::run;
+    use repository::fixture::run;
 
     #[test]
     fn untracked_files_go_where_the_setting_says() {

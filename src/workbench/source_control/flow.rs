@@ -81,23 +81,38 @@ impl Flow {
 
     /// Ask for a text at the top of the window.
     pub async fn input(&mut self, prompt: &str, placeholder: String) -> Step<String> {
-        let options = host::PickOptions {
+        self.input_from(prompt, placeholder, String::new(), None, None)
+            .await
+    }
+
+    /// The same with a text to start from, of which a part is selected.
+    pub async fn input_from(
+        &mut self,
+        prompt: &str,
+        placeholder: String,
+        value: String,
+        selection: Option<[usize; 2]>,
+        check: Option<quick_input::Check>,
+    ) -> Step<String> {
+        let mut state = quick_input::State::new(host::PickOptions {
             prompt: Some(prompt.to_owned()),
             ignore_focus_out: true,
+            selection,
             ..Default::default()
-        };
-        let value = self.ask_above(placeholder, None, options).await?;
+        });
+        state.check = check;
+        let value = self.ask_above(placeholder, value, None, state).await?;
         Ok(value.as_str().unwrap_or_default().to_owned())
     }
 
     async fn ask_above(
         &mut self,
         placeholder: String,
+        value: String,
         items: Option<Vec<host::PickItem>>,
-        options: host::PickOptions,
+        mut state: quick_input::State,
     ) -> Step<Value> {
         let (answer, receiver) = async_channel::bounded(1);
-        let mut state = quick_input::State::new(options);
         state.answer = Some(answer);
         let picker = Picker::Extension {
             request_id: 0,
@@ -107,7 +122,7 @@ impl Flow {
             checked: None,
             input: Box::new(state),
         };
-        self.app(|app, w, cx| app.open_extension_input(picker, None, w, cx))?;
+        self.app(|app, w, cx| app.open_extension_input(picker, Some(value), w, cx))?;
         // Escape closes the channel.
         receiver.recv().await.map_err(|_| Stop::Quiet)
     }
@@ -122,10 +137,32 @@ impl Flow {
                 label: label.clone(),
                 ..Default::default()
             });
-        let items = Some(items.collect());
-        let value = self.ask_above(placeholder, items, Default::default());
-        let index = value.await?.as_u64().ok_or(Stop::Quiet)?;
-        Ok(index as usize)
+        Ok(self.choose(&placeholder, items.collect()).await?.0)
+    }
+
+    /// The same for rows with pictures and details. The handle of a row comes
+    /// back, and what somebody has typed to find it.
+    pub async fn choose(
+        &mut self,
+        placeholder: &str,
+        rows: Vec<host::PickItem>,
+    ) -> Step<(usize, String)> {
+        let state = quick_input::State::new(Default::default());
+        let value = self.ask_above(placeholder.into(), String::new(), Some(rows), state);
+        let value = value.await?;
+        let row = value[0].as_u64().ok_or(Stop::Quiet)? as usize;
+        Ok((row, value[1].as_str().unwrap_or_default().to_owned()))
+    }
+
+    /// An empty list says why there is nothing to choose.
+    pub async fn nothing<T>(&mut self, placeholder: &str, text: String) -> Step<T> {
+        let row = host::PickItem {
+            label: text,
+            glyph: Some(icons::INFO),
+            ..Default::default()
+        };
+        self.choose(placeholder, vec![row]).await?;
+        Err(Stop::Quiet)
     }
 
     pub async fn pause(&self, time: Duration) {
@@ -173,6 +210,7 @@ impl Flow {
             app.send(json!({"type":"gitUpdated"}));
             app.refresh_git_gutters(cx);
             app.sync_blame(true, cx);
+            app.look_at_graph(cx);
             app.refresh_timeline(false, cx);
             if wrote_files {
                 app.workspace.refresh();

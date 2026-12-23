@@ -885,6 +885,9 @@ pub struct Formatters {
 #[derive(Debug, Default, Deserialize)]
 pub struct PickItem {
     pub handle: usize,
+    /// The picture of a row that the app itself offers.
+    #[serde(skip)]
+    pub glyph: Option<&'static [u8]>,
     #[serde(default)]
     pub picked: bool,
     pub label: String,
@@ -2026,6 +2029,8 @@ pub enum Event {
         id: String,
         #[serde(default)]
         arg: Value,
+        /// A branch or a commit, for commands of Git.
+        text: Option<String>,
     },
     EditorViewCommand {
         request_id: u64,

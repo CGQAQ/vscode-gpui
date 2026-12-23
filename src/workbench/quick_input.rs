@@ -20,6 +20,28 @@ pub(super) struct State {
     timer: Option<Task<()>>,
 }
 
+/// Rows of the app itself name each group once, at its first row, and keep
+/// their order. Those that are always there move to the end as soon as somebody
+/// types. In a list without groups, the best match comes first instead.
+pub(super) fn arrange(list: &mut [picker::Choice], items: &[host::PickItem], typed: bool) {
+    let item = |choice: &picker::Choice| items.iter().find(|item| item.handle == choice.index);
+    if typed && items.iter().all(|item| item.group.is_none()) {
+        return;
+    }
+    if typed {
+        list.sort_by_key(|choice| item(choice).is_some_and(|item| item.always_show));
+    }
+    let mut last = None;
+    for (ix, choice) in list.iter_mut().enumerate() {
+        choice.score = 0;
+        let group = item(choice).and_then(|item| item.group.as_deref());
+        if ix > 0 && group != last || ix == 0 && group.is_some() {
+            choice.group = Some(group.unwrap_or_default().to_owned().into());
+        }
+        last = group;
+    }
+}
+
 impl State {
     pub fn new(mut options: host::PickOptions) -> Self {
         Self {
@@ -320,6 +342,59 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn rows_keep_their_order_only_in_groups() {
+        let item = |handle, group: Option<&str>, always_show| host::PickItem {
+            handle,
+            group: group.map(str::to_owned),
+            always_show,
+            ..Default::default()
+        };
+        let choice = |(index, score)| picker::Choice {
+            index,
+            score,
+            ..Default::default()
+        };
+        let list = || [(0, 9), (1, 5), (2, 7), (3, 1)].map(choice).to_vec();
+        let shown = |list: Vec<picker::Choice>| {
+            let row = |row: &picker::Choice| {
+                let group = row.group.as_ref().map(|group| group.to_string());
+                (row.index, row.score, group)
+            };
+            list.iter().map(row).collect::<Vec<_>>()
+        };
+        let (a, b) = (Some("a"), Some("b"));
+        let items = [
+            item(0, None, true),
+            item(1, a, false),
+            item(2, a, false),
+            item(3, b, false),
+        ];
+        let name = |name: &str| Some(name.to_owned());
+        let mut rows = list();
+        arrange(&mut rows, &items, false);
+        let all = [
+            (0, 0, None),
+            (1, 0, name("a")),
+            (2, 0, None),
+            (3, 0, name("b")),
+        ];
+        assert_eq!(shown(rows), all);
+        let mut rows = list();
+        arrange(&mut rows, &items, true);
+        let all = [
+            (1, 0, name("a")),
+            (2, 0, None),
+            (3, 0, name("b")),
+            (0, 0, name("")),
+        ];
+        assert_eq!(shown(rows), all);
+        let items = [0, 1, 2, 3].map(|handle| item(handle, None, false));
+        let mut rows = list();
+        arrange(&mut rows, &items, true);
+        assert_eq!(shown(rows)[1], (1, 5, None));
+    }
+
     #[test]
     fn utf16_selection_is_bounded_and_normalized() {
         assert_eq!(selection("a🌍b", Some([1, 3])), 1..5);

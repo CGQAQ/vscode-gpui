@@ -2127,8 +2127,9 @@ impl Workbench {
     fn overlay(&self, picker: &Picker, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
         let live = self.live_input();
-        let tall = matches!(picker, Picker::Extension { items: Some(items), .. }
-            if items.iter().any(|item| item.detail.is_some() || item.group.is_some()));
+        let tall = matches!(picker, Picker::Extension { items: Some(items), input, .. }
+            if items.iter().any(|item| item.detail.is_some()
+                || item.group.is_some() && input.answer.is_none()));
         let row_height = if tall { 43. } else { 25. };
         let height = self.choices.len().min(if tall { 8 } else { 12 }) as f32 * row_height;
         let mut picker_view = col()
@@ -2297,7 +2298,11 @@ impl Workbench {
                                 };
                                 let subtitle = item
                                     .map(|item| {
-                                        [item.group.as_deref(), item.detail.as_deref()]
+                                        // Rows of the app name a group only once.
+                                        let own = this.picker.as_ref().and_then(Picker::input);
+                                        let own = own.is_some_and(|input| input.answer.is_some());
+                                        let group = item.group.as_deref().filter(|_| !own);
+                                        [group, item.detail.as_deref()]
                                             .into_iter()
                                             .flatten()
                                             .collect::<Vec<_>>()
@@ -2425,8 +2430,7 @@ impl Workbench {
             );
         } else if !matches!(
             picker,
-            Picker::NewBranch(_)
-                | Picker::NewExtensionProfile(_)
+            Picker::NewExtensionProfile(_)
                 | Picker::Breakpoint(_)
                 | Picker::Debug(_)
                 | Picker::Extension { items: None, .. }
@@ -2435,7 +2439,6 @@ impl Workbench {
             && !matches!(picker, Picker::SnippetFiles(menu) if menu.is_input())
         {
             let message = match picker {
-                Picker::Branches { list: None, .. } => "Reading local branches…",
                 Picker::WorkspaceSymbols {
                     state: symbols::Search::Loading { .. },
                     ..

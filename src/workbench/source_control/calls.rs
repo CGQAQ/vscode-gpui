@@ -3,12 +3,15 @@
 use super::*;
 
 pub(in crate::workbench) fn handles(id: &str) -> bool {
-    commits::handles(id) || staging::handles(id)
+    branches::handles(id) || commits::handles(id) || staging::handles(id)
 }
 
 /// The file or folder that a call names.
 fn place(arg: &Value) -> Option<PathBuf> {
     let arg = arg.get(0).unwrap_or(arg);
+    if let Some(path) = arg.as_str() {
+        return Some(path.into());
+    }
     let named = [arg, &arg["resourceUri"], &arg["rootUri"]];
     let path = named.iter().find_map(|uri| uri["fsPath"].as_str())?;
     Some(path.into())
@@ -20,6 +23,7 @@ impl Workbench {
         request: u64,
         id: String,
         arg: &Value,
+        text: Option<String>,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -32,7 +36,7 @@ impl Workbench {
                     }
                     let (sender, receiver) = async_channel::bounded::<()>(1);
                     app.git_folders.caller = Some(sender);
-                    let ok = app.run_git_call(&id, path.as_deref(), w, cx);
+                    let ok = app.run_git_call(&id, path.as_deref(), text.clone(), w, cx);
                     app.git_folders.caller = None;
                     Some((ok, receiver))
                 });
@@ -57,6 +61,7 @@ impl Workbench {
         &mut self,
         id: &str,
         path: Option<&Path>,
+        text: Option<String>,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
@@ -77,7 +82,10 @@ impl Workbench {
                 return true;
             }
         }
-        self.git_command(id, w, cx);
+        match text {
+            Some(text) if branches::handles(id) => self.branch_command(id, Some(text), w, cx),
+            _ => self.git_command(id, w, cx),
+        }
         true
     }
 }
@@ -95,6 +103,7 @@ fn calls_name_a_file_or_a_repository() {
     ] {
         assert_eq!(place(arg), Some("/a".into()), "{arg}");
     }
+    assert_eq!(place(&json!("/a")), Some("/a".into()));
     assert_eq!(place(&Value::Null), None);
     assert_eq!(place(&json!({"command": "x"})), None);
 }

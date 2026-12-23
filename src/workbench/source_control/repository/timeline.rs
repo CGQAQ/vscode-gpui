@@ -181,6 +181,28 @@ impl Revision {
         }
     }
 
+    /// One file of a commit, and how it was in another one.
+    pub(super) fn of_file(
+        repo: &Path,
+        path: PathBuf,
+        hash: &str,
+        parent: Option<&str>,
+        time: i64,
+    ) -> Self {
+        let relative: Arc<Path> = path.into();
+        Self {
+            repo: repo.into(),
+            previous: relative.clone(),
+            relative,
+            hash: hash.into(),
+            parent: parent.map(str::to_owned),
+            timestamp: time * 1000,
+            date: String::new(),
+            author: String::new(),
+            subject: String::new(),
+        }
+    }
+
     pub(in crate::workbench) fn paths(&self) -> (PathBuf, PathBuf) {
         (
             self.repo.join(&*self.previous),

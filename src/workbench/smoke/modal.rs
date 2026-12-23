@@ -314,23 +314,6 @@ pub(super) fn install_for(cx: &mut App, port: Option<u16>) {
                 assert_eq!(buttons[1], PromptButton::new("Revert"));
                 usize::from(n != 0)
             }
-            (None, n) if std::env::var_os("CODE_GPUI_GIT_ACTIONS_PROBE").is_some() => {
-                let label = ["Fetch", "Fetch", "Pull", "Push", "Stash", "Apply Stash"][n];
-                assert_eq!(text, format!("Git: {label}?"));
-                let body = detail.unwrap();
-                assert!(body.lines().next().unwrap().ends_with("first"));
-                assert!(body.contains("Branch  main"));
-                if n < 4 {
-                    assert!(
-                        body.lines().any(
-                            |line| line.starts_with("Endpoint  ") && line.ends_with("bare.git")
-                        )
-                    );
-                }
-                assert!(buttons[0].is_cancel());
-                assert_eq!(buttons[1], PromptButton::new(label));
-                usize::from(n != 0)
-            }
             (None, n) if std::env::var_os("CODE_GPUI_PROXY_AUTH_PROBE").is_some() => {
                 assert!(detail.is_some_and(|body| body.starts_with(
                     "Proxy https://relay.invalid:8443\nConnection to https://service.invalid\n"

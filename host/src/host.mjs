@@ -629,7 +629,9 @@ async function execute(id, args = [], current) {
     const field = value => ['outputPath', 'resourceUri', 'rootUri'].find(name => revive(value?.[name]));
     const inside = value => field(value) ? { ...value, [field(value)]: plain(value[field(value)]) } : plain(value);
     const arg = Array.isArray(args[0]) ? args[0].map(inside) : inside(args[0]);
-    const { ok } = await request({ type: 'nativeCommand', id, arg });
+    // Commands of Git take a repository first, and then a branch or a commit.
+    const text = id.startsWith('git.') ? args.slice(1).find(value => typeof value === 'string') : undefined;
+    const { ok } = await request({ type: 'nativeCommand', id, arg, text });
     const uris = [args[0]].flat().map(revive).filter(Boolean);
     if (!ok && uris.length) throw new Error('Cannot run ' + id + ' for ' + uris.map(uri => uri.toString(true)).join(', '));
     return;

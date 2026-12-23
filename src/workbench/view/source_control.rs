@@ -4,6 +4,7 @@ mod graph;
 mod list;
 mod providers;
 mod repositories;
+mod submenus;
 use super::*;
 use crate::workbench::source_control::{Change, changes::Key};
 use gpui_kit::component::input::{Textarea, TextareaState};
@@ -35,19 +36,8 @@ impl Workbench {
                 }
                 menu = menu
                     .submenu("Commit", app.commit_menu())
-                    .submenu("Changes", app.all_changes_menu())
-                    .separator();
-                menu.menu("Fetch…", Box::new(Cmd("git.fetch")))
-                    .menu("Pull (Fast-Forward Only)…", Box::new(Cmd("git.pull")))
-                    .menu("Push…", Box::new(Cmd("git.push")))
-                    .separator()
-                    .menu("Stash…", Box::new(Cmd("git.stash")))
-                    .menu(
-                        "Stash (Include Untracked)…",
-                        Box::new(Cmd("git.stashIncludeUntracked")),
-                    )
-                    .menu("Apply Stash…", Box::new(Cmd("git.stashApply")))
-                    .show(w.mouse_position(), w, cx);
+                    .submenu("Changes", app.all_changes_menu());
+                app.add_branch_menus(menu).show(w.mouse_position(), w, cx);
             }))
     }
 

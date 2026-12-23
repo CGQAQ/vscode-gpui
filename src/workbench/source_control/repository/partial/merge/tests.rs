@@ -1,4 +1,4 @@
-use super::super::super::actions::fixture::run;
+use super::super::super::fixture::run;
 use super::*;
 
 fn sample(style: &str) -> (tempfile::TempDir, PathBuf, MergeReview) {

@@ -306,13 +306,11 @@ impl Workbench {
                     | Picker::Repositories(_)
                     | Picker::ActiveRepository(_)
                     | Picker::GraphNames(_)
-                    | Picker::GitStashes(_)
                     | Picker::Versions(_)
                     | Picker::ExtensionProfiles(_)
                     | Picker::Installed(_)
                     | Picker::Places(_)
                     | Picker::NewExtensionProfile(_)
-                    | Picker::Branches { .. }
             )
         ) {
             self.dismiss(w, cx);

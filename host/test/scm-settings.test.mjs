@@ -59,6 +59,13 @@ test('settings of Git have the defaults of its extension', async t => {
     alwaysSignOff: false, requireGitUserConfig: true, allowNoVerifyCommit: false, confirmNoVerifyCommit: true,
     confirmEmptyCommits: true, 'diagnosticsCommitHook.enabled': false, 'diagnosticsCommitHook.sources': { '*': 'error' },
     inputValidation: false, inputValidationLength: 72, inputValidationSubjectLength: 50, discardUntrackedChangesToTrash: true,
+    checkoutType: ['local', 'remote', 'tags'], branchSortOrder: 'committerdate', showReferenceDetails: true,
+    commitShortHashLength: 7, pullBeforeCheckout: false, branchPrefix: '', branchValidationRegex: '', branchWhitespaceChar: '-',
+    'branchRandomName.enable': false, 'branchRandomName.dictionary': ['adjectives', 'animals'], pruneOnFetch: false,
+    fetchOnPull: false, pullTags: true, replaceTagsWhenPull: false, autoStash: false, ignoreRebaseWarning: false,
+    rebaseWhenSync: false, followTagsWhenSync: false, showPushSuccessNotification: false, allowForcePush: false,
+    confirmForcePush: true, useForcePushWithLease: true, useForcePushIfIncludes: true, promptToSaveFilesBeforeStash: 'always',
+    useCommitInputAsStashMessage: false,
   };
   const p = project(t);
   writeFileSync(join(p.dir, 'names.json'), JSON.stringify(Object.keys(expected)));
@@ -77,6 +84,7 @@ test('commands of Git learn the file or the repository that they are for', async
     const uri = v.Uri.file('/work/a.txt');
     for (const arg of [uri, [uri], { resourceUri: uri }, { rootUri: uri }]) await v.commands.executeCommand('git.stage', arg);
     await v.commands.executeCommand('git.commit');
+    await v.commands.executeCommand('git.checkout', { rootUri: uri }, 'topic');
   });
   const file = arg => (arg?.resourceUri ?? arg?.rootUri ?? arg?.[0] ?? arg)?.fsPath?.replaceAll('\\', '/');
   for (let count = 0; count < 4; count++) {
@@ -85,8 +93,11 @@ test('commands of Git learn the file or the repository that they are for', async
     h.result(request, null);
   }
   const request = await h.next('nativeCommand');
-  assert.deepEqual([request.id, request.arg], ['git.commit', undefined]);
+  assert.deepEqual([request.id, request.arg, request.text], ['git.commit', undefined, undefined]);
   h.result(request, null);
+  const checkout = await h.next('nativeCommand');
+  assert.deepEqual([checkout.id, file(checkout.arg), checkout.text], ['git.checkout', '/work/a.txt', 'topic']);
+  h.result(checkout, null);
   await h.stop();
 });
 
@@ -97,6 +108,14 @@ const commands = {
       'commit', 'commitStaged', 'commitAll', 'commitEmpty', 'commitAmend', 'commitSigned', 'commitStagedAmendNoVerify',
       'undoCommit', 'restoreCommitTemplate', 'diff.stageHunk', 'diff.stageSelection'].map(id => 'git.' + id),
   ],
+  'Git for branches, remotes and stashes': [
+    'checkout', 'checkoutDetached', 'branch', 'branchFrom', 'renameBranch', 'deleteBranch', 'deleteRemoteBranch', 'merge',
+    'mergeAbort', 'rebase', 'rebaseAbort', 'cherryPick', 'cherryPickAbort', 'createTag', 'deleteTag', 'deleteRemoteTag',
+    'addRemote', 'removeRemote', 'fetch', 'fetchPrune', 'fetchAll', 'pull', 'pullRebase', 'pullFrom', 'push', 'pushForce',
+    'pushTo', 'pushToForce', 'pushTags', 'pushWithTags', 'pushWithTagsForce', 'sync', 'syncRebase', 'publish', 'stash',
+    'stashStaged', 'stashIncludeUntracked', 'stashPop', 'stashPopLatest', 'stashApply', 'stashApplyLatest', 'stashDrop',
+    'stashDropAll', 'stashView',
+  ].map(id => 'git.' + id),
   'the comparison below changed lines': [
     'editor.action.dirtydiff.next', 'editor.action.dirtydiff.previous', 'closeQuickDiff', 'toggleQuickDiffWidgetFocus',
   ],

@@ -195,11 +195,12 @@ impl Workbench {
                 .gap(px(4.))
                 .child(glyph("git-branch", icons::GIT_BRANCH, 14.))
                 .child(div().max_w(px(225.)).truncate().child(label));
+            let tip = format!("{}, Checkout Branch/Tag...", self.git.branch);
             let press = run(|app, w, cx| app.git_command("git.checkout", w, cx));
             status = status.child(
                 items
                     .add("branch", item, press, cx)
-                    .tooltip(|w, cx| Tooltip::new("Switch Branch").build(w, cx)),
+                    .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx)),
             );
         }
         status = self.scm_status_bar(status, &items, cx);

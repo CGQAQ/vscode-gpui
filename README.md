@@ -948,7 +948,7 @@ When a provider offers comparisons, hover over a resource or right-click it and 
 
 In a multi-folder workspace, Source Control lists every folder that is in Git and shows the repository of the file in the editor. Click another one in the list or run **Git: Select Repository…**. The [guide to repositories](docs/repositories.md) tells how to sort the list and how to keep one repository. Each repository keeps its own message until you commit it, also when you open the folder again.
 
-Click the branch in the status bar or run **Git: Checkout to…** to see local branches. Choose **Create new branch…** to start from the current HEAD. Review the repository and destination before confirming. The switch covers the entire checkout, including when you opened a subfolder. Git can run configured hooks and filters. The editor keeps unsaved buffers and reports disk conflicts.
+Click the branch in the status bar or run **Git: Checkout to…** to see branches and tags. Type a new name and press **Enter** to create a branch. If the checkout would overwrite your changes, a question offers to stash them, to take them along or to discard them. The [guide to branches](docs/branches.md) also covers merging, rebasing and tags.
 
 Press **⌃⇧G** to open Source Control. Click an entry under **Staged Changes** to compare HEAD with the Git index. Under **Changes**, the comparison shows the index against the working file, including unsaved text when the file is open. A partially staged file appears in both sections. Use the open-file icon on a row to edit the file. Click a row again to refresh its comparison. Right-click below the list to show folders as a tree or to sort by name or status. The [guide to the list of changes](docs/changes.md) has the keys and settings. Below the changes, the graph shows the commits of your branch and its remote one. The [guide to the graph](docs/graph.md) tells how to look into them and how to choose other branches. Each branch can also [remember its open editors](docs/branch-editors.md).
 
@@ -995,11 +995,11 @@ Review the selected action in **Complete Merge**. Saving rechecks the working fi
 
 ### Sync a branch or save work in a stash
 
-Choose the repository in Source Control. Open the **…** menu or use the Command Palette. Review the exact worktree, branch and remote before confirming. **Git: Fetch** advances the tracking reference for the current branch. **Git: Pull (Fast-Forward Only)** also updates a clean local checkout if the branches have not diverged. **Git: Push** publishes one branch without force or tags. These commands use the configured upstream or the current branch at `origin`.
+Open the **…** menu in Source Control or use the Command Palette. **Git: Pull** brings new commits into the current branch, **Git: Push** sends yours, and **Git: Sync** does both. If the branch is not on the remote yet, a question offers to publish it. Git uses the remotes, the login and the hooks of your computer, but it cannot ask for a password here.
 
-Supported destinations are absolute local repository paths, anonymous HTTPS and SSH as `git` with an already known host. The transfer client runs separately from the checkout. It skips local pre-push hooks, and HTTPS does not use saved Git credentials. Use your normal Git client if the project needs those hooks, custom transport settings or interactive credentials.
+**Git: Stash** puts changes aside. **Git: Pop Latest Stash** brings them back. Commands that delete a stash or replace commits of the remote ask first.
 
-**Git: Stash** saves tracked changes. **Git: Stash (Include Untracked)** also saves new files. Check for sensitive files first. Save dirty editors before changing the checkout. **Git: Apply Stash** restores a selected entry from the latest 100 into a clean checkout, including its staged changes. It keeps the stash even if application conflicts. Creating a stash is limited to 2,048 changes and 128 MiB of reviewed content.
+The [guide to branches, remotes and stashes](docs/branches.md) lists all commands and settings.
 
 ## Review changes
 

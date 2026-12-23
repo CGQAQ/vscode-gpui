@@ -3,7 +3,7 @@
 use super::*;
 use host::{Preference, PreferenceCollection};
 
-fn row(key: &str, title: &str, help: &str, default: Value) -> Preference {
+pub(super) fn row(key: &str, title: &str, help: &str, default: Value) -> Preference {
     Preference {
         key: format!("git.{key}"),
         title: format!("Git · {title}"),
@@ -25,12 +25,12 @@ fn row(key: &str, title: &str, help: &str, default: Value) -> Preference {
     }
 }
 
-fn switch(key: &str, title: &str, help: &str) -> Preference {
+pub(super) fn switch(key: &str, title: &str, help: &str) -> Preference {
     row(key, title, help, json!(is_on_at_first(key)))
 }
 
 /// The first choice is the usual one.
-fn choices(key: &str, title: &str, help: &str, all: &[(&str, &str)]) -> Preference {
+pub(super) fn choices(key: &str, title: &str, help: &str, all: &[(&str, &str)]) -> Preference {
     Preference {
         choices: all.iter().map(|(value, _)| json!(value)).collect(),
         descriptions: all.iter().map(|(_, text)| (*text).into()).collect(),
@@ -51,14 +51,19 @@ fn is_on_at_first(key: &str) -> bool {
     matches!(
         key,
         "confirmEmptyCommits"
+            | "confirmForcePush"
             | "confirmNoVerifyCommit"
             | "confirmSync"
             | "discardUntrackedChangesToTrash"
             | "openDiffOnClick"
+            | "pullTags"
             | "requireGitUserConfig"
             | "showCommitInput"
             | "showInlineOpenFileAction"
+            | "showReferenceDetails"
             | "suggestSmartCommit"
+            | "useForcePushIfIncludes"
+            | "useForcePushWithLease"
     )
 }
 
@@ -239,10 +244,11 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
         ),
     ]
     .into_iter()
+    .chain(branch_settings::preferences())
 }
 
 impl Workbench {
-    fn git_setting(&self, key: &str) -> &Value {
+    pub(super) fn git_setting(&self, key: &str) -> &Value {
         self.git_setting_in(self.git_root(), key)
     }
 
@@ -255,6 +261,10 @@ impl Workbench {
         self.git_setting(key)
             .as_bool()
             .unwrap_or_else(|| is_on_at_first(key))
+    }
+
+    pub(super) fn git_number(&self, key: &str) -> usize {
+        self.git_setting(key).as_u64().unwrap_or_default() as usize
     }
 
     pub(super) fn git_setting_is(&self, key: &str, value: &str) -> bool {
@@ -292,7 +302,7 @@ impl Workbench {
 #[test]
 fn rows_accept_their_own_defaults() {
     let rows = preferences().collect::<Vec<_>>();
-    assert_eq!(rows.len(), 26);
+    assert_eq!(rows.len(), 51);
     for row in rows {
         let fits = row.choices.is_empty() || row.choices.contains(&row.default);
         assert!(fits, "{}", row.key);

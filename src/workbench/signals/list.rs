@@ -51,6 +51,7 @@ impl Workbench {
         let mut items: Vec<_> = rows
             .map(|row| PickItem {
                 handle: row.signal as usize,
+                glyph: None,
                 picked: self.signal_checked(row, way),
                 label: match row.by_user() {
                     true => format!("{} ({})", row.name, self.signal_value(row, way)),

@@ -2265,7 +2265,7 @@ async fn exercise(
         return;
     }
     if std::env::var_os("CODE_GPUI_GIT_ACTIONS_PROBE").is_some() {
-        git_actions_probe::exercise(&view, &root, cx, key).await;
+        git_actions_probe::exercise(handle, &view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_EXPLORER_SELECTION_PROBE").is_some() {

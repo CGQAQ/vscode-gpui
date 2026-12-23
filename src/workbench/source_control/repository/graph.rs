@@ -322,7 +322,7 @@ pub(in crate::workbench) fn revision(
 /// remote one have a commit each that the other lacks.
 #[cfg(any(test, feature = "smoke"))]
 pub(in crate::workbench) fn seed(repo: &Path) {
-    use super::actions::fixture::run_at;
+    use super::fixture::run_at;
     let time = std::cell::Cell::new(1_750_000_000);
     let step = |args: &[&str]| {
         time.set(time.get() + 3600);
@@ -503,7 +503,7 @@ mod tests {
         assert_eq!((before.as_str(), after.as_str()), ("", "one\n"));
 
         // Without a branch the commit itself is the current one.
-        super::super::actions::fixture::run(&repo, &["checkout", "--detach", "v1"]);
+        super::super::fixture::run(&repo, &["checkout", "--detach", "v1"]);
         let refs = Refs::load(&repo)?;
         let head = refs.head.unwrap();
         assert_eq!((head.kind, head.name.len()), (Kind::Commit, 7));

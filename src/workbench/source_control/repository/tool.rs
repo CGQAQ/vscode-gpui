@@ -29,13 +29,23 @@ const MOST: usize = 30_000;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::workbench) enum Reason {
     Authentication,
+    BadName,
     Conflict,
     DirtyWorktree,
     EmptyMessage,
+    /// Another worktree has this branch.
+    InWorktree,
+    LeaseRejected,
     Locked,
+    NameTaken,
     NoName,
     NoUpstream,
+    NotMerged,
+    PickConflict,
+    PickEmpty,
     PushRejected,
+    StashConflict,
+    TagClash,
     Unborn,
     Other,
 }
@@ -48,7 +58,7 @@ pub(in crate::workbench) struct Failure {
     pub stderr: String,
 }
 
-type Done<T = ()> = std::result::Result<T, Failure>;
+pub(super) type Done<T = ()> = std::result::Result<T, Failure>;
 
 fn reason(stderr: &str) -> Reason {
     let has = |text: &str| stderr.contains(text);
@@ -70,7 +80,7 @@ fn reason(stderr: &str) -> Reason {
 }
 
 impl Failure {
-    fn new(stdout: String, stderr: String) -> Self {
+    pub(super) fn new(stdout: String, stderr: String) -> Self {
         Self {
             reason: reason(&stderr),
             stdout,
@@ -78,15 +88,15 @@ impl Failure {
         }
     }
 
-    fn because(mut self, reason: Reason) -> Self {
+    pub(super) fn because(mut self, reason: Reason) -> Self {
         self.reason = reason;
         self
     }
 
     pub fn level(&self) -> &'static str {
         match self.reason {
-            Reason::Conflict => "warn",
-            Reason::EmptyMessage => "info",
+            Reason::Conflict | Reason::PickConflict | Reason::StashConflict => "warn",
+            Reason::EmptyMessage | Reason::PickEmpty => "info",
             _ => "error",
         }
     }
@@ -96,6 +106,17 @@ impl Failure {
             Reason::DirtyWorktree => "Please clean your repository working tree before checkout.",
             Reason::PushRejected => {
                 "Can't push refs to remote. Try running \"Pull\" first to integrate your changes."
+            }
+            Reason::LeaseRejected => {
+                "Can't force push refs to remote. The tip of the remote-tracking branch has been updated since the last checkout. Try running \"Pull\" first to pull the latest changes from the remote branch first."
+            }
+            Reason::BadName => "Invalid branch name",
+            Reason::PickEmpty => "The changes are already present in the current branch.",
+            Reason::PickConflict => {
+                "There were merge conflicts while cherry picking the changes. Resolve the conflicts before committing them."
+            }
+            Reason::StashConflict => {
+                "There are merge conflicts while applying the stash. Please resolve them before committing your changes."
             }
             Reason::Conflict => {
                 "There are merge conflicts. Please resolve them before committing your changes."
@@ -159,13 +180,6 @@ pub(in crate::workbench) struct Last {
     pub message: String,
 }
 
-/// The branch of a remote that the current one follows.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(in crate::workbench) struct Upstream {
-    pub remote: String,
-    pub branch: String,
-}
-
 pub(in crate::workbench) struct Tool {
     top: PathBuf,
     /// The open folder, seen from the top.
@@ -186,6 +200,10 @@ impl Tool {
             anyhow::Ok(Self { top, scope })
         };
         found().map_err(|error| Failure::new(String::new(), format!("{error:#}")))
+    }
+
+    pub(super) fn top(&self) -> &Path {
+        &self.top
     }
 
     fn command(&self) -> Command {
@@ -231,7 +249,12 @@ impl Tool {
         Err(Failure::new(text(output.stdout), text(output.stderr)))
     }
 
-    fn bytes(&self, args: &[&OsStr], input: Option<&[u8]>, editor: bool) -> Done<Vec<u8>> {
+    pub(super) fn bytes(
+        &self,
+        args: &[&OsStr],
+        input: Option<&[u8]>,
+        editor: bool,
+    ) -> Done<Vec<u8>> {
         for attempt in 1..=10u64 {
             match self.once(args, input, editor) {
                 // Another Git, maybe in a terminal, is about to finish.
@@ -244,7 +267,7 @@ impl Tool {
         self.once(args, input, editor)
     }
 
-    fn run(&self, args: &[&str]) -> Done<String> {
+    pub(super) fn run(&self, args: &[&str]) -> Done<String> {
         let args: Vec<_> = args.iter().map(OsStr::new).collect();
         let bytes = self.bytes(&args, None, false)?;
         Ok(String::from_utf8_lossy(&bytes).into_owned())
@@ -362,7 +385,7 @@ impl Tool {
     }
 
     /// Say what is wrong if it is only the name of the user.
-    fn explain(&self, error: Failure) -> Failure {
+    pub(super) fn explain(&self, error: Failure) -> Failure {
         let known = error.reason != Reason::Other
             || error.stderr.contains("because you have unmerged files");
         let has = |key| self.run(&["config", "--get-all", key]).is_ok();
@@ -452,82 +475,14 @@ impl Tool {
         args.extend([OsStr::new(mode), OsStr::new(&hash), &name]);
         self.bytes(&args, None, false).map(|_| ())
     }
-
-    pub fn remotes(&self) -> Done<Vec<String>> {
-        let names = self.run(&["remote"])?;
-        Ok(names.lines().map(str::to_owned).collect())
-    }
-
-    pub fn upstream(&self, branch: &str) -> Option<Upstream> {
-        let read = |key: &str| {
-            let value = self.run(&["config", "--get", &format!("branch.{branch}.{key}")]);
-            value.ok().map(|value| value.trim_end().to_owned())
-        };
-        let target = read("merge")?;
-        Some(Upstream {
-            remote: read("remote")?,
-            branch: target.strip_prefix("refs/heads/")?.to_owned(),
-        })
-    }
-
-    pub fn push(&self, remote: &str, target: &str, follow: bool) -> Done {
-        let mut args = vec!["push"];
-        if follow {
-            args.push("-u");
-        }
-        args.extend([remote, target]);
-        self.run(&args).map(|_| ()).map_err(|error| {
-            let stderr = &error.stderr;
-            if stderr.contains("error: failed to push some refs to") {
-                error.because(Reason::PushRejected)
-            } else if stderr.contains("has no upstream branch") {
-                error.because(Reason::NoUpstream)
-            } else {
-                error
-            }
-        })
-    }
-
-    pub fn pull(&self, upstream: &Upstream) -> Done {
-        let args = ["pull", "--tags", &upstream.remote, &upstream.branch];
-        self.run(&args).map(|_| ()).map_err(|error| {
-            let stderr = &error.stderr;
-            let dirty = [
-                "ull is not possible because you have unmerged files",
-                "ulling is not possible because you have unmerged files",
-                "Your local changes to the following files would be overwritten",
-                "commit your changes before you can merge",
-            ];
-            if error
-                .stdout
-                .lines()
-                .any(|line| line.starts_with("CONFLICT ("))
-            {
-                error.because(Reason::Conflict)
-            } else if stderr.contains("Please tell me who you are.") {
-                error.because(Reason::NoName)
-            } else if dirty.iter().any(|text| stderr.contains(text)) {
-                error.because(Reason::DirtyWorktree)
-            } else {
-                error
-            }
-        })
-    }
-
-    /// Commits here that the remote does not have.
-    pub fn is_ahead(&self, upstream: &Upstream) -> bool {
-        let other = format!("{}/{}..HEAD", upstream.remote, upstream.branch);
-        let count = self.run(&["rev-list", "--count", &other]);
-        count.map_or(true, |count| count.trim() != "0")
-    }
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
-    use actions::fixture::{run, seed};
+    use fixture::run;
 
-    fn repo() -> (tempfile::TempDir, PathBuf, Tool) {
+    pub(in super::super) fn repo() -> (tempfile::TempDir, PathBuf, Tool) {
         let dir = tempfile::tempdir().unwrap();
         let root = crate::workspace::canonicalize(dir.path()).unwrap();
         let root = root.join("repo");
@@ -728,42 +683,5 @@ mod tests {
         assert_eq!(fs::read_to_string(&path).unwrap(), "disk\n");
         let outside = root.with_file_name("b.txt");
         assert!(git.stage_bytes(&outside, b"").is_err());
-    }
-
-    #[test]
-    fn pushes_and_pulls_a_local_remote() {
-        let dir = tempfile::tempdir().unwrap();
-        let base = crate::workspace::canonicalize(dir.path()).unwrap();
-        let (root, other, _) = seed(&base);
-        let git = Tool::new(&root).unwrap();
-        assert_eq!(git.remotes().unwrap(), ["origin"]);
-        let upstream = git.upstream("main").unwrap();
-        assert_eq!((&*upstream.remote, &*upstream.branch), ("origin", "main"));
-        assert!(!git.is_ahead(&upstream));
-        git.commit(
-            Some("Two"),
-            &CommitOptions {
-                empty: true,
-                ..options()
-            },
-        )
-        .unwrap();
-        assert!(git.is_ahead(&upstream));
-        git.push("origin", "main:main", false).unwrap();
-        assert!(!git.is_ahead(&upstream));
-
-        run(&other, &["config", "user.name", "Other"]);
-        run(&other, &["config", "user.email", "other@example.invalid"]);
-        run(&other, &["commit", "--allow-empty", "-m", "Three"]);
-        let behind = Tool::new(&other).unwrap();
-        let error = behind.push("origin", "main:main", false).unwrap_err();
-        assert_eq!(error.reason, Reason::PushRejected);
-        run(&other, &["config", "pull.rebase", "false"]);
-        behind.pull(&upstream).unwrap();
-        behind.push("origin", "main:main", false).unwrap();
-        run(&other, &["switch", "-c", "topic"]);
-        assert_eq!(behind.upstream("topic"), None);
-        behind.push("origin", "topic", true).unwrap();
-        assert!(behind.upstream("topic").is_some());
     }
 }

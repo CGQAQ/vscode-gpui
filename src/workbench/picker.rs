@@ -24,12 +24,6 @@ pub(super) enum Picker {
     ActiveRepository(Vec<source_control::repositories::Repo>),
     /// Branches and tags for the graph.
     GraphNames(source_control::graph::names::Menu),
-    GitStashes(Box<source_control::GitPlan>),
-    Branches {
-        list: Option<source_control::Branches>,
-        _load: Task<()>,
-    },
-    NewBranch(source_control::Branches),
     Breakpoint(debug::BreakpointEdit),
     Debug(debug::DebugInput),
     Coverage(coverage::Menu),
@@ -169,9 +163,6 @@ impl Picker {
             Self::GraphNames(_) => {
                 "Select one/more history item references to view, type to filter"
             }
-            Self::GitStashes(_) => "Select a stash to apply and keep",
-            Self::Branches { .. } => "Select a local branch to switch to",
-            Self::NewBranch(_) => "Enter a new branch name",
             Self::Commands => "Type the name of a command to run",
             Self::Files => "Search files by name (append : to go to line or @ to go to symbol)",
             Self::Text => "Search for text in your workspace files",
@@ -486,11 +477,6 @@ impl Workbench {
                     add(index, &self.window_choice(item, cx), detail);
                 }
             }
-            Picker::GitStashes(plan) => {
-                for (index, (oid, message)) in plan.stashes.iter().enumerate() {
-                    add(index, &format!("stash@{{{index}}}  {message}"), &oid[..10]);
-                }
-            }
             Picker::Repositories(candidates) => {
                 for &index in candidates {
                     let folder = &self.workspace.project.folders[index];
@@ -522,15 +508,6 @@ impl Workbench {
                     for (choice, row) in list.iter_mut().zip(rows) {
                         choice.group = row.3.map(Into::into);
                     }
-                }
-            }
-            Picker::Branches {
-                list: Some(list), ..
-            } => {
-                add(0, "Create new branch…", &format!("From {}", list.current));
-                for (i, (name, oid)) in list.items.iter().enumerate() {
-                    let mark = if name == &list.current { "✓ " } else { "" };
-                    add(i + 1, name, &format!("{mark}{}", &oid[..8]));
                 }
             }
             Picker::WorkspaceSymbols {
@@ -716,10 +693,14 @@ impl Workbench {
                             title: item.label.clone(),
                             detail: item.description.clone().unwrap_or_default(),
                             score: if options.keep_order { 0 } else { rank },
+                            glyph: item.glyph,
                             marks: quick_access::marks(&item.label, query).unwrap_or_default(),
                             ..Default::default()
                         });
                     }
+                }
+                if input.answer.is_some() {
+                    quick_input::arrange(&mut list, items, !query.is_empty());
                 }
             }
             Picker::Locations { targets, .. } => {
@@ -1146,11 +1127,6 @@ impl Workbench {
             | Picker::Extensions
             | Picker::Layout(_)
             | Picker::Help => {}
-            Picker::GitStashes(plan) => {
-                if let Some(index) = item {
-                    self.approve_git_action(*plan, index, window, cx);
-                }
-            }
             Picker::Repositories(_) => {
                 if let Some(index) = item {
                     self.select_repository(index, window, cx);
@@ -1163,21 +1139,6 @@ impl Workbench {
                 }
             }
             Picker::GraphNames(menu) => self.choose_graph_names(&menu, cx),
-            Picker::Branches {
-                list: Some(list), ..
-            } => {
-                if let Some(i) = item {
-                    if i == 0 {
-                        self.pick(Picker::NewBranch(list), window, cx);
-                    } else if let Some((name, _)) = list.items.get(i - 1).cloned() {
-                        self.confirm_branch(list, name, false, window, cx);
-                    }
-                }
-            }
-            Picker::Branches { list: None, .. } => {}
-            Picker::NewBranch(list) => {
-                self.confirm_branch(list, query.trim().to_owned(), true, window, cx)
-            }
             Picker::Extension {
                 request_id,
                 items,
@@ -1197,7 +1158,7 @@ impl Workbench {
                 };
                 if let Some(answer) = input.answer {
                     let answered = match items {
-                        Some(_) => item.map(|item| json!(item)),
+                        Some(_) => item.map(|item| json!([item, query.as_ref()])),
                         None => Some(json!(query.as_ref())),
                     };
                     if let Some(value) = answered {
