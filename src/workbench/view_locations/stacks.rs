@@ -1,5 +1,5 @@
-//! Views of extensions that share a place in a side bar or in the panel. An extension names
-//! the container of each view. A view that was moved away has its own place.
+//! Views that share a place in a side bar or in the panel. An extension names
+//! the container of each view, and the user can move it to another one.
 use super::*;
 use anyhow::Result;
 use gpui::{App, Bounds, Pixels, Point};
@@ -89,58 +89,123 @@ fn divide(shares: [f32; 2], sizes: [f32; 2], least: f32, moved: f32) -> [f32; 2]
 }
 
 impl Locations {
-    fn container_of(&self, record: &Record) -> Option<&host::ViewContainer> {
-        let id = record.view.container.as_deref()?;
-        self.container(id)
+    /// Whether a container comes from Code or an extension that is here.
+    pub(super) fn known(&self, container: &str) -> bool {
+        Builtin::named(container).is_some()
+            || Bottom::named(container).is_some()
+            || self.container(container).is_some()
     }
 
-    /// The container of a view that is still where its extension put it.
-    fn home(&self, record: &Record) -> Option<&host::ViewContainer> {
-        (!self.away(record))
-            .then(|| self.container_of(record))
-            .flatten()
-    }
-
-    /// The place of a view: a container, or itself.
-    pub fn place(&self, id: &str) -> String {
-        if let Some(container) = self.within(id).and_then(Builtin::container) {
-            return container.to_owned();
+    /// Whether a view can go into a container.
+    pub(super) fn takes_views(&self, container: &str) -> bool {
+        match Builtin::named(container) {
+            Some(kind) => kind.takes_views(),
+            None => self.known(container) || self.places.is_made(container),
         }
-        let home = self.record(id).and_then(|record| self.home(record));
-        home.map_or(id, |container| &container.id).to_owned()
+    }
+
+    /// The container that a view comes from. A view without one stands alone,
+    /// in a place with its own name.
+    pub(super) fn home<'a>(&self, record: &'a Record) -> &'a str {
+        let container = record.view.container.as_deref();
+        (container.filter(|id| self.known(id))).unwrap_or(&record.key.id)
+    }
+
+    /// The container of a view now.
+    pub fn place(&self, id: &str) -> String {
+        let Some(record) = self.record(id) else {
+            return id.to_owned();
+        };
+        let moved = self.places.container(id).map(String::as_str);
+        (moved.filter(|to| self.takes_views(to)))
+            .unwrap_or_else(|| self.home(record))
+            .to_owned()
     }
 
     pub fn container(&self, stack: &str) -> Option<&host::ViewContainer> {
         (self.containers.iter()).find(|container| container.id == stack)
     }
 
+    /// Where a container is that nobody moved.
+    pub(super) fn usual_side(&self, container: &str) -> Side {
+        if Builtin::named(container).is_some() {
+            return Side::Primary;
+        }
+        let named = (self.container(container)).and_then(|it| match it.location.as_deref()? {
+            "panel" => Some(Side::Panel),
+            "secondarySidebar" => Some(Side::Secondary),
+            _ => Some(Side::Primary),
+        });
+        let mut views = self.available.iter();
+        named
+            .or_else(|| {
+                Some(
+                    views
+                        .find(|record| self.home(record) == container)?
+                        .original,
+                )
+            })
+            .unwrap_or(Side::Primary)
+    }
+
+    pub(in crate::workbench) fn container_side(&self, id: &str) -> Side {
+        (self.places.side(id)).unwrap_or_else(|| self.usual_side(id))
+    }
+
     /// The container that a moved view came from.
     pub fn origin(&self, view: &str) -> Option<&host::ViewContainer> {
-        self.container_of(self.record(view)?)
+        self.container(self.record(view)?.view.container.as_deref()?)
     }
 
     pub fn moved_away(&self, view: &str) -> bool {
-        self.record(view).is_some_and(|record| self.away(record))
+        let home = self.record(view).map(|record| self.home(record));
+        home.is_some_and(|home| self.place(view) != home)
+    }
+
+    /// The views of a container. Its own come first.
+    pub(super) fn stack(&self, id: &str) -> Stack {
+        let here = |record: &&Record| self.place(&record.key.id) == id;
+        let used = |record: &&Record| !self.idle.contains(&record.key.id.as_str());
+        let mut views: Vec<_> = (self.available.iter().filter(used).filter(here)).collect();
+        views.sort_by_key(|record| self.home(record) != id);
+        Stack {
+            id: id.to_owned(),
+            views: views.iter().map(|record| record.key.id.clone()).collect(),
+        }
+    }
+
+    /// The containers that show nothing but views.
+    pub(super) fn all_places(&self) -> Vec<&str> {
+        let mut all: Vec<&str> = Bottom::TABS.map(Bottom::container).to_vec();
+        let others = self.containers.iter().map(|container| &container.id);
+        all.extend(others.chain(self.places.made()).map(String::as_str));
+        all
     }
 
     pub fn stacks(&self, side: Side) -> Vec<Stack> {
-        let here = |record: &&Record| self.current(record) == side;
-        let mut stacks: Vec<_> = (self.containers.iter())
-            .map(|container| Stack {
-                id: container.id.clone(),
-                views: (self.available.iter().filter(here))
-                    .filter(|record| self.place(&record.key.id) == container.id)
-                    .map(|record| record.key.id.clone())
-                    .collect(),
-            })
+        let mut stacks: Vec<_> = (self.all_places().into_iter())
+            .filter(|id| self.container_side(id) == side)
+            .map(|id| self.stack(id))
             .filter(|stack| !stack.views.is_empty())
             .collect();
-        let alone = (self.available.iter().filter(here))
-            .filter(|record| self.home(record).is_none())
-            .filter(|record| self.within(&record.key.id).is_none())
-            .map(|record| Stack::alone(&record.key.id));
+        let alone = (self.available.iter().map(|record| &record.key.id))
+            .filter(|id| self.place(id) == **id && !self.known(id))
+            .filter(|id| self.container_side(id) == side)
+            .map(|id| Stack::alone(id));
         stacks.extend(alone);
         stacks
+    }
+
+    /// The view that gives a container its name and picture. None if the
+    /// container has its own.
+    pub fn face<'a>(&self, stack: &'a Stack) -> Option<&'a String> {
+        let mut shown = stack.views.iter().filter(|view| !self.hidden(view));
+        let own =
+            |view: &String| (self.record(view)).is_some_and(|record| self.home(record) == stack.id);
+        if self.known(&stack.id) && (shown.clone().any(own) || stack.views.is_empty()) {
+            return None;
+        }
+        shown.next().or(stack.views.first())
     }
 
     pub fn hidden(&self, view: &str) -> bool {
@@ -254,7 +319,7 @@ impl Workbench {
         }
     }
 
-    fn choose_view(&mut self, side: Side, view: Option<String>) {
+    pub(super) fn choose_view(&mut self, side: Side, view: Option<String>) {
         match side {
             Side::Primary => self.view_locations.primary = view,
             Side::Secondary => self.secondary.selected = view,
@@ -288,10 +353,9 @@ impl Workbench {
         let layout = &self.view_locations;
         let mut stacks = layout.stacks(side);
         if side == Side::Primary {
-            // A view in a container of Code itself appears once it was opened.
+            // A view without a container appears once it was opened.
             stacks.retain(|stack| {
-                layout.container(&stack.id).is_some()
-                    || layout.moved_away(&stack.id)
+                layout.takes_views(&stack.id)
                     || self.loaded_view(&stack.id).is_some()
                     || self.side_view(side) == Some(&stack.id)
             });
@@ -305,12 +369,14 @@ impl Workbench {
 
     pub(in crate::workbench) fn stack_of(&self, view: &str) -> Stack {
         let layout = &self.view_locations;
-        if let Some(kind) = (layout.within(view)).or_else(|| Builtin::with_content(view)) {
+        if let Some(kind) = Builtin::with_content(view) {
             return layout.guests(kind);
         }
-        (layout.stacks(layout.side(view)).into_iter())
-            .find(|stack| stack.has(view))
-            .unwrap_or_else(|| Stack::alone(view))
+        let stack = layout.stack(&layout.place(view));
+        if stack.views.is_empty() {
+            return Stack::alone(view);
+        }
+        stack
     }
 
     pub(in crate::workbench) fn shown_stack(&self, side: Side) -> Option<Stack> {
@@ -345,19 +411,31 @@ impl Workbench {
             .unwrap_or_else(|| own.unwrap_or(view).to_owned())
     }
 
-    /// The name of a container, or of the one that a moved view came from.
+    /// The name of a container. One without its own views is called like the
+    /// place that its first view came from.
     pub(in crate::workbench) fn stack_name(&self, stack: &Stack) -> Option<String> {
         let layout = &self.view_locations;
-        let context = (layout.contribution(&stack.id)).and_then(|view| view.context.clone());
-        context.or_else(|| {
-            if let Some(kind) = layout.came_from(&stack.id) {
-                return Some(kind.title().to_owned());
-            }
-            let container = layout
-                .container(&stack.id)
-                .or_else(|| layout.origin(&stack.id));
-            Some(container?.title.clone())
+        let Some(view) = layout.face(stack) else {
+            let native = (Builtin::named(&stack.id).map(Builtin::title))
+                .or_else(|| Bottom::named(&stack.id).map(Bottom::title));
+            let own = || layout.container(&stack.id).map(|own| own.title.clone());
+            return native.map(str::to_owned).or_else(own);
+        };
+        let context = (layout.contribution(view)).and_then(|view| view.context.clone());
+        context.or_else(|| match layout.came_from(view) {
+            Some(kind) => Some(kind.title().to_owned()),
+            None => Some(layout.origin(view)?.title.clone()),
         })
+    }
+
+    /// The name of a container wherever it is listed.
+    pub(in crate::workbench) fn place_name(&self, id: &str) -> String {
+        if let Some(kind) = Builtin::named(id) {
+            return kind.title().to_owned();
+        }
+        let stack = self.stack_named(id).unwrap_or_else(|| Stack::alone(id));
+        (self.stack_name(&stack))
+            .unwrap_or_else(|| self.view_title(stack.views.first().map_or(id, |view| view)))
     }
 
     /// The name of the place, with that of its view if there is just one.
@@ -371,15 +449,22 @@ impl Workbench {
             (Some(place), Some(view)) if place != view => format!("{place}: {view}"),
             (Some(place), _) => place,
             (None, Some(view)) => view,
-            (None, None) => self.view_title(&stack.id),
+            (None, None) => self.place_name(&stack.id),
         }
     }
 
     pub(in crate::workbench) fn stack_badge(&self, stack: &Stack) -> u64 {
         (stack.views.iter())
-            .filter_map(|view| self.view_badge(view))
-            .map(|badge| badge.value)
+            .map(|view| self.view_count(view))
             .fold(0, u64::saturating_add)
+    }
+
+    /// The number beside the title of a view.
+    pub(in crate::workbench) fn view_count(&self, view: &str) -> u64 {
+        match Bottom::of_view(view) {
+            Some(tab) => self.tab_badge(tab),
+            None => self.view_badge(view).map_or(0, |badge| badge.value),
+        }
     }
 
     pub(in crate::workbench) fn view_badge(&self, view: &str) -> Option<&host::ViewBadge> {
@@ -398,12 +483,12 @@ impl Workbench {
 
     /// What the icon of a stack shows: a container has its own picture. A view
     /// that was moved brings its own or that of its container.
-    pub(in crate::workbench) fn stack_art(&self, stack: &str) -> Option<&host::ViewArt> {
+    pub(in crate::workbench) fn stack_art(&self, stack: &Stack) -> Option<&host::ViewArt> {
         let layout = &self.view_locations;
-        let own = || layout.contribution(stack)?.art.as_ref();
-        match layout.container(stack) {
-            Some(container) => container.art.as_ref(),
-            None => own().or_else(|| layout.origin(stack)?.art.as_ref()),
+        match layout.face(stack) {
+            Some(view) => (layout.contribution(view)?.art.as_ref())
+                .or_else(|| layout.origin(view)?.art.as_ref()),
+            None => layout.container(&stack.id)?.art.as_ref(),
         }
     }
 
@@ -441,7 +526,7 @@ impl Workbench {
             return;
         }
         let layout = &mut self.view_locations;
-        if let Some(record) = layout.contribution(view) {
+        if let Some(record) = (layout.contribution(view)).filter(|it| it.extension_id != NATIVE) {
             let message = json!({
                 "type": "showContributedView", "viewId": view,
                 "extensionId": record.extension_id, "tree": record.tree,
@@ -468,7 +553,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let known = self.view_locations.record(id).is_some() || self.loaded_view(id).is_some();
-        if !known || !self.view_locations.available(id) || !self.require_trust(cx) {
+        if !known || !self.view_locations.available(id) || !self.may_show(id, cx) {
             return;
         }
         if self.view_locations.hidden(id) {
@@ -491,20 +576,26 @@ impl Workbench {
         if let Some(kind) = Builtin::named(id) {
             return self.show_side(kind.sidebar(), w, cx);
         }
+        if let Some(tab) = Bottom::named(id).filter(|tab| self.view_locations.plain(*tab)) {
+            return self.show_bottom(tab, w, cx);
+        }
         let stack = self
             .stack_named(id)
             .or_else(|| self.loaded_view(id).map(|_| Stack::alone(id)));
         if let Some(view) = stack.and_then(|stack| self.view_locations.entry(&stack))
-            && self.require_trust(cx)
+            && self.may_show(&view, cx)
         {
             self.show_view(&view, false, w, cx);
         }
     }
 
-    fn stack_named(&self, id: &str) -> Option<Stack> {
-        (Side::ALL.into_iter())
-            .flat_map(|side| self.view_locations.stacks(side))
-            .find(|stack| stack.id == id)
+    /// Views of extensions need trust in the folder.
+    pub(in crate::workbench) fn may_show(&mut self, view: &str, cx: &mut Context<Self>) -> bool {
+        Bottom::of_view(view).is_some() || self.require_trust(cx)
+    }
+
+    pub(in crate::workbench) fn stack_named(&self, id: &str) -> Option<Stack> {
+        Some(self.view_locations.stack(id)).filter(|stack| !stack.views.is_empty())
     }
 
     /// The command of a container opens it. With the keyboard already there,
@@ -515,20 +606,12 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let side = match Builtin::named(id) {
-            Some(kind) => Some(self.view_locations.native.side(kind)),
-            None => (self.stack_named(id))
-                .and_then(|stack| Some(self.view_locations.side(stack.views.first()?))),
-        };
-        let shown = side.is_some_and(|side| {
-            let guests = || Some(self.view_locations.guests(self.shown_builtin(side)?));
-            let stack = self.shown_stack(side).or_else(guests);
-            self.side_open(side)
-                && stack.is_some_and(|stack| stack.id == id)
-                && self.side_focus(side).contains_focused(w, cx)
-        });
+        let side = self.view_locations.container_side(id);
+        let shown = self.side_open(side)
+            && self.shown_place(side).is_some_and(|shown| shown == id)
+            && self.side_focus(side).contains_focused(w, cx);
         match shown {
-            true if side == Some(Side::Panel) => self.command(&Cmd("panel"), w, cx),
+            true if side == Side::Panel => self.command(&Cmd("panel"), w, cx),
             true => self.focus_editor(w, cx),
             false => self.show_stack(id, w, cx),
         }
@@ -548,6 +631,14 @@ impl Workbench {
         if let Some(kind) = self.view_locations.within(id) {
             return self.show_guest(kind, id, preserve, w, cx);
         }
+        if let Some(tab) = Bottom::of_view(id) {
+            match preserve {
+                true => self.raise_tab(tab),
+                false => self.show_bottom(tab, w, cx),
+            }
+            self.sync_panels();
+            return cx.notify();
+        }
         match side {
             Side::Secondary => {
                 self.view_locations.select_secondary(None);
@@ -565,7 +656,7 @@ impl Workbench {
                 }
             }
             Side::Panel => {
-                self.view_locations.select_panel();
+                self.view_locations.select_panel(None);
                 self.view_locations.panel = Some(id.to_owned());
                 self.bottom = Bottom::Views;
                 self.bottom_visible = true;
@@ -585,12 +676,15 @@ impl Workbench {
     }
 
     pub(in crate::workbench) fn focus_extension_view(
-        &self,
+        &mut self,
         id: &str,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let open = self.on_screen(id);
+        if let Some(tab) = Bottom::of_view(id).filter(|_| open) {
+            return self.focus_tab(tab, w, cx);
+        }
         #[cfg(any(target_os = "macos", windows))]
         if open && let Some(Loaded::Page(ix)) = self.loaded_view(id) {
             w.focus(&self.views[ix].panel.focus_handle(cx), cx);
@@ -682,13 +776,9 @@ impl Workbench {
         hidden: bool,
         cx: &mut Context<Self>,
     ) {
-        self.view_locations.hidden.insert(id.to_owned(), hidden);
-        match super::super::settings::profile().and_then(|dir| store(&dir, id, hidden)) {
-            Ok(views) => self.view_locations.hidden = views,
-            Err(error) => {
-                let title = self.view_title(id);
-                self.message("error", format!("{title} was not saved: {error:#}"), cx);
-            }
+        if let Err(error) = self.keep_hidden(id, hidden) {
+            let title = self.view_title(id);
+            self.message("error", format!("{title} was not saved: {error:#}"), cx);
         }
         // The bar goes on with another view of the same container.
         for side in Side::ALL {
@@ -700,6 +790,26 @@ impl Workbench {
         self.load_views();
         self.sync_panels();
         cx.notify();
+    }
+
+    fn keep_hidden(&mut self, id: &str, hidden: bool) -> Result<()> {
+        self.view_locations.hidden.insert(id.to_owned(), hidden);
+        self.view_locations.hidden = store(&settings::profile()?, id, hidden)?;
+        Ok(())
+    }
+
+    /// Put a view on the screen, also if it was hidden or closed.
+    pub(super) fn raise_view(&mut self, id: &str) {
+        if self.view_locations.hidden(id) {
+            // It comes back in this window even if the profile can't change.
+            let _ = self.keep_hidden(id, false);
+        }
+        self.view_locations.collapse(id, false);
+        let place = self.view_locations.place(id);
+        let side = self.view_locations.container_side(&place);
+        (self.view_locations.recent).insert(place.clone(), id.to_owned());
+        self.choose_container(side, Some(&place));
+        self.open_side(side, true);
     }
 
     pub(in crate::workbench) fn sync_panes(&mut self, w: &Window, cx: &App) {
@@ -724,6 +834,8 @@ impl Workbench {
                     self.choose_view(side, Some(id.clone()));
                 }
             }
+        } else if self.parts.panel.contains_focused(w, cx) && self.bottom != Bottom::Views {
+            self.note_view_focus(Side::Panel);
         }
         let head = (focused.as_deref())
             .and_then(|id| self.view_locations.panes.focus(id))
@@ -754,32 +866,6 @@ impl Workbench {
             .any(|used| used.as_deref() == Some(view));
         let always = "workbench.view.alwaysShowHeaderActions";
         used || *self.settings.get(always, "") == true
-    }
-
-    /// What the bars go on with after views came, went or moved.
-    pub(super) fn keep_stacks(&mut self, before: [Option<Stack>; 3]) {
-        for (side, stack) in Side::ALL.into_iter().zip(before) {
-            let Some(stack) = stack else { continue };
-            let gone = self.side_view(side).is_none_or(|view| {
-                !self.view_locations.available(view)
-                    || self.view_locations.within(view).is_some()
-                    || self.view_locations.side(view) != side
-            });
-            if !gone {
-                continue;
-            }
-            let next = (self.view_locations.stacks(side).into_iter())
-                .find(|other| other.id == stack.id)
-                .and_then(|stack| self.view_locations.entry(&stack));
-            match side {
-                Side::Primary if next.is_none() => {
-                    self.sidebar = self.view_locations.primary_or_fallback(Sidebar::Explorer);
-                }
-                Side::Panel if next.is_none() => self.leave_panel_views(),
-                _ => {}
-            }
-            self.choose_view(side, next);
-        }
     }
 }
 
@@ -829,6 +915,7 @@ mod tests {
                 id: id.to_string(),
                 title: id.to_uppercase(),
                 art: None,
+                location: None,
             })
             .collect();
         let primary = vec![
@@ -849,28 +936,50 @@ mod tests {
     }
 
     #[test]
-    fn containers_come_first_and_moved_views_stand_alone() {
+    fn views_move_alone_or_with_their_container() {
         let mut layout = layout();
         let before = "box: one two three, solo: solo";
         assert_eq!(places(&layout, Side::Primary), before);
         assert_eq!(places(&layout, Side::Secondary), "far: four");
-        let key = layout.record("two").unwrap().key.clone();
-        layout.assign(key.clone(), Side::Secondary);
+        let own = layout.places.make(Side::Secondary);
+        layout.places.move_view("two", &own, "box");
         assert_eq!(places(&layout, Side::Primary), "box: one three, solo: solo");
-        assert_eq!(places(&layout, Side::Secondary), "far: four, two: two");
-        assert_eq!(layout.place("two"), "two");
+        let far = format!("far: four, {own}: two");
+        assert_eq!(places(&layout, Side::Secondary), far);
         assert_eq!(layout.origin("two").unwrap().title, "BOX");
-        layout.assign(key, Side::Primary);
+        assert!(layout.moved_away("two") && !layout.moved_away("one"));
+        layout.places.move_view("two", "box", "box");
         assert_eq!(layout.place("two"), "box");
         assert_eq!(places(&layout, Side::Primary), before);
         assert_eq!(places(&layout, Side::Panel), "low: five");
-        layout.assign(layout.record("five").unwrap().key.clone(), Side::Primary);
+        // A container keeps its own views in front of those that join them.
+        layout.places.move_view("one", "low", "box");
+        (layout.places).move_container("low", Side::Primary, Side::Panel);
         assert_eq!(layout.side("five"), Side::Primary);
         assert_eq!(places(&layout, Side::Panel), "");
+        let after = "box: two three, low: five one, solo: solo";
+        assert_eq!(places(&layout, Side::Primary), after);
+        (layout.places).move_container("solo", Side::Panel, Side::Primary);
+        assert_eq!(places(&layout, Side::Panel), "solo: solo");
+    }
+
+    #[test]
+    fn a_container_without_its_own_views_looks_like_the_first_one_in_it() {
+        let mut layout = layout();
+        let face = |layout: &Locations, id: &str| {
+            let stack = layout.stack(id);
+            layout.face(&stack).cloned().unwrap_or_default()
+        };
         assert_eq!(
-            places(&layout, Side::Primary),
-            format!("{before}, five: five")
+            (face(&layout, "box"), face(&layout, "solo")),
+            ("".into(), "solo".into())
         );
+        layout.places.move_view("four", "low", "far");
+        assert_eq!(face(&layout, "low"), "");
+        layout.hidden.insert("five".into(), true);
+        assert_eq!(face(&layout, "low"), "four");
+        layout.hidden.insert("four".into(), true);
+        assert_eq!(face(&layout, "low"), "five");
     }
 
     #[test]

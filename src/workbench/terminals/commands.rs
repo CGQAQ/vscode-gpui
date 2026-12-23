@@ -608,9 +608,7 @@ impl Workbench {
         if self.editor_index_for_terminal(id).is_some() {
             self.reveal_terminal_editor(id, true, w, cx);
         } else {
-            self.bottom = Bottom::Terminal;
-            self.bottom_visible = true;
-            self.sync_terminal_selection();
+            self.raise_tab(Bottom::Terminal);
         }
         if let Some(focus) = focus {
             w.focus(&focus, cx);
@@ -623,7 +621,7 @@ impl Workbench {
         let Some(term) = self.active_terminal() else {
             return;
         };
-        if !self.bottom_visible || self.bottom != Bottom::Terminal {
+        if !self.tab_open(Bottom::Terminal) {
             return;
         }
         let cell = term.read(cx).cell();
@@ -781,7 +779,7 @@ impl Workbench {
         let surface = focused.is_some_and(|term| term.focus_handle(cx).is_focused(w));
         let count = self.terminals.panes.len();
         let selected = term.is_some_and(Terminal::has_selection);
-        let shown = self.bottom_visible && self.bottom == Bottom::Terminal;
+        let shown = self.tab_open(Bottom::Terminal);
         let flags = [
             ("terminalProcessSupported", true),
             ("terminalIsOpen", count > 0),

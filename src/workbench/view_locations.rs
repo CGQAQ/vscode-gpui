@@ -1,5 +1,5 @@
-//! Native and extension view placement belongs to the workspace, independently of the
-//! current extension host. Never persist a provider handle, title or content.
+//! Where views are belongs to the profile, and what each bar shows to the
+//! workspace. Never persist a provider handle, title or content.
 use super::*;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
@@ -8,12 +8,20 @@ mod builtins;
 pub(super) use builtins::Builtin;
 use builtins::Builtins;
 mod commands;
-pub(super) use commands::{Choice, FOCUSED, MOVE, Menu, PaneAction, RESET};
+pub(super) use commands::PaneAction;
 mod context;
 mod guests;
+mod moving;
+pub(super) use moving::{
+    FOCUSED, MOVE, Menu, PANEL_TO_SECONDARY, RESET, RESET_FOCUSED, SECONDARY_TO_PANEL,
+};
+mod places;
+use places::Places;
 mod stacks;
 pub(super) use stacks::{LEAST_WIDTH, Stack};
 use stacks::{Panes, Shape};
+mod tabs;
+use tabs::NATIVE;
 #[cfg(feature = "smoke")]
 pub(super) mod probe;
 #[cfg(test)]
@@ -31,7 +39,7 @@ impl Side {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Primary => "Primary Side Bar",
+            Self::Primary => "Side Bar",
             Self::Secondary => "Secondary Side Bar",
             Self::Panel => "Panel",
         }
@@ -55,6 +63,7 @@ impl Key {
     }
 }
 
+/// How earlier versions kept a view that was moved.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct Placement {
     key: Key,
@@ -65,6 +74,7 @@ struct Placement {
 pub(super) struct Snapshot {
     #[serde(default)]
     native: Builtins,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     moved: Vec<Placement>,
     primary: Option<Key>,
     secondary: Option<Key>,
@@ -96,8 +106,10 @@ struct Record {
 #[derive(Default)]
 pub(super) struct Locations {
     native: Builtins,
-    moved: Vec<Placement>,
+    places: Places,
     available: Vec<Record>,
+    /// Views of Code itself that have nothing to show.
+    idle: Vec<&'static str>,
     containers: Vec<host::ViewContainer>,
     /// Files of extensions, or nothing if one is still missing or unusable.
     pictures: HashMap<(PathBuf, String), Option<menus::TitleArt>>,
@@ -127,33 +139,27 @@ pub(super) struct Locations {
 
 impl Locations {
     pub fn load() -> Self {
-        Self {
-            hidden: (super::settings::profile().and_then(|dir| stacks::load(&dir)))
-                .unwrap_or_default(),
+        let dir = super::settings::profile();
+        let places = dir.as_ref().ok().and_then(|dir| Places::load(dir).ok()?);
+        let mut layout = Self {
+            hidden: (dir.and_then(|dir| stacks::load(&dir))).unwrap_or_default(),
+            places: places.unwrap_or_default(),
             ..Default::default()
-        }
+        };
+        layout.add_tabs();
+        layout
     }
     fn record(&self, id: &str) -> Option<&Record> {
         self.available.iter().find(|record| record.key.id == id)
-    }
-    fn assign(&mut self, key: Key, side: Side) {
-        self.moved.retain(|p| p.key != key);
-        if self
-            .record(&key.id)
-            .is_some_and(|record| record.key == key && side != self.usual(record))
-        {
-            self.moved.push(Placement { key, side });
-        }
     }
     pub fn available(&self, id: &str) -> bool {
         self.record(id).is_some() || !self.declared.contains(id)
     }
     pub fn side(&self, id: &str) -> Side {
-        self.record(id)
-            .map_or(Side::Primary, |record| self.current(record))
-    }
-    pub fn secondary(&self, id: &str) -> bool {
-        self.side(id) == Side::Secondary
+        match self.record(id) {
+            Some(_) => self.container_side(&self.place(id)),
+            None => Side::Primary,
+        }
     }
     #[cfg(any(test, feature = "smoke"))]
     pub fn in_primary(&self, id: &str) -> bool {
@@ -164,11 +170,11 @@ impl Locations {
     }
     fn matching(&self, key: &Key, side: Side) -> bool {
         self.record(&key.id)
-            .is_some_and(|record| record.key == *key && self.current(record) == side)
+            .is_some_and(|record| record.key == *key && self.side(&key.id) == side)
     }
     /// The views of extensions in the order of `Side::ALL`.
     fn replace(&mut self, views: [Vec<host::ViewContribution>; 3]) {
-        self.available.clear();
+        self.available.retain(|record| record.key.owner == NATIVE);
         let [primary, secondary, panel] = views;
         for (views, original) in [
             (secondary, Side::Secondary),
@@ -189,7 +195,7 @@ impl Locations {
     pub fn promoted(&self) -> impl Iterator<Item = &host::ViewContribution> {
         self.available
             .iter()
-            .filter(|v| v.original == Side::Secondary && self.current(v) == Side::Primary)
+            .filter(|v| v.original == Side::Secondary && self.side(&v.key.id) == Side::Primary)
             .map(|v| &v.view)
     }
     fn selected(&self, id: Option<&str>) -> Option<Key> {
@@ -210,7 +216,9 @@ impl Workbench {
 
     pub(super) fn note_view_focus(&mut self, side: Side) {
         let builtin = self.shown_builtin(side);
-        self.view_locations.last = self.view_locations.selected(self.side_view(side));
+        let tab = (side == Side::Panel).then(|| self.bottom.view());
+        let view = self.side_view(side).or(tab);
+        self.view_locations.last = self.view_locations.selected(view);
         self.view_locations.native.last = builtin;
     }
 
@@ -225,7 +233,7 @@ impl Workbench {
         // and in windows launched with extensions disabled.
         let mut snapshot = Snapshot {
             native: locations.native.clone(),
-            moved: locations.moved.clone(),
+            moved: Vec::new(),
             last: locations.last.clone(),
             shapes: locations.shapes.clone(),
             primary: locations.selected(self.side_view(Side::Primary)),
@@ -255,7 +263,8 @@ impl Workbench {
     }
 
     pub(super) fn restore_views(&mut self, mut snapshot: Snapshot) {
-        snapshot.native.normalize();
+        self.adopt_places(&mut snapshot);
+        self.view_locations.settle_builtins(&mut snapshot.native);
         if snapshot.primary.is_some() {
             snapshot.native.primary = None;
         }
@@ -266,7 +275,17 @@ impl Workbench {
             .native
             .primary
             .map_or(self.sidebar, Builtin::sidebar);
-        self.sidebar = snapshot.native.fallback(preferred);
+        self.sidebar = self.view_locations.primary_or_fallback(preferred);
+        if snapshot.panel.is_some() {
+            snapshot.native.panel = None;
+        }
+        if snapshot.native.panel.is_some() {
+            self.bottom = Bottom::Views;
+            match &mut self.zen.before {
+                Some(before) => before.bottom = snapshot.panel_open,
+                None => self.bottom_visible = snapshot.panel_open,
+            }
+        }
         if snapshot.native.secondary.is_some() {
             self.secondary.selected = None;
             if let Some(before) = &mut self.zen.before {
@@ -275,10 +294,13 @@ impl Workbench {
                 self.secondary.visible = snapshot.secondary_open;
             }
         }
-        let before = std::mem::take(&mut self.view_locations);
+        let mut before = std::mem::take(&mut self.view_locations);
+        (before.available).retain(|record| record.key.owner == NATIVE);
         self.view_locations = Locations {
             native: snapshot.native.clone(),
-            moved: snapshot.moved.clone(),
+            places: before.places,
+            available: before.available,
+            idle: before.idle,
             last: snapshot.last.clone(),
             shapes: snapshot.shapes.clone(),
             waiting: Some(snapshot),
@@ -289,7 +311,60 @@ impl Workbench {
             panes: before.panes,
             ..Default::default()
         };
+        // The views of Code itself need not wait for the extensions.
+        if let Some(mut saved) = self.view_locations.waiting.take() {
+            let native = |key: &Key| key.owner == NATIVE;
+            let early = Snapshot {
+                primary: saved.primary.take_if(|key| native(key)),
+                secondary: saved.secondary.take_if(|key| native(key)),
+                panel: saved.panel.take_if(|key| native(key)),
+                ..saved.clone()
+            };
+            self.view_locations.waiting = Some(saved);
+            self.select_saved(early);
+        }
         self.reveal_secondary_tab();
+    }
+
+    /// Never run arbitrary saved commands. Resolve against the active host's
+    /// current declarations, owner, kind and visibility first.
+    fn select_saved(&mut self, saved: Snapshot) {
+        if let Some(key) = saved.primary
+            && self.view_locations.matching(&key, Side::Primary)
+        {
+            // A closed bar asks for its views when it opens.
+            if let Some(kind) = self.view_locations.within(&key.id) {
+                // Earlier versions gave this view an icon of its own.
+                self.view_locations.collapse(&key.id, false);
+                self.sidebar = kind.sidebar();
+            } else {
+                self.sidebar = Sidebar::Views;
+                self.view_locations.primary = Some(key.id);
+            }
+        }
+        if let Some(key) = saved.secondary
+            && self.view_locations.matching(&key, Side::Secondary)
+        {
+            self.secondary.selected = Some(key.id.clone());
+            if let Some(before) = &mut self.zen.before {
+                before.secondary = saved.secondary_open;
+            } else {
+                self.secondary.visible |= saved.secondary_open;
+            }
+        }
+        if let Some(key) = saved.panel
+            && self.view_locations.matching(&key, Side::Panel)
+        {
+            self.view_locations.panel = Some(key.id);
+            // Someone may have opened another tab since.
+            if !self.bottom_visible {
+                self.bottom = Bottom::Views;
+                match &mut self.zen.before {
+                    Some(before) => before.bottom |= saved.panel_open,
+                    None => self.bottom_visible = saved.panel_open,
+                }
+            }
+        }
     }
 
     pub(super) fn publish_views(
@@ -300,10 +375,16 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let before = Side::ALL.map(|side| self.shown_stack(side));
-        self.view_locations.declared.extend(declared);
-        self.view_locations.containers = containers;
-        self.view_locations.replace(views);
+        let empty = self.secondary.visible && self.shown_place(Side::Secondary).is_none();
+        self.rearrange(
+            |layout| {
+                layout.declared.extend(declared);
+                layout.containers = containers;
+                layout.replace(views);
+            },
+            w,
+            cx,
+        );
         for record in &self.view_locations.available {
             self.view_locations.panes.add(&record.key.id, cx);
         }
@@ -326,57 +407,11 @@ impl Workbench {
                 entry.insert(svg);
             }
         }
-        self.keep_stacks(before);
-        self.reconcile_sides();
         if let Some(saved) = self.view_locations.waiting.take() {
-            // Never run arbitrary saved commands. Resolve against the active
-            // host's current declarations, owner, kind and visibility first.
-            if let Some(key) = saved.primary
-                && self.view_locations.matching(&key, Side::Primary)
-            {
-                // A closed bar asks for its views when it opens.
-                if let Some(kind) = self.view_locations.within(&key.id) {
-                    // Earlier versions gave this view an icon of its own.
-                    self.view_locations.collapse(&key.id, false);
-                    self.sidebar = kind.sidebar();
-                } else {
-                    self.sidebar = Sidebar::Views;
-                    self.view_locations.primary = Some(key.id);
-                }
-            }
-            if let Some(key) = saved.secondary
-                && self.view_locations.matching(&key, Side::Secondary)
-            {
-                self.secondary.selected = Some(key.id.clone());
-                if let Some(before) = &mut self.zen.before {
-                    before.secondary = saved.secondary_open;
-                } else {
-                    self.secondary.visible |= saved.secondary_open;
-                }
-            }
-            if let Some(key) = saved.panel
-                && self.view_locations.matching(&key, Side::Panel)
-            {
-                self.view_locations.panel = Some(key.id);
-                // Someone may have opened another tab since.
-                if !self.bottom_visible {
-                    self.bottom = Bottom::Views;
-                    match &mut self.zen.before {
-                        Some(before) => before.bottom |= saved.panel_open,
-                        None => self.bottom_visible = saved.panel_open,
-                    }
-                }
-            }
-            if self.bottom == Bottom::Views && self.view_locations.panel.is_none() {
-                self.leave_panel_views();
-            }
+            self.select_saved(saved);
+            self.rearrange(|_| {}, w, cx);
         }
-        if self.secondary.visible
-            && self.secondary.selected.is_none()
-            && self.secondary_builtin().is_none()
-            && let Some(first) = self.stacks(Side::Secondary).first()
-            && let Some(view) = self.view_locations.entry(first)
-        {
+        if empty && let Some(view) = self.secondary.selected.clone() {
             let elsewhere = !self.parts.secondary.contains_focused(w, cx);
             self.show_view(&view, elsewhere, w, cx);
         }
@@ -411,43 +446,6 @@ impl Workbench {
                 });
             })
             .detach();
-        }
-    }
-
-    fn reconcile_sides(&mut self) {
-        let layout = &self.view_locations;
-        let elsewhere = |id: &str| !layout.available(id) || layout.within(id).is_some();
-        self.secondary.views = layout
-            .available
-            .iter()
-            .filter(|r| layout.current(r) == Side::Secondary)
-            .map(|r| r.view.clone())
-            .collect();
-        if self
-            .side_view(Side::Primary)
-            .is_some_and(|id| elsewhere(id) || layout.side(id) != Side::Primary)
-        {
-            self.sidebar = layout.primary_or_fallback(Sidebar::Explorer);
-        }
-        if self
-            .secondary
-            .selected
-            .as_deref()
-            .is_some_and(|id| elsewhere(id) || !layout.secondary(id))
-        {
-            self.secondary.selected = None;
-        }
-        let panel = self.view_locations.panel.as_deref();
-        if panel.is_some_and(|id| elsewhere(id) || layout.side(id) != Side::Panel) {
-            self.leave_panel_views();
-        }
-    }
-
-    /// The panel goes on with a tab of its own.
-    pub(super) fn leave_panel_views(&mut self) {
-        self.view_locations.panel = None;
-        if self.bottom == Bottom::Views {
-            self.bottom = Bottom::Problems;
         }
     }
 

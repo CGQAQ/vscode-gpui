@@ -163,15 +163,9 @@ impl Workbench {
             && self.side_visible(Sidebar::Hierarchy)
         {
             Some(List::Calls)
-        } else if self.problem_view.focus.is_focused(w)
-            && self.bottom_visible
-            && self.bottom == Bottom::Problems
-        {
+        } else if self.problem_view.focus.is_focused(w) && self.tab_open(Bottom::Problems) {
             Some(List::Problems)
-        } else if self.comments.focus.is_focused(w)
-            && self.bottom_visible
-            && self.bottom == Bottom::Comments
-        {
+        } else if self.comments.focus.is_focused(w) && self.tab_open(Bottom::Comments) {
             Some(List::Comments)
         } else if self.refactoring() && self.refactor_focused(w) {
             Some(List::Refactor)

@@ -329,7 +329,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = view_containers_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
     }
-    if std::env::var_os("CODE_GPUI_PANEL_CONTAINERS_PROBE").is_some() {
+    if ["PANEL_CONTAINERS", "MOVE_CONTAINERS"]
+        .iter()
+        .any(|name| std::env::var_os(format!("CODE_GPUI_{name}_PROBE")).is_some())
+    {
         let launch = panel_containers_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
     }
@@ -1727,6 +1730,8 @@ mod markdown_preview_probe;
 mod merge_editor_probe;
 #[path = "smoke/minimap.rs"]
 mod minimap_probe;
+#[path = "smoke/move_containers.rs"]
+mod move_containers_probe;
 #[path = "smoke/multi_highlight.rs"]
 mod multi_highlight_probe;
 #[path = "smoke/notebook_cells.rs"]
@@ -2374,6 +2379,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_PANEL_CONTAINERS_PROBE").is_some() {
         panel_containers_probe::exercise(&view, cx, draw, key, click, drag).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_MOVE_CONTAINERS_PROBE").is_some() {
+        move_containers_probe::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_COMPOSING_PROBE").is_some() {

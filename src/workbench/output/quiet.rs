@@ -13,7 +13,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let open = self.bottom_visible && self.bottom == Bottom::Output;
+        let open = self.tab_open(Bottom::Output);
         let views = self.settings.get(SETTING, "");
         if open || views["workbench.panel.output"] != true {
             return self.choose_output(Some(id), preserve, w, cx);

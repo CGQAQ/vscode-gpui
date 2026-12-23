@@ -420,9 +420,8 @@ impl Workbench {
 
     /// Without runs there is no such view in the panel.
     fn leave_empty_results(&mut self) {
-        if self.results.runs.is_empty() && self.bottom == Bottom::TestResults {
-            self.bottom = Bottom::Problems;
-            self.bottom_visible = false;
+        if self.results.runs.is_empty() {
+            self.leave_tab(Bottom::TestResults);
         }
     }
 
@@ -516,9 +515,7 @@ impl Workbench {
 
     /// Show the panel, but leave the focus where it is.
     fn reveal_results(&mut self) {
-        self.bottom = Bottom::TestResults;
-        self.bottom_visible = true;
-        self.sync_terminal_selection();
+        self.raise_tab(Bottom::TestResults);
     }
 }
 

@@ -4,6 +4,7 @@ mod profiles;
 
 use super::*;
 use crate::workbench::smoke::answers::{self, done as asked};
+use crate::workbench::view_locations::Side;
 use futures_util::FutureExt as _;
 use gpui::AsyncApp;
 use std::fs;
@@ -247,6 +248,20 @@ async fn exercise(tmp: &Path, cx: &mut AsyncApp) {
     open_folder(cx, &first, Place::New);
     settled(cx, "no third window", |cx| cx.windows().len() == 3).await;
     count(cx, 2, "the same two windows").await;
+
+    // A part that moves in one window moves in the other one, too.
+    let reset = view_locations::RESET;
+    for (window, side) in [(&first, Side::Secondary), (&second, Side::Panel)] {
+        with(cx, window, |app, w, cx| match side {
+            Side::Panel => app.command(&Cmd(reset), w, cx),
+            _ => app.move_container("terminal", side, w, cx),
+        });
+        settled(cx, "the terminal in both windows", |cx| {
+            let mut windows = items(cx).into_iter();
+            windows.all(|item| item.1.read(cx).view_locations.container_side("terminal") == side)
+        })
+        .await;
+    }
 
     // Reload keeps unsaved text without a question.
     let old = second.1.downgrade();

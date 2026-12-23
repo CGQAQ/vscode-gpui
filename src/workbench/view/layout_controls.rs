@@ -59,7 +59,7 @@ impl Workbench {
         )
         .on_mouse_down(
             MouseButton::Right,
-            cx.listener(|app, _, w, cx| app.panel_menu(w, cx)),
+            cx.listener(|app, _, w, cx| app.panel_menu(None, w, cx)),
         );
         (buttons.child(first).child(panel).child(last)).when(controls == Controls::Both, |s| {
             s.child(tool(CUSTOMIZE, layout, "Customize Layout…", cx))

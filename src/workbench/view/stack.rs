@@ -82,11 +82,11 @@ impl Workbench {
             menu = menu.separator();
         }
         if let Some(view) = view
-            && let Some(choice) = self.view_move_choice(view)
+            && self.view_locations.contribution(view).is_some()
         {
-            for side in choice.destinations() {
-                let to = format!("Move to {}", side.label());
-                menu = menu.menu(to, Box::new(PaneAction::Move(view.to_owned(), side)));
+            menu = menu.menu("Move View…", act(view, PaneAction::Move));
+            if self.view_locations.moved_away(view) {
+                menu = menu.menu("Reset Location", act(view, PaneAction::Reset));
             }
         }
         menu
@@ -171,6 +171,7 @@ impl Workbench {
             false => icons.get("chevron-right", icons::CHEVRON_RIGHT),
         };
         let title = self.view_title(view);
+        let count = Some(self.view_count(view)).filter(|count| *count > 0);
         let badge = self.view_badge(view);
         let tip = badge.map_or(title.clone(), |badge| match badge.tooltip.as_str() {
             "" => title.clone(),
@@ -204,7 +205,7 @@ impl Workbench {
                     }))
                     .child(icon(arrow, 16., colors.sidebar_text))
                     .child(label(title.to_uppercase()).min_w_0().truncate())
-                    .when_some(badge.map(|badge| badge.value), |s, count| {
+                    .when_some(count, |s, count| {
                         s.child(count_badge(count, colors).ml(px(4.)))
                     })
                     .when_some(self.view_description(view).cloned(), |s, text| {
@@ -349,6 +350,11 @@ impl Workbench {
             .panes
             .focus(view)
             .map(|focus| &focus.body);
+        if let Some(tab) = Bottom::of_view(view) {
+            return self
+                .tab_pane(tab, cx)
+                .when_some(focus, |s, focus| s.track_focus(focus));
+        }
         match self.loaded_view(view) {
             Some(Loaded::Page(ix)) => body.child(self.views[ix].panel.element()),
             Some(Loaded::Tree(ix)) => {
@@ -409,6 +415,38 @@ impl Workbench {
         }
     }
 
+    /// A tab of the panel that shares a place or is in a side bar. Its buttons
+    /// have a row of their own, unless they are beside the tabs.
+    fn tab_pane(&self, tab: Bottom, cx: &mut Context<Self>) -> Div {
+        let bounds = self.view_locations.panes.bounds.borrow();
+        let height = (bounds.get(tab.view())).map_or(240., |bounds| bounds.size.height.into());
+        drop(bounds);
+        let buttons = self.tab_acts(tab) && self.header_tab() != Some(tab);
+        col()
+            .flex_1()
+            .min_h_0()
+            .min_w_0()
+            .overflow_hidden()
+            .when(buttons, |s| {
+                s.child(
+                    row()
+                        .h(px(28.))
+                        .px(px(10.))
+                        .flex_shrink_0()
+                        .overflow_hidden()
+                        .child(self.tab_actions(tab, cx).flex_1()),
+                )
+            })
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .child(self.tab_body(tab, height, cx)),
+            )
+    }
+
     /// Whether there are buttons for a container.
     pub(super) fn stack_acts(&self, stack: &Stack) -> bool {
         let layout = &self.view_locations;
@@ -425,11 +463,7 @@ impl Workbench {
         let shown = self.view_locations.shown(stack);
         let mut actions = row().gap(px(2.)).flex_shrink_0();
         if let [view] = shown.as_slice() {
-            if side != Side::Panel
-                && let Some(choice) = self.view_move_choice(view)
-            {
-                actions = actions.child(self.move_view_button(choice, side == Side::Secondary, cx));
-            }
+            actions = actions.children(self.move_view_button(&stack.id, side, cx));
             actions = actions.child(self.view_actions(view, cx));
         }
         if stack.views.len() > 1 {

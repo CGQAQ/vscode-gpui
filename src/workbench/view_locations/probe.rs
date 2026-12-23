@@ -86,11 +86,11 @@ pub(in crate::workbench) async fn exercise(
     select(cx, "Live Page");
     key(cx, "escape");
     view.read_with(cx, |app, _| {
-        assert!(app.secondary.visible && app.view_locations.moved.is_empty())
+        assert!(app.secondary.visible && app.view_locations.places.is_empty())
     });
     open(cx, MOVE);
     select(cx, "Live Page");
-    select(cx, "Primary Side Bar");
+    select(cx, "New Side Bar Entry");
     draw(cx, "moved-webview-primary");
     view.downgrade()
         .update_in(cx, |app, _w, _cx| {
@@ -105,7 +105,7 @@ pub(in crate::workbench) async fn exercise(
     execute(cx, "move.mutate");
     wait(view, cx, "retained webview state", |app| has(app, 2)).await;
     open(cx, FOCUSED);
-    select(cx, "Secondary Side Bar");
+    select(cx, "New Secondary Side Bar Entry");
     view.read_with(cx, |app, _| {
         assert_eq!(app.secondary_pane().unwrap().id, handle)
     });
@@ -119,7 +119,7 @@ pub(in crate::workbench) async fn exercise(
     .await;
     open(cx, MOVE);
     select(cx, "Files");
-    select(cx, "Secondary Side Bar");
+    select(cx, "New Secondary Side Bar Entry");
     view.downgrade()
         .update_in(cx, |app, w, _| {
             let focus = app.view_locations.panes.focus("move.tree").unwrap();
@@ -150,7 +150,7 @@ pub(in crate::workbench) async fn exercise(
         .downgrade()
         .update_in(cx, |app, w, cx| {
             let saved = app.snapshot_views();
-            assert_eq!(saved.moved.len(), 1);
+            assert!(app.view_locations.moved_away("move.tree"));
             assert_eq!(saved.primary, saved.last);
             assert!(app.start_host(w, cx));
             saved
@@ -160,8 +160,9 @@ pub(in crate::workbench) async fn exercise(
     view.read_with(cx, |app, _| assert_eq!(app.snapshot_views(), saved));
     open(cx, RESET);
     view.read_with(cx, |app, _| {
-        assert!(app.view_locations.moved.is_empty());
-        assert!(!app.secondary.visible);
+        assert!(app.view_locations.places.is_empty());
+        // The bar goes on with the page that belongs there.
+        assert_eq!(app.secondary.selected.as_deref(), Some("move.page"));
         assert_eq!(app.side_view(Side::Primary), Some("move.other"));
         assert!(app.view_locations.in_primary("move.tree"));
     });
@@ -169,7 +170,7 @@ pub(in crate::workbench) async fn exercise(
     // position and tab survive restarting the host that owns the left tree.
     open(cx, MOVE);
     select(cx, "Explorer");
-    select(cx, "Secondary Side Bar");
+    select(cx, "New Secondary Side Bar Entry");
     draw(cx, "moved-explorer");
     let saved = view
         .downgrade()
@@ -194,13 +195,13 @@ pub(in crate::workbench) async fn exercise(
     key(cx, "q");
     let query = view.read_with(cx, |app, _| app.search.query.clone());
     open(cx, FOCUSED);
-    select(cx, "Secondary Side Bar");
+    select(cx, "New Secondary Side Bar Entry");
     draw(cx, "moved-search");
     view.downgrade()
         .update_in(cx, |app, w, cx| {
             assert_eq!(app.secondary_builtin(), Some(Sidebar::Search));
             assert!(!app.side_visible(Sidebar::Explorer));
-            assert!(!app.moved_builtin(app.sidebar));
+            assert!(app.sidebar_place(app.sidebar) == Side::Primary);
             assert!(app.search.query.focus_handle(cx).is_focused(w));
             assert_eq!(app.search.query, query);
         })
@@ -212,11 +213,11 @@ pub(in crate::workbench) async fn exercise(
     .await;
     key(cx, "cmd-shift-e");
     open(cx, FOCUSED);
-    select(cx, "Primary Side Bar");
+    select(cx, "New Side Bar Entry");
     view.read_with(cx, |app, _| {
         assert_eq!(app.sidebar, Sidebar::Explorer);
         assert!(app.side_visible(Sidebar::Explorer));
-        assert!(app.moved_builtin(Sidebar::Search));
+        assert_eq!(app.sidebar_place(Sidebar::Search), Side::Secondary);
     });
     key(cx, "cmd-shift-f");
     draw(cx, "explorer-with-search");
@@ -232,14 +233,18 @@ pub(in crate::workbench) async fn exercise(
             assert!(app.search.query.focus_handle(cx).is_focused(w));
             assert_eq!(app.search.query, query);
             assert_eq!(app.search.query.read(cx).value().as_ref(), "q");
-            assert!(!app.secondary.visible);
-            assert_eq!(app.view_locations.secondary_builtins().count(), 0);
+            assert_eq!(app.secondary.selected.as_deref(), Some("move.page"));
+            assert!(
+                app.places(Side::Secondary)
+                    .iter()
+                    .all(|id| Builtin::named(id).is_none())
+            );
         })
         .unwrap();
 
     open(cx, MOVE);
     select(cx, "Files");
-    select(cx, "Secondary Side Bar");
+    select(cx, "New Secondary Side Bar Entry");
     execute(cx, "move.remove");
     wait(view, cx, "disposed secondary tree", |app| {
         // The manifest still names the view. Its place says what is missing.

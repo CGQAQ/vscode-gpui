@@ -152,17 +152,36 @@ In a panel above or below the editors, the views stand side by side. A closed vi
 
 Right-click a header, or choose **…** at the top of the bar, to choose which views to show. At least one of them stays. The buttons of a view appear while you point at it or use it. Turn on `workbench.view.alwaysShowHeaderActions` to keep them in place.
 
-You can [move one view to the other side bar](../README.md#move-an-extension-view). It gets an icon or a tab of its own there. The workspace remembers where your views are, which ones are open and how large they are. Views that you hide stay hidden in every workspace.
+You can [move views](#move-views-to-another-place) to the side bars, to the panel and below other views. The workspace remembers which ones are open and how large they are. Views that you hide stay hidden in every workspace.
 
 Each view has commands in the Command Palette. **View: Show** followed by the name of the icon opens all of its views. In the panel, the same command closes the panel again if these views have the focus. A view says so if its extension provides no data for it.
 
-Views that an extension adds to Explorer, Source Control, Run and Debug or Testing stand below the built-in ones, and most of them start closed. They work like the views above, but you can hide all of them. When you move a built-in container to the other side bar, they go along. You can also move one of them on its own. It returns to its container when you move it back to that side bar.
+Views that an extension adds to Explorer, Source Control, Run and Debug or Testing stand below the built-in ones, and most of them start closed. They work like the views above, but you can hide all of them. They go along when you move their container, and you can also move one of them on its own.
 
 A view with nothing in it can show a text with buttons and links from its extension, for example a button to sign in. Extensions can also add such buttons to Explorer when no folder is open, to Source Control when there is no repository, to Run and Debug, and to Testing when there are no tests. Dimmed buttons can't be used right now. A link to a web page asks before it opens your browser.
 
 To open a view, run its **Show** command or type `view ` and its name in [Quick Open](quick-open.md).
 
 In your own shortcuts, `view.` followed by the ID of a view and `.visible` tells whether that view is on the screen. `activePanel`, `activeViewlet` and `activeAuxiliary` have the ID of what is open in the panel and in the two side bars.
+
+### Move views to another place
+
+Each part of the window can show almost every view. For example, put the terminal in a side bar, Explorer in the panel, or Problems beside the terminal.
+
+To move an icon or a tab with everything in it, right-click it and choose **Move To**, then **Primary Side Bar**, **Secondary Side Bar** or **Panel**. The arrow at the top of a side bar moves what is open to the other side bar.
+
+To move one view, run **View: Move View**, or **View: Move Focused View** for the one you work with. Choose a new entry in one of the parts, or an icon or tab that takes the view in. **Move View…** in the menu of a header does the same. Extensions takes no other views, and a view that comes from an extension or from the panel can move on its own. The parts of Explorer, Source Control and Run and Debug stay together.
+
+| Command | What it does |
+| --- | --- |
+| **View: Reset Focused View Location** | Return the view you work with to where it belongs. **Reset Location** in the menus does this for a view, an icon or a tab. |
+| **View: Reset View Locations** | Return everything to where it belongs. |
+| **View: Move Panel Views To Secondary Side Bar** | Move all tabs of the panel. |
+| **View: Move Secondary Side Bar Views To Panel** | Move them back, with everything else that is there. |
+
+Moved views keep their content and their shortcuts. For example, the shortcut of the terminal opens it wherever it is. A part that has lost its last view closes.
+
+The places belong to your profile, so all its windows and folders share them. An open window follows at once.
 
 ### Let Tab move the focus
 

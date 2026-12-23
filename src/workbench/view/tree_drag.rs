@@ -1,7 +1,6 @@
 //! Keep provider objects and DataTransfer payloads in the extension host.
 use super::*;
 use std::cell::Cell;
-use view_locations::Side;
 
 struct TreeDrag {
     owner: gpui::EntityId,
@@ -201,8 +200,8 @@ impl Workbench {
         let shown = match Builtin::named(stack) {
             Some(kind) => self.side_visible(kind.sidebar()),
             None => {
-                let shown = self.shown_stack(Side::Primary);
-                self.sidebar_visible && shown.is_some_and(|shown| shown.id == stack)
+                let side = self.view_locations.container_side(stack);
+                self.side_open(side) && self.shown_place(side).as_deref() == Some(stack)
             }
         };
         if shown {

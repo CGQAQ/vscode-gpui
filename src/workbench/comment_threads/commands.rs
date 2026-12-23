@@ -348,7 +348,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if !self.bottom_visible || self.bottom != Bottom::Comments || self.picker.is_some() {
+        if !self.tab_open(Bottom::Comments) || self.picker.is_some() {
             return false;
         }
         let comments = &self.comments;

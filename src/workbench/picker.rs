@@ -582,7 +582,14 @@ impl Workbench {
                     (row.glyph, row.tint) = menu.picture(row.index, cx);
                 }
             }
-            Picker::ViewLocation(menu) => menu.choices(add),
+            Picker::ViewLocation(menu) => {
+                menu.choices(add);
+                if query.is_empty() {
+                    for row in &mut list {
+                        row.group = menu.group(row.index).map(Into::into);
+                    }
+                }
+            }
             Picker::TerminalFolder(_) => {
                 let project = &self.workspace.project;
                 for (i, start) in self.shell_starts(cx) {

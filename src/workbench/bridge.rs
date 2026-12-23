@@ -405,10 +405,7 @@ impl Workbench {
         self.refresh_problems();
         self.receive_comments(Default::default(), window, cx);
         self.comments.opened = false;
-        if self.bottom == Bottom::Comments {
-            self.bottom_visible = false;
-            self.bottom = Bottom::Problems;
-        }
+        self.leave_tab(Bottom::Comments);
         self.sync_diagnostics(cx);
         let saved_views = self.snapshot_views();
         if matches!(self.picker, Some(Picker::ViewLocation(_))) {

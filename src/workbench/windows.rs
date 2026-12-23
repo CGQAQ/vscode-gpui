@@ -213,6 +213,18 @@ pub(crate) fn open(
     show(launch, ask, placement, reply, startup, cx);
 }
 
+/// The other windows, for what all windows of a profile share.
+pub(super) fn others(
+    this: gpui::EntityId,
+    cx: &App,
+) -> Vec<(AnyWindowHandle, WeakEntity<Workbench>)> {
+    let windows = cx.try_global::<Windows>().map(|windows| &windows.open);
+    (windows.into_iter().flatten())
+        .filter(|open| open.view.entity_id() != this)
+        .map(|open| (open.handle, open.view.clone()))
+        .collect()
+}
+
 fn placement(settings: &Value, cx: &mut App) -> Option<Placement> {
     let windows = cx.try_global::<Windows>()?;
     let Some(current) = windows.open.last() else {

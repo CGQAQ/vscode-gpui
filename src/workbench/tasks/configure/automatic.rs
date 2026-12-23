@@ -350,10 +350,8 @@ impl Workbench {
                 if app.trust.trusted && app.tasks.folder.publish(generation, offers) {
                     // Never replace an active terminal or steal focus on launch.
                     if !app.bottom_visible {
-                        app.bottom = Bottom::Tasks;
-                        app.bottom_visible = true;
-                        app.sync_terminal_selection();
-                    } else if app.bottom != Bottom::Tasks {
+                        app.raise_tab(Bottom::Tasks);
+                    } else if !app.tab_open(Bottom::Tasks) {
                         app.message(
                             "info",
                             "Folder-open tasks are available in Tasks: Manage Automatic Tasks.",

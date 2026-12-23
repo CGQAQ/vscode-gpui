@@ -957,8 +957,7 @@ impl Workbench {
             || matches!(self.tabs.get(self.active), Some(Tab::Shortcuts(page)) if page.query.focus_handle(cx).is_focused(window))
             || matches!(self.tabs.get(self.active), Some(Tab::Search(page)) if page.search.focused(window, cx))
             || matches!(self.tabs.get(self.active), Some(Tab::Profiles(page)) if page.typing(window, cx))
-            || (self.bottom_visible
-                && self.bottom == Bottom::Problems
+            || (self.tab_open(Bottom::Problems)
                 && self.problem_view.query.focus_handle(cx).is_focused(window))
             || (self.comments.query.focus_handle(cx)).is_focused(window)
             || self.filter_focused(window, cx)

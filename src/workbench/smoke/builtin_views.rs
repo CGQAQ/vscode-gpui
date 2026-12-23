@@ -52,6 +52,16 @@ pub(super) async fn exercise(
         draw(cx, "");
     };
     let execute = |cx: &mut AsyncApp, id: &str| view.read_with(cx, |app, _| app.execute(id));
+    let choose = |cx: &mut AsyncApp, title: &str| {
+        let row = view.read_with(cx, |app, _| {
+            let row = app.choices.iter().position(|choice| choice.title == title);
+            row.expect(title)
+        });
+        for _ in 0..row {
+            press(cx, "down");
+        }
+        press(cx, "enter");
+    };
     let open = |cx: &mut AsyncApp, side| {
         view.read_with(cx, |app, _| app.open_views(side).join(" "))
             .replace("guest.", "")
@@ -193,7 +203,7 @@ pub(super) async fn exercise(
     wait_for!(|app: &Workbench, _: &App| rows(app, "guest.scripts"));
     draw(cx, "");
     run(cx, FOCUSED);
-    press(cx, "enter");
+    choose(cx, "New Secondary Side Bar Entry");
     assert_eq!(open(cx, Side::Secondary), "scripts");
     assert_eq!(open(cx, Side::Primary), "extra");
     view.read_with(cx, |app, _| {
@@ -204,15 +214,15 @@ pub(super) async fn exercise(
     draw(cx, "builtin-moved");
     view.downgrade()
         .update_in(cx, |app, w, cx| {
-            let explorer = app.builtin_move_choice(Builtin::Explorer);
-            explorer.relocate(Side::Secondary, app, w, cx);
+            app.move_container(Builtin::Explorer.container(), Side::Secondary, w, cx)
         })
         .unwrap();
     draw(cx, "");
     assert_eq!(open(cx, Side::Secondary), "extra");
     draw(cx, "builtin-secondary");
-    menu(cx, PaneAction::Move("guest.scripts".into(), Side::Primary));
-    assert_eq!(icons(cx), "guest.scripts");
+    menu(cx, PaneAction::Move("guest.scripts".into()));
+    choose(cx, "New Side Bar Entry");
+    assert_eq!(icons(cx), "workbench.views.service.sidebar.1");
     assert_eq!(open(cx, Side::Primary), "scripts");
     draw(cx, "builtin-icon");
     execute(cx, "guest.scripts.resetViewLocation");

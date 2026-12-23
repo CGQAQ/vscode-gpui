@@ -428,7 +428,7 @@ impl Workbench {
             }
             Menu::Level(id) if row < ORDER.len() => {
                 self.set_level(id.as_deref(), row);
-                let open = self.bottom_visible && self.bottom == Bottom::Output;
+                let open = self.tab_open(Bottom::Output);
                 if open && id == self.channels.selected {
                     self.show_bottom(Bottom::Output, w, cx);
                 }

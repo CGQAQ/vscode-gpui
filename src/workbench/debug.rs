@@ -358,10 +358,9 @@ impl Workbench {
             Update::ShowHover => return self.debug_action("showHover", window, cx),
             Update::ClearHover => return self.clear_debug_hover(cx),
             Update::HideConsole => {
-                if self.bottom == Bottom::Debug && self.bottom_visible {
+                if self.tab_open(Bottom::Debug) {
                     // A different launch may already have an approval open.
-                    self.bottom_visible = false;
-                    self.sync_terminal_selection();
+                    self.lower_tab(Bottom::Debug);
                     if self.picker.is_none() && window.focused(cx).is_none() {
                         self.focus_editor(window, cx);
                     }
@@ -376,9 +375,7 @@ impl Workbench {
                 return;
             }
             Update::RevealConsole => {
-                self.bottom = Bottom::Debug;
-                self.bottom_visible = true;
-                self.sync_terminal_selection();
+                self.raise_tab(Bottom::Debug);
                 cx.notify();
                 return;
             }
@@ -712,8 +709,10 @@ impl Workbench {
                 self.debug.watch.list.chosen = None;
                 cx.notify();
             }
-            "toggleConsole" if self.bottom == Bottom::Debug && self.bottom_visible => {
-                self.command(&Cmd("panel"), window, cx);
+            "toggleConsole" if self.tab_open(Bottom::Debug) => {
+                self.lower_tab(Bottom::Debug);
+                self.focus_editor(window, cx);
+                cx.notify();
             }
             "console" | "toggleConsole" => self.show_bottom(Bottom::Debug, window, cx),
             "evaluate" | "clearConsole" | "copyConsole" | "selectConsole" | "nextConsole"

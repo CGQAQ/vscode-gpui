@@ -753,6 +753,9 @@ pub struct ViewContainer {
     pub title: String,
     #[serde(default)]
     pub art: Option<ViewArt>,
+    /// `panel`, `secondarySidebar` or else the activity bar.
+    #[serde(default)]
+    pub location: Option<String>,
 }
 
 /// An icon of a theme, or a picture in the folder of an extension.

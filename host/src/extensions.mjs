@@ -845,7 +845,7 @@ export async function setup(workspace, roots, report) {
       .map(entry => ({ ...entry.info, commands: [], path: entry.description.extensionLocation.fsPath })),
     builtinCommands: extensions.filter(entry => entry.description.isBuiltin).flatMap(entry => entry.info.commands),
     customEditors: extensions.flatMap(entry => entry.customEditors),
-    views, containers: [...containers.values()].map(({ id, title, art }) => ({ id, title, art })),
+    views, containers: [...containers.values()].map(({ id, title, art, location }) => ({ id, title, art, location })),
     welcome: extensions.flatMap(entry => entry.welcome),
     viewActions, icons,
     languages,

@@ -52,7 +52,9 @@ impl Workbench {
     fn problem_bar(&self, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
         let panel = &self.problem_view;
-        let mut bar = row()
+        // Without room beside the filter, the buttons go below it.
+        let bar = row()
+            .flex_wrap()
             .flex_shrink_0()
             .px(px(12.))
             .pb(px(5.))
@@ -61,7 +63,7 @@ impl Workbench {
             .child(
                 div()
                     .flex_1()
-                    .min_w_0()
+                    .min_w(px(150.))
                     .mr(px(6.))
                     .child(Input::new(&panel.query).field(colors).cleanable(true)),
             )
@@ -74,6 +76,7 @@ impl Workbench {
                     .text_size(px(11.))
                     .child(text)
             }));
+        let mut buttons = row().flex_shrink_0().gap(px(4.));
         for (index, (id, label, level)) in [
             (problems::ERRORS, "Show Errors", "error"),
             (problems::WARNINGS, "Show Warnings", "warn"),
@@ -82,7 +85,7 @@ impl Workbench {
         .into_iter()
         .enumerate()
         {
-            bar = bar.child(
+            buttons = buttons.child(
                 tool_button(id, label, cx)
                     .w_auto()
                     .px(px(5.))
@@ -111,7 +114,7 @@ impl Workbench {
             },
         ] {
             let glyph = self.product_icons.get(toggle.name, toggle.glyph);
-            bar = bar.child(
+            buttons = buttons.child(
                 tool(toggle.id, glyph, toggle.title, cx).when(toggle.on, |s| {
                     s.chosen(colors).border_1().border_color(rgb(colors.accent))
                 }),
@@ -121,7 +124,7 @@ impl Workbench {
             let glyph = self
                 .product_icons
                 .get("clear-all", icons::drawn('\u{eabf}'));
-            bar = bar.child(tool(problems::RESET, glyph, "Clear All Filters", cx));
+            buttons = buttons.child(tool(problems::RESET, glyph, "Clear All Filters", cx));
         }
         let table = panel.tree.table;
         let (id, title, name, glyph) = match table {
@@ -129,7 +132,7 @@ impl Workbench {
             false => (problems::TABLE, "View as Table", "list-flat", '\u{eb84}'),
         };
         let glyph = self.product_icons.get(name, icons::drawn(glyph));
-        bar = bar.child(tool(id, glyph, title, cx));
+        buttons = buttons.child(tool(id, glyph, title, cx));
         if !table && !panel.tree.rows.is_empty() {
             let (id, title, name, glyph) = match panel.tree.first_marker {
                 Some(_) => (
@@ -145,9 +148,9 @@ impl Workbench {
                     icons::expand_all(),
                 ),
             };
-            bar = bar.child(tool(id, self.product_icons.get(name, glyph), title, cx));
+            buttons = buttons.child(tool(id, self.product_icons.get(name, glyph), title, cx));
         }
-        bar
+        bar.child(buttons)
     }
 
     fn no_problems(&self, cx: &mut Context<Self>) -> Div {

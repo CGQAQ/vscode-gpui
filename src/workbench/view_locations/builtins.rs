@@ -53,46 +53,39 @@ impl Sidebar {
 
 #[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
 pub(super) struct Builtins {
+    /// Where earlier versions kept containers in the secondary side bar.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub moved: BTreeSet<Builtin>,
     pub primary: Option<Builtin>,
     pub secondary: Option<Builtin>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub panel: Option<Builtin>,
     pub last: Option<Builtin>,
 }
 
-impl Builtins {
-    pub(super) fn normalize(&mut self) {
-        self.primary = self.primary.filter(|v| !self.moved.contains(v));
-        self.secondary = self.secondary.filter(|v| self.moved.contains(v));
-    }
-
-    pub(super) fn side(&self, view: Builtin) -> Side {
-        if self.moved.contains(&view) {
-            Side::Secondary
-        } else {
-            Side::Primary
-        }
-    }
-
-    pub(super) fn fallback(&self, preferred: Sidebar) -> Sidebar {
-        if preferred != Sidebar::Empty
-            && preferred.builtin().is_none_or(|v| !self.moved.contains(&v))
-        {
-            return preferred;
-        }
-        Builtin::ALL
-            .into_iter()
-            .find(|v| !self.moved.contains(v))
-            .map_or(Sidebar::Empty, Builtin::sidebar)
-    }
-}
-
 impl Locations {
-    pub(in crate::workbench) fn secondary_builtins(&self) -> impl Iterator<Item = Builtin> + '_ {
-        self.native.moved.iter().copied()
+    pub(in crate::workbench) fn builtin_side(&self, kind: Builtin) -> Side {
+        self.container_side(kind.container())
+    }
+
+    pub(in crate::workbench) fn builtins_at(&self, side: Side) -> impl Iterator<Item = Builtin> {
+        (Builtin::ALL.into_iter()).filter(move |kind| self.builtin_side(*kind) == side)
     }
 
     pub(in crate::workbench) fn primary_or_fallback(&self, preferred: Sidebar) -> Sidebar {
-        self.native.fallback(preferred)
+        let stays = |kind| self.builtin_side(kind) == Side::Primary;
+        if preferred != Sidebar::Empty && preferred.builtin().is_none_or(stays) {
+            return preferred;
+        }
+        (self.builtins_at(Side::Primary).next()).map_or(Sidebar::Empty, Builtin::sidebar)
+    }
+
+    /// A container can be shown only where it is.
+    pub(super) fn settle_builtins(&self, chosen: &mut Builtins) {
+        let at = |side| move |kind: &Builtin| self.builtin_side(*kind) == side;
+        chosen.primary = chosen.primary.filter(at(Side::Primary));
+        chosen.secondary = chosen.secondary.filter(at(Side::Secondary));
+        chosen.panel = chosen.panel.filter(at(Side::Panel));
     }
 
     pub(in crate::workbench) fn select_primary(&mut self) {
@@ -109,7 +102,8 @@ impl Locations {
         }
     }
 
-    pub(super) fn select_panel(&mut self) {
+    pub(in crate::workbench) fn select_panel(&mut self, view: Option<Builtin>) {
+        self.native.panel = view;
         if let Some(waiting) = &mut self.waiting {
             waiting.panel = None;
         }
@@ -124,24 +118,25 @@ impl Workbench {
         self.view_locations.native.secondary.map(Builtin::sidebar)
     }
 
-    pub(in crate::workbench) fn moved_builtin(&self, side: Sidebar) -> bool {
-        side.builtin()
-            .is_some_and(|kind| self.view_locations.native.moved.contains(&kind))
+    /// Where the content of a side bar is now.
+    pub(in crate::workbench) fn sidebar_place(&self, side: Sidebar) -> Side {
+        let kind = side.builtin();
+        kind.map_or(Side::Primary, |kind| self.view_locations.builtin_side(kind))
     }
 
     pub(in crate::workbench) fn side_visible(&self, side: Sidebar) -> bool {
-        if self.moved_builtin(side) {
-            self.secondary.visible && self.secondary_builtin() == Some(side)
-        } else {
-            self.sidebar_visible && self.sidebar == side
+        match self.sidebar_place(side) {
+            Side::Primary => self.sidebar_visible && self.sidebar == side,
+            Side::Secondary => self.secondary.visible && self.secondary_builtin() == Some(side),
+            Side::Panel => self.bottom_visible && self.shown_builtin(Side::Panel) == side.builtin(),
         }
     }
 
     pub(in crate::workbench) fn side_width(&self, side: Sidebar) -> f32 {
-        if self.moved_builtin(side) {
-            self.secondary.width
-        } else {
-            self.sidebar_width
+        match self.sidebar_place(side) {
+            Side::Primary => self.sidebar_width,
+            Side::Secondary => self.secondary.width,
+            Side::Panel => self.view_locations.panes.strip.panel_width(),
         }
     }
 

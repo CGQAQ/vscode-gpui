@@ -155,8 +155,8 @@ impl Workbench {
                 Bottom::Terminal => "Terminal",
                 Bottom::TestResults => "Test Results",
                 Bottom::Views => {
-                    let view = self.side_view(Side::Panel);
-                    return view.map(|view| self.view_title(view)).unwrap_or_default();
+                    let place = self.shown_place(Side::Panel);
+                    return place.map(|id| self.place_name(&id)).unwrap_or_default();
                 }
                 Bottom::RefactorPreview => "Refactor Preview",
             }

@@ -10,6 +10,8 @@ const MORE: f32 = 26.;
 
 #[derive(Default)]
 pub(in crate::workbench) struct Strip {
+    /// How wide the panel is.
+    width: f32,
     /// How wide the bar was when it was drawn last.
     room: Rc<Cell<f32>>,
     /// The tabs and what each one needs.
@@ -42,6 +44,12 @@ fn fit(sizes: &[f32], active: Option<usize>, limit: f32, more: f32) -> Vec<usize
         shown.extend(before.map(|_| last));
     }
     shown
+}
+
+impl Strip {
+    pub fn panel_width(&self) -> f32 {
+        self.width
+    }
 }
 
 impl Workbench {
@@ -80,12 +88,15 @@ impl Workbench {
             let busy = tab == PanelTab::Own(Bottom::Tasks) && self.tasks.busy();
             (tab, own + badge + gap + if busy { 14. } else { 0. })
         });
-        self.view_locations.panes.strip.tabs = tabs.collect();
+        let tabs = tabs.collect();
+        let width = self.panel_layout(w).panel[0];
+        let strip = &mut self.view_locations.panes.strip;
+        (strip.tabs, strip.width) = (tabs, width);
     }
 
     /// The tabs with room, and those without.
     pub(in crate::workbench) fn strip_tabs(&self) -> [Vec<PanelTab>; 2] {
-        let Strip { room, tabs } = &self.view_locations.panes.strip;
+        let Strip { room, tabs, .. } = &self.view_locations.panes.strip;
         let shown = self.shown_panel_tab();
         let active = tabs.iter().position(|(tab, _)| *tab == shown);
         let sizes: Vec<_> = tabs.iter().map(|(_, size)| *size).collect();

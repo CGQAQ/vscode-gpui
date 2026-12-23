@@ -344,9 +344,7 @@ impl Workbench {
             self.channels.editor = None;
             self.channels.locked = false;
         }
-        self.bottom = Bottom::Output;
-        self.bottom_visible = true;
-        self.sync_terminal_selection();
+        self.raise_tab(Bottom::Output);
         self.sync_output(window, cx);
         if (!preserve || focused) && self.picker.is_none() {
             window.focus(&self.channels.editor.as_ref().unwrap().focus_handle(cx), cx);
@@ -360,7 +358,7 @@ impl Workbench {
     }
 
     pub(super) fn sync_output(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let open = self.bottom_visible && self.bottom == Bottom::Output;
+        let open = self.tab_open(Bottom::Output);
         let showing = if open {
             let channel = self.channels.selected.clone();
             channel.filter(|id| !self.channels.items[id].is_ours())
@@ -550,11 +548,8 @@ impl Workbench {
                 self.reveal_output(id, preserve_focus, window, cx)
             }
             OutputChannel::Hide { id } => {
-                if self.bottom == Bottom::Output
-                    && self.bottom_visible
-                    && self.channels.selected.as_ref() == Some(&id)
-                {
-                    self.bottom_visible = false;
+                if self.tab_open(Bottom::Output) && self.channels.selected.as_ref() == Some(&id) {
+                    self.lower_tab(Bottom::Output);
                     if self.output_focused(window, cx) {
                         self.focus_editor(window, cx);
                     }
@@ -618,7 +613,7 @@ impl Workbench {
         let focused = self.output_focused(window, cx);
         self.channels.selected = None;
         self.channels.editor = None;
-        if focused && self.bottom_visible && self.bottom == Bottom::Output {
+        if focused && self.tab_open(Bottom::Output) {
             self.choose_output(None, false, window, cx);
         }
     }

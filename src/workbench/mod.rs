@@ -1960,6 +1960,21 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (view_locations::MOVE, "View: Move View", ""),
     (view_locations::FOCUSED, "View: Move Focused View", ""),
     (view_locations::RESET, "View: Reset View Locations", ""),
+    (
+        view_locations::RESET_FOCUSED,
+        "View: Reset Focused View Location",
+        "",
+    ),
+    (
+        view_locations::PANEL_TO_SECONDARY,
+        "View: Move Panel Views To Secondary Side Bar",
+        "",
+    ),
+    (
+        view_locations::SECONDARY_TO_PANEL,
+        "View: Move Secondary Side Bar Views To Panel",
+        "",
+    ),
     ("explorer.file", "Explorer: New File…", ""),
     ("explorer.folder", "Explorer: New Folder…", ""),
     ("explorer.cut", "Explorer: Cut", ""),
@@ -5509,27 +5524,34 @@ impl Workbench {
             }
             return;
         }
-        let secondary = self.moved_builtin(side);
-        if secondary {
-            self.secondary.selected = None;
-            self.secondary.visible = true;
-            self.view_locations.select_secondary(side.builtin());
-            self.reveal_secondary_tab();
-        } else {
-            self.view_locations.select_primary();
-            let before = std::mem::replace(&mut self.sidebar, side);
-            let shown = std::mem::replace(&mut self.sidebar_visible, true);
-            if before != side || !shown {
-                self.leave_view(before, window, cx);
+        let place = self.sidebar_place(side);
+        match place {
+            view_locations::Side::Secondary => {
+                self.secondary.selected = None;
+                self.secondary.visible = true;
+                self.view_locations.select_secondary(side.builtin());
+                self.reveal_secondary_tab();
+            }
+            view_locations::Side::Panel => {
+                self.view_locations.select_panel(side.builtin());
+                self.view_locations.panel = None;
+                self.bottom = Bottom::Views;
+                self.bottom_visible = true;
+                self.sync_terminal_selection();
+            }
+            view_locations::Side::Primary => {
+                self.view_locations.select_primary();
+                let before = std::mem::replace(&mut self.sidebar, side);
+                let shown = std::mem::replace(&mut self.sidebar_visible, true);
+                if before != side || !shown {
+                    self.leave_view(before, window, cx);
+                }
             }
         }
-        self.note_view_focus(match secondary {
-            true => view_locations::Side::Secondary,
-            false => view_locations::Side::Primary,
-        });
+        self.note_view_focus(place);
         self.load_views();
         self.sync_panels();
-        self.focus_view(side, secondary, window, cx);
+        self.focus_view(side, place, window, cx);
         if side == Sidebar::Extensions && !self.disable_extensions {
             self.refresh_recommendations(cx);
         }
@@ -5548,36 +5570,17 @@ impl Workbench {
 
     fn show_bottom(&mut self, tab: Bottom, window: &mut Window, cx: &mut Context<Self>) {
         self.comments.opened |= tab == Bottom::Comments;
-        if tab == Bottom::Views
-            && let Some(view) = self.view_locations.panel.clone()
-        {
-            return self.show_view(&view, false, window, cx);
+        if tab == Bottom::Views {
+            return self.show_panel_views(window, cx);
         }
         if tab == Bottom::Output {
             return self.choose_output(self.channels.selected.clone(), false, window, cx);
         }
-        if tab == Bottom::Terminal {
-            let Some(terminal) = self.active_terminal() else {
-                return self.new_panel_shell(window, cx);
-            };
-            window.focus(&terminal.focus_handle(cx), cx);
-            self.terminals.panel_focused = true;
-        } else if tab == Bottom::Problems {
-            self.focus_problems(window, cx);
-        } else if tab == Bottom::Comments {
-            self.focus_comment_list(window, cx);
-        } else if tab == Bottom::TestResults {
-            window.focus(&self.results.focus, cx);
-        } else if tab == Bottom::RefactorPreview {
-            window.focus(&self.refactor.focus, cx);
-        } else if tab == Bottom::Debug && self.repl.enabled() {
-            window.focus(&self.repl.input.focus_handle(cx), cx);
-        } else {
-            self.focus_editor(window, cx)
+        if tab == Bottom::Terminal && self.active_terminal().is_none() {
+            return self.new_panel_shell(window, cx);
         }
-        self.bottom = tab;
-        self.bottom_visible = true;
-        self.sync_terminal_selection();
+        self.focus_tab(tab, window, cx);
+        self.raise_tab(tab);
         cx.notify();
     }
 
@@ -5877,23 +5880,29 @@ impl Workbench {
             timeline::COMPARE => self.compare_timeline(window, cx),
             "refresh" => self.refresh_side(self.focused_side(), cx),
             "secondary" => self.set_secondary(!self.secondary.visible, window, cx),
-            view_locations::MOVE | view_locations::FOCUSED | view_locations::RESET => {
-                self.view_location_command(cmd.0, window, cx)
-            }
+            view_locations::MOVE
+            | view_locations::FOCUSED
+            | view_locations::RESET
+            | view_locations::RESET_FOCUSED
+            | view_locations::PANEL_TO_SECONDARY
+            | view_locations::SECONDARY_TO_PANEL => self.view_location_command(cmd.0, window, cx),
             "sidebar" => {
                 self.sidebar_visible = !self.sidebar_visible;
                 self.load_views();
                 self.sync_panels();
                 self.focus_editor(window, cx);
             }
-            "terminal" | "panel" | "output"
-                if self.bottom_visible
-                    && (cmd.0 == "panel"
-                        || (cmd.0 == "terminal" && self.bottom == Bottom::Terminal)
-                        || (cmd.0 == "output" && self.bottom == Bottom::Output)) =>
-            {
+            "panel" if self.bottom_visible => {
                 self.bottom_visible = false;
                 self.sync_terminal_selection();
+                self.focus_editor(window, cx);
+            }
+            "terminal" if self.tab_open(Bottom::Terminal) => {
+                self.lower_tab(Bottom::Terminal);
+                self.focus_editor(window, cx);
+            }
+            "output" if self.tab_open(Bottom::Output) => {
+                self.lower_tab(Bottom::Output);
                 self.focus_editor(window, cx);
             }
             tasks::MANAGE => self.manage_folder_tasks(window, cx),

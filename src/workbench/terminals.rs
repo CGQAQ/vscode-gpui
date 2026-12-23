@@ -252,7 +252,7 @@ impl Workbench {
                 .update(cx, |term, cx| term.find_command(action, window, cx));
             return;
         }
-        if !self.bottom_visible || self.bottom != Bottom::Terminal {
+        if !self.tab_open(Bottom::Terminal) {
             if action == "hideFind" {
                 return;
             }
@@ -493,7 +493,7 @@ impl Workbench {
         self.terminals.layout.remove(id);
         // The list keeps the keyboard as long as there is one.
         let keep = listed && self.lists_terminals();
-        if (selected || listed) && self.bottom_visible && self.bottom == Bottom::Terminal {
+        if (selected || listed) && self.tab_open(Bottom::Terminal) {
             let transfer =
                 !keep && (focus || listed || pane.terminal.read(cx).owns_focus(window, cx));
             if let Some(term) = self.active_terminal() {
@@ -501,7 +501,9 @@ impl Workbench {
                     window.focus(&term.focus_handle(cx), cx);
                 }
             } else {
-                self.bottom_visible = !self.hides_empty_panel();
+                if self.hides_empty_panel() {
+                    self.lower_tab(Bottom::Terminal);
+                }
                 if transfer {
                     self.focus_editor(window, cx);
                 }
@@ -718,27 +720,26 @@ impl Workbench {
                 };
                 // Another approved task can start while a second plan is
                 // awaiting review. Never let its terminal obscure that plan.
-                if self.bottom_visible
-                    && self.bottom == Bottom::Tasks
-                    && self.tasks.reviewing().is_some()
-                {
+                if self.tab_open(Bottom::Tasks) && self.tasks.reviewing().is_some() {
                     self.sync_terminal_selection();
                 } else if preserve_focus && !had_focus {
-                    self.bottom_visible = true;
-                    self.bottom = tab;
-                    self.sync_terminal_selection();
+                    self.raise_tab(tab);
                 } else {
                     self.show_bottom(tab, window, cx);
                 }
             }
             Action::Hide | Action::HideTasks => {
-                if (matches!(action, Action::HideTasks) && self.bottom == Bottom::Tasks)
-                    || (self.bottom == Bottom::Terminal
-                        && self.terminals.layout.selected == Some(key))
+                let tasks = matches!(action, Action::HideTasks);
+                let tab = if tasks && self.tab_open(Bottom::Tasks) {
+                    Bottom::Tasks
+                } else {
+                    Bottom::Terminal
+                };
+                if self.tab_open(tab)
+                    && (tab == Bottom::Tasks || self.terminals.layout.selected == Some(key))
                 {
-                    self.bottom_visible = false;
+                    self.lower_tab(tab);
                     self.focus_editor(window, cx);
-                    self.sync_terminal_selection();
                 }
             }
             Action::Title { name } => {

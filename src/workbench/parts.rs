@@ -288,18 +288,15 @@ impl Workbench {
         .into_iter()
     }
 
-    /// Give the keyboard to a view in one of the side bars.
+    /// Give the keyboard to the content of a side bar, wherever it is.
     pub(super) fn focus_view(
-        &self,
+        &mut self,
         side: Sidebar,
-        secondary: bool,
+        place: Side,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let bar = match secondary {
-            true => &self.parts.secondary,
-            false => &self.parts.primary,
-        };
+        let bar = self.side_focus(place);
         let focus = match side {
             Sidebar::Explorer => self.explorer.focus.clone(),
             Sidebar::Search => self.search.query.focus_handle(cx),
@@ -327,7 +324,7 @@ impl Workbench {
                 let silent = match self.bottom {
                     Bottom::Comments | Bottom::Tasks => true,
                     Bottom::Debug => !self.repl.enabled(),
-                    Bottom::Views => self.view_locations.panel.is_none(),
+                    Bottom::Views => self.shown_place(Side::Panel).is_none(),
                     Bottom::Problems
                     | Bottom::Output
                     | Bottom::Terminal
@@ -339,10 +336,10 @@ impl Workbench {
                 }
             }
             Part::Secondary => match self.secondary_builtin() {
-                Some(side) => self.focus_view(side, true, w, cx),
+                Some(side) => self.focus_view(side, Side::Secondary, w, cx),
                 None => self.focus_secondary(w, cx),
             },
-            Part::Primary => self.focus_view(self.sidebar, false, w, cx),
+            Part::Primary => self.focus_view(self.sidebar, Side::Primary, w, cx),
             Part::Activity => w.focus(&self.parts.activity.focus, cx),
             Part::Status => w.focus(&self.parts.status.focus, cx),
         }
@@ -454,16 +451,8 @@ impl Workbench {
 
     /// The views in the activity bar from top to bottom.
     pub(super) fn containers(&self) -> Vec<Container> {
-        let builtin = [
-            Sidebar::Explorer,
-            Sidebar::Search,
-            Sidebar::Git,
-            Sidebar::Debug,
-            Sidebar::Extensions,
-            Sidebar::Testing,
-        ]
-        .into_iter()
-        .filter(|side| !self.moved_builtin(*side));
+        let builtin = self.view_locations.builtins_at(Side::Primary);
+        let builtin = builtin.map(|kind| kind.sidebar());
         let hierarchy = self.hierarchy.as_ref().map(|_| Sidebar::Hierarchy);
         let stacks = self.stacks(Side::Primary).into_iter();
         (builtin.map(Container::Side))
@@ -523,17 +512,9 @@ impl Workbench {
                 }
             }
             _ => {
-                let builtin: Vec<_> = (self.view_locations.secondary_builtins())
-                    .map(|view| view.sidebar())
-                    .collect();
-                let stacks = self.stacks(Side::Secondary);
-                let at = self.secondary_tab();
-                let Some(next) = turn(at, builtin.len() + stacks.len(), back) else {
-                    return;
-                };
-                match builtin.get(next) {
-                    Some(side) => self.show_side(*side, w, cx),
-                    None => self.show_stack(&stacks[next - builtin.len()].id, w, cx),
+                let places = self.places(Side::Secondary);
+                if let Some(next) = turn(self.secondary_tab(), places.len(), back) {
+                    self.show_stack(&places[next], w, cx);
                 }
             }
         }

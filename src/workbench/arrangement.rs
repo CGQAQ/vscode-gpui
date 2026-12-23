@@ -343,6 +343,9 @@ impl Workbench {
             Bottom::Terminal => self.active_terminal().map(|shell| shell.focus_handle(cx)),
             Bottom::Problems => Some(self.problem_view.focus.clone()),
             Bottom::Debug if self.repl.enabled() => Some(self.repl.input.focus_handle(cx)),
+            Bottom::Views => (self.side_view(view_locations::Side::Panel))
+                .and_then(|view| self.view_locations.panes.focus(view))
+                .map(|focus| focus.body.clone()),
             _ => None,
         };
         w.focus(&focus.unwrap_or_else(|| self.parts.panel.clone()), cx);

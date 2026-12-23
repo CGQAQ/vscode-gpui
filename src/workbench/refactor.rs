@@ -164,7 +164,7 @@ impl Workbench {
     }
 
     fn refactor_visible(&self) -> bool {
-        self.bottom_visible && self.bottom == Bottom::RefactorPreview
+        self.tab_open(Bottom::RefactorPreview)
     }
 
     pub(super) fn refactor_focused(&self, w: &Window) -> bool {
@@ -280,7 +280,11 @@ impl Workbench {
             (self.bottom, self.bottom_visible) = live.panel;
             self.bottom_visible &= here;
             self.sync_terminal_selection();
+        } else {
+            self.leave_tab(Bottom::RefactorPreview);
         }
+        // What was there before may have moved in the meantime.
+        self.rearrange_views(w, cx);
         self.close_refactor_comparisons(w, cx);
         if focused {
             match live.focus.and_then(|focus| focus.upgrade()) {

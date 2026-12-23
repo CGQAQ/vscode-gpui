@@ -1,5 +1,6 @@
 mod activity_bar;
 mod app_icon;
+mod bars;
 mod change_marks;
 mod color_picker;
 pub(super) mod comment_gutter;
@@ -472,14 +473,14 @@ impl Workbench {
         }
     }
 
-    fn sidebar_actions(&self, side: Sidebar, secondary: bool, cx: &mut Context<Self>) -> Div {
+    fn sidebar_actions(&self, side: Sidebar, place: Side, cx: &mut Context<Self>) -> Div {
         let has_folder = !self.workspace.project.is_empty();
         let colors = theme::palette(cx);
         row()
             .gap(px(2.))
             .flex_shrink_0()
             .when_some(side.builtin(), |s, kind| {
-                s.child(self.move_view_button(self.builtin_move_choice(kind), secondary, cx))
+                s.children(self.move_view_button(kind.container(), place, cx))
             })
             .when(side == Sidebar::Hierarchy, |s| {
                 let page = &self.hierarchy.as_ref().unwrap().page;
@@ -569,7 +570,7 @@ impl Workbench {
                 },
                 |s| {
                     s.child(
-                        tool_button(("refresh", usize::from(secondary)), "Refresh", cx)
+                        tool_button(("refresh", place as usize), "Refresh", cx)
                             .child(icon(
                                 self.product_icons.get("refresh", icons::REFRESH),
                                 16.,
@@ -600,9 +601,10 @@ impl Workbench {
                         })),
                 )
             })
-            .when(matches!(side, Sidebar::Debug | Sidebar::Testing), |s| {
-                s.children((side.builtin()).and_then(|kind| self.guests_button(kind, cx)))
-            })
+            .when(
+                matches!(side, Sidebar::Debug | Sidebar::Testing | Sidebar::Search),
+                |s| s.children((side.builtin()).and_then(|kind| self.guests_button(kind, cx))),
+            )
             .when(
                 side == Sidebar::Extensions && !self.disable_extensions,
                 |s| {
@@ -653,7 +655,7 @@ impl Workbench {
                 )
             }
             None => {
-                let actions = self.sidebar_actions(self.sidebar, false, cx);
+                let actions = self.sidebar_actions(self.sidebar, Side::Primary, cx);
                 let (title, body) = self.side_body(self.sidebar, cx);
                 (title.to_owned(), None, actions, body)
             }
@@ -1814,16 +1816,17 @@ impl Workbench {
         )
     }
 
-    fn bottom_view(&self, layout: panel_position::Layout, cx: &mut Context<Self>) -> Div {
+    /// The buttons and lists of a tab.
+    fn tab_actions(&self, tab: Bottom, cx: &mut Context<Self>) -> Div {
         static CLEAR: std::sync::LazyLock<Vec<u8>> =
             std::sync::LazyLock::new(|| icons::codicon('\u{eabf}').unwrap());
         static COPY: std::sync::LazyLock<Vec<u8>> =
             std::sync::LazyLock::new(|| icons::codicon('\u{ebcc}').unwrap());
         let colors = theme::palette(cx);
-        let actions = row()
+        row()
             .gap(px(5.))
             .min_w_0()
-            .when(self.bottom == Bottom::Tasks, |s| {
+            .when(tab == Bottom::Tasks, |s| {
                 s.when_some(self.tasks.label(), |s, label| {
                     s.child(
                         row()
@@ -1850,7 +1853,7 @@ impl Workbench {
                     )
                 })
             })
-            .when(self.bottom == Bottom::Debug, |s| {
+            .when(tab == Bottom::Debug, |s| {
                 s.children(self.console_filter(cx))
                     .when_some(self.repl.label(), |s, label| {
                         s.child(
@@ -1890,7 +1893,7 @@ impl Workbench {
                         cx,
                     ))
             })
-            .when(self.bottom == Bottom::Output, |s| {
+            .when(tab == Bottom::Output, |s| {
                 static LOCK: std::sync::LazyLock<Vec<u8>> =
                     std::sync::LazyLock::new(|| icons::codicon('\u{ea75}').unwrap());
                 static UNLOCK: std::sync::LazyLock<Vec<u8>> =
@@ -1961,16 +1964,11 @@ impl Workbench {
                     )
                 })
             })
-            .when(self.bottom == Bottom::TestResults, |s| {
-                self.results_tools(s, cx)
-            })
-            .when_some(self.shown_stack(Side::Panel), |s, stack| {
-                s.child(self.stack_actions(&stack, Side::Panel, cx))
-            })
-            .when(self.bottom == Bottom::RefactorPreview, |s| {
+            .when(tab == Bottom::TestResults, |s| self.results_tools(s, cx))
+            .when(tab == Bottom::RefactorPreview, |s| {
                 self.refactor_tools(s, cx)
             })
-            .when(self.bottom == Bottom::Terminal, |s| {
+            .when(tab == Bottom::Terminal, |s| {
                 s.child(self.terminal_tabs(cx))
                     .when(self.panel_has_fixes(), |s| {
                         s.child(tool(
@@ -2026,9 +2024,11 @@ impl Workbench {
                                 })),
                         )
                     })
-            });
-        let strip = self.panel_header(layout.panel[0], actions, cx);
-        let body = match self.bottom {
+            })
+    }
+
+    fn tab_body(&self, tab: Bottom, height: f32, cx: &mut Context<Self>) -> gpui::AnyElement {
+        match tab {
             Bottom::Terminal if self.active_terminal().is_none() => row()
                 .size_full()
                 .justify_center()
@@ -2036,7 +2036,7 @@ impl Workbench {
                 .into_any_element(),
             Bottom::Terminal => self.terminal_view(cx).into_any_element(),
             Bottom::Tasks => self.tasks_view(cx).into_any_element(),
-            Bottom::Debug => self.debug_console(layout.panel[1], cx).into_any_element(),
+            Bottom::Debug => self.debug_console(height, cx).into_any_element(),
             Bottom::Comments => self.comments_panel(cx).into_any_element(),
             Bottom::Output => self.output_panel(cx).into_any_element(),
             Bottom::Problems => self.problems_panel(cx).into_any_element(),
@@ -2045,7 +2045,20 @@ impl Workbench {
                 .results_view(crate::workbench::test_results::Spot::Panel, cx)
                 .into_any_element(),
             Bottom::Views => self.panel_stack(cx).into_any_element(),
+        }
+    }
+
+    fn bottom_view(&self, layout: panel_position::Layout, cx: &mut Context<Self>) -> Div {
+        let actions = match (self.header_tab(), self.shown_builtin(Side::Panel)) {
+            (Some(tab), _) => self.tab_actions(tab, cx),
+            (None, Some(kind)) => self.sidebar_actions(kind.sidebar(), Side::Panel, cx),
+            (None, None) => match self.shown_stack(Side::Panel) {
+                Some(stack) => self.stack_actions(&stack, Side::Panel, cx),
+                None => row(),
+            },
         };
+        let strip = self.panel_header(layout.panel[0], actions, cx);
+        let body = self.tab_body(self.bottom, layout.panel[1], cx);
         self.panel_frame(layout, strip, body, cx)
     }
 
@@ -2541,6 +2554,7 @@ impl Render for Workbench {
         self.sync_document_links(cx);
         self.sync_blame(false, cx);
         self.sync_sections(window, cx);
+        self.sync_idle();
         self.sync_panes(window, cx);
         self.sync_open_editors();
         self.sync_outline(cx);

@@ -2,6 +2,7 @@
 //! window, and the log gets what conditions of shortcuts see there.
 use super::*;
 use parts::Part;
+use view_locations::Side;
 
 /// How a value looks in a condition.
 fn text(value: &Value) -> String {
@@ -50,7 +51,7 @@ impl Workbench {
         {
             match part {
                 Part::Editor => self.focus_editor(w, cx),
-                Part::Primary => self.focus_view(self.sidebar, false, w, cx),
+                Part::Primary => self.focus_view(self.sidebar, Side::Primary, w, cx),
                 Part::Secondary => w.focus(&self.parts.secondary, cx),
                 Part::Panel => w.focus(&self.parts.panel, cx),
                 Part::Activity => w.focus(&self.parts.activity.focus, cx),

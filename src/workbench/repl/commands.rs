@@ -165,8 +165,10 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         match id {
-            TOGGLE if self.bottom_visible && self.bottom == Bottom::Debug => {
-                self.command(&Cmd("panel"), window, cx);
+            TOGGLE if self.tab_open(Bottom::Debug) => {
+                self.lower_tab(Bottom::Debug);
+                self.focus_editor(window, cx);
+                cx.notify();
             }
             TOGGLE => self.show_bottom(Bottom::Debug, window, cx),
             ACCEPT => self.accept_console_input(window, cx),
@@ -178,7 +180,7 @@ impl Workbench {
                 }
             }
             _ => {
-                if !self.bottom_visible || self.bottom != Bottom::Debug {
+                if !self.tab_open(Bottom::Debug) {
                     self.show_bottom(Bottom::Debug, window, cx);
                 }
                 if self.repl.consoles.current().is_none() {
@@ -306,7 +308,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if !self.bottom_visible || self.bottom != Bottom::Debug || self.picker.is_some() {
+        if !self.tab_open(Bottom::Debug) || self.picker.is_some() {
             return false;
         }
         let Some(part) = self.repl.part(window, cx) else {

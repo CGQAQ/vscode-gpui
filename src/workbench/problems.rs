@@ -207,7 +207,7 @@ impl Workbench {
     }
 
     pub(super) fn problems_visible(&self) -> bool {
-        self.bottom_visible && self.bottom == Bottom::Problems
+        self.tab_open(Bottom::Problems)
     }
 
     pub(super) fn problems_as_table(&self) -> bool {
@@ -300,8 +300,7 @@ impl Workbench {
     }
 
     fn close_problems(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        self.bottom_visible = false;
-        self.sync_terminal_selection();
+        self.lower_tab(Bottom::Problems);
         self.focus_editor(w, cx);
         cx.notify();
     }
@@ -309,7 +308,7 @@ impl Workbench {
     pub(super) fn problem_command(&mut self, cmd: &str, w: &mut Window, cx: &mut Context<Self>) {
         let visible = self.problems_visible();
         match cmd {
-            VIEW if visible && self.parts.panel.contains_focused(w, cx) => {
+            VIEW if visible && self.tab_has_focus(Bottom::Problems, w, cx) => {
                 return self.close_problems(w, cx);
             }
             TOGGLE if visible => return self.close_problems(w, cx),

@@ -49,35 +49,27 @@ impl Workbench {
     pub(super) fn view_targets(&self) -> Vec<View> {
         let mut views = vec![];
         let layout = &self.view_locations;
-        let secondary: Vec<_> = layout.secondary_builtins().collect();
         let mut inside = vec![];
         for (group, side) in ["Side Bar", "Secondary Side Bar", "Panel"]
             .into_iter()
             .zip(Side::ALL)
         {
-            for kind in Builtin::ALL {
-                if side != Side::Panel && secondary.contains(&kind) == (side == Side::Secondary) {
-                    views.push(view(kind.title(), group, Target::Side(kind)));
-                }
+            for kind in layout.builtins_at(side) {
+                views.push(view(kind.title(), group, Target::Side(kind)));
             }
+            let plain = |tab: &Bottom| layout.plain(*tab);
             if side == Side::Panel {
-                for (title, bottom) in [
-                    ("Problems", Bottom::Problems),
-                    ("Output", Bottom::Output),
-                    ("Debug Console", Bottom::Debug),
-                    ("Terminal", Bottom::Terminal),
-                    ("Comments", Bottom::Comments),
-                    ("Tasks", Bottom::Tasks),
-                    ("Test Results", Bottom::TestResults),
-                ] {
-                    views.push(view(title, group, Target::Bottom(bottom)));
-                }
-                if self.refactoring() {
-                    let target = Target::Bottom(Bottom::RefactorPreview);
-                    views.push(view("Refactor Preview", group, target));
+                for tab in Bottom::TABS.into_iter().filter(plain) {
+                    if tab == Bottom::RefactorPreview && !self.refactoring() {
+                        continue;
+                    }
+                    views.push(view(tab.title(), group, Target::Bottom(tab)));
                 }
             }
             for stack in layout.stacks(side) {
+                if Bottom::named(&stack.id).as_ref().is_some_and(plain) {
+                    continue;
+                }
                 let name = self.stack_name(&stack);
                 let title = name.clone().unwrap_or_else(|| self.stack_heading(&stack));
                 views.push(view(title, group, Target::Stack(stack.id)));

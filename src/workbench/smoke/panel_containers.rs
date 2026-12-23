@@ -63,6 +63,16 @@ pub(super) async fn exercise(
         draw(cx, "");
     };
     let execute = |cx: &mut AsyncApp, id: &str| view.read_with(cx, |app, _| app.execute(id));
+    let choose = |cx: &mut AsyncApp, title: &str| {
+        let row = view.read_with(cx, |app, _| {
+            let row = app.choices.iter().position(|choice| choice.title == title);
+            row.expect(title)
+        });
+        for _ in 0..row {
+            press(cx, "down");
+        }
+        press(cx, "enter");
+    };
     let open = |cx: &mut AsyncApp| {
         view.read_with(cx, |app, _| app.open_views(Side::Panel).join(" "))
             .replace("wide.", "")
@@ -98,7 +108,7 @@ pub(super) async fn exercise(
     };
 
     // The tabs are there before any extension runs, after those of the app.
-    wait_for!(|app: &Workbench, _: &App| !app.stacks(Side::Panel).is_empty());
+    wait_for!(|app: &Workbench, _: &App| !tabs(app).is_empty());
     view.downgrade()
         .update_in(cx, |app, w, cx| app.show_bottom(Bottom::Problems, w, cx))
         .unwrap();
@@ -107,11 +117,17 @@ pub(super) async fn exercise(
         assert!(app.stacks(Side::Primary).is_empty());
         assert!(app.trees.is_empty() && app.views.is_empty());
         assert_eq!(
-            app.stack_art(PAGE).unwrap().icon_id.as_deref(),
+            app.stack_art(&app.stack_named(PAGE).unwrap())
+                .unwrap()
+                .icon_id
+                .as_deref(),
             Some("globe")
         );
     });
-    wait_for!(|app: &Workbench, _: &App| { app.picture(app.stack_art(WIDE).unwrap()).is_some() });
+    wait_for!(|app: &Workbench, _: &App| {
+        let stack = app.stack_named(WIDE).unwrap();
+        app.picture(app.stack_art(&stack).unwrap()).is_some()
+    });
     draw(cx, "");
     draw(cx, "panel-containers-tabs");
     let rest = |cx: &mut AsyncApp| {
@@ -207,7 +223,8 @@ pub(super) async fn exercise(
     wait_for!(|app: &Workbench, _: &App| rows(app, "wide.extra"));
     assert_eq!(open(cx), "left right more extra");
     menu(cx, PaneAction::Toggle("wide.extra".into()));
-    menu(cx, PaneAction::Move("wide.more".into(), Side::Primary));
+    menu(cx, PaneAction::Move("wide.more".into()));
+    choose(cx, "New Side Bar Entry");
     assert_eq!(open(cx), "left right");
     view.read_with(cx, |app, _| {
         assert_eq!(app.side_view(Side::Primary), Some("wide.more"));

@@ -834,6 +834,8 @@ impl Workbench {
             self.bottom_visible =
                 panel != Bottom::Terminal || !matches!(hides, Some("whenEmpty" | "always"));
         }
+        // Another folder may have moved some of these since.
+        self.rearrange_views(w, cx);
         self.restore_editors(editors, vec![], w, cx);
         self.panel_placement.maximized = maximized;
         if self.panel_maximized() {

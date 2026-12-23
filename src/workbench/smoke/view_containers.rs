@@ -53,6 +53,16 @@ pub(super) async fn exercise(
         draw(cx, "");
     };
     let execute = |cx: &mut AsyncApp, id: &str| view.read_with(cx, |app, _| app.execute(id));
+    let choose = |cx: &mut AsyncApp, title: &str| {
+        let row = view.read_with(cx, |app, _| {
+            let row = app.choices.iter().position(|choice| choice.title == title);
+            row.expect(title)
+        });
+        for _ in 0..row {
+            press(cx, "down");
+        }
+        press(cx, "enter");
+    };
     let open = |cx: &mut AsyncApp, side| {
         view.read_with(cx, |app, _| app.open_views(side).join(" "))
             .replace("box.", "")
@@ -95,7 +105,7 @@ pub(super) async fn exercise(
         assert!(app.trees.is_empty() && app.views.is_empty());
     });
     wait_for!(|app: &Workbench, _: &App| {
-        let art = app.stack_art(BOX).unwrap();
+        let art = app.stack_art(&app.stack_named(BOX).unwrap()).unwrap();
         matches!(app.picture(art), Some(menus::TitleArt::Glyph(_)))
     });
     draw(cx, "containers-start");
@@ -209,12 +219,13 @@ pub(super) async fn exercise(
     wait_for!(|app: &Workbench, _: &App| app.on_screen("box.page"));
 
     // A view that moves away has its own name and picture.
-    menu(cx, PaneAction::Move("box.page".into(), Side::Secondary));
+    menu(cx, PaneAction::Move("box.page".into()));
+    choose(cx, "New Secondary Side Bar Entry");
     assert_eq!(open(cx, Side::Primary), "files");
     assert_eq!(open(cx, Side::Secondary), "page");
     assert_eq!(heading(cx, Side::Secondary), "Web Tools: Page");
     view.read_with(cx, |app, _| {
-        let art = app.stack_art("box.page").unwrap();
+        let art = app.stack_art(&app.stack_of("box.page")).unwrap();
         assert_eq!(art.icon_id.as_deref(), Some("globe"));
     });
     draw(cx, "containers-moved");

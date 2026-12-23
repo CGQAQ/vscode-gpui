@@ -364,7 +364,7 @@ impl Workbench {
                 if self.repl.consoles.selected != previous {
                     self.repl.bind_input(window, cx);
                 }
-                if self.bottom_visible && self.bottom == Bottom::Debug && self.repl.enabled() {
+                if self.tab_open(Bottom::Debug) && self.repl.enabled() {
                     window.focus(&self.repl.input.focus_handle(cx), cx);
                 }
                 cx.notify();
@@ -386,8 +386,7 @@ impl Workbench {
     pub(super) fn restore_console_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.repl.focus_requested.take().is_some()
             && self.repl.enabled()
-            && self.bottom_visible
-            && self.bottom == Bottom::Debug
+            && self.tab_open(Bottom::Debug)
             && self.picker.is_none()
         {
             window.focus(&self.repl.input.focus_handle(cx), cx);
@@ -395,10 +394,7 @@ impl Workbench {
     }
 
     pub(super) fn preserve_console_focus(&mut self, window: &Window, cx: &App) {
-        if self.bottom_visible
-            && self.bottom == Bottom::Debug
-            && self.repl.input.focus_handle(cx).is_focused(window)
-        {
+        if self.tab_open(Bottom::Debug) && self.repl.input.focus_handle(cx).is_focused(window) {
             self.repl
                 .focus_requested
                 .clone_from(&self.repl.consoles.selected);
@@ -406,8 +402,7 @@ impl Workbench {
     }
 
     pub(super) fn console_focused(&self, window: &Window, cx: &App) -> bool {
-        self.bottom_visible
-            && self.bottom == Bottom::Debug
+        self.tab_open(Bottom::Debug)
             && self.picker.is_none()
             && self.repl.enabled()
             && self.repl.input.focus_handle(cx).is_focused(window)
@@ -442,9 +437,7 @@ impl Workbench {
                 .clone_from(&self.repl.consoles.focused);
             self.repl.bind_input(window, cx);
         }
-        self.bottom = Bottom::Debug;
-        self.bottom_visible = true;
-        self.sync_terminal_selection();
+        self.raise_tab(Bottom::Debug);
         if self.repl.enabled() {
             self.submit_console(text, cx);
         } else {

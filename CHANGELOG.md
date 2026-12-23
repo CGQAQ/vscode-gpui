@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.442.0
+
+Each part of the window can show almost every view. Put the terminal in a side bar, Explorer in the panel, or Problems beside the terminal.
+
+Right-click an icon or a tab and choose **Move To** to move it with everything in it. **View: Move View** and **View: Move Focused View** move a single view, to a place of its own or in with others.
+
+**View: Move Panel Views To Secondary Side Bar** moves all tabs of the panel, and **View: Move Secondary Side Bar Views To Panel** moves them back.
+
+**Reset Location** in the menus, **View: Reset Focused View Location** and **View: Reset View Locations** return views to where they belong.
+
+Moved views keep their content and their shortcuts. The places belong to your profile, so all its windows and folders share them.
+
 ## 0.441.0
 
 All **color themes and file icons of VS Code** are now part of the editor. The list has 19 themes from Dark 2026 to Tomorrow Night Blue, in groups for light, dark and high contrast. They need no extension and no extension host.

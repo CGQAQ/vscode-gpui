@@ -187,15 +187,15 @@ Claude Code may ask you to trust the folder and sign in. Review the folder befor
 
 ### Move a built-in view
 
-Choose **View: Move View**, select **Explorer**, **Search**, **Source Control**, **Run and Debug**, **Extensions** or **Testing**, then choose **Primary Side Bar** or **Secondary Side Bar**. To move the current view, use its header arrow or **View: Move Focused View**.
+Right-click an icon in the activity bar or a tab of the panel, choose **Move To**, then **Primary Side Bar**, **Secondary Side Bar** or **Panel**. The arrow at the top of a side bar moves what is open to the other side bar.
 
-Each built-in view moves as a unit. For example, move Search to the right and leave Explorer on the left. The search field keeps its text and the usual shortcut focuses it on the new side. The workspace remembers the arrangement. Use **View: Reset View Locations** to restore defaults. Temporary call and type hierarchies stay on the left.
+For example, move Search to the right and leave Explorer on the left, or put the terminal in a side bar. The search field keeps its text and the usual shortcut focuses it at the new place. Your profile remembers the arrangement for all folders. Use **View: Reset View Locations** to restore defaults. Temporary call and type hierarchies stay on the left.
 
 ### Move an extension view
 
-Use **View: Move View** to choose an extension tree or webview and its destination. Use **View: Move Focused View** or right-click the header for one of several views. A view alone has an arrow at the top of the bar. A live webview keeps its state when it moves. Both side bars can show trees at the same time.
+Use **View: Move View** to choose a view and its destination. It can go to a place of its own in the panel or in a side bar, or join other views. Use **View: Move Focused View** or right-click the header for one of several views. A live webview keeps its state when it moves. Both side bars can show trees at the same time.
 
-The workspace remembers placement and the selected views. **View: Reset View Locations** restores the default side. Views of extensions move one by one. A moved view keeps the name and picture of the place it came from.
+A moved view keeps the name and picture of the place it came from. [More about moving views](docs/window.md#move-views-to-another-place).
 
 ## Run tests
 

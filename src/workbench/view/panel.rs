@@ -5,25 +5,14 @@ use arrangement::Alignment;
 use gpui::App;
 use gpui_kit::component::native_menu::NativeMenu;
 use panel_position::{Layout, Position};
-use parts::PanelTab;
-use view_locations::{Side, Stack};
+use parts::{Container, PanelTab};
+use view_locations::{Builtin, Side};
 
 #[derive(Clone, Debug, PartialEq, gpui::Action)]
 #[action(no_json)]
 pub(super) struct Activate(pub PanelTab);
 
-const TABS: [(Bottom, &str); 8] = [
-    (Bottom::Problems, "Problems"),
-    (Bottom::Output, "Output"),
-    (Bottom::Debug, "Debug Console"),
-    (Bottom::Terminal, "Terminal"),
-    (Bottom::Comments, "Comments"),
-    (Bottom::Tasks, "Tasks"),
-    (Bottom::TestResults, "Test Results"),
-    (Bottom::RefactorPreview, "Refactor Preview"),
-];
-
-fn glyph(icons: &file_icons::ProductIcons, tab: Bottom) -> &[u8] {
+pub(super) fn glyph(icons: &file_icons::ProductIcons, tab: Bottom) -> &[u8] {
     let (view, name, glyph) = match tab {
         Bottom::Problems => ("markers-view-icon", "warning", '\u{ea6c}'),
         Bottom::Output => ("output-view-icon", "output", '\u{eb9d}'),
@@ -39,8 +28,12 @@ fn glyph(icons: &file_icons::ProductIcons, tab: Bottom) -> &[u8] {
 }
 
 impl Workbench {
-    pub(super) fn panel_menu(&self, w: &mut Window, cx: &mut Context<Self>) {
-        let mut menu = NativeMenu::new();
+    /// `place` is the container whose tab was clicked.
+    pub(super) fn panel_menu(&self, place: Option<&str>, w: &mut Window, cx: &mut Context<Self>) {
+        let mut menu = match place {
+            Some(id) => self.place_menu(id),
+            None => NativeMenu::new(),
+        };
         let active = self.panel_position();
         for (label, id, side) in Position::MENU {
             menu = menu.menu_with_check(label, side == active, Box::new(Cmd(id)));
@@ -64,18 +57,38 @@ impl Workbench {
     }
 
     pub(in crate::workbench) fn panel_containers(&self) -> Vec<PanelTab> {
-        let own = (TABS.into_iter().map(|(tab, _)| tab))
-            .filter(|tab| self.panel_tab_available(*tab))
-            .map(PanelTab::Own);
-        let stacks = self.stacks(Side::Panel).into_iter();
-        own.chain(stacks.map(|stack| PanelTab::Views(stack.id)))
-            .collect()
+        let tab = |id: String| match Bottom::named(&id) {
+            Some(tab) if self.view_locations.plain(tab) => PanelTab::Own(tab),
+            _ => PanelTab::Views(id),
+        };
+        self.places(Side::Panel).into_iter().map(tab).collect()
     }
 
     pub(in crate::workbench) fn shown_panel_tab(&self) -> PanelTab {
-        match self.shown_stack(Side::Panel) {
-            Some(stack) => PanelTab::Views(stack.id),
-            None => PanelTab::Own(self.bottom),
+        match self.shown_place(Side::Panel) {
+            Some(id) if self.bottom == Bottom::Views => PanelTab::Views(id),
+            _ => PanelTab::Own(self.bottom),
+        }
+    }
+
+    /// The views of the panel, or the first of its containers.
+    pub(in crate::workbench) fn show_panel_views(
+        &mut self,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(view) = self.view_locations.panel.clone() {
+            return self.show_view(&view, false, w, cx);
+        }
+        let shown = self.shown_place(Side::Panel);
+        let first = || self.places(Side::Panel).into_iter().next();
+        match shown.or_else(first) {
+            Some(id) => self.show_stack(&id, w, cx),
+            None => {
+                self.bottom_visible = true;
+                w.focus(&self.parts.panel, cx);
+                cx.notify();
+            }
         }
     }
 
@@ -93,33 +106,32 @@ impl Workbench {
 
     pub(in crate::workbench) fn panel_tab_name(&self, tab: &PanelTab) -> String {
         match tab {
-            PanelTab::Own(tab) => {
-                let name = TABS.iter().find(|(other, _)| other == tab);
-                name.map_or("", |(_, name)| name).to_owned()
-            }
-            PanelTab::Views(id) => {
-                (self.stack_name(&Stack::alone(id))).unwrap_or_else(|| self.view_title(id))
-            }
+            PanelTab::Own(tab) => tab.title().to_owned(),
+            PanelTab::Views(id) => self.place_name(id),
         }
     }
 
     pub(super) fn panel_tab_badge(&self, tab: &PanelTab) -> Option<u64> {
         let count = match tab {
-            PanelTab::Own(Bottom::Problems) if self.problems.is_empty() => 0,
-            PanelTab::Own(Bottom::Problems) => self.problem_view.rows.total() as u64,
-            PanelTab::Own(_) => 0,
-            PanelTab::Views(id) => {
-                let stacks = self.stacks(Side::Panel).into_iter();
-                let mut stacks = stacks.filter(|stack| stack.id == *id);
-                stacks.next().map_or(0, |stack| self.stack_badge(&stack))
-            }
+            PanelTab::Own(tab) => self.tab_badge(*tab),
+            PanelTab::Views(id) => match Builtin::named(id) {
+                Some(kind) => return self.side_badge(kind.sidebar()),
+                None => self
+                    .stack_named(id)
+                    .map_or(0, |stack| self.stack_badge(&stack)),
+            },
         };
         (count > 0).then_some(count)
     }
 
     fn panel_tab_look(&self, tab: &PanelTab, cx: &App) -> Look<'_> {
         let id = match tab {
-            PanelTab::Views(id) => return self.stack_look(id, cx),
+            PanelTab::Views(id) => {
+                return match Builtin::named(id) {
+                    Some(kind) => self.container_look(&Container::Side(kind.sidebar()), cx),
+                    None => self.stack_look(id, cx),
+                };
+            }
             PanelTab::Own(id) => *id,
         };
         Look {
@@ -129,9 +141,12 @@ impl Workbench {
         }
     }
 
-    /// The views of the extension tab that is shown.
+    /// The container that the panel shows if it is no tab of its own.
     pub(super) fn panel_stack(&self, cx: &mut Context<Self>) -> Div {
         let body = col().size_full();
+        if let Some(kind) = self.shown_builtin(Side::Panel) {
+            return body.child(self.side_body(kind.sidebar(), cx).1);
+        }
         match self.shown_stack(Side::Panel) {
             Some(stack) => body.child(self.stack_body(&stack, Side::Panel, cx)),
             None => body
@@ -142,13 +157,26 @@ impl Workbench {
         }
     }
 
-    fn panel_tab_available(&self, tab: Bottom) -> bool {
+    /// The tab whose buttons are beside the names of the panel.
+    pub(super) fn header_tab(&self) -> Option<Bottom> {
+        if self.bottom != Bottom::Views {
+            return Some(self.bottom);
+        }
+        let stack = self.shown_stack(Side::Panel)?;
+        match self.view_locations.shown(&stack).as_slice() {
+            [view] => Bottom::of_view(view),
+            _ => None,
+        }
+    }
+
+    pub(super) fn tab_acts(&self, tab: Bottom) -> bool {
         match tab {
-            _ if self.bottom == tab => true,
-            Bottom::Comments => !self.comments.data.controllers.is_empty(),
+            Bottom::Output | Bottom::Debug => true,
+            Bottom::Terminal => self.active_terminal().is_some(),
+            Bottom::Tasks => self.tasks.label().is_some(),
             Bottom::TestResults => !self.results.runs.is_empty(),
             Bottom::RefactorPreview => self.refactoring(),
-            _ => true,
+            Bottom::Problems | Bottom::Comments | Bottom::Views => false,
         }
     }
 
@@ -157,7 +185,7 @@ impl Workbench {
         let tabs = (row().relative().flex_1().min_w_0().overflow_hidden()).child(self.strip_room());
         let names = self.panel_labels();
         let shown = self.shown_panel_tab();
-        if compact {
+        if compact && !self.panel_containers().is_empty() {
             let look = self.panel_tab_look(&shown, cx);
             let mut title = if names {
                 self.panel_tab_name(&shown).to_uppercase()
@@ -185,6 +213,14 @@ impl Workbench {
                         colors.text,
                     ))
                     .tooltip(|w, cx| Tooltip::new("Switch Panel View").build(w, cx))
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(|app, _, w, cx| {
+                            cx.stop_propagation();
+                            let place = app.shown_place(Side::Panel);
+                            app.panel_menu(place.as_deref(), w, cx);
+                        }),
+                    )
                     .on_click(cx.listener(|app, _, w, cx| {
                         let mut menu = NativeMenu::new();
                         let shown = app.shown_panel_tab();
@@ -205,43 +241,46 @@ impl Workbench {
             let name = self.panel_tab_name(&tab);
             let Look { title, art, badge } = self.panel_tab_look(&tab, cx);
             let views = matches!(tab, PanelTab::Views(_));
+            let place = match &tab {
+                PanelTab::Own(tab) => tab.container().to_owned(),
+                PanelTab::Views(id) => id.clone(),
+            };
             let id = match &tab {
                 PanelTab::Own(tab) => format!("panel-{tab:?}"),
                 PanelTab::Views(id) => format!("panel-{id}"),
             };
-            labels = labels.child(
-                row()
-                    .id(SharedString::from(id))
-                    .h(px(24.))
-                    .flex_shrink_0()
-                    .gap(px(6.))
-                    .text_size(px(11.))
-                    .cursor_pointer()
-                    .text_color(rgb(if selected { colors.bright } else { colors.dim }))
-                    .border_b_1()
-                    .border_color(rgb(if selected {
-                        colors.accent
-                    } else {
-                        colors.chrome
-                    }))
-                    .map(|s| {
-                        let busy = tab == PanelTab::Own(Bottom::Tasks) && self.tasks.busy();
-                        if names {
-                            let mark = if busy { " ●" } else { "" };
-                            return s.child(name.to_uppercase() + mark);
-                        }
-                        let tint = if selected { colors.bright } else { colors.dim };
-                        s.px(px(4.))
-                            .child(art.draw(16., tint, selected))
-                            .when(busy, |s| s.child("●"))
-                    })
-                    // A name says enough, unless there is a badge to explain.
-                    .when(!names || views, |s| {
-                        s.tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
-                    })
-                    .when_some(badge, |s, count| s.child(count_badge(count, colors)))
-                    .on_click(cx.listener(move |app, _, w, cx| app.show_panel_tab(&tab, w, cx))),
-            );
+            let item = row()
+                .id(SharedString::from(id))
+                .h(px(24.))
+                .flex_shrink_0()
+                .gap(px(6.))
+                .text_size(px(11.))
+                .cursor_pointer()
+                .text_color(rgb(if selected { colors.bright } else { colors.dim }))
+                .border_b_1()
+                .border_color(rgb(if selected {
+                    colors.accent
+                } else {
+                    colors.chrome
+                }))
+                .map(|s| {
+                    let busy = tab == PanelTab::Own(Bottom::Tasks) && self.tasks.busy();
+                    if names {
+                        let mark = if busy { " ●" } else { "" };
+                        return s.child(name.to_uppercase() + mark);
+                    }
+                    let tint = if selected { colors.bright } else { colors.dim };
+                    s.px(px(4.))
+                        .child(art.draw(16., tint, selected))
+                        .when(busy, |s| s.child("●"))
+                })
+                // A name says enough, unless there is a badge to explain.
+                .when(!names || views, |s| {
+                    s.tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
+                })
+                .when_some(badge, |s, count| s.child(count_badge(count, colors)))
+                .on_click(cx.listener(move |app, _, w, cx| app.show_panel_tab(&tab, w, cx)));
+            labels = labels.child(self.bar_item(item, place, Side::Panel, cx));
         }
         tabs.child(labels.when(!rest.is_empty(), |s| s.child(self.strip_button(cx))))
     }
@@ -249,14 +288,13 @@ impl Workbench {
     pub(super) fn panel_header(&self, width: f32, actions: Div, cx: &mut Context<Self>) -> Div {
         // Icons take less room than names.
         let compact = width < if self.panel_labels() { 740. } else { 560. };
-        let controls = match self.bottom {
-            Bottom::Output | Bottom::Debug => true,
-            Bottom::Terminal => self.active_terminal().is_some(),
-            Bottom::Tasks => self.tasks.label().is_some(),
-            Bottom::TestResults => !self.results.runs.is_empty(),
-            Bottom::RefactorPreview => self.refactoring(),
-            Bottom::Problems | Bottom::Comments => false,
-            Bottom::Views => (self.shown_stack(Side::Panel)).is_some_and(|s| self.stack_acts(&s)),
+        let tab = self.header_tab();
+        let controls = match tab {
+            Some(tab) => self.tab_acts(tab),
+            None => match self.shown_stack(Side::Panel) {
+                Some(stack) => self.stack_acts(&stack),
+                None => self.shown_builtin(Side::Panel).is_some(),
+            },
         };
         let mut bar = row()
             .h(px(35.))
@@ -266,7 +304,7 @@ impl Workbench {
             .flex_shrink_0()
             .child(self.panel_tabs(compact, cx));
         let mut second = None;
-        if self.bottom == Bottom::Views && controls {
+        if tab.is_none() && controls {
             // These are few enough to stay beside the name.
             bar = bar.child(actions.max_w(px(width * 0.46)));
         } else if compact {
@@ -282,7 +320,7 @@ impl Workbench {
             .overflow_hidden()
             .on_mouse_down(
                 MouseButton::Right,
-                cx.listener(|app, _, w, cx| app.panel_menu(w, cx)),
+                cx.listener(|app, _, w, cx| app.panel_menu(None, w, cx)),
             )
             .child(
                 bar.child(
@@ -292,7 +330,7 @@ impl Workbench {
                             16.,
                             colors.text,
                         ))
-                        .on_click(cx.listener(|app, _, w, cx| app.panel_menu(w, cx))),
+                        .on_click(cx.listener(|app, _, w, cx| app.panel_menu(None, w, cx))),
                 )
                 .when(self.can_maximize(), |s| {
                     let full = self.panel_maximized();

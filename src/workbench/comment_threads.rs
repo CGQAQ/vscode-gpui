@@ -459,9 +459,7 @@ impl Workbench {
                 })
         {
             self.comments.opened = true;
-            self.bottom = Bottom::Comments;
-            self.bottom_visible = true;
-            self.sync_terminal_selection();
+            self.raise_tab(Bottom::Comments);
             cx.notify();
         }
     }

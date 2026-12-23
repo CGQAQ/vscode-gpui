@@ -1,22 +1,27 @@
-//! Views that extensions add below the content of Explorer, Source Control,
-//! Run and Debug or Testing. They go where that container goes.
+//! Views below the content of Explorer, Source Control and other containers
+//! that Code has without extensions. They go where that container goes.
 use super::*;
 
 impl Builtin {
-    /// What the extension host calls a container that takes other views.
-    pub fn container(self) -> Option<&'static str> {
+    /// What extensions call the container.
+    pub fn container(self) -> &'static str {
         match self {
-            Self::Explorer => Some("workbench.view.explorer"),
-            Self::Git => Some("workbench.view.scm"),
-            Self::Debug => Some("workbench.view.debug"),
-            Self::Testing => Some("workbench.view.extension.test"),
-            Self::Search | Self::Extensions => None,
+            Self::Explorer => "workbench.view.explorer",
+            Self::Search => "workbench.view.search",
+            Self::Git => "workbench.view.scm",
+            Self::Debug => "workbench.view.debug",
+            Self::Extensions => "workbench.view.extensions",
+            Self::Testing => "workbench.view.extension.test",
         }
     }
 
     pub fn named(container: &str) -> Option<Self> {
-        let named = |kind: &Self| kind.container() == Some(container);
-        Self::ALL.into_iter().find(named)
+        (Self::ALL.into_iter()).find(|kind| kind.container() == container)
+    }
+
+    /// Extensions has no room for other views.
+    pub fn takes_views(self) -> bool {
+        self != Self::Extensions
     }
 
     /// Its own content among the views of extensions.
@@ -52,63 +57,31 @@ impl Builtin {
 }
 
 impl Locations {
-    /// The built-in container that an extension chose for its view.
-    fn chosen(record: &Record) -> Option<Builtin> {
-        Builtin::named(record.view.container.as_deref()?)
-    }
-
-    fn placement(&self, record: &Record) -> Option<Side> {
-        let moved = self.moved.iter().find(|p| p.key == record.key);
-        moved.map(|p| p.side)
-    }
-
-    /// Where a view is that nobody moved.
-    pub(super) fn usual(&self, record: &Record) -> Side {
-        Self::chosen(record).map_or(record.original, |kind| self.native.side(kind))
-    }
-
-    pub(super) fn current(&self, record: &Record) -> Side {
-        self.placement(record).unwrap_or_else(|| self.usual(record))
-    }
-
-    /// Whether the user gave a view a place of its own.
-    pub(super) fn away(&self, record: &Record) -> bool {
-        match Self::chosen(record) {
-            Some(_) => self.placement(record).is_some(),
-            None => self.current(record) != record.original,
-        }
-    }
-
     /// The built-in container that shows a view.
     pub fn within(&self, view: &str) -> Option<Builtin> {
-        let record = self.record(view)?;
-        Self::chosen(record).filter(|_| !self.away(record))
+        self.record(view)?;
+        Builtin::named(&self.place(view))
     }
 
     /// The built-in container that a moved view came from.
     pub fn came_from(&self, view: &str) -> Option<Builtin> {
-        let record = self.record(view)?;
-        Self::chosen(record).filter(|_| self.away(record))
+        let home = self.home(self.record(view)?);
+        Builtin::named(home).filter(|_| self.moved_away(view))
     }
 
-    /// The views of extensions in a built-in container.
+    /// The views below the content of a built-in container.
     pub fn guests(&self, kind: Builtin) -> Stack {
-        let here = |record: &&Record| Self::chosen(record) == Some(kind) && !self.away(record);
-        Stack {
-            id: kind.container().unwrap_or_default().to_owned(),
-            views: (self.available.iter().filter(here))
-                .map(|record| record.key.id.clone())
-                .collect(),
-        }
+        self.stack(kind.container())
     }
 }
 
 impl Workbench {
-    pub(super) fn shown_builtin(&self, side: Side) -> Option<Builtin> {
+    pub(in crate::workbench) fn shown_builtin(&self, side: Side) -> Option<Builtin> {
         match side {
             Side::Primary => self.sidebar.builtin(),
             Side::Secondary => self.secondary_builtin()?.builtin(),
-            Side::Panel => None,
+            Side::Panel => (self.view_locations.native.panel)
+                .filter(|_| self.bottom == Bottom::Views && self.view_locations.panel.is_none()),
         }
     }
 
@@ -139,6 +112,9 @@ impl Workbench {
         let before = w.focused(cx);
         if !self.side_visible(kind.sidebar()) {
             self.show_side(kind.sidebar(), w, cx);
+        }
+        if let Some(tab) = Bottom::of_view(id).filter(|_| !preserve) {
+            return self.show_bottom(tab, w, cx);
         }
         if self.on_screen(id) {
             self.request_view(id, preserve);
@@ -172,8 +148,11 @@ mod tests {
         layout
     }
 
-    fn key(layout: &Locations, view: &str) -> Key {
-        layout.record(view).unwrap().key.clone()
+    fn go(layout: &mut Locations, view: &str, side: Side) -> String {
+        let to = layout.places.make(side);
+        let own = layout.home(layout.record(view).unwrap()).to_owned();
+        layout.places.move_view(view, &to, &own);
+        to
     }
 
     #[test]
@@ -187,23 +166,43 @@ mod tests {
         assert_eq!(explorer(&layout), "one two");
         assert_eq!(alone(&layout, Side::Primary), "test");
         assert_eq!(layout.place("one"), "workbench.view.explorer");
-        layout.native.moved.insert(Builtin::Explorer);
-        assert!(layout.secondary("one") && !layout.moved_away("one"));
+        let files = Builtin::Explorer.container();
+        let to = |layout: &mut Locations, side| {
+            (layout.places).move_container(files, side, Side::Primary);
+        };
+        to(&mut layout, Side::Secondary);
+        assert!(layout.side("one") == Side::Secondary && !layout.moved_away("one"));
         assert_eq!(explorer(&layout), "one two");
         assert_eq!(alone(&layout, Side::Secondary), "");
         // A view that left stays where it is when its container comes back.
-        let one = key(&layout, "one");
-        layout.assign(one.clone(), Side::Primary);
+        let own = go(&mut layout, "one", Side::Primary);
         assert_eq!(explorer(&layout), "two");
         assert_eq!(layout.came_from("one"), Some(Builtin::Explorer));
-        layout.native.moved.clear();
+        to(&mut layout, Side::Primary);
         assert!(layout.moved_away("one") && layout.in_primary("one"));
-        assert_eq!(alone(&layout, Side::Primary), "one test");
-        layout.assign(one.clone(), Side::Secondary);
-        assert_eq!(alone(&layout, Side::Secondary), "one");
-        layout.assign(one, Side::Primary);
+        assert_eq!(alone(&layout, Side::Primary), format!("{own} test"));
+        let own = go(&mut layout, "one", Side::Panel);
+        assert_eq!(alone(&layout, Side::Panel), own);
+        assert_eq!(alone(&layout, Side::Primary), "test");
+        layout.places.move_view("one", files, files);
         assert_eq!(explorer(&layout), "one two");
         assert_eq!(layout.came_from("one"), None);
+        assert!(layout.places.is_empty());
+    }
+
+    #[test]
+    fn other_containers_take_views_except_extensions() {
+        let mut layout = layout();
+        layout.places.move_view("test", "workbench.view.search", "");
+        assert_eq!(layout.within("test"), Some(Builtin::Search));
+        assert_eq!(layout.guests(Builtin::Search).views, ["test"]);
+        // The place of someone's list may be from another version.
+        layout
+            .places
+            .move_view("test", "workbench.view.extensions", "");
+        layout.places.move_view("one", "gone", "");
+        assert_eq!(layout.within("test"), None);
+        assert_eq!(layout.guests(Builtin::Explorer).views, ["one", "two"]);
     }
 
     #[test]
@@ -224,10 +223,8 @@ mod tests {
     fn every_container_has_one_name() {
         for kind in Builtin::ALL {
             assert_eq!(Builtin::with_content(kind.content()), Some(kind));
-            if let Some(name) = kind.container() {
-                assert_eq!(Builtin::named(name), Some(kind));
-            }
+            assert_eq!(Builtin::named(kind.container()), Some(kind));
         }
-        assert_eq!(Builtin::named("workbench.view.search"), None);
+        assert_eq!(Builtin::named(""), None);
     }
 }

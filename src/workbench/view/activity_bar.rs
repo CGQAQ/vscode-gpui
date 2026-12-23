@@ -58,22 +58,27 @@ impl Workbench {
     pub(super) fn stack_look(&self, id: &str, cx: &App) -> Look<'_> {
         let layout = &self.view_locations;
         let icons = &self.product_icons;
-        let stack = Side::ALL
-            .into_iter()
-            .flat_map(|side| self.stacks(side))
-            .find(|stack| stack.id == id)
-            .unwrap_or_else(|| Stack::alone(id));
-        let origin = layout.came_from(id);
-        let origin = origin.map(|kind| Container::Side(kind.sidebar()));
-        let tree = match self.loaded_view(id) {
-            Some(loaded) => matches!(loaded, view_locations::Loaded::Tree(_)),
-            None => layout.contribution(id).is_none_or(|view| view.tree),
+        let stack = self.stack_named(id).unwrap_or_else(|| Stack::alone(id));
+        // A container without views of its own looks like its first one.
+        let face = layout.face(&stack);
+        let tab = match face {
+            Some(view) => Bottom::of_view(view),
+            None => Bottom::named(id),
         };
-        let chosen = self.stack_art(id).and_then(|art| self.drawn_art(art, cx));
-        let art = chosen.unwrap_or_else(|| match &origin {
-            Some(origin) => self.container_look(origin, cx).art,
-            None if tree => Art::Glyph(icons.get("folder-opened", icons::FOLDER_OPENED).into()),
-            None => Art::Glyph(icons.get("preview", icons::PREVIEW).into()),
+        let origin = face.and_then(|view| layout.came_from(view));
+        let origin = origin.map(|kind| Container::Side(kind.sidebar()));
+        let view = face.map_or(id, |view| view);
+        let tree = match self.loaded_view(view) {
+            Some(loaded) => matches!(loaded, view_locations::Loaded::Tree(_)),
+            None => layout.contribution(view).is_none_or(|view| view.tree),
+        };
+        let chosen = self.stack_art(&stack);
+        let chosen = chosen.and_then(|art| self.drawn_art(art, cx));
+        let art = chosen.unwrap_or_else(|| match (tab, &origin) {
+            (Some(tab), _) => Art::Glyph(panel::glyph(icons, tab).into()),
+            (_, Some(origin)) => self.container_look(origin, cx).art,
+            _ if tree => Art::Glyph(icons.get("folder-opened", icons::FOLDER_OPENED).into()),
+            _ => Art::Glyph(icons.get("preview", icons::PREVIEW).into()),
         });
         let badge = self.stack_badge(&stack);
         Look {
@@ -97,6 +102,9 @@ impl Workbench {
     /// The picture of one view, or else that of its container.
     pub(super) fn view_art(&self, view: &str, cx: &App) -> Art<'_> {
         let layout = &self.view_locations;
+        if let Some(tab) = Bottom::of_view(view) {
+            return Art::Glyph(panel::glyph(&self.product_icons, tab).into());
+        }
         let own = (layout.contribution(view)).and_then(|view| view.art.as_ref());
         let art = own.or_else(|| layout.origin(view)?.art.as_ref());
         let drawn = art.and_then(|art| self.drawn_art(art, cx));
@@ -112,7 +120,7 @@ impl Workbench {
         })
     }
 
-    fn container_look(&self, container: &Container, cx: &App) -> Look<'_> {
+    pub(super) fn container_look(&self, container: &Container, cx: &App) -> Look<'_> {
         let icons = &self.product_icons;
         // A theme can replace the icon of a view, or else the general one.
         let own = |view, name, glyph| icons.get(view, icons.get(name, glyph));
@@ -208,6 +216,7 @@ impl Workbench {
                 .map(|stack| stack.id),
             Container::Views(id) => Some(id.clone()),
         };
+        let place = bars::container_id(&container);
         let closes = active && self.icon_closes();
         let press = run(move |app, w, cx| {
             if closes {
@@ -256,11 +265,15 @@ impl Workbench {
                     )
                 })
         };
-        items
+        let item = items
             .add(id, item, press, cx)
             .hover(|s| s.text_color(rgb(colors.activity_text)))
             .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
-            .when_some(views, |s, id| tree_drag::rail(s, id, cx))
+            .when_some(views, |s, id| tree_drag::rail(s, id, cx));
+        match place {
+            Some(id) => self.bar_item(item, id, Side::Primary, cx),
+            None => item,
+        }
     }
 
     /// Give the keyboard to the icon of the view that is shown.
@@ -315,8 +328,7 @@ impl Workbench {
 
     /// The icons at the top or at the bottom of the secondary side bar.
     pub(super) fn secondary_row(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let count =
-            self.view_locations.secondary_builtins().count() + self.stacks(Side::Secondary).len();
+        let count = self.places(Side::Secondary).len();
         if !self.activity_bar().inside() || self.hides_bar(count) {
             return None;
         }
@@ -325,7 +337,7 @@ impl Workbench {
     }
 
     pub(super) fn secondary_icons(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        let builtin = self.view_locations.secondary_builtins();
+        let builtin = self.view_locations.builtins_at(Side::Secondary);
         let builtin: Vec<_> = builtin.map(|view| view.sidebar()).collect();
         let stacks = self.stacks(Side::Secondary);
         let colors = theme::palette(cx);
@@ -343,14 +355,17 @@ impl Workbench {
             let Look { title, art, badge } = self.container_look(&view, cx);
             let art = art.draw(16., if active { inks.active } else { inks.dim }, active);
             let id = self.container_id(&view);
-            icons.push(
-                icon_tab(art, active, badge, &inks, colors)
-                    .id(SharedString::from(format!("secondary-{id}")))
-                    .cursor_pointer()
-                    .flex_shrink_0()
-                    .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
-                    .on_click(cx.listener(move |app, _, w, cx| app.show_container(&view, w, cx))),
-            );
+            let place = bars::container_id(&view);
+            let item = icon_tab(art, active, badge, &inks, colors)
+                .id(SharedString::from(format!("secondary-{id}")))
+                .cursor_pointer()
+                .flex_shrink_0()
+                .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
+                .on_click(cx.listener(move |app, _, w, cx| app.show_container(&view, w, cx)));
+            icons.push(match place {
+                Some(id) => self.bar_item(item, id, Side::Secondary, cx),
+                None => item,
+            });
         }
         row()
             .id("secondary-icons")
@@ -387,7 +402,7 @@ impl Workbench {
             .border_color(rgb(line.unwrap_or(colors.border)))
             .on_mouse_down(
                 MouseButton::Right,
-                cx.listener(move |app, _, w, cx| app.bar_menu(side, w, cx)),
+                cx.listener(move |app, _, w, cx| app.bar_menu(side, None, w, cx)),
             )
     }
 
@@ -403,10 +418,17 @@ impl Workbench {
     }
 
     /// What a right click on the icons or on the title of a side bar offers.
-    pub(super) fn bar_menu(&self, side: Side, w: &mut Window, cx: &mut Context<Self>) {
+    /// `place` is the container whose icon was clicked.
+    pub(super) fn bar_menu(
+        &self,
+        side: Side,
+        place: Option<&str>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let places = ActivityBar::MENU.map(|(label, id, _)| (label, id));
-        let mut menu =
-            NativeMenu::new().submenu("Activity Bar Position", self.checked_menu(places));
+        let menu = place.map_or_else(NativeMenu::new, |id| self.place_menu(id));
+        let mut menu = menu.submenu("Activity Bar Position", self.checked_menu(places));
         let primary = side == Side::Primary;
         if primary && self.activity_bar() == ActivityBar::Side {
             let sizes = [("Default", ICONS_DEFAULT), ("Compact", ICONS_COMPACT)];
@@ -452,7 +474,7 @@ impl Workbench {
             })
             .on_mouse_down(
                 MouseButton::Right,
-                cx.listener(|app, _, w, cx| app.bar_menu(Side::Primary, w, cx)),
+                cx.listener(|app, _, w, cx| app.bar_menu(Side::Primary, None, w, cx)),
             )
             .bg(rgb(colors.activity))
             .border_color(rgb(colors.border))

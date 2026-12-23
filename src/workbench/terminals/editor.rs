@@ -75,8 +75,7 @@ impl Workbench {
                     app.activate(ix, w, cx);
                 }
                 app.terminals.panel_focused = false;
-            } else if app.bottom_visible
-                && app.bottom == Bottom::Terminal
+            } else if app.tab_open(Bottom::Terminal)
                 && app
                     .terminals
                     .layout
@@ -103,7 +102,7 @@ impl Workbench {
             .terminals
             .layout
             .selected
-            .filter(|_| self.bottom_visible && self.bottom == Bottom::Terminal);
+            .filter(|_| self.tab_open(Bottom::Terminal));
         let editor = self.active_terminal_editor();
         if self.terminals.panel_focused {
             panel.or(editor)
@@ -192,11 +191,8 @@ impl Workbench {
             return;
         }
         self.terminals.layout.remove(id);
-        if self.terminals.layout.selected.is_none()
-            && self.bottom == Bottom::Terminal
-            && self.hides_empty_panel()
-        {
-            self.bottom_visible = false;
+        if self.terminals.layout.selected.is_none() && self.hides_empty_panel() {
+            self.lower_tab(Bottom::Terminal);
         }
         self.open_terminal_editor(
             id,
@@ -218,7 +214,7 @@ impl Workbench {
         let Some(Tab::Terminal(page)) = self.tabs.get(ix) else {
             return;
         };
-        if self.bottom_visible && self.bottom == Bottom::Tasks && self.tasks.reviewing().is_some() {
+        if self.tab_open(Bottom::Tasks) && self.tasks.reviewing().is_some() {
             self.message("info", "Finish reviewing the task first.", cx);
             return;
         }

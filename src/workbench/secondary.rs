@@ -46,17 +46,9 @@ impl Workbench {
 
     /// Where the shown view is among the tabs.
     pub(super) fn secondary_tab(&self) -> Option<usize> {
-        if let Some(shown) = self.shown_stack(Side::Secondary) {
-            (self.stacks(Side::Secondary).iter())
-                .position(|stack| stack.id == shown.id)
-                .map(|ix| ix + self.view_locations.secondary_builtins().count())
-        } else {
-            self.secondary_builtin().and_then(|side| {
-                self.view_locations
-                    .secondary_builtins()
-                    .position(|v| v.sidebar() == side)
-            })
-        }
+        let shown = self.shown_place(Side::Secondary)?;
+        let places = self.places(Side::Secondary);
+        places.iter().position(|id| *id == shown)
     }
 
     pub(super) fn reveal_secondary_tab(&self) {
@@ -68,28 +60,16 @@ impl Workbench {
     pub(super) fn set_secondary(&mut self, visible: bool, w: &mut Window, cx: &mut Context<Self>) {
         self.secondary.visible = visible;
         if visible {
-            let stacks = self.stacks(Side::Secondary);
-            let native = self.secondary_builtin().or_else(|| {
-                (self.secondary.selected.is_none() && stacks.is_empty())
-                    .then(|| {
-                        self.view_locations
-                            .secondary_builtins()
-                            .next()
-                            .map(|v| v.sidebar())
-                    })
-                    .flatten()
-            });
-            if let Some(side) = native {
-                self.show_side(side, w, cx);
-                return;
-            }
-            let view = (self.secondary.selected.clone())
-                .or_else(|| self.view_locations.entry(stacks.first()?));
-            if let Some(view) = view
-                && self.require_trust(cx)
-            {
-                self.show_view(&view, false, w, cx);
-                return;
+            if let Some(view) = self.secondary.selected.clone() {
+                if self.may_show(&view, cx) {
+                    return self.show_view(&view, false, w, cx);
+                }
+            } else {
+                let shown = self.shown_place(Side::Secondary);
+                let first = || self.places(Side::Secondary).into_iter().next();
+                if let Some(id) = shown.or_else(first) {
+                    return self.show_stack(&id, w, cx);
+                }
             }
             self.focus_secondary(w, cx);
         } else {
@@ -99,7 +79,7 @@ impl Workbench {
         cx.notify();
     }
 
-    pub(super) fn focus_secondary(&self, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn focus_secondary(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         match self.secondary.selected.clone() {
             Some(view) => self.focus_extension_view(&view, w, cx),
             None => w.focus(&self.parts.secondary, cx),

@@ -795,6 +795,13 @@ pub(in crate::workbench) fn alias(id: &str) -> Option<&'static str> {
         view_locations::MOVE => view_locations::MOVE,
         view_locations::FOCUSED => view_locations::FOCUSED,
         view_locations::RESET => view_locations::RESET,
+        view_locations::RESET_FOCUSED => view_locations::RESET_FOCUSED,
+        view_locations::PANEL_TO_SECONDARY | "workbench.action.movePanelToSidePanel" => {
+            view_locations::PANEL_TO_SECONDARY
+        }
+        view_locations::SECONDARY_TO_PANEL | "workbench.action.moveSidePanelToPanel" => {
+            view_locations::SECONDARY_TO_PANEL
+        }
         "editor.action.smartSelect.expand" | "editor.action.smartSelect.grow" => "expandSelection",
         "editor.action.smartSelect.shrink" => "shrinkSelection",
         "editor.action.wordHighlight.next" => "navigate.next",
@@ -991,6 +998,9 @@ mod tests {
             view_locations::MOVE,
             view_locations::FOCUSED,
             view_locations::RESET,
+            view_locations::RESET_FOCUSED,
+            view_locations::PANEL_TO_SECONDARY,
+            view_locations::SECONDARY_TO_PANEL,
         ] {
             assert_eq!(alias(id), Some(id));
             assert!(COMMANDS.iter().any(|(command, _, _)| *command == id));
