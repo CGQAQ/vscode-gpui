@@ -410,9 +410,17 @@ impl Workbench {
         if !self.trust.trusted || !self.require_trust(cx) {
             return;
         }
+        let enabled = self.git_enabled(&root);
         let Some(s) = self.gutters.visible.iter_mut().find(|s| s.id == id) else {
             return;
         };
+        if !enabled {
+            s.git = true;
+            s.task = None;
+            s.original = None;
+            s.replace(vec![], cx);
+            return cx.notify();
+        }
         let Some(doc) = self.tabs.iter().filter_map(Tab::doc).find(|d| s.matches(d)) else {
             return;
         };
@@ -455,6 +463,7 @@ impl Workbench {
         let doc = self.index(&path).and_then(|ix| self.tabs[ix].doc());
         let fallback = doc.map(|doc| doc.saved.format().fallback());
         let trusted = self.trust.trusted;
+        let root = root.filter(|root| self.git_enabled(root));
         cx.background_spawn(async move {
             let text = root
                 .zip(fallback)

@@ -337,7 +337,7 @@ impl Workbench {
                 let saved = match result.and_then(|update| review.publish(update)) {
                     Ok(saved) => saved,
                     Err(err) => {
-                        app.refresh_git(cx);
+                        app.read_git(cx);
                         let what = match goal {
                             Goal::Complete => "Merge not completed",
                             Goal::Save => "Result not saved",
@@ -370,7 +370,7 @@ impl Workbench {
                 }
                 app.sync_cli_wait();
                 app.workspace.refresh();
-                app.refresh_git(cx);
+                app.read_git(cx);
                 app.refresh_git_gutters(cx);
                 app.refresh_timeline(false, cx);
                 app.sync_blame(true, cx);

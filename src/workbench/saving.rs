@@ -201,6 +201,7 @@ impl Workbench {
             self.settings.user = json!({});
         }
         self.history_changed();
+        self.apply_git_settings(cx);
         self.refresh_preferences(cx);
         self.brackets.forget_rules();
         self.refresh_blinking(cx);

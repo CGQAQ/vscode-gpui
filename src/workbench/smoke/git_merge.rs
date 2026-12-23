@@ -51,7 +51,7 @@ pub(super) async fn exercise(
             app.tabs[app.active].doc().unwrap().text.to_string()
         })
     };
-    command(cx, "git.open");
+    command(cx, "git.openChange");
     wait_until!(view, cx, |app: &Workbench, _: &App| app
         .active_merge()
         .is_some());
@@ -256,7 +256,7 @@ pub(super) async fn renames(
         assert_eq!(run(root, &["ls-files", "-u"]), before);
         assert!(root.join("incoming copy.txt").exists());
     }
-    command(cx, "git.open");
+    command(cx, "git.openChange");
     wait_until!(view, cx, |app: &Workbench, cx: &App| modal::prompt_count(
         cx
     ) == 5

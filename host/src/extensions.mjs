@@ -624,6 +624,8 @@ export async function setup(workspace, roots, report) {
     'scm.graph.pageOnScroll': true, 'scm.graph.pageSize': 50, 'scm.graph.badges': 'filter',
     'scm.graph.showIncomingChanges': true, 'scm.graph.showOutgoingChanges': true,
     'scm.workingSets.enabled': false, 'scm.workingSets.default': 'current',
+    'git.enabled': true, 'git.path': null, 'git.autorefresh': true, 'git.decorations.enabled': true,
+    'git.defaultBranchName': 'main', 'git.defaultCloneDirectory': null, 'git.openAfterClone': 'prompt',
     'git.untrackedChanges': 'mixed', 'git.countBadge': 'all', 'git.openDiffOnClick': true, 'git.showInlineOpenFileAction': true,
     'git.alwaysShowStagedChangesResourceGroup': false, 'git.showCommitInput': true, 'git.closeDiffOnOperation': false,
     'git.enableSmartCommit': false, 'git.smartCommitChanges': 'all', 'git.suggestSmartCommit': true,

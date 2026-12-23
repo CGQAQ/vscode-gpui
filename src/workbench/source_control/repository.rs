@@ -1,9 +1,11 @@
 //! Read snapshots from Git porcelain v2. Index operations always name one literal path.
 mod blame;
+pub(super) mod create;
 #[cfg(any(test, feature = "smoke"))]
 pub(in crate::workbench) mod fixture;
 pub(in crate::workbench) mod graph;
 pub(super) mod partial;
+pub(super) mod program;
 pub(super) mod progress;
 pub(super) mod refs;
 pub(super) mod remotes;
@@ -11,6 +13,7 @@ pub(super) mod renames;
 mod timeline;
 pub(super) mod tool;
 pub(super) mod tracking;
+pub(super) mod worktrees;
 use crate::{
     document::{self, Encoding, TextEncoding},
     workbench::media::{compare, viewer::Source},
@@ -64,7 +67,7 @@ fn git_process(root: &Path) -> Command {
 }
 
 fn process(root: &Path, literal_paths: bool) -> Command {
-    let mut git = Command::new("git");
+    let mut git = program::git();
     // An inherited GIT_DIR, GIT_INDEX_FILE or pathspec setting could redirect
     // a mutation into a different checkout than the one the user selected.
     for (name, _) in std::env::vars_os() {
@@ -568,6 +571,14 @@ impl Change {
             "File exceeds the 16 MiB editor limit"
         );
         Ok(&self.path)
+    }
+
+    /// The file as the last commit has it, or nothing if it is a new one.
+    pub fn head_text(&self, fallback: Encoding) -> Result<Option<String>> {
+        self.relative()?;
+        let blob = self.head.as_ref();
+        blob.map(|blob| read_blob(&self.repo, Some(blob), fallback))
+            .transpose()
     }
 
     #[cfg(test)]

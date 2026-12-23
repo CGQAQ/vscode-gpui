@@ -1,6 +1,7 @@
 //! Stage or revert the changes in the selected lines of an ordinary editor.
 use super::*;
 use crate::workbench::scm_gutter::compare;
+use anyhow::Context as _;
 use document::Tracked;
 use flow::{Flow, Step, Stop};
 use std::ops::Range;
@@ -268,17 +269,29 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Step {
         let ix = self.index(&shown.path).and_then(|ix| self.model_index(ix));
-        let doc = ix.and_then(|ix| self.tabs[ix].doc());
-        let (Some(ix), Some(doc)) = (ix, doc.filter(|doc| doc.text == shown.text)) else {
+        let same = |ix: &usize| (self.tabs[*ix].doc()).is_some_and(|doc| doc.text == shown.text);
+        let Some(ix) = ix.filter(same) else {
             return Stop::warn("The file changed. Try again.");
         };
+        self.write_text(ix, new, w, cx)
+            .map_err(|error| Stop::Say("error", format!("Could not save the file. {error:#}")))
+    }
+
+    /// Change an open file and save it. Undo works as after typing.
+    pub(super) fn write_text(
+        &mut self,
+        ix: usize,
+        new: &str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<()> {
+        let doc = self.tabs[ix].doc().context("The file is not open.")?;
         let edits = Tracked::between(&doc.text, new);
         let editor = doc.editor.clone();
         let ranges = edits.follow(&editor.read(cx).selections());
         self.edit_text(&editor, &edits, new, ranges, tracked::Keep::Offset, w, cx);
         self.changed(ix, w, cx);
         self.save(ix, None, w, cx)
-            .map_err(|error| Stop::Say("error", format!("Could not save the file. {error:#}")))
     }
 }
 

@@ -185,6 +185,9 @@ impl Workbench {
         };
         let path = doc.path.as_ref()?;
         let root = &self.workspace.project.folder(path)?.path;
+        if !self.git_enabled(root) {
+            return None;
+        }
         let setting = |key| self.settings.at(Some(path), key, doc.language());
         let status = setting(STATUS) != false;
         let inline = setting(INLINE) == true;

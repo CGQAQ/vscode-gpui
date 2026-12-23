@@ -291,6 +291,12 @@ impl Workbench {
         if !self.require_trust(cx) {
             return;
         }
+        if !self.git_enabled(&root) {
+            self.timeline.git_task = None;
+            self.timeline
+                .change(|rows| rows.retain(|row| !matches!(row, Row::Commit(_))));
+            return;
+        }
         let id = self.timeline.id;
         let limit = self.timeline.limit;
         self.timeline.git_task = Some(cx.spawn(async move |this, cx| {

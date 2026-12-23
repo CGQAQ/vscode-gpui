@@ -27,7 +27,7 @@ fn glyph(kind: Kind) -> &'static [u8] {
     }
 }
 
-fn joined(parts: &[String]) -> String {
+pub(super) fn joined(parts: &[String]) -> String {
     let parts: Vec<_> = parts.iter().filter(|part| !part.is_empty()).collect();
     let parts: Vec<_> = parts.iter().map(|part| part.as_str()).collect();
     parts.join(" • ")

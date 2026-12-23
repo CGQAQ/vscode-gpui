@@ -47,7 +47,7 @@ pub(in crate::workbench) struct Push {
 }
 
 /// Lists are on screen for others to see.
-fn without_password(url: &str) -> String {
+pub(in crate::workbench) fn without_password(url: &str) -> String {
     match url::Url::parse(url) {
         Ok(mut parsed) if parsed.password().is_some() => {
             let _ = parsed.set_password(None);

@@ -201,6 +201,14 @@ impl Flow {
         self.app(|app, _, _| app.git.changes.clone())
     }
 
+    /// Do something that takes a while and needs no window.
+    pub fn background<T: Send + 'static>(
+        &self,
+        work: impl Future<Output = T> + Send + 'static,
+    ) -> Task<T> {
+        self.cx.background_spawn(work)
+    }
+
     async fn finish(mut self, done: Step) {
         let _ = self.reload().await;
         let wrote_files = self.wrote_files;
@@ -215,24 +223,56 @@ impl Flow {
             if wrote_files {
                 app.workspace.refresh();
             }
-            match done {
-                Ok(()) | Err(Stop::Quiet) => {}
-                Err(Stop::Say(level, text)) => app.message(level, text, cx),
-                Err(Stop::Failed(error)) => {
-                    for text in [&error.stdout, &error.stderr] {
-                        if !text.trim().is_empty() {
-                            app.log(format!("[git] {}", text.trim_end()));
-                        }
-                    }
-                    app.message(error.level(), error.text(), cx);
-                }
-            }
-            cx.notify();
+            app.report(done, cx);
         });
     }
 }
 
 impl Workbench {
+    /// Say how a command has ended, if there is something to say.
+    fn report(&mut self, done: Step, cx: &mut Context<Self>) {
+        match done {
+            Ok(()) | Err(Stop::Quiet) => {}
+            Err(Stop::Say(level, text)) => self.message(level, text, cx),
+            Err(Stop::Failed(error)) => {
+                for text in [&error.stdout, &error.stderr] {
+                    if !text.trim().is_empty() {
+                        self.log(format!("[git] {}", text.trim_end()));
+                    }
+                }
+                self.message(error.level(), error.text(), cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Run a command that is not about the repository on screen. It works
+    /// without one, and while Git does something else.
+    pub(super) fn free_flow(
+        &mut self,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+        run: impl AsyncFnOnce(&mut Flow) -> Step + 'static,
+    ) {
+        if !self.require_trust(cx) {
+            return;
+        }
+        let root = self.git_root().to_owned();
+        let caller = self.git_folders.caller.take();
+        cx.spawn_in(w, async move |this, cx| {
+            let mut flow = Flow {
+                app: this,
+                cx: cx.clone(),
+                root,
+                wrote_files: false,
+            };
+            let done = run(&mut flow).await;
+            let _ = flow.app(|app, _, cx| app.report(done, cx));
+            drop(caller);
+        })
+        .detach();
+    }
+
     /// Run a command of the user, if Git does not do something else already.
     pub(super) fn git_flow(
         &mut self,

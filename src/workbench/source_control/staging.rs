@@ -462,6 +462,9 @@ impl Workbench {
             ROW_STAGE => Act::Stage,
             ROW_UNSTAGE => Act::Unstage,
             ROW_DISCARD => Act::Discard,
+            files::ROW_IGNORE => {
+                return self.git_flow(w, cx, async move |flow| flow.ignore(path).await);
+            }
             _ => {
                 let grouping = self.grouping();
                 let mut changes = self.git.changes.iter();
@@ -470,10 +473,10 @@ impl Workbench {
                     return;
                 };
                 drop(grouping);
-                if id == ROW_CHANGES {
-                    self.compare_change(change, false, w, cx);
-                } else {
-                    self.open_change(&change, w, cx);
+                match id {
+                    ROW_CHANGES => self.compare_change(change, false, w, cx),
+                    files::ROW_HEAD => self.open_head(change, w, cx),
+                    _ => self.open_change(&change, w, cx),
                 }
                 return;
             }

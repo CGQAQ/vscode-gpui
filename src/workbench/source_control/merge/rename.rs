@@ -73,7 +73,7 @@ impl Workbench {
                     Ok(review) => review,
                     Err(e) => {
                         app.git_update = None;
-                        app.refresh_git(cx);
+                        app.read_git(cx);
                         app.message("warn", format!("Cannot resolve this rename. {e}"), cx);
                         return None;
                     }
@@ -145,7 +145,7 @@ impl Workbench {
                 app.git_update = None;
                 let removed = review.removed(keep).map(|(path, stamp)| (path, app.deleted_snapshot(path, stamp)));
                 if let Err(e) = update.and_then(|u| review.publish(u)) {
-                    app.refresh_git(cx);
+                    app.read_git(cx);
                     return app.message("warn", format!("Rename not resolved. {e}"), cx);
                 }
                 if let Some((path, history)) = removed {
@@ -155,7 +155,7 @@ impl Workbench {
                 }
                 app.sync_cli_wait();
                 app.workspace.refresh();
-                app.refresh_git(cx);
+                app.read_git(cx);
                 app.refresh_git_gutters(cx);
                 app.refresh_timeline(false, cx);
                 app.sync_blame(true, cx);

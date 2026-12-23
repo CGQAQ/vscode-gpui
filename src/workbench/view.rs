@@ -2084,7 +2084,14 @@ impl Workbench {
                 ("Open Recent", "recent"),
             ]
         };
-        let own = [Item::own("2_open", 1., lines)];
+        let mut own = vec![Item::own("2_open", 1., lines)];
+        if self.git_enabled(self.git_root()) {
+            let lines = [
+                ("You can clone a repository locally.", ""),
+                ("Clone Repository", "git.clone"),
+            ];
+            own.push(Item::own("5_scm", 1., &lines));
+        }
         col()
             .flex_1()
             .min_h_0()

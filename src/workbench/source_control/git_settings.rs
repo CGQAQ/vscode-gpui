@@ -50,12 +50,15 @@ fn length(key: &str, title: &str, help: &str, default: u16) -> Preference {
 fn is_on_at_first(key: &str) -> bool {
     matches!(
         key,
-        "confirmEmptyCommits"
+        "autorefresh"
+            | "confirmEmptyCommits"
             | "confirmForcePush"
             | "confirmNoVerifyCommit"
             | "confirmSync"
             | "discardUntrackedChangesToTrash"
+            | "decorations.enabled"
             | "enableStatusBarSync"
+            | "enabled"
             | "openDiffOnClick"
             | "pullTags"
             | "requireGitUserConfig"
@@ -69,15 +72,24 @@ fn is_on_at_first(key: &str) -> bool {
 }
 
 pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
-    [
+    let own = [
         choices(
             "untrackedChanges",
             "Untracked Changes",
             "Where files show that Git does not know yet.",
             &[
-                ("mixed", "Together with the other changes. Commands for all changes include them."),
-                ("separate", "In a group of their own. Commands for all changes leave them out."),
-                ("hidden", "Nowhere. Commands for all changes leave them out."),
+                (
+                    "mixed",
+                    "Together with the other changes. Commands for all changes include them.",
+                ),
+                (
+                    "separate",
+                    "In a group of their own. Commands for all changes leave them out.",
+                ),
+                (
+                    "hidden",
+                    "Nowhere. Commands for all changes leave them out.",
+                ),
             ],
         ),
         choices(
@@ -243,9 +255,10 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
             "Close Diff on Operation",
             "Close the comparison of a file after its changes are staged, unstaged, committed or discarded.",
         ),
-    ]
-    .into_iter()
-    .chain(branch_settings::preferences())
+    ];
+    repository_settings::preferences()
+        .chain(own)
+        .chain(branch_settings::preferences())
 }
 
 impl Workbench {
@@ -303,7 +316,7 @@ impl Workbench {
 #[test]
 fn rows_accept_their_own_defaults() {
     let rows = preferences().collect::<Vec<_>>();
-    assert_eq!(rows.len(), 57);
+    assert_eq!(rows.len(), 64);
     for row in rows {
         let fits = row.choices.is_empty() || row.choices.contains(&row.default);
         assert!(fits, "{}", row.key);

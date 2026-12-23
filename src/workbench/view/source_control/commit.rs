@@ -3,6 +3,7 @@
 use super::*;
 use crate::workbench::source_control::{
     commits::{self, After},
+    files, groups,
     protection::Guard,
     staging::{self, Act},
     syncing::Next,
@@ -344,12 +345,19 @@ impl Workbench {
         if matches!(key, Key::File(..)) {
             menu = menu
                 .menu("Open Changes", Box::new(Cmd(staging::ROW_CHANGES)))
-                .menu("Open File", Box::new(Cmd(staging::ROW_FILE)))
-                .separator();
+                .menu("Open File", Box::new(Cmd(staging::ROW_FILE)));
+            if group != groups::MERGE {
+                menu = menu.menu("Open File (HEAD)", Box::new(Cmd(files::ROW_HEAD)));
+            }
+            menu = menu.separator();
         }
         let acts = staging::acts_on(group).iter().rev();
-        acts.fold(menu, |menu, act| {
+        let menu = acts.fold(menu, |menu, act| {
             menu.menu(act.title(), Box::new(Cmd(act.row_command())))
-        })
+        });
+        if matches!(group, groups::STAGED | groups::MERGE) {
+            return menu;
+        }
+        menu.menu("Add to .gitignore", Box::new(Cmd(files::ROW_IGNORE)))
     }
 }

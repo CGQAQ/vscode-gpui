@@ -33,6 +33,8 @@ pub(in crate::workbench) enum Reason {
     Conflict,
     DirtyWorktree,
     EmptyMessage,
+    /// A worktree has files that would be lost.
+    HasChanges,
     /// Another worktree has this branch.
     InWorktree,
     LeaseRejected,
@@ -202,12 +204,21 @@ impl Tool {
         found().map_err(|error| Failure::new(String::new(), format!("{error:#}")))
     }
 
-    pub(super) fn top(&self) -> &Path {
+    /// For what needs no repository yet.
+    pub(super) fn outside(folder: &Path) -> Self {
+        Self {
+            top: folder.to_owned(),
+            scope: PathBuf::new(),
+        }
+    }
+
+    /// The folder that the repository is in.
+    pub fn top(&self) -> &Path {
         &self.top
     }
 
-    fn command(&self) -> Command {
-        let mut git = Command::new("git");
+    pub(super) fn command(&self) -> Command {
+        let mut git = program::git();
         for name in REDIRECTS {
             git.env_remove(name);
         }
@@ -327,6 +338,17 @@ impl Tool {
 
     pub fn remove(&self, paths: &[PathBuf]) -> Done {
         self.each(&["rm", "-q"], paths)
+    }
+
+    /// Give a file another name, in the next commit as well.
+    pub fn rename(&self, from: &Path, to: &Path) -> Done {
+        let names = self.names(&[from.to_owned(), to.to_owned()]);
+        let [from, to] = names.as_slice() else {
+            let text = "The new name has to be inside the repository.".into();
+            return Err(Failure::new(String::new(), text));
+        };
+        let args = [OsStr::new("mv"), OsStr::new("--"), from, to];
+        self.bytes(&args, None, false).map(|_| ())
     }
 
     /// All that the next commit contains, also what no list shows.

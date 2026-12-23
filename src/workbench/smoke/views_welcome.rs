@@ -64,9 +64,9 @@ pub(super) async fn exercise(
     // Extensions add to what the workbench says without a folder.
     wait_for!(|app: &Workbench, _: &App| !app.empty_views.list("welcome.tasks", &[]).is_empty());
     run(cx, "explorer");
-    assert_eq!(links(cx, "welcome-explorer"), "folder recent add");
+    assert_eq!(links(cx, "welcome-explorer"), "folder recent add git.clone");
     run(cx, "scm");
-    assert_eq!(links(cx, "welcome-changes"), "folder recent");
+    assert_eq!(links(cx, "welcome-changes"), "folder git.cloneRecursive");
     run(cx, "debug.view");
     assert_eq!(links(cx, "welcome-debug"), "debug.start add");
     run(cx, "workbench.view.testing");
@@ -113,12 +113,14 @@ pub(super) async fn exercise(
     }
     assert_eq!(links(cx, "welcome-account"), "signIn");
     run(cx, "scm");
-    assert_eq!(links(cx, "welcome-disabled"), "");
+    wait_for!(|app: &Workbench, _: &App| app.git_folders.asked.as_deref() == Some(app.git_root()));
+    let init = source_control::start::INIT_HERE;
+    assert_eq!(links(cx, "welcome-disabled"), init);
     run(cx, "explorer");
     follow(cx, "command:welcome.signIn");
     wait_for!(|app: &Workbench, _: &App| rows(app, "welcome.account") == Some(1));
     run(cx, "scm");
-    assert_eq!(links(cx, "welcome-enabled"), "signIn add");
+    assert_eq!(links(cx, "welcome-enabled"), format!("{init} signIn add"));
     println!(
         "Verified texts, buttons and links in empty views of extensions, Explorer, Source Control, Run and Debug and Testing, with and without a folder."
     );

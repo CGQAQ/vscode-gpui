@@ -3,7 +3,12 @@
 use super::*;
 
 pub(in crate::workbench) fn handles(id: &str) -> bool {
-    branches::handles(id) || commits::handles(id) || staging::handles(id)
+    branches::handles(id)
+        || commits::handles(id)
+        || files::handles(id)
+        || staging::handles(id)
+        || start::handles(id)
+        || worktrees::handles(id)
 }
 
 /// The file or folder that a call names.
@@ -27,16 +32,23 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let path = place(arg);
+        let is_new = start::handles(&id);
+        // What comes from somewhere else is no place here.
+        let path = place(arg).filter(|_| !is_new);
+        let arg = if is_new { arg.clone() } else { Value::Null };
         cx.spawn_in(w, async move |this, cx| {
             let started = loop {
                 let step = this.update_in(cx, |app, w, cx| {
-                    if app.git_is_busy(cx) {
+                    if app.git_is_busy(cx) && !is_new {
                         return None;
                     }
                     let (sender, receiver) = async_channel::bounded::<()>(1);
                     app.git_folders.caller = Some(sender);
-                    let ok = app.run_git_call(&id, path.as_deref(), text.clone(), w, cx);
+                    let ok = if is_new {
+                        app.start_git(&id, &arg, text.clone(), w, cx)
+                    } else {
+                        app.run_git_call(&id, path.as_deref(), text.clone(), w, cx)
+                    };
                     app.git_folders.caller = None;
                     Some((ok, receiver))
                 });
@@ -65,6 +77,10 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if let Some(path) = path.filter(|_| worktrees::place(id).is_some()) {
+            self.worktree_command(id, Some(path.to_owned()), w, cx);
+            return true;
+        }
         if let Some(path) = path {
             let folders = self.workspace.project.folders.iter().enumerate();
             let around = folders.filter(|(_, folder)| path.starts_with(&folder.path));
@@ -78,7 +94,7 @@ impl Workbench {
             if self.scm.active.is_some() {
                 self.select_provider(None, cx);
             }
-            if self.stage_named(id, path, w, cx) {
+            if self.stage_named(id, path, w, cx) || self.file_named(id, path, w, cx) {
                 return true;
             }
         }

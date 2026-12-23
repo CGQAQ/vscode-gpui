@@ -938,7 +938,9 @@ Use **Increase Current View Size** or **Decrease Current View Size** to resize t
 
 ## Review changes in Git
 
-When an extension needs Git information, Code GPUI can supply a read-only subset of the Git API for repositories opened at their worktree root. Extensions can inspect the current branch and commit, staged and unstaged changes, untracked files and conflicts. A supplied `vscode.git` extension takes precedence. To disable the built-in provider, set `git.enabled` to `false` and reload the window.
+When an extension needs Git information, Code GPUI can supply a read-only subset of the Git API for repositories opened at their worktree root. Extensions can inspect the current branch and commit, staged and unstaged changes, untracked files and conflicts. A supplied `vscode.git` extension takes precedence. Set `git.enabled` to `false` to turn off Git in the window. Reload it to disable the built-in provider too.
+
+To start, open a folder and click **Initialize Repository** in Source Control, or run **Git: Clone**. The [guide to Git](docs/git.md) covers both, worktrees, and the commands for the file in the editor.
 
 In a trusted workspace, the editor marks added, modified and deleted lines beside the text, in the scroll bar and in the minimap. Press **Alt+F5** or **Shift+Alt+F5** to move to the next or previous change. On macOS use **Option** for **Alt**. Click a mark, or press **Alt+F3**, to compare the change below its line, and to stage or undo it. The [guide to changed lines](docs/changed-lines.md) lists the keys and settings.
 

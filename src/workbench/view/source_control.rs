@@ -6,13 +6,13 @@ mod providers;
 mod repositories;
 mod submenus;
 use super::*;
-use crate::workbench::source_control::{Change, changes::Key};
+use crate::workbench::source_control::{Change, changes::Key, start};
 use gpui_kit::component::input::{Textarea, TextareaState};
 
 impl Workbench {
     pub(super) fn git_actions_button(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         use gpui_kit::component::native_menu::NativeMenu;
-        let git = self.scm.active.is_none();
+        let git = self.scm.active.is_none() && self.git_enabled(self.git_root());
         let busy = git && (self.git_update.is_some() || self.git_commit.running);
         tool_button("git.actions", "Views and More Actions…", cx)
             .child(icon(icons::ELLIPSIS, 16., theme::palette(cx).text))
@@ -34,10 +34,12 @@ impl Workbench {
                         .menu("Select Repository…", Box::new(Cmd("git.selectRepository")))
                         .separator();
                 }
+                menu = app.add_first_items(menu);
                 menu = menu
                     .submenu("Commit", app.commit_menu())
                     .submenu("Changes", app.all_changes_menu());
-                app.add_branch_menus(menu).show(w.mouse_position(), w, cx);
+                let menu = app.add_last_items(app.add_branch_menus(menu));
+                menu.show(w.mouse_position(), w, cx);
             }))
     }
 
@@ -46,8 +48,8 @@ impl Workbench {
             return self.restricted_panel("Git", cx);
         }
         if self.workspace.project.is_empty() && self.scm.active.is_none() {
-            let text = "Open a folder that contains a Git repository.";
-            return self.no_folder("workbench.scm", text, cx);
+            let own = self.repository_help();
+            return (col().flex_1().min_h_0()).children(self.empty_view("workbench.scm", &own, cx));
         }
         let repos = self.listed_repositories();
         col()
@@ -61,6 +63,33 @@ impl Workbench {
                 None => self.git_changes(cx),
             })
             .when(self.shows_graph(), |s| s.child(self.graph_section(cx)))
+    }
+
+    /// What to do without a repository.
+    fn repository_help(&self) -> Vec<Item> {
+        let project = &self.workspace.project;
+        if !self.git_enabled(self.git_root()) {
+            let text = "If you would like to use Git features, please enable Git in your settings.";
+            let lines = [(text, ""), ("Open Settings", "settings")];
+            return vec![Item::own("", 5., &lines)];
+        }
+        if project.is_empty() {
+            let text = "In order to use Git features, you can open a folder containing a Git repository or clone from a URL.";
+            let open = if project.file.is_some() {
+                ("Add Folder", "addFolder")
+            } else {
+                ("Open Folder", "folder")
+            };
+            let clone = ("Clone Repository", "git.cloneRecursive");
+            return vec![Item::own("", 5., &[(text, ""), open, clone])];
+        }
+        let text = if project.multi() {
+            "The workspace currently open doesn't have any folders containing Git repositories. You can initialize a repository on a folder which will enable source control features powered by Git."
+        } else {
+            "The folder currently open doesn't have a Git repository. You can initialize a repository which will enable source control features powered by Git."
+        };
+        let init = ("Initialize Repository", start::INIT_HERE);
+        vec![Item::own("", 5., &[(text, ""), init])]
     }
 
     fn git_changes(&self, cx: &mut Context<Self>) -> Div {
@@ -107,7 +136,12 @@ impl Workbench {
             });
         if !self.lists_changes() {
             if self.git.error.is_none() && self.git.branch.is_empty() {
-                let own = [Item::fallback("No Git repository found.")];
+                let root = self.git_root();
+                if self.git_folders.asked.as_deref() != Some(root) && self.git_enabled(root) {
+                    // There may be one.
+                    return empty;
+                }
+                let own = self.repository_help();
                 // Other providers have their own content.
                 let view = self.scm.entries.is_empty().then_some("workbench.scm");
                 return empty.children(self.empty_view(view.unwrap_or_default(), &own, cx));

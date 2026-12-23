@@ -1,0 +1,70 @@
+# Repositories, worktrees and files in Git
+
+The commands on this page are in the Command Palette and start with **Git:**. For commits see the [guide to commits](commits.md), for branches the [guide to branches](branches.md).
+
+## Start a repository
+
+Open a folder that is not in Git and go to Source Control. **Initialize Repository** makes a repository of it. Its first branch is `main`. Choose another name with `git.defaultBranchName`.
+
+**Git: Initialize Repository** does the same for one of several open folders, or for another folder that you choose. It offers to open that one afterwards.
+
+## Clone a repository
+
+Run **Git: Clone**, or click **Clone Repository** in a window without a folder. Give the address of the repository. You can also paste the whole line that starts with `git clone`. Then choose the folder to put it in. The clone gets a folder of its own there, with the name of the repository. If that is taken, it gets a number.
+
+The status bar shows how far it is. Click the button beside it to stop. That removes what is there so far.
+
+In the end a question offers to open the clone. `git.openAfterClone` does so without asking. **Git: Clone (Recursive)** also gets the submodules.
+
+If you always use the same place, set `git.defaultCloneDirectory`. The list then starts with that folder.
+
+Git cannot ask for a password here. Set up a credential helper or an SSH key first.
+
+## Worktrees
+
+A worktree is another folder with a checkout of the same repository. Use it to work on two branches at a time.
+
+| Command | What it does |
+| --- | --- |
+| **Create Worktree…** | Checks out a branch, a tag or a new branch in another folder. It suggests one beside the repository. |
+| **Open Worktree in Current Window**, **Open Worktree in New Window** | Opens one of the other worktrees |
+| **Delete Worktree…** | Removes the folder of a worktree. A question comes first if it has changed or new files. |
+
+A branch can only be in one worktree. If you choose one that is somewhere else already, a question offers to open that folder.
+
+## Files
+
+These commands are for the file in the editor.
+
+| Command | What it does |
+| --- | --- |
+| **Open Changes** | Compares the file with its last version |
+| **Open File** | Goes from the comparison to the file, at the same place |
+| **Open File (HEAD)** | Shows the file as it is in the last commit |
+| **Rename** | Renames or moves the file in Git. The new name starts from the folder of the repository. The new folder has to exist. |
+| **Delete** | Deletes the file from the folder and from Git. It only does so if all of its changes are in a commit. |
+| **Add to .gitignore** | Adds the file to the list of files that Git ignores |
+
+**Open File (HEAD)** and **Add to .gitignore** are also in the menu of a row in Source Control.
+
+And these are for all files:
+
+| Command | What it does |
+| --- | --- |
+| **Open All Changes** | Opens every changed file |
+| **Close All Diff Editors** | Closes the comparisons of Git |
+| **Close All Unmodified Editors** | Closes files that have no changes in Git. Files with unsaved text stay open. |
+| **Refresh** | Looks for changes now |
+| **Show Git Output** | Opens the output, where failed commands leave their messages |
+
+## Settings
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `git.enabled` | `true` | Uses Git at all. Extensions notice a change after you reload the window. |
+| `git.path` | `null` | The Git program to use, as a full path. A list also works. The first file that exists counts. Only your user settings can choose it. |
+| `git.autorefresh` | `true` | Looks for changes by itself |
+| `git.decorations.enabled` | `true` | Shows the state of files in the Explorer with colors and letters |
+| `git.defaultBranchName` | `main` | The first branch of a new repository. If it is empty, the configuration of Git decides. |
+| `git.defaultCloneDirectory` | `null` | The folder that a clone offers first. `~` is your home folder. |
+| `git.openAfterClone` | `prompt` | Opens a clone in this window (`always`), in a new one (`alwaysNewWindow`), in this one if no folder is open (`whenNoFolderOpen`), or asks |

@@ -13,7 +13,7 @@ const PLUS: char = '\u{ea60}';
 const DETACH: char = '\u{ead0}';
 const LOCK: char = '\u{ea75}';
 
-const ALL: [Kind; 3] = [Kind::Branch, Kind::Remote, Kind::Tag];
+pub(super) const ALL: [Kind; 3] = [Kind::Branch, Kind::Remote, Kind::Tag];
 
 /// The names without `git.`
 const IDS: [&str; 44] = [
@@ -187,6 +187,9 @@ impl Flow {
         self.wrote_files = true;
         match self.switch(target.clone(), how).await {
             Err(Stop::Failed(error)) if error.reason == Reason::DirtyWorktree => {}
+            Err(Stop::Failed(error)) if error.reason == Reason::InWorktree => {
+                return self.used_elsewhere(error).await;
+            }
             done => return done,
         }
         let text = "Your local changes would be overwritten by checkout.";
@@ -225,7 +228,7 @@ impl Flow {
         .await
     }
 
-    async fn ask_branch_name(&mut self, current: Option<String>) -> Step<String> {
+    pub(super) async fn ask_branch_name(&mut self, current: Option<String>) -> Step<String> {
         let refs = self.refs().await?;
         let branches = refs.into_iter().filter(|item| item.kind == Kind::Branch);
         let taken: Vec<_> = branches.map(|item| item.name).collect();
@@ -482,7 +485,7 @@ impl Workbench {
         self.git_flow(w, cx, async move |flow| flow.run_named(&id, text).await);
     }
 
-    fn branch_rules(&self) -> Rules {
+    pub(super) fn branch_rules(&self) -> Rules {
         let text = |key| self.git_setting(key).as_str().map(str::to_owned);
         let words = self.git_setting("branchRandomName.dictionary").as_array();
         let words = words.filter(|_| self.git_setting_on("branchRandomName.enable"));

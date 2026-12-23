@@ -3,13 +3,30 @@
 use super::*;
 use gpui_kit::component::input::TextareaState;
 
-#[derive(Default)]
 pub(in crate::workbench) struct GitFolders {
     pub selected: usize,
     // Keep separate input entities so undo and redo cannot leak between drafts.
     drafts: BTreeMap<PathBuf, CommitBox>,
     /// Closes when the command that an extension runs is done.
     pub(super) caller: Option<async_channel::Sender<()>>,
+    pub(super) clones: start::Clones,
+    /// The folder that Git was last asked about.
+    pub(in crate::workbench) asked: Option<PathBuf>,
+    /// Whether Git was on for this folder when somebody last looked.
+    pub(super) enabled: bool,
+}
+
+impl Default for GitFolders {
+    fn default() -> Self {
+        Self {
+            selected: 0,
+            drafts: BTreeMap::new(),
+            caller: None,
+            clones: Default::default(),
+            asked: None,
+            enabled: true,
+        }
+    }
 }
 
 impl Workbench {
@@ -22,6 +39,7 @@ impl Workbench {
         self.git_task = None;
         self.git_diff = None;
         self.git = Default::default();
+        self.git_folders.asked = None;
         self.repositories.forget();
         // Keep the unsaved result as a normal untitled draft if its root leaves.
         self.git_merges

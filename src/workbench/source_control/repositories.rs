@@ -139,6 +139,12 @@ impl Repositories {
         }
     }
 
+    /// Look for repositories without a pause.
+    pub fn look_again(&mut self) {
+        self.looked = None;
+        self.task = None;
+    }
+
     /// The folders of the window changed.
     pub fn forget(&mut self) {
         self.found.clear();
@@ -239,8 +245,12 @@ impl Workbench {
         let shown = self.git_root().to_owned();
         let folders = project.folders.iter();
         let rules: Vec<_> = folders.map(|folder| self.counting(&folder.path)).collect();
+        let enabled: Vec<_> = (project.folders.iter())
+            .map(|folder| self.git_enabled(&folder.path))
+            .collect();
         let load = cx.background_spawn(async move {
             let folders = Repository::candidates(&project).into_iter();
+            let folders = folders.filter(|ix| enabled[*ix]);
             let count = |ix: usize| {
                 let root = project.folders[ix].path.clone();
                 // This one is counted all the time.

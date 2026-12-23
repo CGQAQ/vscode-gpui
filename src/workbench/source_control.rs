@@ -6,6 +6,7 @@ mod branches;
 pub(super) mod calls;
 pub(super) mod changes;
 pub(super) mod commits;
+pub(super) mod files;
 mod flow;
 mod folders;
 mod git_settings;
@@ -27,9 +28,12 @@ mod ref_rows;
 mod remote;
 pub(super) mod repositories;
 mod repository;
+mod repository_settings;
 pub(super) mod staging;
+pub(super) mod start;
 mod stashes;
 pub(super) mod syncing;
+mod worktrees;
 use super::*;
 pub(super) use folders::GitFolders;
 #[cfg(feature = "smoke")]
@@ -71,11 +75,16 @@ impl Workbench {
         let Some(host) = &self.host else { return };
         let sender = host.sender.clone();
         let project = self.workspace.project.clone();
+        let enabled: Vec<_> = (project.folders.iter())
+            .map(|folder| self.git_enabled(&folder.path))
+            .collect();
         let load = cx.background_spawn(async move {
             let snapshots = project
                 .folders
                 .iter()
-                .filter_map(|folder| Repository::extension_snapshot(&folder.path))
+                .zip(enabled)
+                .filter(|(_, enabled)| *enabled)
+                .filter_map(|(folder, _)| Repository::extension_snapshot(&folder.path))
                 .collect::<Vec<_>>();
             (project, snapshots)
         });
@@ -97,7 +106,8 @@ impl Workbench {
         .detach();
     }
 
-    pub(super) fn watch_git(&self, cx: &mut Context<Self>) {
+    pub(super) fn watch_git(&mut self, cx: &mut Context<Self>) {
+        self.apply_git_settings(cx);
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(Duration::from_secs(4)).await;
@@ -120,7 +130,15 @@ impl Workbench {
         .detach();
     }
 
+    /// Look for changes after something happened that may have made some.
     pub(super) fn refresh_git(&mut self, cx: &mut Context<Self>) {
+        let is_known = !self.git.branch.is_empty();
+        if !is_known || self.git_setting_on("autorefresh") {
+            self.read_git(cx);
+        }
+    }
+
+    pub(super) fn read_git(&mut self, cx: &mut Context<Self>) {
         if self.git_update.is_some()
             || self.git_commit.running
             || !self.trust.trusted
@@ -133,7 +151,17 @@ impl Workbench {
         self.find_repositories(cx);
         self.look_at_graph(cx);
         let root = self.git_root().to_owned();
+        if !self.git_enabled(&root) {
+            self.git_task = None;
+            if self.git != Repository::default() {
+                self.git = Repository::default();
+                self.send(json!({"type":"gitUpdated"}));
+                cx.notify();
+            }
+            return;
+        }
         let selected = self.git_folders.selected;
+        let asked = root.clone();
         let load = cx.background_spawn(async move { Repository::load(&root) });
         self.git_task = Some(cx.spawn(async move |this, cx| {
             let git = load.await;
@@ -142,6 +170,10 @@ impl Workbench {
                     return;
                 }
                 this.git_task = None;
+                if this.git_folders.asked.as_ref() != Some(&asked) {
+                    this.git_folders.asked = Some(asked);
+                    cx.notify();
+                }
                 if this.git != git {
                     this.git = git;
                     this.send(json!({"type":"gitUpdated"}));
@@ -156,6 +188,17 @@ impl Workbench {
     pub(super) fn git_command(&mut self, command: &str, w: &mut Window, cx: &mut Context<Self>) {
         if !self.require_trust(cx) {
             return;
+        }
+        if !self.git_enabled(self.git_root()) {
+            let text = "Git is turned off. The setting git.enabled turns it on.";
+            return self.message("info", text, cx);
+        }
+        if start::handles(command) {
+            self.start_git(command, &Value::Null, None, w, cx);
+            return;
+        }
+        if command == "git.showOutput" {
+            return self.files_command(command, w, cx);
         }
         if self.workspace.project.is_empty() {
             return self.message("info", "Open a folder first.", cx);
@@ -172,7 +215,9 @@ impl Workbench {
         let is_own = command == "git.selectRepository"
             || branches::handles(command)
             || commits::handles(command)
-            || staging::handles(command);
+            || files::handles(command)
+            || staging::handles(command)
+            || worktrees::handles(command);
         if self.scm.active.is_some() && is_own {
             self.select_provider(None, cx);
         }
@@ -187,6 +232,12 @@ impl Workbench {
         }
         if staging::handles(command) {
             return self.staging_command(command, w, cx);
+        }
+        if files::handles(command) {
+            return self.files_command(command, w, cx);
+        }
+        if worktrees::handles(command) {
+            return self.worktree_command(command, None, w, cx);
         }
         let path = match self.tabs.get(self.active) {
             Some(Tab::Diff(editor, _)) => editor.git.as_ref().map(|(path, _)| path.as_path()),
@@ -217,16 +268,23 @@ impl Workbench {
 
     /// Whether a command belongs into the list of all commands now.
     pub(super) fn git_command_listed(&self, id: &str) -> bool {
+        if id.starts_with("git.") && !self.git_enabled(self.git_root()) {
+            return false;
+        }
         match id {
             // Buttons and menus run these for what they stand next to.
             "git.stageChange"
             | "git.stageFile"
             | "git.unstageFile"
-            | "git.restoreCommitTemplate" => false,
+            | "git.restoreCommitTemplate"
+            // The same as the command of VS Code.
+            | "git.open"
+            | "git.openFile2" => false,
             "git.stageSelectedRanges" | "git.revertSelectedRanges" => {
                 self.partial_available(id) || self.lines_available(id)
             }
             id if branches::handles(id) => self.branch_command_fits(id),
+            id if files::handles(id) || worktrees::handles(id) => self.file_command_fits(id),
             id if commits::handles(id) && id.ends_with("NoVerify") => {
                 self.git_setting_on("allowNoVerifyCommit")
             }

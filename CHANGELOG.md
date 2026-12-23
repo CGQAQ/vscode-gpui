@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.448.0
+
+Make a repository of an open folder with **Initialize Repository** in Source Control, or clone one with **Git: Clone**. The status bar shows how far a clone is, and the button beside it stops it.
+
+Work on two branches at a time with worktrees: create, open and delete them from the Command Palette or from the menu of Source Control.
+
+**Git: Open File (HEAD)** shows a file as it is in the last commit. **Git: Add to .gitignore**, **Git: Rename** and **Git: Delete** work with the file in the editor.
+
+Open all changed files at once, close all comparisons, or close all files without changes.
+
+If a branch is checked out in another worktree, a question offers to open that folder.
+
+Choose the Git program with `git.path`, or turn Git off with `git.enabled`. `git.autorefresh` and `git.decorations.enabled` turn off only a part.
+
 ## 0.447.0
 
 **Open in Images Preview** in the Explorer shows all images of a folder in one tab: one large, and all others as a row of small ones below.

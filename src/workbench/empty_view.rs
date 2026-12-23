@@ -16,9 +16,6 @@ pub struct Item {
     pub lines: Vec<Line>,
     /// Commands of this part can run.
     pub enabled: bool,
-    /// A text for when no one else has anything to say.
-    #[serde(skip)]
-    fallback: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -73,14 +70,6 @@ impl Item {
             order: Some(order),
             lines: lines.collect(),
             enabled: true,
-            fallback: false,
-        }
-    }
-
-    pub fn fallback(text: &str) -> Self {
-        Self {
-            fallback: true,
-            ..Self::own("", ORDER, &[(text, "")])
         }
     }
 }
@@ -102,9 +91,6 @@ impl Contents {
     pub fn list<'a>(&'a self, view: &str, own: &'a [Item]) -> Vec<&'a Item> {
         let others = self.items.iter().filter(|item| item.view == view);
         let mut list = own.iter().chain(others).collect::<Vec<_>>();
-        if list.iter().any(|item| !item.fallback) {
-            list.retain(|item| !item.fallback);
-        }
         list.sort_by(|a, b| {
             let [first, second] = [a, b].map(|item| item.group.as_deref().unwrap_or(GROUP));
             let [before, after] = [a, b].map(|item| item.order.unwrap_or(ORDER));
@@ -154,7 +140,7 @@ impl Workbench {
     pub(super) fn follow_empty_view(&mut self, href: &str, w: &mut Window, cx: &mut Context<Self>) {
         // Buttons of the workbench also work without extensions.
         if let Some(id) = href.strip_prefix("command:")
-            && self.native_command(id, &Value::Null, w, cx)
+            && (self.init_here(id, w, cx) || self.native_command(id, &Value::Null, w, cx))
         {
             return;
         }
@@ -202,15 +188,6 @@ mod tests {
             texts(contents.list("tests", &own)),
             ["first", "none", "later", "more", "last"]
         );
-    }
-
-    #[test]
-    fn a_fallback_gives_way_to_others() {
-        let contents = Contents::new(vec![text("scm", "clone", None, None)]);
-        let own = [Item::fallback("no repository")];
-        assert_eq!(texts(contents.list("scm", &own)), ["clone"]);
-        assert_eq!(texts(contents.list("other", &own)), ["no repository"]);
-        assert!(contents.list("other", &[]).is_empty());
     }
 
     #[test]

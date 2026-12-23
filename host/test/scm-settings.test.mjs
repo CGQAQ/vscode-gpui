@@ -68,6 +68,8 @@ test('settings of Git have the defaults of its extension', async t => {
     useCommitInputAsStashMessage: false, autofetch: false, autofetchPeriod: 180, branchProtection: [],
     branchProtectionPrompt: 'alwaysPrompt', enableStatusBarSync: true,
     showActionButton: { commit: true, publish: true, sync: true },
+    enabled: true, path: null, autorefresh: true, 'decorations.enabled': true, defaultBranchName: 'main',
+    defaultCloneDirectory: null, openAfterClone: 'prompt',
   };
   const p = project(t);
   writeFileSync(join(p.dir, 'names.json'), JSON.stringify(Object.keys(expected)));

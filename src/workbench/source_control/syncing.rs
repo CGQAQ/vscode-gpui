@@ -191,7 +191,7 @@ impl Workbench {
                     }
                     app.git_fetching.last.insert(root, Instant::now());
                 }
-                app.refresh_git(cx);
+                app.read_git(cx);
             });
         }));
     }

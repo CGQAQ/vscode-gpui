@@ -174,7 +174,7 @@ impl Tool {
     }
 
     /// Nobody can mean an option when they name a branch or a commit.
-    fn named<'a>(&self, name: &'a str) -> Done<&'a str> {
+    pub(super) fn named<'a>(&self, name: &'a str) -> Done<&'a str> {
         if name.is_empty() || name.starts_with('-') {
             let text = format!("'{name}' is not a valid name");
             return Err(Failure::new(String::new(), text));

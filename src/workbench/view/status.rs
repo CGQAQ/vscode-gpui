@@ -243,9 +243,7 @@ impl Workbench {
         for progress in self.progress.values().rev() {
             let id = progress.id;
             let mut label = progress.title.clone();
-            if let Some(percent) = progress.percent {
-                label.push_str(&format!("  {percent:.0}%"));
-            }
+            let percent = progress.percent.map(|percent| format!("{percent:.0}%"));
             if !progress.message.is_empty() {
                 label.push_str(" · ");
                 label.push_str(&progress.message);
@@ -258,18 +256,19 @@ impl Workbench {
                 .child(
                     div()
                         .id(("progress", id as usize))
+                        .min_w_0()
                         .truncate()
                         .child(label.clone())
                         .tooltip(move |w, cx| Tooltip::new(label.clone()).build(w, cx)),
                 )
+                // Also beside a text that is too long.
+                .children(percent.map(|percent| div().flex_shrink_0().child(percent)))
                 .when(progress.cancellable, |s| {
                     s.child(
                         tool_button(("cancel-progress", id as usize), "Cancel", cx)
                             .size(px(16.))
                             .child(glyph("close", icons::CLOSE, 13.))
-                            .on_click(cx.listener(move |app, _, _, _| {
-                                app.send(json!({"type":"cancelProgress","id":id}))
-                            })),
+                            .on_click(cx.listener(move |app, _, _, _| app.cancel_progress(id))),
                     )
                 });
             status = status.child(items.add(format!("progress-{id}"), item, None, cx));

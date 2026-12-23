@@ -126,7 +126,8 @@ impl Workbench {
             .iter()
             .rev()
             .find(|change| change.path == path)
-            .map(|change| change.status.as_str());
+            .map(|change| change.status.as_str())
+            .filter(|_| self.git_setting_on("decorations.enabled"));
         let shows = |key| self.settings.at(Some(&path), key, "") != false;
         let color = match status.filter(|_| shows("explorer.decorations.colors")) {
             Some("U" | "A") => 0x73c991,

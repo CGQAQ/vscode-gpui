@@ -153,7 +153,7 @@ impl Workbench {
         if side == Sidebar::Explorer {
             self.refresh_timeline(false, cx);
         }
-        self.refresh_git(cx);
+        self.read_git(cx);
         if side == Sidebar::Search {
             self.refresh_results(cx);
         }
