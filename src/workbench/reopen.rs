@@ -327,13 +327,18 @@ impl Workbench {
                 selection: (anchor, caret),
                 mode,
             } => {
-                if !self.open_file(&path, Some(caret), w, cx) || self.active_path() != Some(&path) {
+                // Its group may still know more than the selection.
+                let known = self.knows_view(&path, self.groups.focused());
+                let position = (!known).then_some(caret);
+                if !self.open_file(&path, position, w, cx) || self.active_path() != Some(&path) {
                     return false;
                 }
                 if let Some(mode) = mode {
                     self.set_mode(self.active, mode, true, cx);
                 }
-                self.set_selection(self.active, anchor, caret, cx);
+                if !known {
+                    self.set_selection(self.active, anchor, caret, cx);
+                }
             }
             Editor::Search(query) => self.reopen_search_editor(query, w, cx),
             Editor::SavedSearch { path } => {

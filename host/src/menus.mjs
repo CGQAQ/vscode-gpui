@@ -53,6 +53,8 @@ function tabKeys(tab, resource) {
   };
 }
 
+const tabMenu = list => list ? 'openEditors/context' : 'editor/title/context';
+
 function enabledCommand(items, id, mask = 0xffffffff) {
   return items.some(item => (item.visible & mask) && (item.children
     ? enabledCommand(item.children, id, mask) : item.id === id && (item.enabled & mask)));
@@ -121,7 +123,9 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
   };
   const changed = state => !last || Object.keys(state).some(key => state[key] !== last[key]);
 
-  function refresh(explorer, scope, tab, list) {
+  let groupTabs = [], groups = [];
+
+  function refresh(explorer, scope, tab, name) {
     const book = activeNotebook();
     const state = active(book);
     const sameBook = book && last?.notebook === state.notebook;
@@ -235,7 +239,7 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
       }
       return items.sort(compare);
     }
-    if (tab) return build(list ? 'openEditors/context' : 'editor/title/context');
+    if (tab) return build(name);
     if (scope?.review) return reviewActions(scope, build);
     if (scope) return build(scope.name);
     if (explorer) {
@@ -306,8 +310,9 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
         notebook = { id: book.id, token: ++generation, items, cells };
       }
     } else notebook = undefined;
+    groups = groupTabs.map(tab => ({ tab: tab.id, items: refresh(undefined, undefined, tab, 'editor/title') }));
     send({
-      type: 'menus', notebook, panel: state.panel, tab: menus.has('editor/title/context'), openEditors: menus.has('openEditors/context'), explorer: menus.has('explorer/context'), path: provider || state.custom ? undefined : path, virtualUri,
+      type: 'menus', notebook, groups, panel: state.panel, tab: menus.has('editor/title/context'), openEditors: menus.has('openEditors/context'), explorer: menus.has('explorer/context'), path: provider || state.custom ? undefined : path, virtualUri,
       diffUri, palette, editor: build('editor/context'), title: currentTitle, create: build('file/newFile'),
       bindings: bindings.map(({ id, key, args, when, owner }) => ({
         id, key, args, owner, when: typeof when === 'string' ? when : undefined,
@@ -349,7 +354,16 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
     refresh: () => refresh(),
     explorer: event => refresh(event),
     tab({ id, tab, list }) {
-      send({ type: 'tabMenu', id, items: refresh(undefined, undefined, tab, list) });
+      send({ type: 'tabMenu', id, items: refresh(undefined, undefined, tab, tabMenu(list)) });
+    },
+    /** The editors of the groups that don't have the keyboard. */
+    setGroups(tabs) {
+      groupTabs = tabs;
+      if (workbenchContext) refresh();
+    },
+    groupArguments({ tab, command }) {
+      if (!enabledCommand(refresh(undefined, undefined, tab, 'editor/title'), command)) return;
+      return [tabResource(tab), { groupId: tab.groupId }];
     },
     notebookCellArguments(event) {
       const book = currentNotebook(event);
@@ -381,7 +395,7 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
     },
     tabArguments({ tab, command, list }) {
       // Native popups can outlive a setContext call, tab move, or a save.
-      if (!enabledCommand(refresh(undefined, undefined, tab, list), command)) return;
+      if (!enabledCommand(refresh(undefined, undefined, tab, tabMenu(list)), command)) return;
       const uri = tabResource(tab);
       const context = { groupId: tab.groupId, editorIndex: tab.editorIndex };
       return uri ? [uri, context] : [context];

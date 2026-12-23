@@ -1,4 +1,5 @@
 //! The row above the text of a file, and the list below one of its parts.
+use super::title_scroll::Row;
 use super::*;
 use crate::workbench::crumbs::{List, Pane, Part, Rows};
 
@@ -35,7 +36,11 @@ impl Workbench {
             return (!more.is_empty()).then(|| line.pr(px(14.)).overflow_hidden().children(more));
         }
         let mut more = Some(more);
-        let mut line = line.overflow_x_scroll().track_scroll(&pane.scroll);
+        // Room on the inside would count as something to scroll to.
+        let mut line = line
+            .pl(px(0.))
+            .overflow_x_scroll()
+            .track_scroll(&pane.scroll);
         for (ix, part) in pane.parts.iter().enumerate() {
             if ix > 0 {
                 let glyph = self
@@ -47,11 +52,14 @@ impl Workbench {
                 Part::File(_) => more.take().unwrap_or_default(),
                 _ => vec![],
             };
-            line = line.child(self.crumb(group, pane, (ix, part), title, more, cx));
+            let crumb = self.crumb(group, pane, (ix, part), title, more, cx);
+            line = line.child(crumb.when(ix == 0, |s| s.ml(px(14.))));
         }
         Some(
             line.children(more.unwrap_or_default())
-                .when(pane.parts.is_empty(), |s| s.child("no elements"))
+                .when(pane.parts.is_empty(), |s| {
+                    s.child(div().ml(px(14.)).child("no elements"))
+                })
                 .child(
                     div()
                         .flex_shrink_0()
@@ -59,7 +67,8 @@ impl Workbench {
                         .when(self.groups.focused() == group, |s| {
                             s.track_focus(&self.crumbs.focus)
                         }),
-                ),
+                )
+                .children(self.title_bars().bar(Row::Crumbs, group, &pane.scroll, cx)),
         )
     }
 

@@ -1,5 +1,6 @@
 //! Native commands and shortcuts contributed by Code - OSS extensions.
 mod explorer;
+mod group_titles;
 mod notebook_toolbar;
 mod page;
 pub(super) mod pressed;

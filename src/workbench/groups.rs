@@ -3,6 +3,7 @@
 mod activation;
 mod movement;
 mod sizing;
+mod splitting;
 
 use super::NO_EDITOR;
 use serde_json::{Value, json};
@@ -35,6 +36,7 @@ struct Pane {
     // Global index. Explicit moves and pinning keep a preview open.
     preview: Option<usize>,
     scroll: gpui::ScrollHandle,
+    pinned_scroll: gpui::ScrollHandle,
     // Position within this strip. Removing from the other strip cannot move it.
     selected: usize,
 }
@@ -148,18 +150,6 @@ impl Layout {
         }
     }
 
-    pub fn remove(&mut self, index: usize) {
-        if let Self::Split { children, .. } = self {
-            let n = children[0].count();
-            let side = usize::from(index >= n);
-            if matches!(children[side], Self::Leaf) {
-                *self = std::mem::take(&mut children[1 - side]);
-            } else {
-                children[side].remove(index - side * n);
-            }
-        }
-    }
-
     pub fn resize(&mut self, gap: usize, value: f32) {
         if let Self::Split {
             children, fraction, ..
@@ -228,6 +218,7 @@ pub(super) struct Groups {
     // Pinned tabs in a row of their own do not scroll with the others.
     pinned_row: bool,
     focus_recent: bool,
+    sizing: splitting::Sizing,
     focused: usize,
     recent: Vec<usize>,
 }
@@ -247,6 +238,7 @@ impl Default for Groups {
             close_empty_groups: true,
             pinned_row: false,
             focus_recent: true,
+            sizing: Default::default(),
             open_position: OpenPosition::Right,
             focused: 0,
             recent: Vec::new(),
@@ -425,6 +417,10 @@ impl Groups {
         &self.panes[group].scroll
     }
 
+    pub(super) fn pinned_scroll(&self, group: usize) -> &gpui::ScrollHandle {
+        &self.panes[group].pinned_scroll
+    }
+
     pub(super) fn visible(&self, ix: usize) -> bool {
         (0..self.len()).any(|column| self.selected(column) == Some(ix))
     }
@@ -450,7 +446,7 @@ impl Groups {
 
     fn insert_pane(&mut self, after: usize, stacked: bool, pane: Pane) {
         self.reset_sizing();
-        self.layout.divide(after, stacked);
+        self.layout.insert_group(after, stacked, true, self.sizing);
         self.panes.insert(after + 1, pane);
     }
 
@@ -525,6 +521,7 @@ impl Groups {
             *self = Self {
                 close_empty_groups: self.close_empty_groups,
                 focus_recent: self.focus_recent,
+                sizing: self.sizing,
                 open_position: self.open_position,
                 ..Self::default()
             };
@@ -577,7 +574,7 @@ impl Groups {
             self.single_stacked = self.root_stacked();
             let old_axis = self.layout.root().0;
             let lost_focus = group == self.focused;
-            self.layout.remove(group);
+            self.layout.remove_group(group, self.sizing);
             self.panes.remove(group);
             if !self.split() || old_axis != self.layout.root().0 {
                 self.wrapped_root = false;
@@ -880,7 +877,7 @@ impl Groups {
             return;
         }
         let mut remaining = layout.clone();
-        remaining.remove(group);
+        remaining.remove_group(group, self.sizing);
         if remaining != self.layout {
             return;
         }

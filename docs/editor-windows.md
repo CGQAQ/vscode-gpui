@@ -9,6 +9,8 @@ Right-click the tab of a text file and choose one of these:
 - **Move into New Window** takes the editor out of the main window. Its tab stays there with two buttons. **Focus Window** goes to the other window, and **Return Editor Here** brings the editor back.
 - **Copy into New Window** leaves the editor in place and shows the file a second time. The shortcut is Ctrl+K O, or ⌘K O on macOS.
 
+Or drag a tab out of the window. A new window opens where you drop it, and a window that is there already takes the editor. Hold Ctrl, or Option on macOS, to leave a copy behind.
+
 Right-click the empty part of the tab bar, or use **Move Editor Group into New Window** and **Copy Editor Group into New Window**, to do the same with all text files of a group. Other editors stay, and a message tells how many.
 
 Untitled documents and files with unsaved changes can move too. Every window shows the same text, so typing in one changes the others. Each one keeps its own cursor and undo steps.

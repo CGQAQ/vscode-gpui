@@ -9,6 +9,7 @@ use gpui::{AnyWindowHandle, App, Subscription, WeakEntity, px, size};
 use linked::Position;
 
 mod commands;
+mod dragging;
 mod opening;
 mod placement;
 #[cfg(feature = "smoke")]

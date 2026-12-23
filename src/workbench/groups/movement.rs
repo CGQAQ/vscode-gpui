@@ -1,5 +1,5 @@
 //! Group focus and directional moves follow panes, including empty ones.
-use super::{Groups, Layout, Pane};
+use super::{Groups, Layout, Pane, splitting};
 use crate::workbench::editor_layout::{Direction, combine};
 use std::cmp::Reverse;
 
@@ -58,7 +58,7 @@ impl Groups {
         }
         let after = direction.positive();
         let new_group = group + usize::from(after);
-        self.layout.insert_group(group, direction.stacked(), after);
+        (self.layout).insert_group(group, direction.stacked(), after, self.sizing);
         self.panes.insert(
             new_group,
             Pane {
@@ -104,19 +104,9 @@ impl Groups {
             peers.insert(to, moved);
             *row = combine(&mut peers, axis).0;
         } else {
-            // Auto sizing redistributes an even row. Otherwise the preceding
-            // neighbor inherits the space (the following one at the start).
-            let even = distributed(&peers);
-            let (_, size) = peers.remove(from);
-            if even {
-                for (_, size) in &mut peers {
-                    *size = 1.;
-                }
-            } else {
-                peers[from.saturating_sub(1)].1 += size;
-            }
+            splitting::take_peer(&mut peers, from, self.sizing);
             *row = combine(&mut peers, axis).0;
-            self.layout.insert_group(adjusted, stacked, after);
+            (self.layout).insert_group(adjusted, stacked, after, self.sizing);
         }
         self.reset_sizing();
         if old_axis != self.layout.root().0 {
@@ -147,7 +137,7 @@ impl Layout {
         children[side].direct_child(index - side * first, axis)
     }
 
-    fn group_row(&mut self, index: usize) -> (&mut Layout, usize) {
+    pub(super) fn group_row(&mut self, index: usize) -> (&mut Layout, usize) {
         if self.direct_child(index, self.root().0) {
             return (self, index);
         }
@@ -159,7 +149,7 @@ impl Layout {
         children[side].group_row(index - side * first)
     }
 
-    fn flatten_row(self, axis: bool, size: f64, output: &mut Vec<(Self, f64)>) {
+    pub(super) fn flatten_row(self, axis: bool, size: f64, output: &mut Vec<(Self, f64)>) {
         match self {
             Self::Split {
                 stacked,
@@ -174,37 +164,15 @@ impl Layout {
             other => output.push((other, size)),
         }
     }
-
-    fn insert_group(&mut self, target: usize, stacked: bool, after: bool) {
-        let (row, local) = self.group_row(target);
-        if matches!(row, Self::Leaf) || row.root().0 != stacked {
-            row.divide(local, stacked);
-            return;
-        }
-        let mut peers = Vec::new();
-        std::mem::take(row).flatten_row(stacked, 1., &mut peers);
-        let reference = slot(&peers, local);
-        let size = if distributed(&peers) {
-            for (_, size) in &mut peers {
-                *size = 1.;
-            }
-            1.
-        } else {
-            peers[reference].1 /= 2.;
-            peers[reference].1
-        };
-        peers.insert(reference + usize::from(after), (Self::Leaf, size));
-        *row = combine(&mut peers, stacked).0;
-    }
 }
 
-fn distributed(peers: &[(Layout, f64)]) -> bool {
+pub(super) fn distributed(peers: &[(Layout, f64)]) -> bool {
     peers
         .iter()
         .all(|(_, size)| (*size - peers[0].1).abs() < 1e-6)
 }
 
-fn slot(peers: &[(Layout, f64)], mut leaf: usize) -> usize {
+pub(super) fn slot(peers: &[(Layout, f64)], mut leaf: usize) -> usize {
     for (i, (layout, _)) in peers.iter().enumerate() {
         if leaf == 0 {
             return i;

@@ -187,6 +187,7 @@ mod undo_all;
 mod unopened;
 mod view;
 mod view_locations;
+mod view_states;
 mod virtual_editor;
 mod wait;
 pub(crate) mod webviews;
@@ -5566,11 +5567,16 @@ pub struct Workbench {
     // When the mouse wheel last opened another tab.
     tab_wheel: Option<std::time::Instant>,
     drop_target: Option<view::drop_area::Target>,
+    /// A tab that is dragged and not above this window right now.
+    tab_outside: Option<view::tab_drag::TabDrag>,
+    /// What the host knows about the editors of other groups.
+    group_titles: Option<Value>,
     /// Whether comparisons wrap. Files have a choice of their own.
     wrap: bool,
     editor_zoom: i8,
     closed_editors: reopen::History,
     kept_undo: kept_undo::Closed,
+    view_states: view_states::Views,
     comparing: comparing::State,
     linked_undo: undo_all::Linked,
     unopened: unopened::State,
@@ -5828,10 +5834,13 @@ impl Workbench {
             names: Default::default(),
             tab_wheel: None,
             drop_target: None,
+            tab_outside: None,
+            group_titles: None,
             wrap: false,
             editor_zoom: 0,
             closed_editors: Default::default(),
             kept_undo: Default::default(),
+            view_states: Default::default(),
             comparing: Default::default(),
             linked_undo: Default::default(),
             unopened: Default::default(),

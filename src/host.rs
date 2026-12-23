@@ -585,8 +585,17 @@ pub struct NotebookMenu {
     pub cells: Option<NotebookCellMenus>,
 }
 
+/// The editor title of a group without the keyboard.
+#[derive(Debug, Deserialize)]
+pub struct GroupTitle {
+    pub tab: String,
+    pub items: Vec<MenuEntry>,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct Menus {
+    #[serde(default)]
+    pub groups: Vec<GroupTitle>,
     pub panel: Option<String>,
     pub notebook: Option<Box<NotebookMenu>>,
     #[serde(rename = "diffUri", alias = "virtualUri")]

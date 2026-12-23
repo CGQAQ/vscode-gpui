@@ -1012,6 +1012,7 @@ impl Workbench {
             }
         }
         self.closed_editors.remap(old, new);
+        self.view_states.closed.remap(old, new);
         self.quick.opened.remap(old, new);
         self.navigation.remap(old, new);
         for problems in [&mut self.problems, &mut self.quiet_problems] {

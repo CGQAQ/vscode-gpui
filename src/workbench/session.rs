@@ -94,6 +94,32 @@ struct Editors {
     stacked: bool,
 }
 
+impl Editors {
+    /// What has unsaved changes, in one group.
+    fn unsaved(self) -> Self {
+        let entries = self.panes.into_iter().flatten();
+        let mut pane: Vec<_> = entries.filter(|entry| entry.draft.is_some()).collect();
+        for (ix, entry) in pane.iter_mut().enumerate() {
+            entry.selected = ix == 0;
+            entry.pinned = false;
+            entry.detached = None;
+            entry.part = None;
+        }
+        Self {
+            panes: vec![pane],
+            recent_editors: vec![],
+            recent_groups: vec![],
+            empty_groups: vec![],
+            locked_groups: vec![],
+            maximized: false,
+            layout: None,
+            focused: 0,
+            split: 0.5,
+            stacked: self.stacked,
+        }
+    }
+}
+
 impl Snapshot {
     fn editors(&self) -> Editors {
         Editors {
@@ -217,6 +243,8 @@ struct Snapshot {
     repositories: source_control::finding::Memory,
     #[serde(default)]
     output: output::Memory,
+    #[serde(default, skip_serializing_if = "view_states::Memory::is_empty")]
+    view_states: view_states::Memory,
     #[serde(default)]
     graph: source_control::graph::Memory,
     #[serde(default, skip_serializing_if = "WorkingSets::is_empty")]
@@ -734,6 +762,7 @@ impl Workbench {
             repository_order: self.repositories.order,
             repositories: self.repositories.finding.memory.clone(),
             output: self.output_memory(),
+            view_states: self.stored_views(),
             graph: self.graph.memory.clone(),
             working_sets: self.working_sets.clone(),
             sidebar: self.zen.before.map_or(self.sidebar_visible, |s| s.sidebar),
@@ -831,8 +860,13 @@ impl Workbench {
     }
 
     fn restore_session(&mut self, state: Snapshot, w: &mut Window, cx: &mut Context<Self>) {
-        let editors = state.editors();
-        self.pending_webviews = bounded_panels(state.webviews.into_iter());
+        let mut editors = state.editors();
+        if self.settings.get("workbench.editor.restoreEditors", "") == false {
+            editors = editors.unsaved();
+        } else {
+            self.pending_webviews = bounded_panels(state.webviews.into_iter());
+            self.view_states.stored = Some(state.view_states);
+        }
         self.wrap = state.wrap;
         self.debug.restore_watches(state.watches);
         self.debug.restore_functions(state.function_breakpoints);
@@ -916,6 +950,7 @@ impl Workbench {
                 layout
             });
         self.groups.apply_layout(layout, state.stacked);
+        self.recall_views();
         let (mut known, others): (Vec<_>, Vec<_>) = kept.into_iter().partition(|&ix| {
             let path = self.tabs[ix].path();
             path.is_some()
@@ -2044,6 +2079,7 @@ mod tests {
             secondary_width: 390.,
             terminal_list: Some([200., 46.]),
             view_locations: Default::default(),
+            view_states: Default::default(),
             panel_height: 100.,
             panel_placement: Default::default(),
             visible_panel: None,

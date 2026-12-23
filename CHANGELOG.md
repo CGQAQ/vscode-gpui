@@ -1,5 +1,21 @@
 # Milestones
 
+## 0.471.0
+
+A file that you open again shows the **place where you left it**: the cursor, the scroll position and what was folded. `workbench.editor.restoreViewState` turns this off, also for one language. With `workbench.editor.sharedViewState`, a place from another group counts too.
+
+**Drag a tab out of the window** to open it in a window of its own. With Ctrl (⌥ on macOS), the tab also stays where it was. `workbench.editor.dragToOpenWindow` turns this off.
+
+Splitting a group keeps groups equal that were equal. `workbench.editor.splitSizing` changes that: `distribute` always makes all groups equal, and `split` halves one of them.
+
+Groups without the keyboard have just the button **…** beside their tabs, with the actions of their own editor. Set `workbench.editor.alwaysShowEditorActions` to `true` to see all buttons there.
+
+Thin **scroll bars** below tabs and breadcrumbs appear while you point at them. `workbench.editor.titleScrollbarVisibility` and `titleScrollbarSizing` change them.
+
+More settings for tabs: `workbench.editor.tabActionReserveSpace`, `decorations.badges`, `decorations.colors` and `restoreEditors`.
+
+Fixed: an editor that was split started at its first line.
+
 ## 0.470.0
 
 **Outline** lists the headings of a notebook. Its filter button adds Markdown cells without a heading, cells with code, and the symbols in them. Entries take the color of errors and warnings, and a cell that runs has another icon.

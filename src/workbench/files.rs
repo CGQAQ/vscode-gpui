@@ -343,6 +343,7 @@ impl Workbench {
         };
         let mut view = ix;
         let mut added = false;
+        let new = matches!(&self.tabs[ix], Tab::Doc(doc) if existing.is_none() || doc.preloaded);
         if existing.is_some()
             && !placement.background
             && matches!(&self.tabs[ix], Tab::Doc(doc) if !doc.preloaded)
@@ -377,7 +378,11 @@ impl Workbench {
         {
             book.enter_key(&path);
         }
+        let shown = !placement.background;
         let ix = self.place_tab(view, placement, window, cx);
+        if shown && (new || added) {
+            self.recall_view(ix, added, cx);
+        }
         self.tell_cell();
         self.start_script_host(window, cx);
         if try_custom {
@@ -1311,6 +1316,7 @@ impl Workbench {
         {
             return self.active;
         }
+        self.keep_view(ix, cx);
         if matches!(self.tabs[ix], Tab::Doc(_))
             && let Some(other) = self.sibling_view(ix)
         {

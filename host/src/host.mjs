@@ -967,6 +967,7 @@ const events = {
   prepareCopy: docs.prepareCopy, clearCopy: docs.clearCopy,
   automaticPaste(event) { dispatch(docs.automaticPaste(event)); },
   editorTitleCommand: menuCommand(menus.titleArguments),
+  groupTitles: event => menus.setGroups(event.tabs), groupTitleCommand: menuCommand(menus.groupArguments),
   notebookToolbarCommand: menuCommand(menus.notebookArguments),
   notebookCellCommand: menuCommand(menus.notebookCellArguments),
   tabMenu: menus.tab,

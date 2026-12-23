@@ -63,6 +63,30 @@ test('extensions discover centered layout, read its settings and await the nativ
   await h.stop();
 });
 
+test('extensions read the settings of tabs and groups', async t => {
+  const p = project(t);
+  mkdirSync(join(p.root, '.vscode'));
+  writeFileSync(join(p.root, '.vscode', 'settings.json'), JSON.stringify({
+    'workbench.editor.splitSizing': 'distribute', '[markdown]': { 'workbench.editor.restoreViewState': false },
+  }));
+  const h = await run(t, p, async () => {
+    const names = ['restoreViewState', 'sharedViewState', 'restoreEditors', 'splitSizing', 'dragToOpenWindow',
+      'tabActionReserveSpace', 'titleScrollbarSizing', 'titleScrollbarVisibility', 'decorations.badges',
+      'decorations.colors', 'alwaysShowEditorActions'];
+    const settings = v.workspace.getConfiguration('workbench.editor');
+    const defaults = names.map(name => settings.inspect(name).defaultValue);
+    const markdown = v.workspace.getConfiguration('workbench.editor', { languageId: 'markdown' });
+    await v.window.showInformationMessage(JSON.stringify({
+      defaults, sizing: settings.get('splitSizing'), restores: [settings, markdown].map(s => s.get('restoreViewState')),
+    }));
+  });
+  assert.deepEqual(await h.message(), {
+    defaults: [true, false, true, 'auto', true, true, 'default', 'auto', true, true, false],
+    sizing: 'distribute', restores: [true, false],
+  });
+  await h.stop();
+});
+
 test('extensions read Zen Mode settings and await its layout and tab commands', async t => {
   const h = await run(t, project(t), async () => {
     const settings = () => v.workspace.getConfiguration('zenMode');

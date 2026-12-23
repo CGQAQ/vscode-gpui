@@ -318,6 +318,7 @@ impl View {
 
 /// The lines that start and end what is folded. The editor opens every fold
 /// that an edit touches.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) struct Folds(Vec<(usize, usize)>);
 
 impl Folds {

@@ -3,7 +3,7 @@
 use super::*;
 
 #[derive(Clone)]
-pub(super) struct TabDrag {
+pub(in crate::workbench) struct TabDrag {
     owner: gpui::EntityId,
     id: String,
     title: String,
@@ -18,6 +18,10 @@ fn copies_tab(modifiers: gpui::Modifiers, source: usize, target: usize, can_copy
         modifiers.control
     };
     copy && can_copy && source != target
+}
+
+fn is_inside(at: gpui::Point<gpui::Pixels>, w: &Window) -> bool {
+    gpui::Bounds::new(Default::default(), w.viewport_size()).contains(&at)
 }
 
 impl TabDrag {
@@ -60,6 +64,39 @@ impl Render for TabDrag {
 }
 
 impl Workbench {
+    /// See a dragged tab leave the window, and where it is dropped then. The
+    /// pointer belongs to this window until the button is up.
+    pub(super) fn watch_dragged_tab(
+        &self,
+        root: Stateful<Div>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        root.on_drag_move(
+            cx.listener(|app, event: &gpui::DragMoveEvent<TabDrag>, w, cx| {
+                let inside = is_inside(event.event.position, w);
+                app.tab_outside = (!inside).then(|| event.drag(cx).clone());
+            }),
+        )
+        .on_mouse_up_out(
+            MouseButton::Left,
+            cx.listener(|app, event: &gpui::MouseUpEvent, w, cx| {
+                let Some(drag) = app.tab_outside.take() else {
+                    return;
+                };
+                if !cx.has_active_drag() || is_inside(event.position, w) {
+                    return;
+                }
+                let mut tabs = app.tabs.iter();
+                if drag.owner == cx.entity_id()
+                    && let Some(ix) = tabs.position(|tab| tab.tab_id() == drag.id)
+                {
+                    let copy = drag.copies(app, event.modifiers);
+                    app.drop_tab_outside(ix, copy, event.position, w, cx);
+                }
+            }),
+        )
+    }
+
     pub(super) fn drag_tab_row(
         &self,
         row: Stateful<Div>,

@@ -33,6 +33,8 @@ pub(super) struct Style {
     pub(super) index: bool,
     pub(super) close: bool,
     pub(super) unpin: bool,
+    /// Whether a tab has room for its button before the pointer is on it.
+    pub(super) reserve: bool,
     pub(super) button_first: bool,
     pub(super) highlight: bool,
     pub(super) wrap: bool,
@@ -73,6 +75,7 @@ impl Style {
             index: on("showTabIndex"),
             close: unless_off("tabActionCloseVisibility"),
             unpin: unless_off("tabActionUnpinVisibility"),
+            reserve: unless_off("tabActionReserveSpace"),
             button_first: editor("tabActionLocation") == "left",
             highlight: on("highlightModifiedTabs"),
             wrap: on("wrapTabs"),
@@ -142,7 +145,7 @@ mod tests {
         assert_eq!(plain.size(false), Sizing::Fit);
         assert_eq!(plain.size(true), Sizing::Fit);
         assert_eq!(plain.folder, Folder::Ambiguous);
-        assert!(plain.icons && plain.close && plain.unpin);
+        assert!(plain.icons && plain.close && plain.unpin && plain.reserve);
         assert!(!plain.index && !plain.wrap && !plain.highlight && !plain.button_first);
         assert_eq!(plain.height, 35.);
     }

@@ -10,6 +10,8 @@ pub(super) struct View {
     pub owner: Entity<EditorState>,
     pub occurrences: Option<gpui_kit::component::input::TextDecorationCollection>,
     pub editor: Entity<EditorState>,
+    /// The scroll position for its first frame.
+    start: (gpui::Point<gpui::Pixels>, f64),
     pub title: String,
     pub path: Option<PathBuf>,
     /// How requests name the text, also if it is not a file.
@@ -30,12 +32,34 @@ pub(super) struct Position {
     y: f64,
 }
 
+impl View {
+    /// The place that its new editor gets before anyone sees it.
+    pub(super) fn begin(&mut self, left: f32, top: f64, cx: &gpui::App) {
+        self.start = (gpui::point(gpui::px(left), gpui::px(0.)), top);
+        (self.selection, self.secondary) = document::selections(self.editor.read(cx));
+    }
+}
+
 impl Position {
     pub(super) fn capture(editor: &EditorState) -> Self {
         Self {
             ranges: editor.selections(),
             offset: editor.scroll_offset(),
             y: editor.scroll_y_f64(),
+        }
+    }
+
+    /// Where a new editor will be. Until it is drawn, it only knows its
+    /// selections.
+    fn upcoming(editor: &EditorState, start: (gpui::Point<gpui::Pixels>, f64)) -> Self {
+        let now = Self::capture(editor);
+        match editor.visible_row_range() {
+            Some(_) => now,
+            None => Self {
+                offset: start.0,
+                y: start.1,
+                ..now
+            },
         }
     }
 
@@ -135,6 +159,7 @@ impl Workbench {
         // Duplicating a group can copy a background view. Use its own
         // cursor and scroll, even when the writable editor is elsewhere.
         let position = Position::capture(self.tabs[source].editor().unwrap().read(cx));
+        let start = (position.offset, position.y);
         let editor = cx.new(|cx| {
             let mut state = EditorState::new(w, cx)
                 .language(document::highlighter(doc.language()))
@@ -180,6 +205,7 @@ impl Workbench {
             owner: doc.editor.clone(),
             occurrences: None,
             editor,
+            start,
             title: doc.title.clone(),
             path: doc.path.clone(),
             key: doc.key().map(Path::to_owned),
@@ -256,7 +282,8 @@ impl Workbench {
             unreachable!()
         };
         let old = Position::capture(doc.editor.read(cx));
-        let next = Position::capture(view.editor.read(cx));
+        let next = Position::upcoming(view.editor.read(cx), view.start);
+        view.start = (old.offset, old.y);
         doc.editor.update(cx, |state, cx| next.restore(state, cx));
         view.editor.update(cx, |state, cx| old.restore(state, cx));
         self.decorations

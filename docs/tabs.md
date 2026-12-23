@@ -68,7 +68,19 @@ Drag a tab or a file to an edge of an editor to split it. Drop it in the middle 
 
 **Split Editor into Left Group** and similar commands open the file in an existing group and create one if there is none. **Join Editor Group with Next Group** moves the tabs into the neighbor. **Remove Editor Group and Keep Its Editors** moves them to the group you used before.
 
-An editor or a whole group can also open [in another window](editor-windows.md).
+Splitting three equal groups makes four equal ones, and closing one makes the others equal again. If you changed a width, only the group beside it changes. `workbench.editor.splitSizing` can always make all groups of a row equal with `distribute`, or always divide only one with `split`.
+
+An editor or a whole group can also open [in another window](editor-windows.md). To choose the place, drag a tab out of the window. If you drop it on another editor window, it opens there. Hold Alt, or Option on macOS, while you drop to do nothing. With `workbench.editor.dragToOpenWindow` off it is the other way around.
+
+## Open a file where you left it
+
+A file that you close and open again shows the same lines, with the same selection and folded parts. Each group remembers its own place in up to 100 files, also after a restart. When a group closes, its places are gone.
+
+| Setting | What it changes |
+| --- | --- |
+| `workbench.editor.restoreViewState` | `false` opens files at the top. You can set it for one language. |
+| `workbench.editor.sharedViewState` | `true` uses the place from another group if this one doesn't know the file. |
+| `workbench.editor.restoreEditors` | `false` starts without the editors of the last session. Only those with unsaved changes come back. |
 
 ## Name tabs
 
@@ -102,6 +114,11 @@ Right-click the empty part of the tab bar to show several tabs, one or none, and
 | `workbench.editor.highlightModifiedTabs` | Draws a line above tabs with unsaved changes. |
 | `workbench.editor.tabActionLocation` | Puts the close and unpin buttons on the left or right. |
 | `workbench.editor.tabActionCloseVisibility` and `tabActionUnpinVisibility` | Show or hide those buttons. |
+| `workbench.editor.tabActionReserveSpace` | With `false`, tabs that aren't active have no empty room for the close button. It appears on top of the name when you point at the tab. |
+| `workbench.editor.titleScrollbarVisibility` | The thin scroll bar below tabs and breadcrumbs appears while you point at them. `visible` always shows it when something is out of view, and `hidden` never does. |
+| `workbench.editor.titleScrollbarSizing` | `large` makes these scroll bars easier to grab. |
+| `workbench.editor.decorations.badges` and `decorations.colors` | Show or hide the letters and the colors for changes and problems. |
+| `workbench.editor.alwaysShowEditorActions` | Shows the buttons beside the tabs of every group. Otherwise only the group with the keyboard has them, and the others have just **…**. |
 | `workbench.editor.doubleClickTabToToggleEditorGroupSizes` | Double-clicking a tab enlarges its group with `expand`, fills the editor area with `maximize`, or does nothing with `off`. |
 
 `workbench.editor.showTabs` and `workbench.editor.editorActionsLocation` are the settings behind the context menu.

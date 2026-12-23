@@ -48,6 +48,26 @@ test('local editor title keeps navigation order, short labels, product icon IDs 
   await h.stop();
 });
 
+test('groups without the keyboard have the actions of their own editor', async t => {
+  const { h, p } = await fixture(t);
+  const tab = { id: 'text:7', kind: 'text', path: join(p.root, 'other.txt'), title: 'other.txt', languageId: 'plaintext',
+    groupId: 1, editorIndex: 0, groupCount: 2, groupSize: 1, pinned: false, preview: false, dirty: false };
+  h.send({ type: 'groupTitles', tabs: [tab] });
+  const { title, groups } = await h.next('menus');
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].tab, tab.id);
+  assert.deepEqual(groups[0].items.map(item => item.id), title.map(item => item.id));
+  // Its text has no selection, whatever the active editor has.
+  assert.equal(groups[0].items.find(item => item.id === 'actions.selection').enabled, 0);
+  const press = command => h.send({ type: 'groupTitleCommand', command: 'actions.' + command, tab });
+  press('selection');
+  press('inspect');
+  assert.deepEqual(await h.message(), ['inspect', 'other.txt', 1]);
+  h.send({ type: 'groupTitles', tabs: [] });
+  assert.deepEqual((await h.next('menus')).groups, []);
+  await h.stop();
+});
+
 test('editor title callbacks recheck enablement, selection masks and active resource before dispatch', async t => {
   const { h, p, doc, click } = await fixture(t);
   h.command('actions.hide');

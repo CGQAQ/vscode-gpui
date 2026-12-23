@@ -374,6 +374,8 @@ export const probes = [
     'Verified editor groups, copies and drafts in several windows, typing and saving there, compact and empty windows, and their return after a restart.'],
   ['editor', 'TAB_FOCUS', 'smoke/tab_focus.rs',
     'Verified Tab that moves the focus out of editors, cells, separate windows and terminals, its setting, and Tab in a shell.'],
+  ['editor', 'TAB_OPTIONS', 'smoke/tab_options.rs',
+    'Verified places of files that open again and shared ones, sizes of split groups, buttons of groups without the keyboard, narrow tabs, scroll bars below tabs, tabs dropped outside the window, and a start without editors.'],
   ['editor', 'TEXTS', 'smoke/texts.rs',
     'Verified language features in new files and in files of a provided file system, with links, places, changes and problems across them.'],
   ['editor', 'ACCESSIBLE_VIEW', 'smoke/accessible_view.rs',

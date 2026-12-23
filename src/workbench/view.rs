@@ -66,13 +66,14 @@ pub(super) mod status;
 mod sticky_scroll;
 pub(super) mod strip;
 pub(crate) mod suggestions;
-mod tab_drag;
+pub(super) mod tab_drag;
 pub(super) mod tab_strip;
 mod tab_style;
 mod test_results;
 mod testing;
 mod timeline_actions;
 mod timeline_view;
+mod title_scroll;
 mod tree_actions;
 mod tree_drag;
 mod tree_row;
@@ -438,7 +439,7 @@ impl Workbench {
                 |s| {
                     let focus = self.binding_focus(window, cx);
                     let tools = row().gap(px(3.)).mr(px(6.));
-                    s.child(self.editor_tools(tools, true, 400., focus, cx))
+                    s.child(self.editor_tools(tools, 400., focus, cx))
                 },
             )
             .when(frame::on_top::now(window), |s| {
@@ -1226,8 +1227,9 @@ impl Workbench {
                     .flex_1()
                     .min_w_0()
                     .min_h_0()
-                    .capture_any_mouse_down(cx.listener(move |this, _, w, cx| {
+                    .capture_any_mouse_down(cx.listener(move |this, e: &MouseDownEvent, w, cx| {
                         if this.groups.focused() != group
+                            && !this.on_title_buttons(group, e.position)
                             && !this
                                 .groups
                                 .selected(group)
@@ -2631,6 +2633,7 @@ impl Render for Workbench {
         self.sync_strip(window, cx);
         self.sync_bars(window);
         self.sync_links(window, cx);
+        self.sync_group_titles(cx);
         let panel = self.panel_layout(window);
         let activity_width = self.activity_width();
         let status_height = self.status_height();
@@ -2664,6 +2667,7 @@ impl Render for Workbench {
                 }
                 context
             })
+            .map(|s| self.watch_dragged_tab(s, cx))
             .child(self.selection_input.end_gestures())
             .child(self.motion.start(self.settings.list_wheel()))
             .bg(rgb(colors.chrome))
@@ -2691,6 +2695,7 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::run_debug_cursor))
             .on_action(cx.listener(Self::run_menu))
             .on_action(cx.listener(Self::run_editor_title))
+            .on_action(cx.listener(Self::run_group_command))
             .on_action(cx.listener(Self::run_notebook_toolbar))
             .on_action(cx.listener(Self::run_scm_menu))
             .on_action(cx.listener(Self::run_tree_menu))

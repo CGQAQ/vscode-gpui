@@ -1,5 +1,6 @@
 //! The row of tabs above a group and the buttons beside it.
 use super::tab_style::{Actions, Sizing, Style};
+use super::title_scroll::Row;
 use super::*;
 use gpui::{ScrollDelta, ScrollEvent};
 use gpui_kit::component::native_menu::NativeMenu;
@@ -138,6 +139,7 @@ impl Workbench {
             self.groups.first_loose(group)
         };
         let separate = first > 0;
+        let bars = self.title_bars();
         let tabs = strip("tabs", first..slots.len(), cx)
             .map(|s| {
                 if single {
@@ -173,6 +175,9 @@ impl Workbench {
                             }
                         })),
                 )
+                .when(!style.wrap, |s| {
+                    s.children(bars.bar(Row::Tabs, group, self.groups.scroll(group), cx))
+                })
             });
         let mut bar = row()
             .flex_shrink_0()
@@ -192,7 +197,11 @@ impl Workbench {
                 s.child(self.unlock_button(group, cx))
             });
         if self.editor_actions() == Actions::Tabs {
-            tools = self.editor_tools(tools, focused, width, focus, cx);
+            tools = if focused {
+                self.editor_tools(tools, width, focus, cx)
+            } else {
+                self.other_tools(tools, group, width, cx)
+            };
         }
         bar = bar.child(tools);
         col()
@@ -208,7 +217,14 @@ impl Workbench {
                         .child(
                             strip("pinned-tabs", 0..pinned, cx)
                                 .h_full()
-                                .overflow_x_scroll(),
+                                .track_scroll(self.groups.pinned_scroll(group))
+                                .overflow_x_scroll()
+                                .children(bars.bar(
+                                    Row::Pinned,
+                                    group,
+                                    self.groups.pinned_scroll(group),
+                                    cx,
+                                )),
                         ),
                 )
             })
@@ -236,6 +252,7 @@ impl Workbench {
             style.size(pinned)
         };
         let compact = size == Sizing::Compact;
+        let floats = style.close && !style.reserve && !(active || dirty || pinned || single);
         let locked = match tab {
             Tab::Virtual(doc) => !doc.writable && doc.draft.is_none(),
             _ => self
@@ -271,7 +288,28 @@ impl Workbench {
                 .into_any_element()
             })
         } else {
-            self.tab_button(ix, active, pinned, dirty, style, cx)
+            let button = self.tab_button(ix, active, pinned, dirty, style, cx);
+            match button {
+                Some(button) if floats => Some(
+                    row()
+                        .absolute()
+                        .top_0()
+                        .bottom_0()
+                        .map(|s| {
+                            if style.button_first {
+                                s.left_0()
+                            } else {
+                                s.right_0()
+                            }
+                        })
+                        .px(px(3.))
+                        .invisible()
+                        .group_hover("editor-tab", move |s| s.visible().bg(rgb(colors.hover)))
+                        .child(button)
+                        .into_any_element(),
+                ),
+                button => button,
+            }
         };
         let shown = if focused {
             colors.accent
@@ -293,7 +331,9 @@ impl Workbench {
                 Sizing::Compact => s.flex_shrink_0().w(px(38.)).justify_center(),
             })
             .when(!compact, |s| {
-                if style.button_first {
+                if floats {
+                    s.px(px(10.))
+                } else if style.button_first {
                     s.pl(px(5.)).pr(px(10.))
                 } else {
                     s.pl(px(10.)).pr(px(5.))
@@ -558,14 +598,12 @@ impl Workbench {
     pub(super) fn editor_tools(
         &self,
         mut tools: Div,
-        focused: bool,
         width: f32,
         focus: u16,
         cx: &mut Context<Self>,
     ) -> Div {
         let colors = theme::palette(cx);
-        let switch = self.image_switch().filter(|_| focused);
-        if let Some(command) = switch {
+        if let Some(command) = self.image_switch() {
             static TEXT: std::sync::LazyLock<Vec<u8>> =
                 std::sync::LazyLock::new(|| icons::codicon('\u{ea94}').unwrap());
             let (name, glyph, title) = match command {
@@ -575,26 +613,24 @@ impl Workbench {
             let glyph = self.product_icons.get(name, glyph);
             tools = tools.child(tool(command, glyph, title, cx));
         }
-        if focused {
-            for (index, action) in self
-                .editor_title_actions(width, focus, cx)
-                .into_iter()
-                .enumerate()
-            {
-                tools = tools.child(
-                    tool_button(("editor-title", index), action.tooltip, cx)
-                        .child(toolbar_icon(action.art, cx))
-                        .when(!action.enabled, |s| s.opacity(0.5).cursor_default())
-                        .on_click(cx.listener(move |app, _, w, cx| {
-                            cx.stop_propagation();
-                            if action.enabled {
-                                app.run_editor_title(&action.command, w, cx);
-                            }
-                        })),
-                );
-            }
+        for (index, action) in self
+            .editor_title_actions(width, focus, cx)
+            .into_iter()
+            .enumerate()
+        {
+            tools = tools.child(
+                tool_button(("editor-title", index), action.tooltip, cx)
+                    .child(toolbar_icon(action.art, cx))
+                    .when(!action.enabled, |s| s.opacity(0.5).cursor_default())
+                    .on_click(cx.listener(move |app, _, w, cx| {
+                        cx.stop_propagation();
+                        if action.enabled {
+                            app.run_editor_title(&action.command, w, cx);
+                        }
+                    })),
+            );
         }
-        if !focused || self.has_split_tools() {
+        if self.has_split_tools() {
             tools = tools.child(tool(
                 "new",
                 self.product_icons.get("add", icons::ADD),
@@ -620,6 +656,48 @@ impl Workbench {
                     app.editor_menu_at(true, width, focus, cx)
                         .show(w.mouse_position(), w, cx);
                 })),
+        )
+    }
+
+    /// The buttons above a group without the keyboard. Those that change
+    /// something first make it the active one.
+    fn other_tools(&self, mut tools: Div, group: usize, width: f32, cx: &mut Context<Self>) -> Div {
+        let colors = theme::palette(cx);
+        if self.shows_all_actions() {
+            for (index, action) in self.title_buttons(group, width).into_iter().enumerate() {
+                tools = tools.child(
+                    tool_button(("group-title", index), action.tooltip.clone(), cx)
+                        .child(toolbar_icon(action.art.clone(), cx))
+                        .when(!action.enabled, |s| s.opacity(0.5).cursor_default())
+                        .on_click(cx.listener(move |app, _, w, cx| {
+                            cx.stop_propagation();
+                            if action.enabled {
+                                app.press_group_button(group, &action, w, cx);
+                            }
+                        })),
+                );
+            }
+            let new = (self.product_icons).get("add", icons::ADD);
+            let split = (self.product_icons).get("split-horizontal", icons::SPLIT);
+            for (id, glyph, title) in [
+                ("new", new, "New Text File"),
+                ("split", split, "Split Editor Right"),
+            ] {
+                tools = tools.child(
+                    tool_button(id, title, cx)
+                        .child(icon(glyph, 16., colors.text))
+                        .on_click(cx.listener(move |app, _, w, cx| {
+                            app.focus_group_at(group, w, cx);
+                            app.command(&Cmd(id), w, cx);
+                        })),
+                );
+            }
+        }
+        let more = (self.product_icons).get("ellipsis", icons::ELLIPSIS);
+        tools.child(
+            tool_button("more", "More Actions", cx)
+                .child(icon(more, 16., colors.text))
+                .on_click(cx.listener(move |app, _, w, cx| app.group_menu(group, width, w, cx))),
         )
     }
 

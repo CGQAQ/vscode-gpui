@@ -361,6 +361,10 @@ export async function setup(workspace, roots, report) {
     'doubleClickTabToToggleEditorGroupSizes': 'expand', 'splitOnDragAndDrop': true, 'limit.enabled': false,
     'limit.value': 10, 'limit.excludeDirty': false, 'limit.perEditorGroup': false,
     'navigationScope': 'default', 'mouseBackForwardToNavigate': true,
+    'restoreViewState': true, 'sharedViewState': false, 'restoreEditors': true, 'splitSizing': 'auto',
+    'dragToOpenWindow': true, 'tabActionReserveSpace': true, 'alwaysShowEditorActions': false,
+    'titleScrollbarSizing': 'default', 'titleScrollbarVisibility': 'auto',
+    'decorations.badges': true, 'decorations.colors': true,
   };
   for (const [key, value] of Object.entries(tabs)) defaults['workbench.editor.' + key] = value;
   const explorer = {

@@ -100,6 +100,38 @@ impl Placement {
         }
     }
 
+    /// A window with this point of the screen `grip` away from its corner.
+    pub(super) fn under(
+        at: gpui::Point<gpui::Pixels>,
+        grip: [f32; 2],
+        size: gpui::Size<gpui::Pixels>,
+        cx: &App,
+    ) -> Self {
+        let mut screens = cx.displays().into_iter();
+        let screen = screens.find(|screen| screen.bounds().contains(&at));
+        Self {
+            display: screen
+                .and_then(|screen| screen.uuid().ok())
+                .map(|id| id.to_string()),
+            frame: [
+                f32::from(at.x) - grip[0],
+                f32::from(at.y) - grip[1],
+                size.width.into(),
+                size.height.into(),
+            ],
+            focused: true,
+            mode: Mode::Windowed,
+            on_top: false,
+        }
+    }
+
+    pub(super) fn holds(&self, point: [f32; 2]) -> bool {
+        (0..2).all(|side| {
+            let start = self.frame[side];
+            (start..start + self.frame[side + 2]).contains(&point[side])
+        })
+    }
+
     pub(super) fn with_mode(self, mode: Mode) -> Self {
         Self { mode, ..self }
     }
@@ -199,6 +231,10 @@ mod tests {
         assert_eq!(adjusted.size, size(px(380.), px(720.)));
         let tiny = Bounds::new(point(px(0.), px(0.)), size(px(300.), px(200.)));
         assert_eq!(placement.fit(tiny, false), tiny);
+
+        placement.frame = [-900., 56., 680., 423.];
+        assert!(placement.holds([-900., 56.]) && placement.holds([-230., 470.]));
+        assert!(!placement.holds([-220., 100.]) && !placement.holds([-500., 479.]));
 
         let mut next = placement.clone();
         assert!(next.covers(&placement));

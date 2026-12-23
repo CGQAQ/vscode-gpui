@@ -246,6 +246,13 @@ impl Workbench {
         );
         self.groups
             .set_close_empty(self.settings.get("workbench.editor.closeEmptyGroups", "") != false);
+        self.groups.set_split_sizing(
+            (self
+                .settings
+                .get("workbench.editor.splitSizing", "")
+                .as_str())
+            .unwrap_or("auto"),
+        );
         self.groups.set_pinned_row(
             self.settings
                 .get("workbench.editor.pinnedTabsOnSeparateRow", "")

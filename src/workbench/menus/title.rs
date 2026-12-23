@@ -3,7 +3,7 @@
 use super::*;
 
 #[derive(Clone, Debug, PartialEq)]
-enum Action {
+pub(super) enum Action {
     Command(String),
     Submenu(usize, String),
 }
@@ -56,7 +56,7 @@ pub(super) fn art(item: &MenuEntry, theme: &file_icons::ProductIcons) -> Option<
     })
 }
 
-fn slots(width: f32, provider: bool) -> usize {
+pub(super) fn slots(width: f32, provider: bool) -> usize {
     // Keep at least 104px for tabs, 14px of toolbar padding, and the built-in
     // controls. Each action uses 23px plus a 3px gap. Code - OSS caps at nine.
     let fixed = if provider { 1 } else { 3 };
@@ -66,12 +66,12 @@ fn slots(width: f32, provider: bool) -> usize {
 }
 
 #[derive(Default)]
-struct Sections<'a> {
-    primary: Vec<(&'a MenuEntry, TitleArt, Action)>,
+pub(super) struct Sections<'a> {
+    pub primary: Vec<(&'a MenuEntry, TitleArt, Action)>,
     overflow: Vec<&'a MenuEntry>,
 }
 
-fn sections<'a>(
+pub(super) fn sections<'a>(
     entries: &'a [MenuEntry],
     mask: u32,
     limit: usize,
