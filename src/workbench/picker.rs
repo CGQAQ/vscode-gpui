@@ -37,6 +37,7 @@ pub(super) enum Picker {
     Modes(Vec<String>),
     Encoding(encoding::Menu),
     Settings(Box<settings::commands::Menu>),
+    Profiles(Box<profiles::Menu>),
     Eol(eol::Menu),
     Indent(indentation::Menu),
     Lookalikes(lookalikes::Menu),
@@ -125,6 +126,7 @@ impl Picker {
             Self::Extension { checked, .. } => checked.as_ref(),
             Self::Places(places) => places.checked(),
             Self::GraphNames(menu) => Some(&menu.checked),
+            Self::Profiles(menu) => menu.checked(),
             _ => None,
         }
     }
@@ -137,6 +139,7 @@ impl Picker {
             Self::CoverageOrder => "Sort the Test Coverage view...",
             Self::Encoding(menu) => menu.prompt(),
             Self::Settings(menu) => menu.prompt(),
+            Self::Profiles(menu) => menu.prompt(),
             Self::Eol(_) => "Select End of Line Sequence",
             Self::Indent(menu) => menu.prompt(),
             Self::Lookalikes(_) => lookalikes::Menu::TITLE,
@@ -419,6 +422,7 @@ impl Workbench {
         match picker {
             Picker::Encoding(menu) => menu.choices(add),
             Picker::Settings(menu) => menu.choices(add),
+            Picker::Profiles(menu) => menu.choices(add),
             Picker::Eol(menu) => menu.choices(add),
             Picker::Indent(menu) => menu.choices(add),
             Picker::Lookalikes(menu) => menu.choices(add),
@@ -773,6 +777,11 @@ impl Workbench {
                 choice.glyph = menu.glyph();
             }
         }
+        if let Picker::Profiles(menu) = picker {
+            for row in &mut list {
+                row.glyph = menu.glyph(row.index);
+            }
+        }
         self.choices = list;
         let active = match picker {
             Picker::Coverage(_) if query.is_empty() => Some(self.coverage.active_choice()),
@@ -804,6 +813,16 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if let Some(Picker::Profiles(menu)) = &mut self.picker {
+            let row = self.choices.get(ix).map(|choice| choice.index);
+            let toggled = row.is_some_and(|row| menu.toggle(row));
+            if toggled {
+                self.selected = ix;
+                window.focus(&self.query.focus_handle(cx), cx);
+                cx.notify();
+            }
+            return toggled;
+        }
         if let Some(Picker::Places(places)) = &mut self.picker {
             let Some(checked) = places.checked_mut() else {
                 return false;
@@ -1014,6 +1033,7 @@ impl Workbench {
             }
             Picker::Encoding(menu) => menu.submit(item, self, window, cx),
             Picker::Settings(menu) => menu.submit(item, self, window, cx),
+            Picker::Profiles(menu) => menu.submit(item, self, window, cx),
             Picker::Eol(menu) => menu.submit(item, self, window, cx),
             Picker::Indent(menu) => {
                 if let Some(item) = item {

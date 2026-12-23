@@ -222,8 +222,8 @@ impl Workbench {
             &paths,
             &disabled,
             self.builtin_languages(),
-            window.is_window_active(),
-            self.activity.active(),
+            self.profiles.host_files(),
+            [window.is_window_active(), self.activity.active()],
             self.channels.extension_logs().as_deref(),
         ) {
             Ok(pair) => pair,

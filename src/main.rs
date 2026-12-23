@@ -61,8 +61,9 @@ fn main() -> Result<()> {
         return workbench::smoke::wait_probe::client();
     }
 
+    let (asked, ask) = cli::profile::take(args.clone())?;
     // Nothing to open means the windows of the last time.
-    let bare = args.iter().all(|arg| arg == "--disable-extensions");
+    let bare = asked.iter().all(|arg| arg == "--disable-extensions");
     let (launch, startup, reply) = if smoke {
         (
             None,
@@ -70,7 +71,7 @@ fn main() -> Result<()> {
             worker.then(cli::wait::Reply::connect).transpose()?,
         )
     } else {
-        let (launch, wait, mode) = Launch::parse_window(args.iter().cloned())?;
+        let (launch, wait, mode) = Launch::parse_window(asked)?;
         anyhow::ensure!(!worker || wait, "Invalid --wait launch");
         let reply = worker.then(cli::wait::Reply::connect).transpose()?;
         let startup = if let cli::WindowMode::Reuse { explicit } = mode {
@@ -385,9 +386,9 @@ fn main() -> Result<()> {
             let launch = launch.expect("launch arguments");
             if reply.is_some() {
                 // A command waits for this window alone.
-                windows::open(launch, reply, startup, cx);
+                windows::open(launch, ask, reply, startup, cx);
             } else {
-                windows::start(launch, bare, startup, cx);
+                windows::start(launch, ask, bare, startup, cx);
             }
         });
     #[cfg(windows)]

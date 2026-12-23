@@ -156,7 +156,24 @@ impl Contributions {
         self.pending.is_some()
     }
 
-    pub(super) fn new(window: &Window, cx: &mut Context<Workbench>) -> Self {
+    /// Take the user's own shortcuts from another file.
+    pub(super) fn follow_keys(
+        &mut self,
+        keys: anyhow::Result<PathBuf>,
+        revision: usize,
+        window: &Window,
+        cx: &mut Context<Workbench>,
+    ) {
+        self.user = user::Bindings::watch(keys, revision, window, cx);
+        self.pending = None;
+    }
+
+    /// `keys` is the file with the user's own shortcuts.
+    pub(super) fn new(
+        keys: anyhow::Result<PathBuf>,
+        window: &Window,
+        cx: &mut Context<Workbench>,
+    ) -> Self {
         // A per-window interceptor lets us unload bindings on a host restart
         // without leaving app-wide shortcuts in other windows' keymaps.
         let owner = cx.weak_entity();
@@ -254,7 +271,7 @@ impl Contributions {
         });
         Self {
             state: None,
-            user: user::Bindings::watch(window, cx),
+            user: user::Bindings::watch(keys, 0, window, cx),
             palette_keys: user::Keys::default(),
             palette_focus: 0,
             define: None,
@@ -907,6 +924,7 @@ impl Workbench {
             || matches!(self.tabs.get(self.active), Some(Tab::Settings(page)) if page.input_focused(window,cx))
             || matches!(self.tabs.get(self.active), Some(Tab::Shortcuts(page)) if page.query.focus_handle(cx).is_focused(window))
             || matches!(self.tabs.get(self.active), Some(Tab::Search(page)) if page.search.focused(window, cx))
+            || matches!(self.tabs.get(self.active), Some(Tab::Profiles(page)) if page.typing(window, cx))
             || (self.bottom_visible
                 && self.bottom == Bottom::Problems
                 && self.problem_view.query.focus_handle(cx).is_focused(window))

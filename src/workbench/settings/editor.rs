@@ -20,6 +20,8 @@ pub(in crate::workbench) enum Action {
     Choice(usize),
     Member(collection::Command),
     Quick(usize, usize, String, Scope, String),
+    /// Whether all profiles share the setting.
+    Everywhere(String, bool),
     Cancel,
     Confirm,
 }
@@ -237,6 +239,15 @@ impl Page {
         }
     }
 
+    /// The user settings are other files now.
+    pub(super) fn forget_user_draft(&mut self) {
+        let user = |draft: &Draft| draft.scope == Scope::User;
+        if self.draft.as_ref().is_some_and(user) {
+            self.draft = None;
+            self.notice = "Editing stopped, because the window has another profile now.".into();
+        }
+    }
+
     fn move_scope(&self, project: &workspace::Project, forward: bool) -> Scope {
         let scopes = Scope::available(project);
         let index = scopes
@@ -248,6 +259,15 @@ impl Page {
 }
 
 impl Workbench {
+    pub(in crate::workbench) fn forget_setting_drafts(&mut self, cx: &mut Context<Self>) {
+        for tab in &mut self.tabs {
+            if let Tab::Settings(page) = tab {
+                page.forget_user_draft();
+            }
+        }
+        cx.notify();
+    }
+
     pub(in crate::workbench) fn set_contributed_preferences(
         &mut self,
         mut items: Vec<Preference>,
@@ -257,6 +277,10 @@ impl Workbench {
         items.retain(|p| !p.owner.is_empty() && seen.insert(p.key.clone()));
         items.sort_by_cached_key(|p| (p.owner.to_lowercase(), p.key.to_lowercase()));
         self.preferences = items;
+        // An extension can bring settings of the whole application.
+        if self.profiles.has_own(Part::Settings) {
+            self.reload_settings(cx);
+        }
         self.refresh_preferences(cx);
     }
 
@@ -309,14 +333,17 @@ impl Workbench {
     }
 
     fn commit_preference(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Result<()> {
-        let Some(scope) = self.tabs.get(self.active).and_then(|tab| match tab {
-            Tab::Settings(page) => page.draft.as_ref().map(|draft| draft.scope.clone()),
+        let Some((scope, key)) = self.tabs.get(self.active).and_then(|tab| match tab {
+            Tab::Settings(page) => {
+                (page.draft.as_ref()).map(|draft| (draft.scope.clone(), draft.item.key.clone()))
+            }
             _ => None,
         }) else {
             return Ok(());
         };
         // Revalidate trust and target paths before reading any inherited values.
-        let path = scope.file(self, cx)?;
+        let path = scope.file(self, &key, cx)?;
+        let files = self.user_files()?;
         let dirty = |path: &Path| {
             let target = workspace::canonicalize(path).unwrap_or_else(|_| path.to_owned());
             self.tabs
@@ -347,7 +374,7 @@ impl Workbench {
         let value = if draft.reset {
             None
         } else if let Some(list) = &draft.collection {
-            let live = scope.current(&draft.project, &profile()?, dirty)?;
+            let live = scope.current(&draft.project, &files, dirty)?;
             list.finish(item, &live, &draft.scope, &draft.language, &draft.project)?
         } else if !item.choices.is_empty() {
             let choice = item.choices.get(draft.index).context("Choose a value.")?;
@@ -360,7 +387,6 @@ impl Workbench {
             Some(parsed(item, &page.input.read(cx).value())?)
         };
         let language = draft.language.clone();
-        let key = item.key.clone();
         let expected = draft.expected.clone();
         ensure!(
             scope.layer(&self.settings).is_some(),
@@ -376,7 +402,7 @@ impl Workbench {
             value.as_ref(),
         )?;
         match &scope {
-            Scope::User => self.settings.user = snapshot,
+            Scope::User => self.saved_user(snapshot)?,
             Scope::Workspace => self.settings.workspace = snapshot,
             Scope::Folder(root) => {
                 self.settings
@@ -610,6 +636,10 @@ impl Workbench {
                 self.preference_action_inner(Action::Edit(row), w, cx)?;
                 self.preference_action_inner(Action::Choice(index), w, cx)?;
                 self.commit_preference(w, cx)?;
+            }
+            Action::Everywhere(key, on) => {
+                ensure!(page.draft.is_none(), "Save or cancel this setting first.");
+                self.apply_everywhere(&key, on, cx)?;
             }
             Action::Confirm => self.commit_preference(w, cx)?,
             Action::Cancel => {

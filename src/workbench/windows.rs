@@ -61,6 +61,7 @@ struct Open {
     handle: AnyWindowHandle,
     view: WeakEntity<Workbench>,
     saved: Saved,
+    profile: profiles::Held,
 }
 
 /// The least recently used window comes first.
@@ -127,7 +128,13 @@ pub(super) fn preferences(cx: &App) -> Value {
 }
 
 /// Opens the windows of a start. `bare` means that nothing was asked for.
-pub(crate) fn start(launch: Launch, bare: bool, startup: Option<std::fs::File>, cx: &mut App) {
+pub(crate) fn start(
+    launch: Launch,
+    ask: profiles::Ask,
+    bare: bool,
+    startup: Option<std::fs::File>,
+    cx: &mut App,
+) {
     let settings = preferences(cx);
     let store = recent::profile(cx).and_then(|dir| Store::open(&dir.join("windows")));
     let mut windows = Windows::default();
@@ -160,6 +167,10 @@ pub(crate) fn start(launch: Launch, bare: bool, startup: Option<std::fs::File>, 
         .into_iter()
         .filter_map(|saved| {
             let project = saved.project()?;
+            let ask = match (&ask, saved.profile) {
+                (profiles::Ask::Usual, Some(id)) => profiles::Ask::Id(id),
+                _ => ask.clone(),
+            };
             let mut placement = saved.placement;
             if let Some(place) = &mut placement
                 && place.mode == Mode::FullScreen
@@ -173,28 +184,29 @@ pub(crate) fn start(launch: Launch, bare: bool, startup: Option<std::fs::File>, 
                 extensions: vec![],
                 disable_extensions: launch.disable_extensions,
             };
-            Some((launch, placement))
+            Some((launch, ask, placement))
         })
         .collect();
     let asked = !bare || restored.is_empty();
-    for (launch, placement) in restored {
-        show(launch, placement, None, None, cx);
+    for (launch, ask, placement) in restored {
+        show(launch, ask, placement, None, None, cx);
     }
     if asked {
-        open(launch, None, startup, cx);
+        open(launch, ask, None, startup, cx);
     }
 }
 
 /// Opens one more window, placed as the settings say.
 pub(crate) fn open(
     launch: Launch,
+    ask: profiles::Ask,
     reply: Option<crate::cli::wait::Reply>,
     startup: Option<std::fs::File>,
     cx: &mut App,
 ) {
     let settings = preferences(cx);
     let placement = placement(&settings, cx);
-    show(launch, placement, reply, startup, cx);
+    show(launch, ask, placement, reply, startup, cx);
 }
 
 fn placement(settings: &Value, cx: &mut App) -> Option<Placement> {
@@ -241,6 +253,7 @@ fn usual() -> gpui::Size<gpui::Pixels> {
 
 fn show(
     launch: Launch,
+    ask: profiles::Ask,
     placement: Option<Placement>,
     reply: Option<crate::cli::wait::Reply>,
     startup: Option<std::fs::File>,
@@ -267,7 +280,7 @@ fn show(
     // A terminal waits for its window. That one never opens by itself again.
     let recorded = reply.is_none();
     gpui_kit::open_window(options, cx, move |w, cx| {
-        let view = cx.new(|cx| Workbench::new_with_wait(launch, reply, w, cx));
+        let view = cx.new(|cx| Workbench::with_profile(launch, ask, reply, w, cx));
         if recorded {
             register(&view, w, cx);
         }
@@ -285,14 +298,31 @@ fn register(view: &Entity<Workbench>, w: &mut Window, cx: &mut App) {
     }
     let handle = w.window_handle();
     let saved = Saved::read(view.read(cx), w, cx);
+    let profile = view.read(cx).profiles.held();
     let windows = cx.global_mut::<Windows>();
     windows.open.retain(|open| open.handle != handle);
     windows.open.push(Open {
         handle,
         view: view.downgrade(),
         saved,
+        profile,
     });
     save_soon(cx);
+}
+
+/// The profile of the window that was used last.
+pub(super) fn last_profile(cx: &App) -> Option<profiles::Held> {
+    let last = cx.try_global::<Windows>()?.open.last()?;
+    Some(last.profile.clone())
+}
+
+pub(super) fn keep_profile(handle: AnyWindowHandle, profile: profiles::Held, cx: &mut App) {
+    if cx.has_global::<Windows>()
+        && let Some(open) =
+            (cx.global_mut::<Windows>().open.iter_mut()).find(|open| open.handle == handle)
+    {
+        open.profile = profile;
+    }
 }
 
 fn save_soon(cx: &mut App) {
@@ -348,6 +378,8 @@ pub(crate) fn closed(cx: &mut App) {
     if gone.is_empty() {
         return;
     }
+    cx.defer(profiles::tidy);
+    let windows = cx.global_mut::<Windows>();
     let last = windows.open.is_empty();
     let shared = windows
         .store
@@ -462,15 +494,21 @@ impl Workbench {
     pub(super) fn watch_placement(&self, w: &mut Window, cx: &mut Context<Self>) {
         cx.observe_window_bounds(w, |app, w, cx| app.sync_window(w, cx))
             .detach();
-        cx.observe_window_activation(w, |app, w, cx| app.sync_window(w, cx))
-            .detach();
+        cx.observe_window_activation(w, |app, w, cx| {
+            app.sync_window(w, cx);
+            // All windows share the colors, but their profiles can differ.
+            if w.is_window_active() && app.picker.is_none() {
+                app.refresh_color_themes(None, cx);
+            }
+        })
+        .detach();
     }
 
     pub(super) fn windows_command(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
         match id {
             NEW => {
                 let launch = Launch::empty(self.disable_extensions);
-                cx.defer(move |cx| open(launch, None, None, cx));
+                cx.defer(move |cx| open(launch, Default::default(), None, None, cx));
             }
             CLOSE => self.leave(Next::Close, w, cx),
             CLOSE_FOLDER => {
@@ -542,8 +580,11 @@ impl Workbench {
             || !self.workspace.project.is_empty()
             || self.cli_wait.is_some()
             || !cx.has_global::<Windows>()
-            || preferences(cx)["window.closeWhenEmpty"] != true
         {
+            return;
+        }
+        let user = self.user_files().and_then(|files| files.load());
+        if user.unwrap_or_default()["window.closeWhenEmpty"] != true {
             return;
         }
         // The same command may open another editor in its place.
@@ -642,13 +683,16 @@ impl Workbench {
 
     /// The editors are safe. Do not come back from here.
     pub(super) fn go(&mut self, next: Next, w: &mut Window, cx: &mut Context<Self>) {
+        let mut ask = profiles::Ask::Usual;
         let (project, files, disable_extensions) = match next {
             Next::Close => return w.remove_window(),
             Next::Open { project, files } => (*project, files, self.disable_extensions),
             Next::Reload { disable_extensions } => {
+                ask = profiles::Ask::Id(self.profiles.id().into());
                 (self.workspace.project.clone(), vec![], disable_extensions)
             }
         };
+        let profile = self.profiles.held();
         let launch = Launch {
             project,
             files: files.into_iter().map(Into::into).collect(),
@@ -666,8 +710,10 @@ impl Workbench {
         });
         w.spawn(cx, async move |cx| {
             let _ = cx.update(|w, cx| {
-                let view = cx.new(|cx| Workbench::new_with_wait(launch, None, w, cx));
+                let view = cx.new(|cx| Workbench::with_profile(launch, ask, None, w, cx));
                 register(&view, w, cx);
+                // A temporary profile must not go away in between.
+                drop(profile);
                 w.replace_root(cx, |w, cx| gpui_kit::base::Root::new(view, w, cx));
             });
         })
@@ -723,7 +769,7 @@ impl Workbench {
                 extensions: vec![],
                 disable_extensions: self.disable_extensions,
             };
-            cx.defer(move |cx| open(launch, None, None, cx));
+            cx.defer(move |cx| open(launch, Default::default(), None, None, cx));
         } else {
             let project = Box::new(project);
             self.leave(Next::Open { project, files }, w, cx);
@@ -738,7 +784,7 @@ impl Workbench {
             extensions: vec![],
             disable_extensions: self.disable_extensions,
         };
-        cx.defer(move |cx| open(launch, None, None, cx));
+        cx.defer(move |cx| open(launch, Default::default(), None, None, cx));
     }
 
     pub(super) fn window_request(

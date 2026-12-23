@@ -213,6 +213,8 @@ pub(in crate::workbench) struct Keys {
     /// The kinds of the chosen rows in Watch and Call Stack.
     debug_types: [&'static str; 2],
     debug_view: Option<&'static str>,
+    several_profiles: bool,
+    temporary_profile: bool,
     terminal_editor: bool,
     terminals: terminals::commands::Keys,
     terminal_editor_focus: bool,
@@ -361,6 +363,8 @@ impl Keys {
                 let has = wb.repl.has_focus(window, cx);
                 has.then_some("workbench.panel.repl.view")
             }),
+            several_profiles: wb.profiles.several(),
+            temporary_profile: wb.profiles.temporary(),
             terminal_editor: matches!(tab, Some(Tab::Terminal(_))),
             terminal_editor_focus: matches!(tab,Some(Tab::Terminal(page)) if wb.editor_terminal(page).is_some_and(|t| t.focus_handle(cx).is_focused(window))),
             notebook,
@@ -474,6 +478,8 @@ impl Keys {
             "focusedSessionIsAttach" => self.debug_can[0],
             "terminateThreadsSupported" => self.debug_can[1],
             "stepIntoTargetsSupported" => self.debug_can[2],
+            "hasProfiles" => self.several_profiles,
+            "isCurrentProfileTransient" => self.temporary_profile,
             "isMac" => cfg!(target_os = "macos"),
             "isLinux" => cfg!(target_os = "linux"),
             "isWindows" => cfg!(target_os = "windows"),
@@ -511,11 +517,16 @@ impl Bindings {
         ))
     }
 
-    pub(super) fn watch(window: &Window, cx: &mut Context<Workbench>) -> Self {
-        let Ok(profile) = settings::profile() else {
+    /// `path` is where the profile of the window keeps its shortcuts.
+    pub(super) fn watch(
+        path: anyhow::Result<PathBuf>,
+        revision: usize,
+        window: &Window,
+        cx: &mut Context<Workbench>,
+    ) -> Self {
+        let Ok(path) = path else {
             return Self::default();
         };
-        let path = profile.join("keybindings.json");
         let os = cx.platform_info().os;
         let mut stamp = document::Stamp::read(&path);
         let initial = Self::load(&path, os).unwrap_or_else(|e| {
@@ -537,8 +548,12 @@ impl Bindings {
                     })
                     .await;
                 stamp = next;
-                if this
-                    .update(cx, |wb, cx| match update {
+                let watched = this.update(cx, |wb, cx| {
+                    // The window has changed to another profile.
+                    if wb.profiles.revision != revision {
+                        return false;
+                    }
+                    match update {
                         Some(Ok(bindings)) => {
                             wb.contributions.pending = None;
                             wb.contributions.user = bindings;
@@ -551,9 +566,10 @@ impl Bindings {
                             wb.message("warn", format!("Keyboard shortcuts unchanged. {e:#}"), cx)
                         }
                         None => {}
-                    })
-                    .is_err()
-                {
+                    }
+                    true
+                });
+                if !matches!(watched, Ok(true)) {
                     break;
                 }
             }

@@ -88,7 +88,10 @@ impl Saves {
 impl Workbench {
     pub(super) fn reload_settings(&mut self, cx: &mut Context<Self>) {
         self.settings = Default::default();
-        match Settings::load(&self.workspace.project, self.trust.trusted) {
+        match self
+            .user_files()
+            .and_then(|files| Settings::read(&files, &self.workspace.project, self.trust.trusted))
+        {
             Ok(settings) => self.settings = settings,
             Err(e) => self.message("warn", format!("Settings ignored. {e:#}"), cx),
         }
@@ -116,12 +119,12 @@ impl Workbench {
     }
 
     pub(super) fn watch_project_settings(&mut self, cx: &mut Context<Self>) {
-        let revision = self.folder_changes.revision;
+        let revision = (self.folder_changes.revision, self.profiles.revision);
         let project = self.workspace.project.clone();
-        let Ok(user) = settings::profile() else {
+        let Ok(user) = self.user_files() else {
             return;
         };
-        let mut files = vec![user.join("settings.json")];
+        let mut files: Vec<_> = user.all().map(Path::to_owned).collect();
         files.extend(project.file.iter().cloned());
         files.extend(
             project
@@ -142,9 +145,9 @@ impl Workbench {
                 cx.background_executor()
                     .timer(Duration::from_millis(500))
                     .await;
-                let Ok(Some((trusted, applied))) = this.read_with(cx, |app, _| {
-                    (revision == app.folder_changes.revision)
-                        .then_some((app.trust.trusted, app.saves.settings))
+                let Ok(Some((trusted, applied, Some(user)))) = this.read_with(cx, |app, _| {
+                    (revision == (app.folder_changes.revision, app.profiles.revision))
+                        .then(|| (app.trust.trusted, app.saves.settings, app.user_files().ok()))
                 }) else {
                     break;
                 };
@@ -154,7 +157,8 @@ impl Workbench {
                 let (next, updated) = cx
                     .background_spawn(async move {
                         let next = stamps_of(&paths);
-                        let updated = (next != old).then(|| Settings::load(&folder, trusted));
+                        let updated =
+                            (next != old).then(|| Settings::read(&user, &folder, trusted));
                         (next, updated)
                     })
                     .await;
@@ -164,7 +168,7 @@ impl Workbench {
                         return false;
                     }
                     match updated {
-                        _ if revision != app.folder_changes.revision => {}
+                        _ if revision != (app.folder_changes.revision, app.profiles.revision) => {}
                         Some(Ok(settings)) if app.trust.trusted == trusted => {
                             app.settings = settings;
                             app.apply_settings(cx);

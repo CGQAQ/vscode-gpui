@@ -1,8 +1,10 @@
 //! Native preferences are also available without a running extension host.
+use super::profiles::{Files, Part};
 use super::*;
 use anyhow::{Context as _, Result, ensure};
 use std::fs;
 
+/// The data of the editor. Profiles have their own settings and shortcuts in it.
 pub(super) fn profile() -> Result<PathBuf> {
     #[cfg(feature = "smoke")]
     if let Some(path) = menus::shortcuts::probe::PROFILE
@@ -51,9 +53,18 @@ impl Workbench {
 }
 
 impl Settings {
+    /// With the default profile.
+    #[cfg(feature = "smoke")]
     pub fn load(project: &workspace::Project, trusted: bool) -> Result<Self> {
-        let user = read(&profile()?.join("settings.json"), json!({}))?;
-        Self::scoped(user, project, trusted)
+        let files = Files {
+            own: profile()?.join("settings.json"),
+            ..Default::default()
+        };
+        Self::read(&files, project, trusted)
+    }
+
+    pub fn read(files: &Files, project: &workspace::Project, trusted: bool) -> Result<Self> {
+        Self::scoped(files.load()?, project, trusted)
     }
 
     fn scoped(user: Value, project: &workspace::Project, trusted: bool) -> Result<Self> {
@@ -241,6 +252,10 @@ pub(super) fn updated(raw: &str, key: &str, value: &Value) -> Result<String> {
     storage::change(raw, &[key], Some(value))
 }
 
+pub(super) fn without(raw: &str, key: &str) -> Result<String> {
+    storage::change(raw, &[key], None)
+}
+
 impl Workbench {
     pub(super) fn show_preferences(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let ix = if let Some(ix) = self.tabs.iter().position(|t| matches!(t, Tab::Settings(_))) {
@@ -268,7 +283,7 @@ impl Workbench {
     }
 
     fn preference_path(&self, kind: &str) -> Result<PathBuf> {
-        let dir = if kind == "settings.workspace" {
+        let path = if kind == "settings.workspace" {
             if self.workspace.project.multi() {
                 let file = self
                     .workspace
@@ -291,20 +306,21 @@ impl Workbench {
                 !dir.is_symlink(),
                 "Cannot write settings through a symbolic link"
             );
-            dir
+            dir.join("settings.json")
+        } else if kind == commands::APPLICATION_FILE {
+            profile()?.join("settings.json")
+        } else if kind == "tasks" {
+            profile()?.join("tasks.json")
+        } else if kind == "keybindings" {
+            self.profiles.file(Part::Keys)?
         } else {
-            profile()?
+            self.profiles.file(Part::Settings)?
         };
-        let path = dir.join(match kind {
-            "keybindings" => "keybindings.json",
-            "tasks" => "tasks.json",
-            _ => "settings.json",
-        });
         ensure!(
             !path.is_symlink(),
             "Cannot write settings through a symbolic link"
         );
-        fs::create_dir_all(dir)?;
+        fs::create_dir_all(path.parent().context("Missing settings folder")?)?;
         Ok(path)
     }
 
@@ -316,26 +332,37 @@ impl Workbench {
     ) {
         let result = (|| -> Result<()> {
             let path = self.preference_path(kind)?;
-            if !path.try_exists()? {
-                document::save(
-                    &path,
-                    match kind {
-                        "keybindings" => {
-                            "// Place your key bindings in this file to override the defaults\n[\n]\n"
-                        }
-                        "tasks" => tasks::EMPTY,
-                        _ => "{\n}\n",
-                    },
-                    &Default::default(),
-                    true,
-                )?;
-            }
-            self.open_text(&path, Default::default(), w, cx);
-            Ok(())
+            self.open_or_create(&path, w, cx)
         })();
         if let Err(e) = result {
             self.message("error", format!("Could not open preferences. {e:#}"), cx);
         }
+    }
+
+    /// Open a file with settings or shortcuts, which may not exist yet.
+    pub(super) fn open_or_create(
+        &mut self,
+        path: &Path,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        if !path.try_exists()? {
+            fs::create_dir_all(path.parent().context("Missing settings folder")?)?;
+            document::save(
+                path,
+                if path.ends_with(Part::Keys.file()) {
+                    "// Place your key bindings in this file to override the defaults\n[\n]\n"
+                } else if path.ends_with("tasks.json") {
+                    tasks::EMPTY
+                } else {
+                    "{\n}\n"
+                },
+                &Default::default(),
+                true,
+            )?;
+        }
+        self.open_text(path, Default::default(), w, cx);
+        Ok(())
     }
 
     pub(super) fn set_preference(
@@ -372,11 +399,11 @@ impl Workbench {
             !workspace || self.require_trust(cx),
             "Workspace is in Restricted Mode."
         );
-        let path = self.preference_path(if workspace {
-            "settings.workspace"
+        let path = if workspace {
+            self.preference_path("settings.workspace")?
         } else {
-            "settings.user"
-        })?;
+            self.user_file(keys.last().copied().unwrap_or_default())?
+        };
         if let Some(ix) = self.index(&workspace::canonicalize(&path).unwrap_or(path.clone())) {
             ensure!(
                 !self.tabs[ix].dirty(),
@@ -403,7 +430,7 @@ impl Workbench {
         if workspace {
             self.settings.workspace = snapshot;
         } else {
-            self.settings.user = snapshot;
+            self.saved_user(snapshot)?;
         }
         self.apply_settings(cx);
         Ok(())

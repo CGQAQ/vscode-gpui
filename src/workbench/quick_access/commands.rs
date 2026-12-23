@@ -205,6 +205,7 @@ impl Workbench {
             || self.hides_settings_command(id)
             || (test_results::needs_peek(id) && self.results.peek.is_none())
             || (coverage::needs_coverage(id) && !self.coverage.is_open())
+            || self.hides_profile_command(id)
             || (zen::command(id) && id != zen::TOGGLE && !self.zen_active());
         if hidden {
             return None;

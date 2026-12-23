@@ -45,6 +45,7 @@ fn preferences() -> MenuItem {
         "Preferences",
         [
             item("Settings…", "settings"),
+            item("Profiles", profiles::MANAGE),
             item("Extensions", "extensions"),
             item(
                 "Keyboard Shortcuts…",
@@ -71,6 +72,7 @@ fn file(mac: bool) -> Menu {
         item("New Text File", "new"),
         item("New File…", new_file::LIST),
         item("New Window", windows::NEW),
+        item("New Window with Profile…", profiles::NEW_WINDOW),
         line(),
         item("Open File…", "open"),
         item("Open Folder…", "folder"),

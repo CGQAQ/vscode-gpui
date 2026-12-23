@@ -3232,6 +3232,17 @@ fn setting_row(
             cx,
         ));
     }
+    if page.scope == Scope::User && page.language.is_empty() && app.setting_per_profile(item) {
+        let on = app.applies_everywhere(&item.key);
+        controls = controls.child(button(
+            "everywhere",
+            index,
+            "Apply to all Profiles",
+            Action::Everywhere(item.key.clone(), !on),
+            on,
+            cx,
+        ));
+    }
     let mut hint = if item.kind == "object" {
         "Edit individual properties and review inherited values".into()
     } else if item.kind == "json" || item.collection.is_some() {

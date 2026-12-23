@@ -1,0 +1,661 @@
+//! The editor that manages profiles.
+use super::*;
+
+/// The icons that a profile can have. Without one it shows the settings gear.
+pub(in crate::workbench) const ICONS: &[(&str, char)] = &[
+    ("vm", '\u{ea7a}'),
+    ("server", '\u{eb50}'),
+    ("record-keys", '\u{ea65}'),
+    ("device-mobile", '\u{eadb}'),
+    ("watch", '\u{eb7c}'),
+    ("vr", '\u{ec18}'),
+    ("piano", '\u{ec1a}'),
+    ("ruby", '\u{eb48}'),
+    ("code", '\u{eac4}'),
+    ("coffee", '\u{ec15}'),
+    ("snake", '\u{ec16}'),
+    ("project", '\u{eb30}'),
+    ("window", '\u{eb7f}'),
+    ("library", '\u{eb9c}'),
+    ("extensions", '\u{eae6}'),
+    ("terminal", '\u{ea85}'),
+    ("terminal-debian", '\u{ebc5}'),
+    ("terminal-linux", '\u{ebc6}'),
+    ("terminal-ubuntu", '\u{ebc9}'),
+    ("beaker", '\u{ea79}'),
+    ("package", '\u{eb29}'),
+    ("cloud", '\u{ebaa}'),
+    ("book", '\u{eaa4}'),
+    ("globe", '\u{eb01}'),
+    ("database", '\u{eace}'),
+    ("notebook", '\u{ebaf}'),
+    ("robot", '\u{ec20}'),
+    ("game", '\u{ec17}'),
+    ("chip", '\u{ec19}'),
+    ("music", '\u{ec1b}'),
+    ("remote-explorer", '\u{eb39}'),
+    ("github", '\u{ea84}'),
+    ("azure", '\u{ebd8}'),
+    ("vscode", '\u{ec29}'),
+    ("copilot", '\u{ec1e}'),
+    ("gift", '\u{eaf9}'),
+    ("send", '\u{ec0f}'),
+    ("bookmark", '\u{eaa5}'),
+    ("briefcase", '\u{eaac}'),
+    ("megaphone", '\u{eb1e}'),
+    ("comment", '\u{ea6b}'),
+    ("telescope", '\u{eb68}'),
+    ("credit-card", '\u{eac9}'),
+    ("map", '\u{ec05}'),
+    ("device-camera-video", '\u{ead9}'),
+    ("unmute", '\u{eb75}'),
+    ("law", '\u{eb12}'),
+    ("graph-line", '\u{ebe2}'),
+    ("heart", '\u{eb05}'),
+    ("home", '\u{eb06}'),
+    ("inbox", '\u{eb09}'),
+    ("mortar-board", '\u{eb21}'),
+    ("rocket", '\u{eb44}'),
+    ("magnet", '\u{ebae}'),
+    ("lock", '\u{ea75}'),
+    ("milestone", '\u{eb20}'),
+    ("tag", '\u{ea66}'),
+    ("pulse", '\u{eb31}'),
+    ("radio-tower", '\u{eb34}'),
+    ("smiley", '\u{eb54}'),
+    ("zap", '\u{ea86}'),
+    ("squirrel", '\u{eb58}'),
+    ("symbol-color", '\u{eb5c}'),
+    ("mail", '\u{eb1c}'),
+    ("key", '\u{eb11}'),
+    ("pie-chart", '\u{ebe4}'),
+    ("organization", '\u{ea7e}'),
+    ("preview", '\u{eb2f}'),
+    ("wand", '\u{ebcf}'),
+    ("star-empty", '\u{ea6a}'),
+    ("lightbulb", '\u{ea61}'),
+    ("symbol-ruler", '\u{ea96}'),
+    ("dashboard", '\u{eacd}'),
+    ("calendar", '\u{eab0}'),
+    ("shield", '\u{eb53}'),
+    ("verified", '\u{eb77}'),
+    ("debug", '\u{ead8}'),
+    ("flame", '\u{eaf2}'),
+    ("compass", '\u{ebd5}'),
+    ("paintcan", '\u{eb2a}'),
+    ("archive", '\u{ea98}'),
+    ("mic", '\u{ec12}'),
+    ("jersey", '\u{eb0e}'),
+];
+pub(in crate::workbench) const GEAR: char = '\u{eb51}';
+
+pub(in crate::workbench) fn glyph(icon: Option<&str>) -> &'static [u8] {
+    let found = ICONS.iter().find(|row| Some(row.0) == icon);
+    icons::drawn(found.map_or(GEAR, |row| row.1))
+}
+
+/// Where a part of a profile comes from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::workbench) enum Source {
+    Default,
+    /// Files of its own, which are empty in a new profile.
+    Own,
+    Copy,
+}
+
+#[derive(Clone)]
+pub(in crate::workbench) enum Act {
+    /// Nothing means the profile that isn't created yet.
+    Show(Option<String>),
+    New,
+    Create,
+    Cancel,
+    Icons,
+    Icon(Option<&'static str>),
+    Use,
+    NewWindows,
+    Take(Part, Source),
+    From(Option<Profile>),
+    Open(Part),
+    Duplicate,
+    Export,
+    Delete,
+    Window,
+    AddFolder,
+    OpenFolder(Entry),
+    MoveFolder(Entry),
+    ForgetFolder(Entry),
+}
+
+/// A profile that isn't created yet.
+pub(in crate::workbench) struct Draft {
+    pub name: String,
+    pub icon: Option<String>,
+    pub from: Option<Profile>,
+    /// For `Part::ALL`.
+    pub sources: [Source; 2],
+    suggested: String,
+}
+
+impl Draft {
+    fn new(from: Option<Profile>, registry: &Registry) -> Self {
+        let name = match &from {
+            Some(profile) => format!("{} (Copy)", profile.name),
+            None => {
+                let all = registry.all();
+                let numbers = all.iter().filter_map(|profile| {
+                    let (_, rest) = profile.name.split_once("Untitled ")?;
+                    let end = rest.find(|c: char| !c.is_ascii_digit());
+                    rest[..end.unwrap_or(rest.len())].parse::<u64>().ok()
+                });
+                format!("Untitled {}", numbers.max().unwrap_or(0).saturating_add(1))
+            }
+        };
+        Self {
+            suggested: name.clone(),
+            name,
+            icon: from.as_ref().and_then(|profile| profile.icon.clone()),
+            sources: [if from.is_some() {
+                Source::Copy
+            } else {
+                Source::Own
+            }; 2],
+            from,
+        }
+    }
+
+    /// Copy from another profile, but keep what the user has changed.
+    fn copy_from(&mut self, from: Option<Profile>, registry: &Registry) {
+        let old = std::mem::replace(self, Self::new(from, registry));
+        if old.name != old.suggested {
+            self.name = old.name;
+        }
+        if old.icon != old.from.and_then(|profile| profile.icon) {
+            self.icon = old.icon;
+        }
+    }
+
+    pub fn source(&self, part: Part) -> Source {
+        self.sources[part as usize]
+    }
+
+    fn shared(&self) -> model::Shared {
+        let mut shared = model::Shared::default();
+        for part in Part::ALL {
+            shared.set(part, self.source(part) == Source::Default);
+        }
+        shared
+    }
+}
+
+pub(in crate::workbench) struct Page {
+    pub focus: FocusHandle,
+    pub name: Entity<InputState>,
+    /// The profile that is shown, unless it is the draft.
+    pub chosen: Option<String>,
+    pub draft: Option<Draft>,
+    pub picks_icon: bool,
+    pub problem: Option<String>,
+    save: Option<Task<()>>,
+    _changes: gpui::Subscription,
+}
+
+impl Page {
+    fn new(w: &mut Window, cx: &mut Context<Workbench>) -> Self {
+        let name = cx.new(|cx| InputState::new(w, cx).placeholder("Profile Name"));
+        let changes = cx.subscribe_in(&name, w, |app, _, event: &InputEvent, w, cx| {
+            if matches!(event, InputEvent::Change) {
+                app.profile_name_typed(w, cx);
+            }
+        });
+        Self {
+            focus: cx.focus_handle().tab_stop(true),
+            name,
+            chosen: None,
+            draft: None,
+            picks_icon: false,
+            problem: None,
+            save: None,
+            _changes: changes,
+        }
+    }
+
+    pub fn typing(&self, w: &Window, cx: &App) -> bool {
+        self.name.focus_handle(cx).is_focused(w)
+    }
+
+    fn typed(&self, cx: &App) -> String {
+        self.name.read(cx).value().trim().to_owned()
+    }
+}
+
+impl Workbench {
+    fn profile_page(&mut self) -> Option<&mut Page> {
+        self.tabs.iter_mut().find_map(|tab| match tab {
+            Tab::Profiles(page) => Some(&mut **page),
+            _ => None,
+        })
+    }
+
+    fn shown_profile(&mut self) -> Option<Profile> {
+        let id = self.profile_page()?.chosen.clone()?;
+        self.profiles.registry.get(&id)
+    }
+
+    pub(in crate::workbench) fn show_profiles(
+        &mut self,
+        chosen: Option<String>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let open = self
+            .tabs
+            .iter()
+            .position(|tab| matches!(tab, Tab::Profiles(_)));
+        let ix = open.unwrap_or_else(|| {
+            let page = Page::new(w, cx);
+            self.tabs.push(Tab::Profiles(Box::new(page)));
+            self.tabs.len() - 1
+        });
+        self.activate(ix, w, cx);
+        if chosen.is_some() || open.is_none() {
+            let id = chosen.unwrap_or_else(|| self.profiles.id().into());
+            self.show_profile(Some(id), w, cx);
+        }
+        self.focus_editor(w, cx);
+    }
+
+    /// Show one profile in the page, or the one that isn't created yet.
+    fn show_profile(&mut self, id: Option<String>, w: &mut Window, cx: &mut Context<Self>) {
+        let stored = id.and_then(|id| self.profiles.registry.get(&id));
+        let Some(page) = self.profile_page() else {
+            return;
+        };
+        let profile = match &page.draft {
+            Some(_) if stored.is_none() => None,
+            _ => Some(stored.unwrap_or_default()),
+        };
+        let name = match (&profile, &page.draft) {
+            (Some(profile), _) => profile.name.clone(),
+            (None, draft) => draft.as_ref().map(|d| d.name.clone()).unwrap_or_default(),
+        };
+        page.save = None;
+        page.picks_icon = false;
+        page.chosen = profile.map(|profile| profile.id);
+        (page.name.clone()).update(cx, |input, cx| input.set_value(name, w, cx));
+        self.check_profile(cx);
+    }
+
+    /// Say what is wrong with the profile in the page.
+    fn check_profile(&mut self, cx: &mut Context<Self>) {
+        let registry = self.profiles.registry.clone();
+        let Some(page) = self.profile_page() else {
+            return;
+        };
+        let name = page.typed(cx);
+        page.problem = match (&page.chosen, &page.draft) {
+            (Some(id), _) => registry
+                .get(id)
+                .filter(|profile| !profile.is_default())
+                .and_then(|profile| registry.problem(&name, profile.shared, Some(id))),
+            (None, Some(draft)) => registry.problem(&name, draft.shared(), None),
+            _ => None,
+        };
+        cx.notify();
+    }
+
+    fn profile_name_typed(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let stored = self.shown_profile();
+        let Some(page) = self.profile_page() else {
+            return;
+        };
+        let name = page.typed(cx);
+        page.save = None;
+        if let Some(profile) = stored {
+            if !profile.is_default() && profile.name != name {
+                let task = cx.spawn_in(w, async move |this, cx| {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(500))
+                        .await;
+                    let _ = this.update_in(cx, |app, w, cx| app.save_profile_name(w, cx));
+                });
+                if let Some(page) = self.profile_page() {
+                    page.save = Some(task);
+                }
+            }
+        } else if let Some(draft) = &mut page.draft {
+            draft.name = name;
+        }
+        self.check_profile(cx);
+    }
+
+    /// Changes of a profile are saved shortly after typing.
+    fn save_profile_name(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(page) = self.profile_page().filter(|page| page.save.is_some()) else {
+            return;
+        };
+        page.save = None;
+        let name = page.typed(cx);
+        if page.problem.is_none()
+            && let Some(profile) = self.shown_profile()
+        {
+            self.change_profile(Profile { name, ..profile }, w, cx);
+        }
+    }
+
+    fn change_profile(&mut self, profile: Profile, w: &mut Window, cx: &mut Context<Self>) {
+        let result = self.edit_profiles(|registry| registry.change(profile), w, cx);
+        self.profile_failed(result, cx);
+        self.check_profile(cx);
+    }
+
+    /// The list of profiles or the profile of the window has changed.
+    pub(super) fn refresh_profile_page(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let stored = self.shown_profile();
+        let Some(page) = self.profile_page() else {
+            return;
+        };
+        match (&page.chosen, stored) {
+            (Some(_), Some(profile)) => {
+                if page.save.is_none() && page.typed(cx) != profile.name {
+                    return self.show_profile(Some(profile.id), w, cx);
+                }
+            }
+            (Some(_), None) => {
+                let current = self.profiles.id().to_owned();
+                return self.show_profile(Some(current), w, cx);
+            }
+            _ => {}
+        }
+        self.check_profile(cx);
+    }
+
+    pub(super) fn new_profile(
+        &mut self,
+        from: Option<Profile>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.show_profiles(None, w, cx);
+        self.save_profile_name(w, cx);
+        if self.profile_page().is_none_or(|page| page.draft.is_none()) {
+            return self.start_draft(from, w, cx);
+        }
+        let answer = w.prompt(
+            PromptLevel::Info,
+            "A new profile is already being created. Do you want to discard it and create a new one?",
+            None,
+            &["Discard & Create", "Cancel"],
+            cx,
+        );
+        cx.spawn_in(w, async move |this, cx| {
+            if answer.await == Ok(0) {
+                let _ = this.update_in(cx, |app, w, cx| app.start_draft(from, w, cx));
+            }
+        })
+        .detach();
+    }
+
+    fn start_draft(&mut self, from: Option<Profile>, w: &mut Window, cx: &mut Context<Self>) {
+        let draft = Draft::new(from, &self.profiles.registry);
+        let Some(page) = self.profile_page() else {
+            return;
+        };
+        page.draft = Some(draft);
+        let name = page.name.clone();
+        self.show_profile(None, w, cx);
+        w.focus(&name.focus_handle(cx), cx);
+    }
+
+    fn finish_draft(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(draft) = self.profile_page().and_then(|page| page.draft.as_ref()) else {
+            return;
+        };
+        let profile = Profile::new(&draft.name, draft.icon.clone(), draft.shared());
+        let copies = Part::ALL
+            .into_iter()
+            .filter(|&part| draft.source(part) == Source::Copy);
+        let sources: Vec<_> = copies
+            .filter_map(|part| Some((part, draft.from.clone()?)))
+            .collect();
+        let id = profile.id.clone();
+        let result = self.create_profile(profile, &sources, w, cx);
+        if self.profile_failed(result, cx).is_some() {
+            if let Some(page) = self.profile_page() {
+                page.draft = None;
+            }
+            self.show_profile(Some(id), w, cx);
+        }
+    }
+
+    pub(in crate::workbench) fn profile_action(
+        &mut self,
+        act: Act,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.save_profile_name(w, cx);
+        let stored = self.shown_profile();
+        let registry = self.profiles.registry.clone();
+        let Some(page) = self.profile_page() else {
+            return;
+        };
+        match (act, stored) {
+            (Act::Show(id), _) => {
+                self.show_profile(id, w, cx);
+                self.focus_editor(w, cx);
+            }
+            (Act::New, _) => self.new_profile(None, w, cx),
+            (Act::Create, None) => self.finish_draft(w, cx),
+            (Act::Cancel, None) => {
+                page.draft = None;
+                let current = self.profiles.id().to_owned();
+                self.show_profile(Some(current), w, cx);
+            }
+            (Act::Icons, _) => page.picks_icon = !page.picks_icon,
+            (Act::Icon(icon), stored) => {
+                page.picks_icon = false;
+                let icon = icon.map(str::to_owned);
+                match stored {
+                    Some(profile) => self.change_profile(Profile { icon, ..profile }, w, cx),
+                    None => {
+                        if let Some(draft) = &mut page.draft {
+                            draft.icon = icon;
+                        }
+                    }
+                }
+            }
+            (Act::Take(part, source), None) => {
+                if let Some(draft) = &mut page.draft {
+                    draft.sources[part as usize] = source;
+                }
+                self.check_profile(cx);
+            }
+            (Act::Take(part, source), Some(mut profile)) => {
+                profile.shared.set(part, source == Source::Default);
+                self.change_profile(profile, w, cx);
+            }
+            (Act::From(from), None) => {
+                if let Some(draft) = &mut page.draft {
+                    draft.copy_from(from, &registry);
+                }
+                self.show_profile(None, w, cx);
+            }
+            (Act::Use, Some(profile)) => {
+                let used = self.profiles.id() == profile.id;
+                let next = if used { Profile::default() } else { profile };
+                self.switch_profile(next.into(), w, cx);
+            }
+            (Act::NewWindows, Some(profile)) => {
+                let used = self.new_window_profile() == Some(&profile.name);
+                let value = if used {
+                    Value::Null
+                } else {
+                    json!(profile.name)
+                };
+                self.set_preference(false, NEW_WINDOWS, value, cx);
+            }
+            (Act::Open(part), Some(profile)) => {
+                let result = settings::profile()
+                    .and_then(|data| self.open_or_create(&profile.file(&data, part), w, cx));
+                self.profile_failed(result, cx);
+            }
+            (Act::Duplicate, Some(profile)) => self.new_profile(Some(profile), w, cx),
+            (Act::Export, Some(_)) => self.command(&Cmd(PROFILE_EXPORT), w, cx),
+            (Act::Window, Some(profile)) => self.window_with_profile(Ask::Id(profile.id), cx),
+            (Act::Delete, Some(profile)) => self.ask_to_delete_profile(profile, w, cx),
+            (Act::AddFolder, Some(profile)) => self.add_profile_folders(profile.id, w, cx),
+            (Act::OpenFolder(folder), _) => {
+                let project = workspace::Project::open(folder.paths().to_vec());
+                self.open_project(project, windows::Place::New, w, cx);
+            }
+            (Act::MoveFolder(folder), Some(profile)) => {
+                let menu = Menu::folder(registry.all(), &profile.id, folder);
+                self.pick(Picker::Profiles(Box::new(menu)), w, cx);
+            }
+            (Act::ForgetFolder(folder), _) => {
+                let forget = |registry: &mut Registry| {
+                    registry.forget(&folder);
+                    Ok(())
+                };
+                let result = self.edit_profiles(forget, w, cx);
+                self.profile_failed(result, cx);
+            }
+            _ => {}
+        }
+        cx.notify();
+    }
+
+    /// The name of the profile that new windows get.
+    pub(in crate::workbench) fn new_window_profile(&self) -> Option<&str> {
+        self.settings.user[NEW_WINDOWS].as_str()
+    }
+
+    fn ask_to_delete_profile(&mut self, profile: Profile, w: &mut Window, cx: &mut Context<Self>) {
+        let question = format!(
+            "Are you sure you want to delete the profile '{}'?",
+            profile.name
+        );
+        let answer = w.prompt(
+            PromptLevel::Info,
+            &question,
+            None,
+            &["Delete", "Cancel"],
+            cx,
+        );
+        cx.spawn_in(w, async move |this, cx| {
+            if answer.await == Ok(0) {
+                let _ = this.update_in(cx, |app, w, cx| {
+                    let result = app.delete_profiles(&[profile.id], w, cx);
+                    app.profile_failed(result, cx);
+                });
+            }
+        })
+        .detach();
+    }
+
+    fn add_profile_folders(&mut self, id: String, w: &mut Window, cx: &mut Context<Self>) {
+        let paths = cx.prompt_for_paths(gpui::PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: true,
+            prompt: Some("Add Folder".into()),
+        });
+        cx.spawn_in(w, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = paths.await else {
+                return;
+            };
+            let _ = this.update_in(cx, |app, w, cx| app.add_folders(&id, paths, w, cx));
+        })
+        .detach();
+    }
+
+    pub(in crate::workbench) fn add_folders(
+        &mut self,
+        id: &str,
+        paths: Vec<PathBuf>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let associate = |registry: &mut Registry| {
+            for path in paths {
+                registry.associate(Entry::Folder(workspace::canonicalize(&path)?), id);
+            }
+            Ok(())
+        };
+        let result = self.edit_profiles(associate, w, cx);
+        self.profile_failed(result, cx);
+    }
+
+    pub(in crate::workbench) fn profile_key(
+        &mut self,
+        event: &KeyDownEvent,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let step = match event.keystroke.key.as_str() {
+            "up" => -1,
+            "down" => 1,
+            _ => return,
+        };
+        let mut rows: Vec<_> = self.sorted_profiles().into_iter().map(Some).collect();
+        let Some(page) = self.profile_page().filter(|page| page.focus.is_focused(w)) else {
+            return;
+        };
+        if page.draft.is_some() {
+            rows.push(None);
+        }
+        let ids = rows.into_iter().map(|row| row.map(|p| p.id));
+        let ids: Vec<_> = ids.collect();
+        let at = ids.iter().position(|id| *id == page.chosen).unwrap_or(0);
+        if let Some(id) = at.checked_add_signed(step).and_then(|at| ids.get(at)) {
+            self.profile_action(Act::Show(id.clone()), w, cx);
+        }
+        cx.stop_propagation();
+    }
+
+    /// The default profile and then the others by name.
+    pub(in crate::workbench) fn sorted_profiles(&self) -> Vec<Profile> {
+        let mut all = self.profiles.registry.all();
+        all[1..].sort_by_key(|profile| profile.name.to_lowercase());
+        all
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_icon_can_be_drawn() {
+        for (name, glyph) in ICONS.iter().chain(&[("gear", GEAR)]) {
+            assert!(icons::codicon(*glyph).is_some(), "{name}");
+        }
+        assert_eq!(glyph(Some("no such icon")), glyph(None));
+        assert_ne!(glyph(Some("rocket")), glyph(None));
+    }
+
+    #[test]
+    fn a_draft_has_the_names_of_vs_code() -> Result<()> {
+        let mut registry = Registry::default();
+        assert_eq!(Draft::new(None, &registry).name, "Untitled 1");
+        let icon = Some("rocket".to_owned());
+        let first = Profile::new("Untitled 3", icon.clone(), Default::default());
+        registry.add(first.clone())?;
+        let mut draft = Draft::new(None, &registry);
+        assert_eq!(draft.name, "Untitled 4");
+        assert_eq!(draft.sources, [Source::Own; 2]);
+        draft.sources[Part::Keys as usize] = Source::Default;
+        assert!(draft.shared().has(Part::Keys) && !draft.shared().has(Part::Settings));
+
+        draft.copy_from(Some(first.clone()), &registry);
+        assert_eq!(draft.name, "Untitled 3 (Copy)");
+        assert_eq!(draft.icon, icon);
+        assert_eq!(draft.sources, [Source::Copy; 2]);
+        // What the user has typed stays.
+        draft.name = "Mine".into();
+        draft.copy_from(None, &registry);
+        assert_eq!((draft.name.as_str(), draft.icon), ("Mine", None));
+        Ok(())
+    }
+}

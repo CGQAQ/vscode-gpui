@@ -14,7 +14,7 @@ import { createManagedSockets, checkManaged } from './managed-sockets.mjs';
 import { createWorkspaceFolders } from './workspace-folders.mjs';
 import { URI } from 'vs/base/common/uri.js';
 import { existsSync, promises as fs } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createShare, shareCommand } from './share.mjs';
@@ -241,7 +241,7 @@ const terminals = createTerminals({
 const inputs = createInputResolver({ request, execute, send });
 const tasks = createTasks({ ext, menus, activate, resolveInputs: inputs.resolve, workspace: init.workspace, terminals, extensions: init.extensions.allExtensions,
   diagnostics: ui.services.MainThreadDiagnostics, isOpen: docs.has,
-  activeFile: docs.activeFile, userFile: join(dirname(settings.userFile), 'tasks.json'), send, request, report, dispatch, ui,
+  activeFile: docs.activeFile, userFile: join(dataDir, 'tasks.json'), send, request, report, dispatch, ui,
   setting: key => configuration.defaults.merge(configuration.userLocal, configuration.workspace).getValue(key),
   openFile: path => docs.showTextDocument(URI.file(path)), showProblems: () => execute('workbench.actions.view.problems') });
 

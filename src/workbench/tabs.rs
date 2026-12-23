@@ -41,6 +41,7 @@ impl Tab {
             Self::Notebook(book) => format!("notebook:{}", book.id),
             Self::Settings(_) => "settings".into(),
             Self::Shortcuts(_) => "keybindings".into(),
+            Self::Profiles(_) => "profiles".into(),
             Self::Extension(page) => format!("extension:{}", page.listing.id),
             Self::Unopened(page) => format!("unopened:{}", page.id),
         }
@@ -67,6 +68,7 @@ impl Tab {
             }
             Self::Settings(_) => json!({"kind":"settings"}),
             Self::Shortcuts(_) => json!({"kind":"keybindings"}),
+            Self::Profiles(_) => json!({"kind":"profiles"}),
             Self::Search(_) => json!({"kind":"searchEditor"}),
             Self::Extension(_) => json!({"kind":"extension"}),
             Self::Unopened(_) => json!({"kind":"unopened"}),

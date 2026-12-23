@@ -1,4 +1,5 @@
 //! Resolve local paths before opening a window or starting any extensions.
+pub(crate) mod profile;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub(crate) mod routing;
 pub(crate) mod wait;
@@ -21,6 +22,8 @@ Without arguments, the windows of the last time open again.
   -m, --merge CURRENT INCOMING BASE RESULT
                                            Review a three-way merge and write only RESULT
                                            With --wait, abort or close returns an error
+      --profile NAME                       Use this profile, and create it if there is none
+      --profile-temp                       Use a new profile that goes away with its window
       --disable-extensions                 Disable extensions for this window
       --extension DIRECTORY_OR_VSIX        Load a trusted extension (repeatable)
   -h, --help                               Show usage

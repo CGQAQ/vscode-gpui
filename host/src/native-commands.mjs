@@ -346,4 +346,7 @@ export const nativeCommands = new Set([
   'testing.coverage.goToNextMissedLine', 'testing.coverage.goToPreviousMissedLine', 'testing.toggleInlineCoverage',
   'testing.coverageViewChangeSorting', 'testing.coverageViewCollapseAll', 'testing.toggleCoverageInExplorer',
   'testing.coverageToggleToolbar',
+  'workbench.profiles.actions.manageProfiles', 'workbench.profiles.actions.switchProfile',
+  'workbench.profiles.actions.createProfile', 'workbench.profiles.actions.createFromCurrentProfile',
+  'workbench.profiles.actions.newWindowWithProfile', 'workbench.profiles.actions.help',
 ]);

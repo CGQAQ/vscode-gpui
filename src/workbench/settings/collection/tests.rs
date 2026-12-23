@@ -85,11 +85,15 @@ fn save_reviews_current_layers_and_blocks_dirty_or_changed_settings() -> Result<
         "key":"demo.colors", "kind":"array","collection":{"entry":{"kind":"string"}}
     }))?;
     let scope = Scope::Workspace;
-    let read = || scope.current(&project, &profile, |_| false);
+    let files = profiles::Files {
+        own: user.clone(),
+        ..Default::default()
+    };
+    let read = || scope.current(&project, &files, |_| false);
     let mut list = start(&item, &read()?)?;
     list.act(&item, Add, "")?;
     list.act(&item, Apply, "b")?;
-    assert!(scope.current(&project, &profile, |p| p == user).is_err());
+    assert!(scope.current(&project, &files, |p| p == user).is_err());
     fs::write(&user, r#"{"demo.colors":["other"]}"#)?;
     assert!(finish(&list, &item, &read()?).is_err());
     fs::write(&user, r#"{"demo.colors":["a"]}"#)?;

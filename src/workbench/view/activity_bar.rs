@@ -453,20 +453,47 @@ impl Workbench {
         let gear = self
             .product_icons
             .get("settings-gear", icons::SETTINGS_GEAR);
+        let profile = self.profiles.mark();
+        let (gear, badge) = match profile {
+            Some((_, Some(name))) => (profiles::page::glyph(Some(name)), None),
+            Some((name, None)) => {
+                let letters = name.chars().take(2).flat_map(char::to_uppercase);
+                (gear, Some(letters.collect::<String>()))
+            }
+            None => (gear, None),
+        };
+        let hint = match profile {
+            Some((name, _)) => format!("Settings ({name} Profile)"),
+            None => "Settings".into(),
+        };
         let settings = row()
             .h(px(if small { 28. } else { 48. }))
             .justify_center()
+            .relative()
             .text_color(rgb(colors.activity_dim))
             .child(icon(
                 gear,
                 if small { 16. } else { 24. },
                 colors.activity_dim,
-            ));
+            ))
+            .children(badge.map(|letters| {
+                div()
+                    .absolute()
+                    .right(px(5.))
+                    .bottom(px(8.))
+                    .px(px(3.))
+                    .rounded(px(3.))
+                    .text_size(px(9.))
+                    .line_height(px(13.))
+                    .bg(rgb(colors.badge))
+                    .text_color(rgb(colors.badge_text))
+                    .child(letters)
+            }));
         let press = run(|app, w, cx| app.command(&Cmd("settings"), w, cx));
         let settings = items
             .add("manage", settings, press, cx)
             .hover(|s| s.text_color(rgb(colors.activity_text)))
-            .tooltip(|w, cx| Tooltip::new("Settings").build(w, cx));
+            .tooltip(move |w, cx| Tooltip::new(hint.clone()).build(w, cx));
         // Icons of extensions may need more room than there is.
         let views = col()
             .id("activity-views")

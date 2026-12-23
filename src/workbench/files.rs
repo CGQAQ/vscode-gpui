@@ -49,6 +49,10 @@ impl Workbench {
             window.focus(&page.focus_target(cx), cx);
             return;
         }
+        if let Some(Tab::Profiles(page)) = self.tabs.get(self.active) {
+            window.focus(&page.focus, cx);
+            return;
+        }
         if let Some(Tab::Browser(page)) = self.tabs.get(self.active) {
             window.focus(&page.browser.focus_handle(cx), cx);
             return;

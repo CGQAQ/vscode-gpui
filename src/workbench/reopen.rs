@@ -58,6 +58,7 @@ enum Editor {
     },
     Settings,
     Shortcuts,
+    Profiles,
     // Re-run the query against current buffers and roots. Search text and
     // results are never persisted in session history.
     #[serde(skip)]
@@ -225,6 +226,7 @@ impl Workbench {
             }
             Tab::Settings(_) => Editor::Settings,
             Tab::Shortcuts(_) => Editor::Shortcuts,
+            Tab::Profiles(_) => Editor::Profiles,
             Tab::Search(page) => match page.path() {
                 Some(path) => Editor::SavedSearch {
                     path: path.to_owned(),
@@ -330,6 +332,12 @@ impl Workbench {
                     return false;
                 }
                 self.show_shortcuts(w, cx);
+            }
+            Editor::Profiles => {
+                if self.tabs.iter().any(|tab| matches!(tab, Tab::Profiles(_))) {
+                    return false;
+                }
+                self.show_profiles(None, w, cx);
             }
             Editor::Settings => {
                 if self.tabs.iter().any(|tab| matches!(tab, Tab::Settings(_))) {

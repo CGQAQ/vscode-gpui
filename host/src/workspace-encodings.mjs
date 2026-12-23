@@ -10,14 +10,16 @@ import { containingFolder, isWithin } from './workspace.mjs';
 // folder or language settings are visible without restarting the host.
 export function workspaceEncodings({ init, docs, configuration }) {
   const folders = init.workspace.folders;
-  const settings = join(dirname(init.environment.globalStorageHome.fsPath), 'settings.json');
+  const data = dirname(init.environment.globalStorageHome.fsPath);
+  const settings = join(data, 'settings.json');
+  const profiles = join(data, 'profiles');
 
   function policy(resource) {
     const uri = URI.revive(resource);
     const path = uri?.scheme === 'file' ? uri.fsPath : undefined;
     const folder = path && containingFolder(folders, path);
     const extension = extname(uri?.path ?? '');
-    const forceUtf8 = extension === '.code-workspace' || path === settings
+    const forceUtf8 = extension === '.code-workspace' || path === settings || (path && isWithin(profiles, path))
       || (path && folders.some(f => isWithin(join(f.uri.fsPath, '.vscode'), path)));
     const document = path ? docs.editorDocument(path) : uri && docs.virtual.get(uri.toString());
     const language = document?.languageId ?? (uri && (detectMode(path ?? uri.path, '')

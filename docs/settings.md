@@ -34,7 +34,8 @@ Set `workbench.settings.settingsSearchTocBehavior` to `hide` to see only the lis
 | Preferences: Open User Settings | Settings for you, in every window |
 | Preferences: Open Workspace Settings | Settings for this folder or workspace |
 | Preferences: Open Folder Settings | Settings for one folder of a workspace |
-| Preferences: Open User Settings (JSON) | `settings.json` of your profile |
+| Preferences: Open User Settings (JSON) | `settings.json` of your [profile](profiles.md) |
+| Preferences: Open Application Settings (JSON) | `settings.json` of the Default profile, in a window with other settings |
 | Preferences: Open Workspace Settings (JSON) | `.vscode/settings.json`, or the workspace file |
 | Preferences: Open Folder Settings (JSON) | `.vscode/settings.json` of one folder |
 | Preferences: Configure Language Specific Settings... | Settings that one language can have for itself |

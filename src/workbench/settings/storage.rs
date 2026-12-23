@@ -283,13 +283,16 @@ impl Scope {
         }
     }
 
-    fn path(&self, project: &workspace::Project, profile: &Path) -> Result<PathBuf> {
-        if self == &Self::User {
-            ensure!(!profile.is_symlink(), "Cannot write linked user settings");
-            return Ok(profile.join("settings.json"));
-        }
+    /// `user` is the file for the settings of the user.
+    fn path(&self, project: &workspace::Project, user: &Path) -> Result<PathBuf> {
         let root = match self {
-            Self::User => unreachable!(),
+            Self::User => {
+                ensure!(
+                    !user.parent().is_some_and(Path::is_symlink),
+                    "Cannot write linked user settings"
+                );
+                return Ok(user.into());
+            }
             Self::Workspace if project.multi() => {
                 let path = project
                     .file
@@ -328,12 +331,18 @@ impl Scope {
         Ok(dir.join("settings.json"))
     }
 
-    pub(super) fn file(&self, app: &mut Workbench, cx: &mut Context<Workbench>) -> Result<PathBuf> {
+    /// The file with one setting, or with most of them.
+    pub(super) fn file(
+        &self,
+        app: &mut Workbench,
+        key: &str,
+        cx: &mut Context<Workbench>,
+    ) -> Result<PathBuf> {
         ensure!(
             self == &Self::User || (app.require_trust(cx) && !app.folder_changes.pending),
             "Workspace settings are unavailable"
         );
-        let path = self.path(&app.workspace.project, &profile()?)?;
+        let path = self.path(&app.workspace.project, &app.user_file(key)?)?;
         ensure!(!path.is_symlink(), "Cannot edit a linked settings file");
         Ok(path)
     }
@@ -342,16 +351,20 @@ impl Scope {
     pub(super) fn current(
         &self,
         project: &workspace::Project,
-        profile: &Path,
+        files: &Files,
         dirty: impl Fn(&Path) -> bool,
     ) -> Result<Settings> {
-        let load = |scope: &Scope| -> Result<Value> {
-            let path = scope.path(project, profile)?;
+        let check = |path: &Path| -> Result<()> {
             ensure!(!path.is_symlink(), "Cannot edit linked settings.");
             ensure!(
-                !dirty(&path),
+                !dirty(path),
                 "Save or revert edits to inherited settings first."
             );
+            Ok(())
+        };
+        let load = |scope: &Scope| -> Result<Value> {
+            let path = scope.path(project, &files.own)?;
+            check(&path)?;
             let mut data = read(&path, json!({}))?;
             if scope == &Self::Workspace && project.file.is_some() {
                 data = data.get("settings").cloned().unwrap_or_else(|| json!({}));
@@ -359,10 +372,12 @@ impl Scope {
             ensure!(data.is_object(), "Settings must be an object.");
             Ok(data)
         };
+        files.all().try_for_each(check)?;
         let mut settings = Settings {
-            user: load(&Self::User)?,
+            user: files.load()?,
             ..Default::default()
         };
+        ensure!(settings.user.is_object(), "Settings must be an object.");
         if self != &Self::User && (!project.multi() || project.file.is_some()) {
             settings.workspace = load(&Self::Workspace)?;
         }

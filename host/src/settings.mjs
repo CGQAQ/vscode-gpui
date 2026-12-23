@@ -12,6 +12,9 @@ import { ConfigurationModelParser } from 'vs/platform/configuration/common/confi
 import { NullLogService } from 'vs/platform/log/common/log.js';
 import { ConfigurationTarget } from 'vs/platform/configuration/common/configuration.js';
 import { containingFolder, hasWorkspace } from './workspace.mjs';
+import applicationKeys from './application-settings.json' with { type: 'json' };
+
+const EVERYWHERE = 'workbench.settings.applyToAllProfiles';
 
 function model(raw) {
   const parser = new ConfigurationModelParser('settings', new NullLogService());
@@ -48,6 +51,23 @@ function removal(text, path) {
   return edits.sort((a, b) => a.offset - b.offset);
 }
 
+// The user settings of a profile. The default profile decides about settings
+// of the whole application, and about those that it applies to all profiles.
+export function profileSettings(own, shared, everywhere) {
+  const result = {};
+  for (const [taken, wanted] of [[own, false], [shared, true]]) {
+    for (const [key, value] of Object.entries(taken)) {
+      if (!key.startsWith('[') || !value || typeof value !== 'object' || Array.isArray(value)) {
+        if (everywhere.has(key) === wanted) result[key] = value;
+        continue;
+      }
+      const group = Object.entries(value).filter(([name]) => everywhere.has(name) === wanted);
+      if (group.length) result[key] = { ...result[key], ...Object.fromEntries(group) };
+    }
+  }
+  return result;
+}
+
 // Settings for one document. A folder of a multi-root workspace adds its own
 // layer, and the document's language can override any of them.
 export function documentSettings({ defaults, userLocal, workspace, folders }, { path, languageId }) {
@@ -55,7 +75,11 @@ export function documentSettings({ defaults, userLocal, workspace, folders }, { 
   return defaults.merge(userLocal, workspace, ...(folder ? [folder.model] : [])).override(languageId);
 }
 
-export function createSettings(workspace, dataDir, defaults, resourceKeys, report) {
+export function createSettings(workspace, dataDir, defaults, { resourceKeys, applicationScope = [], userFile }, report) {
+  const sharedFile = join(dataDir, 'settings.json');
+  const ownFile = userFile || sharedFile;
+  const always = new Set([...applicationKeys, EVERYWHERE, ...applicationScope]);
+  let everywhere = always;
   const file = workspace.configuration?.fsPath;
   let folders;
   const folderSettings = folder => join(folder.uri.fsPath, '.vscode', 'settings.json');
@@ -65,7 +89,8 @@ export function createSettings(workspace, dataDir, defaults, resourceKeys, repor
   function bindPaths() {
     folders = file || workspace.folders.length > 1 ? workspace.folders : [];
     paths.clear();
-    paths.set('userLocal', join(dataDir, 'settings.json'));
+    paths.set('userLocal', ownFile);
+    if (ownFile !== sharedFile) paths.set('application', sharedFile);
     if (file) paths.set('workspace', file);
     else if (workspace.folders.length === 1) paths.set('workspace', folderSettings(workspace.folders[0]));
     for (const folder of folders) paths.set(folder.index, folderSettings(folder));
@@ -81,7 +106,13 @@ export function createSettings(workspace, dataDir, defaults, resourceKeys, repor
 
   function load(scope) {
     const path = paths.get(scope);
-    const data = read(path).raw;
+    let data = read(path).raw;
+    if (scope === 'userLocal' && paths.has('application')) {
+      const shared = read(sharedFile).raw;
+      const chosen = Array.isArray(shared[EVERYWHERE]) ? shared[EVERYWHERE] : [];
+      everywhere = new Set([...always, ...chosen]);
+      data = profileSettings(data, shared, everywhere);
+    }
     const raw = scope === 'workspace' && file ? data.settings ?? {} : data;
     if (typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Invalid settings object in ' + path);
     previous[scope] = raw;
@@ -116,6 +147,7 @@ export function createSettings(workspace, dataDir, defaults, resourceKeys, repor
   }
 
   async function refresh(scope) {
+    if (scope === 'application') scope = 'userLocal';
     const old = previous[scope];
     load(scope);
     await publish([[old, previous[scope]]]);
@@ -123,6 +155,7 @@ export function createSettings(workspace, dataDir, defaults, resourceKeys, repor
 
   function loadAll() {
     for (const scope of paths.keys()) {
+      if (scope === 'application') continue;
       try { load(scope); } catch (error) { report(error); }
     }
   }
@@ -180,7 +213,9 @@ export function createSettings(workspace, dataDir, defaults, resourceKeys, repor
     if (target === ConfigurationTarget.USER && key === 'http.proxyKerberosAllowedProxies' && value !== undefined) {
       throw new Error('Set allowed Kerberos proxies directly in user settings.');
     }
-    if (target === ConfigurationTarget.USER) scope = 'userLocal';
+    if (target === ConfigurationTarget.USER) {
+      scope = paths.has('application') && everywhere.has(key) ? 'application' : 'userLocal';
+    }
     else if (target === ConfigurationTarget.WORKSPACE_FOLDER && folders.length) {
       if (!folder) throw new Error('Folder settings require a resource in the workspace');
       scope = folder.index;

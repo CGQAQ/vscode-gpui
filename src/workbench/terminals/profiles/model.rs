@@ -291,13 +291,13 @@ pub(super) struct Catalog {
 
 impl Catalog {
     pub(super) fn load(app: &Workbench) -> Result<Self> {
-        let dir = settings::profile()?;
-        let path = dir.join("settings.json");
+        let files = app.user_files()?;
+        let linked = |path: &Path| path.is_symlink() || path.parent().is_some_and(Path::is_symlink);
         ensure!(
-            !dir.is_symlink() && !path.is_symlink(),
+            !files.all().any(linked),
             "Cannot load linked terminal settings."
         );
-        let user = settings::read(&path, json!({})).context("Check your user settings.json.")?;
+        let user = files.load().context("Check your user settings.json.")?;
         Self::from_user(&user, &app.workspace.project)
     }
 

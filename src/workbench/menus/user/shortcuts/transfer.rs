@@ -51,8 +51,8 @@ impl Workbench {
             return self.reply(request, false, Value::Null);
         }
         let os = cx.platform_info().os;
-        let profile = settings::profile()
-            .and_then(|path| Profile::read(path.join("keybindings.json")))
+        let profile = (self.profiles.file(profiles::Part::Keys))
+            .and_then(Profile::read)
             .ok();
         let rows = catalog(self, profile.as_ref(), os);
         let replies: Vec<_> = rules.iter().map(|rule| inspect(rule, &rows, os)).collect();

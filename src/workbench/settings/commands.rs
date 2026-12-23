@@ -6,7 +6,7 @@ const USER: &str = "workbench.action.openGlobalSettings";
 const WORKSPACE: &str = "workbench.action.openWorkspaceSettings";
 const FOLDER: &str = "workbench.action.openFolderSettings";
 const FOLDER_FILE: &str = "workbench.action.openFolderSettingsFile";
-const APPLICATION_FILE: &str = "workbench.action.openApplicationSettingsJson";
+pub(super) const APPLICATION_FILE: &str = "workbench.action.openApplicationSettingsJson";
 const ACCESSIBILITY: &str = "workbench.action.openAccessibilitySettings";
 const DEFAULTS: &str = "workbench.action.openRawDefaultSettings";
 const DEFAULT_KEYS: &str = "workbench.action.openDefaultKeybindingsFile";
@@ -100,9 +100,9 @@ impl Workbench {
         match id {
             WORKSPACE | ACCESSIBILITY | "settings.workspace" => empty,
             FOLDER | FOLDER_FILE => !project.multi(),
-            // There is only the default profile, and its settings are the
-            // settings of the user.
-            APPLICATION_FILE | EDIT_ITEM | REMOVE_ITEM | RESET_ITEM => true,
+            // These are the user settings of the default profile.
+            APPLICATION_FILE => !self.profiles.has_own(Part::Settings),
+            EDIT_ITEM | REMOVE_ITEM | RESET_ITEM => true,
             menus::shortcuts::DEFINE => !self.can_define_shortcut(),
             _ => false,
         }
@@ -137,7 +137,7 @@ impl Workbench {
                 let menu = Menu::Folder { json, folders };
                 self.pick(Picker::Settings(Box::new(menu)), w, cx);
             }
-            APPLICATION_FILE => self.open_preference_file("settings.user", w, cx),
+            APPLICATION_FILE => self.open_preference_file(id, w, cx),
             ACCESSIBILITY => self.show_settings(Some("@tag:accessibility"), w, cx),
             DEFAULTS => self.show_default_settings(w, cx),
             DEFAULT_KEYS => self.show_default_keys(w, cx),
@@ -183,13 +183,8 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
-        let path = scope.file(self, cx)?;
-        if !path.try_exists()? {
-            fs::create_dir_all(path.parent().context("Missing settings folder")?)?;
-            document::save(&path, "{\n}\n", &Default::default(), true)?;
-        }
-        self.open_text(&path, Default::default(), w, cx);
-        Ok(())
+        let path = scope.file(self, "", cx)?;
+        self.open_or_create(&path, w, cx)
     }
 
     fn show_scope(

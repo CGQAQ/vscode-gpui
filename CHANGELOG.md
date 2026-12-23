@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.415.0
+
+Keep several sets of settings and keyboard shortcuts, and give each window its own. **Profiles: New Profile...** opens the new **Profiles** page. Start empty, or copy what another profile has. Each profile can share its settings or its shortcuts with Default.
+
+**Profiles: Switch Profile...** changes the profile of the window and starts its extensions again with the new settings. A folder keeps the profile that it was last open with. The icon of the profile, or its first two letters, shows at the bottom of the activity bar.
+
+**New Window with Profile...** and **New Window with Temporary Profile** open an empty window. A temporary profile is deleted along with its last window. At the start, use `code-gpui --profile NAME` or `--profile-temp`.
+
+The page also renames, copies and deletes profiles and shows the folders that use them. Deleting there asks first. **Delete Profile...** shows a list to check.
+
+In a window with settings of its own, **Apply to all Profiles** beside a setting shares it. `window.newWindowProfile` names the profile for new windows, and `${profileName}` stands for it in `window.title`. The [guide to profiles](docs/profiles.md) has the details.
+
 ## 0.414.0
 
 Write your own snippets. **Snippets: Configure Snippets** opens or creates a file for one language, for all your projects or for the folder. A new file explains the format. Save it and the snippets work right away, also without any extension.

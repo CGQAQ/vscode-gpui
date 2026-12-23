@@ -39,6 +39,7 @@ pub(super) mod pointer;
 pub(super) mod preferences;
 mod problem_list;
 mod problem_status;
+mod profile_page;
 mod quick_diff;
 mod quick_rows;
 mod repl;
@@ -968,6 +969,12 @@ impl Workbench {
                 colors.link,
             )
             .into_any_element(),
+            Tab::Profiles(_) => icon(
+                self.product_icons.get("settings", icons::drawn('\u{eb52}')),
+                16.,
+                colors.link,
+            )
+            .into_any_element(),
             Tab::Extension(_) => icon(
                 self.product_icons.get("extensions", icons::EXTENSIONS),
                 16.,
@@ -1429,6 +1436,7 @@ impl Workbench {
             Tab::Search(page) => area.child(self.search_editor_view(page, width, cx)),
             Tab::Settings(page) => area.child(self.preferences_view(page, width, cx)),
             Tab::Shortcuts(page) => area.child(self.shortcuts_view(page, width, cx)),
+            Tab::Profiles(page) => area.child(self.profiles_view(page, width, cx)),
             Tab::Extension(page) => area.child(self.extension_view(page, cx)),
             Tab::Unopened(page) => area.child(self.unopened_view(page, cx)),
             Tab::Custom(editor) => {

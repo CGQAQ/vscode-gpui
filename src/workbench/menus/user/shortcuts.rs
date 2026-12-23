@@ -240,9 +240,11 @@ impl Workbench {
         self.focus_editor(w, cx);
     }
 
-    fn refresh_shortcuts(&mut self, cx: &mut Context<Self>) {
-        let result =
-            settings::profile().and_then(|path| Profile::read(path.join("keybindings.json")));
+    pub(in crate::workbench) fn refresh_shortcuts(&mut self, cx: &mut Context<Self>) {
+        let result = self
+            .profiles
+            .file(profiles::Part::Keys)
+            .and_then(Profile::read);
         let rows = catalog(self, result.as_ref().ok(), cx.platform_info().os);
         let Some(page) = self.shortcut_page() else {
             return;
@@ -274,7 +276,7 @@ impl Workbench {
             .context("Cannot read keybindings.json")?;
         let os = cx.platform_info().os;
         ensure!(
-            settings::profile()?.join("keybindings.json") == profile.path
+            self.profiles.file(profiles::Part::Keys)? == profile.path
                 && catalog(self, Some(profile), os) == page.rows,
             "Shortcut contributions changed. Cancel and refresh before editing."
         );

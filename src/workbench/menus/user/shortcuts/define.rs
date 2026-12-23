@@ -21,7 +21,7 @@ impl Workbench {
         else {
             return false;
         };
-        let own = settings::profile().map(|dir| dir.join("keybindings.json"));
+        let own = self.profiles.file(profiles::Part::Keys);
         own.is_ok_and(|own| own == path || workspace::canonicalize(&own).is_ok_and(|p| p == path))
     }
 

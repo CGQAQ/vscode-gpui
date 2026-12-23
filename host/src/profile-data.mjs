@@ -421,7 +421,7 @@ export function profilePlan({ settings, profileStorage }, content) {
     if (incoming.shortcuts.rules.length) note = 'Shortcuts from another operating system are left out.';
   } else if (!incoming || incoming.shortcuts) {
     try {
-      const file = profileFile(join(dirname(settings.userFile), 'keybindings.json'));
+      const file = profileFile(process.env.CODE_GPUI_USER_KEYBINDINGS || join(dirname(settings.userFile), 'keybindings.json'));
       ({ rows: shortcuts, omitted } = shortcutRows(file, incoming?.shortcuts));
     } catch { note = 'Shortcuts are left out. Check keybindings.json.'; }
   }

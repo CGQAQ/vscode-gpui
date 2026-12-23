@@ -201,7 +201,7 @@ mod tests {
             let native = native(id).unwrap_or_else(|| panic!("{id}"));
             assert!(COMMANDS.iter().any(|entry| entry.0 == native), "{id}");
         }
-        // Approvals, ports, profiles and quitting stay in the user's hands.
+        // Approvals, ports, changes of profiles and quitting stay in the user's hands.
         for id in ids {
             // Leaving the text of a cell is not quitting the app.
             let id = id.replace("quitEdit", "");

@@ -99,6 +99,7 @@ mod peek;
 mod picker;
 mod placement;
 mod problems;
+pub(crate) mod profiles;
 mod projects;
 mod quick_access;
 pub mod quick_diff;
@@ -519,6 +520,32 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (browsers::CLOSE_ALL, "Browser: Close All Browser Tabs", ""),
     (PROFILE_IMPORT, "Profiles: Import Profile...", ""),
     (PROFILE_EXPORT, "Profiles: Export Profile...", ""),
+    (profiles::MANAGE, "Preferences: Open Profiles (UI)", ""),
+    (profiles::SWITCH, "Profiles: Switch Profile...", ""),
+    (profiles::CREATE, "Profiles: New Profile...", ""),
+    (
+        profiles::SAVE_AS,
+        "Profiles: Save Current Profile As...",
+        "",
+    ),
+    (profiles::DELETE, "Profiles: Delete Profile...", ""),
+    (
+        profiles::NEW_WINDOW,
+        "Profiles: New Window with Profile...",
+        "",
+    ),
+    (
+        profiles::TEMPORARY,
+        "Profiles: New Window with Temporary Profile",
+        "",
+    ),
+    (profiles::HELP, "Help: Profiles", ""),
+    (profiles::CLEAN_UP, "Developer: Cleanup Profiles", ""),
+    (
+        profiles::RESET,
+        "Developer: Reset Workspace Profiles Associations",
+        "",
+    ),
     (FORWARD_PORT, "Ports: Forward a Port...", ""),
     (LIST_PORTS, "Ports: Show Forwarded Ports...", ""),
     (COPY_PORT, "Ports: Copy Local Address...", ""),
@@ -4435,6 +4462,7 @@ enum Tab {
     Extension(Box<details::ExtensionPage>),
     Settings(Box<settings::Page>),
     Shortcuts(Box<menus::shortcuts::Page>),
+    Profiles(Box<profiles::page::Page>),
     Web(Box<WebPane>),
     Custom(Box<custom::CustomEditor>),
     Notebook(Box<notebook::Notebook>),
@@ -4465,6 +4493,7 @@ impl Tab {
             | Self::Extension(_)
             | Self::Shortcuts(_)
             | Self::Unopened(_)
+            | Self::Profiles(_)
             | Self::Settings(_) => None,
         }
     }
@@ -4477,6 +4506,7 @@ impl Tab {
             Self::Extension(page) => &page.title,
             Self::Settings(_) => "Settings",
             Self::Shortcuts(_) => "Keyboard Shortcuts",
+            Self::Profiles(_) => "Profiles",
             Self::Search(page) => &page.title,
             Self::Web(view) => &view.title,
             Self::Terminal(page) => &page.title,
@@ -4520,6 +4550,7 @@ pub struct Workbench {
     viewports: BTreeMap<String, view::viewport::Measurement>,
     saves: saving::Saves,
     settings: settings::Settings,
+    profiles: profiles::Current,
     session: Option<std::sync::Arc<session::Store>>,
     pending_webviews: Vec<session::WebviewDraft>,
     progress: BTreeMap<u64, host::Progress>,
@@ -4687,12 +4718,25 @@ impl Workbench {
         Self::new_with_wait(launch, None, window, cx)
     }
 
+    #[cfg(feature = "smoke")]
     pub fn new_with_wait(
         launch: Launch,
         reply: Option<crate::cli::wait::Reply>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        Self::with_profile(launch, Default::default(), reply, window, cx)
+    }
+
+    pub fn with_profile(
+        launch: Launch,
+        ask: profiles::Ask,
+        reply: Option<crate::cli::wait::Reply>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let profiles = profiles::Current::start(&launch.project, ask, cx);
+        let keys = profiles.file(profiles::Part::Keys);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let query = cx.new(|cx| InputState::new(window, cx));
@@ -4703,7 +4747,11 @@ impl Workbench {
         })
         .detach();
         let weak = cx.weak_entity();
-        cx.on_release(|app, cx| app.detached.release(cx)).detach();
+        cx.on_release(|app, cx| {
+            app.detached.release(cx);
+            cx.defer(profiles::tidy);
+        })
+        .detach();
         window.on_window_should_close(cx, move |window, cx| {
             let Some(view) = weak.upgrade() else {
                 return true;
@@ -4749,6 +4797,7 @@ impl Workbench {
             viewports: Default::default(),
             saves: Default::default(),
             settings: Default::default(),
+            profiles,
             session: None,
             pending_webviews: vec![],
             progress: Default::default(),
@@ -4863,7 +4912,7 @@ impl Workbench {
             crumbs: crumbs::Crumbs::new(cx),
             timeline: timeline::Timeline::new(cx),
             local_history: local_history::Memory::new(window, cx),
-            contributions: menus::Contributions::new(window, cx),
+            contributions: menus::Contributions::new(keys, window, cx),
             contributed_themes: Vec::new(),
             themes: theme::builtins(),
             file_icons: Default::default(),
@@ -4907,6 +4956,7 @@ impl Workbench {
         this.watch_placement(window, cx);
         this.init_trust(window, cx);
         this.watch_settings(window, cx);
+        this.watch_profiles(window, cx);
         this.watch_files(window, cx);
         this.watch_explorer(cx);
         this.watch_git(cx);
@@ -5198,6 +5248,7 @@ impl Workbench {
             id if settings::commands::handles(id) => {
                 self.settings_command(id, &Value::Null, window, cx)
             }
+            id if profiles::handles(id) => self.profiles_command(id, window, cx),
             PROFILE_IMPORT | PROFILE_EXPORT => {
                 if self.require_trust(cx) && (self.host.is_some() || self.start_host(window, cx)) {
                     self.execute(cmd.0);

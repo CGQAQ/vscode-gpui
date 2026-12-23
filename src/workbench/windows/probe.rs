@@ -1,5 +1,7 @@
 //! Several windows, without the native dialogs. The registry is dropped and
 //! read again from disk to stand for a new process.
+mod profiles;
+
 use super::*;
 use crate::workbench::smoke::answers::{self, done as asked};
 use futures_util::FutureExt as _;
@@ -115,7 +117,7 @@ async fn restart(cx: &mut AsyncApp, bare: bool, launch: Launch) {
     .await;
     cx.update(|cx| {
         cx.remove_global::<Windows>();
-        start(launch, bare, None, cx);
+        start(launch, Default::default(), bare, None, cx);
     });
 }
 
@@ -144,7 +146,13 @@ pub(in crate::workbench) fn run(project: tempfile::TempDir, cx: &mut App) {
     let keeper = cx.open_window(options, |_, cx| cx.new(|_| Blank));
     cx.spawn(async move |cx| {
         keeper.await.unwrap();
-        let run = exercise(project.path(), cx);
+        let run = async {
+            if std::env::var_os("CODE_GPUI_PROFILES_PROBE").is_some() {
+                profiles::exercise(project.path(), cx).await;
+            } else {
+                exercise(project.path(), cx).await;
+            }
+        };
         if std::panic::AssertUnwindSafe(run)
             .catch_unwind()
             .await
@@ -174,7 +182,7 @@ async fn exercise(tmp: &Path, cx: &mut AsyncApp) {
     };
 
     // A first start without arguments shows one window without a folder.
-    cx.update(|cx| start(plain(), true, None, cx));
+    cx.update(|cx| start(plain(), Default::default(), true, None, cx));
     let mut first = count(cx, 1, "the first window").await.remove(0);
     with(cx, &first, |app, _, _| {
         assert!(app.workspace.project.is_empty() && app.workspace.rows().is_empty());

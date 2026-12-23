@@ -216,7 +216,9 @@ pub(crate) fn run(cx: &mut App) {
         .join("hello-world");
     fs::create_dir_all(root.join("src")).unwrap();
     fs::create_dir_all("target/smoke").unwrap();
-    if std::env::var_os("CODE_GPUI_WINDOWS_PROBE").is_some() {
+    if std::env::var_os("CODE_GPUI_WINDOWS_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_PROFILES_PROBE").is_some()
+    {
         return windows::probe::run(project, cx);
     }
     let file = root.join("notes.txt");

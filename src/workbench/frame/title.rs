@@ -2,12 +2,12 @@
 use super::*;
 use view_locations::Builtin;
 
-pub(super) const DEFAULT: &str = if cfg!(target_os = "macos") {
-    "${activeEditorShort}${separator}${rootName}"
+pub(in crate::workbench) const DEFAULT: &str = if cfg!(target_os = "macos") {
+    "${activeEditorShort}${separator}${rootName}${separator}${profileName}"
 } else {
-    "${dirty}${activeEditorShort}${separator}${rootName}${separator}${appName}"
+    "${dirty}${activeEditorShort}${separator}${rootName}${separator}${profileName}${separator}${appName}"
 };
-pub(super) const SEPARATOR: &str = if cfg!(target_os = "macos") {
+pub(in crate::workbench) const SEPARATOR: &str = if cfg!(target_os = "macos") {
     " — "
 } else {
     " - "
@@ -113,6 +113,10 @@ impl Workbench {
                 None if project.multi() => String::new(),
                 None => full(project.folders.first().map(|folder| folder.path.as_path())),
             },
+            "profileName" => {
+                let profile = self.profiles.mark();
+                profile.map(|(name, _)| name.to_owned()).unwrap_or_default()
+            }
             "appName" => APP.into(),
             "dirty" if tab.is_some_and(Tab::dirty) => "● ".into(),
             "focusedView" => self.focused_view(w, cx),

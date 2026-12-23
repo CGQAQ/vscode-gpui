@@ -381,12 +381,13 @@ export async function setup(workspace, roots, report) {
   defaults['window.density.editorTabHeight'] = 'default';
   const mac = process.platform === 'darwin';
   const frame = {
-    'title': (mac ? '' : '${dirty}') + '${activeEditorShort}${separator}${rootName}' + (mac ? '' : '${separator}${appName}'),
+    'title': (mac ? '' : '${dirty}') + '${activeEditorShort}${separator}${rootName}${separator}${profileName}' + (mac ? '' : '${separator}${appName}'),
     'titleSeparator': mac ? ' \u2014 ' : ' - ', 'menuBarVisibility': 'classic',
     'enableMenuBarMnemonics': true, 'customMenuBarAltFocus': true, 'commandCenter': true,
     'customTitleBarVisibility': 'auto', 'zoomLevel': 0, 'zoomPerWindow': true,
     'restoreWindows': 'all', 'restoreFullscreen': false, 'newWindowDimensions': 'default',
     'openFoldersInNewWindow': 'default', 'confirmBeforeClose': 'never', 'closeWhenEmpty': false,
+    'newWindowProfile': null,
   };
   for (const [key, value] of Object.entries(frame)) defaults['window.' + key] = value;
   defaults['files.hotExit'] = 'onExit';
@@ -409,6 +410,7 @@ export async function setup(workspace, roots, report) {
   defaults['workbench.quickOpen.closeOnFocusLost'] = true;
   defaults['workbench.quickOpen.preserveInput'] = false;
   defaults['workbench.settings.settingsSearchTocBehavior'] = 'filter';
+  defaults['workbench.settings.applyToAllProfiles'] = [];
   defaults['workbench.commandPalette.history'] = 50;
   defaults['workbench.commandPalette.preserveInput'] = false;
   // VS Code checks by default. Here IDs only leave the computer when someone asks for it.
@@ -691,6 +693,7 @@ export async function setup(workspace, roots, report) {
     'debug.saveBeforeStart',
     'editor.tabSize', 'editor.insertSpaces', 'editor.comments.insertSpace', 'editor.comments.ignoreEmptyLines',
   ]);
+  const applicationScope = new Set();
   const languages = new Set(['plaintext', 'javascript', 'typescript', 'python', 'rust', 'json', 'markdown',
     'javascriptreact', 'typescriptreact', 'jsonc', 'toml', 'css', 'html', 'yaml', 'c', 'cpp', 'go', 'shellscript',
     'sql', 'java', 'ruby', 'swift', 'xml']);
@@ -702,6 +705,7 @@ export async function setup(workspace, roots, report) {
         if (schema.default !== undefined) defaults[key] = schema.default;
         const scope = schema.scope ?? group.scope;
         if (scope === 'resource' || scope === 'language-overridable') resourceKeys.add(key);
+        if (scope === 'application') applicationScope.add(key);
       }
     }
   }
@@ -717,7 +721,9 @@ export async function setup(workspace, roots, report) {
   const logs = process.env.CODE_GPUI_LOGS_DIR || join(dataDir, 'logs', id);
   const stateFile = (shared, extension) => join(shared ? global : storage, hash(extension) + '.json');
   Object.assign(defaults, networkDefaults);
-  const settings = createSettings(layout, dataDir, defaults, resourceKeys, report);
+  const settings = createSettings(layout, dataDir, defaults, {
+    resourceKeys, applicationScope, userFile: process.env.CODE_GPUI_USER_SETTINGS,
+  }, report);
   const allExtensions = extensions.map(entry => entry.description);
   const { service: storageService, profile: profileStorage } = createStorage(stateFile, allExtensions);
   const views = new Map(extensions.flatMap(entry => [...entry.views]));

@@ -1,0 +1,54 @@
+# Profiles
+
+A profile is a named set of settings and keyboard shortcuts, for example one for each kind of work. You start with the profile **Default**. Every window uses one profile, and its extensions read the settings of that profile.
+
+## Create a profile
+
+Run **Profiles: New Profile...**, or choose **Preferences → Profiles** in the **File** menu (the app menu on macOS) and click **New Profile**. Type a name and choose an icon if you like. **Copy from** fills the new profile with what another one has. Then choose for the settings and for the shortcuts where they come from:
+
+| Choice | What the profile gets |
+| --- | --- |
+| Default | It shares them with the Default profile, also when they change later |
+| None | It starts without any, and keeps its own |
+| Copy of the source | It starts with a copy, and keeps its own |
+
+Click **Create**. The window keeps its profile until you check **Use this profile for the current window**.
+
+## Use a profile
+
+| Command | What it does |
+| --- | --- |
+| Profiles: Switch Profile... | Give this window another profile |
+| Profiles: New Window with Profile... | Open an empty window with a profile |
+| Profiles: New Window with Temporary Profile | Open one with a new profile that is deleted along with its last window |
+| Profiles: Save Current Profile As... | Start a new profile as a copy of this one |
+| Preferences: Open Profiles (UI) | See and change all profiles |
+| Profiles: Delete Profile... | Check the profiles to delete in a list |
+| Developer: Reset Workspace Profiles Associations | Forget which folder has which profile |
+| Developer: Cleanup Profiles | Delete files that are left from profiles that no longer exist |
+
+A switch starts the extensions of the window again. The icon of the profile replaces the gear at the bottom of the activity bar. A profile without an icon adds its first two letters to the gear.
+
+A folder keeps the profile that it was last open with, and gets it back when you open it again. A new window without a folder has the profile of the window you used last. To use the same one each time, check **Use this profile as the default for new windows**, or set `window.newWindowProfile` to its name.
+
+At the start, `code-gpui --profile Work .` opens the current folder with the profile `Work`, and creates it if there is none. `code-gpui --profile-temp` uses a temporary one.
+
+## Change a profile
+
+Choose a profile in the list of the **Profiles** page. A new name is saved while you type. Under **Contents** you decide whether it shares its settings and shortcuts with Default. A file that it no longer uses stays and is there again when you change back. **Open JSON** shows the file.
+
+**Folders & Workspaces** lists the folders that use the profile. Add folders here, open one in a new window, move it to another profile or remove it.
+
+**Delete** asks first. It deletes the settings and shortcuts of the profile. Its windows and folders go back to the profile for new windows, which is usually Default.
+
+## Share one setting between profiles
+
+A window with settings of its own shows **Apply to all Profiles** beside each setting in **Settings**. Click it and every profile takes this setting from Default. The names are in `workbench.settings.applyToAllProfiles`. Click it again to let each profile decide for itself.
+
+Some settings always count for all profiles, such as proxies, updates and workspace trust. They are in the `settings.json` of Default. Open it with **Preferences: Open Application Settings (JSON)**.
+
+## What profiles share
+
+Extensions, their stored data, snippets, user tasks and the list of recent folders are the same in every profile. [Extension profiles](../README.md#share-an-extension-profile) choose packages and are separate from the profiles here.
+
+The windows of one app share their colors. When profiles have different color themes, all windows show the theme of the one that you switched to last.

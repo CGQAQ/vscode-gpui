@@ -35,6 +35,7 @@ These settings go in your user settings:
 | `window.restoreWindows` | Bring back `all` windows, only `folders`, only the last `one`, or `none`. With `preserve` they also return when you name a file or folder. Windows with unsaved text and no folder always return. |
 | `window.restoreFullscreen` | Set to `true` to return to full screen. |
 | `window.newWindowDimensions` | Center a new window (`default`), give it the size of the last one (`inherit`), move it a little (`offset`), or make it `maximized` or `fullscreen`. |
+| `window.newWindowProfile` | The name of the [profile](profiles.md) for new windows. Without one they get the profile of the window you used last. |
 | `window.openFoldersInNewWindow` | Set to `on` to open every folder in a new window. |
 | `window.confirmBeforeClose` | Ask before a window closes: `always`, or `keyboardOnly` after a shortcut. |
 | `window.closeWhenEmpty` | Set to `true` to close a window without a folder along with its last editor. |
@@ -240,7 +241,7 @@ Separators disappear when there is nothing beside them. These variables have a v
 - **Folder of the file** · `activeFolderShort`, `activeFolderMedium` and `activeFolderLong`
 - **Workspace** · `rootName`, `rootNameShort`, `rootPath`, `folderName` and `folderPath`
 - **Git** · `activeRepositoryName` and `activeRepositoryBranchName`
-- **Window** · `appName` and `focusedView`
+- **Window** · `appName`, `focusedView` and `profileName`, which is empty for the Default profile
 
 Turn off `workbench.navigationControl.enabled` or `workbench.layoutControl.enabled` to remove those buttons from the title bar.
 

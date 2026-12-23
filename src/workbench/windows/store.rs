@@ -21,15 +21,23 @@ pub(super) struct Saved {
     /// Whether it has text that no file has.
     #[serde(default)]
     drafts: bool,
+    /// The profile of a window without a folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
 }
 
 impl Saved {
     pub fn read(app: &Workbench, w: &Window, cx: &App) -> Self {
-        Self::new(
-            &app.workspace.project,
-            Some(Placement::capture(w, cx)),
-            app.tabs.iter().any(Tab::dirty),
-        )
+        let project = &app.workspace.project;
+        let profile = project.window.as_ref().and(app.profiles.lasting());
+        Self {
+            profile,
+            ..Self::new(
+                project,
+                Some(Placement::capture(w, cx)),
+                app.tabs.iter().any(Tab::dirty),
+            )
+        }
     }
 
     fn new(project: &workspace::Project, placement: Option<Placement>, drafts: bool) -> Self {
@@ -38,6 +46,7 @@ impl Saved {
             entry: recent::Entry::project(project),
             placement,
             drafts,
+            profile: None,
         }
     }
 

@@ -2072,8 +2072,9 @@ impl Host {
         extensions: &[PathBuf],
         disabled: &crate::installed::enablement::Disabled,
         builtins: BuiltinLanguages,
-        focused: bool,
-        active: bool,
+        user: [Option<PathBuf>; 2],
+        // Whether the window has the focus, and whether somebody uses it.
+        [focused, active]: [bool; 2],
         logs: Option<&Path>,
     ) -> Result<(Self, async_channel::Receiver<Event>)> {
         let exe = env::current_exe()?;
@@ -2163,6 +2164,14 @@ impl Host {
             "CODE_GPUI_BUILTIN_MARKDOWN",
             if builtins.markdown { "1" } else { "0" },
         );
+        // The settings and the shortcuts of another profile than the default one.
+        let names = ["CODE_GPUI_USER_SETTINGS", "CODE_GPUI_USER_KEYBINDINGS"];
+        for (name, path) in names.into_iter().zip(user) {
+            match path {
+                Some(path) => command.env(name, path),
+                None => command.env_remove(name),
+            };
+        }
         let root = &workspace.root;
         command
             .env_remove("CODE_GPUI_WORKSPACE_FOLDERS")

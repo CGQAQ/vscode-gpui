@@ -82,14 +82,14 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
             "window.title",
             "Window · Title",
             "The title of the window. Names such as ${rootName} stand for a part of it.",
-            json!("${dirty}${activeEditorShort}${separator}${rootName}${separator}${appName}"),
+            json!(frame::title::DEFAULT),
             None,
         ),
         (
             "window.titleSeparator",
             "Window · Title Separator",
             "The text that ${separator} stands for in the title.",
-            json!(" - "),
+            json!(frame::title::SEPARATOR),
             None,
         ),
         (
@@ -100,5 +100,40 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
             Some((-8., 8.)),
         ),
     ]);
-    choices.into_iter().chain(typed)
+    let application = |key: &str, title: &str, help: &str, kind: &str, default| Preference {
+        key: key.into(),
+        title: title.into(),
+        help: help.into(),
+        kind: kind.into(),
+        scope: "application".into(),
+        default,
+        ..Default::default()
+    };
+    let profiles = [
+        application(
+            profiles::NEW_WINDOWS,
+            "Window · New Window Profile",
+            "The name of the profile for new windows. Leave it empty to use the profile of the active window.",
+            "string",
+            json!(""),
+        ),
+        Preference {
+            collection: Some(Box::new(host::PreferenceCollection {
+                entry: Some(Preference {
+                    kind: "string".into(),
+                    ..Default::default()
+                }),
+                unique: true,
+                ..Default::default()
+            })),
+            ..application(
+                profiles::EVERYWHERE,
+                "Workbench · Apply To All Profiles",
+                "The names of settings that every profile takes from the Default profile.",
+                "array",
+                json!([]),
+            )
+        },
+    ];
+    choices.into_iter().chain(typed).chain(profiles)
 }
