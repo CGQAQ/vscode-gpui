@@ -175,6 +175,15 @@ fn main() -> Result<()> {
                 };
                 bind(&key, id, None, cx);
             }
+            bind("f2", "explorer.rename", Some("ExplorerName > Input"), cx);
+            for (id, key) in workbench::explorer::keys(os) {
+                let key = if os == gpui::OperatingSystem::Mac {
+                    key.to_owned()
+                } else {
+                    key.replace("cmd-", "ctrl-")
+                };
+                bind(&key, id, Some("Explorer"), cx);
+            }
             bind(
                 "escape",
                 "editor.action.cancelSelectionAnchor",
@@ -238,16 +247,6 @@ fn main() -> Result<()> {
             }
             cx.bind_keys([KeyBinding::new("f1", Cmd("commands"), None)]);
             cx.bind_keys([
-                KeyBinding::new("f2", Cmd("explorer.rename"), Some("Explorer")),
-                KeyBinding::new(
-                    if cfg!(windows) {
-                        "delete"
-                    } else {
-                        "cmd-backspace"
-                    },
-                    Cmd("explorer.trash"),
-                    Some("Explorer"),
-                ),
                 KeyBinding::new(
                     if cfg!(windows) { "ctrl-z" } else { "cmd-z" },
                     input::Undo,

@@ -138,6 +138,8 @@ export const probes = [
     'Verified approved extension search and opening an exact selected source range.'],
   ['explorer', 'EXPLORER_SELECTION', 'smoke/explorer_selection.rs',
     'Verified Explorer multi-selection, collision review, cancellation, staged copies, moves, dirty editors, batch events and folder drops.'],
+  ['explorer', 'EXPLORER_FILES', 'smoke/explorer_files.rs',
+    'Verified Explorer rows, typed names, outside changes, permanent deletion, files of other programs, paths, comparisons, terminals and folder search.'],
   ['explorer', 'EXCLUDES', 'smoke/excludes.rs',
     'Verified per-root Explorer and search exclusions, manual filters, Search Editor handoff, live settings and Quick Open refresh.'],
   ['explorer', 'REPLACEMENT', 'smoke/replacement.rs',

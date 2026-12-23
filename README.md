@@ -513,9 +513,17 @@ Extensions can show badges, colors and tooltips on files in Explorer and on edit
 
 Click a file once in Explorer or Search to preview it in an italic tab. Double-click the file or its tab, edit it, or press **⌘K Enter** to keep it open. Each editor group has one preview. Use **Workbench · Enable Preview** in Settings to turn previews off. **Workbench · Preview From Quick Open** opts Quick Open into the same behavior. A file that another editor group already shows [opens a second view](docs/tabs.md#where-files-open) in the active group.
 
-Press **Ctrl+Shift+E** on Windows or **⇧⌘E** on macOS to focus the tree. Use the arrow keys to navigate and **Enter** to open a file or expand a folder. The toolbar creates files and folders in the selected directory, or beside the selected file. Enter a single name and press **Enter** to finish or **Escape** to cancel. **Ctrl+N** or **⌘N** opens an untitled editor.
+Press **Ctrl+Shift+E** on Windows or **⇧⌘E** on macOS to focus the tree. Use the arrow keys to navigate and **Enter** to open a file or expand a folder. The toolbar creates files and folders in the selected directory, or beside the selected file. Press **Enter** to finish a name or **Escape** to cancel. **Ctrl+N** or **⌘N** opens an untitled editor.
 
-Use **F2** to rename the selected file or folder. Open text buffers, including unsaved edits, follow the new path. Press **Delete** on Windows or **⌘Backspace** on macOS to confirm a move to the Recycle Bin or Trash. Save or close unsaved files first. Close any affected custom editors or notebooks before changing their paths. Explorer rejects overwrites and operations through linked directories. Windows requires a local drive with a working Recycle Bin.
+Use **F2** to rename the selected file or folder. Open text buffers, including unsaved edits, follow the new path. Press **Delete** on Windows or **⌘Backspace** on macOS to move it to the Recycle Bin or Trash. Close any affected custom editors or notebooks before changing their paths. Explorer rejects operations through linked directories.
+
+The [guide to files in Explorer](docs/explorer.md) lists the commands, shortcuts and settings. It explains how to:
+
+- [Sort files, join folders and nest related files](docs/explorer.md#arrange-files).
+- [Find the active file](docs/explorer.md#find-a-file-in-the-tree) in the tree or type to go to a name.
+- [Delete permanently](docs/explorer.md#delete) or skip the question before a file goes to the Recycle Bin.
+- [Paste or drop files](docs/explorer.md#copy-move-and-drop) from other programs.
+- [Copy paths, compare two files or open a terminal](docs/explorer.md#commands-for-a-file) in a folder.
 
 An extension can suggest changes such as updating imports when you rename a file. Choose **Inspect Proposed Edits…** to see the locations and replacement text. Return to the review to apply the edits, continue without them or cancel the file operation. Accepted edits open in text tabs.
 
@@ -523,7 +531,7 @@ An extension can suggest changes such as updating imports when you rename a file
 
 Use **⌘-click** on macOS or **Ctrl-click** on Windows to toggle individual rows. Shift-click or use Shift with Up or Down for a range. Use **⌘A** or **Ctrl+A** to select all visible entries and **⌘Space** or **Ctrl+Space** to toggle the focused row where the OS permits.
 
-Choose **Cut** or **Copy**, select the destination folder in this window and choose **Paste**. The usual X, C and V shortcuts work with ⌘ or Ctrl. Dragging onto a folder moves the selection. Hold Option on macOS or Ctrl on Windows while dropping to copy. Review the proposed names before committing. Existing files keep their names and conflicting items get new names. Select a row to skip it or include it again. Escape cancels.
+Choose **Cut** or **Copy**, select the destination folder in this window and choose **Paste**. The usual X, C and V shortcuts work with ⌘ or Ctrl. Dragging onto a folder moves the selection. Hold Option on macOS or Ctrl on Windows while dropping to copy. Copies start right away and get a free name. Before files move by dragging, or if a name is taken, review the proposed names. Select a row to skip it or include it again. Escape cancels.
 
 Moves preserve unsaved text edits and require a shared filesystem. Copies use saved contents. Select up to 128 top-level items. Selecting a folder includes its children. Copying is limited to 10,000 entries, 1 GiB and 128 levels. Workspace roots, the open workspace configuration, linked paths and some open editor types are protected.
 

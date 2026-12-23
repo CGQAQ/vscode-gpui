@@ -15,8 +15,8 @@ pub(super) enum TabAction {
     CloseMany(String, &'static str),
     /// Split this group toward one side and open the editor there.
     Split(String, &'static str),
-    /// Copy the path, or the one relative to the workspace.
-    CopyPath(String, bool),
+    /// Run a file command for the file of this tab.
+    File(String, &'static str),
     Extension(String, String),
 }
 
@@ -157,10 +157,21 @@ impl Workbench {
             .menu("Reopen Closed Editor", Box::new(Cmd("reopenClosed")))
             .separator();
         if self.tabs[ix].path().is_some() {
-            for (title, relative) in [("Copy Path", false), ("Copy Relative Path", true)] {
-                menu = menu.menu(title, Box::new(TabAction::CopyPath(id.clone(), relative)));
+            for group in [
+                [
+                    ("Copy Path", file_commands::COPY_PATH),
+                    ("Copy Relative Path", file_commands::COPY_RELATIVE),
+                ],
+                [
+                    (file_commands::REVEAL_TITLE, file_commands::REVEAL),
+                    ("Reveal in Explorer View", file_commands::SHOW),
+                ],
+            ] {
+                for (title, command) in group {
+                    menu = menu.menu(title, Box::new(TabAction::File(id.clone(), command)));
+                }
+                menu = menu.separator();
             }
-            menu = menu.separator();
         }
         if self.model_index(ix).is_some() && !self.detached_tab(ix) {
             let mut sides = NativeMenu::new();
@@ -215,7 +226,7 @@ impl Workbench {
             | TabAction::MoveTerminalToPanel(id)
             | TabAction::Extension(id, _)
             | TabAction::Split(id, _)
-            | TabAction::CopyPath(id, _)
+            | TabAction::File(id, _)
             | TabAction::CloseMany(id, _) => id,
         };
         let Some(ix) = self.tabs.iter().position(|tab| tab.tab_id() == *id) else {
@@ -250,15 +261,9 @@ impl Workbench {
                 self.activate(ix, w, cx);
                 self.split_editor(command, w, cx);
             }
-            TabAction::CopyPath(_, relative) => {
-                if let Some(path) = self.tabs[ix].path() {
-                    let path = if *relative {
-                        self.workspace.project.relative(path)
-                    } else {
-                        path.to_owned()
-                    };
-                    let path = path.to_string_lossy().into_owned();
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(path));
+            TabAction::File(_, command) => {
+                if let Some(path) = self.tabs[ix].path().map(Path::to_owned) {
+                    self.file_command(command, Some(path), w, cx);
                 }
             }
             TabAction::Pin(_, pinned) => self.pin_tab(ix, *pinned, cx),

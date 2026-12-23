@@ -710,6 +710,17 @@ impl Workbench {
         }
     }
 
+    /// Another window without a folder, with only this file.
+    pub(super) fn open_in_empty_window(&mut self, file: PathBuf, cx: &mut Context<Self>) {
+        let launch = Launch {
+            project: workspace::Project::empty(window_id()),
+            files: vec![file.into()],
+            extensions: vec![],
+            disable_extensions: self.disable_extensions,
+        };
+        cx.defer(move |cx| open(launch, None, None, cx));
+    }
+
     pub(super) fn window_request(
         &mut self,
         request: host::WindowRequest,

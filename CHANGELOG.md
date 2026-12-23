@@ -1,5 +1,21 @@
 # Milestones
 
+## 0.347.0
+
+Arrange Explorer as you like. Folders with nothing but another folder in them now share a row, as in VS Code. Choose the sort order and nest related files under one file. The [Explorer guide](docs/explorer.md) lists the settings.
+
+Files that other programs add, rename or remove show up without a refresh, and open folders return with the workspace. Type a name to go to its row.
+
+Right-click a file to copy its path, show it in the system's file manager, compare it, open a terminal next to it or search its folder. Tabs have some of these commands too. Extension commands stand in the same groups and order as in VS Code.
+
+Enter a path such as `parts/button.css` to create the folders too. Clicking elsewhere now keeps a valid new name instead of dropping it.
+
+Delete permanently with Shift+Delete, or ⌥⌘⌫ on macOS. Files with unsaved changes can now be deleted after a question.
+
+Copies in Explorer no longer need a review. They start right away and get a free name. Paste or drop files from other programs, and drop a folder on a workspace root to copy it or add it to the workspace.
+
+Commands that extensions run for a file now receive its path. A command that cannot run for that file reports an error.
+
 ## 0.346.0
 
 Work without a folder. `code-gpui` without arguments now opens the windows you had last time, or an empty one, where it used to open the current directory. Use `code-gpui .` for that. Files, terminals and extensions work in an empty window, and Search covers its open files. The [window guide](docs/window.md#open-and-close-windows) lists the commands and settings.

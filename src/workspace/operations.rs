@@ -1,5 +1,5 @@
 //! Explorer mutations use one leaf name relative to an open parent directory.
-//! Never replace a destination or fall back to permanent deletion.
+//! Never replace a destination or fall back to permanent deletion on its own.
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
@@ -9,9 +9,7 @@ pub(super) use windows::{create_file, move_between, move_file, remove_staged};
 #[cfg(windows)]
 pub(crate) use windows::{open_config, validate_open_name};
 
-#[cfg(unix)]
-use anyhow::Context;
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use std::{
     ffi::OsStr,
     path::{Path, PathBuf},
@@ -281,12 +279,141 @@ pub fn trash(_: &Path, _: &Path) -> Result<()> {
     anyhow::bail!("Move to Trash requires macOS or Windows")
 }
 
+/// Create the folders above a path that do not exist yet. They go away again
+/// if the rest fails.
+fn with_parents<T>(root: &Path, path: &Path, run: impl FnOnce(&Path) -> Result<T>) -> Result<T> {
+    let parent = path.parent().context("Missing parent folder")?;
+    let mut made = Vec::new();
+    let result = (|| {
+        let mut folder = root.to_owned();
+        for part in parent.strip_prefix(root).context("Outside the workspace")? {
+            let next = folder.join(part);
+            if matches!(next.symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+            {
+                let name = part.to_str().context("Invalid folder name")?;
+                create(root, &folder, name, true)?;
+                made.push(next.clone());
+            }
+            folder = next;
+        }
+        run(parent)
+    })();
+    if result.is_err() {
+        for folder in made.iter().rev() {
+            let _ = remove_staged(root, folder, true);
+        }
+    }
+    result
+}
+
+fn leaf(path: &Path) -> Result<&str> {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .context("Invalid file name")
+}
+
+pub fn create_path(root: &Path, path: &Path, folder: bool) -> Result<PathBuf> {
+    with_parents(root, path, |parent| {
+        create(root, parent, leaf(path)?, folder)
+    })
+}
+
+/// The new name can also lead into another folder.
+pub fn rename_path(root: &Path, path: &Path, to: &Path) -> Result<PathBuf> {
+    if to.parent() == path.parent() {
+        return rename(root, path, leaf(to)?);
+    }
+    with_parents(root, to, |_| {
+        validate_name(leaf(to)?)?;
+        move_file(root, path, to)?;
+        Ok(to.to_owned())
+    })
+}
+
+/// Delete for good. Move the item aside first. If another program still uses
+/// something in a folder, that fails before anything is lost.
+pub fn delete(root: &Path, path: &Path) -> Result<()> {
+    let aside = super::resource::sibling(path)?;
+    move_file(root, path, &aside)?;
+    let result = match aside.symlink_metadata() {
+        Ok(meta) if meta.is_dir() => std::fs::remove_dir_all(&aside),
+        Ok(_) => std::fs::remove_file(&aside),
+        Err(error) => Err(error),
+    };
+    if let Err(error) = result {
+        let left = match move_file(root, &aside, path) {
+            Ok(()) => path,
+            Err(_) => &aside,
+        };
+        anyhow::bail!(
+            "Could not delete everything. Check {}. {error}",
+            left.display()
+        );
+    }
+    Ok(())
+}
+
 #[cfg(all(test, any(target_os = "macos", target_os = "linux", windows)))]
 mod tests {
     use super::*;
     use std::fs;
     #[cfg(unix)]
     use std::os::unix::fs::symlink;
+
+    #[test]
+    fn missing_folders_are_created_on_the_way_and_removed_after_a_failure() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = super::super::canonicalize(dir.path())?;
+        let file = create_path(&root, &root.join("a/b/c.txt"), false)?;
+        assert!(file.is_file());
+        create_path(&root, &root.join("a/d/e"), true)?;
+        assert!(root.join("a/d/e").is_dir());
+        assert!(create_path(&root, &root.join("a/b/c.txt"), false).is_err());
+        assert!(create_path(&root, &root.join("a/b/c.txt/x"), false).is_err());
+        let moved = rename_path(&root, &file, &root.join("x/y/c.txt"))?;
+        assert!(moved.is_file() && !file.exists());
+        // A folder cannot move into itself.
+        assert!(rename_path(&root, &root.join("a"), &root.join("a/z/a")).is_err());
+        assert!(!root.join("a/z").exists() && root.join("a/d/e").is_dir());
+        assert!(rename_path(&root, &moved, &root.join("q/.git")).is_err());
+        assert!(!root.join("q").exists());
+        assert!(create_path(&root, &root.join("../out/file"), false).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn deleting_for_good_stays_inside_the_workspace() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let base = super::super::canonicalize(dir.path())?;
+        let root = base.join("root");
+        fs::create_dir_all(root.join("folder/deep"))?;
+        fs::write(root.join("folder/deep/file"), "x")?;
+        fs::write(root.join("file"), "x")?;
+        fs::write(base.join("outside"), "x")?;
+        delete(&root, &root.join("folder"))?;
+        delete(&root, &root.join("file"))?;
+        assert_eq!(root.read_dir()?.count(), 0);
+        for path in [&root, &base.join("outside"), &root.join("missing")] {
+            assert!(delete(&root, path).is_err());
+        }
+        assert!(base.join("outside").exists());
+        // A file in use keeps its whole folder on Windows.
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            fs::create_dir(root.join("busy"))?;
+            fs::write(root.join("busy/a"), "x")?;
+            fs::write(root.join("busy/b"), "x")?;
+            let open = fs::File::options()
+                .read(true)
+                .share_mode(1)
+                .open(root.join("busy/b"))?;
+            assert!(delete(&root, &root.join("busy")).is_err());
+            assert_eq!(root.join("busy").read_dir()?.count(), 2);
+            drop(open);
+        }
+        Ok(())
+    }
 
     #[test]
     fn names_must_be_visible_single_leaf_names() {

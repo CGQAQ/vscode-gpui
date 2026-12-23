@@ -1,0 +1,371 @@
+//! Commands about the files selected in Explorer while it has the keyboard,
+//! and about the file in the active editor otherwise. An extension can name
+//! another file.
+use super::*;
+use external::Shell;
+mod external;
+
+pub(super) const COPY_PATH: &str = "copyFilePath";
+pub(super) const COPY_RELATIVE: &str = "copyRelativeFilePath";
+pub(super) const COPY_ACTIVE: &str = "workbench.action.files.copyPathOfActiveFile";
+pub(super) const REVEAL: &str = "revealFileInOS";
+pub(super) const REVEAL_ACTIVE: &str = "workbench.action.files.revealActiveFileInWindows";
+pub(super) const SHOW: &str = "revealInExplorer";
+pub(super) const SHOW_ACTIVE: &str = "workbench.files.action.showActiveFileInExplorer";
+pub(super) const FOCUS: &str = "workbench.files.action.focusFilesExplorer";
+pub(super) const SELECT: &str = "selectForCompare";
+pub(super) const COMPARE: &str = "compareFiles";
+pub(super) const COMPARE_BOTH: &str = "compareSelected";
+pub(super) const COMPARE_WITH: &str = "workbench.files.action.compareFileWith";
+pub(super) const SHELL: &str = "openInIntegratedTerminal";
+pub(super) const TERMINAL: &str = "openInTerminal";
+pub(super) const CONSOLE: &str = "workbench.action.terminal.openNativeConsole";
+pub(super) const FIND: &str = "filesExplorer.findInFolder";
+pub(super) const NEW_WINDOW: &str = "workbench.action.files.showOpenedFileInNewWindow";
+pub(super) const OPEN_WITH: &str = "explorer.openWith";
+pub(super) const TO_SIDE: &str = "explorer.openToSide";
+pub(super) const OPEN_FOCUS: &str = "explorer.openAndPassFocus";
+pub(super) const OPEN_KEEP: &str = "filesExplorer.openFilePreserveFocus";
+
+pub(super) const REVEAL_TITLE: &str = if cfg!(target_os = "macos") {
+    "Reveal in Finder"
+} else if cfg!(windows) {
+    "Reveal in File Explorer"
+} else {
+    "Open Containing Folder"
+};
+
+// Elsewhere this key works only outside of editors.
+pub(super) const REVEAL_KEY: &str = if cfg!(windows) { "shift-alt-r" } else { "" };
+pub(super) const CONSOLE_KEY: &str = if cfg!(target_os = "macos") {
+    "cmd-shift-c"
+} else {
+    "ctrl-shift-c"
+};
+pub(super) const COPY_PATH_KEY: &str = if cfg!(windows) {
+    "shift-alt-c"
+} else {
+    "cmd-k cmd-alt-c"
+};
+pub(super) const COPY_RELATIVE_KEY: &str = if cfg!(windows) {
+    "cmd-k cmd-shift-c"
+} else {
+    "cmd-k cmd-shift-alt-c"
+};
+pub(super) const REVEAL_COMMAND: &str = if cfg!(target_os = "macos") {
+    "File: Reveal in Finder"
+} else if cfg!(windows) {
+    "File: Reveal in File Explorer"
+} else {
+    "File: Open Containing Folder"
+};
+
+pub(super) fn handles(id: &str) -> bool {
+    hidden(id)
+        || matches!(
+            id,
+            COPY_PATH
+                | COPY_RELATIVE
+                | REVEAL
+                | SHOW_ACTIVE
+                | FOCUS
+                | COMPARE_WITH
+                | CONSOLE
+                | NEW_WINDOW
+        )
+}
+
+/// Commands for menus and keys, which the command palette leaves out.
+pub(super) fn hidden(id: &str) -> bool {
+    matches!(
+        id,
+        COPY_ACTIVE
+            | REVEAL_ACTIVE
+            | SHOW
+            | SELECT
+            | COMPARE
+            | COMPARE_BOTH
+            | SHELL
+            | TERMINAL
+            | FIND
+            | OPEN_WITH
+            | TO_SIDE
+            | OPEN_FOCUS
+            | OPEN_KEEP
+    )
+}
+
+/// The file URI that an extension passes along.
+pub(super) fn named(arg: &Value) -> Option<PathBuf> {
+    if arg["scheme"].as_str() != Some("file") {
+        return None;
+    }
+    let path = Path::new(arg["fsPath"].as_str()?);
+    workspace::canonicalize(path).ok()
+}
+
+/// One path on each line, with the separator that the setting asks for.
+fn lines(paths: impl Iterator<Item = PathBuf>, separator: &Value) -> String {
+    let paths = paths.map(|path| {
+        let mut path = path.to_string_lossy();
+        if cfg!(windows) && path.as_bytes().get(1) == Some(&b':') {
+            // VS Code writes drive letters in upper case.
+            path = format!("{}{}", path[..1].to_ascii_uppercase(), &path[1..]).into();
+        }
+        match separator.as_str() {
+            Some("/") if cfg!(windows) => path.replace('\\', "/"),
+            Some("\\") => path.replace('/', "\\"),
+            _ => path.into_owned(),
+        }
+    });
+    let line = if cfg!(windows) { "\r\n" } else { "\n" };
+    paths.collect::<Vec<_>>().join(line)
+}
+
+impl Workbench {
+    /// The file that the active editor shows. For a comparison this is the
+    /// changed side.
+    pub(super) fn editor_file(&self) -> Option<PathBuf> {
+        match self.tabs.get(self.active)? {
+            Tab::Diff(editor, _) => {
+                let uri = url::Url::parse(&editor.modified).ok()?;
+                let path = (uri.scheme() == "file").then(|| uri.to_file_path().ok())??;
+                Some(workspace::canonicalize(&path).unwrap_or(path))
+            }
+            tab => tab.path().map(Path::to_owned),
+        }
+    }
+
+    fn chosen_files(&self, w: &Window) -> Vec<PathBuf> {
+        if !self.explorer.focus.is_focused(w) || self.workspace.project.is_empty() {
+            return self.editor_file().into_iter().collect();
+        }
+        let paths = self.explorer.selection.targets(&self.workspace, false);
+        if paths.is_empty() {
+            vec![self.workspace.root.clone()]
+        } else {
+            paths
+        }
+    }
+
+    pub(super) fn file_command(
+        &mut self,
+        id: &str,
+        named: Option<PathBuf>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let paths = match id {
+            FOCUS => {
+                self.show_side(Sidebar::Explorer, w, cx);
+                self.expanded = true;
+                return w.focus(&self.explorer.focus, cx);
+            }
+            CONSOLE => {
+                let folders = &self.workspace.project.folders;
+                let folder = self
+                    .editor_file()
+                    .and_then(|path| Some(self.workspace.project.folder(&path)?.path.clone()))
+                    .or_else(|| Some(folders.first()?.path.clone()));
+                return self.external_shell(folder, cx);
+            }
+            COPY_ACTIVE | REVEAL_ACTIVE | SHOW_ACTIVE | NEW_WINDOW | COMPARE_WITH => {
+                self.editor_file().into_iter().collect()
+            }
+            _ => named.map_or_else(|| self.chosen_files(w), |path| vec![path]),
+        };
+        let Some(first) = paths.first().cloned() else {
+            return self.message("info", "Open or select a file first.", cx);
+        };
+        let project = &self.workspace.project;
+        match id {
+            COPY_PATH | COPY_ACTIVE => {
+                let separator = self.settings.get("explorer.copyPathSeparator", "");
+                let text = lines(paths.into_iter(), separator);
+                self.copy_text(text, cx);
+            }
+            COPY_RELATIVE => {
+                let separator = self.settings.get("explorer.copyRelativePathSeparator", "");
+                let relative = |path: PathBuf| match project.folder(&path) {
+                    Some(folder) => path.strip_prefix(&folder.path).unwrap().to_owned(),
+                    None => path,
+                };
+                let text = lines(paths.into_iter().map(relative), separator);
+                self.copy_text(text, cx);
+            }
+            REVEAL | REVEAL_ACTIVE => {
+                for path in paths {
+                    self.reveal_in_system(path, cx);
+                }
+            }
+            SHOW | SHOW_ACTIVE => {
+                if project.folder(&first).is_none() {
+                    return self.message("info", "This file is outside the workspace.", cx);
+                }
+                self.show_side(Sidebar::Explorer, w, cx);
+                self.expanded = true;
+                self.show_in_tree(&first, true);
+                w.focus(&self.explorer.focus, cx);
+            }
+            SELECT if !first.is_dir() => {
+                let text = format!("Selected “{}” for comparison.", name(&first));
+                self.explorer.compared = Some(first);
+                self.message("info", text, cx);
+            }
+            COMPARE if !first.is_dir() => match self.explorer.compared.clone() {
+                Some(other) => self.compare_files(other, first, w, cx),
+                None => self.message("info", "Select a file for comparison first.", cx),
+            },
+            COMPARE_BOTH => {
+                let [left, right] = &paths[..] else {
+                    return self.message("info", "Select two files in Explorer first.", cx);
+                };
+                if left.is_dir() || right.is_dir() {
+                    return self.message("info", "Only files can be compared.", cx);
+                }
+                self.compare_files(left.clone(), right.clone(), w, cx);
+            }
+            COMPARE_WITH => {
+                self.pick(Picker::CompareFile(first), w, cx);
+                self.index_quick_files(cx);
+            }
+            SELECT | COMPARE => self.message("info", "Only files can be compared.", cx),
+            SHELL => {
+                let mut opened = vec![];
+                for folder in paths.iter().filter_map(|path| holder(path)) {
+                    if !opened.contains(&folder) {
+                        opened.push(folder);
+                    }
+                }
+                for folder in opened {
+                    self.shell_at(folder, w, cx);
+                }
+            }
+            TERMINAL => {
+                let folder = holder(&first).map(Path::to_owned);
+                self.external_shell(folder, cx);
+            }
+            FIND => self.find_in_folders(&paths, w, cx),
+            NEW_WINDOW => self.open_in_empty_window(first, cx),
+            OPEN_WITH if first.is_file() => self.open_file_with(&first, cx),
+            TO_SIDE | OPEN_FOCUS | OPEN_KEEP => {
+                for path in paths.iter().filter(|path| path.is_file()) {
+                    let placement = host::Placement {
+                        preview: Some(id == OPEN_KEEP),
+                        preserve_focus: id == OPEN_KEEP,
+                        column: (id == TO_SIDE).then_some(-2),
+                        ..Default::default()
+                    };
+                    self.open_file_as(path, None, true, placement, w, cx);
+                }
+            }
+            _ => self.message("info", "Select a file first.", cx),
+        }
+        cx.notify();
+    }
+
+    fn reveal_in_system(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        // Desktop checks must not open windows of other programs.
+        #[cfg(feature = "smoke")]
+        if services::smoke_test() {
+            self.explorer.shown.push(path);
+            return;
+        }
+        cx.reveal_path(&path);
+    }
+
+    fn external_shell(&mut self, folder: Option<PathBuf>, cx: &mut Context<Self>) {
+        let Some(folder) = folder.or_else(std::env::home_dir) else {
+            return self.message("info", "Open a folder first.", cx);
+        };
+        // A program named by the workspace runs only when it is trusted.
+        let key = Shell::SETTING;
+        let named = self.settings.workspace.get(key).is_some();
+        if named && !self.require_trust(cx) {
+            return;
+        }
+        let shell = Shell::new(self.settings.get(key, "").as_str());
+        #[cfg(feature = "smoke")]
+        if services::smoke_test() {
+            self.explorer.shown.push(folder);
+            return;
+        }
+        if let Err(error) = shell.command(&folder).spawn() {
+            let text = format!("Could not start {}. {error}", shell.program);
+            self.message("error", text, cx);
+        }
+    }
+
+    /// Limit the search to the folders. It starts once there is text to find.
+    fn find_in_folders(&mut self, paths: &[PathBuf], w: &mut Window, cx: &mut Context<Self>) {
+        let project = &self.workspace.project;
+        let mut patterns: Vec<String> = vec![];
+        for folder in paths.iter().filter_map(|path| holder(path)) {
+            if project.is_root(folder) && !project.multi() {
+                // The whole workspace needs no pattern.
+                patterns.clear();
+                break;
+            }
+            let relative = project.relative(folder);
+            let pattern = format!("./{}", relative.to_string_lossy().replace('\\', "/"));
+            if !patterns.contains(&pattern) {
+                patterns.push(pattern);
+            }
+        }
+        self.search.filters |= !patterns.is_empty();
+        let include = self.search.include.clone();
+        include.update(cx, |input, cx| input.set_value(patterns.join(", "), w, cx));
+        self.show_side(Sidebar::Search, w, cx);
+    }
+
+    fn open_file_with(&mut self, path: &Path, cx: &mut Context<Self>) {
+        if self.host.is_none() {
+            return self.message("info", "Load a custom editor extension first.", cx);
+        }
+        self.send(json!({"type":"openEditor", "path":path, "pick":true}));
+    }
+}
+
+/// The folder itself, or the one that a file is in.
+fn holder(path: &Path) -> Option<&Path> {
+    if path.is_dir() {
+        Some(path)
+    } else {
+        path.parent()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn copied_paths_use_the_separator_of_the_setting() {
+        let paths = || ["a/b.txt", "c"].map(PathBuf::from).into_iter();
+        let end = if cfg!(windows) { "\r\n" } else { "\n" };
+        assert_eq!(lines(paths(), &Value::Null), format!("a/b.txt{end}c"));
+        assert_eq!(lines(paths(), &json!("auto")), format!("a/b.txt{end}c"));
+        assert_eq!(lines(paths(), &json!("\\")), format!("a\\b.txt{end}c"));
+        if cfg!(windows) {
+            let drive = [PathBuf::from("c:\\a")].into_iter();
+            assert_eq!(lines(drive, &json!("/")), "C:/a");
+        }
+        let native: PathBuf = ["a", "b.txt"].iter().collect();
+        assert_eq!(lines([native].into_iter(), &json!("/")), "a/b.txt");
+    }
+
+    #[test]
+    fn extensions_name_files_that_exist() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.txt");
+        std::fs::write(&file, "").unwrap();
+        let uri = |scheme: &str, path: &Path| json!({"scheme": scheme, "fsPath": path});
+        assert_eq!(
+            named(&uri("file", &file)),
+            workspace::canonicalize(&file).ok()
+        );
+        assert_eq!(named(&uri("git", &file)), None);
+        assert_eq!(named(&uri("file", &dir.path().join("b"))), None);
+        assert_eq!(named(&Value::Null), None);
+    }
+}

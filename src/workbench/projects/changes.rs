@@ -298,6 +298,7 @@ impl Workbench {
             self.picker,
             Some(
                 Picker::Files
+                    | Picker::CompareFile(_)
                     | Picker::Transfer(_)
                     | Picker::TerminalFolder(_)
                     | Picker::TerminalProfile(_)

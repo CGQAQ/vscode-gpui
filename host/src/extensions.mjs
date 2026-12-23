@@ -289,6 +289,22 @@ export async function setup(workspace, roots, report) {
     'navigationScope': 'default', 'mouseBackForwardToNavigate': true,
   };
   for (const [key, value] of Object.entries(tabs)) defaults['workbench.editor.' + key] = value;
+  const explorer = {
+    'autoReveal': true, 'autoRevealExclude': { '**/node_modules': true, '**/bower_components': true },
+    'compactFolders': true, 'sortOrder': 'default', 'sortOrderLexicographicOptions': 'default',
+    'sortOrderReverse': false, 'expandSingleFolderWorkspaces': true, 'enableDragAndDrop': true,
+    'confirmDragAndDrop': true, 'confirmDelete': true, 'confirmPasteNative': true,
+    'incrementalNaming': 'simple', 'autoOpenDroppedFile': true, 'copyPathSeparator': 'auto',
+    'copyRelativePathSeparator': 'auto', 'fileNesting.enabled': false, 'fileNesting.expand': true,
+    'fileNesting.patterns': {
+      '*.ts': '${capture}.js', '*.js': '${capture}.js.map, ${capture}.min.js, ${capture}.d.ts',
+      '*.jsx': '${capture}.js', '*.tsx': '${capture}.ts', 'tsconfig.json': 'tsconfig.*.json',
+      'package.json': 'package-lock.json, yarn.lock, pnpm-lock.yaml, bun.lockb, bun.lock',
+    },
+  };
+  for (const [key, value] of Object.entries(explorer)) defaults['explorer.' + key] = value;
+  defaults['files.enableTrash'] = true;
+  defaults['terminal.explorerKind'] = 'integrated';
   defaults['workbench.editor.customLabels.patterns'] = {};
   defaults['workbench.editor.autoLockGroups'] = {
     terminalEditor: true, 'mainThreadWebview-simpleBrowser.view': true, 'mainThreadWebview-browserPreview': true,

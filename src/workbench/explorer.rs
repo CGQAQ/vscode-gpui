@@ -3,8 +3,13 @@
 use super::*;
 use anyhow::{Context as _, Result, anyhow, ensure};
 use workspace::{operations, transfer};
+mod deletion;
+pub(super) mod naming;
+mod outside;
 mod selection;
+mod settings;
 mod transfers;
+mod watch;
 pub(super) use transfers::Review;
 
 const BIN: &str = if cfg!(windows) {
@@ -23,9 +28,19 @@ pub(super) struct Explorer {
     pub input: Entity<InputState>,
     pub selection: selection::Selection,
     pub clipboard: Option<transfer::Selection>,
+    /// Files of another program that were on the clipboard at that time.
+    passed: Vec<PathBuf>,
     copying: Option<transfers::CopyWork>,
     pub edit: Option<Edit>,
     trashing: Option<PathBuf>,
+    typed: naming::Typed,
+    /// The name was accepted because the keyboard went elsewhere. Stay there.
+    left: bool,
+    /// The file that others are compared with.
+    pub compared: Option<PathBuf>,
+    /// What desktop checks would show in other programs.
+    #[cfg(feature = "smoke")]
+    pub shown: Vec<PathBuf>,
     sequence: u64,
     pending: Option<Pending>,
 }
@@ -46,22 +61,26 @@ struct Operation {
 
 enum Kind {
     Create,
-    Rename { to: PathBuf, stamp: document::Stamp },
-    Delete(document::Stamp),
-    Transfer(Box<transfer::Plan>),
+    Rename {
+        to: PathBuf,
+        stamp: document::Stamp,
+    },
+    Delete(deletion::Deletion),
+    /// The flag opens a file that was copied on its own.
+    Transfer(Box<transfer::Plan>, bool),
 }
 
 impl Operation {
     fn event(&self) -> Value {
         let mut event = json!({"type":"fileOperation", "path":self.path,"folder":self.folder});
         event["operation"] = match &self.kind {
-            Kind::Transfer(plan) => return transfers::event(plan),
+            Kind::Transfer(plan, _) => return transfers::event(plan),
+            Kind::Delete(plan) => return deletion::deleted_event(&plan.items),
             Kind::Create => json!("create"),
             Kind::Rename { to, .. } => {
                 event["newPath"] = json!(to);
                 json!("rename")
             }
-            Kind::Delete(_) => json!("delete"),
         };
         event
     }
@@ -126,8 +145,34 @@ impl Edit {
 impl Explorer {
     pub fn new(window: &mut Window, cx: &mut Context<Workbench>) -> Self {
         let input = cx.new(|cx| InputState::new(window, cx));
-        cx.on_blur(&input.focus_handle(cx), window, |app, _, cx| {
-            if app.explorer.edit.take().is_some() {
+        // The name stays open while another program is in front.
+        cx.on_blur(&input.focus_handle(cx), window, |app, w, cx| {
+            if w.is_window_active() {
+                app.leave_entry(w, cx);
+            }
+        })
+        .detach();
+        // The click that brings the window back can also move the keyboard,
+        // and then no blur is reported.
+        cx.observe_window_activation(window, |_, w, cx| {
+            if !w.is_window_active() {
+                return;
+            }
+            cx.spawn_in(w, async move |this, cx| {
+                let settled = Duration::from_millis(150);
+                cx.background_executor().timer(settled).await;
+                let _ = this.update_in(cx, |app, w, cx| {
+                    let focus = app.explorer.input.focus_handle(cx);
+                    if w.is_window_active() && !focus.is_focused(w) {
+                        app.leave_entry(w, cx);
+                    }
+                });
+            })
+            .detach();
+        })
+        .detach();
+        cx.subscribe(&input, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
                 cx.notify();
             }
         })
@@ -137,13 +182,51 @@ impl Explorer {
             focus: cx.focus_handle(),
             selection: Default::default(),
             clipboard: None,
+            passed: vec![],
             copying: None,
             edit: None,
             trashing: None,
+            typed: Default::default(),
+            left: false,
+            compared: None,
+            #[cfg(feature = "smoke")]
+            shown: vec![],
             sequence: 0,
             pending: None,
         }
     }
+}
+
+/// The key that goes to the same folder of a joined row.
+pub(super) fn compact(command: &str) -> Option<&'static str> {
+    Some(match command {
+        "previousCompressedFolder" => "left",
+        "nextCompressedFolder" => "right",
+        "firstCompressedFolder" => "home",
+        "lastCompressedFolder" => "end",
+        _ => return None,
+    })
+}
+
+/// Keys that work only while Explorer has the keyboard.
+pub(crate) fn keys(
+    os: gpui::OperatingSystem,
+) -> impl Iterator<Item = (&'static str, &'static str)> {
+    use gpui::OperatingSystem::{Mac, Windows};
+    let (mac, windows) = (os == Mac, os == Windows);
+    [
+        ("explorer.rename", "f2", true),
+        ("explorer.trash", "delete", true),
+        ("explorer.trash", "cmd-backspace", mac),
+        ("explorer.delete", "shift-delete", !mac),
+        ("explorer.delete", "cmd-alt-backspace", mac),
+        (file_commands::FIND, "shift-alt-f", true),
+        (file_commands::COPY_PATH, "cmd-alt-c", !windows),
+        (file_commands::COPY_RELATIVE, "cmd-shift-alt-c", !windows),
+        (file_commands::REVEAL, "cmd-alt-r", !windows),
+    ]
+    .into_iter()
+    .filter_map(|(id, keys, wanted)| wanted.then_some((id, keys)))
 }
 
 impl Workbench {
@@ -153,6 +236,12 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(edit) = &self.explorer.edit
+            && command == "explorer.rename"
+            && self.explorer.input.focus_handle(cx).is_focused(w)
+        {
+            return self.cycle_name_part(edit.folder, cx);
+        }
         if !self.side_visible(Sidebar::Explorer) {
             self.show_side(Sidebar::Explorer, w, cx);
         }
@@ -161,53 +250,39 @@ impl Workbench {
             return self.message("info", "Open a folder first.", cx);
         }
         let root = &self.workspace.root;
-        let selected = self
+        let cursor = self
             .explorer
             .selection
             .cursor
             .as_ref()
-            .filter(|path| self.workspace.rows().iter().any(|e| e.path == **path))
-            .unwrap_or(root);
-        let path = selected.clone();
+            .filter(|path| self.workspace.position(path).is_some());
+        let path = cursor.unwrap_or(root).clone();
         match command {
             "explorer.cut" | "explorer.copy" => {
                 self.capture_transfer(command == "explorer.cut", w, cx)
             }
-            "explorer.paste" => {
-                let destination = self.explorer.selection.cursor.as_ref();
-                let row = self
-                    .workspace
-                    .rows()
-                    .iter()
-                    .find(|entry| Some(&entry.path) == destination);
-                let parent = match row {
-                    Some(entry) if entry.is_dir => &entry.path,
-                    Some(entry) => entry.path.parent().unwrap_or(root),
-                    None if !self.workspace.project.multi()
-                        && destination.is_none_or(|p| p == root) =>
-                    {
-                        root
-                    }
-                    None => {
-                        return self.message("info", "Select a destination in Explorer first.", cx);
-                    }
-                };
-                self.paste_into(parent.to_owned(), w, cx);
-            }
+            "explorer.paste" => self.paste_at(&path, w, cx),
             "explorer.selectAll" => {
                 self.expanded = true;
                 self.explorer.selection.all(&self.workspace);
                 w.focus(&self.explorer.focus, cx);
                 cx.notify();
             }
-            "explorer.rename" | "explorer.trash"
-                if self.explorer.selection.multiple()
-                    || !self.explorer.selection.contains(selected) =>
-            {
-                self.message("info", "Select a single file or folder first.", cx)
+            "explorer.cancelCut" => {
+                self.explorer.clipboard = None;
+                cx.notify();
             }
+            id if compact(id).is_some() => {
+                let key = compact(id).unwrap();
+                if let Some(part) = self.explorer.selection.beside(&self.workspace, key) {
+                    self.explorer.selection.single(Some(part));
+                    cx.notify();
+                }
+            }
+            "explorer.trash" => self.delete_selected(true, w, cx),
+            "explorer.delete" => self.delete_selected(false, w, cx),
             "explorer.collapse" => {
-                self.explorer.edit = None;
+                self.end_edit();
                 self.workspace.collapse_all();
                 self.explorer.selection.single(None);
                 w.focus(&self.explorer.focus, cx);
@@ -227,11 +302,8 @@ impl Workbench {
                     cx,
                 );
             }
-            "explorer.rename" if !self.workspace.project.is_root(selected) => {
+            "explorer.rename" if !self.workspace.project.is_root(&path) => {
                 self.edit_entry(path.clone(), path.is_dir(), true, w, cx)
-            }
-            "explorer.trash" if !self.workspace.project.is_root(selected) => {
-                self.ask_trash(path, w, cx)
             }
             _ => self.message("info", "Select a file or folder in Explorer first.", cx),
         }
@@ -249,13 +321,11 @@ impl Workbench {
             return self.message("info", "Finish the pending file operation first.", cx);
         }
         if self.explorer.trashing.is_some() {
-            return self.message(
-                "info",
-                format!("Wait for the move to the {BIN} to finish."),
-                cx,
-            );
+            return self.message("info", "Wait until the selected files are deleted.", cx);
         }
         self.expanded = true;
+        // A joined folder gets a row of its own for its name or first child.
+        self.workspace.keep_apart(folder_of(&path, folder, rename));
         if rename {
             self.workspace.reveal(&path);
         } else {
@@ -267,6 +337,7 @@ impl Workbench {
             rename,
         };
         let Some((ix, _)) = edit.row(&self.workspace) else {
+            self.workspace.keep_apart(None);
             return self.message("error", "The selected item is no longer in Explorer.", cx);
         };
         let value = if rename {
@@ -281,6 +352,7 @@ impl Workbench {
                 .file_stem()
                 .map_or(value.len(), |stem| stem.len())
         };
+        self.explorer.left = false;
         self.explorer.edit = Some(edit);
         self.explorer.input.update(cx, |input, cx| {
             input.set_value(value, w, cx);
@@ -306,7 +378,7 @@ impl Workbench {
         {
             match key {
                 "escape" => {
-                    self.explorer.edit = None;
+                    self.end_edit();
                     w.focus(&self.explorer.focus, cx);
                 }
                 "enter" => {
@@ -337,11 +409,33 @@ impl Workbench {
                 return true;
             }
         }
+        let cursor = self.explorer.selection.cursor.clone();
+        if !mods.modified()
+            && let Some(part) = self.explorer.selection.beside(&self.workspace, key)
+        {
+            self.explorer.selection.single(Some(part));
+            return true;
+        }
+        let mac = cfg!(target_os = "macos");
+        if mac && key == "enter" && !mods.modified() {
+            self.explorer_command("explorer.rename", w, cx);
+            return true;
+        }
+        let key = match key {
+            "down" if mac && mods.platform => "enter",
+            key => key,
+        };
         let rows = self.workspace.rows();
-        let current = rows
-            .iter()
-            .position(|row| Some(&row.path) == self.explorer.selection.cursor.as_ref());
+        let current = cursor.and_then(|path| self.workspace.position(&path));
         match key {
+            "enter" if mods.control => {
+                if let Some(row) = current.map(|ix| &rows[ix])
+                    && !row.is_dir
+                {
+                    let path = row.path.clone();
+                    self.open_to_side(&path, w, cx);
+                }
+            }
             "escape" if self.explorer.copying.is_some() || self.explorer.pending.is_some() => {
                 self.explorer.cancel_pending();
                 self.message("info", "File operation canceled.", cx);
@@ -380,7 +474,7 @@ impl Workbench {
                     match key {
                         "up" => next = Some(i.saturating_sub(1)),
                         "down" if i + 1 < rows.len() => next = Some(i + 1),
-                        "right" | "left" if row.is_dir && (key == "right") != row.expanded => {
+                        "right" | "left" if row.branch() && (key == "right") != row.expanded => {
                             self.workspace.toggle(&path)
                         }
                         "right"
@@ -389,11 +483,7 @@ impl Workbench {
                         {
                             next = Some(i + 1)
                         }
-                        "left" => {
-                            next = rows
-                                .iter()
-                                .position(|e| Some(e.path.as_path()) == path.parent())
-                        }
+                        "left" => next = self.workspace.parent(i),
                         "enter" | "space" if row.is_dir => self.workspace.toggle(&path),
                         "space" => {
                             self.preview_file(&path, None, w, cx);
@@ -424,9 +514,18 @@ impl Workbench {
                     self.explorer.selection.single(None);
                 }
             }
-            _ => return false,
+            _ => return self.type_to_row(event, cx),
         }
         true
+    }
+
+    /// Close the name field. Joined folders come together again.
+    fn end_edit(&mut self) -> bool {
+        let open = self.explorer.edit.take().is_some();
+        if open {
+            self.workspace.keep_apart(None);
+        }
+        open
     }
 
     fn finish_entry(
@@ -436,15 +535,17 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
-        operations::validate_name(value)?;
+        let (names, folder) = naming::parts(value, edit.folder)?;
+        let relative: PathBuf = names.iter().collect();
         let operation = if edit.rename {
-            if edit.path.file_name() == Some(value.as_ref()) {
-                self.explorer.edit = None;
-                w.focus(&self.explorer.focus, cx);
+            if edit.path.file_name() == Some(relative.as_ref()) {
+                if self.end_edit() {
+                    w.focus(&self.explorer.focus, cx);
+                }
                 return Ok(());
             }
             let stamp = document::Stamp::read(&edit.path).context("Source no longer exists")?;
-            let to = edit.path.with_file_name(value);
+            let to = edit.path.with_file_name(relative);
             Operation {
                 path: edit.path,
                 folder: edit.folder,
@@ -452,8 +553,8 @@ impl Workbench {
             }
         } else {
             Operation {
-                path: edit.path.join(value),
-                folder: edit.folder,
+                path: edit.path.join(relative),
+                folder,
                 kind: Kind::Create,
             }
         };
@@ -488,7 +589,8 @@ impl Workbench {
         );
         let path = &op.path;
         let destination = match &op.kind {
-            Kind::Transfer(plan) => return self.validate_transfer(plan),
+            Kind::Transfer(plan, _) => return self.validate_transfer(plan),
+            Kind::Delete(plan) => return self.validate_deletion(plan),
             Kind::Create => path,
             Kind::Rename { to, stamp } => {
                 self.check_entry(path, false)?;
@@ -497,14 +599,6 @@ impl Workbench {
                     "Source changed during rename"
                 );
                 to
-            }
-            Kind::Delete(stamp) => {
-                self.check_entry(path, true)?;
-                ensure!(
-                    document::Stamp::read(path) == Some(*stamp),
-                    "Selected item changed"
-                );
-                return Ok(());
             }
         };
         ensure!(
@@ -534,7 +628,7 @@ impl Workbench {
         if self.host.is_none() {
             return self.commit_file_operation(operation, Vec::new(), w, cx);
         }
-        if self.explorer.edit.take().is_some() {
+        if self.end_edit() {
             w.focus(&self.explorer.focus, cx);
         }
         self.explorer.sequence += 1;
@@ -606,8 +700,8 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
-        if let Kind::Transfer(plan) = op.kind {
-            return self.start_transfer(plan, changes, w, cx);
+        if let Kind::Transfer(plan, open) = op.kind {
+            return self.start_transfer(plan, open, changes, w, cx);
         }
         let path = &op.path;
         let root = &self
@@ -625,15 +719,14 @@ impl Workbench {
         let mut staged = self
             .stage_changes(changes, None, cx)
             .map_err(|error| anyhow!("{error}. File operation canceled."))?;
+        if let Kind::Delete(plan) = op.kind {
+            let edits = staged.into_iter().map(|(change, _)| change).collect();
+            return self.run_deletion(plan, edits, w, cx);
+        }
         let new = match &op.kind {
-            Kind::Transfer(_) => unreachable!(),
+            Kind::Transfer(..) | Kind::Delete(_) => unreachable!(),
             Kind::Create => {
-                operations::create(
-                    root,
-                    path.parent().context("Missing parent")?,
-                    &name(path),
-                    op.folder,
-                )?;
+                operations::create_path(root, path, op.folder)?;
                 self.workspace.refresh();
                 self.workspace.reveal(path);
                 path.clone()
@@ -644,7 +737,7 @@ impl Workbench {
                     document::Stamp::read(path) == Some(*stamp),
                     "Source changed during rename"
                 );
-                let new = operations::rename(root, path, &name(to))?;
+                let new = operations::rename_path(root, path, to)?;
                 self.finish_history_moves(history);
                 self.remap_entry(path, Some(&new), w, cx);
                 for (change, _) in &mut staged {
@@ -654,62 +747,20 @@ impl Workbench {
                 }
                 new
             }
-            Kind::Delete(stamp) => {
-                ensure!(
-                    !staged.iter().any(|(c, _)| c.path.starts_with(path)),
-                    "Cannot edit a deleted file"
-                );
-                let stamp = *stamp;
-                let root = root.clone();
-                let snapshot = self.deleted_snapshot(path, stamp);
-                self.explorer.trashing = Some(path.clone());
-                let target = path.clone();
-                cx.spawn_in(w, async move |this, cx| {
-                    let result = cx
-                        .background_spawn(async move {
-                            ensure!(
-                                document::Stamp::read(&target) == Some(stamp),
-                                "The selected item changed. Check it and try again."
-                            );
-                            operations::trash(&root, &target)
-                        })
-                        .await;
-                    let _ = this.update_in(cx, |app, w, cx| {
-                        app.explorer.trashing = None;
-                        if let Err(err) = result {
-                            return app.message("error", err.to_string(), cx);
-                        }
-                        app.history_deleted(&op.path, snapshot);
-                        app.remap_entry(&op.path, None, w, cx);
-                        // The system Trash operation was asynchronous. Never
-                        // overwrite typing that landed while it was running.
-                        let changes = staged.into_iter().map(|(c, _)| c).collect();
-                        if app.trust.trusted && !app.workspace_edit(changes, w, cx) {
-                            app.message(
-                                "warn",
-                                "Files changed during deletion. Additional edits were skipped.",
-                                cx,
-                            );
-                        }
-                        app.send(op.event());
-                        app.explorer.selection.single(None);
-                        app.refresh_git(cx);
-                        cx.notify();
-                    });
-                })
-                .detach();
-                return Ok(());
-            }
         };
         self.apply_changes(staged, w, cx);
         self.send(op.event());
-        self.explorer.edit = None;
+        self.end_edit();
+        let left = std::mem::take(&mut self.explorer.left);
         self.explorer.selection.single(Some(new.clone()));
         if matches!(op.kind, Kind::Create) && !op.folder {
             self.open_file(&new, None, w, cx);
         } else {
-            w.focus(&self.explorer.focus, cx);
-            if let Some(ix) = self.workspace.rows().iter().position(|e| e.path == new) {
+            if !left {
+                w.focus(&self.explorer.focus, cx);
+            }
+            self.workspace.reveal(&new);
+            if let Some(ix) = self.workspace.position(&new) {
                 self.tree_scroll.scroll_to_item(ix, ScrollStrategy::Nearest);
             }
         }
@@ -729,7 +780,7 @@ impl Workbench {
         Ok(())
     }
 
-    pub(super) fn check_entry(&self, path: &Path, trash: bool) -> Result<()> {
+    pub(super) fn check_entry(&self, path: &Path, delete: bool) -> Result<()> {
         ensure!(
             self.workspace.project.folder(path).is_some()
                 && !self
@@ -741,8 +792,8 @@ impl Workbench {
             "Select an item inside this workspace."
         );
         ensure!(
-            !trash || !path.is_symlink(),
-            "Use {} to move symbolic links to the {BIN}.",
+            !delete || !path.is_symlink(),
+            "Use {} to delete symbolic links.",
             if cfg!(windows) {
                 "File Explorer"
             } else {
@@ -751,13 +802,14 @@ impl Workbench {
         );
         for tab in &self.tabs {
             if entry_path(tab).is_some_and(|p| p.starts_with(path)) {
+                let text = matches!(tab, Tab::Doc(_));
                 ensure!(
-                    !trash || !tab.dirty(),
-                    "Save or close {} before moving it to the {BIN}.",
+                    !delete || text || !tab.dirty(),
+                    "Save or close {} before deleting it.",
                     tab.title()
                 );
                 ensure!(
-                    matches!(tab, Tab::Doc(_)),
+                    delete || text,
                     "Close {} before changing its path.",
                     tab.title()
                 );
@@ -765,47 +817,10 @@ impl Workbench {
         }
         Ok(())
     }
+}
 
-    pub(super) fn ask_trash(&mut self, path: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
-        if self.explorer.busy() {
-            return;
-        }
-        if let Err(err) = self.check_entry(&path, true) {
-            return self.message("warn", err.to_string(), cx);
-        }
-        let Some(stamp) = document::Stamp::read(&path) else {
-            return self.message("error", "The selected item is no longer available.", cx);
-        };
-        let folder = path.is_dir();
-        let detail = if folder {
-            "This includes all files and folders inside it.".to_owned()
-        } else {
-            format!("You can restore this file from the {BIN}.")
-        };
-        let prompt = w.prompt(
-            PromptLevel::Warning,
-            &format!("Move “{}” to the {BIN}?", name(&path)),
-            Some(&detail),
-            &[MOVE_TO_TRASH, "Cancel"],
-            cx,
-        );
-        cx.spawn_in(w, async move |this, cx| {
-            if !matches!(prompt.await, Ok(0)) {
-                return;
-            }
-            let _ = this.update_in(cx, |app, w, cx| {
-                let op = Operation {
-                    path,
-                    folder,
-                    kind: Kind::Delete(stamp),
-                };
-                if let Err(error) = app.begin_file_operation(op, w, cx) {
-                    app.message("warn", error.to_string(), cx);
-                }
-            });
-        })
-        .detach();
-    }
+fn folder_of(path: &Path, folder: bool, rename: bool) -> Option<PathBuf> {
+    (folder || !rename).then(|| path.to_owned())
 }
 
 fn entry_path(tab: &Tab) -> Option<&Path> {
@@ -893,8 +908,10 @@ impl Workbench {
                 .iter()
                 .enumerate()
                 .filter_map(|(ix, tab)| {
-                    let Tab::Doc(doc) = &self.tabs[self.model_index(ix)?] else {
-                        return None;
+                    let Some(Tab::Doc(doc)) = self.model_index(ix).map(|ix| &self.tabs[ix]) else {
+                        // Images, custom editors and notebooks close as well.
+                        let gone = entry_path(tab).is_some_and(|path| path.starts_with(old));
+                        return (gone && !tab.dirty()).then(|| tab.tab_id());
                     };
                     if !doc.path.as_ref()?.starts_with(old) || doc.dirty() {
                         return None;

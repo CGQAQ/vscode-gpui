@@ -257,7 +257,21 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Err(e) = self.launch_shell(index, destination, None, window, cx) {
+        if let Err(e) = self.launch_shell(index, destination, None, None, window, cx) {
+            self.message("error", format!("Could not start terminal. {e}"), cx);
+        }
+    }
+
+    /// A shell that starts in any folder. Its workspace folder has the say
+    /// about the profile and the environment.
+    pub(super) fn shell_at(&mut self, folder: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        let project = &self.workspace.project;
+        let root = project.folder(folder).map(|root| root.path.clone());
+        let index = root
+            .and_then(|root| project.folders.iter().position(|f| f.path == root))
+            .unwrap_or(0);
+        let target = Destination::Panel(None);
+        if let Err(e) = self.launch_shell(index, target, None, Some(folder), window, cx) {
             self.message("error", format!("Could not start terminal. {e}"), cx);
         }
     }

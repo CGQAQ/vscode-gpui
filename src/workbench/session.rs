@@ -126,6 +126,8 @@ struct Snapshot {
     exception_settings: Vec<host::debug::ExceptionSetting>,
     #[serde(default)]
     closed_editors: reopen::History,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    explorer: Option<workspace::tree::Memory>,
     sidebar: bool,
     primary_width: f32,
     #[serde(default)]
@@ -551,6 +553,7 @@ impl Workbench {
                 .iter()
                 .map(|watch| watch.name.clone())
                 .collect(),
+            explorer: Some(self.workspace.memory()),
             sidebar: self.zen.before.map_or(self.sidebar_visible, |s| s.sidebar),
             primary_width: self.sidebar_width,
             centered: centered::Mode {
@@ -640,6 +643,11 @@ impl Workbench {
         self.debug.restore_data(state.data_breakpoints);
         self.debug.exception_settings = state.exception_settings;
         self.closed_editors = state.closed_editors;
+        if let Some(memory) = state.explorer {
+            let key = "explorer.expandSingleFolderWorkspaces";
+            let open_only = self.settings.get(key, "") != false;
+            self.workspace.recall(memory, open_only);
+        }
         self.sidebar_visible = state.sidebar;
         self.centered = state.centered;
         self.frame.restore_zoom(state.zoom);
@@ -1677,6 +1685,7 @@ mod tests {
             data_breakpoints: vec![],
             exception_settings: vec![],
             closed_editors: Default::default(),
+            explorer: None,
             sidebar: true,
             primary_width: 280.,
             centered: Default::default(),

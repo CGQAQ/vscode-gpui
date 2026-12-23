@@ -134,6 +134,7 @@ impl CopyJob<'_> {
             path: path.to_owned(),
             stamp,
             folder: meta.is_dir(),
+            outside: false,
         });
         if meta.is_dir() {
             operations::private_folder(

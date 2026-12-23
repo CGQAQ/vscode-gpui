@@ -2,6 +2,8 @@
 //! Run via cargo run --features smoke -- --smoke-test from the project root.
 use super::*;
 use futures_util::FutureExt as _;
+#[path = "smoke/answers.rs"]
+pub(super) mod answers;
 #[cfg(any(target_os = "macos", windows))]
 #[path = "smoke/claude.rs"]
 mod claude;
@@ -274,6 +276,10 @@ pub(crate) fn run(cx: &mut App) {
     }
     if std::env::var_os("CODE_GPUI_EXPLORER_SELECTION_PROBE").is_some() {
         let launch = explorer_selection::launch(&root, &file);
+        return open_probe(project, root, file, launch, cx);
+    }
+    if std::env::var_os("CODE_GPUI_EXPLORER_FILES_PROBE").is_some() {
+        let launch = explorer_files::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
     if std::env::var_os("CODE_GPUI_EDITOR_NAVIGATION_PROBE").is_some() {
@@ -1233,6 +1239,8 @@ mod editor_commands_probe;
 mod editor_navigation;
 #[path = "smoke/excludes.rs"]
 mod excludes_probe;
+#[path = "smoke/explorer_files.rs"]
+mod explorer_files;
 #[path = "smoke/explorer_selection.rs"]
 mod explorer_selection;
 #[path = "smoke/extension_profiles.rs"]
@@ -1734,6 +1742,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_EXPLORER_SELECTION_PROBE").is_some() {
         explorer_selection::exercise(&view, cx, &root, draw, key, modified_click, drag).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_EXPLORER_FILES_PROBE").is_some() {
+        explorer_files::exercise(&view, cx, &root, draw, key, modified_click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_EDITOR_NAVIGATION_PROBE").is_some() {
@@ -9674,22 +9686,30 @@ async fn exercise(
     );
     assert!(!root.join("draft").exists());
     assert_eq!(fs::read_to_string(root.join("work/brief")).unwrap(), "");
-    #[cfg(windows)]
-    {
-        key(cx, "delete");
-        wait_for!(|a: &Workbench, _: &App| a
-            .output
-            .iter()
-            .any(|s| s.contains("Save or close brief before moving it to the Recycle Bin")));
-        assert!(root.join("work/brief").is_file());
-    }
-    action(cx, menus::ExplorerAction::Trash(root.join("work")));
-    wait_for!(|a: &Workbench, _: &App| a
-        .output
-        .iter()
-        .filter(|s| s.contains("Save or close brief"))
-        .count()
-        == 1 + usize::from(cfg!(windows)));
+    cx.update(answers::install);
+    cx.update(|cx| {
+        let question = "“brief” has unsaved changes. Delete it anyway?";
+        answers::expect(cx, question, "Cancel");
+    });
+    key(
+        cx,
+        if cfg!(target_os = "macos") {
+            "cmd-backspace"
+        } else {
+            "delete"
+        },
+    );
+    wait_for!(|_: &Workbench, cx: &App| answers::done(cx));
+    cx.update(|cx| {
+        let question = "Delete “work” with unsaved changes in 1 file?";
+        answers::expect(cx, question, "Cancel");
+    });
+    view.downgrade()
+        .update_in(cx, |app, w, cx| app.ask_trash(root.join("work"), w, cx))
+        .unwrap();
+    wait_for!(|_: &Workbench, cx: &App| answers::done(cx));
+    assert!(root.join("work/brief").is_file());
+    cx.update(|cx| cx.reset_prompt_builder());
     key(cx, "escape");
     key(cx, "cmd-1");
     key(cx, "cmd-z");

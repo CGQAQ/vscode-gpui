@@ -538,6 +538,20 @@ pub(in crate::workbench) fn alias(id: &str) -> Option<&'static str> {
         "workbench.action.navigateForward" => "forward",
         "workbench.action.gotoLine" => "line",
         "workbench.view.explorer" => "explorer",
+        "workbench.explorer.fileView.focus" => file_commands::FOCUS,
+        "explorer.newFile" | "workbench.files.action.createFileFromExplorer" => "explorer.file",
+        "explorer.newFolder" | "workbench.files.action.createFolderFromExplorer" => {
+            "explorer.folder"
+        }
+        "workbench.files.action.collapseExplorerFolders" => "explorer.collapse",
+        "workbench.files.action.refreshFilesExplorer" => "refresh",
+        "filesExplorer.cut" => "explorer.cut",
+        "filesExplorer.copy" => "explorer.copy",
+        "filesExplorer.paste" => "explorer.paste",
+        "filesExplorer.cancelCut" => "explorer.cancelCut",
+        "renameFile" => "explorer.rename",
+        "moveFileToTrash" => "explorer.trash",
+        "deleteFile" => "explorer.delete",
         "workbench.view.scm" => "scm",
         "workbench.view.search" => "search",
         "workbench.view.extensions" => "extensions",

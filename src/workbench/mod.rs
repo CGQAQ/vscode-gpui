@@ -30,7 +30,8 @@ mod editor_switch;
 mod editor_walk;
 mod encoding;
 mod eol;
-mod explorer;
+pub(crate) mod explorer;
+mod file_commands;
 mod file_decorations;
 mod file_icons;
 mod files;
@@ -859,6 +860,89 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     ("explorer.collapse", "Explorer: Collapse Folders", ""),
     ("refresh", "File: Refresh Explorer", ""),
+    ("explorer.delete", "Explorer: Delete Permanently", ""),
+    ("explorer.cancelCut", "Explorer: Cancel Cut", ""),
+    (
+        "previousCompressedFolder",
+        "Explorer: Previous Compact Folder",
+        "",
+    ),
+    ("nextCompressedFolder", "Explorer: Next Compact Folder", ""),
+    (
+        "firstCompressedFolder",
+        "Explorer: First Compact Folder",
+        "",
+    ),
+    ("lastCompressedFolder", "Explorer: Last Compact Folder", ""),
+    (
+        file_commands::COPY_PATH,
+        "File: Copy Path of Active File",
+        file_commands::COPY_PATH_KEY,
+    ),
+    (
+        file_commands::COPY_RELATIVE,
+        "File: Copy Relative Path of Active File",
+        file_commands::COPY_RELATIVE_KEY,
+    ),
+    (
+        file_commands::COPY_ACTIVE,
+        "File: Copy Path of Active File",
+        "cmd-k p",
+    ),
+    (
+        file_commands::REVEAL,
+        file_commands::REVEAL_COMMAND,
+        file_commands::REVEAL_KEY,
+    ),
+    (
+        file_commands::REVEAL_ACTIVE,
+        file_commands::REVEAL_COMMAND,
+        "cmd-k r",
+    ),
+    (file_commands::SHOW, "File: Reveal in Explorer View", ""),
+    (
+        file_commands::SHOW_ACTIVE,
+        "File: Reveal Active File in Explorer View",
+        "",
+    ),
+    (file_commands::FOCUS, "File: Focus on Files Explorer", ""),
+    (file_commands::SELECT, "File: Select for Compare", ""),
+    (file_commands::COMPARE, "File: Compare with Selected", ""),
+    (file_commands::COMPARE_BOTH, "File: Compare Selected", ""),
+    (
+        file_commands::COMPARE_WITH,
+        "File: Compare Active File With…",
+        "",
+    ),
+    (
+        file_commands::SHELL,
+        "File: Open in Integrated Terminal",
+        "",
+    ),
+    (
+        file_commands::TERMINAL,
+        "File: Open in External Terminal",
+        "",
+    ),
+    (
+        file_commands::CONSOLE,
+        "Terminal: Open New External Terminal",
+        file_commands::CONSOLE_KEY,
+    ),
+    (file_commands::FIND, "Search: Find in Folder…", ""),
+    (
+        file_commands::NEW_WINDOW,
+        "File: Open Active Editor in New Empty Workspace",
+        "cmd-k o",
+    ),
+    (file_commands::OPEN_WITH, "File: Open With…", ""),
+    (file_commands::TO_SIDE, "File: Open to the Side", ""),
+    (file_commands::OPEN_FOCUS, "File: Open and Focus Editor", ""),
+    (
+        file_commands::OPEN_KEEP,
+        "File: Open and Stay in Explorer",
+        "",
+    ),
     ("files.openTimeline", "Timeline: Show Active File", ""),
     (
         "timeline.showWorkspaceTimeline",
@@ -2528,6 +2612,7 @@ impl Workbench {
         this.init_trust(window, cx);
         this.watch_settings(window, cx);
         this.watch_files(window, cx);
+        this.watch_explorer(cx);
         this.watch_git(cx);
         this.refresh_git(cx);
         if !this.disable_extensions {
@@ -2875,7 +2960,10 @@ impl Workbench {
             "next" | "previous" => self.open_beside(cmd.0 == "next", window, cx),
             id if navigation::handles(id) => self.navigate(id, window, cx),
             id if frame::handles(id) => self.frame_command(id, window, cx),
-            id if id.starts_with("explorer.") => self.explorer_command(id, window, cx),
+            id if file_commands::handles(id) => self.file_command(id, None, window, cx),
+            id if id.starts_with("explorer.") || explorer::compact(id).is_some() => {
+                self.explorer_command(id, window, cx)
+            }
             "explorer" => self.show_side(Sidebar::Explorer, window, cx),
             "workbench.view.testing" => self.show_side(Sidebar::Testing, window, cx),
             "testing.runAll"

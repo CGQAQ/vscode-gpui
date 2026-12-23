@@ -1,6 +1,8 @@
 //! Workspace-local Explorer transfers. Capture the selected objects at Cut/Copy,
 //! reserve names without writing anything, then publish with exclusive renames.
+mod naming;
 mod staging;
+pub use naming::Naming;
 pub use staging::Staged;
 #[cfg(test)]
 mod tests;
@@ -28,6 +30,8 @@ struct Source {
     root: PathBuf,
     stamp: Stamp,
     folder: bool,
+    /// Copied from another program. The root is only its parent folder.
+    outside: bool,
 }
 
 #[derive(Clone)]
@@ -64,7 +68,21 @@ fn root_for<'a>(project: &'a Project, path: &Path) -> Result<&'a Path> {
 }
 
 impl Source {
+    fn read(root: &Path, path: &Path, outside: bool) -> Result<Self> {
+        let meta = inspect(root, path)?;
+        Ok(Self {
+            path: path.to_owned(),
+            root: root.to_owned(),
+            stamp: Stamp::new(&meta).context("Missing source timestamp")?,
+            folder: meta.is_dir(),
+            outside,
+        })
+    }
+
     fn check(&self, project: &Project) -> Result<()> {
+        if self.outside {
+            return self.verify();
+        }
         ensure!(
             root_for(project, &self.path)? == self.root
                 && !project
@@ -104,14 +122,7 @@ impl Selection {
                 sources.len() < 128,
                 "Choose up to 128 files or folders at a time"
             );
-            let root = root_for(project, path)?;
-            let meta = inspect(root, path)?;
-            let source = Source {
-                path: path.clone(),
-                root: root.to_owned(),
-                stamp: Stamp::new(&meta).context("Missing source timestamp")?,
-                folder: meta.is_dir(),
-            };
+            let source = Source::read(root_for(project, path)?, path, false)?;
             source.check(project)?;
             sources.push(source);
         }
@@ -122,11 +133,38 @@ impl Selection {
         Ok(Self { action, sources })
     }
 
+    /// Files that another program put on the clipboard or dropped here.
+    pub fn outside(project: &Project, paths: &[PathBuf]) -> Result<Self> {
+        ensure!(
+            (1..=128).contains(&paths.len()),
+            "Choose up to 128 files or folders at a time"
+        );
+        let sources = paths
+            .iter()
+            .map(|path| {
+                let path = canonicalize(path)?;
+                if project.folder(&path).is_some() && !project.is_root(&path) {
+                    return Source::read(root_for(project, &path)?, &path, false);
+                }
+                let parent = path.parent().context("Cannot copy a whole drive")?;
+                Source::read(parent, &path, true)
+            })
+            .collect::<Result<_>>()?;
+        Ok(Self {
+            action: Action::Copy,
+            sources,
+        })
+    }
+
+    pub fn holds(&self, path: &Path) -> bool {
+        self.sources.iter().any(|source| source.path == path)
+    }
+
     pub fn cut(&self, path: &Path) -> bool {
         self.action == Action::Move && self.sources.iter().any(|source| source.path == path)
     }
 
-    pub fn plan(&self, project: &Project, folder: &Path) -> Result<Plan> {
+    pub fn plan(&self, project: &Project, folder: &Path, naming: Naming) -> Result<Plan> {
         let target_root = root_for(project, folder)?.to_owned();
         let parent = inspect(&target_root, folder)?;
         ensure!(parent.is_dir(), "Choose a destination folder");
@@ -147,11 +185,17 @@ impl Selection {
                 .context("Missing file name")?
                 .to_str()
                 .context("Invalid file name")?;
-            let (to, conflict) = reserve(folder, name, source.folder, &mut reserved)?;
+            // A copy of a file cannot take the place of that file.
+            let naming = match naming {
+                Naming::Replace if folder.join(name) == source.path => Naming::Simple,
+                naming => naming,
+            };
+            let place = reserve(folder, name, source.folder, naming, &mut reserved)?;
             entries.push(Item {
                 source: source.clone(),
-                to,
-                conflict,
+                conflict: place.replaces.is_some() || place.renamed,
+                replaces: place.replaces,
+                to: place.to,
                 skip: false,
             });
         }
@@ -200,32 +244,39 @@ fn available(path: &Path) -> Result<bool> {
     }
 }
 
+struct Place {
+    to: PathBuf,
+    renamed: bool,
+    replaces: Option<Stamp>,
+}
+
 fn reserve(
     folder: &Path,
     name: &str,
     directory: bool,
+    naming: Naming,
     reserved: &mut HashSet<String>,
-) -> Result<(PathBuf, bool)> {
-    let (stem, suffix) = if !directory
-        && let Some((stem, ext)) = name.rsplit_once('.')
-        && !stem.is_empty()
-    {
-        (stem, format!(".{ext}"))
-    } else {
-        (name, String::new())
-    };
+) -> Result<Place> {
+    let mut candidate = name.to_owned();
     for n in 0..=999 {
-        let candidate = match n {
-            0 => name.to_owned(),
-            1 => format!("{stem} copy{suffix}"),
-            _ => format!("{stem} copy {n}{suffix}"),
-        };
         let key = candidate.to_lowercase();
-        if !reserved.contains(&key) && available(&folder.join(&candidate))? {
+        let to = folder.join(&candidate);
+        let free = !reserved.contains(&key);
+        let stamp = if free && !available(&to)? && naming == Naming::Replace {
+            Some(Stamp::read(&to).context("Missing timestamp")?)
+        } else {
+            None
+        };
+        if free && (stamp.is_some() || available(&to)?) {
             operations::validate_name(&candidate)?;
             reserved.insert(key);
-            return Ok((folder.join(candidate), n > 0));
+            return Ok(Place {
+                to,
+                renamed: n > 0,
+                replaces: stamp,
+            });
         }
+        candidate = naming::increment(&candidate, directory, naming);
     }
     bail!("No free name for {name}. Rename it first.")
 }
@@ -235,6 +286,8 @@ pub struct Item {
     source: Source,
     pub to: PathBuf,
     pub conflict: bool,
+    /// The file or folder that has this name now, if it has to go.
+    replaces: Option<Stamp>,
     pub skip: bool,
 }
 
@@ -245,6 +298,34 @@ impl Item {
 
     pub fn folder(&self) -> bool {
         self.source.folder
+    }
+
+    pub fn replaces(&self) -> bool {
+        self.replaces.is_some()
+    }
+}
+
+/// A replaced file under a temporary name, until it is in the trash.
+pub struct Replaced {
+    root: PathBuf,
+    path: PathBuf,
+    to: PathBuf,
+    stamp: Stamp,
+}
+
+impl Replaced {
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn trash(&self) -> Result<()> {
+        check_stamp(&self.root, &self.path, self.stamp)?;
+        operations::trash(&self.root, &self.path)
+    }
+
+    fn restore(&self) -> Result<()> {
+        check_stamp(&self.root, &self.path, self.stamp)?;
+        operations::move_file(&self.root, &self.path, &self.to)
     }
 }
 
@@ -274,7 +355,12 @@ impl Plan {
                         .file
                         .as_ref()
                         .is_some_and(|file| file.starts_with(&item.to))
-                    && available(&item.to)?,
+                    && !project.folders.iter().any(|f| f.path.starts_with(&item.to))
+                    && !item.source.path.starts_with(&item.to)
+                    && match item.replaces {
+                        Some(stamp) => Stamp::read(&item.to) == Some(stamp),
+                        None => available(&item.to)?,
+                    },
                 "Destination changed during review: {}",
                 item.to.display()
             );
@@ -289,7 +375,8 @@ impl Plan {
 
     // No background work or user callbacks between the final preflight and
     // publishing. A race at the nth move rolls back earlier ones exclusively.
-    pub fn commit(&self, project: &Project, copies: Option<Staged>) -> Result<()> {
+    // Replaced files keep a temporary name until the caller discards them.
+    pub fn commit(&self, project: &Project, copies: Option<Staged>) -> Result<Vec<Replaced>> {
         self.validate(project)?;
         ensure!(
             copies.as_ref().map(|c| c.top.len())
@@ -297,6 +384,7 @@ impl Plan {
             "Invalid staging state"
         );
         let mut completed: Vec<(&Path, &Path, &Path, Stamp)> = Vec::new();
+        let mut replaced: Vec<Replaced> = Vec::new();
         for (index, item) in self.entries.iter().enumerate() {
             let (root, from, stamp) = match &copies {
                 Some(staged) => {
@@ -307,6 +395,17 @@ impl Plan {
             };
             let result = (|| -> Result<()> {
                 check_stamp(root, from, stamp)?;
+                if let Some(stamp) = item.replaces {
+                    let path = super::resource::sibling(&item.to)?;
+                    check_stamp(&self.target_root, &item.to, stamp)?;
+                    operations::move_file(&self.target_root, &item.to, &path)?;
+                    replaced.push(Replaced {
+                        root: self.target_root.clone(),
+                        path,
+                        to: item.to.clone(),
+                        stamp,
+                    });
+                }
                 operations::move_between(root, from, &self.target_root, &item.to).with_context(
                     || {
                         let hint = if self.action == Action::Move {
@@ -334,6 +433,11 @@ impl Plan {
                         failures.push(to.display().to_string());
                     }
                 }
+                for old in replaced.iter().rev() {
+                    if old.restore().is_err() {
+                        failures.push(old.path.display().to_string());
+                    }
+                }
                 if !failures.is_empty() {
                     bail!(
                         "{error:#}. Rollback could not restore these items. Check {}",
@@ -346,7 +450,7 @@ impl Plan {
         if let Some(mut copies) = copies {
             copies.published();
         }
-        Ok(())
+        Ok(replaced)
     }
 }
 

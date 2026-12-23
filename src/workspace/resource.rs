@@ -81,7 +81,7 @@ struct Move {
     permissions: Option<fs::Permissions>,
 }
 
-fn sibling(path: &Path) -> Result<PathBuf> {
+pub(super) fn sibling(path: &Path) -> Result<PathBuf> {
     let mut id = [0u8; 16];
     SystemRandom::new()
         .fill(&mut id)

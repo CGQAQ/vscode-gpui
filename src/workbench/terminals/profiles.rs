@@ -222,10 +222,10 @@ impl Menu {
                 app.pick(Picker::TerminalProfile(Box::new(self)), w, cx);
             }
             Target::Open(choice) => {
-                app.launch_shell(0, Destination::Panel(None), Some(choice), w, cx)?
+                app.launch_shell(0, Destination::Panel(None), Some(choice), None, w, cx)?
             }
             Target::Folder(folder, choice) => {
-                app.launch_shell(folder, Destination::Panel(None), Some(choice), w, cx)?
+                app.launch_shell(folder, Destination::Panel(None), Some(choice), None, w, cx)?
             }
         }
         Ok(())
@@ -278,6 +278,7 @@ impl Workbench {
         index: usize,
         destination: Destination,
         choice: Option<Selection>,
+        start: Option<&Path>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
@@ -287,15 +288,21 @@ impl Workbench {
             .shell_folder(index)
             .context("Folder unavailable.")?;
         let (selected, command) = self.resolve_shell(&folder.path, choice, cx)?;
-        let terminal = Terminal::open(&folder.path, command, window, cx)
+        let start = start.filter(|start| *start != folder.path);
+        let terminal = Terminal::open(start.unwrap_or(&folder.path), command, window, cx)
             .context("The shell could not be started.")?;
         self.configure_terminal(&terminal, cx);
-        let named = !folder.name.is_empty() && self.workspace.project.multi();
-        let name = match (&selected.name, named) {
-            (Some(name), true) => format!("{name} · {}", folder.name),
-            (Some(name), false) => name.clone(),
-            (None, true) => folder.name,
-            (None, false) => "Shell".into(),
+        let multi = self.workspace.project.multi();
+        let place = match start {
+            Some(start) => super::name(start),
+            None if multi => folder.name,
+            None => String::new(),
+        };
+        let name = match (&selected.name, place.is_empty()) {
+            (Some(name), false) => format!("{name} · {place}"),
+            (Some(name), true) => name.clone(),
+            (None, false) => place,
+            (None, true) => "Shell".into(),
         };
         let id = Id::Shell(terminal.entity_id().as_u64());
         let root = folder.path.clone();

@@ -351,8 +351,11 @@ fn multi_root_history_respects_collisions_copies_and_cancellation() -> Result<()
     fs::write(&source, "source")?;
     store.record(&source, &[(Event::Saved, "source")])?;
     let paths = std::slice::from_ref(&source);
-    let copy =
-        Selection::capture(&store.project, Action::Copy, paths)?.plan(&store.project, &second)?;
+    let copy = Selection::capture(&store.project, Action::Copy, paths)?.plan(
+        &store.project,
+        &second,
+        Default::default(),
+    )?;
     let copied = copy.entries[0].to.clone();
     let prior = store.list()?;
     let canceled = store.plan_moves(&[(&source, &copied)], |_| true)?;
@@ -362,8 +365,11 @@ fn multi_root_history_respects_collisions_copies_and_cancellation() -> Result<()
     copy.commit(&store.project, Some(staged))?;
     assert_eq!(store.list()?, prior);
     assert!(store.plan_moves(&[(&source, &copied)], |_| true)?.is_none());
-    let plan =
-        Selection::capture(&store.project, Action::Move, paths)?.plan(&store.project, &second)?;
+    let plan = Selection::capture(&store.project, Action::Move, paths)?.plan(
+        &store.project,
+        &second,
+        Default::default(),
+    )?;
     let target = &plan.entries[0].to;
     assert!(plan.entries[0].conflict);
     assert_ne!(target, &copied);

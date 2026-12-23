@@ -72,8 +72,23 @@ pub(in crate::workbench) fn exclude_schema() -> Box<PreferenceCollection> {
     })
 }
 
+/// A map of texts.
+pub(in crate::workbench) fn text_schema() -> Box<PreferenceCollection> {
+    Box::new(PreferenceCollection {
+        entry: Some(Preference {
+            kind: "string".into(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    })
+}
+
 fn exclude_map(item: &Preference) -> bool {
-    item.owner.is_empty() && matches!(item.key.as_str(), "files.exclude" | "search.exclude")
+    item.owner.is_empty()
+        && matches!(
+            item.key.as_str(),
+            "files.exclude" | "search.exclude" | "explorer.autoRevealExclude"
+        )
 }
 
 fn safe_key(item: &Preference, key: &str) -> bool {

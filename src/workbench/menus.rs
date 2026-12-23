@@ -1,10 +1,12 @@
 //! Native commands and shortcuts contributed by Code - OSS extensions.
+mod explorer;
 mod notebook_toolbar;
 mod scm;
 mod title;
 mod tree;
 mod user;
 use super::*;
+pub(super) use explorer::ExplorerAction;
 use gpui::{App, FocusHandle, KeybindingKeystroke, Keystroke, OperatingSystem, Subscription};
 use gpui_kit::component::{input, native_menu::NativeMenu};
 use host::{Binding, MenuEntry, Menus};
@@ -22,21 +24,6 @@ pub(super) struct MenuCommand {
     pub resource: Option<PathBuf>,
     pub explorer: bool,
     pub menu_uri: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, gpui::Action)]
-#[action(no_json)]
-pub(super) enum ExplorerAction {
-    Open(PathBuf),
-    OpenToSide(PathBuf),
-    Timeline(PathBuf),
-    Create(PathBuf, bool),
-    Rename(PathBuf, bool),
-    Trash(PathBuf),
-    Toggle(PathBuf),
-    RemoveFolder(PathBuf),
-    MoveFolder(PathBuf, bool),
-    Copy(PathBuf),
 }
 
 type Pointer = gpui::Point<gpui::Pixels>;
@@ -687,200 +674,6 @@ impl Workbench {
             return;
         }
         self.tab_menu(ix, menu).show(request.position, window, cx);
-    }
-
-    pub(super) fn explorer_menu(
-        &mut self,
-        path: PathBuf,
-        folder: bool,
-        position: Pointer,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if !self.explorer.selection.contains(&path) {
-            self.explorer.selection.single(Some(path.clone()));
-        } else {
-            self.explorer.selection.cursor = Some(path.clone());
-        }
-        window.focus(&self.explorer.focus, cx);
-        cx.notify();
-        self.contributions.tab = None;
-        self.contributions.sequence += 1;
-        let id = self.contributions.sequence;
-        let contributed = self
-            .contributions
-            .state
-            .as_ref()
-            .is_some_and(|s| s.explorer);
-        // If the Node process is busy, still offer local actions promptly.
-        let fallback = cx.spawn_in(window, async move |this, cx| {
-            cx.background_executor()
-                .timer(Duration::from_millis(400))
-                .await;
-            let _ = this.update_in(cx, |wb, window, cx| wb.explorer_reply(id, &[], window, cx));
-        });
-        if contributed {
-            let language = (!folder).then(|| document::language(&path));
-            self.send(
-                json!({"type":"explorerMenu","id":id,"path":path,"folder":folder,
-                "languageId":language,"root":self.workspace.project.is_root(&path)}),
-            );
-        }
-        self.contributions.explorer = Some(ExplorerRequest {
-            id,
-            path,
-            folder,
-            position,
-            _fallback: fallback,
-        });
-        if !contributed {
-            self.explorer_reply(id, &[], window, cx);
-        }
-    }
-
-    pub(super) fn explorer_reply(
-        &mut self,
-        id: u64,
-        items: &[MenuEntry],
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if !self
-            .contributions
-            .explorer
-            .as_ref()
-            .is_some_and(|request| request.id == id)
-        {
-            return;
-        }
-        let request = self.contributions.explorer.take().unwrap();
-        let path = request.path;
-        let relative = self.workspace.project.relative(&path);
-        let mut menu = self
-            .contributions
-            .append(items, self.menu_mask(3, cx), Some(&path), true);
-        if !menu.is_empty() {
-            menu = menu.separator();
-        }
-        if request.folder {
-            menu = menu
-                .menu(
-                    "New File…",
-                    Box::new(ExplorerAction::Create(path.clone(), false)),
-                )
-                .menu(
-                    "New Folder…",
-                    Box::new(ExplorerAction::Create(path.clone(), true)),
-                )
-                .separator();
-            menu = menu.menu(
-                "Expand / Collapse",
-                Box::new(ExplorerAction::Toggle(path.clone())),
-            );
-        } else {
-            menu = menu
-                .menu("Open", Box::new(ExplorerAction::Open(path.clone())))
-                .menu(
-                    "Open to the Side",
-                    Box::new(ExplorerAction::OpenToSide(path.clone())),
-                )
-                .menu(
-                    "Open Timeline",
-                    Box::new(ExplorerAction::Timeline(path.clone())),
-                );
-        }
-        menu = menu.separator();
-        if !self.workspace.project.is_root(&path) {
-            menu = menu
-                .menu("Cut", Box::new(Cmd("explorer.cut")))
-                .menu("Copy", Box::new(Cmd("explorer.copy")));
-        }
-        if self.explorer.clipboard.is_some() {
-            menu = menu.menu("Paste…", Box::new(Cmd("explorer.paste")));
-        }
-        menu = menu.menu("Copy Path", Box::new(ExplorerAction::Copy(path.clone())));
-        if !relative.as_os_str().is_empty() {
-            menu = menu.menu(
-                "Copy Relative Path",
-                Box::new(ExplorerAction::Copy(relative.to_owned())),
-            );
-        }
-        let folders = &self.workspace.project.folders;
-        if folders.len() > 1
-            && let Some(index) = folders.iter().position(|f| f.path == path)
-        {
-            menu = menu.separator();
-            if index > 0 {
-                menu = menu.menu(
-                    "Move Folder Up…",
-                    Box::new(ExplorerAction::MoveFolder(path.clone(), true)),
-                );
-            }
-            if index + 1 < folders.len() {
-                menu = menu.menu(
-                    "Move Folder Down…",
-                    Box::new(ExplorerAction::MoveFolder(path.clone(), false)),
-                );
-            }
-            menu = menu.menu(
-                "Remove Folder from Workspace…",
-                Box::new(ExplorerAction::RemoveFolder(path.clone())),
-            );
-        }
-        if !self.workspace.project.is_root(&path) && !self.explorer.selection.multiple() {
-            menu = menu
-                .separator()
-                .menu(
-                    "Rename…",
-                    Box::new(ExplorerAction::Rename(path.clone(), request.folder)),
-                )
-                .menu(
-                    explorer::MOVE_TO_TRASH,
-                    Box::new(ExplorerAction::Trash(path)),
-                );
-        }
-        menu.separator()
-            .menu("Refresh Explorer", Box::new(Cmd("refresh")))
-            .show(request.position, window, cx);
-    }
-
-    pub(super) fn explorer_action(
-        &mut self,
-        action: &ExplorerAction,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        match action {
-            ExplorerAction::Create(parent, folder) => {
-                self.edit_entry(parent.clone(), *folder, false, window, cx)
-            }
-            ExplorerAction::Rename(path, folder) => {
-                self.edit_entry(path.clone(), *folder, true, window, cx)
-            }
-            ExplorerAction::Trash(path) => self.ask_trash(path.clone(), window, cx),
-            ExplorerAction::Open(path) => {
-                self.open_file(path, None, window, cx);
-            }
-            ExplorerAction::Timeline(path) => {
-                self.timeline_command("files.openTimeline", Some(path.clone()), window, cx)
-            }
-            ExplorerAction::OpenToSide(path) => self.open_to_side(path, window, cx),
-            ExplorerAction::RemoveFolder(path) => {
-                self.change_folders(Some(path), vec![], window, cx)
-            }
-            ExplorerAction::MoveFolder(path, up) => self.move_folder(path, *up, window, cx),
-            ExplorerAction::Toggle(path) => {
-                if !self.workspace.project.multi() && path == &self.workspace.root {
-                    self.expanded = !self.expanded;
-                } else {
-                    self.workspace.toggle(path);
-                }
-                cx.notify();
-            }
-            ExplorerAction::Copy(path) => cx.write_to_clipboard(gpui::ClipboardItem::new_string(
-                path.to_string_lossy().into_owned(),
-            )),
-        }
     }
 
     pub(super) fn run_menu(

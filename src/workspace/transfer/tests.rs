@@ -25,7 +25,7 @@ fn fixture() -> Result<Fixture> {
     })
 }
 
-fn copy(plan: &Plan, project: &Project) -> Result<()> {
+fn copy(plan: &Plan, project: &Project) -> Result<Vec<Replaced>> {
     let staged = plan.stage(&AtomicBool::new(false))?;
     plan.commit(project, Some(staged))
 }
@@ -56,7 +56,7 @@ fn grouped_moves_keep_existing_names_and_skip_explicitly_excluded_files() -> Res
         skip.clone(),
     ];
     let selection = Selection::capture(&f.project, Action::Move, &paths)?;
-    let mut review = selection.plan(&f.project, &f.second)?;
+    let mut review = selection.plan(&f.project, &f.second, Naming::Simple)?;
     assert_eq!(review.entries.len(), 4);
     assert!(review.entries[0].conflict && review.entries[1].conflict);
     assert!(!review.entries[2].conflict);
@@ -79,7 +79,11 @@ fn grouped_moves_keep_existing_names_and_skip_explicitly_excluded_files() -> Res
     assert_eq!(fs::read_to_string(f.second.join("lib/child"))?, "inside");
     assert_eq!(fs::read_to_string(skip)?, "skipped");
     assert!(!left.exists() && !right.exists() && !nested.exists());
-    assert!(selection.plan(&f.project, &f.second).is_err());
+    assert!(
+        selection
+            .plan(&f.project, &f.second, Naming::Simple)
+            .is_err()
+    );
     Ok(())
 }
 
@@ -93,9 +97,12 @@ fn recursive_copy_and_same_folder_duplicate_preserve_binary_data_and_empty_direc
     fs::write(path.join("deep/data.bin"), [0, 255, 128, 0])?;
     fs::write(&second, "abc")?;
     let selection = Selection::capture(&f.project, Action::Copy, &[path.clone(), second])?;
-    let plan = selection.plan(&f.project, &f.second)?;
+    let plan = selection.plan(&f.project, &f.second, Naming::Simple)?;
     copy(&plan, &f.project)?;
-    copy(&selection.plan(&f.project, &f.first)?, &f.project)?;
+    copy(
+        &selection.plan(&f.project, &f.first, Naming::Simple)?,
+        &f.project,
+    )?;
     for dir in [path, f.first.join("lib.js copy"), f.second.join("lib.js")] {
         assert!(dir.join("deep/empty").is_dir());
         assert_eq!(fs::read(dir.join("deep/data.bin"))?, [0, 255, 128, 0]);
@@ -112,8 +119,11 @@ fn cancellation_and_staging_failure_clean_up_without_publishing() -> Result<()> 
     let b = f.first.join("second");
     fs::write(&a, "first")?;
     fs::create_dir(&b)?;
-    let plan = Selection::capture(&f.project, Action::Copy, &[a.clone(), b.clone()])?
-        .plan(&f.project, &f.second)?;
+    let plan = Selection::capture(&f.project, Action::Copy, &[a.clone(), b.clone()])?.plan(
+        &f.project,
+        &f.second,
+        Naming::Simple,
+    )?;
     assert!(plan.stage(&AtomicBool::new(true)).is_err());
     assert_eq!(f.second.read_dir()?.count(), 0);
     drop(plan.stage(&AtomicBool::new(false))?); // window closed after staging
@@ -133,7 +143,11 @@ fn late_failure_rolls_back_published_files_in_reverse_order() -> Result<()> {
     for path in &paths {
         fs::write(path, "saved")?;
     }
-    let plan = Selection::capture(&f.project, Action::Copy, &paths)?.plan(&f.project, &f.second)?;
+    let plan = Selection::capture(&f.project, Action::Copy, &paths)?.plan(
+        &f.project,
+        &f.second,
+        Naming::Simple,
+    )?;
     let staged = plan.stage(&AtomicBool::new(false))?;
     fs::remove_file(&staged.top[2].0)?; // final publish fails after two successful moves
     assert!(plan.commit(&f.project, Some(staged)).is_err());
@@ -152,17 +166,21 @@ fn stale_source_destination_and_project_abort_entire_move() -> Result<()> {
         fs::write(path, "saved")?;
     }
     let selection = Selection::capture(&f.project, Action::Move, &paths)?;
-    let plan = selection.plan(&f.project, &f.second)?;
+    let plan = selection.plan(&f.project, &f.second, Naming::Simple)?;
     let limited = Project::single(f.first.clone());
     assert!(plan.commit(&limited, None).is_err());
     let conflict = f.second.join("two");
     fs::write(&conflict, "arrived later")?;
     assert!(plan.commit(&f.project, None).is_err());
     assert_eq!(fs::read_to_string(conflict)?, "arrived later");
-    let plan = selection.plan(&f.project, &f.second)?;
+    let plan = selection.plan(&f.project, &f.second, Naming::Simple)?;
     fs::write(&paths[1], "edited during review")?;
     assert!(plan.commit(&f.project, None).is_err());
-    assert!(selection.plan(&f.project, &f.second).is_err());
+    assert!(
+        selection
+            .plan(&f.project, &f.second, Naming::Simple)
+            .is_err()
+    );
     assert_eq!(f.second.read_dir()?.count(), 1);
     assert_eq!(fs::read_to_string(&paths[0])?, "saved");
     assert_eq!(fs::read_to_string(&paths[1])?, "edited during review");
@@ -190,7 +208,7 @@ fn roots_protected_names_workspace_files_and_recursive_destinations_fail_closed(
         &f.first,
         &f.second.join("../third"),
     ] {
-        assert!(selection.plan(&f.project, target).is_err());
+        assert!(selection.plan(&f.project, target, Naming::Simple).is_err());
     }
     f.project.file = Some(source.join("open.code-workspace"));
     assert!(capture(&f.project, &source).is_err());
@@ -214,12 +232,12 @@ fn links_cannot_redirect_copy_reads_writes_or_cleanup() -> Result<()> {
     let capture = |p: &Path| Selection::capture(&f.project, Action::Copy, &[p.to_owned()]);
     assert!(capture(&source.join("linked")).is_err());
     let selection = capture(&source)?;
-    let plan = selection.plan(&f.project, &target)?;
+    let plan = selection.plan(&f.project, &target, Naming::Simple)?;
     assert!(copy(&plan, &f.project).is_err());
     assert_eq!(target.read_dir()?.count(), 0);
     fs::remove_dir(&target)?;
     symlink(&f.third, &target)?;
-    assert!(selection.plan(&f.project, &target).is_err());
+    assert!(selection.plan(&f.project, &target, Naming::Simple).is_err());
     assert!(plan.validate(&f.project).is_err());
     assert_eq!(fs::read_to_string(&outside)?, "keep");
     assert_eq!(f.third.read_dir()?.count(), 1);
@@ -232,8 +250,11 @@ fn a_copy_never_publishes_over_a_late_collision_or_a_changed_source() -> Result<
     let path = f.first.join("original.txt");
     let destination = f.second.join("original.txt");
     fs::write(&path, "saved")?;
-    let plan = Selection::capture(&f.project, Action::Copy, std::slice::from_ref(&path))?
-        .plan(&f.project, &f.second)?;
+    let plan = Selection::capture(&f.project, Action::Copy, std::slice::from_ref(&path))?.plan(
+        &f.project,
+        &f.second,
+        Naming::Simple,
+    )?;
     let staged = plan.stage(&AtomicBool::new(false))?;
     #[cfg(unix)]
     {
@@ -251,5 +272,70 @@ fn a_copy_never_publishes_over_a_late_collision_or_a_changed_source() -> Result<
     assert!(plan.commit(&f.project, Some(staged)).is_err());
     assert_eq!(f.second.read_dir()?.count(), 0);
     assert_eq!(fs::read_to_string(path)?, "changed while copying");
+    Ok(())
+}
+
+#[test]
+fn files_from_other_programs_are_copied_and_never_moved() -> Result<()> {
+    let f = fixture()?;
+    let elsewhere = tempfile::tempdir()?;
+    let folder = elsewhere.path().join("photos");
+    fs::create_dir(&folder)?;
+    fs::write(folder.join("one.png"), [1, 2, 3])?;
+    let inside = f.first.join("notes");
+    fs::write(&inside, "inside")?;
+    let selection = Selection::outside(&f.project, &[folder.clone(), inside.clone()])?;
+    copy(
+        &selection.plan(&f.project, &f.second, Naming::Simple)?,
+        &f.project,
+    )?;
+    assert_eq!(fs::read(f.second.join("photos/one.png"))?, [1, 2, 3]);
+    assert_eq!(fs::read_to_string(f.second.join("notes"))?, "inside");
+    assert!(folder.join("one.png").exists() && inside.exists());
+    // The whole workspace cannot go into one of its own folders.
+    let parent = f.first.parent().unwrap().to_owned();
+    let all = Selection::outside(&f.project, &[parent])?;
+    assert!(all.plan(&f.project, &f.second, Naming::Simple).is_err());
+    assert!(Selection::outside(&f.project, &[]).is_err());
+    Ok(())
+}
+
+#[test]
+fn replaced_files_wait_under_another_name_and_return_after_a_failure() -> Result<()> {
+    let f = fixture()?;
+    let paths = ["one", "two"].map(|name| f.first.join(name));
+    for path in &paths {
+        fs::write(path, "new")?;
+        fs::write(f.second.join(path.file_name().unwrap()), "old")?;
+    }
+    let selection = Selection::capture(&f.project, Action::Copy, &paths)?;
+    let plan = selection.plan(&f.project, &f.second, Naming::Replace)?;
+    assert!(
+        plan.entries
+            .iter()
+            .all(|item| item.conflict && item.replaces())
+    );
+    let staged = plan.stage(&AtomicBool::new(false))?;
+    fs::remove_file(&staged.top[1].0)?;
+    assert!(plan.commit(&f.project, Some(staged)).is_err());
+    let read = |name: &str| fs::read_to_string(f.second.join(name)).unwrap();
+    assert_eq!([read("one"), read("two")], ["old", "old"]);
+    assert_eq!(f.second.read_dir()?.count(), 2);
+    let replaced = copy(&plan, &f.project)?;
+    assert_eq!([read("one"), read("two")], ["new", "new"]);
+    assert_eq!(replaced.len(), 2);
+    for old in &replaced {
+        assert_eq!(fs::read_to_string(old.path())?, "old");
+    }
+    // In its own folder, a copy still gets a name of its own.
+    let plan = selection.plan(&f.project, &f.first, Naming::Replace)?;
+    assert!(plan.entries.iter().all(|item| !item.replaces()));
+    copy(&plan, &f.project)?;
+    assert_eq!(fs::read_to_string(f.first.join("one copy"))?, "new");
+    // A later change to the other file calls the replacement off.
+    let plan = selection.plan(&f.project, &f.second, Naming::Replace)?;
+    fs::write(f.second.join("two"), "edited meanwhile")?;
+    assert!(copy(&plan, &f.project).is_err());
+    assert_eq!(read("two"), "edited meanwhile");
     Ok(())
 }

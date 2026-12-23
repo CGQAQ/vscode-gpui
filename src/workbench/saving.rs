@@ -169,10 +169,13 @@ impl Workbench {
         self.refresh_blinking(cx);
         #[cfg(target_os = "macos")]
         self.recheck_proxy_authorization();
-        if self.settings.update_excludes(&mut self.workspace) {
+        let hidden = self.settings.update_excludes(&mut self.workspace);
+        if self.settings.update_tree(&mut self.workspace) || hidden {
             self.workspace.refresh();
+        }
+        if hidden {
             self.quick_files.clear();
-            if matches!(self.picker, Some(Picker::Files)) {
+            if matches!(self.picker, Some(Picker::Files | Picker::CompareFile(_))) {
                 self.filter(cx);
                 self.index_quick_files(cx);
             }

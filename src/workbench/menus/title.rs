@@ -230,6 +230,7 @@ mod tests {
 
     fn item(id: &str) -> MenuEntry {
         MenuEntry {
+            order: 0.,
             id: Some(id.into()),
             title: id.into(),
             group: "navigation".into(),

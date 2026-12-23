@@ -200,7 +200,7 @@ impl Workbench {
     }
 
     // Desktop checks must not touch what the user copied.
-    fn clipboard_item(&self, cx: &App) -> Option<ClipboardItem> {
+    pub(super) fn clipboard_item(&self, cx: &App) -> Option<ClipboardItem> {
         #[cfg(feature = "smoke")]
         if services::smoke_test() {
             return self.extension_paste.clipboard.clone();

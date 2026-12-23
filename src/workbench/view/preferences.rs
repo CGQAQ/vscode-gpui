@@ -121,6 +121,133 @@ const SETTINGS: &[Setting] = &[
         values: &["false", "true"],
     },
     Setting {
+        key: "files.enableTrash",
+        title: "Files · Enable Trash",
+        help: "Move deleted files and folders to the system Trash or Recycle Bin. Without this, Delete is permanent.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "explorer.autoReveal",
+        title: "Explorer · Auto Reveal",
+        help: "Select the file of the active editor in Explorer. With focusNoScroll the list does not scroll to it.",
+        values: &["true", "false", "focusNoScroll"],
+    },
+    Setting {
+        key: "explorer.autoRevealExclude",
+        title: "Explorer · Auto Reveal Exclude",
+        help: "Files that match these patterns are not selected when you open them.",
+        values: &[],
+    },
+    Setting {
+        key: "explorer.compactFolders",
+        title: "Explorer · Compact Folders",
+        help: "Show folders that contain only one other folder together in one row.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "explorer.sortOrder",
+        title: "Explorer · Sort Order",
+        help: "Order files and folders by name, type or time of the last change, and choose which come first.",
+        values: &[
+            "default",
+            "mixed",
+            "filesFirst",
+            "type",
+            "modified",
+            "foldersNestsFiles",
+        ],
+    },
+    Setting {
+        key: "explorer.sortOrderLexicographicOptions",
+        title: "Explorer · Sort Order Lexicographic Options",
+        help: "Mix upper and lower case names, put one of them first, or use the Unicode order.",
+        values: &["default", "upper", "lower", "unicode"],
+    },
+    Setting {
+        key: "explorer.sortOrderReverse",
+        title: "Explorer · Sort Order Reverse",
+        help: "Reverse the order of files and folders.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "explorer.fileNesting.enabled",
+        title: "Explorer · File Nesting: Enabled",
+        help: "Show related files under one file, such as a lock file under its package.json.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "explorer.fileNesting.expand",
+        title: "Explorer · File Nesting: Expand",
+        help: "Open nested files from the start.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "explorer.fileNesting.patterns",
+        title: "Explorer · File Nesting: Patterns",
+        help: "For each file pattern, the files to show under it, separated by commas. Use \"${capture}\" for the text that * matches.",
+        values: &[],
+    },
+    Setting {
+        key: "explorer.expandSingleFolderWorkspaces",
+        title: "Explorer · Expand Single Folder Workspaces",
+        help: "Open the folder of a workspace file that has only one folder.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "explorer.enableDragAndDrop",
+        title: "Explorer · Enable Drag and Drop",
+        help: "Move files and folders in Explorer by dragging them.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "explorer.confirmDragAndDrop",
+        title: "Explorer · Confirm Drag and Drop",
+        help: "Ask before files and folders are moved by dragging.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "explorer.confirmDelete",
+        title: "Explorer · Confirm Delete",
+        help: "Ask before files and folders are moved to the Trash or Recycle Bin.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "explorer.confirmPasteNative",
+        title: "Explorer · Confirm Paste Native",
+        help: "Ask before files that were copied in another program are pasted.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "explorer.incrementalNaming",
+        title: "Explorer · Incremental Naming",
+        help: "Name a pasted copy with the word “copy” or with a number, or ask to replace the existing file.",
+        values: &["simple", "smart", "disabled"],
+    },
+    Setting {
+        key: "explorer.autoOpenDroppedFile",
+        title: "Explorer · Auto Open Dropped File",
+        help: "Open a file that you drop into Explorer from another program.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "explorer.copyPathSeparator",
+        title: "Explorer · Copy Path Separator",
+        help: "The separator in paths that Copy Path puts on the clipboard.",
+        values: &["auto", "/", "\\"],
+    },
+    Setting {
+        key: "explorer.copyRelativePathSeparator",
+        title: "Explorer · Copy Relative Path Separator",
+        help: "The separator in paths that Copy Relative Path puts on the clipboard.",
+        values: &["auto", "/", "\\"],
+    },
+    Setting {
+        key: "terminal.explorerKind",
+        title: "Terminal · Explorer Kind",
+        help: "Offer the integrated terminal, an external one or both in the Explorer menu.",
+        values: &["integrated", "external", "both"],
+    },
+    Setting {
         key: "search.useIgnoreFiles",
         title: "Search · Use Ignore Files",
         help: "Apply .gitignore, .ignore and .rgignore rules in search and Quick Open.",
@@ -907,6 +1034,12 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
                         "files.exclude" | "search.exclude" => {
                             workspace::Excludes::defaults(setting.key == "search.exclude")
                         }
+                        "explorer.autoRevealExclude" => {
+                            json!({"**/node_modules": true, "**/bower_components": true})
+                        }
+                        "explorer.fileNesting.patterns" => {
+                            workspace::tree::Nesting::defaults().into()
+                        }
                         _ => json!({}),
                     }),
                 kind: if choices.is_empty() {
@@ -915,12 +1048,17 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
                     "native"
                 }
                 .into(),
-                collection: choices
-                    .is_empty()
-                    .then(settings::collection::exclude_schema),
+                collection: choices.is_empty().then(|| {
+                    if setting.key == "explorer.fileNesting.patterns" {
+                        settings::collection::text_schema()
+                    } else {
+                        settings::collection::exclude_schema()
+                    }
+                }),
                 choices,
                 scope: if setting.key == "editor.codeActions.triggerOnFocusChange"
                     || setting.key == "files.participants.timeout"
+                    || setting.key == "files.enableTrash"
                 {
                     "window"
                 } else if setting.key.starts_with("editor.") {
@@ -928,6 +1066,8 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
                 } else if setting.key.starts_with("files.")
                     || setting.key.starts_with("search.")
                     || setting.key == "explorer.excludeGitIgnore"
+                    || (setting.key.starts_with("explorer.fileNesting.")
+                        && setting.key != "explorer.fileNesting.expand")
                 {
                     "resource"
                 } else {

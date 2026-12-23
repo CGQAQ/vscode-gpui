@@ -1,48 +1,10 @@
 //! Several windows, without the native dialogs. The registry is dropped and
 //! read again from disk to stand for a new process.
 use super::*;
+use crate::workbench::smoke::answers::{self, done as asked};
 use futures_util::FutureExt as _;
-use gpui::{AsyncApp, EventEmitter, FocusHandle, Focusable, PromptButton, PromptResponse};
-use std::{collections::VecDeque, fs};
-
-/// The questions to come, each with the button that answers it.
-struct Answers(VecDeque<(&'static str, &'static str)>);
-impl Global for Answers {}
-
-struct Answer(FocusHandle);
-impl EventEmitter<PromptResponse> for Answer {}
-impl Focusable for Answer {
-    fn focus_handle(&self, _: &App) -> FocusHandle {
-        self.0.clone()
-    }
-}
-impl Render for Answer {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-    }
-}
-
-fn answer_prompts(cx: &mut App) {
-    cx.set_global(Answers(VecDeque::new()));
-    cx.set_prompt_builder(|_, text, _, buttons, handle, w, cx| {
-        let (question, button) = cx
-            .global_mut::<Answers>()
-            .0
-            .pop_front()
-            .unwrap_or_else(|| panic!("Unexpected question: {text}"));
-        assert_eq!(text, question);
-        let index = buttons
-            .iter()
-            .position(|label| {
-                *label == PromptButton::new(button) || *label == PromptButton::cancel(button)
-            })
-            .unwrap_or_else(|| panic!("{text} has no button {button}"));
-        let view = cx.new(|cx| Answer(cx.focus_handle()));
-        let prompt = handle.with_view(view.clone(), w, cx);
-        cx.defer(move |cx| view.update(cx, |_, cx| cx.emit(PromptResponse(index))));
-        prompt
-    });
-}
+use gpui::AsyncApp;
+use std::fs;
 
 const EXIT: &str = "Are you sure you want to exit?";
 const LEAVE: &str = "Leave this window's editors and discard unsaved changes?";
@@ -119,16 +81,13 @@ fn command(cx: &mut AsyncApp, item: &Item, id: &'static str) {
     with(cx, item, |app, w, cx| app.command(&Cmd(id), w, cx));
 }
 
-fn expect(cx: &mut AsyncApp, answers: &[(&'static str, &'static str)]) {
+fn expect(cx: &mut AsyncApp, list: &[(&str, &str)]) {
     cx.update(|cx| {
-        let questions = &mut cx.global_mut::<Answers>().0;
-        assert!(questions.is_empty(), "Not asked: {questions:?}");
-        questions.extend(answers);
+        assert!(answers::done(cx));
+        for (question, button) in list {
+            answers::expect(cx, question, button);
+        }
     });
-}
-
-fn asked(cx: &App) -> bool {
-    cx.global::<Answers>().0.is_empty()
 }
 
 fn write_text(cx: &mut AsyncApp, item: &Item, text: &'static str) {
@@ -175,7 +134,7 @@ pub(in crate::workbench) fn run(project: tempfile::TempDir, cx: &mut App) {
         "This check needs a profile of its own"
     );
     cx.set_global(recent::SmokeProfile(settings::profile().unwrap()));
-    answer_prompts(cx);
+    answers::install(cx);
     // The process must outlive its last window.
     let options = WindowOptions {
         show: false,

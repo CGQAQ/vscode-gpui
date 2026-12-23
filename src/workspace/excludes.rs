@@ -77,6 +77,20 @@ impl Config {
     }
 }
 
+/// Paths that a setting such as `explorer.autoRevealExclude` names.
+pub struct PathGlobs(Rules);
+
+impl PathGlobs {
+    pub fn new(settings: &Map<String, Value>) -> Self {
+        Self(Rules::new(settings))
+    }
+
+    /// Whether the path or a folder above it matches.
+    pub fn matches(&self, root: &Path, path: &Path) -> bool {
+        self.0.excluded_with_parents(root, path)
+    }
+}
+
 #[derive(Clone)]
 pub struct Excludes {
     folders: Arc<HashMap<PathBuf, Arc<Folder>>>,

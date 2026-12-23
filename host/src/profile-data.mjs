@@ -29,6 +29,9 @@ const toggles = new Set([
   'zenMode.fullScreen', 'zenMode.centerLayout', 'zenMode.hideStatusBar', 'zenMode.hideActivityBar',
   'zenMode.hideLineNumbers', 'zenMode.restore', 'zenMode.silentNotifications',
   'debug.enableStatusBarColor', 'debug.console.closeOnEnd',
+  'files.enableTrash', 'explorer.compactFolders', 'explorer.sortOrderReverse', 'explorer.fileNesting.enabled',
+  'explorer.fileNesting.expand', 'explorer.expandSingleFolderWorkspaces', 'explorer.enableDragAndDrop',
+  'explorer.confirmDragAndDrop', 'explorer.confirmDelete', 'explorer.confirmPasteNative', 'explorer.autoOpenDroppedFile',
 ]);
 const ranges = new Map([
   ['editor.fontSize', [6, 100]], ['editor.tabSize', [1, 64]], ['editor.lineHeight', [0, 150]],
@@ -65,6 +68,13 @@ const variants = new Map([
   ['workbench.editor.tabActionLocation', ['right', 'left']],
   ['workbench.editor.doubleClickTabToToggleEditorGroupSizes', ['expand', 'maximize', 'off']],
   ['zenMode.showTabs', ['multiple', 'single', 'none']],
+  ['explorer.autoReveal', [true, false, 'focusNoScroll']],
+  ['explorer.sortOrder', ['default', 'mixed', 'filesFirst', 'type', 'modified', 'foldersNestsFiles']],
+  ['explorer.sortOrderLexicographicOptions', ['default', 'upper', 'lower', 'unicode']],
+  ['explorer.incrementalNaming', ['simple', 'smart', 'disabled']],
+  ['explorer.copyPathSeparator', ['auto', '/', '\\']],
+  ['explorer.copyRelativePathSeparator', ['auto', '/', '\\']],
+  ['terminal.explorerKind', ['integrated', 'external', 'both']],
   ['debug.inlineValues', ['off', 'on', 'auto']],
   ['debug.toolBarLocation', ['floating', 'docked', 'commandCenter', 'hidden']],
 ]);

@@ -102,17 +102,9 @@ impl Workbench {
         if let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc)
             && let Some(path) = &doc.path
         {
-            self.explorer.selection.single(Some(path.clone()));
-            self.workspace.reveal(path);
-            if let Some(row) = self
-                .workspace
-                .rows()
-                .iter()
-                .position(|row| row.path == *path)
-            {
-                self.tree_scroll
-                    .scroll_to_item(row, ScrollStrategy::Nearest);
-            }
+            let path = path.clone();
+            self.reveal_active(&path);
+            let doc = self.tabs[self.active].doc().unwrap();
             if let Some(host) = &self.host {
                 if matches!(self.tabs[self.active], Tab::Custom(_)) {
                     host.send(doc.snapshot(false));
@@ -783,15 +775,16 @@ impl Workbench {
             doc.configure_editor(&self.settings, None, cx);
             let lang = document::grammar(doc.language()).to_owned();
             doc.editor.update(cx, |s, cx| s.set_highlighter(lang, cx));
-            self.workspace.refresh();
-            self.workspace.reveal(&path);
-            if self.active == ix {
-                self.explorer.selection.single(Some(path.clone()));
-            }
         }
         doc.saved = saved;
         doc.output_encoding = None;
         doc.disk_warning = false;
+        if renamed {
+            self.workspace.refresh();
+            if self.active == ix {
+                self.reveal_active(&path);
+            }
+        }
         self.refresh_readonly(ix, cx);
         let doc = self.tabs[ix].doc().unwrap();
         if let Some(host) = &self.host {

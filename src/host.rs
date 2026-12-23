@@ -392,6 +392,8 @@ pub struct MenuEntry {
     pub id: Option<String>,
     pub title: String,
     pub group: String,
+    #[serde(default)]
+    pub order: f64,
     pub visible: u32,
     #[serde(default)]
     pub enabled: u32,

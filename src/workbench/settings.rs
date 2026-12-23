@@ -25,7 +25,7 @@ use crate::jsonc::{jsonc, stripped};
 pub(super) struct Settings {
     pub user: Value,
     pub workspace: Value,
-    folders: Vec<(PathBuf, Value)>,
+    pub folders: Vec<(PathBuf, Value)>,
 }
 
 impl Workbench {

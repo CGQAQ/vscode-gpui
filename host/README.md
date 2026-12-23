@@ -445,7 +445,9 @@ An enabled extension can contribute a local language pack for a built-in extensi
 
 ### Menu conditions and shortcuts
 
-The [menu adapter](src/menus.mjs) uses Code - OSS’s `ContextKeyExpr` and `KeybindingParser`. An extension can contribute `commandPalette`, `editor/context`, `editor/title` and `explorer/context` items. Menus pass the clicked resource as a `vscode.Uri`. Disabled commands are omitted from the palette and shown disabled in native menus.
+The [menu adapter](src/menus.mjs) uses Code - OSS’s `ContextKeyExpr` and `KeybindingParser`. An extension can contribute `commandPalette`, `editor/context`, `editor/title` and `explorer/context` items. Menus pass the clicked resource as a `vscode.Uri`. Disabled commands are omitted from the palette and shown disabled in native menus. Explorer sorts contributed items into its own groups by `group` and `order`.
+
+Extensions can run [file commands](../docs/explorer.md#commands-for-a-file) such as `revealFileInOS`, `copyFilePath` and `openInIntegratedTerminal` with a `vscode.Uri`. A command that cannot run for that file rejects.
 
 For local text files, provider documents and diffs, the active group shows up to nine `editor/title` actions in the `navigation` group. It uses themed Codicons and local PNG or simple SVG command artwork, including light and dark variants. The toolbar inlines a submenu with one visible command. Actions without a usable icon, other groups and overflow appear in **…**. Title commands receive the active resource URI and `{ groupId }`. Both the native tab and the current menu conditions are checked on activation.
 

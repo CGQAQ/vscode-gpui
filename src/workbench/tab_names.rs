@@ -235,9 +235,10 @@ mod tests {
     use super::*;
 
     fn names(patterns: Value) -> Names {
-        let mut settings = Settings::default();
-        settings.user = json!({"workbench.editor.customLabels.patterns": patterns});
-        Names::read(&settings)
+        Names::read(&Settings {
+            user: json!({"workbench.editor.customLabels.patterns": patterns}),
+            ..Default::default()
+        })
     }
 
     #[test]

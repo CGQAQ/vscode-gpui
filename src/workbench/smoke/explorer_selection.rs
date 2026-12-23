@@ -113,21 +113,9 @@ pub(super) async fn exercise(
     assert_eq!(selected(cx), [notes.clone(), other.clone()]);
     key(cx, "cmd-c");
     key(cx, "end"); // on Second root/notes.txt, paste into its parent
+    // Copies get free names without a question.
     key(cx, "cmd-v");
-    draw(cx, "explorer-selection-review");
-    view.read_with(cx, |app, _| {
-        assert!(matches!(app.picker, Some(Picker::Transfer(_))));
-        assert!(app.choices[0].title.starts_with("Copy 2 items"));
-        assert!(
-            app.choices
-                .iter()
-                .any(|choice| choice.title == "Keep both · notes copy.txt")
-        );
-    });
-    key(cx, "escape");
-    assert_eq!(target.read_dir().unwrap().count(), 1);
-    key(cx, "cmd-v");
-    key(cx, "enter");
+    view.read_with(cx, |app, _| assert!(app.picker.is_none()));
     wait_until!(view, cx, |app: &Workbench, _: &App| app
         .output
         .iter()
@@ -162,8 +150,14 @@ pub(super) async fn exercise(
     key(cx, "end");
     let move_files = |cx: &mut AsyncApp| {
         key(cx, "cmd-v");
+        draw(cx, "explorer-selection-review");
         view.read_with(cx, |app, _| {
-            assert!(app.choices[0].title.starts_with("Move 2 items"))
+            assert!(app.choices[0].title.starts_with("Move 2 items"));
+            assert!(
+                app.choices
+                    .iter()
+                    .any(|choice| choice.title == "Keep both · notes copy 2.txt")
+            );
         });
         key(cx, "enter");
     };

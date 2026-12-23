@@ -435,9 +435,11 @@ mod tests {
     #[test]
     fn user_suppression_wins_over_workspace_and_no_task_files_are_created() {
         let (_tmp, target) = target();
-        let mut settings = settings::Settings::default();
-        settings.user = json!({(SETTING):"off"});
-        settings.workspace = json!({(SETTING):"on"});
+        let mut settings = settings::Settings {
+            user: json!({(SETTING):"off"}),
+            workspace: json!({(SETTING):"on"}),
+            ..Default::default()
+        };
         assert!(!enabled(&settings, &target));
         settings.user = json!({});
         assert!(enabled(&settings, &target));

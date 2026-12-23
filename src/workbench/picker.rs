@@ -3,6 +3,8 @@ use std::collections::BTreeSet;
 
 pub(super) enum Picker {
     Commands,
+    /// Choose the file to compare this one with.
+    CompareFile(PathBuf),
     Editors(editor_switch::Editors),
     Recent,
     Windows(Vec<windows::WindowItem>),
@@ -129,6 +131,7 @@ impl Picker {
             Self::NewBranch(_) => "Enter a new branch name",
             Self::Commands => "Type the name of a command to run",
             Self::Files => "Search files by name",
+            Self::CompareFile(_) => "Select a file to compare with",
             Self::Editors(editors) => editors.prompt(),
             Self::Transfer(review) => review.prompt(),
             Self::LocalHistory(_) => "Search local history by file or date to compare and restore",
@@ -208,7 +211,7 @@ impl Workbench {
                     return;
                 }
                 this.quick_files = files;
-                if matches!(this.picker, Some(Picker::Files)) {
+                if matches!(this.picker, Some(Picker::Files | Picker::CompareFile(_))) {
                     this.filter(cx)
                 }
             });
@@ -532,6 +535,9 @@ impl Workbench {
                     if browsers::handles(id) && !self.browser_available(id) {
                         continue;
                     }
+                    if file_commands::hidden(id) || explorer::compact(id).is_some() {
+                        continue;
+                    }
                     if !self.partial_available(id) || !self.merge_available(id) {
                         continue;
                     }
@@ -651,7 +657,7 @@ impl Workbench {
                     add(i, &theme.label, &detail);
                 }
             }
-            Picker::Files => {
+            Picker::Files | Picker::CompareFile(_) => {
                 for (i, path) in self.quick_files.iter().enumerate() {
                     let relative = self.workspace.project.relative(path);
                     add(i, &name(path), &relative.to_string_lossy());
@@ -997,6 +1003,11 @@ impl Workbench {
                     let key = "workbench.colorTheme";
                     let workspace = self.settings.workspace.get(key).is_some();
                     self.set_preference(workspace, key, json!(theme.id), cx);
+                }
+            }
+            Picker::CompareFile(active) => {
+                if let Some(path) = item.and_then(|ix| self.quick_files.get(ix)).cloned() {
+                    self.compare_files(active, path, window, cx);
                 }
             }
             Picker::Files => {

@@ -29,7 +29,7 @@ pub(super) fn source(row: Stateful<Div>, path: PathBuf, cx: &Context<Workbench>)
             if let Some(view) = entity.upgrade() {
                 let app = view.read(cx);
                 if app.explorer.selection.contains(&path) {
-                    return app.explorer.selection.visible(&app.workspace);
+                    return app.explorer.selection.targets(&app.workspace, true);
                 }
             }
             vec![path.clone()]
@@ -74,12 +74,19 @@ pub(super) fn folder_target(
 ) -> Stateful<Div> {
     let accent = theme::palette(cx).accent;
     let owner = cx.entity_id();
+    let target = folder.clone();
     row.drag_over::<FileDrag>(move |s, _, _, _| s.border_1().border_color(rgb(accent)))
+        .drag_over::<gpui::ExternalPaths>(move |s, _, _, _| s.border_1().border_color(rgb(accent)))
         .on_drop(cx.listener(move |app, drag: &FileDrag, window, cx| {
             if drag.owner == owner {
                 app.drop_into(drag.paths(), &folder, window, cx);
             }
         }))
+        .on_drop(
+            cx.listener(move |app, drag: &gpui::ExternalPaths, window, cx| {
+                app.drop_outside(drag.paths(), &target, window, cx);
+            }),
+        )
 }
 
 // Only native, JSON-representable paths may cross the extension host pipe.

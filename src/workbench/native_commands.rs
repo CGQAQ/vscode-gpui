@@ -44,6 +44,14 @@ impl Workbench {
                 }
                 return true;
             }
+            id if file_commands::handles(id) => {
+                let path = file_commands::named(arg);
+                if path.is_none() && arg["scheme"].is_string() {
+                    return false;
+                }
+                self.file_command(id, path, w, cx);
+                return true;
+            }
             id if editor_walk::handles(id) => {
                 self.walk_editors(id, arg, w, cx);
                 return true;
@@ -119,6 +127,11 @@ mod tests {
             if *id == editor_walk::AT {
                 // This one names its tab with an argument.
                 assert!(editor_walk::handles(id));
+                continue;
+            }
+            if file_commands::handles(id) {
+                // These can name a file.
+                assert!(COMMANDS.iter().any(|entry| entry.0 == *id), "{id}");
                 continue;
             }
             let native = native(id).unwrap_or_else(|| panic!("{id}"));

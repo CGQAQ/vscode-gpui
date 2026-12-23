@@ -3,6 +3,7 @@ mod comment_threads_view;
 pub(super) mod cursor_layer;
 mod debug;
 pub(super) mod drop_area;
+mod explorer_row;
 mod extension;
 mod file_drop;
 mod gallery;
@@ -1130,189 +1131,34 @@ impl Workbench {
             })
             .when(self.expanded, |s| {
                 s.child(
-                    uniform_list(
-                        "tree",
-                        self.workspace.rows().len() + usize::from(inserted),
-                        cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
-                            range
-                                .map(|ix| {
-                                    if let Some((row_ix, depth, folder, _)) = edit
-                                        && ix == row_ix
-                                    {
-                                        return row()
-                                            .id("explorer-edit")
-                                            .h(px(22.))
-                                            .w_full()
-                                            .gap(px(5.))
-                                            .pr(px(6.))
-                                            .pl(px(10. + 12. * depth as f32))
-                                            .child(div().ml(px(12.)).child(icon(
-                                                if folder {
-                                                    this.product_icons
-                                                        .get("folder-opened", icons::FOLDER_OPENED)
-                                                } else {
-                                                    this.product_icons.get("file", icons::FILE)
-                                                },
-                                                16.,
-                                                colors.dim,
-                                            )))
-                                            .child(
-                                                div()
-                                                    .flex_1()
-                                                    .min_w_0()
-                                                    .h(px(22.))
-                                                    .px(px(3.))
-                                                    .overflow_hidden()
-                                                    .bg(rgb(colors.editor))
-                                                    .border_1()
-                                                    .border_color(rgb(colors.accent))
-                                                    .child(
-                                                        Input::new(&this.explorer.input)
-                                                            .appearance(false)
-                                                            .bordered(false)
-                                                            .size_full(),
-                                                    ),
-                                            );
-                                    }
-                                    let actual = ix
-                                        - usize::from(edit.is_some_and(|(index, _, _, insert)| {
-                                            insert && ix > index
-                                        }));
-                                    let entry = &this.workspace.rows()[actual];
-                                    let path = entry.path.clone();
-                                    let dir = entry.is_dir;
-                                    let resource = path.clone();
-                                    let selected = this.explorer.selection.contains(&path);
-                                    let cursor =
-                                        this.explorer.selection.cursor.as_ref() == Some(&path);
-                                    let cut = this
-                                        .explorer
-                                        .clipboard
-                                        .as_ref()
-                                        .is_some_and(|clip| clip.cut(&path));
-                                    let status = this
-                                        .git
-                                        .changes
-                                        .iter()
-                                        .rev()
-                                        .find(|change| change.path == path)
-                                        .map(|change| change.status.as_str());
-                                    let color = match status {
-                                        Some("U" | "A") => 0x73c991,
-                                        Some(_) => colors.modified,
-                                        _ => colors.sidebar_text,
-                                    };
-                                    list_row(ix, selected, colors)
-                                        .when(cut, |s| s.opacity(0.55))
-                                        .when(
-                                            cursor
-                                                && (!selected
-                                                    || this.explorer.selection.multiple()),
-                                            |s| s.border_1().border_color(rgb(colors.accent)),
-                                        )
-                                        .when(dir, |s| {
-                                            file_drop::folder_target(s, path.clone(), cx)
+                    self.explorer_space(
+                        col().flex_1().min_h_0().child(
+                            uniform_list(
+                                "tree",
+                                self.workspace.rows().len() + usize::from(inserted),
+                                cx.processor(move |app, range: std::ops::Range<usize>, _, cx| {
+                                    range
+                                        .map(|ix| {
+                                            let Some((edited, depth, folder, insert)) = edit else {
+                                                let entry = &app.workspace.rows()[ix];
+                                                return app.explorer_row(ix, entry, cx);
+                                            };
+                                            if ix == edited {
+                                                return app.explorer_edit_row(depth, folder, cx);
+                                            }
+                                            let row = ix - usize::from(insert && ix > edited);
+                                            let entry = &app.workspace.rows()[row];
+                                            app.explorer_row(ix, entry, cx)
                                         })
-                                        .when(!this.workspace.project.is_root(&path), |s| {
-                                            file_drop::source(s, path.clone(), cx)
-                                        })
-                                        .pl(px(10. + 12. * entry.depth as f32))
-                                        .text_color(rgb(color))
-                                        .when(dir, |s| {
-                                            s.child(icon(
-                                                if entry.expanded {
-                                                    this.product_icons
-                                                        .get("chevron-down", icons::CHEVRON_DOWN)
-                                                } else {
-                                                    this.product_icons
-                                                        .get("chevron-right", icons::CHEVRON_RIGHT)
-                                                },
-                                                16.,
-                                                colors.sidebar_text,
-                                            ))
-                                            .children(
-                                                this.file_icons.folder(
-                                                    &path,
-                                                    this.workspace.project.is_root(&path),
-                                                    entry.expanded,
-                                                    cx,
-                                                ),
-                                            )
-                                        })
-                                        .when(!dir, |s| {
-                                            s.child(div().ml(px(12.)).child(this.file_icons.file(
-                                                &path,
-                                                document::language(&path),
-                                                cx,
-                                            )))
-                                        })
-                                        .child(div().truncate().flex_1().child(
-                                            if entry.depth == 0 && this.workspace.project.multi() {
-                                                this.workspace
-                                                    .project
-                                                    .relative(&path)
-                                                    .to_string_lossy()
-                                                    .into_owned()
-                                            } else {
-                                                name(&path)
-                                            },
-                                        ))
-                                        .map(|s| this.decorate_file_row(s, &path, false, cx))
-                                        .when_some(status, |s, text| {
-                                            s.child(label(text.to_string()).text_color(rgb(color)))
-                                        })
-                                        .on_mouse_down(
-                                            MouseButton::Right,
-                                            cx.listener(
-                                                move |this, e: &gpui::MouseDownEvent, w, cx| {
-                                                    this.explorer_menu(
-                                                        resource.clone(),
-                                                        dir,
-                                                        e.position,
-                                                        w,
-                                                        cx,
-                                                    )
-                                                },
-                                            ),
-                                        )
-                                        .on_click(cx.listener(
-                                            move |this, event: &gpui::ClickEvent, window, cx| {
-                                                let mods = event.modifiers();
-                                                let toggle = mods.secondary(cx);
-                                                if this
-                                                    .workspace
-                                                    .rows()
-                                                    .get(actual)
-                                                    .is_none_or(|r| r.path != path)
-                                                {
-                                                    return;
-                                                }
-                                                this.explorer.selection.select(
-                                                    &this.workspace,
-                                                    actual,
-                                                    toggle,
-                                                    mods.shift,
-                                                );
-                                                window.focus(&this.explorer.focus, cx);
-                                                if toggle || mods.shift {
-                                                    cx.notify();
-                                                } else if dir {
-                                                    this.workspace.toggle(&path);
-                                                    cx.notify()
-                                                } else if event.click_count() == 1 {
-                                                    this.preview_file(&path, None, window, cx);
-                                                } else {
-                                                    this.open_file(&path, None, window, cx);
-                                                }
-                                            },
-                                        ))
-                                })
-                                .collect()
-                        }),
-                    )
-                    .track_scroll(&self.tree_scroll)
-                    .flex_1()
-                    .min_h_0(),
+                                        .collect()
+                                }),
+                            )
+                            .track_scroll(&self.tree_scroll)
+                            .flex_1()
+                            .min_h_0(),
+                        ),
+                        cx,
+                    ),
                 )
             })
             .when(!self.expanded, |s| s.child(spacer()))

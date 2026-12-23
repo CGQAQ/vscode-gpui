@@ -566,7 +566,11 @@ async function execute(id, args = [], current) {
   if (tasks.commands.has(id)) return tasks.commands.get(id)(args[0]);
   // An extension that registers the same name takes its place.
   if (nativeCommands.has(id) && !commands.has(id)) {
-    await request({ type: 'nativeCommand', id, arg: args[0] });
+    // A URI computes its file path only when someone asks for it.
+    const uri = typeof args[0]?.scheme === 'string' && typeof args[0].path === 'string' ? URI.revive(args[0]) : undefined;
+    const arg = uri ? { scheme: uri.scheme, path: uri.path, fsPath: uri.fsPath } : args[0];
+    const { ok } = await request({ type: 'nativeCommand', id, arg });
+    if (!ok && uri) throw new Error('Cannot run ' + id + ' for ' + uri.toString(true));
     return;
   }
   await activate('onCommand:' + id);
