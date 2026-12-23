@@ -43,7 +43,18 @@ impl Action {
         selections: &Ranges,
     ) -> Option<(String, Ranges)> {
         let (doc, path) = app.tabs[app.active].placed_text()?;
-        let (language, step) = (doc.language(), doc.indent.step());
+        let about = (doc.language(), path, doc.indent.step());
+        self.apply_in(app, about, text, selections)
+    }
+
+    /// The same in a text with a language, a file and an indentation.
+    pub(super) fn apply_in(
+        self,
+        app: &Workbench,
+        (language, path, step): (&str, Option<&Path>, usize),
+        text: &str,
+        selections: &Ranges,
+    ) -> Option<(String, Ranges)> {
         let syntax = app
             .comment_syntax
             .get(language)

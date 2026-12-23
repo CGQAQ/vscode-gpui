@@ -89,6 +89,22 @@ pub struct Edit {
     pub splices: Vec<Splice>,
 }
 
+/// Other texts for the cells of a notebook.
+#[derive(Debug, Deserialize)]
+pub struct Texts {
+    pub id: String,
+    pub revision: u64,
+    pub cells: Vec<CellText>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CellText {
+    pub handle: u64,
+    pub text: String,
+    #[serde(default)]
+    pub spans: Vec<crate::document::Span>,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct Splice {
     pub index: usize,

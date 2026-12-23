@@ -550,6 +550,8 @@ export const probes = [
     'Verified new files and notebooks, the notebook and the text of a file, and notebooks after a restart.'],
   ['extensions', 'NOTEBOOK_FIND', 'smoke/notebook_find.rs',
     'Verified find and replace in a notebook: source, formatted Markdown, outputs, options, filters, keys, folded cells, a selection of cells and undo.'],
+  ['extensions', 'NOTEBOOK_FORMAT', 'smoke/notebook_format.rs',
+    'Verified formatting cells and notebooks, comments, indentation, what a save changes, and undo.'],
   ['extensions', 'NOTEBOOK_KERNEL', 'smoke.rs',
     'Verified controller discovery, notebook execution, interrupt, source and variable pickers.'],
   ['extensions', 'NOTEBOOK_KEYS', 'smoke/notebook_cells.rs',

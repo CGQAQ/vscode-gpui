@@ -1,5 +1,19 @@
 import { PositionOffsetTransformer } from 'vs/editor/common/core/text/positionToOffset.js';
 
+/** Formatters often name a line after the last one to mean all of the text.
+ * As in VS Code, everything after the end is the end. */
+export function withinText(text, edits) {
+  if (!edits?.length) return edits;
+  const positions = new EditPositions(text), { endLineNumber: last, endColumn } = positions.textLength.toRange();
+  const clip = (line, column) => line > last ? [last, endColumn]
+    : line >= 1 ? [line, Math.min(column, positions.getLineLength(line) + 1)] : [line, column];
+  return edits.map(edit => {
+    const [startLineNumber, startColumn] = clip(edit.range.startLineNumber, edit.range.startColumn);
+    const [endLineNumber, endColumn] = clip(edit.range.endLineNumber, edit.range.endColumn);
+    return { ...edit, range: { startLineNumber, startColumn, endLineNumber, endColumn } };
+  });
+}
+
 // The upstream transformer clamps invalid coordinates. An extension edit must
 // instead land on an exact character boundary in the original snapshot.
 export class EditPositions extends PositionOffsetTransformer {

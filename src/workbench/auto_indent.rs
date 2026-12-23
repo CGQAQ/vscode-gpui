@@ -347,13 +347,11 @@ impl Workbench {
                     language: d.language.clone(),
                 }),
                 Tab::Notebook(book) => {
-                    let mut cells = book.code();
-                    let (_, language) = cells.find(|(cell, _)| *cell == editor)?;
-                    let path = book.path.as_deref();
+                    let doc = book.texts().find(|doc| doc.editor == *editor)?;
                     Some(Target {
                         path: book.path.clone(),
-                        indent: self.settings.indentation(path, language).style,
-                        language: language.to_owned(),
+                        indent: doc.indent,
+                        language: doc.language().to_owned(),
                     })
                 }
                 _ => None,

@@ -407,6 +407,11 @@ impl Workbench {
             cell.editor
                 .update(cx, |state, cx| state.set_line_number(lines, w, cx));
         }
+        if let Tab::Notebook(book) = &mut self.tabs[ix] {
+            for event in book.indent_events() {
+                self.send(event);
+            }
+        }
         self.sync_pictures(ix, cx);
         self.sync_find(ix, cx);
         self.sync_pages(id, w, cx);

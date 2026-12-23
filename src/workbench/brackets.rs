@@ -470,8 +470,8 @@ impl Workbench {
                     );
                 }
                 Tab::Notebook(book) => {
-                    for (editor, language) in book.code() {
-                        add(editor, None, language, tab_size(None, language));
+                    for doc in book.texts() {
+                        add(&doc.editor, None, doc.language(), doc.indent.tab_size);
                     }
                 }
                 _ => {

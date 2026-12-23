@@ -123,6 +123,7 @@ pub(crate) use details::find::keys as details_find_keys;
 pub(crate) use diff::commands::key_context as diff_key_context;
 pub use notebook::bind as bind_notebook_keys;
 pub use readonly::Reason as ReadonlyReason;
+pub use saving::tidy::Step as TidyStep;
 pub(crate) use source_control::key_context as git_key_context;
 pub(crate) use source_control::merge::key_context as merge_key_context;
 pub(crate) use texts::in_every_text;
@@ -4512,6 +4513,39 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (
         "notebook.revealLastFailedCell",
         "Notebook: Go to Most Recently Failed Cell",
+        "",
+    ),
+    ("notebook.format", "Notebook: Format Notebook", ""),
+    ("notebook.formatCell", "Format Cell", ""),
+    (
+        "notebook.commentSelectedCells",
+        "Notebook: Comment Selected Cells",
+        "",
+    ),
+    (
+        "notebook.selectIndentation",
+        "Notebook: Select Indentation",
+        "",
+    ),
+    ("notebook.action.indentUsingTabs", "Indent Using Tabs", ""),
+    (
+        "notebook.action.indentUsingSpaces",
+        "Indent Using Spaces",
+        "",
+    ),
+    (
+        "notebook.action.changeTabDisplaySize",
+        "Change Tab Display Size",
+        "",
+    ),
+    (
+        "notebook.action.convertIndentationToTabs",
+        "Convert Indentation to Tabs",
+        "",
+    ),
+    (
+        "notebook.action.convertIndentationToSpaces",
+        "Convert Indentation to Spaces",
         "",
     ),
     ("notebook.find", "Notebook: Find in Notebook", ""),

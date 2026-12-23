@@ -82,6 +82,16 @@ pub(super) fn comment_syntax(language: &str) -> Option<&'static host::CommentSyn
     comments::BUILTINS.get(language)
 }
 
+/// Put lines into comments or take them out, in a text that is no document.
+pub(super) fn toggle_comment(
+    app: &Workbench,
+    about: (&str, Option<&Path>, usize),
+    text: &str,
+    selections: &Ranges,
+) -> Option<(String, Ranges)> {
+    comments::Action::Toggle.apply_in(app, about, text, selections)
+}
+
 #[derive(Default)]
 pub(super) struct Options {
     pub auto_save: bool,

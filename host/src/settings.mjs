@@ -70,8 +70,10 @@ export function profileSettings(own, shared, everywhere) {
 
 // Settings for one document. A folder of a multi-root workspace adds its own
 // layer, and the document's language can override any of them.
-export function documentSettings({ defaults, userLocal, workspace, folders }, { path, languageId }) {
-  const folder = path && containingFolder(folders.map(([uri, model]) => ({ uri, model })), path);
+export function documentSettings({ defaults, userLocal, workspace, folders }, { path, languageId, notebook }) {
+  // A cell is where its notebook is.
+  const file = notebook?.uri.fsPath ?? path;
+  const folder = file && containingFolder(folders.map(([uri, model]) => ({ uri, model })), file);
   return defaults.merge(userLocal, workspace, ...(folder ? [folder.model] : [])).override(languageId);
 }
 

@@ -377,6 +377,16 @@ impl Workbench {
             let tip = "Go to Line/Column";
             push(100.5, "cursor", div().child(place), tip, "line", cx);
         }
+        if let Some(indent) = self.cell_indentation() {
+            push(
+                100.4,
+                "notebook-indentation",
+                div().child(indent),
+                "Select Indentation",
+                notebook::INDENTATION,
+                cx,
+            );
+        }
         if let Some(doc) = self.tabs.get(self.active).and_then(Tab::text) {
             let position = match &self.tabs[self.active] {
                 Tab::Custom(editor) if editor.navigation.is_some() => editor
@@ -426,7 +436,8 @@ impl Workbench {
                     cx,
                 );
             }
-            // A notebook has one encoding and no indentation of its own.
+            // A notebook has one encoding. Its indentation is also shown for a
+            // cell without the cursor.
             let in_cell = matches!(self.tabs[self.active], Tab::Notebook(_));
             if !in_cell {
                 push(

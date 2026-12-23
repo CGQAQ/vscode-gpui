@@ -627,6 +627,8 @@ export async function setup(workspace, roots, report) {
     'notebook.output.linkifyFilePaths': true, 'notebook.output.minimalErrorRendering': false,
     'notebook.consolidatedOutputButton': true, 'notebook.displayOrder': [],
     'notebook.confirmDeleteRunningCell': true,
+    'notebook.defaultFormatter': null, 'notebook.formatOnSave.enabled': false, 'notebook.formatOnCellExecution': false,
+    'notebook.insertFinalNewline': false, 'notebook.codeActionsOnSave': {}, 'notebook.editorOptionsCustomizations': {},
     'notebook.find.filters': { markupSource: true, markupPreview: true, codeSource: true, codeOutput: true },
     'scm.inputFontFamily': 'default', 'scm.inputFontSize': 13,
     'scm.diffDecorations': 'all', 'scm.diffDecorationsGutterWidth': 3, 'scm.diffDecorationsGutterVisibility': 'always',

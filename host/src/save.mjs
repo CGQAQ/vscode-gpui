@@ -11,7 +11,8 @@ const reasons = new Map([
 ]);
 const contains = (parent, kind) => kind === parent || kind?.startsWith(parent + '.');
 
-function actions(setting, manual) {
+/** The kinds of actions that a setting asks for, and those that it rules out. */
+export function saveActions(setting, manual) {
   const ordered = Array.isArray(setting);
   const entries = ordered ? setting.map(kind => [kind, 'explicit']) : Object.entries(setting ?? {});
   const requested = new Set(), excluded = [];
@@ -35,11 +36,14 @@ export function createSavePipeline({
   // instead of treating unrelated editor edits as part of a pending save.
   const scope = new AsyncLocalStorage();
 
-  async function runActions(state, setting, manual) {
-    const { selectors, kinds: supported, resolve } = actionProviders;
-    const { kinds, excluded } = actions(setting, manual);
+  /** Returns whether there was an action. `once` stops after the first one. */
+  async function runActions(state, { kinds, excluded }, { extension, once } = {}) {
+    const { selectors, kinds: supported, resolve, owners } = actionProviders;
+    const apply = state.apply ?? applyEdits;
+    let found = false;
     for (const only of kinds) {
       for (const handle of providers(selectors, state.current())) {
+        if (extension && owners.get(handle) !== extension) continue;
         const accepts = supported.get(handle);
         if (accepts && !accepts.some(kind => contains(kind, only) || contains(only, kind))) continue;
         const doc = state.current();
@@ -58,20 +62,24 @@ export function createSavePipeline({
             if (edit) for (const change of edit.edits) edits.push(change);
             const command = resolved.command ?? action.command;
             if (command) commands.push(command);
+            found = true;
+            if (once) break;
           }
           if (!selectors.has(handle)) continue;
-          if (state.current().version !== doc.version || (edits.length && !await applyEdits(edits))) {
+          if (state.current().version !== doc.version || (edits.length && !await apply(edits))) {
             throw new Error('Cannot apply ' + only + ' to the document');
           }
           for (const command of commands) {
             state.current();
             await execute(command.id, command.arguments);
           }
+          if (once && found) return true;
         } finally {
           await features.$releaseCodeActions(handle, list.cacheId);
         }
       }
     }
+    return found;
   }
 
   async function participate(state, reason) {
@@ -81,7 +89,7 @@ export function createSavePipeline({
     return scope.run(state, async () => {
       // Like Code OSS, skip actions and formatting on timer-driven saves.
       if (reason !== SaveReason.AUTO) {
-        await runActions(state, settings.getValue('editor.codeActionsOnSave'), reason === SaveReason.EXPLICIT);
+        await runActions(state, saveActions(settings.getValue('editor.codeActionsOnSave'), reason === SaveReason.EXPLICIT));
         if (settings.getValue('editor.formatOnSave') === true) {
           await formatting.onSave(state.current(), settings, state.token);
         }
@@ -171,14 +179,14 @@ export function createSavePipeline({
     };
     try {
       await Promise.all([activate('onLanguage:' + doc.languageId), activate('onLanguage')]);
-      await runActions({ token: source.token, current }, setting, false);
+      await runActions({ token: source.token, current }, saveActions(setting, false));
     } catch (error) {
       if (error !== gone) report(error);
     } finally { source.dispose(true); }
   }
 
   return {
-    prepare, focusLost: path => { focusLost(path); }, participant: () => scope.getStore(),
+    runActions, prepare, focusLost: path => { focusLost(path); }, participant: () => scope.getStore(),
     cancel({ path, session }) {
       const state = pending.get(path);
       if (state && (session === undefined || state.session === session)) state.cancel();

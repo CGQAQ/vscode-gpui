@@ -2356,6 +2356,17 @@ pub enum Event {
         request_id: u64,
         edits: Vec<notebook::Edit>,
     },
+    CellTexts {
+        request_id: u64,
+        edits: Vec<notebook::Texts>,
+    },
+    /// Before a save: remove whitespace, or fix the last line.
+    TidyCells {
+        request_id: u64,
+        id: String,
+        revision: u64,
+        step: crate::workbench::TidyStep,
+    },
     Notebook {
         request_id: Option<u64>,
         event: notebook::NotebookEvent,

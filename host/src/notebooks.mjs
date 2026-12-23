@@ -3,6 +3,9 @@
 import { targetColumn } from './tabs.mjs';
 import { cellChanges } from './notebook-cells.mjs';
 import { notebookEdits } from './notebook-edits.mjs';
+import { createNotebookFormatting } from './notebook-formatting.mjs';
+import { createNotebookIndentation } from './notebook-indentation.mjs';
+import { createTextChanges } from './notebook-texts.mjs';
 import { cellTitle } from './notebook-menus.mjs';
 import { createNotebookKernels } from './notebook-kernels.mjs';
 import { createNotebookStatus } from './notebook-status.mjs';
@@ -94,7 +97,7 @@ function toModel(book, cell) {
     source: cell.source.split(/\r\n|\r|\n/), eol: cell.source.includes('\r\n') ? '\r\n' : '\n' };
 }
 
-export function createNotebooks({ ext, execute, activate, send, request, saveAsPrompt, report, dispatch, extensions, configuration, saveSetting, menusChanged,
+export function createNotebooks({ ext, features, execute, activate, send, request, saveAsPrompt, report, dispatch, extensions, configuration, saveSetting, menusChanged,
   putCell, syncCells }) {
   const serializers = new Map();
   const kernels = new Map();
@@ -473,8 +476,9 @@ export function createNotebooks({ ext, execute, activate, send, request, saveAsP
     } finally { book.prompting = false; }
   }
 
-  /** Extensions can still change cells before a save, such as their ids. */
+  /** Formatters and extensions can still change cells before a save. */
   async function participate(book) {
+    await formatting.beforeSave(book);
     let timer;
     const late = new Promise(resolve => { timer = setTimeout(resolve, 5000, 'late'); });
     const done = ext.ExtHostNotebookDocumentSaveParticipant.$participateInSave(book.uri, SaveReason.EXPLICIT, token);
@@ -570,12 +574,15 @@ export function createNotebooks({ ext, execute, activate, send, request, saveAsP
     const targets = batch(book, event).filter(({cell}) => cell.cellKind === CellKind.Code);
     if (!targets.length) throw new Error('Select a code cell to run');
     const revision = book.revision;
-    const current = () => !book.closed && !book.execution && !book.pendingEdit && book.revision === revision
+    const isFree = () => !book.closed && !book.execution && !book.pendingEdit
       && targets.every(({ cell, index }) => !cell.running && book.cells[index] === cell);
+    const current = () => isFree() && book.revision === revision;
     if (!current()) return;
     const languages = [...new Set(targets.map(({ cell }) => cell.language))];
     const selected = await runtime.select(book, {}, languages, current, true);
-    if (current() && selected != null && book.kernel === selected && kernels.has(selected)) {
+    if (!current() || selected == null) return;
+    await formatting.beforeRun(book, targets.map(({ cell }) => cell));
+    if (isFree() && book.kernel === selected && kernels.has(selected)) {
       await controllers.$executeCells(selected, book.uri, targets.map(({ cell }) => cell.handle));
     }
   }
@@ -715,7 +722,10 @@ export function createNotebooks({ ext, execute, activate, send, request, saveAsP
   }
 
   const cells = cellChanges({ batch, cancel, changeModel, toModel, renderers, showOutputs, menusChanged });
+  const texts = createTextChanges({ ...features, byUri, cellDocument, request, edit });
   const applyEdits = notebookEdits({ status, byUri, notify, request, selection, single, acceptSelections, documents, clean, toModel, describe, renderers, richBudget });
+  const formatting = createNotebookFormatting({ features, configuration, activate, send, texts });
+  const indent = createNotebookIndentation({ configuration, request, saveSetting, texts, about: formatting.about });
 
   /** What the menu of an output does. The workbench has the text of an
    * output only as far as it is shown. */
@@ -819,6 +829,8 @@ export function createNotebooks({ ext, execute, activate, send, request, saveAsP
         case 'variables': return dispatch(runtime.variables(book));
         case 'interrupt': return dispatch(runtime.interrupt(book));
         case 'run': return dispatch(run(book, event));
+        case 'format': return dispatch(formatting.format(book));
+        case 'indent': return dispatch(indent(book, event.command));
         case 'cancel':
           return cancel(book, batch(book, event).map(({ cell }) => cell));
         case 'arrange':

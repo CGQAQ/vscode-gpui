@@ -39,6 +39,7 @@ impl settings::Settings {
                     .map(|n| n.clamp(1, 32) as usize),
             },
             detect: self.at(path, "editor.detectIndentation", lang) != false,
+            fixed: Default::default(),
         }
     }
 }
@@ -79,6 +80,15 @@ impl Document {
             self.apply_cursor_style(cursor, host, cx);
         }
         let defaults = settings.indentation(self.path.as_deref(), self.language());
+        self.configure_indent(defaults, host, cx);
+    }
+
+    pub(super) fn configure_indent(
+        &mut self,
+        defaults: Defaults,
+        host: Option<&Host>,
+        cx: &mut Context<Workbench>,
+    ) {
         if self.indent_defaults != defaults {
             self.indent_defaults = defaults;
             self.apply_indent(defaults.resolve(&self.text), host, cx);

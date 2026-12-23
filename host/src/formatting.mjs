@@ -1,7 +1,7 @@
 import { CancellationToken } from 'vs/base/common/cancellation.js';
 import { Range } from 'vs/editor/common/core/range.js';
 import { isDeepStrictEqual } from 'node:util';
-import { EditPositions } from './text-edits.mjs';
+import { EditPositions, withinText } from './text-edits.mjs';
 import { documentSettings } from './settings.mjs';
 import { createDefaultFormatter } from './default-formatter.mjs';
 import { resourceOf } from './texts.mjs';
@@ -117,7 +117,7 @@ export function createFormatting({ ext, docs, active, activate, providers, edit,
     : typeof settings?.tabSize === 'number' && typeof settings.insertSpaces === 'boolean'
     ? settings : { tabSize: options.tabSize, insertSpaces: options.insertSpaces };
 
-  function provide(handle, doc, range, settings, selectionOnly = false, token = none) {
+  function query(handle, doc, range, settings, selectionOnly = false, token = none) {
     const uri = resourceOf(doc.path);
     const opts = optionsFor(doc, settings);
     if (documents.has(handle)) return features.$provideDocumentFormattingEdits(handle, uri, opts, token);
@@ -127,12 +127,14 @@ export function createFormatting({ ext, docs, active, activate, providers, edit,
     const target = range ?? new EditPositions(doc.text).textLength.toRange();
     return features.$provideDocumentRangeFormattingEdits(handle, uri, target, opts, token);
   }
+  const provide = async (handle, doc, ...rest) => withinText(doc.text, await query(handle, doc, ...rest));
 
   // Formatters that take one range at a time can change the same text twice.
   // Join two such ranges and ask again until no edits overlap.
   async function provideRanges(handle, doc, targets, settings, token = none) {
     if (multiple.has(handle)) {
-      return features.$provideDocumentRangesFormattingEdits(handle, resourceOf(doc.path), targets, optionsFor(doc, settings), token);
+      return withinText(doc.text,
+        await features.$provideDocumentRangesFormattingEdits(handle, resourceOf(doc.path), targets, optionsFor(doc, settings), token));
     }
     const compute = async range => ({ range, edits: await provide(handle, doc, range, settings, true, token) ?? [] });
     const results = [];
@@ -220,6 +222,16 @@ export function createFormatting({ ext, docs, active, activate, providers, edit,
     send({ type: 'searchExtensions', query: 'category:formatters ' + doc.languageId });
   }
 
+  // Several texts of a notebook change together, so the caller applies the
+  // edits. Only a command can ask which formatter to use. Returns nothing if
+  // there is none.
+  async function choose(doc, asks) {
+    const handles = ordered(doc, false), formatters = handles.map(describe);
+    if (!handles.length) return;
+    const { index, problem } = asks ? { index: await defaults.select(doc, formatters) } : defaults.analyze(doc, formatters);
+    return { handle: handles[index], problem };
+  }
+
   async function setDefault(path) {
     const doc = docs.get(path);
     const handles = doc ? ordered(doc, false) : [];
@@ -281,7 +293,7 @@ export function createFormatting({ ext, docs, active, activate, providers, edit,
       if (!current(doc)) return;
       if (!owners.has(handle)) continue;
       try {
-        const edits = await provide(handle, doc, range, rangeOnly ? settings : rangeOrOptions);
+        const edits = await query(handle, doc, range, rangeOnly ? settings : rangeOrOptions);
         if (edits?.length && owners.has(handle) && current(doc)) return edits;
       } catch (error) {
         console.warn(error);
@@ -292,7 +304,9 @@ export function createFormatting({ ext, docs, active, activate, providers, edit,
   const formatting = {
     // Source control replaces this once it is ready.
     modifiedLines: async () => null,
-    services, refresh, format, setDefault, formatPasted, onSave, execute, api: new Set([documentCommand, rangeCommand]),
+    services, refresh, format, setDefault, formatPasted, onSave, execute, choose,
+    whole: (handle, doc, token) => provide(handle, doc, undefined, undefined, false, token),
+    api: new Set([documentCommand, rangeCommand]),
     unregister(handle) {
       documents.delete(handle);
       ranges.delete(handle);

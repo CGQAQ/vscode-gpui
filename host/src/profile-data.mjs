@@ -64,6 +64,7 @@ const toggles = new Set([
   'notebook.globalToolbar', 'notebook.consolidatedRunButton', 'notebook.navigation.allowNavigateToSurroundingCells',
   'notebook.output.scrolling', 'notebook.output.wordWrap', 'notebook.confirmDeleteRunningCell',
   'notebook.output.linkifyFilePaths', 'notebook.output.minimalErrorRendering', 'notebook.consolidatedOutputButton',
+  'notebook.formatOnSave.enabled', 'notebook.formatOnCellExecution', 'notebook.insertFinalNewline',
   'zenMode.fullScreen', 'zenMode.centerLayout', 'zenMode.hideStatusBar', 'zenMode.hideActivityBar',
   'zenMode.hideLineNumbers', 'zenMode.restore', 'zenMode.silentNotifications',
   'testing.automaticallyOpenPeekViewDuringAutoRun', 'testing.showCoverageInExplorer', 'testing.coverageToolbarEnabled',

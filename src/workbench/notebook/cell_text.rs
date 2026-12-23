@@ -4,6 +4,13 @@
 use super::*;
 use crate::host::notebook::Address;
 
+/// The indentation that the host assumes for a cell.
+pub(super) const USUAL: document::indentation::Indent = document::indentation::Indent {
+    tab_size: 4,
+    insert_spaces: true,
+    indent_size: None,
+};
+
 /// What cells have from their notebook.
 #[derive(Clone, Default)]
 pub(super) struct Home {
@@ -124,6 +131,32 @@ impl Notebook {
         let event = cell.text_event(&self.id);
         self.changed();
         Some(event)
+    }
+
+    /// Settings may have changed.
+    pub(in crate::workbench) fn configure_cells(
+        &mut self,
+        settings: &settings::Settings,
+        host: Option<&Host>,
+        cx: &mut Context<Workbench>,
+    ) {
+        for cell in &mut self.cells {
+            let indent = settings.cell_indentation(self.path.as_deref(), &cell.language);
+            cell.doc.configure_indent(indent, host, cx);
+        }
+    }
+
+    /// What the host does not know yet about the indentation of cells.
+    pub(super) fn indent_events(&mut self) -> Vec<Value> {
+        let cells = self.cells.iter_mut();
+        let news = cells.filter(|cell| cell.told_indent != cell.doc.indent);
+        let tell = |cell: &mut Cell| {
+            let doc = &cell.doc;
+            cell.told_indent = doc.indent;
+            json!({"type":"editorOptions", "path":doc.key(), "version":doc.version,
+                "indentation":doc.indent})
+        };
+        news.map(tell).collect()
     }
 
     pub(super) fn home(&self) -> Home {

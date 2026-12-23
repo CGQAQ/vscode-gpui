@@ -81,6 +81,24 @@ fn rows() -> Vec<Row> {
             on(),
         ),
         (
+            "notebook.formatOnSave.enabled",
+            "Notebook · Format On Save",
+            "Format the cells of a notebook before it is saved.",
+            off(),
+        ),
+        (
+            "notebook.formatOnCellExecution",
+            "Notebook · Format On Cell Execution",
+            "Format a cell before it runs.",
+            off(),
+        ),
+        (
+            "notebook.insertFinalNewline",
+            "Notebook · Insert Final Newline",
+            "End the text of code cells with a line break when you save a notebook.",
+            off(),
+        ),
+        (
             "notebook.confirmDeleteRunningCell",
             "Notebook · Confirm Delete Running Cell",
             "Ask before you delete a cell that runs.",
@@ -110,6 +128,37 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
             Some((1., 10_000.)),
         )]))
         .chain([Preference {
+            key: "notebook.defaultFormatter".into(),
+            title: "Notebook · Default Formatter".into(),
+            help: "The ID of the extension that formats whole notebooks, if several can.".into(),
+            kind: "string".into(),
+            scope: "window".into(),
+            ..Default::default()
+        }, Preference {
+            key: "notebook.codeActionsOnSave".into(),
+            title: "Notebook · Code Actions On Save".into(),
+            help: "Kinds of code actions to run when you save a notebook, such as source.fixAll for each cell or notebook.source.organizeImports for the whole notebook. An action that is set to never does not run as a part of others.".into(),
+            default: json!({}),
+            kind: "object".into(),
+            collection: Some(Box::new(host::PreferenceCollection {
+                entry: Some(Preference {
+                    kind: "string".into(),
+                    choices: vec![json!("explicit"), json!("never")],
+                    ..Default::default()
+                }),
+                ..Default::default()
+            })),
+            scope: "window".into(),
+            ..Default::default()
+        }, Preference {
+            key: "notebook.editorOptionsCustomizations".into(),
+            title: "Notebook · Editor Options Customizations".into(),
+            help: "Another indentation for cells than for files: editor.tabSize, editor.indentSize and editor.insertSpaces. Other options have no effect here.".into(),
+            default: json!({}),
+            kind: "object".into(),
+            scope: "window".into(),
+            ..Default::default()
+        }, Preference {
             key: "notebook.cellToolbarLocation".into(),
             title: "Notebook · Cell Toolbar Location".into(),
             help: "Where to show the buttons of a cell: right, left or hidden. Add the type of a notebook to choose a place for it alone.".into(),

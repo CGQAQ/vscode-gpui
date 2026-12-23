@@ -7,7 +7,7 @@ import { contributedMode } from './modes.mjs';
 import { containingFolder } from './workspace.mjs';
 import { readFile, stat } from 'node:fs/promises';
 import { createFormatting } from './formatting.mjs';
-import { createSavePipeline } from './save.mjs';
+import { createSavePipeline, saveActions } from './save.mjs';
 import { documentSettings } from './settings.mjs';
 import { createLanguage } from './language.mjs';
 import { createVirtualDocuments } from './virtual-documents.mjs';
@@ -1083,6 +1083,8 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
       return prepareExplorer(event, state);
     },
     formatting, format: formatting.format,
+    /** What cells of notebooks share with documents. */
+    forCells: { docs, formatting, applyEdits, editTransaction, saveActions, runActions: saves.runActions },
     focusLost: () => saves.focusLost(active),
     hasSelection() {
       const { anchor, activePosition } = texts.get(editorKey(active)) ?? {};

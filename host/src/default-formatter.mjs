@@ -43,11 +43,11 @@ export function createDefaultFormatter({ extensions, configuration, update, requ
   function save(doc, owner) {
     if (same(configured(doc), owner)) return;
     const { folders, workspace } = configuration;
-    const folder = containingFolder(folders.map(([uri, model]) => ({ uri, model })), doc.path);
+    const folder = containingFolder(folders.map(([uri, model]) => ({ uri, model })), doc.notebook?.uri.fsPath ?? doc.path);
     const has = model => model?.override(doc.languageId).getValue(KEY) !== undefined;
     const target = has(folder?.model) ? ConfigurationTarget.WORKSPACE_FOLDER
       : has(workspace) ? ConfigurationTarget.WORKSPACE : ConfigurationTarget.USER;
-    return update(target, KEY, owner, { resource: URI.file(doc.path), overrideIdentifier: doc.languageId }, true);
+    return update(target, KEY, owner, { resource: doc.notebook?.uri ?? URI.file(doc.path), overrideIdentifier: doc.languageId }, true);
   }
 
   async function choose(doc, formatters) {

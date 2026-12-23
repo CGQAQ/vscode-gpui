@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.461.0
+
+**Format Notebook** (Shift+Alt+F, on Linux Ctrl+Shift+I) formats all code cells with the formatters of extensions, in one step to undo. In the text of a cell the same keys are **Format Cell**.
+
+Before a save, a notebook can be formatted, get code actions, and lose spaces at the ends of lines.
+
+The status bar shows the indentation of cells. It is found in the text, as for files. A click changes it or converts all cells.
+
+**Comment Selected Cells** (Ctrl+/ in the list) puts whole cells into comments.
+
+Fixed for files too: a formatter that names a line after the last one works.
+
 ## 0.460.0
 
 **All languages of VS Code** are now part of the editor. SQL, Dockerfiles, Java, C#, Ruby, PHP, Lua, PowerShell, Swift, LaTeX, diffs and dozens more open with their name, comments, brackets, indentation and colors, without an extension. The colors are the same as in VS Code.

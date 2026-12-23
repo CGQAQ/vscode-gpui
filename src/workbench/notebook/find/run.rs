@@ -625,7 +625,7 @@ impl Workbench {
         };
         let Some(matcher) = &find.matcher else { return };
         let template = find.template(cx);
-        let (mut texts, mut carets) = (Vec::new(), Vec::new());
+        let mut changes = Vec::new();
         for cell in &book.cells {
             let has_hits = find
                 .seen
@@ -640,30 +640,10 @@ impl Workbench {
             };
             let new = finder::replaced(&cell.sent, &all, &template, find.options.keep_case);
             if let Some((edits, text)) = new {
-                carets.push((
-                    cell.handle,
-                    edits.follow(&cell.editor.read(cx).selections()),
-                ));
-                texts.push((cell.handle, text));
+                changes.push((cell.handle, text, edits));
             }
         }
-        if texts.is_empty() {
-            return;
-        }
-        let (entries, selection) = (book.entries(), book.selection.clone());
-        self.arrange(entries, texts, |_| selection, w, cx);
-        let Some(Tab::Notebook(book)) = self.tabs.get(self.active) else {
-            return;
-        };
-        for (handle, caret) in carets {
-            if let Some(cell) = book.cells.iter().find(|cell| cell.handle == handle) {
-                (cell.editor).update(cx, |state, cx| state.set_selections(caret, cx));
-            }
-        }
-        if !book.in_find_box(w, cx) {
-            book.focus(&self.focus, w, cx);
-        }
-        self.title(w);
+        self.rewrite_cells(self.active, changes, false, w, cx);
         self.refresh_find(self.active, false, cx);
     }
 }

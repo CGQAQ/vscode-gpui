@@ -65,10 +65,16 @@ pub(super) enum Entry {
 }
 
 impl Cell {
-    fn swap(&mut self, face: &mut Face) {
+    fn swap(&mut self, face: &mut Face, cx: &mut App) {
         std::mem::swap(&mut self.editor, &mut face.editor);
         // It stays the same text for the host, in its next version.
         face.doc.version = self.doc.version + 1;
+        // Another text does not change how the cell is indented.
+        face.doc.indent_defaults = self.doc.indent_defaults;
+        face.doc.indent = self.doc.indent;
+        let size = self.doc.indent.editor();
+        self.editor
+            .update(cx, |state, cx| state.set_tab_size(size, cx));
         std::mem::swap(&mut self.doc, &mut face.doc);
         std::mem::swap(&mut self._focus, &mut face.focus);
         let old = std::mem::replace(&mut self.sent, face.sent.clone());
@@ -131,13 +137,13 @@ impl Notebook {
         self.clear_moved_status();
     }
 
-    fn rewrite(&mut self, texts: &mut [Rewrite]) -> Vec<Value> {
+    fn rewrite(&mut self, texts: &mut [Rewrite], cx: &mut App) -> Vec<Value> {
         let mut events = Vec::new();
         for Rewrite { handle, other, .. } in texts {
             let Some(cell) = self.cells.iter_mut().find(|cell| cell.handle == *handle) else {
                 continue;
             };
-            cell.swap(other);
+            cell.swap(other, cx);
             events.push(cell.text_event(&self.id));
         }
         events
@@ -175,7 +181,20 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(Tab::Notebook(book)) = self.tabs.get(self.active) else {
+        self.arrange_in(self.active, entries, texts, select, window, cx);
+    }
+
+    /// The same in any notebook.
+    pub(super) fn arrange_in(
+        &mut self,
+        ix: usize,
+        entries: Vec<Entry>,
+        texts: Vec<(u64, String)>,
+        select: impl FnOnce(usize) -> Selection,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(Tab::Notebook(book)) = self.tabs.get(ix) else {
             return;
         };
         let (home, before) = (book.home(), book.shape());
@@ -194,7 +213,7 @@ impl Workbench {
             let handle = next_handle;
             next_handle += 1;
             order.push(handle);
-            let attachments = match (&draft.origin, self.tabs.get(self.active)) {
+            let attachments = match (&draft.origin, self.tabs.get(ix)) {
                 (Origin::Heir(old), Some(Tab::Notebook(book))) => {
                     let old = book.cells.iter().find(|cell| cell.handle == *old);
                     old.map(|cell| cell.pictures.attachments())
@@ -228,7 +247,7 @@ impl Workbench {
         }
         let mut rewrites = Vec::new();
         for (handle, text) in texts {
-            let Some(Tab::Notebook(book)) = self.tabs.get(self.active) else {
+            let Some(Tab::Notebook(book)) = self.tabs.get(ix) else {
                 return;
             };
             let Some(cell) = book.cells.iter().find(|cell| cell.handle == handle) else {
@@ -244,13 +263,13 @@ impl Workbench {
                 other,
             });
         }
-        let Some(Tab::Notebook(book)) = self.tabs.get_mut(self.active) else {
+        let Some(Tab::Notebook(book)) = self.tabs.get_mut(ix) else {
             return;
         };
         book.next_handle = next_handle;
         book.retired.extend(cells);
         book.set_order(&order);
-        let texts = book.rewrite(&mut rewrites);
+        let texts = book.rewrite(&mut rewrites, cx);
         book.selection = select(book.cells.len());
         let after = book.shape();
         book.history.undone.clear();
@@ -259,7 +278,7 @@ impl Workbench {
             after,
             texts: rewrites,
         });
-        self.send_arranged(before.order, order, added, texts, cx);
+        self.send_arranged(ix, before.order, order, added, texts, cx);
     }
 
     /// Take back the last change to the list of cells, or do it again.
@@ -296,26 +315,27 @@ impl Workbench {
             })
             .collect();
         book.set_order(&order);
-        let texts = book.rewrite(&mut step.texts);
+        let texts = book.rewrite(&mut step.texts, cx);
         book.selection = selection;
         if undo {
             book.history.undone.push(step);
         } else {
             book.history.done.push(step);
         }
-        self.send_arranged(old, order, added, texts, cx);
+        self.send_arranged(self.active, old, order, added, texts, cx);
         true
     }
 
     fn send_arranged(
         &mut self,
+        ix: usize,
         before: Vec<u64>,
         order: Vec<u64>,
         added: Vec<Value>,
         texts: Vec<Value>,
         cx: &mut Context<Self>,
     ) {
-        let Some(Tab::Notebook(book)) = self.tabs.get_mut(self.active) else {
+        let Some(Tab::Notebook(book)) = self.tabs.get_mut(ix) else {
             return;
         };
         let mut events = Vec::new();

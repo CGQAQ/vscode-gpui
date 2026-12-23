@@ -22,6 +22,7 @@ mod renderer;
 mod selection;
 mod status;
 mod text;
+mod texts;
 use selection::Selection;
 mod view;
 pub(super) use commands::{Copied, handles};
@@ -32,6 +33,7 @@ pub(super) use find::is_local;
 pub use keys::bind;
 pub(super) use keys::{Pressed, key_of, listed};
 pub(super) use preferences::preferences;
+pub(super) use texts::{INDENTATION, is_listed_elsewhere};
 
 use super::*;
 use crate::host::notebook::{Action, Address, Cell as CellData, Edit, Kernel, NotebookEvent};
@@ -59,6 +61,7 @@ struct Cell {
     look: look::Look,
     /// What the host knows of the look.
     told: look::Told,
+    told_indent: document::indentation::Indent,
     /// The highest heading in a Markdown cell.
     level: Option<u8>,
     /// The parsed text of a Markdown cell, from when it was first shown.
@@ -273,7 +276,7 @@ impl Workbench {
         doc.mode = Some(language.to_owned());
         // Settings of the folder that the notebook is in count.
         let path = home.path.as_deref();
-        doc.indent_defaults = self.settings.indentation(path, language);
+        doc.indent_defaults = self.settings.cell_indentation(path, language);
         doc.indent = doc.indent_defaults.resolve(&sent);
         let size = doc.indent.editor();
         editor.update(cx, |state, cx| state.set_tab_size(size, cx));
@@ -318,6 +321,7 @@ impl Workbench {
             status: None,
             look: look::Look::default(),
             told: look::Told::default(),
+            told_indent: cell_text::USUAL,
             _focus: face.focus,
         };
         cell.set_text(face.sent);
@@ -392,6 +396,7 @@ impl Workbench {
                 }
             }
             command if self.cell_output_command(command) => {}
+            command if texts::handles(command) => self.text_command(command, window, cx),
             _ => self.cell_action(command, None, window, cx),
         }
     }

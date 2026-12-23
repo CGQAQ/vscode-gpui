@@ -70,6 +70,7 @@ export function createLanguage({
   const prepareRename = new Set();
   const resolveAction = new Set();
   const actionKinds = new Map();
+  const actionOwners = new Map();
   const register = name => {
     const registry = registries[name] = new Map();
     return (handle, selector) => {
@@ -106,6 +107,7 @@ export function createLanguage({
     $registerCodeActionSupport(handle, selector, metadata, label, extension, canResolve) {
       action(handle, selector);
       actionKinds.set(handle, metadata?.providedKinds);
+      actionOwners.set(handle, extension?.value?.toLowerCase());
       if (canResolve) resolveAction.add(handle);
     },
   };
@@ -118,6 +120,7 @@ export function createLanguage({
     prepareRename.delete(handle);
     resolveAction.delete(handle);
     actionKinds.delete(handle);
+    actionOwners.delete(handle);
   }
 
   // A name with one use leads there from its declaration, instead of asking
@@ -163,7 +166,7 @@ export function createLanguage({
     throw new Error(reason || 'Cannot rename this symbol.');
   }
 
-  const actionProviders = { selectors: registries.codeAction, kinds: actionKinds, resolve: resolveAction };
+  const actionProviders = { selectors: registries.codeAction, kinds: actionKinds, owners: actionOwners, resolve: resolveAction };
   const apiQueries = createProviderCommands({
     features, docs, providers, registries, activate, readDocument, configuration,
     query, renameEdits, prepareRename, actionProviders,

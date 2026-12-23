@@ -44,6 +44,26 @@ pub(super) struct Options {
 }
 
 impl settings::Settings {
+    /// The indentation in cells. Notebooks can have their own.
+    pub(in crate::workbench) fn cell_indentation(
+        &self,
+        path: Option<&Path>,
+        language: &str,
+    ) -> document::indentation::Defaults {
+        let own = self.merged(path, "notebook.editorOptionsCustomizations");
+        let size = |key| {
+            let size = own.get(key).and_then(Value::as_u64)?;
+            Some(size.clamp(1, 32) as usize)
+        };
+        let mut defaults = self.indentation(path, language);
+        defaults.fixed = document::indentation::Fixed {
+            tab_size: size("editor.tabSize"),
+            indent_size: size("editor.indentSize"),
+            insert_spaces: own.get("editor.insertSpaces").and_then(Value::as_bool),
+        };
+        defaults
+    }
+
     pub(super) fn notebook(&self, path: Option<&Path>, view_type: &str) -> Options {
         let get = |key: &str| self.at(path, key, "");
         let insert = get("notebook.insertToolbarLocation").as_str();
@@ -86,6 +106,28 @@ impl settings::Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cells_can_have_another_indentation_than_files() {
+        let mut settings = settings::Settings {
+            user: json!({"editor.tabSize": 3}),
+            ..Default::default()
+        };
+        let of = |settings: &settings::Settings| {
+            let indent = settings
+                .cell_indentation(None, "python")
+                .resolve("a:\n     b");
+            (indent.tab_size, indent.step(), indent.insert_spaces)
+        };
+        // The text of a cell counts more than the settings for files.
+        assert_eq!(of(&settings), (5, 5, true));
+        settings.user["notebook.editorOptionsCustomizations"] =
+            json!({"editor.tabSize": 2, "editor.indentSize": 2, "editor.insertSpaces": false});
+        assert_eq!(of(&settings), (2, 2, false));
+        assert_eq!(settings.tab_size(None, "python").tab_size, 3);
+        settings.user["notebook.editorOptionsCustomizations"] = json!({"editor.tabSize": "x"});
+        assert_eq!(of(&settings), (5, 5, true));
+    }
 
     #[test]
     fn options_follow_the_settings_and_the_kind_of_notebook() {

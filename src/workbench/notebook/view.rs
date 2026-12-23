@@ -289,7 +289,7 @@ impl Notebook {
                 let look = look.in_cell(numbers);
                 let cursor = app.cursor_shape(path, &cell.language, None);
                 let letters = app.letters(path, &cell.language, cx);
-                let tab_size = app.settings.tab_size(path, &cell.language).tab_size;
+                let tab_size = cell.doc.indent.tab_size;
                 let mouse = app.settings.mouse(path, &cell.language, tab_size);
                 let text = pointer::Text {
                     brackets: app.brackets.of(cell.editor.entity_id()).cloned(),

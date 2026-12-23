@@ -103,14 +103,28 @@ pub fn leading(line: &str) -> &str {
 pub struct Defaults {
     pub style: Indent,
     pub detect: bool,
+    pub fixed: Fixed,
+}
+
+/// What a notebook says about all of its cells. It counts more than the text.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Fixed {
+    pub tab_size: Option<usize>,
+    pub indent_size: Option<usize>,
+    pub insert_spaces: Option<bool>,
 }
 
 impl Defaults {
     pub fn resolve(self, text: &str) -> Indent {
-        if self.detect {
+        let found = if self.detect {
             self.style.detect(text)
         } else {
             self.style
+        };
+        Indent {
+            tab_size: self.fixed.tab_size.unwrap_or(found.tab_size),
+            insert_spaces: self.fixed.insert_spaces.unwrap_or(found.insert_spaces),
+            indent_size: self.fixed.indent_size.or(found.indent_size),
         }
     }
 }
@@ -135,7 +149,8 @@ mod tests {
         assert_eq!(
             Defaults {
                 style: BASE,
-                detect: false
+                detect: false,
+                fixed: Fixed::default(),
             }
             .resolve("\titem"),
             BASE

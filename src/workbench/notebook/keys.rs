@@ -33,6 +33,10 @@ fn table(os: OperatingSystem) -> Vec<Row> {
     let windows = os == OperatingSystem::Windows;
     let key = |on_mac, elsewhere| if mac { on_mac } else { elsewhere };
     let replace = key("cmd-alt-f", "ctrl-h");
+    let format = match os {
+        OperatingSystem::Linux => "cmd-shift-i",
+        _ => "shift-alt-f",
+    };
     let mut rows: Vec<Row> = vec![
         ("escape", "notebook.hideFind", FINDING),
         ("cmd-f", "notebook.find", LIST),
@@ -106,6 +110,9 @@ fn table(os: OperatingSystem) -> Vec<Row> {
         ("cmd-k y", "notebook.cell.toggleOutputScrolling", |s| {
             s.list && s.outputs
         }),
+        (format, texts::FORMAT, LIST),
+        (format, texts::FORMAT_CELL, TEXT),
+        ("cmd-/", texts::COMMENT, CELL),
         ("cmd-c", "notebook.cell.copy", CELL),
         ("cmd-x", "notebook.cell.cut", CELL),
         ("cmd-v", "notebook.cell.paste", LIST),

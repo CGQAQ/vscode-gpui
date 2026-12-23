@@ -1,0 +1,8 @@
+{
+  "name": "cell-formatting-fixture",
+  "publisher": "code-gpui",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.90.0" },
+  "main": "./extension.cjs",
+  "activationEvents": ["onNotebook:jupyter-notebook"]
+}

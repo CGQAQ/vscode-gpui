@@ -4,8 +4,9 @@
 use super::*;
 use std::ops::Range;
 
-#[derive(Clone, Copy, PartialEq)]
-pub(super) enum Step {
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Step {
     Whitespace,
     Ending,
 }
@@ -65,6 +66,44 @@ fn whitespace(text: &str, carets: &[usize], skip: impl Fn(usize) -> bool) -> Edi
         start = end + 1;
     }
     edit
+}
+
+/// None if a space could belong to a string and nobody can tell.
+fn trimmed(text: &str, language: &str, carets: &[usize], in_strings: bool) -> Option<Edit> {
+    let strings = match in_strings {
+        true => Vec::new(),
+        false => syntax_tokens::literals(language, text)?,
+    };
+    Some(whitespace(text, carets, |at| {
+        let next = strings.partition_point(|range| range.end <= at);
+        strings.get(next).is_some_and(|range| range.start <= at)
+    }))
+}
+
+/// The text that a cell of a notebook is saved with. None if it stays.
+pub(in crate::workbench) fn cell(
+    settings: &settings::Settings,
+    path: Option<&Path>,
+    language: &str,
+    text: &str,
+    step: Step,
+) -> Option<String> {
+    let on = |key| settings.at(path, key, "") == true;
+    let edit = match step {
+        Step::Whitespace if on("files.trimTrailingWhitespace") => {
+            let key = "files.trimTrailingWhitespaceInRegexAndStrings";
+            let in_strings = settings.at(path, key, "") != false;
+            trimmed(text, language, &[], in_strings)?
+        }
+        Step::Whitespace => return None,
+        Step::Ending => ending(
+            text,
+            on("notebook.insertFinalNewline"),
+            on("files.trimFinalNewlines"),
+            None,
+        ),
+    };
+    edit.apply(text)
 }
 
 /// `caret` is the last one that has to stay on its own line.
@@ -158,19 +197,11 @@ impl Workbench {
         let edit = match step {
             Step::Whitespace => {
                 let key = "files.trimTrailingWhitespaceInRegexAndStrings";
-                let strings = if self.settings.at(path.as_deref(), key, &language) != false {
-                    Vec::new()
-                } else {
-                    // Without accurate tokens, a space could belong to a string.
-                    match syntax_tokens::literals(&language, &text) {
-                        Some(ranges) => ranges,
-                        None => return false,
-                    }
-                };
-                whitespace(&text, &carets, |at| {
-                    let next = strings.partition_point(|range| range.end <= at);
-                    strings.get(next).is_some_and(|range| range.start <= at)
-                })
+                let in_strings = self.settings.at(path.as_deref(), key, &language) != false;
+                match trimmed(&text, &language, &carets, in_strings) {
+                    Some(edit) => edit,
+                    None => return false,
+                }
             }
             Step::Ending => ending(&text, options[0], options[1], carets.iter().copied().max()),
         };
@@ -257,6 +288,29 @@ mod tests {
         assert_eq!(ended("a\n\n|\n\n", false, true), "a\n\n\n");
         assert_eq!(ended("a\n\n|", false, true), "a\n\n");
         assert_eq!(ended("|a\n\n", false, true), "a\n");
+    }
+
+    #[test]
+    fn cells_have_a_setting_of_their_own_for_the_last_line() {
+        let mut settings = settings::Settings::default();
+        let tidied = |settings: &settings::Settings, text: &str| {
+            let step = |text: &str, step| {
+                cell(settings, None, "plaintext", text, step).unwrap_or(text.into())
+            };
+            step(&step(text, Step::Whitespace), Step::Ending)
+        };
+        settings.user = json!({"files.insertFinalNewline": true});
+        assert_eq!(tidied(&settings, "a \n\n"), "a \n\n");
+        assert_eq!(tidied(&settings, "a"), "a");
+        settings.user = json!({
+            "notebook.insertFinalNewline": true,
+            "files.trimFinalNewlines": true,
+            "files.trimTrailingWhitespace": true,
+            "files.trimTrailingWhitespaceInRegexAndStrings": true,
+        });
+        assert_eq!(tidied(&settings, "a \nb\t"), "a\nb\n");
+        assert_eq!(tidied(&settings, "a \n \n\n"), "a\n");
+        assert_eq!(tidied(&settings, ""), "");
     }
 
     #[test]

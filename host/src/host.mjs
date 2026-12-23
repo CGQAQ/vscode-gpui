@@ -199,6 +199,7 @@ const custom = createCustomEditors({
   notebooks: { typesOf: path => notebooks.typesOf(path), isOpen: path => notebooks.isOpen(path), open: (...args) => notebooks.openFile(...args) },
 });
 const notebooks = createNotebooks({
+  features: docs.forCells,
   execute, saveAsPrompt: ui.saveAsPrompt,
   menusChanged: () => menus.changed(), putCell: docs.putCell, syncCells: docs.syncCells,
   ext, activate, send, request, report, dispatch, extensions: init.extensions.allExtensions, configuration,

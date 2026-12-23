@@ -133,6 +133,7 @@ impl Workbench {
                 "CODE_GPUI_JUPYTER_PROBE",
                 "CODE_GPUI_NOTEBOOK_FILES_PROBE",
                 "CODE_GPUI_NOTEBOOK_FIND_PROBE",
+                "CODE_GPUI_NOTEBOOK_FORMAT_PROBE",
             ]
             .iter()
             .any(|probe| enabled("codeGPUI.notebooks.enabled", probe)),
@@ -782,6 +783,14 @@ impl Workbench {
             Event::NotebookEdits { request_id, edits } => {
                 let selections = self.apply_notebook_edits(edits, window, cx);
                 self.reply(request_id, selections.is_some(), json!(selections));
+            }
+            Event::CellTexts { request_id, edits } => {
+                let ok = self.write_cells(edits, window, cx);
+                self.reply(request_id, ok, Value::Null);
+            }
+            Event::TidyCells { request_id, id, revision, step } => {
+                let ok = self.tidy_cells(&id, revision, step, window, cx);
+                self.reply(request_id, ok, Value::Null);
             }
             Event::Notebook { event, request_id } => {
                 let id = event.id.clone();

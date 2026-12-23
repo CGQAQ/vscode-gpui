@@ -117,6 +117,8 @@ A notebook has two modes. In the list you select whole cells, and letters are co
 | **Shift+Alt+Up**, **Shift+Alt+Down** | Copy the cell | Copy lines |
 | **Left**, **Right** | Fold or unfold a section | |
 | **Ctrl+K Ctrl+C** (⌘) | Collapse or expand the text | Comment |
+| **Ctrl+/** (⌘/) | Comment the selected cells, or take the comments out | Comment lines |
+| **Shift+Alt+F** (Linux: **Ctrl+Shift+I**) | Format all cells | Format the cell |
 | **Ctrl+K T**, **Ctrl+K Y** (⌘) | Collapse the output, or make it scroll | |
 | **Alt+Delete** | Clear the output | |
 | **Ctrl+K Ctrl+Shift+\\** (⌘) | | Split the cell at each cursor |
@@ -155,7 +157,22 @@ Cells have the features of their language, like files. You see problems, colors,
 - References open in a list instead of a view below the line.
 - JavaScript, TypeScript, CSS, HTML and JSON work without an extension. Each cell stands alone for them: a name from another cell is unknown, and **Problems** has only mistakes in the syntax of JavaScript and TypeScript. Extensions for a notebook language can connect the cells.
 
-Commands that move, sort, join or comment lines work in the text of a cell, and so does **Ctrl+D** to select the next occurrence. Cells don't fold. **Outline** does not show their symbols, and formatting on save leaves them as they are.
+Commands that move, sort, join or comment lines work in the text of a cell, and so does **Ctrl+D** to select the next occurrence. Cells don't fold, and **Outline** does not show their symbols.
+
+## Format cells
+
+**Notebook: Format Notebook** formats the cells with the formatters that extensions have for their languages. Cells without a formatter stay as they are. All of it is one step to undo. **Format Cell** formats one cell. If several extensions can format a language, the app offers to choose one of them for `editor.defaultFormatter`. An extension can also format whole notebooks at once. Then `notebook.defaultFormatter` chooses between such extensions.
+
+A save can change the cells first. It goes in this order:
+
+1. `files.trimTrailingWhitespace` removes spaces and tabs at the ends of lines in code cells.
+2. `notebook.codeActionsOnSave` runs code actions, such as `{"source.fixAll": "explicit", "notebook.source.organizeImports": "explicit"}`. Kinds that start with `notebook` run once for the notebook and can change all cells. Others run for each code cell and can only change that one.
+3. `notebook.formatOnSave.enabled` formats the cells. `editor.formatOnSave` and `editor.codeActionsOnSave` do not count for cells.
+4. `notebook.insertFinalNewline` and `files.trimFinalNewlines` fix the last line of code cells. `files.insertFinalNewline` does not count for cells.
+
+After 8 seconds the notebook is saved without the rest. A formatter that fails does not stop a save. With `notebook.formatOnCellExecution`, a cell is formatted before it runs.
+
+The app finds the indentation of a cell in its text, as it does for files. The status bar shows it for the selected cell. Click it to use tabs or spaces, to choose a size, or to convert all cells. The choice is kept in `notebook.editorOptionsCustomizations` and counts for all notebooks.
 
 ## Markdown cells
 
@@ -183,6 +200,12 @@ A heading starts a section, which goes on to the next heading of the same or a h
 | `notebook.displayOrder` | `[]` | Which form of an output to show if it has several, such as `["text/plain"]` |
 | `notebook.confirmDeleteRunningCell` | `true` | Ask before a running cell is deleted |
 | `notebook.find.filters` | all `true` | Where a search looks at first: `markupSource`, `markupPreview`, `codeSource` and `codeOutput` |
+| `notebook.defaultFormatter` | `null` | The ID of the extension that formats whole notebooks, if several can |
+| `notebook.formatOnSave.enabled` | `false` | Format the cells before a notebook is saved |
+| `notebook.formatOnCellExecution` | `false` | Format a cell before it runs |
+| `notebook.codeActionsOnSave` | `{}` | Code actions to run before a notebook is saved. `never` leaves out an action that others would include. |
+| `notebook.insertFinalNewline` | `false` | End the text of code cells with a line break when a notebook is saved |
+| `notebook.editorOptionsCustomizations` | `{}` | The indentation of cells: `editor.tabSize`, `editor.indentSize` and `editor.insertSpaces`. Other options have no effect here. |
 
 A longer text shows its first and last lines, with links to scroll through all of it or to open it as a file.
 

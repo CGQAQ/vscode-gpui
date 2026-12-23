@@ -5,7 +5,7 @@ use settings::Settings;
 use std::collections::BTreeSet;
 pub(super) mod commands;
 pub(super) mod conflict;
-mod tidy;
+pub(super) mod tidy;
 mod workspace_save;
 
 #[derive(Default)]
@@ -278,10 +278,7 @@ impl Workbench {
                 Tab::Doc(doc) => doc.configure_editor(&self.settings, self.host.as_ref(), cx),
                 Tab::Virtual(doc) => doc.configure_editor(&self.settings, self.host.as_ref(), cx),
                 Tab::Notebook(book) => {
-                    for (cell, language) in book.code() {
-                        let size = self.settings.tab_size(book.path.as_deref(), language);
-                        cell.update(cx, |s, cx| s.set_tab_size(size, cx));
-                    }
+                    book.configure_cells(&self.settings, self.host.as_ref(), cx);
                 }
                 _ => {}
             }
