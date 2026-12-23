@@ -1,5 +1,6 @@
 //! Keep command buttons and view switching reachable when docked vertically.
 use super::*;
+use arrangement::Alignment;
 use gpui_kit::component::native_menu::NativeMenu;
 use panel_position::{Layout, Position};
 
@@ -23,12 +24,18 @@ impl Workbench {
         for (label, id, side) in Position::MENU {
             menu = menu.menu_with_check(label, side == active, Box::new(Cmd(id)));
         }
-        menu.separator()
-            .menu(
-                "Reset Panel Position and Size",
-                Box::new(Cmd(panel_position::RESET)),
-            )
-            .show(w.mouse_position(), w, cx);
+        menu.menu(
+            "Reset Panel Position and Size",
+            Box::new(Cmd(panel_position::RESET)),
+        )
+        .separator()
+        .submenu(
+            "Align Panel",
+            self.checked_menu(Alignment::MENU.map(|(label, id, _)| (label, id))),
+        )
+        .separator()
+        .menu("Hide Panel", Box::new(Cmd("panel")))
+        .show(w.mouse_position(), w, cx);
     }
 
     pub(in crate::workbench) fn panel_views(&self) -> Vec<Bottom> {
@@ -173,6 +180,15 @@ impl Workbench {
                         ))
                         .on_click(cx.listener(|app, _, w, cx| app.panel_menu(w, cx))),
                 )
+                .when(self.can_maximize(), |s| {
+                    let full = self.panel_maximized();
+                    let (name, glyph, title) = match full {
+                        true => ("screen-normal", '\u{eb4d}', "Restore Panel"),
+                        false => ("screen-full", '\u{eb4c}', "Maximize Panel"),
+                    };
+                    let glyph = self.product_icons.get(name, icons::drawn(glyph));
+                    s.child(tool(arrangement::MAXIMIZE, glyph, title, cx))
+                })
                 .child(tool(
                     "panel",
                     self.product_icons.get("close", icons::CLOSE),
@@ -242,6 +258,6 @@ impl Workbench {
                     .overflow_hidden()
                     .child(body),
             )
-            .child(edge)
+            .when(!layout.maximized, |s| s.child(edge))
     }
 }

@@ -37,6 +37,7 @@ pub(super) enum Picker {
     FolderTasks(tasks::FolderMenu),
     OutputChannels(Vec<Option<String>>),
     LogLevel(String),
+    Layout(arrangement::customize::Menu),
     Themes,
     IconThemes {
         kind: file_icons::Kind,
@@ -128,6 +129,7 @@ impl Picker {
             Self::DebugConsoles(_) => "Select Debug Console",
             Self::OutputChannels(_) => "Show Output Channel",
             Self::LogLevel(_) => "Set Log Level",
+            Self::Layout(_) => "Select what to show, and where",
             Self::IconThemes {
                 kind: file_icons::Kind::Product,
                 ..
@@ -337,7 +339,7 @@ impl Workbench {
             cx.notify();
             return;
         }
-        if self.filter_match(cx) || self.filter_quick(cx) {
+        if self.filter_match(cx) || self.filter_quick(cx) || self.filter_layout(cx) {
             return;
         }
         let Some(picker) = &self.picker else { return };
@@ -744,7 +746,7 @@ impl Workbench {
         if self.accept_live_input(ix, cx) {
             return;
         }
-        if self.choose_quick(ix, how, window, cx) {
+        if self.choose_quick(ix, how, window, cx) || self.choose_layout(ix, window, cx) {
             return;
         }
         let item = self.choices.get(ix).map(|choice| choice.index);
@@ -894,6 +896,7 @@ impl Workbench {
                     if let Some((id, _, _)) = COMMANDS.get(i) {
                         if (matches!(*id, group_sizing::BIGGER | group_sizing::SMALLER)
                             || panel_position::handles(id)
+                            || arrangement::handles(id)
                             || parts::handles(id))
                             && let Some(focus) =
                                 self.parts.previous.take().and_then(|f| f.upgrade())
@@ -965,6 +968,7 @@ impl Workbench {
             | Picker::Views(_)
             | Picker::Terminals(_)
             | Picker::Extensions
+            | Picker::Layout(_)
             | Picker::Help => {}
             Picker::GitStashes(plan) => {
                 if let Some(index) = item {

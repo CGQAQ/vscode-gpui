@@ -1,0 +1,165 @@
+//! The layout buttons in the title bar, and the list of Customize Layout.
+use super::*;
+use arrangement::{Alignment, CUSTOMIZE, Controls, customize::Mark};
+use gpui_kit::component::native_menu::NativeMenu;
+
+const LAYOUT: char = '\u{ebeb}';
+const CHECK: char = '\u{eab2}';
+const EYE: char = '\u{ea70}';
+const EYE_CLOSED: char = '\u{eae7}';
+const DISCARD: char = '\u{eae2}';
+
+/// The editors, with the side bars that end where the panel starts.
+pub(super) fn beside([left, right]: [Option<Div>; 2], editors: Div) -> Div {
+    if left.is_none() && right.is_none() {
+        return editors;
+    }
+    row()
+        .items_stretch()
+        .flex_1()
+        .min_w_0()
+        .min_h_0()
+        .children(left)
+        .child(editors.flex_1().min_w_0())
+        .children(right)
+}
+
+impl Workbench {
+    pub(super) fn layout_buttons(&self, cx: &mut Context<Self>) -> Div {
+        let buttons = row().gap(px(3.)).mr(px(9.));
+        let layout = self.product_icons.get("layout", icons::drawn(LAYOUT));
+        let controls = self.layout_controls();
+        if controls == Controls::Menu {
+            let colors = theme::palette(cx);
+            return buttons.child(
+                tool_button("configure-layout", "Configure Layout", cx)
+                    .child(icon(layout, 16., colors.text))
+                    .on_click(cx.listener(|app, _, w, cx| app.layout_menu(w, cx))),
+            );
+        }
+        let right = self.side_right();
+        let left_glyph =
+            (self.product_icons).get("layout-sidebar-left", icons::LAYOUT_SIDEBAR_LEFT);
+        let right_glyph = (self.product_icons).get("layout-sidebar-right", secondary::ICON);
+        let (primary, secondary) = match right {
+            true => (right_glyph, left_glyph),
+            false => (left_glyph, right_glyph),
+        };
+        let primary = tool("sidebar", primary, "Toggle Primary Side Bar", cx);
+        let secondary = self.secondary_button(secondary, cx);
+        let (first, last) = match right {
+            true => (secondary, primary),
+            false => (primary, secondary),
+        };
+        let panel = tool(
+            "panel",
+            self.product_icons.get("layout-panel", icons::LAYOUT_PANEL),
+            "Toggle Panel",
+            cx,
+        )
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(|app, _, w, cx| app.panel_menu(w, cx)),
+        );
+        (buttons.child(first).child(panel).child(last)).when(controls == Controls::Both, |s| {
+            s.child(tool(CUSTOMIZE, layout, "Customize Layout…", cx))
+        })
+    }
+
+    fn secondary_button(&self, glyph: &[u8], cx: &mut Context<Self>) -> Stateful<Div> {
+        let colors = theme::palette(cx);
+        tool("secondary", glyph, "Toggle Secondary Side Bar", cx)
+            .relative()
+            .when(self.secondary.visible, |s| s.bg(rgb(colors.hover)))
+            .when(!self.secondary.visible, |s| {
+                let count = self.secondary_badge_count();
+                s.when(count > 0, |s| {
+                    s.child(
+                        count_badge(count, colors)
+                            .absolute()
+                            .right(px(-5.))
+                            .bottom(px(-4.)),
+                    )
+                })
+            })
+    }
+
+    fn layout_menu(&self, w: &mut Window, cx: &mut Context<Self>) {
+        let shown = [
+            ("Primary Side Bar", "sidebar", self.sidebar_visible),
+            ("Secondary Side Bar", "secondary", self.secondary.visible),
+            ("Panel", "panel", self.bottom_visible),
+        ];
+        let menu = shown
+            .into_iter()
+            .fold(NativeMenu::new(), |menu, (label, id, on)| {
+                menu.menu_with_check(label, on, Box::new(Cmd(id)))
+            });
+        let places = Alignment::MENU.map(|(label, id, _)| (label, id));
+        menu.menu_with_check(
+            "Status Bar",
+            self.status_shown(),
+            Box::new(Cmd(arrangement::TOGGLE_STATUS)),
+        )
+        .separator()
+        .submenu("Align Panel", self.checked_menu(places))
+        .separator()
+        .menu("Customize Layout…", Box::new(Cmd(CUSTOMIZE)))
+        .show(w.mouse_position(), w, cx);
+    }
+
+    /// The title of Customize Layout and its two buttons.
+    pub(super) fn customize_header(&self, cx: &mut Context<Self>) -> Div {
+        let colors = theme::palette(cx);
+        let glyph = |name, drawn| icon(self.product_icons.get(name, drawn), 16., colors.text);
+        row()
+            .pb(px(6.))
+            .gap(px(2.))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child("Customize Layout"),
+            )
+            .child(
+                tool_button("restore-layout", "Restore Defaults", cx)
+                    .child(glyph("discard", icons::drawn(DISCARD)))
+                    .on_click(cx.listener(|app, _, w, cx| app.restore_layout(w, cx))),
+            )
+            .child(
+                tool_button("close-layout", "Close", cx)
+                    .child(glyph("close", icons::CLOSE))
+                    .on_click(cx.listener(|app, _, w, cx| app.leave_quick(w, cx))),
+            )
+    }
+
+    /// An eye for what shows, and a check for what was chosen.
+    pub(super) fn choice_mark(
+        &self,
+        choice: &picker::Choice,
+        active: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<Stateful<Div>> {
+        let mark = self.layout_mark(choice.index)?;
+        let colors = theme::palette(cx);
+        let (name, drawn, tip) = match mark {
+            Mark::Shown => ("eye", EYE, "Select to Hide"),
+            Mark::Hidden => ("eye-closed", EYE_CLOSED, "Select to Show"),
+            Mark::Chosen => ("check", CHECK, "Selected"),
+        };
+        let glyph = self.product_icons.get(name, icons::drawn(drawn));
+        let tint = if active {
+            colors.active_text
+        } else {
+            colors.text
+        };
+        Some(
+            row()
+                .id(("layout-mark", choice.index))
+                .flex_shrink_0()
+                .child(icon(glyph, 16., tint))
+                .tooltip(move |w, cx| Tooltip::new(tip).build(w, cx)),
+        )
+    }
+}

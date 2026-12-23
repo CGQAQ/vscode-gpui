@@ -184,8 +184,20 @@ fn view(mac: bool) -> Menu {
     appearance.extend([
         item("Primary Side Bar", "sidebar"),
         item("Secondary Side Bar", "secondary"),
+        item("Status Bar", arrangement::TOGGLE_STATUS),
         item("Panel", "panel"),
         line(),
+        submenu(
+            "Primary Side Bar Position",
+            [
+                item("Left", arrangement::SIDE_LEFT),
+                item("Right", arrangement::SIDE_RIGHT),
+            ],
+        ),
+        submenu(
+            "Activity Bar Position",
+            arrangement::ActivityBar::MENU.map(|(title, id, _)| item(title, id)),
+        ),
         submenu(
             "Panel Position",
             [
@@ -195,6 +207,12 @@ fn view(mac: bool) -> Menu {
                 item("Bottom", panel_position::BOTTOM),
             ],
         ),
+        submenu(
+            "Align Panel",
+            arrangement::Alignment::MENU.map(|(title, id, _)| item(title, id)),
+        ),
+        line(),
+        item("Customize Layout…", arrangement::CUSTOMIZE),
         line(),
         item("Zoom In", frame::ZOOM_IN),
         item("Zoom Out", frame::ZOOM_OUT),

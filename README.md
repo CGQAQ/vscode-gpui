@@ -865,6 +865,7 @@ The [guide to navigation, menus and the window](docs/window.md) explains how to:
 - [Use the menu bar](docs/window.md#use-the-menu-bar) by keyboard, make it compact or hide it.
 - [Use the views of extensions](docs/window.md#use-the-views-of-extensions) from their icons in the activity bar, with several views in one place.
 - [Move between the parts of the window](docs/window.md#move-between-the-parts-of-the-window) with F6 or Tab, and reach the activity bar and status bar by keyboard.
+- [Arrange the window](docs/window.md#arrange-the-window): move the side bars, the activity bar and the panel, or hide what you don't need.
 - [Zoom the window](docs/window.md#zoom-the-window) on Windows, or [fill the screen](docs/window.md#fill-the-screen).
 - [Change the window title](docs/window.md#change-the-title) and choose which buttons the title bar shows.
 

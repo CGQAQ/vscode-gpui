@@ -30,6 +30,27 @@ fn four_positions_reserve_one_axis_and_only_offset_the_leading_edges() {
 }
 
 #[test]
+fn side_bars_beside_the_editors_leave_the_panel_its_width() {
+    let layout = fit(Position::Bottom, true, [880., 700.]).between([100., 200.]);
+    assert_eq!(layout.origin, [400., 35.]);
+    assert_eq!(layout.editor, [580., 455.]);
+    assert_eq!(layout.panel, [880., 245.]);
+}
+
+#[test]
+fn a_maximized_panel_takes_the_room_and_remembers_the_editors() {
+    for (_, _, position) in Position::MENU {
+        let usual = fit(position, true, [880., 700.]);
+        let layout = usual.filled();
+        assert!(layout.maximized && !usual.maximized);
+        assert_eq!(layout.panel, [880., 700.]);
+        assert_eq!((layout.origin, layout.editor), (usual.origin, usual.editor));
+    }
+    let older: Placement = serde_json::from_str(r#"{"position":"top","width":300.0}"#).unwrap();
+    assert!(!older.maximized);
+}
+
+#[test]
 fn drag_stays_attached_to_the_pointer_from_every_edge() {
     for (position, size) in [
         (Position::Left, 395.),
@@ -71,6 +92,7 @@ fn explicit_placement_wins_over_configuration_until_reset() {
     let moved = Placement {
         position: Some(Position::Top),
         width: 412.,
+        maximized: true,
     };
     assert_eq!(moved.resolve(Some("right")), Position::Top);
     assert_eq!(Placement::default().resolve(Some("right")), Position::Right);

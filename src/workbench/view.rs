@@ -18,6 +18,7 @@ mod hints;
 mod hover_card;
 mod inline_toolbar;
 pub(super) mod language_status;
+mod layout_controls;
 mod lightbulb;
 pub(super) mod lines;
 pub(super) mod menu_bar;
@@ -56,6 +57,7 @@ pub(super) use search::Link as SearchLink;
 use super::*;
 use crate::workbench::debug::Toolbar;
 use crate::workbench::empty_view::Item;
+use arrangement::ActivityBar;
 use gpui::{
     Div, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, NavigationDirection, Stateful,
     WindowControlArea, div, px, relative, rgb, uniform_list,
@@ -286,7 +288,11 @@ fn severity(level: &str) -> gpui::Svg {
 impl Workbench {
     fn titlebar(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
         let colors = theme::palette(cx);
-        let menus = self.menu_bar(window, cx);
+        let mut menus = self.menu_bar(window, cx);
+        // Without a bar at the edge the menu button has no place there.
+        if menus.is_none() && self.activity_bar() != ActivityBar::Side {
+            menus = self.compact_menu(window, cx);
+        }
         if window.is_fullscreen() && !self.frame.bar && menus.is_none() {
             return None;
         }
@@ -392,53 +398,10 @@ impl Workbench {
                     s.child(self.editor_tools(tools, true, 400., focus, cx))
                 },
             )
-            .when(self.frame.layout, |s| {
-                s.child(
-                    row()
-                        .gap(px(3.))
-                        .mr(px(9.))
-                        .child(tool(
-                            "sidebar",
-                            self.product_icons
-                                .get("layout-sidebar-left", icons::LAYOUT_SIDEBAR_LEFT),
-                            "Toggle Primary Side Bar",
-                            cx,
-                        ))
-                        .child(
-                            tool(
-                                "panel",
-                                self.product_icons.get("layout-panel", icons::LAYOUT_PANEL),
-                                "Toggle Panel",
-                                cx,
-                            )
-                            .on_mouse_down(
-                                MouseButton::Right,
-                                cx.listener(|app, _, w, cx| app.panel_menu(w, cx)),
-                            ),
-                        )
-                        .child(
-                            tool(
-                                "secondary",
-                                self.product_icons
-                                    .get("layout-sidebar-right", secondary::ICON),
-                                "Toggle Secondary Side Bar",
-                                cx,
-                            )
-                            .relative()
-                            .when(self.secondary.visible, |s| s.bg(rgb(colors.hover)))
-                            .when(!self.secondary.visible, |s| {
-                                let count = self.secondary_badge_count();
-                                s.when(count > 0, |s| {
-                                    s.child(
-                                        count_badge(count, colors)
-                                            .absolute()
-                                            .right(px(-5.))
-                                            .bottom(px(-4.)),
-                                    )
-                                })
-                            }),
-                        ),
-                )
+            .when(self.frame.layout, |s| s.child(self.layout_buttons(cx)))
+            .when(self.activity_bar().inside(), |s| {
+                let gear = (self.product_icons).get("settings-gear", icons::SETTINGS_GEAR);
+                s.child(tool("settings", gear, "Settings", cx).mr(px(9.)))
             })
     }
 
@@ -628,8 +591,14 @@ impl Workbench {
             )
     }
 
-    fn sidebar(&self, cx: &mut Context<Self>) -> Div {
+    /// `icons` is the activity bar, if it is at the top or at the bottom.
+    fn sidebar(&self, icons: Option<Div>, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
+        let right = self.side_right();
+        let (above, below) = match self.activity_bar() {
+            ActivityBar::Bottom => (None, icons),
+            _ => (icons, None),
+        };
         let stack = self.shown_stack(Side::Primary);
         let (title, description, actions, body) = match &stack {
             Some(stack) => {
@@ -660,8 +629,15 @@ impl Workbench {
             .relative()
             .bg(rgb(colors.sidebar))
             .text_color(rgb(colors.sidebar_text))
-            .border_r_1()
+            .map(|s| {
+                if right {
+                    s.border_l_1()
+                } else {
+                    s.border_r_1()
+                }
+            })
             .border_color(rgb(colors.border))
+            .children(above)
             .child(
                 row()
                     .h(px(35.))
@@ -684,10 +660,11 @@ impl Workbench {
                     .child(actions),
             )
             .child(body)
+            .children(below)
             .child(
                 div()
                     .absolute()
-                    .right_0()
+                    .map(|s| if right { s.left_0() } else { s.right_0() })
                     .top_0()
                     .bottom_0()
                     .w(px(4.))
@@ -2170,13 +2147,17 @@ impl Workbench {
             .occlude()
             .children(webview_cutout(cx))
             .when(
-                !picker
-                    .input()
-                    .is_some_and(|input| input.options.ignore_focus_out),
+                !matches!(picker, Picker::Layout(_))
+                    && !picker
+                        .input()
+                        .is_some_and(|input| input.options.ignore_focus_out),
                 |s| s.on_mouse_down_out(cx.listener(|this, _, w, cx| this.click_beside(w, cx))),
             );
         if let Picker::Debug(input) = picker {
             picker_view = picker_view.child(div().pb(px(6.)).truncate().child(input.title()));
+        }
+        if matches!(picker, Picker::Layout(_)) {
+            picker_view = picker_view.child(self.customize_header(cx));
         }
         if let Picker::Breakpoint(edit) = picker {
             picker_view = picker_view.child(div().pb(px(6.)).child(edit.title()));
@@ -2387,6 +2368,7 @@ impl Workbench {
                                             }),
                                     )
                                     .child(this.choice_tail(ix, choice, active, cx))
+                                    .children(this.choice_mark(choice, active, cx))
                                     .when_some(live.zip(item), |mut s, (live, item)| {
                                         for button in &item.buttons {
                                             s = s.child(this.quick_button(
@@ -2534,6 +2516,8 @@ impl Render for Workbench {
         let size = window.viewport_size();
         self.sync_file_decorations(f32::from(size.height));
         self.clamp_parts(window);
+        self.sync_customize(window);
+        self.sync_panel(window, cx);
         let panel = self.panel_layout(window);
         let activity_width = self.activity_width();
         let status_height = self.status_height();
@@ -2668,8 +2652,7 @@ impl Render for Workbench {
                             ));
                         }
                         Resize::Primary => {
-                            this.sidebar_width =
-                                (f32::from(e.position.x) - this.activity_width()).max(155.)
+                            this.drag_side_bar(Side::Primary, f32::from(e.position.x), window);
                         }
                         Resize::Pane => this.drag_pane(f32::from(e.position.y)),
                         Resize::Section(drag) => this.drag_section(
@@ -2694,8 +2677,7 @@ impl Render for Workbench {
                                 .resize(gap, (f32::from(position) - offset) / length);
                         }
                         Resize::Secondary => {
-                            this.secondary.width =
-                                f32::from(window.viewport_size().width - e.position.x).max(260.)
+                            this.drag_side_bar(Side::Secondary, f32::from(e.position.x), window);
                         }
                     }
                     cx.notify();
@@ -2713,16 +2695,26 @@ impl Render for Workbench {
                 }),
             )
             .children(self.titlebar(window, cx))
-            .child(
+            .child({
+                let columns = self.columns();
+                let mut rail = (activity_width > 0.).then(|| self.activities(window, cx));
+                let icons = (self.sidebar_visible).then(|| self.activity_row(window, cx));
+                let primary = icons.map(|icons| self.sidebar(icons, cx));
+                let secondary = (self.secondary.visible).then(|| self.secondary_sidebar(cx));
+                let mut bars = match self.side_right() {
+                    true => [secondary, primary],
+                    false => [primary, secondary],
+                };
+                // These are only beside the editors, not beside the panel.
+                let inner = [0, 1].map(|at| bars[at].take_if(|_| columns.under[at]));
+                let [left, right] = bars;
                 row()
                     .items_stretch()
                     .flex_1()
                     .min_h_0()
                     .overflow_hidden()
-                    .when(activity_width > 0., |s| {
-                        s.child(self.activities(window, cx))
-                    })
-                    .when(self.sidebar_visible, |s| s.child(self.sidebar(cx)))
+                    .when(columns.rail[0] > 0., |s| s.children(rail.take()))
+                    .children(left)
                     .child(
                         col()
                             .map(|s| match panel.position {
@@ -2734,7 +2726,10 @@ impl Render for Workbench {
                             .flex_1()
                             .min_w_0()
                             .min_h_0()
-                            .child(self.editor_view(window, panel, cx))
+                            .when(!panel.maximized, |s| {
+                                let editors = self.editor_view(window, panel, cx);
+                                s.child(layout_controls::beside(inner, editors))
+                            })
                             .on_children_prepainted(cx.processor(
                                 |app, _: Vec<gpui::Bounds<gpui::Pixels>>, window, cx| {
                                     app.observe_sticky(window, cx);
@@ -2745,10 +2740,9 @@ impl Render for Workbench {
                                 s.child(self.bottom_view(panel, cx))
                             }),
                     )
-                    .when(self.secondary.visible, |s| {
-                        s.child(self.secondary_sidebar(cx))
-                    }),
-            )
+                    .children(right)
+                    .children(rail)
+            })
             .when(status_height > 0., |s| s.child(self.status_bar(window, cx)))
             .when(self.debug_toolbar_location() == Toolbar::Floating, |s| {
                 s.child(self.debug_toolbar(

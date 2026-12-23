@@ -144,6 +144,44 @@ Tab still accepts an open suggestion and goes to the next field of a snippet. In
 
 Set `editor.tabFocusMode` to `true` to start each window this way. In your own shortcuts, `editorTabMovesFocus` tells whether the mode is on.
 
+## Arrange the window
+
+Run **View: Customize Layout…**, or click its button at the end of the layout buttons in the title bar. The list shows or hides each part, and chooses its place. It stays open, so you see each change at once. The button **Restore Defaults** at the top of the list returns to the usual places.
+
+Most of these choices are also in **View → Appearance** and in the Command Palette. The commands below have no shortcut until you [choose one](../README.md#record-a-keyboard-shortcut).
+
+### Side bars and activity bar
+
+**View: Toggle Primary Side Bar Position** moves the primary side bar and the activity bar to the other edge of the window. The secondary side bar changes places with them.
+
+The activity bar can also go into the side bars. Right-click it and choose **Activity Bar Position**:
+
+| Value of `workbench.activityBar.location` | Where the icons are |
+| --- | --- |
+| `default` | At the edge of the window. The secondary side bar has the names of its views at the top. |
+| `top` | In a row at the top of each side bar. |
+| `bottom` | In a row at the bottom of each side bar. |
+| `hidden` | Nowhere. **Focus Activity Bar** brings them back to their last place. |
+
+With `top` and `bottom`, the button for Settings moves to the title bar. So does the menu button if `window.menuBarVisibility` is `compact`.
+
+| Setting | What it does |
+| --- | --- |
+| `workbench.sideBar.location` | Put the primary side bar at the `left` or `right` edge. |
+| `workbench.activityBar.compact` | Set to `true` for small icons and a narrow bar at the edge of the window. |
+| `workbench.activityBar.autoHide` | Set to `true` to hide the icons or names in a side bar with a single view. The activity bar at the edge of the window stays. |
+| `workbench.activityBar.iconClickBehavior` | A click on the icon of the open view closes the side bar (`toggle`), or goes to the view (`focus`). Icons inside a side bar always go to the view. |
+| `workbench.statusBar.visible` | Set to `false` to hide the status bar. **View: Toggle Status Bar Visibility** changes it too. |
+| `workbench.layoutControl.type` | Choose the buttons in the title bar: one for each part (`toggles`), one with a menu (`menu`), or one for each part and one for **Customize Layout…** (`both`). |
+
+### Panel
+
+A panel above or below the editors is as wide as they are. **View: Set Panel Alignment to Justify** gives it the full width below both side bars. With **Left** or **Right** it goes along the side bar on that side only. The choice applies to every workspace.
+
+**View: Toggle Maximized Panel**, or the button in the header of the panel, gives the panel the room of the editors. Use it again to see the editors. They also return when you open a file or close the panel. This works for a panel with the alignment **Center**, and for one at the left or right. The workspace remembers it.
+
+In your own shortcuts, `panelAlignment`, `panelMaximized` and `mainEditorAreaVisible` tell how the window is arranged.
+
 ## Zoom the window
 
 **View: Zoom In** (Ctrl+=) and **View: Zoom Out** (Ctrl+-) resize everything in the window by 20% per step, including extension pages. The status bar shows the level while it differs from `window.zoomLevel`. Click it to reset.
@@ -179,5 +217,6 @@ Turn off `workbench.navigationControl.enabled` or `workbench.layoutControl.enabl
 
 - Zoom on macOS and Linux.
 - `window.titleBarStyle`, `window.controlsStyle`, `window.border` and `window.doubleClickIconToClose`.
+- Hiding the editors without a panel in their place, and a maximized secondary side bar.
 - One list of windows for several running copies, and `window.openWithoutArgumentsInNewWindow`.
 - Windows in one macOS window as tabs.

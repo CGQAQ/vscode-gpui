@@ -158,6 +158,7 @@ impl Workbench {
             || !self.merge_available(id)
             || !self.comparison_available(id)
             || !self.sizing_available(id)
+            || !self.layout_available(id)
             || (zen::command(id) && id != zen::TOGGLE && !self.zen_active());
         if hidden {
             return None;

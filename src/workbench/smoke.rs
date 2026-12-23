@@ -298,6 +298,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = parts_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_ARRANGE_PROBE").is_some() {
+        let launch = arrange_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_VIEW_CONTAINERS_PROBE").is_some() {
         let launch = view_containers_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
@@ -1314,6 +1318,8 @@ macro_rules! wait_until {
     }};
 }
 
+#[path = "smoke/arrange.rs"]
+mod arrange_probe;
 #[path = "smoke/auto_indent.rs"]
 mod auto_indent_probe;
 #[path = "smoke/folder_tasks.rs"]
@@ -1931,6 +1937,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_PARTS_PROBE").is_some() {
         parts_probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_ARRANGE_PROBE").is_some() {
+        arrange_probe::exercise(&view, cx, draw, key, click, drag).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_VIEW_CONTAINERS_PROBE").is_some() {

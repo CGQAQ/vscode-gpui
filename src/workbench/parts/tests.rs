@@ -35,7 +35,11 @@ fn f6_goes_around_the_window_and_skips_hidden_parts() {
 fn neighbors_follow_the_position_of_the_panel() {
     use Part::*;
     let from = |part: Part, panel, visible: fn(Part) -> bool| {
-        [Left, Right, Up, Down].map(|side| part.beside(side, panel, visible))
+        let place = Place {
+            panel,
+            ..Default::default()
+        };
+        [Left, Right, Up, Down].map(|side| part.beside(side, place, visible))
     };
     let (primary, secondary) = (Some(Primary), Some(Secondary));
     let (editor, panel) = (Some(Editor), Some(Panel));
@@ -73,6 +77,49 @@ fn neighbors_follow_the_position_of_the_panel() {
     assert_eq!(from(Editor, None, |_| false), [None; 4]);
     assert_eq!(from(Primary, None, ALL), [None, editor, None, None]);
     assert_eq!(from(Status, None, ALL), [None; 4]);
+}
+
+#[test]
+fn neighbors_follow_the_side_bar_and_the_alignment_of_the_panel() {
+    use Part::*;
+    let from =
+        |part: Part, place| [Left, Right, Up, Down].map(|side| part.beside(side, place, ALL));
+    let (primary, secondary) = (Some(Primary), Some(Secondary));
+    let (editor, panel) = (Some(Editor), Some(Panel));
+    let right = Place {
+        panel: Some(Position::Bottom),
+        right: true,
+        ..Default::default()
+    };
+    assert_eq!(from(Editor, right), [secondary, primary, None, panel]);
+    assert_eq!(from(Panel, right), [secondary, primary, editor, None]);
+    assert_eq!(from(Primary, right), [editor, None, None, None]);
+    assert_eq!(from(Secondary, right), [None, editor, None, None]);
+    // The panel goes from one edge to the other.
+    let wide = Place {
+        panel: Some(Position::Bottom),
+        under: [true; 2],
+        ..Default::default()
+    };
+    assert_eq!(from(Editor, wide), [primary, secondary, None, panel]);
+    assert_eq!(from(Primary, wide), [None, editor, None, panel]);
+    assert_eq!(from(Secondary, wide), [editor, None, None, panel]);
+    assert_eq!(from(Panel, wide), [None, None, primary, None]);
+    let top = Place {
+        panel: Some(Position::Top),
+        under: [false, true],
+        ..Default::default()
+    };
+    assert_eq!(from(Primary, top), [None, panel, None, None]);
+    assert_eq!(from(Secondary, top), [editor, None, panel, None]);
+    assert_eq!(from(Panel, top), [primary, None, None, editor]);
+    let alone = Place {
+        panel: Some(Position::Bottom),
+        maximized: true,
+        ..Default::default()
+    };
+    assert_eq!(from(Primary, alone), [None, panel, None, None]);
+    assert_eq!(from(Panel, alone), [primary, secondary, None, None]);
 }
 
 #[test]

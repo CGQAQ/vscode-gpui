@@ -517,6 +517,7 @@ impl Workbench {
             sticky::TOGGLE => self.settings.get("editor.stickyScroll.enabled", "") != false,
             frame::FULL_SCREEN => w.is_fullscreen(),
             frame::MENU_BAR => matches!(self.menu_bar.mode, Mode::Classic | Mode::Visible),
+            id if arrangement::handles(id) => self.layout_checked(id),
             id => id
                 .strip_prefix("editor.action.renderWhitespace.")
                 .is_some_and(|kind| {

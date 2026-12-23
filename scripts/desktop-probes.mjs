@@ -38,6 +38,8 @@ export const probes = [
     'Verified panel settings, keyboard moves, resize on all four edges, terminal and Debug Console focus, tasks, reset and session recovery.'],
   ['layout', 'PARTS', 'smoke/parts.rs',
     'Verified the keyboard focus between the parts of the window, in the activity bar and the status bar, after lists close, by direction and with own keys.'],
+  ['layout', 'ARRANGE', 'smoke/arrange.rs',
+    'Verified the side bar on both sides, the activity bar at each place, the status bar, panel alignment, a maximized panel and Customize Layout.'],
   ['layout', 'MOVE_VIEWS', 'view_locations/probe.rs',
     'Verified keyboard view placement, webview state, simultaneous trees, built-in Explorer and Search, restart, reset and disposal.'],
   ['layout', 'VIEW_CONTAINERS', 'smoke/view_containers.rs',

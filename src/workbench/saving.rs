@@ -216,6 +216,7 @@ impl Workbench {
         self.tab_focus.read(&self.settings);
         self.reset_names(cx);
         self.frame.read(&self.settings);
+        self.remember_activity_bar(cx);
         self.menu_bar.mode = view::menu_bar::Mode::read(&self.settings);
         self.groups.set_focus_recent(
             self.settings

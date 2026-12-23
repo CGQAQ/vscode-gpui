@@ -1,4 +1,5 @@
 use super::*;
+use arrangement::ActivityBar;
 use gpui_kit::component::native_menu::NativeMenu;
 use view_locations::{Loaded, Side};
 
@@ -14,6 +15,17 @@ impl Workbench {
         let bar = &self.secondary;
         let shown = self.shown_stack(Side::Secondary);
         let native = self.secondary_builtin();
+        let at_left = self.side_right();
+        let place = self.activity_bar();
+        let count =
+            self.view_locations.secondary_builtins().count() + self.stacks(Side::Secondary).len();
+        // The icons or the auto hide setting take the place of the names.
+        let names = place == ActivityBar::Side && !self.hides_bar(count);
+        let icons = self.secondary_row(cx);
+        let (above, below) = match place {
+            ActivityBar::Bottom => (None, icons),
+            _ => (icons, None),
+        };
         let mut tabs = row()
             .id("secondary-views")
             .track_scroll(&bar.tabs)
@@ -25,6 +37,9 @@ impl Workbench {
         for view in self.view_locations.secondary_builtins() {
             let side = view.sidebar();
             let selected = native == Some(side);
+            if !names && !selected {
+                continue;
+            }
             let title = view.title();
             tabs = tabs.child(
                 row()
@@ -40,7 +55,7 @@ impl Workbench {
                     } else {
                         colors.dim
                     }))
-                    .when(selected, |s| {
+                    .when(selected && names, |s| {
                         s.border_b_1().border_color(rgb(colors.accent))
                     })
                     .hover(|s| s.text_color(rgb(colors.bright)))
@@ -54,6 +69,9 @@ impl Workbench {
         }
         for stack in self.stacks(Side::Secondary) {
             let selected = shown.as_ref().is_some_and(|shown| shown.id == stack.id);
+            if !names && !(selected && native.is_none()) {
+                continue;
+            }
             let label = self.stack_heading(&stack);
             let owner = (stack.views.first())
                 .and_then(|view| self.view_locations.contribution(view))
@@ -84,7 +102,7 @@ impl Workbench {
                     } else {
                         colors.dim
                     }))
-                    .when(selected, |s| {
+                    .when(selected && names, |s| {
                         s.border_b_1().border_color(rgb(colors.accent))
                     })
                     .hover(|s| s.text_color(rgb(colors.bright)))
@@ -123,6 +141,10 @@ impl Workbench {
             .gap(px(8.))
             .border_b_1()
             .border_color(rgb(colors.border))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|app, _, w, cx| app.bar_menu(Side::Secondary, w, cx)),
+            )
             .child(tabs)
             .child(
                 actions.child(
@@ -147,6 +169,32 @@ impl Workbench {
                 .text_size(px(12.))
                 .child("No views");
         }
+        let content = col()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .children(above)
+            .child(header)
+            .child(body)
+            .children(below);
+        let edge = div()
+            .id("secondary-edge")
+            .w(px(4.))
+            .flex_shrink_0()
+            .map(|s| {
+                if at_left {
+                    s.border_r_1()
+                } else {
+                    s.border_l_1()
+                }
+            })
+            .border_color(rgb(colors.border))
+            .cursor_col_resize()
+            .hover(|s| s.bg(rgb(colors.accent)))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|app, _, _, _| app.resizing = Some(Resize::Secondary)),
+            );
         row()
             .items_stretch()
             .track_focus(&self.parts.secondary)
@@ -158,21 +206,10 @@ impl Workbench {
             .min_h_0()
             .bg(rgb(colors.sidebar))
             .text_color(rgb(colors.sidebar_text))
-            .child(
-                div()
-                    .id("secondary-edge")
-                    .w(px(4.))
-                    .flex_shrink_0()
-                    .border_l_1()
-                    .border_color(rgb(colors.border))
-                    .cursor_col_resize()
-                    .hover(|s| s.bg(rgb(colors.accent)))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|app, _, _, _| app.resizing = Some(Resize::Secondary)),
-                    ),
-            )
-            .child(col().flex_1().min_w_0().min_h_0().child(header).child(body))
+            .map(|s| match at_left {
+                true => s.child(content).child(edge),
+                false => s.child(edge).child(content),
+            })
     }
 
     pub(super) fn move_view_button(

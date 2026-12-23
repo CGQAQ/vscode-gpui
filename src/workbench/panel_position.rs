@@ -67,6 +67,9 @@ pub(super) struct Placement {
     // None tracks the preference. An explicit move belongs to this workspace.
     position: Option<Position>,
     width: f32,
+    /// The panel hides the editors whenever it is open.
+    #[serde(default)]
+    pub maximized: bool,
 }
 
 impl Default for Placement {
@@ -74,6 +77,7 @@ impl Default for Placement {
         Self {
             position: None,
             width: DEFAULT_WIDTH,
+            maximized: false,
         }
     }
 }
@@ -102,6 +106,7 @@ pub(super) struct Layout {
     pub panel: [f32; 2],
     minimum: f32,
     maximum: f32,
+    pub maximized: bool,
 }
 
 impl Layout {
@@ -142,7 +147,23 @@ impl Layout {
             panel,
             minimum,
             maximum,
+            maximized: false,
         }
+    }
+
+    /// Side bars next to the editors that the panel goes along.
+    fn between(mut self, bars: [f32; 2]) -> Self {
+        self.origin[0] += bars[0];
+        self.editor[0] = (self.editor[0] - bars[0] - bars[1]).max(0.);
+        self
+    }
+
+    /// The panel takes all the room. The editors keep their size behind it.
+    fn filled(mut self) -> Self {
+        let axis = self.position.axis();
+        self.panel[axis] += self.editor[axis];
+        self.maximized = true;
+        self
     }
 
     pub fn drag(self, pointer: [f32; 2]) -> Drag {
@@ -181,23 +202,14 @@ impl Workbench {
 
     pub(super) fn panel_layout(&self, w: &Window) -> Layout {
         let size = w.viewport_size();
-        let left = self.activity_width()
-            + if self.sidebar_visible {
-                self.sidebar_width
-            } else {
-                0.
-            };
-        let right = if self.secondary.visible {
-            self.secondary.width
-        } else {
-            0.
-        };
+        let columns = self.columns();
+        let [left, right] = columns.outer();
         let origin = [left, 35.];
         let extent = [
             (f32::from(size.width) - left - right).max(0.),
             (f32::from(size.height) - origin[1] - self.status_height()).max(0.),
         ];
-        Layout::fit(
+        let layout = Layout::fit(
             self.panel_position(),
             self.bottom_visible,
             origin,
@@ -205,6 +217,12 @@ impl Workbench {
             self.editor_minimum(),
             [self.panel_placement.width, self.bottom_height],
         )
+        .between(columns.inner());
+        if self.panel_maximized() {
+            layout.filled()
+        } else {
+            layout
+        }
     }
 
     pub(super) fn position_panel(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -215,16 +233,13 @@ impl Workbench {
             Position::MENU.iter().find(|(_, command, _)| *command == id)
         {
             self.panel_placement.position = Some(*position);
+            self.panel_placement.maximized &= self.can_maximize();
         } else {
             return;
         }
-        self.resizing = None;
         // Reuse the current panel, selection and focus handle. show_bottom
         // would move focus and could start a shell for an empty terminal.
-        if !self.bottom_visible {
-            self.bottom_visible = true;
-            self.sync_terminal_selection();
-        }
+        self.open_panel();
         cx.notify();
     }
 
@@ -243,12 +258,15 @@ impl Workbench {
 
     pub(super) fn resize_panel_by(&mut self, step: f32, w: &Window) -> f32 {
         let layout = self.panel_layout(w);
+        if layout.maximized {
+            return 0.;
+        }
         self.set_panel_size(layout, layout.panel[layout.position.axis()] + step)
     }
 
     pub(super) fn drag_panel(&mut self, drag: Drag, pointer: [f32; 2], w: &Window) {
         let layout = self.panel_layout(w);
-        if self.bottom_visible && drag.position == layout.position {
+        if self.bottom_visible && !layout.maximized && drag.position == layout.position {
             self.set_panel_size(layout, drag.extent(pointer));
         } else {
             self.resizing = None;

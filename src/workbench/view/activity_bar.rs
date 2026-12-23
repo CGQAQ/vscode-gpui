@@ -1,6 +1,8 @@
-//! The bar with an icon for each view of the primary side bar.
+//! The bar with an icon for each view of a side bar.
 use super::*;
+use arrangement::{ActivityBar, ICONS_COMPACT, ICONS_DEFAULT};
 use gpui::App;
+use gpui_kit::component::native_menu::NativeMenu;
 use parts::{Container, Items, run};
 use view_locations::{Side, Stack};
 
@@ -15,12 +17,50 @@ enum Art<'a> {
     Picture(std::sync::Arc<gpui::Image>),
 }
 
+/// The colors of the icons in a side bar.
+struct Inks {
+    active: u32,
+    line: u32,
+    dim: u32,
+}
+
+impl Inks {
+    fn new(cx: &App) -> Self {
+        let back = theme::palette(cx).sidebar;
+        let active = theme::tint(cx, "activityBarTop.foreground", 0xe7e7e7, 0x424242);
+        let line = theme::named_color(cx, "activityBarTop.activeBorder", back);
+        let faint = |alpha: u32| active << 8 | alpha;
+        let key = "activityBarTop.inactiveForeground";
+        let dim = theme::ink(cx, key, faint(0x99), faint(0xbf));
+        Self {
+            active,
+            line: line.unwrap_or(active),
+            dim: theme::over(dim, back),
+        }
+    }
+}
+
+impl Art<'_> {
+    fn draw(self, size: f32, tint: u32, active: bool) -> gpui::AnyElement {
+        match self {
+            Self::Glyph(glyph) => icon(&glyph, size, tint).into_any_element(),
+            Self::Picture(image) => gpui::img(image)
+                .size(px(size))
+                .flex_shrink_0()
+                .when(!active, |s| s.opacity(0.6))
+                .into_any_element(),
+        }
+    }
+}
+
 impl Workbench {
     /// A container has a picture of its own. So does a view that was moved.
     fn stack_look(&self, id: &str, cx: &App) -> Look<'_> {
         let layout = &self.view_locations;
         let icons = &self.product_icons;
-        let stack = (self.stacks(Side::Primary).into_iter())
+        let stack = [Side::Primary, Side::Secondary]
+            .into_iter()
+            .flat_map(|side| self.stacks(side))
             .find(|stack| stack.id == id)
             .unwrap_or_else(|| Stack::alone(id));
         let origin = layout.came_from(id);
@@ -153,43 +193,47 @@ impl Workbench {
                 .map(|stack| stack.id),
             Container::Views(id) => Some(id.clone()),
         };
-        let art = match art {
-            Art::Glyph(glyph) => icon(&glyph, 24., tint).into_any_element(),
-            Art::Picture(image) => gpui::img(image)
-                .size(px(24.))
-                .flex_shrink_0()
-                .when(!active, |s| s.opacity(0.6))
-                .into_any_element(),
-        };
+        let closes = active && self.icon_closes();
         let press = run(move |app, w, cx| {
-            if active {
+            if closes {
                 app.command(&Cmd("sidebar"), w, cx);
             } else {
                 app.show_container(&container, w, cx);
             }
         });
-        let item = row()
-            .w_full()
-            .h(px(48.))
-            .relative()
-            .border_l_2()
-            .border_color(rgb(if active {
+        let item = if self.activity_bar().inside() {
+            let inks = Inks::new(cx);
+            let tint = if active { inks.active } else { inks.dim };
+            icon_tab(art.draw(16., tint, active), active, badge, &inks, colors)
+        } else {
+            let small = self.compact_icons();
+            let line = if active {
                 colors.accent
             } else {
                 colors.activity
-            }))
-            .pr(px(2.))
-            .justify_center()
-            .text_color(rgb(tint))
-            .child(art)
-            .when_some(badge, |s, count| {
-                s.child(
-                    count_badge(count, colors)
-                        .absolute()
-                        .right(px(5.))
-                        .bottom(px(6.)),
-                )
-            });
+            };
+            row()
+                .w_full()
+                .h(px(if small { 28. } else { 48. }))
+                .relative()
+                .map(|s| match self.side_right() {
+                    true => s.border_r_2().pl(px(2.)),
+                    false => s.border_l_2().pr(px(2.)),
+                })
+                .border_color(rgb(line))
+                .justify_center()
+                .text_color(rgb(tint))
+                .child(art.draw(if small { 16. } else { 24. }, tint, active))
+                .when_some(badge, |s, count| {
+                    let (right, bottom) = if small { (1., 1.) } else { (5., 6.) };
+                    s.child(
+                        count_badge(count, colors)
+                            .absolute()
+                            .right(px(right))
+                            .bottom(px(bottom)),
+                    )
+                })
+        };
         items
             .add(id, item, press, cx)
             .hover(|s| s.text_color(rgb(colors.activity_text)))
@@ -197,13 +241,191 @@ impl Workbench {
             .when_some(views, |s, id| tree_drag::rail(s, id, cx))
     }
 
+    /// Give the keyboard to the icon of the view that is shown.
+    fn mark_shown(&mut self, window: &Window) {
+        let bar = &self.parts.activity;
+        if bar.focus.is_focused(window) && !bar.selected() {
+            let shown = self.shown_container();
+            let shown = (self.containers().iter())
+                .find(|container| **container == shown)
+                .map(|container| self.container_id(container));
+            self.parts.activity.at = shown;
+        }
+        let bar = &self.parts.activity;
+        if bar.focus.is_focused(window)
+            && let Some(at) = &bar.at
+            && let Some(ix) =
+                (self.containers().iter()).position(|view| self.container_id(view) == *at)
+        {
+            bar.scroll.scroll_to_item(ix);
+        }
+    }
+
+    /// The icons at the top or at the bottom of the primary side bar.
+    pub(super) fn activity_row(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
+        let containers = self.containers();
+        if !self.activity_bar().inside() || self.hides_bar(containers.len()) {
+            return None;
+        }
+        self.mark_shown(window);
+        let ring = theme::tint(cx, "focusBorder", 0x0078d4, 0x005fb8);
+        let items = self.parts.activity.draw(ring, 0., window);
+        let views: Vec<_> = (containers.into_iter())
+            .map(|container| self.activity(container, &items, cx).flex_shrink_0())
+            .collect();
+        let row = self
+            .icon_row(Side::Primary, cx)
+            .track_focus(&self.parts.activity.focus)
+            .capture_any_mouse_down(|_, w, _| w.prevent_default())
+            .on_key_down(cx.listener(Self::activity_key))
+            .child(
+                row()
+                    .id("activity-views")
+                    .h_full()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_x_scroll()
+                    .track_scroll(&self.parts.activity.scroll)
+                    .children(views),
+            );
+        Some(row.children(items.finish()))
+    }
+
+    /// The icons at the top or at the bottom of the secondary side bar.
+    pub(super) fn secondary_row(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let builtin = self.view_locations.secondary_builtins();
+        let builtin: Vec<_> = builtin.map(|view| view.sidebar()).collect();
+        let stacks = self.stacks(Side::Secondary);
+        if !self.activity_bar().inside() || self.hides_bar(builtin.len() + stacks.len()) {
+            return None;
+        }
+        let colors = theme::palette(cx);
+        let inks = Inks::new(cx);
+        let native = self.secondary_builtin();
+        let shown = self.shown_stack(Side::Secondary).map(|stack| stack.id);
+        let views = (builtin.into_iter().map(Container::Side))
+            .chain(stacks.into_iter().map(|stack| Container::Views(stack.id)));
+        let mut icons = vec![];
+        for view in views {
+            let active = match &view {
+                Container::Side(side) => native == Some(*side),
+                Container::Views(id) => shown.as_ref() == Some(id),
+            };
+            let Look { title, art, badge } = self.container_look(&view, cx);
+            let art = art.draw(16., if active { inks.active } else { inks.dim }, active);
+            let id = self.container_id(&view);
+            icons.push(
+                icon_tab(art, active, badge, &inks, colors)
+                    .id(SharedString::from(format!("secondary-{id}")))
+                    .cursor_pointer()
+                    .flex_shrink_0()
+                    .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
+                    .on_click(cx.listener(move |app, _, w, cx| app.show_container(&view, w, cx))),
+            );
+        }
+        Some(
+            self.icon_row(Side::Secondary, cx).child(
+                row()
+                    .id("secondary-icons")
+                    .h_full()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_x_scroll()
+                    .children(icons),
+            ),
+        )
+    }
+
+    fn icon_row(&self, side: Side, cx: &mut Context<Self>) -> Div {
+        let colors = theme::palette(cx);
+        let back = theme::named_color(cx, "activityBarTop.background", colors.sidebar);
+        let below = self.activity_bar() == ActivityBar::Bottom;
+        let line = [
+            "sideBarActivityBarTop.border",
+            "sideBarSectionHeader.border",
+        ]
+        .into_iter()
+        .find_map(|key| theme::named_color(cx, key, colors.sidebar));
+        row()
+            .h(px(35.))
+            .flex_shrink_0()
+            .relative()
+            .px(px(8.))
+            .bg(rgb(back.unwrap_or(colors.sidebar)))
+            .map(|s| {
+                if below {
+                    s.border_t_1()
+                } else {
+                    s.border_b_1()
+                }
+            })
+            .border_color(rgb(line.unwrap_or(colors.border)))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |app, _, w, cx| app.bar_menu(side, w, cx)),
+            )
+    }
+
+    pub(super) fn checked_menu(
+        &self,
+        entries: impl IntoIterator<Item = (&'static str, &'static str)>,
+    ) -> NativeMenu {
+        entries
+            .into_iter()
+            .fold(NativeMenu::new(), |menu, (label, id)| {
+                menu.menu_with_check(label, self.layout_checked(id), Box::new(Cmd(id)))
+            })
+    }
+
+    /// What a right click on the icons or on the title of a side bar offers.
+    pub(super) fn bar_menu(&self, side: Side, w: &mut Window, cx: &mut Context<Self>) {
+        let places = ActivityBar::MENU.map(|(label, id, _)| (label, id));
+        let mut menu =
+            NativeMenu::new().submenu("Activity Bar Position", self.checked_menu(places));
+        let primary = side == Side::Primary;
+        if primary && self.activity_bar() == ActivityBar::Side {
+            let sizes = [("Default", ICONS_DEFAULT), ("Compact", ICONS_COMPACT)];
+            menu = menu.submenu("Activity Bar Size", self.checked_menu(sizes));
+        }
+        let (name, hide) = match primary {
+            true => ("Primary", Cmd("sidebar")),
+            false => ("Secondary", Cmd("secondary")),
+        };
+        let to = if self.side_right() == primary {
+            "Left"
+        } else {
+            "Right"
+        };
+        menu = menu.menu(
+            format!("Move {name} Side Bar {to}"),
+            Box::new(Cmd(arrangement::TOGGLE_SIDE)),
+        );
+        let shown = match primary {
+            true => self.sidebar_visible,
+            false => self.secondary.visible,
+        };
+        if shown {
+            menu = menu.menu(format!("Hide {name} Side Bar"), Box::new(hide));
+        }
+        menu.show(w.mouse_position(), w, cx);
+    }
+
     pub(super) fn activities(&mut self, window: &Window, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
+        self.mark_shown(window);
+        let small = self.compact_icons();
         let rail = col()
             .w(px(self.activity_width()))
             .flex_shrink_0()
             .relative()
-            .border_r_1()
+            .map(|s| match self.side_right() {
+                true => s.border_l_1(),
+                false => s.border_r_1(),
+            })
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|app, _, w, cx| app.bar_menu(Side::Primary, w, cx)),
+            )
             .bg(rgb(colors.activity))
             .border_color(rgb(colors.border))
             .track_focus(&self.parts.activity.focus)
@@ -211,22 +433,7 @@ impl Workbench {
             .on_key_down(cx.listener(Self::activity_key))
             .children(self.compact_menu(window, cx));
         let ring = theme::tint(cx, "focusBorder", 0x0078d4, 0x005fb8);
-        // The keyboard starts on the view that is shown, also after Tab.
-        if self.parts.activity.focus.is_focused(window) && !self.parts.activity.selected() {
-            let shown = self.shown_container();
-            let shown = (self.containers().iter())
-                .find(|container| **container == shown)
-                .map(|container| self.container_id(container));
-            self.parts.activity.at = shown;
-        }
         let containers = self.containers();
-        let bar = &self.parts.activity;
-        if bar.focus.is_focused(window)
-            && let Some(at) = &bar.at
-            && let Some(ix) = (containers.iter()).position(|c| self.container_id(c) == *at)
-        {
-            bar.scroll.scroll_to_item(ix);
-        }
         let items = self.parts.activity.draw(ring, 0., window);
         let views: Vec<_> = (containers.into_iter())
             .map(|container| self.activity(container, &items, cx))
@@ -235,10 +442,14 @@ impl Workbench {
             .product_icons
             .get("settings-gear", icons::SETTINGS_GEAR);
         let settings = row()
-            .h(px(48.))
+            .h(px(if small { 28. } else { 48. }))
             .justify_center()
             .text_color(rgb(colors.activity_dim))
-            .child(icon(gear, 24., colors.activity_dim));
+            .child(icon(
+                gear,
+                if small { 16. } else { 24. },
+                colors.activity_dim,
+            ));
         let press = run(|app, w, cx| app.command(&Cmd("settings"), w, cx));
         let settings = items
             .add("manage", settings, press, cx)
@@ -254,4 +465,39 @@ impl Workbench {
             .children(views.into_iter().map(|view| view.flex_shrink_0()));
         rail.child(views).child(settings).children(items.finish())
     }
+}
+
+/// An icon in a row, with a line below the one that is shown.
+fn icon_tab(
+    art: gpui::AnyElement,
+    active: bool,
+    badge: Option<u64>,
+    inks: &Inks,
+    colors: theme::Palette,
+) -> Div {
+    row()
+        .h_full()
+        .relative()
+        .px(px(8.))
+        .justify_center()
+        .child(art)
+        .when_some(badge, |s, count| {
+            s.child(
+                count_badge(count, colors)
+                    .absolute()
+                    .right_0()
+                    .bottom(px(3.)),
+            )
+        })
+        .when(active, |s| {
+            s.child(
+                div()
+                    .absolute()
+                    .left(px(4.))
+                    .right(px(4.))
+                    .bottom_0()
+                    .h(px(1.))
+                    .bg(rgb(inks.line)),
+            )
+        })
 }

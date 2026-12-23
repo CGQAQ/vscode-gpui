@@ -72,15 +72,19 @@ impl Workbench {
     }
 
     pub(super) fn activity_width(&self) -> f32 {
-        if self.zen_option("hideActivityBar") {
+        if self.zen_option("hideActivityBar")
+            || self.activity_bar() != arrangement::ActivityBar::Side
+        {
             0.
+        } else if self.compact_icons() {
+            36.
         } else {
             48.
         }
     }
 
     pub(super) fn status_height(&self) -> f32 {
-        if self.zen_option("hideStatusBar") {
+        if self.zen_option("hideStatusBar") || !self.status_shown() {
             0.
         } else {
             22.

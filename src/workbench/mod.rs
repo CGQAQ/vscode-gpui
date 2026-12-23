@@ -1,4 +1,5 @@
 mod activity;
+mod arrangement;
 mod auto_indent;
 mod brackets;
 mod bridge;
@@ -1298,6 +1299,78 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "View: Reset Panel Position and Size",
         "",
     ),
+    (
+        "workbench.action.alignPanelLeft",
+        "View: Set Panel Alignment to Left",
+        "",
+    ),
+    (
+        "workbench.action.alignPanelRight",
+        "View: Set Panel Alignment to Right",
+        "",
+    ),
+    (
+        "workbench.action.alignPanelCenter",
+        "View: Set Panel Alignment to Center",
+        "",
+    ),
+    (
+        "workbench.action.alignPanelJustify",
+        "View: Set Panel Alignment to Justify",
+        "",
+    ),
+    (arrangement::MAXIMIZE, "View: Toggle Maximized Panel", ""),
+    (
+        arrangement::TOGGLE_EDITOR,
+        "View: Toggle Editor Area Visibility",
+        "",
+    ),
+    (
+        arrangement::TOGGLE_SIDE,
+        "View: Toggle Primary Side Bar Position",
+        "",
+    ),
+    (
+        arrangement::SIDE_LEFT,
+        "View: Move Primary Side Bar Left",
+        "",
+    ),
+    (
+        arrangement::SIDE_RIGHT,
+        "View: Move Primary Side Bar Right",
+        "",
+    ),
+    (
+        arrangement::TOGGLE_ACTIVITY,
+        "View: Toggle Activity Bar Visibility",
+        "",
+    ),
+    (
+        "workbench.action.activityBarLocation.default",
+        "View: Move Activity Bar to Side",
+        "",
+    ),
+    (
+        "workbench.action.activityBarLocation.top",
+        "View: Move Activity Bar to Top",
+        "",
+    ),
+    (
+        "workbench.action.activityBarLocation.bottom",
+        "View: Move Activity Bar to Bottom",
+        "",
+    ),
+    (
+        "workbench.action.activityBarLocation.hide",
+        "View: Hide Activity Bar",
+        "",
+    ),
+    (
+        arrangement::TOGGLE_STATUS,
+        "View: Toggle Status Bar Visibility",
+        "",
+    ),
+    (arrangement::CUSTOMIZE, "View: Customize Layout…", ""),
     (view_locations::MOVE, "View: Move View", ""),
     (view_locations::FOCUSED, "View: Move Focused View", ""),
     (view_locations::RESET, "View: Reset View Locations", ""),
@@ -2909,6 +2982,7 @@ pub struct Workbench {
     focus: FocusHandle,
     detached: detached::State,
     parts: parts::Parts,
+    arrangement: arrangement::Arrangement,
     workspace: Workspace,
     folder_changes: projects::FolderChanges,
     tabs: Vec<Tab>,
@@ -3115,6 +3189,7 @@ impl Workbench {
             focus,
             detached: Default::default(),
             parts: parts::Parts::new(cx),
+            arrangement: arrangement::Arrangement::load(),
             workspace: Workspace::from_project(launch.project),
             folder_changes: Default::default(),
             tabs: vec![],
@@ -3446,6 +3521,9 @@ impl Workbench {
         if self.editor_switch_command(cmd.0, window, cx) || self.quick_command(cmd.0, window, cx) {
             return;
         }
+        if cmd.0 == arrangement::CUSTOMIZE && matches!(self.picker, Some(Picker::Layout(_))) {
+            return self.leave_quick(window, cx);
+        }
         if self.picker.is_some() {
             self.dismiss(window, cx);
         }
@@ -3603,6 +3681,7 @@ impl Workbench {
             id if navigation::handles(id) => self.navigate(id, window, cx),
             id if frame::handles(id) => self.frame_command(id, window, cx),
             id if parts::handles(id) => self.part_command(id, window, cx),
+            id if arrangement::handles(id) => self.layout_command(id, window, cx),
             id if file_commands::handles(id) => self.file_command(id, None, window, cx),
             id if outline::handles(id) => self.outline_command(id, window, cx),
             id if tree_find::handles(id) => self.find_command(id, window, cx),

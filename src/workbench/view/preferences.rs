@@ -870,6 +870,48 @@ const SETTINGS: &[Setting] = &[
         values: &["true", "false"],
     },
     Setting {
+        key: "workbench.layoutControl.type",
+        title: "Workbench · Layout Buttons: Type",
+        help: "Have a button for each part of the window and one for Customize Layout, only the first ones, or one button with a menu.",
+        values: &["both", "toggles", "menu"],
+    },
+    Setting {
+        key: "workbench.sideBar.location",
+        title: "Workbench · Side Bar: Location",
+        help: "The edge of the window that the primary side bar and the activity bar are at. The secondary side bar is at the other one.",
+        values: &["left", "right"],
+    },
+    Setting {
+        key: "workbench.statusBar.visible",
+        title: "Workbench · Status Bar: Visible",
+        help: "Show the status bar at the bottom of the window.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "workbench.activityBar.location",
+        title: "Workbench · Activity Bar: Location",
+        help: "Show the icons of the views beside the side bar, at the top or at the bottom of both side bars, or not at all.",
+        values: &["default", "top", "bottom", "hidden"],
+    },
+    Setting {
+        key: "workbench.activityBar.compact",
+        title: "Workbench · Activity Bar: Compact",
+        help: "Use small icons and a narrow activity bar beside the side bar.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "workbench.activityBar.autoHide",
+        title: "Workbench · Activity Bar: Auto Hide",
+        help: "Hide the icons in a side bar with a single view. In the secondary side bar this also goes for the names of the views.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "workbench.activityBar.iconClickBehavior",
+        title: "Workbench · Activity Bar: Icon Click Behavior",
+        help: "What a click on the icon of the view that is shown does: close the side bar, or go to the view.",
+        values: &["toggle", "focus"],
+    },
+    Setting {
         key: "window.customTitleBarVisibility",
         title: "Window · Title Bar",
         help: "Keep the title bar in full screen, or show it only outside full screen.",

@@ -184,6 +184,9 @@ pub(in crate::workbench) struct Keys {
     panel: bool,
     panel_focus: bool,
     panel_position: &'static str,
+    panel_alignment: &'static str,
+    panel_maximized: bool,
+    editors: bool,
     watching: bool,
     can_watch: bool,
     debug_state: Option<&'static str>,
@@ -267,6 +270,9 @@ impl Keys {
             panel: wb.bottom_visible,
             panel_focus: wb.bottom_visible && wb.parts.panel.contains_focused(window, cx),
             panel_position: wb.panel_position().key(),
+            panel_alignment: wb.alignment().key(),
+            panel_maximized: wb.panel_maximized(),
+            editors: !wb.panel_maximized(),
             watching: wb.testing.watching,
             can_watch: wb.testing.can_watch,
             debug_state: match wb.debug.status {
@@ -339,6 +345,9 @@ impl Keys {
             "panelVisible" => self.panel,
             "panelFocus" => self.panel_focus,
             "panelPosition" => return Some(self.panel_position),
+            "panelAlignment" => return Some(self.panel_alignment),
+            "panelMaximized" => self.panel_maximized,
+            "mainEditorAreaVisible" => self.editors,
             "testing.isContinuousModeOn" => self.watching,
             "testing.supportsContinuousRun" => self.can_watch,
             "inDebugMode" => self.debug_state.is_some(),
@@ -503,7 +512,11 @@ impl Bindings {
 
 pub(in crate::workbench) fn alias(id: &str) -> Option<&'static str> {
     Some(match id {
-        id if browsers::handles(id) || panel_position::handles(id) || detached::handles(id) => {
+        id if browsers::handles(id)
+            || panel_position::handles(id)
+            || arrangement::handles(id)
+            || detached::handles(id) =>
+        {
             return COMMANDS
                 .iter()
                 .find(|entry| entry.0 == id)

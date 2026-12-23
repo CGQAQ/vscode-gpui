@@ -77,8 +77,8 @@ const PAGE: usize = 11;
 /// Every list has its own two commands, all of which do the same.
 pub(super) const NAVIGATE: &str = "workbench.action.quickOpenNavigate";
 pub(super) const RECENT: &str = "workbench.action.quickOpenRecent";
-pub(super) const TOP: &str = "workbench.action.alignQuickInputTop";
-pub(super) const CENTER: &str = "workbench.action.alignQuickInputCenter";
+pub(in crate::workbench) const TOP: &str = "workbench.action.alignQuickInputTop";
+pub(in crate::workbench) const CENTER: &str = "workbench.action.alignQuickInputCenter";
 
 /// Commands that mean nothing without an open list.
 pub(in crate::workbench) fn list_only(id: &str) -> bool {

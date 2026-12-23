@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.373.0
+
+You can now arrange the window. Run **View: Customize Layout…**, or click its new button in the title bar. The list shows or hides each part and chooses its place, and stays open so that you see each change at once. **Restore Defaults** goes back to the usual places. The [guide to the window](docs/window.md#arrange-the-window) has the details.
+
+Move the primary side bar to the right with **View: Toggle Primary Side Bar Position** or `workbench.sideBar.location`. The activity bar goes with it, and the secondary side bar takes the other edge.
+
+The icons of the activity bar can move into the side bars, at the top or at the bottom. They can also be smaller, or hidden. Right-click the activity bar to choose.
+
+A panel above or below the editors can now go on under the side bars. **View: Set Panel Alignment to Justify** gives it the full width.
+
+**View: Toggle Maximized Panel** gives the panel the room of the editors. The button in its header does the same. Opening a file brings the editors back.
+
+The status bar can be hidden with **View: Toggle Status Bar Visibility**.
+
 ## 0.372.0
 
 Finding in a file now works like in VS Code. Press Ctrl+F, or ⌘F on macOS, and the find box opens at the top right of the editor. It starts with the selected text or the word at the cursor, goes to the first match while you type, and shows which match you are at and how many there are. Before, it found plain text only.

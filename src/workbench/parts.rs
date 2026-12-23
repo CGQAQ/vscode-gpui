@@ -46,6 +46,19 @@ impl Parts {
     }
 }
 
+/// Where the parts are that can move.
+#[derive(Clone, Copy, Debug, Default)]
+struct Place {
+    /// None while the panel is closed.
+    panel: Option<Position>,
+    /// The panel hides the editors.
+    maximized: bool,
+    /// The primary side bar is at the right edge.
+    right: bool,
+    /// The panel goes on along the side bar at the left and at the right.
+    under: [bool; 2],
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Part {
     Editor,
@@ -76,39 +89,54 @@ impl Part {
             .unwrap_or(self)
     }
 
-    /// The visible part on one side of this one. `panel` is where the panel is,
-    /// if it is open.
-    fn beside(
-        self,
-        side: Direction,
-        panel: Option<Position>,
-        visible: impl Fn(Self) -> bool,
-    ) -> Option<Self> {
-        let panel_at = |at| (panel == Some(at)).then_some(Self::Panel);
-        let seen = |part| visible(part).then_some(part);
+    /// The visible part on one side of this one. Of several it is the first one
+    /// from the top or from the left.
+    fn beside(self, side: Direction, place: Place, visible: impl Fn(Self) -> bool) -> Option<Self> {
+        let panel_at = |at| (place.panel == Some(at)).then_some(Self::Panel);
+        let bars = match place.right {
+            false => [Self::Primary, Self::Secondary],
+            true => [Self::Secondary, Self::Primary],
+        };
+        let bar = |at: usize| visible(bars[at]).then_some(bars[at]);
         match (self, side) {
-            (Self::Editor, Left) => panel_at(Position::Left).or_else(|| seen(Self::Primary)),
-            (Self::Editor, Right) => panel_at(Position::Right).or_else(|| seen(Self::Secondary)),
+            (Self::Editor, Left) => panel_at(Position::Left).or_else(|| bar(0)),
+            (Self::Editor, Right) => panel_at(Position::Right).or_else(|| bar(1)),
             (Self::Editor, Up) => panel_at(Position::Top),
             (Self::Editor, Down) => panel_at(Position::Bottom),
-            (Self::Primary, Right) => panel_at(Position::Left)
-                .or_else(|| panel_at(Position::Top))
-                .or(Some(Self::Editor)),
-            (Self::Secondary, Left) => panel_at(Position::Right)
-                .or_else(|| panel_at(Position::Top))
-                .or(Some(Self::Editor)),
+            (Self::Primary | Self::Secondary, side) => {
+                let at = usize::from(self == bars[1]);
+                let (inside, near) = match at {
+                    0 => (Right, Position::Left),
+                    _ => (Left, Position::Right),
+                };
+                let above = panel_at(Position::Top);
+                match side {
+                    side if side == inside => (panel_at(near))
+                        .or(above.filter(|_| !place.under[at]))
+                        .or(Some(match place.maximized {
+                            true => Self::Panel,
+                            false => Self::Editor,
+                        })),
+                    Up if place.under[at] => above,
+                    Down if place.under[at] => panel_at(Position::Bottom),
+                    _ => None,
+                }
+            }
             (Self::Panel, side) => {
-                let inside = match panel? {
+                let inside = match place.panel? {
                     Position::Left => Right,
                     Position::Right => Left,
                     Position::Top => Down,
                     Position::Bottom => Up,
                 };
                 match side {
-                    side if side == inside => Some(Self::Editor),
-                    Left => seen(Self::Primary),
-                    Right => seen(Self::Secondary),
-                    Up | Down => None,
+                    side if side == inside && !place.maximized => {
+                        let first = bar(0).filter(|_| place.under[0]);
+                        first.or(Some(Self::Editor))
+                    }
+                    Left if !place.under[0] => bar(0),
+                    Right if !place.under[1] => bar(1),
+                    _ => None,
                 }
             }
             _ => None,
@@ -204,7 +232,7 @@ pub(super) enum Container {
 impl Workbench {
     fn part_visible(&self, part: Part) -> bool {
         match part {
-            Part::Editor => true,
+            Part::Editor => !self.panel_maximized(),
             Part::Panel => self.bottom_visible,
             Part::Secondary => self.secondary.visible,
             Part::Status => self.status_height() > 0.,
@@ -330,9 +358,11 @@ impl Workbench {
         };
         match action {
             Action::Cycle { back } => {
-                let next = self.focused_part(w, cx).map_or(Part::Editor, |part| {
-                    part.after(back, |part| self.part_visible(part))
-                });
+                let after = |part: Part| part.after(back, |part| self.part_visible(part));
+                let mut next = self.focused_part(w, cx).map_or(Part::Editor, after);
+                if next == Part::Editor && self.panel_maximized() {
+                    next = after(next);
+                }
                 self.focus_part(next, w, cx);
             }
             Action::Show(part) => {
@@ -341,7 +371,13 @@ impl Workbench {
                     Part::Secondary if !self.secondary.visible => {
                         return self.set_secondary(true, w, cx);
                     }
-                    // Zen Mode can hide these two.
+                    Part::Activity => self.restore_activity_bar(cx),
+                    _ => {}
+                }
+                match part {
+                    // The icons are in the side bar.
+                    Part::Activity if self.sidebar_visible && self.activity_bar().inside() => {}
+                    // Zen Mode and the settings can hide these two.
                     Part::Activity | Part::Status if !self.part_visible(part) => return,
                     _ => {}
                 }
@@ -385,8 +421,13 @@ impl Workbench {
         {
             return self.focus_group_at(group, w, cx);
         }
-        let panel = self.bottom_visible.then(|| self.panel_position());
-        match from.beside(side, panel, |part| self.part_visible(part)) {
+        let place = Place {
+            panel: self.bottom_visible.then(|| self.panel_position()),
+            maximized: self.panel_maximized(),
+            right: self.side_right(),
+            under: self.columns().under,
+        };
+        match from.beside(side, place, |part| self.part_visible(part)) {
             // The last editor, unless there are others on the way to it.
             Some(Part::Editor) => match group(side.opposite()) {
                 None => self.focus_group_at(focused, w, cx),

@@ -387,6 +387,13 @@ export async function setup(workspace, roots, report) {
   defaults['workbench.list.typeNavigationMode'] = 'automatic';
   defaults['terminal.integrated.allowMnemonics'] = false;
   defaults['workbench.panel.defaultLocation'] = 'bottom';
+  defaults['workbench.sideBar.location'] = 'left';
+  defaults['workbench.statusBar.visible'] = true;
+  defaults['workbench.activityBar.location'] = 'default';
+  defaults['workbench.activityBar.compact'] = false;
+  defaults['workbench.activityBar.autoHide'] = false;
+  defaults['workbench.activityBar.iconClickBehavior'] = 'toggle';
+  defaults['workbench.layoutControl.type'] = 'both';
   defaults['workbench.editor.openPositioning'] = 'right';
   defaults['zenMode.fullScreen'] = true;
   defaults['zenMode.centerLayout'] = true;

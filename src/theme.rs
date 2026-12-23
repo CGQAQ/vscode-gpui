@@ -139,7 +139,7 @@ pub(crate) fn rgba(value: &str) -> Option<u32> {
     }
 }
 
-fn over(rgba: u32, background: u32) -> u32 {
+pub(crate) fn over(rgba: u32, background: u32) -> u32 {
     let alpha = rgba & 255;
     let blend = |shift: u32| {
         let fg = (rgba >> (shift + 8)) & 255;

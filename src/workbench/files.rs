@@ -23,6 +23,9 @@ impl Workbench {
         }
     }
     pub(super) fn focus_editor(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.panel_maximized() {
+            return self.focus_maximized(window, cx);
+        }
         if self.detached_tab(self.active) {
             window.focus(&self.focus, cx);
             return;
@@ -64,6 +67,7 @@ impl Workbench {
     }
     pub(super) fn activate(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.walk = None;
+        self.reveal_editors();
         self.dismiss_symbols(window, cx);
         self.reset_smart_select();
         self.cancel_inline(false, cx);

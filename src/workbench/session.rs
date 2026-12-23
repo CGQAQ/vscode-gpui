@@ -681,7 +681,10 @@ impl Workbench {
         self.secondary.width = state.secondary_width.clamp(160., 1200.);
         self.restore_views(state.view_locations);
         self.bottom_height = state.panel_height.clamp(panel_position::MIN_HEIGHT, 8192.);
-        self.panel_placement = state.panel_placement.validated();
+        // Opening the editors below would bring them in front of the panel.
+        let mut placement = state.panel_placement.validated();
+        let maximized = std::mem::take(&mut placement.maximized);
+        self.panel_placement = placement;
         if let Some(panel) = state.visible_panel {
             // Restore the surface without running the command that opens it.
             // In particular, never start a shell or task from session data.
@@ -840,6 +843,10 @@ impl Workbench {
         }
         self.groups
             .set_maximized(state.maximized && self.groups.len() == count);
+        self.panel_placement.maximized = maximized;
+        if self.panel_maximized() {
+            self.focus_editor(w, cx);
+        }
         if self.detached.restoring.is_some() {
             self.restore_detached(w, cx);
         }
@@ -1267,6 +1274,7 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
             app.position_panel(panel_position::LEFT, cx);
             app.resize_panel_by(32., w);
             app.bottom_height = 226.;
+            app.layout_command(arrangement::MAXIMIZE, w, cx);
             assert!(app.bottom_visible && app.active_terminal().is_none());
         }
         if zen_test {
@@ -1286,6 +1294,8 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
     second.update(cx, |app, cx| {
         if panel_test {
             assert_eq!(app.panel_position(), panel_position::Position::Left);
+            assert!(app.panel_maximized());
+            app.layout_command(arrangement::MAXIMIZE, w, cx);
             assert_eq!(app.panel_layout(w).panel[0], 382.);
             assert_eq!(app.bottom_height, 226.);
             assert!(app.bottom_visible && app.active_terminal().is_none());
