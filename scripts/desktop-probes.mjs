@@ -290,6 +290,8 @@ export const probes = [
     'Verified definitions and references below a line, their list, preview, keys, mouse and size, F12 through several places, the settings, and extensions that show places.'],
   ['editor', 'TAB_FOCUS', 'smoke/tab_focus.rs',
     'Verified Tab that moves the focus out of editors, cells, separate windows and terminals, its setting, and Tab in a shell.'],
+  ['editor', 'CONTROL_LETTERS', 'smoke/control_letters.rs',
+    'Verified labels of control characters in files, a separate window and cells, while typing, with the setting, its command and a value for one language.'],
   ['editor', 'LOOKALIKES', 'smoke/lookalikes.rs',
     'Verified boxes around lookalike and invisible characters in every kind of editor, their settings, hover texts, the list of choices, the commands and the bar for many of them.'],
   ['editor', 'TAB_STOPS', 'smoke/stops.rs',

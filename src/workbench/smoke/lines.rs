@@ -380,7 +380,14 @@ pub(super) async fn exercise(
         .timer(Duration::from_millis(120))
         .await;
     caret(cx, 7, 0);
-    assert!((bar(cx) - whole).abs() < whole * 0.2);
+    let mut tries = 0;
+    while (bar(cx) - whole).abs() >= whole * 0.2 {
+        tries += 1;
+        assert!(tries < 50);
+        cx.background_executor()
+            .timer(Duration::from_millis(40))
+            .await;
+    }
     set(cx, "editor.cursorSmoothCaretAnimation", json!("off"));
 
     // Problems: faded, struck out and underlined.

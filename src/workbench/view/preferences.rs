@@ -1377,6 +1377,12 @@ const SETTINGS: &[Setting] = &[
         values: &["selection", "none", "boundary", "trailing", "all"],
     },
     Setting {
+        key: "editor.renderControlCharacters",
+        title: "Editor · Render Control Characters",
+        help: "Show a red label for characters that control a device or the direction of text.",
+        values: &["true", "false"],
+    },
+    Setting {
         key: "editor.unicodeHighlight.ambiguousCharacters",
         title: "Editor · Unicode Highlight · Ambiguous Characters",
         help: "Put a box around characters that look like others, unless they are usual in your language.",

@@ -253,6 +253,11 @@ pub(super) async fn exercise(
 
     // A closed bar tells its views, and a restart brings everything back.
     execute(cx, "box.report");
+    // The first answer must not count as the second one.
+    wait_for!(|app: &Workbench, _: &App| {
+        let text = app.toast.as_ref().map(|(_, text)| text.as_str());
+        text.is_some_and(|text| text.contains(r#"["aside.second",true]"#))
+    });
     run(cx, "sidebar");
     view.update(cx, |app, _| app.toast = None);
     execute(cx, "box.report");

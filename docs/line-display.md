@@ -46,6 +46,12 @@ Arrows to fold code appear while the mouse is beside the text. Folded code alway
 
 The cursor does not glide if your system asks for reduced motion.
 
+## Control characters
+
+Some characters tell a terminal what to do, such as the one before a color in a log. Others change the direction of text. They have no shape, so the editor shows a red label in their place: `␛` for Escape, or `[U+202E]` for the character that turns text around. It also stops these characters from turning the text on the screen.
+
+Set `editor.renderControlCharacters` to `false` to hide the labels, or use **View › Editor Appearance › Render Control Characters**. Only the first 10,000 in a file have a label.
+
 ## Characters that look like others
 
 Some letters of other alphabets look exactly like English ones, and some characters cannot be seen at all. In code they cause errors that are hard to find, or hide what the code does. The editor puts a box around them.

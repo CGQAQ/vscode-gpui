@@ -455,9 +455,8 @@ impl Store {
 }
 
 impl Workbench {
-    pub(super) fn sync_lookalikes(&mut self, cx: &mut Context<Self>) {
-        let is_open = |item: &Entity<Marks>| item.read(cx).editor.upgrade().is_some();
-        self.lookalikes.editors.retain(|_, item| is_open(item));
+    /// The editors on the screen with their files and languages.
+    pub(super) fn shown_editors(&self) -> Vec<(Entity<EditorState>, Option<PathBuf>, String)> {
         let mut shown = vec![];
         for group in 0..self.groups.len() {
             let tab = self.groups.selected(group);
@@ -465,7 +464,11 @@ impl Workbench {
                 continue;
             };
             let mut add = |editor: &Entity<EditorState>, path: Option<&Path>, language: &str| {
-                shown.push((editor.clone(), self.lookalikes_setup(path, language)));
+                shown.push((
+                    editor.clone(),
+                    path.map(Path::to_owned),
+                    language.to_owned(),
+                ));
             };
             match tab {
                 Tab::Linked(view) => add(&view.editor, view.path.as_deref(), &view.language),
@@ -482,7 +485,17 @@ impl Workbench {
                 }
             }
         }
-        let now = shown.iter().map(|(editor, _)| editor.entity_id()).collect();
+        shown
+    }
+
+    pub(super) fn sync_lookalikes(&mut self, cx: &mut Context<Self>) {
+        let is_open = |item: &Entity<Marks>| item.read(cx).editor.upgrade().is_some();
+        self.lookalikes.editors.retain(|_, item| is_open(item));
+        let shown = self.shown_editors();
+        let now = shown
+            .iter()
+            .map(|(editor, ..)| editor.entity_id())
+            .collect();
         for id in std::mem::replace(&mut self.lookalikes.shown, now) {
             if !self.lookalikes.shown.contains(&id)
                 && let Some(marks) = self.lookalikes.editors.get(&id)
@@ -491,7 +504,8 @@ impl Workbench {
                 marks.update(cx, |marks, _| marks.is_closed = false);
             }
         }
-        for (editor, setup) in shown {
+        for (editor, path, language) in shown {
+            let setup = self.lookalikes_setup(path.as_deref(), &language);
             let marks = self.lookalikes_of(&editor, setup, cx);
             marks.update(cx, Marks::sync);
         }

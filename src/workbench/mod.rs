@@ -9,6 +9,7 @@ pub(crate) mod clipboard;
 mod closing;
 pub(crate) mod code_actions;
 mod completions;
+mod control_letters;
 mod coverage;
 mod cursor_motion;
 mod custom;
@@ -2135,6 +2136,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     ("wrap", "View: Toggle Word Wrap", "alt-z"),
     (minimap::TOGGLE, "View: Toggle Minimap", "cmd-k shift-m"),
+    (
+        control_letters::TOGGLE,
+        "View: Toggle Control Characters",
+        "",
+    ),
     (sticky::TOGGLE, "View: Toggle Editor Sticky Scroll", ""),
     (sticky::FOCUS, "View: Focus Editor Sticky Scroll", ""),
     (
@@ -3921,6 +3927,7 @@ pub struct Workbench {
     comment_syntax: BTreeMap<String, host::CommentSyntax>,
     bracket_pairs: BTreeMap<String, Vec<[String; 2]>>,
     brackets: brackets::Store,
+    control_letters: control_letters::Store,
     lookalikes: lookalikes::Store,
     language_rules: auto_indent::Languages,
     // The editor and caret of a line break whose change is still to come.
@@ -4134,6 +4141,7 @@ impl Workbench {
             comment_syntax: Default::default(),
             bracket_pairs: Default::default(),
             brackets: Default::default(),
+            control_letters: Default::default(),
             lookalikes: Default::default(),
             language_rules: Default::default(),
             typing: Default::default(),
@@ -4700,6 +4708,15 @@ impl Workbench {
             minimap::TOGGLE => {
                 if let Err(error) = self.toggle_minimap(cx) {
                     self.message("error", format!("Could not change minimap. {error:#}"), cx);
+                }
+            }
+            control_letters::TOGGLE => {
+                if let Err(error) = self.toggle_control_letters(cx) {
+                    self.message(
+                        "error",
+                        format!("Could not change the setting. {error:#}"),
+                        cx,
+                    );
                 }
             }
             "wrap" => {

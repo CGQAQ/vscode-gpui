@@ -515,6 +515,7 @@ impl Workbench {
             centered::TOGGLE => self.centered.enabled,
             minimap::TOGGLE => self.settings.get("editor.minimap.enabled", "") != false,
             sticky::TOGGLE => self.settings.get("editor.stickyScroll.enabled", "") != false,
+            control_letters::TOGGLE => self.settings.get(control_letters::KEY, "") != false,
             frame::FULL_SCREEN => w.is_fullscreen(),
             frame::MENU_BAR => matches!(self.menu_bar.mode, Mode::Classic | Mode::Visible),
             id if arrangement::handles(id) => self.layout_checked(id),

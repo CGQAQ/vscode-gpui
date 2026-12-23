@@ -1,5 +1,11 @@
 # Milestones
 
+## 0.383.0
+
+Characters that control a terminal or the direction of text now have a red label, such as `␛` for Escape or `[U+202E]` for the one that turns text around. These characters no longer turn the text on the screen, so code always reads in the order that a compiler sees.
+
+This works in files, separate windows and notebook cells. Use **View › Editor Appearance › Render Control Characters** or set `editor.renderControlCharacters` to `false` to hide the labels.
+
 ## 0.382.0
 
 Choose what a window without files starts with. `workbench.startupEditor` can show the start page, open the README of the folder, a new file or a terminal, or show nothing. `workbench.tips.enabled` hides the list of keyboard shortcuts.

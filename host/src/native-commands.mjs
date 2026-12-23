@@ -91,7 +91,7 @@ export const nativeCommands = new Set([
   'editor.action.unicodeHighlight.disableHighlightingOfInvisibleCharacters',
   'editor.action.unicodeHighlight.disableHighlightingOfNonBasicAsciiCharacters',
   'editor.action.unicodeHighlight.disableHighlightingInComments', 'editor.action.unicodeHighlight.disableHighlightingInStrings',
-  'editor.action.unicodeHighlight.showExcludeOptions',
+  'editor.action.unicodeHighlight.showExcludeOptions', 'editor.action.toggleRenderControlCharacter',
   'workbench.action.findInFiles', 'workbench.action.replaceInFiles',
   'workbench.action.files.newUntitledFile', 'workbench.action.files.openFile', 'workbench.action.files.openFolder',
   'workbench.action.files.saveAs', 'workbench.action.files.revert', 'workbench.action.files.toggleAutoSave',

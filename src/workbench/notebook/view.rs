@@ -1,5 +1,7 @@
 use super::*;
-use crate::workbench::view::{cursor_layer, lines, notebook_button, pointer, selection_layer};
+use crate::workbench::view::{
+    control_layer, cursor_layer, lines, notebook_button, pointer, selection_layer,
+};
 use gpui::{Div, Stateful, div, px, rgb};
 use gpui_kit::component::{
     Sizable,
@@ -314,6 +316,10 @@ impl Notebook {
                                 &app.echoes,
                                 Default::default(),
                             ))
+                            .children(
+                                (app.control_letters.is_shown(cell.editor.entity_id()))
+                                    .then(|| control_layer::under(&cell.editor, letters.clone())),
+                            )
                             .child(pointer::before(&app.pointer, &cell.editor, mouse))
                             .child(
                                 Editor::new(&cell.editor)
@@ -340,6 +346,10 @@ impl Notebook {
                             })
                             .child(typing::layer(&cell.editor, cx.weak_entity()))
                             .child(pointer::after(&app.pointer, &cell.editor, mouse, text))
+                            .children(
+                                (app.control_letters.is_shown(cell.editor.entity_id()))
+                                    .then(|| control_layer::over(&cell.editor, letters.clone())),
+                            )
                             .children(cursor_layer::layer(
                                 &cell.editor,
                                 cursor,

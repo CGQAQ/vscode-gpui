@@ -2,6 +2,7 @@ mod activity_bar;
 mod change_marks;
 pub(super) mod comment_gutter;
 mod comment_threads_view;
+pub(super) mod control_layer;
 pub(super) mod cursor_layer;
 mod debug;
 pub(super) mod drop_area;
@@ -2504,6 +2505,7 @@ impl Render for Workbench {
         self.sync_highlight_peers(cx);
         self.sync_brackets(window, cx);
         self.sync_lookalikes(cx);
+        self.sync_control_letters(cx);
         self.sync_search_marks(cx);
         self.sync_output(window, cx);
         self.sync_gutters(cx);

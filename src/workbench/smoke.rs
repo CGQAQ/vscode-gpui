@@ -342,6 +342,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = tab_focus_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_CONTROL_LETTERS_PROBE").is_some() {
+        let launch = control_letters_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_LOOKALIKES_PROBE").is_some() {
         let launch = lookalikes_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1378,6 +1382,8 @@ mod comparisons_probe;
 mod composing_probe;
 #[path = "smoke/task_config.rs"]
 mod configure_task_probe;
+#[path = "smoke/control_letters.rs"]
+mod control_letters_probe;
 #[path = "smoke/copying.rs"]
 mod copying_probe;
 #[path = "smoke/coverage.rs"]
@@ -2043,6 +2049,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_TAB_FOCUS_PROBE").is_some() {
         tab_focus_probe::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_CONTROL_LETTERS_PROBE").is_some() {
+        control_letters_probe::exercise(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_LOOKALIKES_PROBE").is_some() {

@@ -252,6 +252,7 @@ fn view(mac: bool) -> Menu {
                         item("All", "editor.action.renderWhitespace.all"),
                     ],
                 ),
+                item("Render Control Characters", control_letters::TOGGLE),
                 line(),
                 item("Increase Editor Font Size", "editor.action.fontZoomIn"),
                 item("Decrease Editor Font Size", "editor.action.fontZoomOut"),

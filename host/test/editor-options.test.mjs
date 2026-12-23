@@ -172,6 +172,19 @@ test('hover, lightbulb and inlay hint settings have the defaults of VS Code', as
   await h.stop();
 });
 
+test('control characters have a label by default and a command that turns it off', async t => {
+  const h = await run(t, project(t), async () => {
+    const value = v.workspace.getConfiguration('editor').inspect('renderControlCharacters').defaultValue;
+    const id = 'editor.action.toggleRenderControlCharacter';
+    const known = (await v.commands.getCommands(true)).includes(id);
+    await v.window.showInformationMessage(JSON.stringify({ value, known }));
+    v.commands.executeCommand(id);
+  });
+  assert.deepEqual(await h.message(), { value: true, known: true });
+  assert.equal((await h.next('nativeCommand')).id, 'editor.action.toggleRenderControlCharacter');
+  await h.stop();
+});
+
 test('settings for unusual characters have the defaults of VS Code and native commands', async t => {
   const expected = {
     nonBasicASCII: 'inUntrustedWorkspace', invisibleCharacters: true, ambiguousCharacters: true,

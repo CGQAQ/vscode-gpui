@@ -16,6 +16,7 @@ pub(super) struct EditorWindow {
     indent: Option<document::indentation::Indent>,
     brackets: Option<Entity<brackets::Brackets>>,
     lookalikes: Option<Entity<lookalikes::Marks>>,
+    has_controls: bool,
     guides: Option<guides::Guides>,
     metrics: typography::Metrics,
     font: gpui::Font,
@@ -120,6 +121,7 @@ impl EditorWindow {
             indent: None,
             brackets: None,
             lookalikes: None,
+            has_controls: false,
             guides: None,
             metrics: typography::Metrics {
                 font: 13.,
@@ -274,9 +276,15 @@ impl EditorWindow {
         }
         let setup = app.bracket_setup(path, language, doc.indent.editor().tab_size);
         let letters = app.lookalikes_setup(path, language);
+        let (path, language) = (path.map(Path::to_owned), language.to_owned());
         let input = link.input.clone();
         self.brackets = Some(app.configure_brackets(&input, setup, cx));
         self.lookalikes = Some(app.lookalikes_of(&input, letters, cx));
+        app.show_control_letters(&input, path.as_deref(), &language, &self.owner, cx);
+        let has_controls = app.control_letters.is_shown(input.entity_id());
+        if std::mem::replace(&mut self.has_controls, has_controls) != has_controls {
+            w.refresh();
+        }
         let (Some(link), Some(doc)) = (app.detached.get(self.id), app.tabs[ix].doc()) else {
             return;
         };
@@ -545,6 +553,10 @@ impl Render for EditorWindow {
                     )
                 }))
                 .children(
+                    self.has_controls
+                        .then(|| view::control_layer::under(input, letters.clone())),
+                )
+                .children(
                     self.selecting
                         .map(|(mouse, _)| view::pointer::before(&self.pointer, input, mouse)),
                 )
@@ -570,6 +582,10 @@ impl Render for EditorWindow {
                 .children(self.cursor.and_then(|cursor| {
                     view::cursor_layer::layer(input, cursor, &letters, &self.blink, &self.trips)
                 }))
+                .children(
+                    self.has_controls
+                        .then(|| view::control_layer::over(input, letters.clone())),
+                )
                 .children(self.guides.clone().map(|guides| {
                     view::guide_layer::layer(input, letters, guides, self.brackets.clone(), None)
                 }))

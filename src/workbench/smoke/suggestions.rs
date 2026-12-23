@@ -43,7 +43,7 @@ exports.activate = context => {
       async provideCompletionItems(doc, position) {
         asked++;
         const line = doc.lineAt(position).text;
-        if (line.startsWith('wait')) await new Promise(done => setTimeout(done, 1500));
+        if (line.startsWith('wait')) await new Promise(done => setTimeout(done, 3000));
         if (line.includes('.')) return ['flour', 'salt'].map(name => item(name, Kind.Property, { detail: 'grams' }));
         return [
           item({ label: 'bake', detail: '(minutes)', description: 'oven' }, Kind.Method, {

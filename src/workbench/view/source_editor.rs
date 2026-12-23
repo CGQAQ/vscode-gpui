@@ -89,6 +89,7 @@ impl Workbench {
             .line_height(px(metrics.height))
             .gutter_style(lines::gutter(&lines, count, letters.size));
         let target = state.entity_id();
+        let has_controls = self.control_letters.is_shown(target);
         let review = self.comment_gutter(state, cx);
         let chosen = match local {
             Some(doc) => Some(doc.cursor_style),
@@ -154,6 +155,7 @@ impl Workbench {
                 },
             ))
             .child(hover_card::listen(state, cx.weak_entity()))
+            .children(has_controls.then(|| control_layer::under(state, letters.clone())))
             .child(pointer::before(&self.pointer, state, mouse))
             .child(
                 div()
@@ -189,6 +191,7 @@ impl Workbench {
             .children(self.inset_layer(state, cx))
             .children(self.peek_layer(state, cx))
             .children(self.point_layer(state, cx))
+            .children(has_controls.then(|| control_layer::over(state, letters.clone())))
             .child(guide_layer::layer(
                 state,
                 letters.clone(),

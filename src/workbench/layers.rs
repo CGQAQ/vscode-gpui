@@ -191,6 +191,7 @@ impl InlayHintProvider for Provider {
     ) -> Task<anyhow::Result<Vec<InlayHint>>> {
         let range = Some((Pos::at(text, range.start), Pos::at(text, range.end)));
         let response = self.query(|l| &mut l.inlays, range, cx);
+        let controls = control_letters::read(&self.owner, self.editor, text, cx);
         let text = text.clone();
         let (owner, editor) = (self.owner.clone(), self.editor);
         cx.spawn(async move |cx| {
@@ -205,6 +206,7 @@ impl InlayHintProvider for Provider {
                 hint.position = pos;
                 true
             });
+            items.extend(controls.await);
             let _ = owner.update(cx, |wb, cx| {
                 items.extend(wb.point_spaces(editor, cx));
                 if let Some((line, label, tooltip)) = wb.blame.decoration(editor)
