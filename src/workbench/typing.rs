@@ -2,12 +2,13 @@
 //! emulation does, and overtype mode replaces the text in front of the caret.
 use super::*;
 use auto_indent::blank;
+use document::Ranges;
 use editor_commands::edits;
 use gpui::{
-    App, Bounds, ClipboardItem, ElementInputHandler, EntityInputHandler, InputHandler, Pixels,
-    Point, TextInputConfiguration, UTF16Selection, WeakEntity,
+    App, Bounds, ClipboardItem, ElementInputHandler, EntityId, EntityInputHandler, InputHandler,
+    Pixels, Point, TextInputConfiguration, UTF16Selection, WeakEntity,
 };
-use gpui_kit::component::input::{self, RopeExt};
+use gpui_kit::component::input::{self, Rope, RopeExt};
 use std::{collections::HashSet, ops::Range};
 
 pub(super) const OVERTYPE: &str = "editor.action.toggleOvertypeInsertMode";
@@ -20,6 +21,7 @@ pub(super) struct Typing {
     /// Built-in commands that an extension registered itself.
     overrides: HashSet<String>,
     pub overtype: bool,
+    composing: Option<Composing>,
 }
 
 impl Typing {
@@ -238,6 +240,15 @@ impl Workbench {
     }
 }
 
+/// What was there before an input method began to show its text. The editor
+/// shows it at one cursor only, in place of what was selected.
+pub(super) struct Composing {
+    editor: EntityId,
+    text: Rope,
+    cursors: Ranges,
+    replaced: String,
+}
+
 /// Stands in front of the editor's own input handler, so all text the
 /// platform produces passes here: keys, dead keys and input methods alike.
 struct Interceptor {
@@ -273,13 +284,41 @@ impl Interceptor {
         self.inner.text_for_range(range, &mut None, w, cx)
     }
 
-    /// Take back what an input method shows.
+    /// Remember the cursors for the text that an input method ends with.
+    fn begin_preview(&mut self, cx: &mut App) {
+        let state = self.editor.read(cx);
+        let text = state.text().clone();
+        let replaced = text.slice(state.selected_range()).to_string();
+        let composing = Composing {
+            editor: self.editor.entity_id(),
+            cursors: state.selections(),
+            text,
+            replaced,
+        };
+        let _ = self.owner.update(cx, |app, _| {
+            app.typing.composing = Some(composing);
+        });
+    }
+
+    /// Take back what an input method shows, and return to the cursors from
+    /// before that.
     fn end_preview(&mut self, w: &mut Window, cx: &mut App) -> Option<String> {
         let text = self.preview(w, cx);
         self.inner.marked_text_range(w, cx)?;
+        let before = self.owner.update(cx, |app, _| app.typing.composing.take());
+        let before = before.ok().flatten();
+        let before = before.filter(|before| before.editor == self.editor.entity_id());
+        let replaced = before.as_ref().map_or("", |before| &before.replaced);
         self.inner
-            .replace_and_mark_text_in_range(None, "", None, w, cx);
+            .replace_and_mark_text_in_range(None, replaced, None, w, cx);
         self.inner.unmark_text(w, cx);
+        if let Some(before) = before {
+            self.editor.update(cx, |state, cx| {
+                if *state.text() == before.text {
+                    state.set_selections(before.cursors, cx);
+                }
+            });
+        }
         text
     }
 
@@ -335,6 +374,9 @@ impl InputHandler for Interceptor {
             }
             let range = range.filter(|_| !composed);
             return self.inner.replace_text_in_range(range, text, w, cx);
+        } else if range.is_none() {
+            // The text goes to every cursor, like any other.
+            self.end_preview(w, cx);
         }
         self.inner.replace_text_in_range(range, text, w, cx);
     }
@@ -349,11 +391,22 @@ impl InputHandler for Interceptor {
     ) {
         // Composing replaces the selection and drops other carets, but only
         // the extension knows what the final text is meant to do.
-        if self.is_read(cx) && self.inner.marked_text_range(w, cx).is_none() {
+        if self.inner.marked_text_range(w, cx).is_none() {
             let selections = self.editor.read(cx).selections();
-            if !matches!(selections.as_slice(), [(range, _)] if range.is_empty()) {
+            if self.is_read(cx)
+                && !matches!(selections.as_slice(), [(range, _)] if range.is_empty())
+            {
                 return;
             }
+            if range.is_none() && !text.is_empty() {
+                self.begin_preview(cx);
+            } else {
+                let _ = self.owner.update(cx, |app, _| app.typing.composing = None);
+            }
+        } else if range.is_none() && text.is_empty() {
+            // Nothing comes of it.
+            self.end_preview(w, cx);
+            return;
         }
         self.inner
             .replace_and_mark_text_in_range(range, text, selected, w, cx);
@@ -362,12 +415,11 @@ impl InputHandler for Interceptor {
     fn unmark_text(&mut self, w: &mut Window, cx: &mut App) {
         let read = self.is_read(cx);
         let preview = self.preview(w, cx);
-        if preview.is_some_and(|text| read || self.is_special(&text, cx))
-            && let Some(text) = self.end_preview(w, cx)
-        {
+        let is_special = preview.is_some_and(|text| self.is_special(&text, cx));
+        if let Some(text) = self.end_preview(w, cx) {
             if read {
                 self.send(commands(&text, 0, None, true), cx);
-            } else if !self.take(&text, w, cx) {
+            } else if !(is_special && self.take(&text, w, cx)) {
                 self.inner.replace_text_in_range(None, &text, w, cx);
             }
             return;

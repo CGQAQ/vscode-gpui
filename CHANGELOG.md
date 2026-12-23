@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.367.0
+
+Input methods, such as those for Chinese or Japanese, now type at every cursor. Before, starting a word dropped all cursors but one. A word also replaces every selection, and one Undo takes it back everywhere.
+
+A snippet goes on when you type into one of its fields with an input method, and linked fields change together. Before, the snippet ended there, and Tab no longer went to the next field.
+
+If you start a word and stop, the text you had selected is back.
+
 ## 0.366.0
 
 Rename a tag by typing in it, and its partner changes along with it. Turn on `editor.linkedEditing` to do this in HTML, JSX and TSX files. A tint marks both names, and one Undo takes back both changes. The setting is off by default, as in VS Code. The [guide to editing](docs/line-commands.md#names-that-change-together) has the details.
