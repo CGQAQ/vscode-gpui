@@ -284,19 +284,19 @@ impl Workbench {
         let Some(path) = self.timeline.path().map(Path::to_owned) else {
             return;
         };
-        let Some(folder) = self.workspace.project.folder(&path) else {
+        if self.workspace.project.folder(&path).is_none() && self.repository_of(&path).is_none() {
             return;
-        };
-        let root = folder.path.clone();
+        }
         if !self.require_trust(cx) {
             return;
         }
-        if !self.git_enabled(&root) {
+        let root = self.repository_of(&path).map(Path::to_owned);
+        let Some(root) = root.filter(|root| self.git_enabled(root)) else {
             self.timeline.git_task = None;
             self.timeline
                 .change(|rows| rows.retain(|row| !matches!(row, Row::Commit(_))));
             return;
-        }
+        };
         let id = self.timeline.id;
         let limit = self.timeline.limit;
         self.timeline.git_task = Some(cx.spawn(async move |this, cx| {

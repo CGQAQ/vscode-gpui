@@ -7,6 +7,8 @@ pub(super) mod calls;
 pub(super) mod changes;
 pub(super) mod commits;
 pub(super) mod files;
+pub(super) mod finding;
+mod finding_settings;
 mod flow;
 mod folders;
 mod git_settings;
@@ -45,6 +47,8 @@ pub(super) use preferences::preferences as change_preferences;
 pub(super) use providers::Providers;
 pub(crate) use ranges::key_context;
 #[cfg(feature = "smoke")]
+pub(super) use repository::FOREIGN;
+#[cfg(feature = "smoke")]
 pub(super) use repository::fixture as git_fixture;
 pub(super) use repository::{Blame, Change, Repository, Revision};
 
@@ -72,19 +76,26 @@ impl Workbench {
             self.reply(request_id, false, Value::Null);
             return;
         }
+        if !self.repositories.finding.looked {
+            // There may be some.
+            self.find_repositories(cx);
+            cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(50))
+                    .await;
+                let _ = this.update(cx, |app, cx| app.git_repositories(request_id, cx));
+            })
+            .detach();
+            return;
+        }
         let Some(host) = &self.host else { return };
         let sender = host.sender.clone();
         let project = self.workspace.project.clone();
-        let enabled: Vec<_> = (project.folders.iter())
-            .map(|folder| self.git_enabled(&folder.path))
-            .collect();
+        let roots = self.known_roots();
         let load = cx.background_spawn(async move {
-            let snapshots = project
-                .folders
+            let snapshots = roots
                 .iter()
-                .zip(enabled)
-                .filter(|(_, enabled)| *enabled)
-                .filter_map(|(folder, _)| Repository::extension_snapshot(&folder.path))
+                .filter_map(|root| Repository::extension_snapshot(root))
                 .collect::<Vec<_>>();
             (project, snapshots)
         });
@@ -142,31 +153,27 @@ impl Workbench {
         if self.git_update.is_some()
             || self.git_commit.running
             || !self.trust.trusted
-            // The folder that dialogs start from may be a repository.
-            || self.workspace.project.is_empty()
             || !self.require_trust(cx)
         {
             return;
         }
         self.find_repositories(cx);
         self.look_at_graph(cx);
-        let root = self.git_root().to_owned();
-        if !self.git_enabled(&root) {
-            self.git_task = None;
-            if self.git != Repository::default() {
-                self.git = Repository::default();
-                self.send(json!({"type":"gitUpdated"}));
-                cx.notify();
-            }
+        self.read_shown(cx);
+    }
+
+    /// Read the state of the repository on screen.
+    fn read_shown(&mut self, cx: &mut Context<Self>) {
+        let Some(root) = self.repositories.shown_root().map(Path::to_owned) else {
             return;
-        }
-        let selected = self.git_folders.selected;
+        };
+        let selected = self.repositories.shown;
         let asked = root.clone();
         let load = cx.background_spawn(async move { Repository::load(&root) });
         self.git_task = Some(cx.spawn(async move |this, cx| {
             let git = load.await;
             let _ = this.update(cx, |this, cx| {
-                if selected != this.git_folders.selected || !this.trust.trusted {
+                if selected != this.repositories.shown || !this.trust.trusted {
                     return;
                 }
                 this.git_task = None;
@@ -197,10 +204,13 @@ impl Workbench {
             self.start_git(command, &Value::Null, None, w, cx);
             return;
         }
+        if finding::handles(command) {
+            return self.finding_command(command, w, cx);
+        }
         if command == "git.showOutput" {
             return self.files_command(command, w, cx);
         }
-        if self.workspace.project.is_empty() {
+        if self.workspace.project.is_empty() && self.repositories.all.is_empty() {
             return self.message("info", "Open a folder first.", cx);
         }
         if self.lines_available(command) {
@@ -283,6 +293,7 @@ impl Workbench {
             "git.stageSelectedRanges" | "git.revertSelectedRanges" => {
                 self.partial_available(id) || self.lines_available(id)
             }
+            id if finding::handles(id) => self.finding_command_fits(id),
             id if branches::handles(id) => self.branch_command_fits(id),
             id if files::handles(id) || worktrees::handles(id) => self.file_command_fits(id),
             id if commits::handles(id) && id.ends_with("NoVerify") => {

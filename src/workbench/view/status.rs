@@ -191,7 +191,7 @@ impl Workbench {
         if !self.git.branch.is_empty() && self.scm.active.is_none() {
             let (sign, branch) = self.branch_item();
             let tip = format!("{branch}, Checkout Branch/Tag...");
-            let label = if self.workspace.project.folders.len() > 1 {
+            let label = if self.repositories.all.len() > 1 {
                 format!("{} • {branch}", self.git_folder_name())
             } else {
                 branch

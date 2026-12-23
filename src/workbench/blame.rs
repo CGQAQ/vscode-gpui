@@ -184,7 +184,7 @@ impl Workbench {
             return None;
         };
         let path = doc.path.as_ref()?;
-        let root = &self.workspace.project.folder(path)?.path;
+        let root = self.repository_of(path)?;
         if !self.git_enabled(root) {
             return None;
         }
@@ -204,7 +204,7 @@ impl Workbench {
         };
         Some(Target {
             editor: doc.editor.entity_id(),
-            root: root.clone(),
+            root: root.to_owned(),
             path: path.clone(),
             version: doc.version,
             line: doc.selection.1.line,

@@ -97,6 +97,7 @@ pub(super) async fn exercise(
     }
 
     let peer_head = tip(&peer, "HEAD");
+    wait_for!(|app: &Workbench, _: &App| app.repositories.all.len() == 2);
     command(cx, "git.selectRepository");
     view.downgrade()
         .update_in(cx, |app, w, cx| {

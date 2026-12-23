@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.466.0
+
+The window finds Git repositories by itself: in its folders, one level below them, and beside open files. Submodules open too and stand below their repository.
+
+The list of repositories in Source Control shows the branch of each one and how far it is from its remote. Click a branch to check out another one, or the arrows to sync.
+
+If you open a folder inside a repository, a note asks whether to open that repository. **Always** and **Never** remember your answer.
+
+Close repositories that you don't need with a right click, and open them again with **Git: Reopen Closed Repositories…**. The window remembers them.
+
+A repository from another place opens after you trust it. For a folder of another user, **Git: Manage Unsafe Repositories** adds it to the safe folders of Git.
+
+Ten new settings say where to look and what to leave out. The [guide to repositories](docs/repositories.md) lists them.
+
 ## 0.465.0
 
 The lists of the Extensions view are now views of their own, as in VS Code: **Installed**, **Popular**, **Recommended**, **Enabled** and **Disabled**, and one or more for each search. Close them, drag the line between two of them, or drag a header to change their order. Right-click a header to hide a view or to show another one.

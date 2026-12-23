@@ -84,7 +84,7 @@ pub(super) struct State {
 }
 
 impl State {
-    fn new(changes: &[Change], untracked: Untracked, progress: &Progress) -> Self {
+    pub(super) fn new(changes: &[Change], untracked: Untracked, progress: &Progress) -> Self {
         let of = |group| {
             let mut changes = changes.iter();
             changes.any(|change| groups::group(change, untracked) == Some(group))

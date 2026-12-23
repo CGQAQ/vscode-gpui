@@ -92,9 +92,11 @@ impl Workbench {
 
     /// Follow the settings that change what Git does at all.
     pub(in crate::workbench) fn apply_git_settings(&mut self, cx: &mut Context<Self>) {
+        self.count_again();
         let enabled = self.git_enabled(self.git_root());
         let was_enabled = std::mem::replace(&mut self.git_folders.enabled, enabled);
-        if !self.follow_program() && was_enabled == enabled {
+        let finds_others = self.finds_others();
+        if !self.follow_program() && was_enabled == enabled && !finds_others {
             return;
         }
         self.look_again(cx);
@@ -104,8 +106,8 @@ impl Workbench {
     }
 
     /// Read everything again, also if nobody expects a change.
-    pub(super) fn look_again(&mut self, cx: &mut Context<Self>) {
-        self.repositories.look_again();
+    pub(in crate::workbench) fn look_again(&mut self, cx: &mut Context<Self>) {
+        self.repositories.finding.hurry();
         self.read_git(cx);
     }
 }

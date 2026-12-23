@@ -9,6 +9,7 @@ pub(super) mod model;
 mod stored;
 pub(super) mod text;
 
+use super::source_control::finding::Note;
 use model::{Act, Button, Control, Go, Level, List, Notice, Owner, Source};
 use stored::Quiet;
 use text::Text;
@@ -362,6 +363,7 @@ impl Workbench {
                 self.developer.forget_slow();
                 self.notices.closed = self.developer.card().map(|(text, _)| text);
             }
+            Owner::Repositories => self.repositories.finding.note = None,
             Owner::Save(editor) => self.forget_failed_save(editor),
             Owner::Progress(_) | Owner::Nobody => {}
         }
@@ -422,6 +424,7 @@ impl Workbench {
                 self.notices.closed = None;
                 self.answer_tool_card(answer, w, cx);
             }
+            (Act::Repository(answer), _) => self.answer_repository_note(answer, w, cx),
             (Act::Recommend(answer), _) => self.answer_recommendations(answer, w, cx),
             (Act::Save(fix), Owner::Save(editor)) => self.fix_save(editor, fix, w, cx),
             (Act::Answer(_) | Act::Save(_), _) => {}
@@ -1044,10 +1047,38 @@ impl Workbench {
         self.post(notice, cx);
     }
 
+    /// Repositories that do not open by themselves.
+    fn sync_repository_note(&mut self, cx: &mut Context<Self>) {
+        let old = self.notices.list.owned(Owner::Repositories);
+        let Some((note, text)) = self.repository_note() else {
+            if old.is_some() {
+                self.drop_owned(Owner::Repositories, cx);
+            }
+            return;
+        };
+        let old = old.and_then(|id| self.notices.list.get(id));
+        if old.is_some_and(|notice| notice.text.raw == text) {
+            return;
+        }
+        let button = |answer: &&'static str| Button {
+            label: (*answer).into(),
+            act: Act::Repository(answer),
+        };
+        let level = match note {
+            Note::Around => Level::Info,
+            Note::Foreign => Level::Error,
+        };
+        let mut notice = Notice::new(level, Text::plain(text))
+            .with_buttons(note.answers().iter().map(button).collect());
+        notice.sticky = true;
+        self.replace_notice(notice, Owner::Repositories, cx);
+    }
+
     /// Call this before the window draws its messages.
     pub(super) fn sync_notices(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.sync_recommendations(cx);
         self.sync_tools(cx);
+        self.sync_repository_note(cx);
         self.sync_failed_saves(cx);
         #[cfg(feature = "smoke")]
         self.sync_told();

@@ -403,24 +403,21 @@ impl Workbench {
         let Some(s) = self.gutters.visible.iter().find(|s| s.id == id) else {
             return;
         };
-        let Some(folder) = self.workspace.project.folder(&s.path) else {
-            return;
-        };
-        let root = folder.path.clone();
+        let root = self.repository_of(&s.path).map(Path::to_owned);
         if !self.trust.trusted || !self.require_trust(cx) {
             return;
         }
-        let enabled = self.git_enabled(&root);
+        let root = root.filter(|root| self.git_enabled(root));
         let Some(s) = self.gutters.visible.iter_mut().find(|s| s.id == id) else {
             return;
         };
-        if !enabled {
+        let Some(root) = root else {
             s.git = true;
             s.task = None;
             s.original = None;
             s.replace(vec![], cx);
             return cx.notify();
-        }
+        };
         let Some(doc) = self.tabs.iter().filter_map(Tab::doc).find(|d| s.matches(d)) else {
             return;
         };
@@ -459,7 +456,7 @@ impl Workbench {
     pub(super) fn git_original(&self, request: u64, path: PathBuf, cx: &mut Context<Self>) {
         let Some(host) = &self.host else { return };
         let sender = host.sender.clone();
-        let root = self.workspace.project.folder(&path).map(|f| f.path.clone());
+        let root = self.repository_of(&path).map(Path::to_owned);
         let doc = self.index(&path).and_then(|ix| self.tabs[ix].doc());
         let fallback = doc.map(|doc| doc.saved.format().fallback());
         let trusted = self.trust.trusted;

@@ -1,6 +1,9 @@
 //! The list of repositories above the changes.
 use super::*;
-use crate::workbench::source_control::repositories::{self, Id, Repo};
+use crate::workbench::source_control::{
+    finding,
+    repositories::{self, Id, Kind, Repo},
+};
 use gpui_kit::component::native_menu::NativeMenu;
 use menus::ScmTarget;
 
@@ -10,8 +13,7 @@ impl Workbench {
     /// With one repository, its changes need no list above them.
     pub(super) fn listed_repositories(&self) -> Vec<Repo> {
         let repos = self.all_repositories();
-        let always = self.settings.get("scm.alwaysShowRepositories", "") == true
-            && !self.workspace.project.is_empty();
+        let always = self.settings.get("scm.alwaysShowRepositories", "") == true;
         if repos.len() > 1 || always || !self.scm.entries.is_empty() {
             repos
         } else {
@@ -59,12 +61,15 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let colors = theme::palette(cx);
-        let shown = self.shown_repository() == repo.id;
+        let shown = self.shown_repository() == Some(repo.id);
         let at = self.repositories.focused && self.repositories.at == Some(repo.id);
-        let glyph = if shown && self.repositories.pinned {
-            self.product_icons.get("pinned", icons::pin())
-        } else {
-            self.product_icons.get("repo", icons::SOURCE_CONTROL)
+        let picture = |(name, ch)| self.product_icons.get(name, icons::drawn(ch));
+        let glyph = match repo.kind {
+            _ if shown && self.repositories.pinned => {
+                self.product_icons.get("pinned", icons::pin())
+            }
+            Kind::Repository if shown => picture(("repo-selected", '\u{ec69}')),
+            kind => picture(kind.glyph()),
         };
         let provider = match repo.id {
             Id::Provider(handle) => Some(ScmTarget {
@@ -73,12 +78,17 @@ impl Workbench {
                 resource: None,
                 menu: 0,
             }),
-            Id::Folder(_) => None,
+            Id::Git(_) => None,
         };
+        let known = match repo.id {
+            Id::Git(id) => self.repositories.get(id),
+            Id::Provider(_) => None,
+        };
+        let items = known.and_then(|known| self.repository_items(known));
         let (id, tip) = (repo.id, repo.title());
         list_row(ix, shown, colors)
             .flex_shrink_0()
-            .pl(px(12.))
+            .pl(px(if repo.inside { 28. } else { 12. }))
             .text_size(px(13.))
             .border_1()
             .border_color(gpui::transparent_black())
@@ -97,6 +107,21 @@ impl Workbench {
             )
             .when_some(provider, |s, target| {
                 self.scm_row_actions(s, target, true, cx)
+            })
+            .when_some(items, |s, ((sign, branch), sync)| {
+                let tip = format!("{branch}, Checkout Branch/Tag...");
+                let branch = self.repository_button(ix, id, Some("git.checkout"), tip, cx, |s| {
+                    s.max_w(px(150.))
+                        .child(icon(picture(sign), 14., colors.sidebar_text))
+                        .child(div().min_w_0().truncate().child(branch))
+                });
+                s.child(branch).children(sync.map(|sync| {
+                    let command = sync.command;
+                    self.repository_button(ix, id, command, sync.tip, cx, |s| {
+                        s.child(icon(picture(sync.sign), 14., colors.sidebar_text))
+                            .when(!sync.text.is_empty(), |s| s.child(sync.text))
+                    })
+                }))
             })
             .when(repo.count >= least, |s| {
                 s.child(count_badge(repo.count, colors))
@@ -122,12 +147,76 @@ impl Workbench {
             )
     }
 
+    /// The branch or the sync state in a row. A click shows the repository
+    /// first, so that the command is about this one.
+    fn repository_button(
+        &self,
+        ix: usize,
+        id: Id,
+        command: Option<&'static str>,
+        tip: String,
+        cx: &mut Context<Self>,
+        content: impl FnOnce(Stateful<Div>) -> Stateful<Div>,
+    ) -> Stateful<Div> {
+        let colors = theme::palette(cx);
+        let name = if command == Some("git.checkout") {
+            "repository-branch"
+        } else {
+            "repository-sync"
+        };
+        let button = row()
+            .id((name, ix))
+            .flex_shrink_0()
+            .gap(px(3.))
+            .px(px(3.))
+            .rounded(px(3.))
+            .text_size(px(12.))
+            .hover(|s| s.hovered(colors));
+        content(button)
+            .when(!tip.is_empty(), |s| {
+                s.tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+            })
+            .when_some(command, |s, command| {
+                s.cursor_pointer()
+                    .on_click(cx.listener(move |app, _, w, cx| {
+                        cx.stop_propagation();
+                        app.show_repository(id, w, cx);
+                        if app.shown_repository() == Some(id) {
+                            app.git_command(command, w, cx);
+                        }
+                    }))
+            })
+    }
+
     fn repository_menu(&self, repo: &Repo, provider: Option<ScmTarget>) -> NativeMenu {
         let mut menu = provider.map_or_else(NativeMenu::new, |target| self.scm_menu(target));
-        if repo.root.is_none() {
+        let Some(root) = &repo.root else {
             return menu;
-        }
+        };
         if !menu.is_empty() {
+            menu = menu.separator();
+        }
+        if matches!(repo.id, Id::Git(_)) {
+            menu = menu.menu("Close Repository", Box::new(Cmd(finding::CLOSE_ROW)));
+            if self.repositories.all.len() > 1 {
+                let command = Cmd(finding::CLOSE_OTHER_ROWS);
+                menu = menu.menu("Close Other Repositories", Box::new(command));
+            }
+            menu = menu.separator();
+        }
+        if matches!(repo.id, Id::Git(_)) && repo.kind == Kind::Worktree {
+            menu = menu
+                .menu(
+                    "Open Worktree in Current Window",
+                    Box::new(Cmd(finding::TREE_HERE)),
+                )
+                .menu(
+                    "Open Worktree in New Window",
+                    Box::new(Cmd(finding::TREE_NEW)),
+                );
+            if self.main_of(root).is_some() {
+                menu = menu.menu("Delete Worktree", Box::new(Cmd(finding::TREE_DELETE)));
+            }
             menu = menu.separator();
         }
         let kind = self

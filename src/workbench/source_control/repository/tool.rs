@@ -222,7 +222,7 @@ impl Tool {
         for name in REDIRECTS {
             git.env_remove(name);
         }
-        only_for_tests(&mut git);
+        only_for_tests(&mut git, &self.top);
         git.current_dir(&self.top)
             .stdin(Stdio::null())
             .env("LANGUAGE", "en")

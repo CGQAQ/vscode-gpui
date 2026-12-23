@@ -5,6 +5,7 @@ use super::*;
 pub(in crate::workbench) fn handles(id: &str) -> bool {
     branches::handles(id)
         || commits::handles(id)
+        || finding::handles(id)
         || files::handles(id)
         || staging::handles(id)
         || start::handles(id)
@@ -81,15 +82,19 @@ impl Workbench {
             self.worktree_command(id, Some(path.to_owned()), w, cx);
             return true;
         }
+        if finding::handles(id) {
+            match path {
+                Some(path) => return self.finding_named(id, path, cx),
+                None => self.finding_command(id, w, cx),
+            }
+            return true;
+        }
         if let Some(path) = path {
-            let folders = self.workspace.project.folders.iter().enumerate();
-            let around = folders.filter(|(_, folder)| path.starts_with(&folder.path));
-            let inner = around.max_by_key(|(_, folder)| folder.path.as_os_str().len());
-            let Some(ix) = inner.map(|(ix, _)| ix) else {
+            let Some(own) = self.repositories.around(path).map(|known| known.id) else {
                 return false;
             };
-            if ix != self.git_folders.selected {
-                self.show_folder(ix, w, cx);
+            if self.repositories.shown != Some(own) {
+                self.show_known(own, w, cx);
             }
             if self.scm.active.is_some() {
                 self.select_provider(None, cx);

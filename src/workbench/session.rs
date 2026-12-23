@@ -207,6 +207,11 @@ struct Snapshot {
     refactor_by_type: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     repository_order: Option<source_control::repositories::Order>,
+    #[serde(
+        default,
+        skip_serializing_if = "source_control::finding::Memory::is_empty"
+    )]
+    repositories: source_control::finding::Memory,
     #[serde(default)]
     output: output::Memory,
     #[serde(default)]
@@ -703,6 +708,7 @@ impl Workbench {
             changes: self.changes.memory(),
             problems: self.problem_memory(),
             repository_order: self.repositories.order,
+            repositories: self.repositories.finding.memory.clone(),
             output: self.output_memory(),
             graph: self.graph.memory.clone(),
             working_sets: self.working_sets.clone(),
@@ -827,6 +833,7 @@ impl Workbench {
         self.outline.memory = state.outline;
         self.changes.recall(state.changes);
         self.repositories.order = state.repository_order;
+        self.recall_repositories(state.repositories, cx);
         self.graph.memory = state.graph;
         self.working_sets = state.working_sets;
         self.fill_message(w, cx);
@@ -1997,6 +2004,7 @@ mod tests {
             problems: Default::default(),
             refactor_by_type: false,
             repository_order: None,
+            repositories: Default::default(),
             output: Default::default(),
             graph: Default::default(),
             working_sets: Default::default(),

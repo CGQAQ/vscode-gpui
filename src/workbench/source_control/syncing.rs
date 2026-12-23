@@ -80,24 +80,28 @@ impl Workbench {
 
     /// The branch with a sign for each kind of change, and what it looks like.
     pub(in crate::workbench) fn branch_item(&self) -> (Sign, String) {
-        let state = self.change_state();
-        let waits = self.git.progress.waits();
-        let own = self.git.own_branch();
+        self.branch_item_of(self.git_root(), &self.git)
+    }
+
+    fn branch_item_of(&self, root: &Path, git: &Repository) -> (Sign, String) {
+        let state = commits::State::new(&git.changes, self.untracked_in(root), &git.progress);
+        let waits = git.progress.waits();
+        let own = git.own_branch();
         let mut label = match own {
             Some(branch) => branch.to_owned(),
-            None => self.git.head().chars().take(8).collect(),
+            None => git.head().chars().take(8).collect(),
         };
         for (is, sign) in [(state.changed, '*'), (state.staged, '+'), (waits, '!')] {
             if is {
                 label.push(sign);
             }
         }
-        if self.git.progress.rebasing.is_some() {
+        if git.progress.rebasing.is_some() {
             label += " (Rebasing)";
         }
         let sign = match own {
             None => COMMIT,
-            Some(branch) if self.protects_branch(branch) => LOCK,
+            Some(branch) if self.protects_branch_in(root, branch) => LOCK,
             _ if waits => CONFLICTS,
             _ if state.staged => STAGED,
             _ if state.changed => CHANGED,
@@ -107,11 +111,16 @@ impl Workbench {
     }
 
     pub(in crate::workbench) fn sync_item(&self) -> Option<SyncItem> {
-        let tracking = &self.git.tracking;
-        if tracking.remotes.is_empty() || !self.git_setting_on("enableStatusBarSync") {
+        self.sync_item_of(self.git_root(), &self.git)
+    }
+
+    fn sync_item_of(&self, root: &Path, git: &Repository) -> Option<SyncItem> {
+        let tracking = &git.tracking;
+        let is_on = *self.git_setting_in(root, "enableStatusBarSync") != false;
+        if tracking.remotes.is_empty() || !is_on {
             return None;
         }
-        let on_branch = self.git.own_branch().is_some() && self.git.has_commits();
+        let on_branch = git.own_branch().is_some() && git.has_commits();
         let (sign, tip, command) = if !on_branch {
             (SYNC, String::new(), None)
         } else if tracking.upstream.is_some() {
@@ -131,6 +140,26 @@ impl Workbench {
         })
     }
 
+    /// The branch of a repository, and how far it is from its remote.
+    pub(in crate::workbench) fn repository_items(
+        &self,
+        known: &repositories::Known,
+    ) -> Option<((Sign, String), Option<SyncItem>)> {
+        let git = self.state_of(known);
+        let root = &known.place.root;
+        (!git.branch.is_empty())
+            .then(|| (self.branch_item_of(root, git), self.sync_item_of(root, git)))
+    }
+
+    /// The same in words.
+    pub(super) fn repository_labels(&self, known: &repositories::Known) -> String {
+        let Some(((_, branch), sync)) = self.repository_items(known) else {
+            return String::new();
+        };
+        let sync = sync.map(|sync| sync.text).unwrap_or_default();
+        format!("{branch} {sync}").trim_end().to_owned()
+    }
+
     /// Fetch what is due, unless Git is busy or somebody works elsewhere.
     pub(super) fn fetch_sometimes(&mut self, cx: &mut Context<Self>) {
         let active = cx.active_window().is_some() || cfg!(feature = "smoke");
@@ -143,7 +172,7 @@ impl Workbench {
             return;
         }
         let now = Instant::now();
-        let mut roots = self.known_folders();
+        let mut roots = self.known_roots();
         roots.retain(|root| {
             let setting = self.git_setting_in(root, "autofetch");
             let on = *setting == true || setting == "all";

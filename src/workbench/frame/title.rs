@@ -120,7 +120,7 @@ impl Workbench {
             "appName" => APP.into(),
             "dirty" if tab.is_some_and(Tab::dirty) => "● ".into(),
             "focusedView" => self.focused_view(w, cx),
-            "activeRepositoryName" if !self.git.branch.is_empty() => self.git_folder_name().into(),
+            "activeRepositoryName" if !self.git.branch.is_empty() => self.git_folder_name(),
             "activeRepositoryBranchName" => self.git.branch.clone(),
             "activeEditorState" => path
                 .and_then(|path| self.file_decorations.entries.get(path)?.tooltip.clone())

@@ -120,8 +120,9 @@ impl Workbench {
             .clipboard
             .as_ref()
             .is_some_and(|clip| entry.parts().any(|part| clip.cut(part)));
-        let status = self
-            .git
+        let known = self.repositories.around(&path);
+        let git = known.map_or(&self.git, |known| self.state_of(known));
+        let status = git
             .changes
             .iter()
             .rev()

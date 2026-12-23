@@ -19,7 +19,7 @@ pub(super) enum Picker {
     Places(Box<gallery::recommend::Places>),
     NewExtensionProfile(bool),
     Transfer(Box<explorer::Review>),
-    Repositories(Vec<usize>),
+    Repositories(Vec<source_control::repositories::Repo>),
     /// The repository to show, or that of the editor.
     ActiveRepository(Vec<source_control::repositories::Repo>),
     /// Branches and tags for the graph.
@@ -488,19 +488,11 @@ impl Workbench {
                     add(index, &self.window_choice(item, cx), detail);
                 }
             }
-            Picker::Repositories(candidates) => {
-                for &index in candidates {
-                    let folder = &self.workspace.project.folders[index];
-                    let mark = if index == self.git_folders.selected {
-                        "✓ "
-                    } else {
-                        ""
-                    };
-                    add(
-                        index,
-                        &folder.name,
-                        &format!("{mark}{}", folder.path.display()),
-                    );
+            Picker::Repositories(repos) => {
+                let shown = self.shown_repository();
+                for (ix, repo) in repos.iter().enumerate() {
+                    let mark = if Some(repo.id) == shown { "✓ " } else { "" };
+                    add(ix, &repo.name, &format!("{mark}{}", repo.title()));
                 }
             }
             Picker::ActiveRepository(repos) => {
@@ -1142,9 +1134,9 @@ impl Workbench {
             | Picker::Extensions
             | Picker::Layout(_)
             | Picker::Help => {}
-            Picker::Repositories(_) => {
-                if let Some(index) = item {
-                    self.select_repository(index, window, cx);
+            Picker::Repositories(repos) => {
+                if let Some(repo) = item.and_then(|ix| repos.get(ix)) {
+                    self.show_repository(repo.id, window, cx);
                 }
             }
             Picker::ActiveRepository(repos) => {

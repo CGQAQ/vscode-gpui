@@ -1,6 +1,7 @@
 //! Read snapshots from Git porcelain v2. Index operations always name one literal path.
 mod blame;
 pub(super) mod create;
+pub(in crate::workbench) mod discovery;
 #[cfg(any(test, feature = "smoke"))]
 pub(in crate::workbench) mod fixture;
 pub(in crate::workbench) mod graph;
@@ -93,12 +94,17 @@ fn process(root: &Path, literal_paths: bool) -> Command {
     if literal_paths {
         git.arg("--literal-pathspecs");
     }
-    only_for_tests(&mut git);
+    only_for_tests(&mut git, root);
     git
 }
 
+/// In tests, a folder beside a file with this name belongs to somebody else.
+/// The file is the configuration of the person then.
+#[cfg(any(test, feature = "smoke"))]
+pub(in crate::workbench) const FOREIGN: &str = "foreign.gitconfig";
+
 /// Tests never see the configuration of the person who runs them.
-fn only_for_tests(git: &mut Command) {
+fn only_for_tests(git: &mut Command, root: &Path) {
     if cfg!(test)
         || (cfg!(feature = "smoke")
             && std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--smoke-test")))
@@ -106,7 +112,15 @@ fn only_for_tests(git: &mut Command) {
         git.env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("XDG_CONFIG_HOME", "/dev/null");
+        #[cfg(any(test, feature = "smoke"))]
+        if let config = root.with_file_name(FOREIGN)
+            && config.is_file()
+        {
+            git.env("GIT_CONFIG_GLOBAL", config)
+                .env("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1");
+        }
     }
+    let _ = root;
 }
 
 // Reading status and updating the index must never run repository hooks.
@@ -284,17 +298,8 @@ impl Repository {
     }
 
     #[cfg(feature = "smoke")]
-    pub(super) fn init_fixture(path: &Path) {
+    pub(in crate::workbench) fn init_fixture(path: &Path) {
         output(git(path).args(["init", "--template=", "-b", "main"]), 4096).unwrap();
-    }
-
-    pub(super) fn candidates(project: &crate::workspace::Project) -> Vec<usize> {
-        project
-            .folders
-            .iter()
-            .enumerate()
-            .filter_map(|(index, folder)| Self::worktree(&folder.path).map(|_| index))
-            .collect()
     }
 
     fn worktree(root: &Path) -> Option<&Path> {
@@ -924,24 +929,13 @@ mod tests {
     }
 
     #[test]
-    fn multi_root_candidates_preserve_workspace_indices_and_nested_scope() -> Result<()> {
-        let a = Fixture::new();
+    fn a_folder_inside_shows_only_its_own_changes() -> Result<()> {
         let b = Fixture::new();
-        let plain = tempfile::tempdir()?;
         let inner = b.root.join("inner");
         fs::create_dir(&inner)?;
         b.write("outside", "excluded");
         b.write("inner/file", "inside");
-        let project = crate::workspace::Project::open(vec![
-            a.root.clone(),
-            plain.path().to_owned(),
-            inner.clone(),
-            b.root.clone(),
-        ])?;
-        let candidates = Repository::candidates(&project);
-        assert_eq!(candidates, [0, 2, 3]);
-        let selected = &project.folders[candidates[1]].path;
-        let repo = Repository::load(selected);
+        let repo = Repository::load(&inner);
         assert_eq!(repo.changes.len(), 1);
         assert_eq!(repo.changes[0].path, inner.join("file"));
         Ok(())
@@ -956,8 +950,7 @@ mod tests {
             repo.commit("initial");
             repo.write("same.txt", "changed");
         }
-        let project = crate::workspace::Project::open(vec![a.root.clone(), b.root.clone()])?;
-        let selected = &project.folders[Repository::candidates(&project)[1]].path;
+        let selected = &b.root;
         let first = a.load();
         let change = Repository::load(selected).changes.remove(0);
         assert!(!first.changes.contains(&change));

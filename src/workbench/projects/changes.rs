@@ -280,7 +280,7 @@ impl Workbench {
         self.gallery.profile = target.extensions;
         self.gallery.review_profile = false;
         self.gallery.disabled = target.disabled;
-        self.remap_git_folders(&plan.project, w, cx);
+        self.remap_git_folders(&plan.project);
         self.workspace.replace_project(plan.project);
         self.apply_session_move(next, cx);
         #[cfg(any(target_os = "macos", target_os = "linux", windows))]
@@ -329,7 +329,7 @@ impl Workbench {
         self.refresh_problems();
         self.run_search(cx);
         self.refresh_search_editors(cx);
-        self.refresh_git(cx);
+        self.look_again(cx);
         self.refresh_git_gutters(cx);
         self.sync_blame(true, cx);
         self.refresh_timeline(false, cx);

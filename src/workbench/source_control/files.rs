@@ -117,10 +117,7 @@ impl Flow {
 
     /// Close what Git has nothing to say about, in all folders.
     async fn close_unmodified(&mut self) -> Step {
-        let roots: Vec<_> = self.app(|app, _, _| {
-            let folders = app.workspace.project.folders.iter();
-            folders.map(|folder| folder.path.clone()).collect()
-        })?;
+        let roots = self.app(|app, _, _| app.known_roots())?;
         let load = self.background(async move {
             let mut changed = BTreeSet::new();
             for root in roots {

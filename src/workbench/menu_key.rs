@@ -185,9 +185,9 @@ impl Workbench {
             return Some((rows, changes.position()));
         }
         if repositories.focus.is_focused(w) {
-            let shown = repositories.at.unwrap_or(self.shown_repository());
+            let shown = repositories.at.or(self.shown_repository());
             let all = self.all_repositories();
-            let at = all.iter().position(|repo| repo.id == shown);
+            let at = all.iter().position(|repo| Some(repo.id) == shown);
             return Some((Rows::Own(repositories.scroll.clone()), at));
         }
         self.selected_line(w)

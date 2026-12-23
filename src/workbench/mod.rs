@@ -1631,6 +1631,28 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Git: Close All Unmodified Editors",
         "",
     ),
+    ("git.openRepository", "Git: Open Repository", ""),
+    ("git.close", "Git: Close Repository", ""),
+    (
+        "git.closeOtherRepositories",
+        "Git: Close Other Repositories",
+        "",
+    ),
+    (
+        "git.reopenClosedRepositories",
+        "Git: Reopen Closed Repositories…",
+        "",
+    ),
+    (
+        "git.openRepositoriesInParentFolders",
+        "Git: Open Repositories In Parent Folders",
+        "",
+    ),
+    (
+        "git.manageUnsafeRepositories",
+        "Git: Manage Unsafe Repositories",
+        "",
+    ),
     ("git.createWorktree", "Git: Create Worktree…", ""),
     ("git.deleteWorktree", "Git: Delete Worktree…", ""),
     (

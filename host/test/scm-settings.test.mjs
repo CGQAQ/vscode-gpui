@@ -69,7 +69,9 @@ test('settings of Git have the defaults of its extension', async t => {
     branchProtectionPrompt: 'alwaysPrompt', enableStatusBarSync: true,
     showActionButton: { commit: true, publish: true, sync: true },
     enabled: true, path: null, autorefresh: true, 'decorations.enabled': true, defaultBranchName: 'main',
-    defaultCloneDirectory: null, openAfterClone: 'prompt',
+    defaultCloneDirectory: null, openAfterClone: 'prompt', autoRepositoryDetection: true, repositoryScanMaxDepth: 1,
+    repositoryScanIgnoredFolders: ['node_modules'], scanRepositories: [], ignoredRepositories: [], detectSubmodules: true,
+    detectSubmodulesLimit: 10, detectWorktrees: false, detectWorktreesLimit: 50, openRepositoryInParentFolders: 'prompt',
   };
   const p = project(t);
   writeFileSync(join(p.dir, 'names.json'), JSON.stringify(Object.keys(expected)));
@@ -131,6 +133,8 @@ const commands = {
       'forceViewPreviousCommit'].map(id => 'scm.' + id),
   ],
   repositories: [
+    ...['openRepository', 'close', 'closeOtherRepositories', 'reopenClosedRepositories', 'openRepositoriesInParentFolders',
+      'manageUnsafeRepositories'].map(id => 'git.' + id),
     'scm.setActiveProvider', 'scm.openInTerminal', 'scm.openInIntegratedTerminal',
     ...['discoveryTime', 'name', 'path'].map(key => 'workbench.scm.action.repositories.setSortKey.' + key),
   ],

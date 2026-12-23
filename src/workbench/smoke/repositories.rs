@@ -110,10 +110,9 @@ pub(super) async fn exercise(
     // The first folder with a repository is shown, since nothing is open.
     press(cx, "ctrl-shift-g");
     shows!("one/api");
-    wait_for!(|app: &Workbench, _: &App| app.git.changes.len() == 1);
-    let all = view.read_with(cx, |app, _| listed(app));
     let expected = [("one/api", 1), ("web", 2), ("two/api", 3)];
-    assert_eq!(all, expected.map(|(name, count)| (name.to_owned(), count)));
+    let expected = expected.map(|(name, count)| (name.to_owned(), count));
+    wait_for!(|app: &Workbench, _: &App| listed(app) == expected);
     view.read_with(cx, |app, _| assert_eq!(app.scm_count(), 6));
     set(cx, "scm.providerCountBadge", json!("auto"));
     draw(cx, "repositories");

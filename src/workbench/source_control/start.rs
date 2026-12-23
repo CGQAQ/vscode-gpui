@@ -56,7 +56,7 @@ fn place_after_clone(setting: &Value, has_folders: bool) -> Option<Place> {
 }
 
 impl Flow {
-    async fn pick_folder(&mut self, label: &str) -> Step<PathBuf> {
+    pub(super) async fn pick_folder(&mut self, label: &str) -> Step<PathBuf> {
         let label = SharedString::from(label.to_owned());
         let picked = self.app(|_, _, cx| {
             cx.prompt_for_paths(PathPromptOptions {

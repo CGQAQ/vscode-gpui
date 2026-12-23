@@ -377,6 +377,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = git_commits_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_GIT_FINDING_PROBE").is_some() {
+        let launch = git_finding_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_GIT_START_PROBE").is_some() {
         let launch = git_start_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1789,6 +1793,8 @@ mod frame_probe;
 mod git_actions_probe;
 #[path = "smoke/git_commits.rs"]
 mod git_commits_probe;
+#[path = "smoke/git_finding.rs"]
+mod git_finding_probe;
 #[path = "smoke/git_merge.rs"]
 mod git_merge_probe;
 #[path = "smoke/git_partial.rs"]
@@ -2575,6 +2581,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_GIT_COMMITS_PROBE").is_some() {
         git_commits_probe::exercise(handle, &view, cx, &root, draw, key, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_GIT_FINDING_PROBE").is_some() {
+        git_finding_probe::exercise(handle, &view, cx, &root, draw, key, click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_GIT_START_PROBE").is_some() {
@@ -9612,6 +9622,10 @@ async fn exercise(
         });
         wait_for!(|app: &Workbench, _: &App| !events(app).is_empty());
         let initial = fs::read(&config).unwrap();
+        // A message belongs to a repository, whatever happens to the folders.
+        source_control::Repository::init_fixture(&root);
+        view.update(cx, |app, cx| app.look_again(cx));
+        wait_for!(|app: &Workbench, _: &App| app.repositories.shown_root() == Some(&*root));
         handle
             .update(cx, |_, w, cx| w.focus(&editor.focus_handle(cx), cx))
             .unwrap();
@@ -9653,7 +9667,7 @@ async fn exercise(
         wait_for!(|app: &Workbench, _: &App| events(app).len() == 3);
         view.update(cx, |app, cx| {
             assert_eq!(app.workspace.root, extra);
-            assert_eq!(app.git_folders.selected, 1);
+            assert_eq!(app.git_root(), root);
             assert_eq!(
                 app.git_commit.input.read(cx).value().as_ref(),
                 "First draft"
@@ -9673,8 +9687,10 @@ async fn exercise(
             assert_eq!(doc.editor, editor);
             assert!(doc.dirty());
             assert_eq!(doc.text, draft);
-            assert_eq!(app.git_folders.selected, 0);
-            assert!(app.git_commit.input.read(cx).value().is_empty());
+            // The open file still needs it.
+            assert_eq!(app.git_root(), root);
+            let message = app.git_commit.input.read(cx).value();
+            assert_eq!(message.as_ref(), "First draft");
             assert_eq!(
                 workspace::Project::open(vec![config.clone()]).unwrap(),
                 app.workspace.project
@@ -10887,7 +10903,7 @@ async fn exercise(
     key(cx, "n");
     key(cx, "s");
     wait_for!(|a: &Workbench, cx: &App| suggestions(a, cx)
-        && suggested(a).len() == 1
+        && suggested(a).first() == Some(&"answer")
         && a.tabs[a.active].doc().unwrap().text.as_ref() == source
         && a.picker.is_none());
     draw(cx, "completion");

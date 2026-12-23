@@ -1,12 +1,13 @@
-//! The repositories of a window: folders that are in Git, and what extensions
+//! The repositories of a window: those that Git knows, and what extensions
 //! provide. Source Control shows one of them, that of the active editor unless
 //! someone chooses another one.
 use super::*;
 use crate::workspace::tree::{NameKey, name_key};
 use changes::parts;
 use gpui_kit::component::native_menu::NativeMenu;
+pub(in crate::workbench) use repository::discovery::Kind;
+use repository::discovery::Place;
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeSet, time::Instant};
 
 pub(in crate::workbench) const CHOOSE: &str = "scm.setActiveProvider";
 pub(in crate::workbench) const SHELL: &str = "scm.openInIntegratedTerminal";
@@ -20,13 +21,10 @@ pub(in crate::workbench) fn handles(id: &str) -> bool {
     matches!(id, CHOOSE | SHELL | TERMINAL | BY_TIME | BY_NAME | BY_PATH)
 }
 
-/// Counting the changes in every folder takes a while.
-const PAUSE: Duration = Duration::from_secs(20);
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(in crate::workbench) enum Order {
-    /// Folders as in the workspace, then what extensions added.
+    /// As they were found, then what extensions added.
     #[default]
     DiscoveryTime,
     Name,
@@ -35,7 +33,7 @@ pub(in crate::workbench) enum Order {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::workbench) enum Id {
-    Folder(usize),
+    Git(usize),
     Provider(usize),
 }
 
@@ -46,6 +44,11 @@ pub(in crate::workbench) struct Repo {
     /// Who looks after it, such as Git.
     pub label: String,
     pub root: Option<PathBuf>,
+    pub kind: Kind,
+    /// The one that has this as a submodule or a worktree.
+    pub parent: Option<PathBuf>,
+    /// Whether it stands below its parent.
+    pub inside: bool,
     pub count: u64,
     /// Tells it from another one with the same name.
     pub note: String,
@@ -106,15 +109,61 @@ fn add_notes(repos: &mut [Repo]) {
     }
 }
 
+/// Submodules and worktrees follow their repository.
+fn nest(repos: Vec<Repo>) -> Vec<Repo> {
+    let mut children: Vec<(PathBuf, Repo)> = vec![];
+    let mut tops = vec![];
+    let roots: Vec<_> = repos.iter().filter_map(|repo| repo.root.clone()).collect();
+    for repo in repos {
+        let parent = repo.parent.clone();
+        match parent.filter(|parent| roots.contains(parent) && repo.root.as_ref() != Some(parent)) {
+            Some(parent) => children.push((parent, repo)),
+            None => tops.push(repo),
+        }
+    }
+    let mut all = vec![];
+    for top in tops {
+        let root = top.root.clone();
+        all.push(top);
+        // A submodule can have some of its own.
+        let mut around = Vec::from_iter(root);
+        while let Some(root) = around.pop() {
+            let mut ix = 0;
+            while ix < children.len() {
+                if children[ix].0 != root {
+                    ix += 1;
+                    continue;
+                }
+                let (_, mut repo) = children.remove(ix);
+                repo.inside = true;
+                around.extend(repo.root.clone());
+                all.push(repo);
+            }
+        }
+    }
+    all.extend(children.into_iter().map(|(_, repo)| repo));
+    all
+}
+
+/// A repository that Git knows.
+#[derive(Debug)]
+pub(in crate::workbench) struct Known {
+    pub id: usize,
+    pub place: Place,
+    /// What Git said last. For the one that is shown the window has it.
+    pub git: Repository,
+    pub count: u64,
+}
+
 pub(in crate::workbench) struct Repositories {
     /// The order that someone chose in the menu.
     pub order: Option<Order>,
     /// Someone chose the repository, so it does not follow the editor.
     pub pinned: bool,
-    /// Folders that are in Git, with the number of their changes.
-    found: BTreeMap<PathBuf, u64>,
-    looked: Option<Instant>,
-    task: Option<Task<()>>,
+    /// Those that are open, in the order in which they were found.
+    pub all: Vec<Known>,
+    pub shown: Option<usize>,
+    pub finding: finding::Finding,
     followed: Option<PathBuf>,
     /// The row that the keys act on.
     pub at: Option<Id>,
@@ -128,9 +177,9 @@ impl Repositories {
         Self {
             order: None,
             pinned: false,
-            found: BTreeMap::new(),
-            looked: None,
-            task: None,
+            all: vec![],
+            shown: None,
+            finding: Default::default(),
             followed: None,
             at: None,
             focus: cx.focus_handle().tab_stop(true),
@@ -139,19 +188,24 @@ impl Repositories {
         }
     }
 
-    /// Look for repositories without a pause.
-    pub fn look_again(&mut self) {
-        self.looked = None;
-        self.task = None;
+    pub fn get(&self, id: usize) -> Option<&Known> {
+        self.all.iter().find(|known| known.id == id)
     }
 
-    /// The folders of the window changed.
-    pub fn forget(&mut self) {
-        self.found.clear();
-        self.looked = None;
-        self.task = None;
+    pub fn shown_root(&self) -> Option<&Path> {
+        Some(&self.get(self.shown?)?.place.root)
+    }
+
+    /// The one that has this file, or this folder.
+    pub fn around(&self, path: &Path) -> Option<&Known> {
+        let around = self.all.iter();
+        let around = around.filter(|known| path.starts_with(&known.place.root));
+        around.max_by_key(|known| known.place.root.as_os_str().len())
+    }
+
+    /// Look at the active editor again.
+    pub(super) fn follow_again(&mut self) {
         self.followed = None;
-        self.at = None;
     }
 }
 
@@ -166,114 +220,89 @@ impl Workbench {
         })
     }
 
-    pub(in crate::workbench) fn shown_repository(&self) -> Id {
+    pub(in crate::workbench) fn shown_repository(&self) -> Option<Id> {
         match self.scm.active {
-            Some(handle) => Id::Provider(handle),
-            None => Id::Folder(self.git_folders.selected),
+            Some(handle) => Some(Id::Provider(handle)),
+            None => self.repositories.shown.map(Id::Git),
         }
     }
 
-    /// All repositories. The folder that Git shows is always one of them.
+    /// The root of the repository that has a file.
+    pub(in crate::workbench) fn repository_of(&self, path: &Path) -> Option<&Path> {
+        let known = self.repositories.around(path)?;
+        Some(&known.place.root)
+    }
+
+    /// What Git said last about one of them.
+    pub(in crate::workbench) fn state_of<'a>(&'a self, known: &'a Known) -> &'a Repository {
+        match self.repositories.shown == Some(known.id) {
+            true => &self.git,
+            false => &known.git,
+        }
+    }
+
+    /// A folder of the window can have a name of its own.
+    pub(super) fn repository_name(&self, root: &Path) -> String {
+        let mut folders = self.workspace.project.folders.iter();
+        let named = folders.find(|folder| folder.path == root);
+        named.map_or_else(|| name(root), |folder| folder.name.clone())
+    }
+
+    /// All repositories in the order of the list.
     pub(in crate::workbench) fn all_repositories(&self) -> Vec<Repo> {
-        let folders = &self.workspace.project.folders;
-        let known = &self.repositories.found;
         let mut repos = vec![];
-        for (ix, folder) in folders.iter().enumerate() {
-            let selected = ix == self.git_folders.selected;
-            let Some(count) = (if selected {
-                Some(self.own_count())
-            } else {
-                known.get(&folder.path).copied()
-            }) else {
-                continue;
-            };
+        for known in &self.repositories.all {
+            let is_shown = self.repositories.shown == Some(known.id);
+            let place = &known.place;
             repos.push(Repo {
-                id: Id::Folder(ix),
-                name: folder.name.clone(),
+                id: Id::Git(known.id),
+                name: self.repository_name(&place.root),
                 label: "Git".into(),
-                root: Some(folder.path.clone()),
-                count,
+                root: Some(place.root.clone()),
+                kind: place.kind,
+                parent: place.parent.clone(),
+                inside: false,
+                count: if is_shown {
+                    self.own_count()
+                } else {
+                    known.count
+                },
                 note: String::new(),
             });
         }
         for (&handle, entry) in &self.scm.entries {
             let model = &entry.model;
-            let folder = |root: &PathBuf| {
-                let named = folders.iter().find(|folder| folder.path == *root);
-                named.map_or_else(|| name(root), |folder| folder.name.clone())
-            };
+            let own_name = || model.label.clone();
             repos.push(Repo {
                 id: Id::Provider(handle),
-                name: (model.root.as_ref()).map_or_else(|| model.label.clone(), folder),
+                name: (model.root.as_deref())
+                    .map_or_else(own_name, |root| self.repository_name(root)),
                 label: model.label.clone(),
                 root: model.root.clone(),
+                kind: Kind::Repository,
+                parent: None,
+                inside: false,
                 count: model.count,
                 note: String::new(),
             });
         }
         sort(&mut repos, self.repository_order());
+        let mut repos = nest(repos);
         add_notes(&mut repos);
         repos
     }
 
-    /// The folders that are in Git, as far as someone has looked.
-    pub(super) fn known_folders(&self) -> Vec<PathBuf> {
-        let mut all: BTreeSet<_> = self.repositories.found.keys().cloned().collect();
-        if !self.git.branch.is_empty() {
-            all.insert(self.git_root().to_owned());
-        }
-        all.into_iter().collect()
+    /// The roots of all repositories of Git.
+    pub(super) fn known_roots(&self) -> Vec<PathBuf> {
+        let all = self.repositories.all.iter();
+        all.map(|known| known.place.root.clone()).collect()
     }
 
-    /// Changes in the folders that Git does not show right now.
+    /// Changes in the repositories that Git does not show right now.
     pub(super) fn other_changes(&self) -> u64 {
-        let known = self.repositories.found.iter();
-        let other = known.filter(|(root, _)| root.as_path() != self.git_root());
-        other.map(|(_, count)| count).sum()
-    }
-
-    /// Find the folders that are in Git, and count their changes.
-    pub(super) fn find_repositories(&mut self, cx: &mut Context<Self>) {
-        let known = &self.repositories;
-        if self.workspace.project.folders.len() < 2
-            || known.task.is_some()
-            || known.looked.is_some_and(|at| at.elapsed() < PAUSE)
-        {
-            return;
-        }
-        let project = self.workspace.project.clone();
-        let shown = self.git_root().to_owned();
-        let folders = project.folders.iter();
-        let rules: Vec<_> = folders.map(|folder| self.counting(&folder.path)).collect();
-        let enabled: Vec<_> = (project.folders.iter())
-            .map(|folder| self.git_enabled(&folder.path))
-            .collect();
-        let load = cx.background_spawn(async move {
-            let folders = Repository::candidates(&project).into_iter();
-            let folders = folders.filter(|ix| enabled[*ix]);
-            let count = |ix: usize| {
-                let root = project.folders[ix].path.clone();
-                // This one is counted all the time.
-                let count = if root == shown {
-                    0
-                } else {
-                    rules[ix].count(&Repository::load(&root).changes)
-                };
-                (root, count)
-            };
-            folders.map(count).collect::<BTreeMap<_, _>>()
-        });
-        self.repositories.task = Some(cx.spawn(async move |this, cx| {
-            let found = load.await;
-            let _ = this.update(cx, |app, cx| {
-                app.repositories.task = None;
-                app.repositories.looked = Some(Instant::now());
-                if app.trust.trusted && app.repositories.found != found {
-                    app.repositories.found = found;
-                    cx.notify();
-                }
-            });
-        }));
+        let all = self.repositories.all.iter();
+        let other = all.filter(|known| self.repositories.shown != Some(known.id));
+        other.map(|known| known.count).sum()
     }
 
     /// Called for each frame, to show the repository of the active editor.
@@ -283,47 +312,54 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         self.repositories.focused = self.repositories.focus.is_focused(w);
-        let project = &self.workspace.project;
-        if project.folders.len() < 2
-            || !self.trust.trusted
-            || self.scm.active.is_some()
-            || self.repositories.looked.is_none()
-        {
+        self.sync_message_field(w, cx);
+        if !self.trust.trusted {
             return;
         }
+        self.ask_about_places(w, cx);
         let file = self.changed_file().map(|(path, _)| path);
-        let known = |folder: &Path| self.repositories.found.contains_key(folder);
-        let mut next = None;
-        if !self.repositories.pinned && self.repositories.followed != file {
-            let folder = file.as_deref().and_then(|file| project.folder(file));
-            next = folder.filter(|folder| known(&folder.path));
+        if self.repositories.followed == file {
+            return;
         }
-        let shown = project.folders.get(self.git_folders.selected);
-        if next.is_none() && !shown.is_some_and(|folder| known(&folder.path)) {
-            next = project.folders.iter().find(|folder| known(&folder.path));
+        if let Some(file) = &file {
+            self.look_beside(file, cx);
         }
-        let next = next.map(|folder| folder.path.clone());
-        if let Some(next) = next.filter(|next| next != self.git_root()) {
+        let next = file
+            .as_deref()
+            .filter(|_| !self.repositories.pinned && self.scm.active.is_none())
+            .and_then(|file| self.repositories.around(file))
+            .map(|known| known.id);
+        if let Some(next) = next.filter(|next| self.repositories.shown != Some(*next)) {
             // Try again in the next frame.
             if self.git_is_busy(cx) {
                 return;
             }
-            let mut folders = self.workspace.project.folders.iter();
-            if let Some(ix) = folders.position(|folder| folder.path == next) {
-                self.show_folder(ix, w, cx);
-                self.refresh_git(cx);
-                cx.notify();
-            }
+            self.show_known(next, w, cx);
+            self.refresh_git(cx);
+            cx.notify();
         }
         self.repositories.followed = file;
     }
 
-    pub(super) fn note_changes(&mut self) {
-        let root = self.git_root().to_owned();
-        let own = self.own_count();
-        if let Some(count) = self.repositories.found.get_mut(&root) {
-            *count = own;
+    /// Leave the repository that is shown for another one.
+    pub(super) fn show_known(&mut self, id: usize, w: &mut Window, cx: &mut Context<Self>) {
+        self.git_task = None;
+        self.git_diff = None;
+        let count = self.own_count();
+        let mut old = std::mem::take(&mut self.git);
+        let shown = self.repositories.shown.replace(id);
+        for known in &mut self.repositories.all {
+            if Some(known.id) == shown {
+                (known.git, known.count) = (std::mem::take(&mut old), count);
+            }
         }
+        for known in &mut self.repositories.all {
+            if known.id == id {
+                self.git = std::mem::take(&mut known.git);
+            }
+        }
+        self.changes.forget(None);
+        self.sync_message_field(w, cx);
     }
 
     pub(in crate::workbench) fn show_repository(
@@ -335,12 +371,12 @@ impl Workbench {
         self.repositories.at = Some(id);
         match id {
             Id::Provider(handle) => self.select_provider(Some(handle), cx),
-            Id::Folder(ix) => {
+            Id::Git(id) => {
                 if self.scm.active.is_some() {
                     self.select_provider(None, cx);
                 }
-                if ix != self.git_folders.selected {
-                    self.select_repository(ix, w, cx);
+                if self.repositories.shown != Some(id) {
+                    self.select_repository(id, w, cx);
                 }
             }
         }
@@ -377,8 +413,8 @@ impl Workbench {
             return false;
         }
         let repos = self.all_repositories();
-        let at = self.repositories.at.unwrap_or(self.shown_repository());
-        let current = repos.iter().position(|repo| repo.id == at);
+        let at = self.repositories.at.or(self.shown_repository());
+        let current = repos.iter().position(|repo| Some(repo.id) == at);
         match event.keystroke.key.as_str() {
             "enter" | "space" => {
                 if let Some(ix) = current {
@@ -411,9 +447,9 @@ impl Workbench {
                 }
             }
             SHELL | TERMINAL => {
-                let at = self.repositories.at.unwrap_or(self.shown_repository());
+                let at = self.repositories.at.or(self.shown_repository());
                 let repos = self.all_repositories();
-                let repo = repos.into_iter().find(|repo| repo.id == at);
+                let repo = repos.into_iter().find(|repo| Some(repo.id) == at);
                 let Some(root) = repo.and_then(|repo| repo.root) else {
                     return;
                 };
@@ -463,6 +499,9 @@ mod tests {
             name: name.into(),
             label: "Git".into(),
             root: root.map(PathBuf::from),
+            kind: Kind::Repository,
+            parent: None,
+            inside: false,
             count: 0,
             note: String::new(),
         }
@@ -488,6 +527,24 @@ mod tests {
         assert_eq!(ids(&repos), expected([3, 2, 1, 4, 0]));
         sort(&mut repos, Order::Path);
         assert_eq!(ids(&repos), expected([1, 4, 0, 3, 2]));
+    }
+
+    #[test]
+    fn submodules_stand_below_their_repository() {
+        let mut repos = vec![
+            repo(0, "web", Some("/b/web")),
+            repo(1, "deep", Some("/a/api/lib/deep")),
+            repo(2, "lib", Some("/a/api/lib")),
+            repo(3, "api", Some("/a/api")),
+            repo(4, "lost", Some("/c/lost")),
+        ];
+        repos[1].parent = Some("/a/api/lib".into());
+        repos[2].parent = Some("/a/api".into());
+        repos[4].parent = Some("/c".into());
+        let repos = nest(repos);
+        assert_eq!(ids(&repos), [0, 3, 2, 1, 4].map(Id::Provider));
+        let inside: Vec<_> = repos.iter().map(|repo| repo.inside).collect();
+        assert_eq!(inside, [false, false, true, true, false]);
     }
 
     #[test]

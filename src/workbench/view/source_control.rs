@@ -6,8 +6,47 @@ mod providers;
 mod repositories;
 mod submenus;
 use super::*;
-use crate::workbench::source_control::{Change, changes::Key, start};
+use crate::workbench::source_control::{Change, changes::Key, finding, start};
 use gpui_kit::component::input::{Textarea, TextareaState};
+
+/// Repositories that are there, but do not open by themselves.
+fn found_elsewhere(around: usize, foreign: usize, closed: usize) -> Vec<Item> {
+    let mut all = vec![];
+    if around > 0 {
+        let text = if around == 1 {
+            "A Git repository was found in the parent folders of the workspace or the open file(s)."
+        } else {
+            "Git repositories were found in the parent folders of the workspace or the open file(s)."
+        };
+        let more = "Use the git.openRepositoryInParentFolders setting to control whether Git repositories in parent folders of workspaces or open files are opened.";
+        let lines = [(text, ""), ("Open Repository", finding::AROUND), (more, "")];
+        all.push(Item::own("", 5., &lines));
+    }
+    if foreign > 0 {
+        let text = if foreign == 1 {
+            "The detected Git repository is potentially unsafe as the folder is owned by someone other than the current user."
+        } else {
+            "The detected Git repositories are potentially unsafe as the folders are owned by someone other than the current user."
+        };
+        let button = ("Manage Unsafe Repositories", finding::FOREIGN);
+        all.push(Item::own("", 5., &[(text, ""), button]));
+    }
+    if closed > 0 {
+        let (text, button) = if closed == 1 {
+            (
+                "A Git repository was found that was previously closed.",
+                "Reopen Closed Repository",
+            )
+        } else {
+            (
+                "Git repositories were found that were previously closed.",
+                "Reopen Closed Repositories",
+            )
+        };
+        all.push(Item::own("", 5., &[(text, ""), (button, finding::REOPEN)]));
+    }
+    all
+}
 
 impl Workbench {
     pub(super) fn git_actions_button(&self, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -29,10 +68,14 @@ impl Workbench {
                     return menu.show(w.mouse_position(), w, cx);
                 }
                 menu = menu.separator();
-                if app.workspace.project.folders.len() > 1 {
+                if app.repositories.all.len() > 1 {
                     menu = menu
                         .menu("Select Repository…", Box::new(Cmd("git.selectRepository")))
                         .separator();
+                }
+                if !app.repositories.finding.closed.is_empty() {
+                    let reopen = Box::new(Cmd(finding::REOPEN));
+                    menu = menu.menu("Reopen Closed Repositories…", reopen).separator();
                 }
                 menu = app.add_first_items(menu);
                 menu = menu
@@ -47,7 +90,8 @@ impl Workbench {
         if !self.trust.trusted {
             return self.restricted_panel("Git", cx);
         }
-        if self.workspace.project.is_empty() && self.scm.active.is_none() {
+        let has_git = !self.repositories.all.is_empty();
+        if self.workspace.project.is_empty() && !has_git && self.scm.active.is_none() {
             let own = self.repository_help();
             return (col().flex_1().min_h_0()).children(self.empty_view("workbench.scm", &own, cx));
         }
@@ -73,6 +117,15 @@ impl Workbench {
             let lines = [(text, ""), ("Open Settings", "settings")];
             return vec![Item::own("", 5., &lines)];
         }
+        let finding = &self.repositories.finding;
+        let (around, foreign, closed) = (
+            finding.around.len(),
+            finding.foreign.len(),
+            finding.closed.len(),
+        );
+        if around + foreign + closed > 0 {
+            return found_elsewhere(around, foreign, closed);
+        }
         if project.is_empty() {
             let text = "In order to use Git features, you can open a folder containing a Git repository or clone from a URL.";
             let open = if project.file.is_some() {
@@ -93,44 +146,9 @@ impl Workbench {
     }
 
     fn git_changes(&self, cx: &mut Context<Self>) -> Div {
-        let colors = theme::palette(cx);
-        // The list of repositories does the same.
-        let choose =
-            self.workspace.project.folders.len() > 1 && self.listed_repositories().is_empty();
         let empty = col()
             .flex_1()
             .min_h_0()
-            .when(choose, |s| {
-                let tip = format!("Select Repository — {}", self.git_root().display());
-                s.child(
-                    row()
-                        .id("git.selectRepository")
-                        .h(px(30.))
-                        .mx(px(12.))
-                        .mb(px(6.))
-                        .px(px(6.))
-                        .flex_shrink_0()
-                        .gap(px(6.))
-                        .rounded(px(3.))
-                        .text_size(px(12.))
-                        .bg(rgb(colors.input))
-                        .cursor_pointer()
-                        .hover(|s| s.hovered(colors))
-                        .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
-                        .child(icon(icons::SOURCE_CONTROL, 14., colors.sidebar_text))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .child(self.git_folder_name().to_owned()),
-                        )
-                        .child(icon(icons::CHEVRON_DOWN, 14., colors.sidebar_text))
-                        .on_click(cx.listener(|app, _, w, cx| {
-                            app.git_command("git.selectRepository", w, cx)
-                        })),
-                )
-            })
             .when(!self.git.branch.is_empty(), |s| {
                 s.children(self.commit_controls(cx))
             });

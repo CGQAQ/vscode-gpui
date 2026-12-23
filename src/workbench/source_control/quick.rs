@@ -58,7 +58,7 @@ impl Workbench {
         const CHANGED: &str = "The file changed. Open its changes again.";
         let quick = self.quick_diff.as_ref().ok_or(CHANGED)?;
         let path = quick.file().to_owned();
-        let folder = self.workspace.project.folder(&path).ok_or(CHANGED)?;
+        let root = self.repository_of(&path).ok_or(CHANGED)?;
         let doc = self.index(&path).and_then(|ix| self.tabs[ix].doc());
         let doc = doc.ok_or(CHANGED)?;
         if doc.dirty() || doc.disk_warning {
@@ -69,7 +69,7 @@ impl Workbench {
             return Err(CHANGED);
         }
         Ok(Request {
-            root: folder.path.clone(),
+            root: root.to_owned(),
             path,
             text: doc.text.clone(),
             mark: quick.mark.clone(),

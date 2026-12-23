@@ -55,6 +55,7 @@ fn is_on_at_first(key: &str) -> bool {
             | "confirmForcePush"
             | "confirmNoVerifyCommit"
             | "confirmSync"
+            | "detectSubmodules"
             | "discardUntrackedChangesToTrash"
             | "decorations.enabled"
             | "enableStatusBarSync"
@@ -257,6 +258,7 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
         ),
     ];
     repository_settings::preferences()
+        .chain(finding_settings::preferences())
         .chain(own)
         .chain(branch_settings::preferences())
 }
@@ -316,7 +318,7 @@ impl Workbench {
 #[test]
 fn rows_accept_their_own_defaults() {
     let rows = preferences().collect::<Vec<_>>();
-    assert_eq!(rows.len(), 64);
+    assert_eq!(rows.len(), 74);
     for row in rows {
         let fits = row.choices.is_empty() || row.choices.contains(&row.default);
         assert!(fits, "{}", row.key);

@@ -65,6 +65,8 @@ pub enum Act {
     Recommend(&'static str),
     /// An answer for the developer tools.
     Tool(&'static str),
+    /// What to do with a repository that does not open by itself.
+    Repository(&'static str),
     /// Helps with a save that failed.
     Save(Fix),
 }
@@ -84,6 +86,7 @@ pub enum Owner {
     Progress(u64),
     Recommendations,
     Tools,
+    Repositories,
     /// The save of an editor failed.
     Save(u64),
 }

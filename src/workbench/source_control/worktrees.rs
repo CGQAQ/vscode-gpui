@@ -158,8 +158,11 @@ impl Flow {
         let to = path.clone();
         let done = self.git(move |git| git.add_worktree(&to, branch.as_deref(), &from));
         match done.await {
-            // Nothing else on screen shows it.
-            Ok(()) => Stop::info(format!("Created a worktree at \"{}\".", path.display())),
+            Ok(()) => {
+                self.app(|app, _, cx| app.look_again(cx))?;
+                // Mostly nothing else on screen shows it.
+                Stop::info(format!("Created a worktree at \"{}\".", path.display()))
+            }
             Err(Stop::Failed(error)) if error.reason == Reason::InWorktree => {
                 self.used_elsewhere(error).await
             }
@@ -201,11 +204,15 @@ impl Flow {
         Ok(trees.swap_remove(row))
     }
 
-    async fn delete_worktree(&mut self) -> Step {
-        let tree = self
-            .pick_worktree("Select a worktree to delete", false)
-            .await?;
-        let path = tree.path.clone();
+    async fn delete_worktree(&mut self, path: Option<PathBuf>) -> Step {
+        let tree = match path {
+            Some(path) => path,
+            None => {
+                let placeholder = "Select a worktree to delete";
+                self.pick_worktree(placeholder, false).await?.path
+            }
+        };
+        let path = tree.clone();
         let done = self.git(move |git| git.remove_worktree(&path, false)).await;
         match done {
             Err(Stop::Failed(error)) if error.reason == Reason::HasChanges => {}
@@ -213,11 +220,10 @@ impl Flow {
         }
         let text = format!(
             "The worktree contains modified or untracked files. Do you want to force delete?\n\nWorktree: {}",
-            tree.path.display()
+            tree.display()
         );
         self.ask(&text, &["Force Delete"]).await?;
-        self.git(move |git| git.remove_worktree(&tree.path, true))
-            .await
+        self.git(move |git| git.remove_worktree(&tree, true)).await
     }
 
     async fn worktree_command(&mut self, id: &str, path: Option<PathBuf>) -> Step {
@@ -233,7 +239,10 @@ impl Flow {
                 self.open_folder(path, place)
             }
             None if id == "git.createWorktree" => self.create_worktree().await,
-            None => self.delete_worktree().await,
+            None => {
+                self.delete_worktree(path).await?;
+                self.app(|app, _, cx| app.look_again(cx))
+            }
         }
     }
 }

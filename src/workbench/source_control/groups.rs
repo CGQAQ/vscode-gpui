@@ -76,7 +76,7 @@ impl Workbench {
         self.untracked_in(self.git_root())
     }
 
-    fn untracked_in(&self, root: &Path) -> Untracked {
+    pub(super) fn untracked_in(&self, root: &Path) -> Untracked {
         match self.git_setting_in(root, "untrackedChanges").as_str() {
             Some("separate") => Untracked::Separate,
             Some("hidden") => Untracked::Hidden,

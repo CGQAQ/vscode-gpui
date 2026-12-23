@@ -52,7 +52,11 @@ impl Flow {
 
 impl Workbench {
     pub(in crate::workbench) fn protects_branch(&self, name: &str) -> bool {
-        protects(self.git_setting("branchProtection"), name)
+        self.protects_branch_in(self.git_root(), name)
+    }
+
+    pub(super) fn protects_branch_in(&self, root: &Path, name: &str) -> bool {
+        protects(self.git_setting_in(root, "branchProtection"), name)
     }
 
     pub(in crate::workbench) fn branch_guard(&self) -> Guard {

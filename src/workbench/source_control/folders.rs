@@ -1,10 +1,10 @@
-//! Select a workspace folder explicitly. Two folders under the same worktree
-//! remain distinct scopes, so a selection never expands a status request.
+//! The repository on screen, and a field for the message of each one.
 use super::*;
 use gpui_kit::component::input::TextareaState;
 
 pub(in crate::workbench) struct GitFolders {
-    pub selected: usize,
+    /// The repository that has the field on screen.
+    field_of: Option<PathBuf>,
     // Keep separate input entities so undo and redo cannot leak between drafts.
     drafts: BTreeMap<PathBuf, CommitBox>,
     /// Closes when the command that an extension runs is done.
@@ -19,7 +19,7 @@ pub(in crate::workbench) struct GitFolders {
 impl Default for GitFolders {
     fn default() -> Self {
         Self {
-            selected: 0,
+            field_of: None,
             drafts: BTreeMap::new(),
             caller: None,
             clones: Default::default(),
@@ -30,38 +30,45 @@ impl Default for GitFolders {
 }
 
 impl Workbench {
-    pub(in crate::workbench) fn remap_git_folders(
-        &mut self,
-        project: &workspace::Project,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    /// The folders of the window are about to change.
+    pub(in crate::workbench) fn remap_git_folders(&mut self, project: &workspace::Project) {
         self.git_task = None;
         self.git_diff = None;
-        self.git = Default::default();
         self.git_folders.asked = None;
-        self.repositories.forget();
         // Keep the unsaved result as a normal untitled draft if its root leaves.
         self.git_merges
             .retain(|_, editor| editor.in_project(project));
-        let current = self.git_root().to_owned();
-        if let Some(i) = project.folders.iter().position(|f| f.path == current) {
-            self.git_folders.selected = i;
-        } else {
-            let next = self
-                .git_folders
-                .drafts
-                .remove(&project.root())
-                .unwrap_or_else(|| CommitBox::new(w, cx));
-            let old = std::mem::replace(&mut self.git_commit, next);
-            self.git_folders.drafts.insert(current, old);
-            self.git_folders.selected = 0;
-            self.changes.forget(None);
-            self.fill_message(w, cx);
-        }
+        let files: Vec<_> = self.tabs.iter().filter_map(Tab::path).collect();
+        let stays = |root: &Path| {
+            let holds = |path: &Path| path.starts_with(root);
+            project.folder(root).is_some()
+                || project.folders.iter().any(|folder| holds(&folder.path))
+                || files.iter().any(|file| holds(file))
+        };
+        let gone = self.known_roots().into_iter().filter(|root| !stays(root));
+        let gone: Vec<_> = gone.collect();
+        self.leave_repositories(&gone);
+        self.changes.forget(None);
+        self.repositories.finding.hurry();
     }
 
-    /// The message fields of all folders.
+    /// Give the repository on screen its own field for the message.
+    pub(super) fn sync_message_field(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let root = self.git_root().to_owned();
+        let Some(old) = self.git_folders.field_of.replace(root.clone()) else {
+            return;
+        };
+        if old == root {
+            return;
+        }
+        let next = self.git_folders.drafts.remove(&root);
+        let next = next.unwrap_or_else(|| CommitBox::new(w, cx));
+        let old_box = std::mem::replace(&mut self.git_commit, next);
+        self.git_folders.drafts.insert(old, old_box);
+        self.fill_message(w, cx);
+    }
+
+    /// The message fields of all repositories.
     pub(super) fn git_commit_inputs(&self) -> impl Iterator<Item = Entity<TextareaState>> {
         let drafts = self.git_folders.drafts.values();
         std::iter::once(&self.git_commit)
@@ -69,30 +76,29 @@ impl Workbench {
             .map(|commit| commit.input.clone())
     }
 
+    /// The repository on screen. Without one it is the first folder.
     pub(in crate::workbench) fn git_root(&self) -> &Path {
-        self.workspace
-            .project
-            .folders
-            .get(self.git_folders.selected)
-            .map_or(&self.workspace.root, |folder| &folder.path)
+        self.repositories.shown_root().unwrap_or_else(|| {
+            let folder = self.workspace.project.folders.first();
+            folder.map_or(&self.workspace.root, |folder| &folder.path)
+        })
     }
 
-    pub(in crate::workbench) fn git_folder_name(&self) -> &str {
-        self.workspace
-            .project
-            .folders
-            .get(self.git_folders.selected)
-            .map_or("", |folder| &folder.name)
+    pub(in crate::workbench) fn git_folder_name(&self) -> String {
+        match self.repositories.shown_root() {
+            Some(root) => self.repository_name(root),
+            None => String::new(),
+        }
     }
 
-    pub(super) fn git_is_busy(&self, cx: &gpui::App) -> bool {
+    pub(in crate::workbench) fn git_is_busy(&self, cx: &gpui::App) -> bool {
         self.git_update.is_some()
             || self.git_commit.running
             || self.git_commit.input.read(cx).is_composing()
     }
 
     fn can_select_repository(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.workspace.project.folders.len() <= 1 || !self.require_trust(cx) {
+        if self.repositories.all.len() <= 1 || !self.require_trust(cx) {
             return false;
         }
         if self.git_is_busy(cx) {
@@ -110,49 +116,24 @@ impl Workbench {
         if !self.can_select_repository(cx) {
             return;
         }
-        let candidates = Repository::candidates(&self.workspace.project);
-        if candidates.is_empty() {
-            return self.message(
-                "info",
-                "No Git repositories found in the workspace folders.",
-                cx,
-            );
-        }
-        self.pick(Picker::Repositories(candidates), w, cx);
+        let mut repos = self.all_repositories();
+        repos.retain(|repo| matches!(repo.id, repositories::Id::Git(_)));
+        self.pick(Picker::Repositories(repos), w, cx);
     }
 
     pub(in crate::workbench) fn select_repository(
         &mut self,
-        index: usize,
+        id: usize,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.can_select_repository(cx) || index >= self.workspace.project.folders.len() {
+        if !self.can_select_repository(cx) || self.repositories.get(id).is_none() {
             return;
         }
-        if self.git_folders.selected != index {
-            self.show_folder(index, w, cx);
+        if self.repositories.shown != Some(id) {
+            self.show_known(id, w, cx);
         }
         self.show_side(Sidebar::Git, w, cx);
-    }
-
-    /// Leave the repository that is shown for another one.
-    pub(super) fn show_folder(&mut self, index: usize, w: &mut Window, cx: &mut Context<Self>) {
-        self.note_changes();
-        self.git_task = None;
-        self.git_diff = None;
-        self.git = Repository::default();
-        self.changes.forget(None);
-        let next = self
-            .git_folders
-            .drafts
-            .remove(&self.workspace.project.folders[index].path)
-            .unwrap_or_else(|| CommitBox::new(w, cx));
-        let previous = std::mem::replace(&mut self.git_commit, next);
-        let root = self.git_root().to_owned();
-        self.git_folders.drafts.insert(root, previous);
-        self.git_folders.selected = index;
-        self.fill_message(w, cx);
     }
 }
 
@@ -183,6 +164,12 @@ pub(in crate::workbench) fn exercise_selection(w: &mut Window, cx: &mut gpui::Ap
         )
     });
     view.update(cx, |app, cx| {
+        app.find_now(cx);
+        let ids: Vec<_> = app.repositories.all.iter().map(|known| known.id).collect();
+        let [client, server] = ids[..] else {
+            panic!("{ids:?}")
+        };
+        app.sync_repositories(w, cx);
         app.git = Repository::load(app.git_root());
         let stale = app.git.changes[0].clone();
         app.git_commit
@@ -193,10 +180,9 @@ pub(in crate::workbench) fn exercise_selection(w: &mut Window, cx: &mut gpui::Ap
         app.query
             .update(cx, |input, cx| input.set_value("server", w, cx));
         app.filter(cx);
-        assert_eq!(app.choices[0].index, 2);
+        assert_eq!(app.choices[0].index, 1);
         app.choose(0, w, cx);
         assert_eq!(app.git_folder_name(), "server");
-        assert!(app.git.changes.is_empty());
         assert!(app.git_commit.input.read(cx).value().is_empty());
         app.git = Repository::load(app.git_root());
         assert!(app.changes_below(groups::CHANGES, &stale.path).is_empty());
@@ -204,15 +190,15 @@ pub(in crate::workbench) fn exercise_selection(w: &mut Window, cx: &mut gpui::Ap
             .input
             .update(cx, |input, cx| input.set_value("Server draft", w, cx));
         app.git_commit.running = true;
-        app.select_repository(0, w, cx);
+        app.select_repository(client, w, cx);
         assert_eq!(app.git_folder_name(), "server");
         app.git_commit.running = false;
-        app.select_repository(0, w, cx);
+        app.select_repository(client, w, cx);
         assert_eq!(
             app.git_commit.input.read(cx).value().as_ref(),
             "Client draft"
         );
-        app.select_repository(2, w, cx);
+        app.select_repository(server, w, cx);
         assert_eq!(
             app.git_commit.input.read(cx).value().as_ref(),
             "Server draft"

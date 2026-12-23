@@ -7,11 +7,6 @@ use std::{fs, io::Write};
 const GRANTED: &[u8] = b"trusted-v1\n";
 const RESTRICTED: &[u8] = b"restricted-v1\n";
 
-#[cfg(any(test, feature = "smoke"))]
-fn marker(root: &Path) -> Result<PathBuf> {
-    Ok(crate::installed::for_workspace(root)?.with_extension("trust"))
-}
-
 fn decision(path: &Path) -> Result<Option<bool>> {
     let meta = match path.symlink_metadata() {
         Ok(meta) => meta,
@@ -33,6 +28,20 @@ fn record(path: &Path, choice: bool) -> Result<()> {
     file.as_file().sync_all()?;
     file.persist(path)?;
     Ok(())
+}
+
+fn marker(root: &Path) -> Result<PathBuf> {
+    Ok(crate::installed::for_workspace(root)?.with_extension("trust"))
+}
+
+/// What somebody has said about a folder that is not open here.
+pub(super) fn trusts(root: &Path) -> Option<bool> {
+    decision(&marker(root).ok()?).ok()?
+}
+
+/// The same answer as in a window with this folder.
+pub(super) fn trust(root: &Path) -> Result<()> {
+    record(&marker(root)?, true)
 }
 
 #[derive(Default)]
