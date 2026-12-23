@@ -90,10 +90,11 @@ impl RestartFrame {
     }
 }
 
-struct Markers(Vec<LineDecoration>);
+/// Marks for lines, and whether there is a column for icons.
+struct Markers(Vec<LineDecoration>, bool);
 impl LineDecorationProvider for Markers {
     fn has_gutter_icons(&self) -> bool {
-        true
+        self.1
     }
     fn line_decorations(&self, rows: Range<usize>, _: &App) -> Vec<LineDecoration> {
         self.0
@@ -208,7 +209,7 @@ impl Debugger {
             .with_gutter_icon("icons/arrow-right.svg", rgb(0xffcc00).into())
     }
 
-    pub(super) fn source_markers(&self, uri: &str) -> Rc<dyn LineDecorationProvider> {
+    pub(super) fn source_markers(&self, uri: &str, icons: bool) -> Rc<dyn LineDecorationProvider> {
         let mut marks = self
             .generated
             .iter()
@@ -221,10 +222,14 @@ impl Debugger {
         {
             marks.push(Self::instruction(frame));
         }
-        Rc::new(Markers(marks))
+        Rc::new(Markers(marks, icons))
     }
 
-    pub(super) fn markers(&self, path: Option<&Path>) -> Rc<dyn LineDecorationProvider> {
+    pub(super) fn markers(
+        &self,
+        path: Option<&Path>,
+        icons: bool,
+    ) -> Rc<dyn LineDecorationProvider> {
         let mut marks = vec![];
         if let Some(path) = path {
             for point in &self.points {
@@ -238,7 +243,7 @@ impl Debugger {
                 marks.push(Self::instruction(frame));
             }
         }
-        Rc::new(Markers(marks))
+        Rc::new(Markers(marks, icons))
     }
 
     fn clear_stack(&mut self) {
@@ -297,12 +302,16 @@ impl Workbench {
     pub(super) fn sync_debug_markers(&self, cx: &mut Context<Self>) {
         for tab in &self.tabs {
             if let Some(doc) = tab.doc() {
+                let icons = self
+                    .settings
+                    .has_icon_column(doc.path.as_deref(), doc.language());
                 doc.debug_lines
-                    .set_provider(self.debug.markers(doc.path.as_deref()), cx);
+                    .set_provider(self.debug.markers(doc.path.as_deref(), icons), cx);
             } else if let Tab::Virtual(doc) = tab
                 && let Some(lines) = &doc.debug_lines
             {
-                lines.set_provider(self.debug.source_markers(&doc.uri), cx);
+                let icons = self.settings.has_icon_column(None, &doc.language);
+                lines.set_provider(self.debug.source_markers(&doc.uri, icons), cx);
             }
         }
     }

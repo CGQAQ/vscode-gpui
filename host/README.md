@@ -81,7 +81,7 @@ Language configuration files and `languages.setLanguageConfiguration` also set [
 
 [Comment commands](../docs/editor-comments.md) use extension language configuration files and runtime `languages.setLanguageConfiguration` registrations. Disposing a registration restores the preceding syntax. The same delimiters feed local snippet variables.
 
-Local text editors expose resolved indentation, `lineNumbers` and `cursorStyle` through `TextEditor.options`. Extensions can switch between Off, On, Relative and Interval on open local editors, and between all six cursor shapes in any text editor of the main window. Changes to local editors also emit `onDidChangeTextEditorOptions`. Run `editor.action.fontZoomIn`, `editor.action.fontZoomOut` or `editor.action.fontZoomReset` to zoom the window’s editors without modifying configuration.
+Local text editors expose resolved indentation, `lineNumbers` and `cursorStyle` through `TextEditor.options`. Extensions can switch between Off, On, Relative and Interval on open local editors, and between all six cursor shapes in any text editor. Changes to local editors also emit `onDidChangeTextEditorOptions`. Run `editor.action.fontZoomIn`, `editor.action.fontZoomOut` or `editor.action.fontZoomReset` to zoom the window’s editors without modifying configuration.
 
 Read scoped `editor.rulers` and `editor.renderWhitespace` through workspace configuration. Run `editor.action.toggleRenderWhitespace` or append `none`, `boundary`, `selection`, `trailing` or `all` to `editor.action.renderWhitespace.` to set the general mode. Commands wait for the native write and reject on failure. Configuration reads reflect the update after the settings watcher runs.
 

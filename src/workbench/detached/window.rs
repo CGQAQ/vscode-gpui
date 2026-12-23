@@ -2,7 +2,7 @@ use super::*;
 use gpui::{App, WeakEntity, div, rgb};
 use gpui_kit::component::{
     Sizable,
-    input::{self, Editor},
+    input::{self, Editor, RopeExt},
 };
 
 pub(super) struct EditorWindow {
@@ -21,6 +21,10 @@ pub(super) struct EditorWindow {
     /// Set if the wheel can change the text size.
     wheel: Option<std::rc::Rc<std::cell::Cell<f32>>>,
     space: Option<scrolling::Space>,
+    lines: Option<view::lines::Lines>,
+    cursor: Option<view::cursor_layer::Shape>,
+    blink: view::cursor_layer::Blink,
+    trips: view::cursor_layer::Trips,
     turns: scrolling::Wheel,
     motion: scrolling::Motion,
     wrap: bool,
@@ -129,6 +133,10 @@ impl EditorWindow {
             font: gpui::font(fonts::mono(cx)),
             wheel: None,
             space: None,
+            lines: None,
+            cursor: None,
+            blink: Default::default(),
+            trips: Default::default(),
             turns: Default::default(),
             motion: Default::default(),
             wrap: false,
@@ -148,7 +156,7 @@ impl EditorWindow {
     ) -> Entity<EditorState> {
         let input = cx.new(|cx| {
             let mut state = EditorState::new(w, cx)
-                .language(document::grammar(doc.language()))
+                .language(document::highlighter(doc.language()))
                 .indent_guides(false)
                 .soft_wrap(app.wrap)
                 .tab_size(doc.indent.editor())
@@ -164,6 +172,9 @@ impl EditorWindow {
         self.language = doc.language().to_owned();
         self.indent = Some(doc.indent);
         self.title(doc, app, w, cx);
+        let lines = (app.settings).lines(doc.path.as_deref(), doc.language(), self.readonly);
+        input.update(cx, |state, cx| state.set_folding(lines.folding, w, cx));
+        self.lines = Some(lines);
         w.focus(&input.focus_handle(cx), cx);
         cx.notify();
         input
@@ -223,6 +234,14 @@ impl EditorWindow {
             self.turns = turns;
             w.refresh();
         }
+        let lines = Some(app.settings.lines(path, language, self.readonly));
+        let changed_lines = self.lines != lines;
+        self.lines = lines;
+        let cursor = Some(app.cursor_shape(path, language, Some(doc.cursor_style)));
+        if self.cursor != cursor {
+            self.cursor = cursor;
+            w.refresh();
+        }
         let guides = Some(app.settings.guides(path, language, Some(doc.indent)));
         if self.guides != guides {
             self.guides = guides;
@@ -233,6 +252,11 @@ impl EditorWindow {
         let (Some(link), Some(doc)) = (app.detached.get(self.id), app.tabs[ix].doc()) else {
             return;
         };
+        if changed_lines && let Some(lines) = lines {
+            link.input
+                .update(cx, |state, cx| state.set_folding(lines.folding, w, cx));
+            w.refresh();
+        }
         if self.zoom != app.frame.zoom() {
             self.zoom = app.frame.zoom();
             w.refresh();
@@ -244,7 +268,7 @@ impl EditorWindow {
         }
         if self.language != doc.language() || self.indent != Some(doc.indent) {
             link.input.update(cx, |state, cx| {
-                state.set_highlighter(document::grammar(doc.language()).to_owned(), cx);
+                state.set_highlighter(document::highlighter(doc.language()).to_owned(), cx);
                 state.set_tab_size(doc.indent.editor(), cx);
             });
             self.language = doc.language().to_owned();
@@ -343,6 +367,14 @@ impl Render for EditorWindow {
         let Some(input) = &self.input else {
             return root;
         };
+        let Some(lines) = self.lines else {
+            return root;
+        };
+        let count = input.read(cx).text().lines_len();
+        let letters = fonts::Letters {
+            font: self.font.clone(),
+            size: px(self.metrics.font),
+        };
         let mut bar = div()
             .flex()
             .items_center()
@@ -399,6 +431,11 @@ impl Render for EditorWindow {
                 .children(self.space.map(|space| {
                     scrolling::prepare(input, space, self.metrics.height, &self.motion)
                 }))
+                .child(view::lines::under(
+                    input,
+                    lines,
+                    self.cursor.is_some_and(|cursor| !cursor.is_native()),
+                ))
                 .child(
                     Editor::new(input)
                         .readonly(self.readonly)
@@ -410,17 +447,13 @@ impl Render for EditorWindow {
                         .font(self.font.clone())
                         .text_size(px(self.metrics.font))
                         .line_height(px(self.metrics.height))
-                        .gutter_style(
-                            gpui_kit::component::input::GutterStyle::default()
-                                .with_line_number_color(rgb(colors.line_number).into())
-                                .with_active_line_number_color(rgb(colors.text).into()),
-                        ),
+                        .gutter_style(view::lines::gutter(&lines, count, letters.size)),
                 )
+                .child(view::lines::over(input, lines, letters.clone()))
+                .children(self.cursor.and_then(|cursor| {
+                    view::cursor_layer::layer(input, cursor, &letters, &self.blink, &self.trips)
+                }))
                 .children(self.guides.clone().map(|guides| {
-                    let letters = fonts::Letters {
-                        font: self.font.clone(),
-                        size: px(self.metrics.font),
-                    };
                     view::guide_layer::layer(input, letters, guides, self.brackets.clone(), None)
                 }))
                 .children(self.wheel.clone().map(|rest| {

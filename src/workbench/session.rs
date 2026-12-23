@@ -264,7 +264,7 @@ impl Store {
         if writer.finished {
             return Ok(());
         }
-        self.stage(snapshot)?.persist(&self.path)?;
+        crate::document::replace(self.stage(snapshot)?, &self.path)?;
         if !discard.is_empty() {
             self.write_custom(discard, None)?;
         }
@@ -375,7 +375,7 @@ impl Store {
         let mut file = tempfile::NamedTempFile::new_in(self.path.parent().unwrap())?;
         file.write_all(&bytes)?;
         file.as_file().sync_all()?;
-        file.persist(self.path.with_file_name("custom-backups.json"))?;
+        crate::document::replace(file, &self.path.with_file_name("custom-backups.json"))?;
         Ok(())
     }
 }
@@ -642,7 +642,7 @@ impl Workbench {
         doc.disk_warning = conflict;
         if let Some(mode) = &entry.mode {
             doc.editor.update(cx, |s, cx| {
-                s.set_highlighter(document::grammar(mode).to_owned(), cx)
+                s.set_highlighter(document::highlighter(mode).to_owned(), cx)
             });
             doc.mode = Some(mode.clone());
             doc.configure_editor(&self.settings, None, cx);

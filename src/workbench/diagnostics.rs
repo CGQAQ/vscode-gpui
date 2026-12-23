@@ -1,7 +1,7 @@
-use super::{Context, Pos, Tab, Workbench};
+use super::{Context, Pos, Workbench};
 use crate::host::Problem;
 use gpui_kit::component::{
-    highlighter::{Diagnostic, DiagnosticSeverity},
+    highlighter::{Diagnostic, DiagnosticSeverity, DiagnosticTag},
     input::{Rope, RopeExt},
 };
 use std::{collections::HashMap, path::Path};
@@ -13,50 +13,99 @@ impl Problem {
     pub(super) fn applies_to_version(&self, version: u64) -> bool {
         self.model_version_id.is_none_or(|v| v == version)
     }
+
+    /// Whether this only says that code is unused or outdated.
+    pub(super) fn is_quiet(&self) -> bool {
+        self.severity == "hint"
+            && [UNUSED, DEPRECATED]
+                .iter()
+                .any(|tag| self.tags.contains(tag))
+    }
+}
+
+/// The numbers that VS Code uses for tags.
+const UNUSED: u8 = 1;
+const DEPRECATED: u8 = 2;
+
+#[derive(Clone, Copy)]
+struct Shown {
+    unused: bool,
+    deprecated: bool,
 }
 
 impl Workbench {
     pub(super) fn sync_diagnostics(&self, cx: &mut Context<Self>) {
         let mut by_path: HashMap<&Path, Vec<&Problem>> = HashMap::new();
-        for problem in &self.problems {
+        for problem in self.problems.iter().chain(&self.quiet_problems) {
             by_path.entry(&problem.path).or_default().push(problem);
         }
-        for doc in self.tabs.iter().filter_map(Tab::doc) {
+        let window = self.detached.live_input();
+        for ix in 0..self.tabs.len() {
+            let (Some(editor), Some(doc)) = (
+                self.tabs[ix].editor(),
+                self.model_index(ix).and_then(|ix| self.tabs[ix].doc()),
+            ) else {
+                continue;
+            };
             let Some(path) = doc.path.as_deref() else {
                 continue;
             };
             // Each publication replaces the previous snapshot. A missing path
             // clears its previous squiggles, including when the host stops.
             let markers = by_path.get(path).map(Vec::as_slice).unwrap_or_default();
-            doc.editor.update(cx, |editor, cx| {
-                let mut diagnostics: Vec<_> = markers
-                    .iter()
-                    .filter_map(|problem| diagnostic(problem, doc.version, editor.text()))
-                    .collect();
-                // GPUI seeks into the set by position. Multiple providers can
-                // report the same file in different orders.
-                diagnostics.sort_by_key(|d| (d.range.start, d.range.end));
-                let Some(set) = editor.diagnostics_mut() else {
-                    return;
-                };
-                if set.iter().map(|entry| &entry.diagnostic).eq(&diagnostics) {
-                    // An edit can reset GPUI's set before this callback runs.
-                    if diagnostics.is_empty() {
-                        editor.clear_diagnostic_popover(cx);
-                    }
-                    return;
-                }
-                set.clear();
-                set.extend(diagnostics);
-                editor.clear_diagnostic_popover(cx);
-                cx.notify();
+            let on = |key| self.settings.at(Some(path), key, doc.language()) != false;
+            let shown = Shown {
+                unused: on("editor.showUnused"),
+                deprecated: on("editor.showDeprecated"),
+            };
+            let window = window.filter(|input| {
+                self.detached.source_of(input) == Some(&doc.editor) && *editor == doc.editor
             });
+            for editor in std::iter::once(editor).chain(window) {
+                editor.update(cx, |editor, cx| {
+                    let mut diagnostics: Vec<_> = markers
+                        .iter()
+                        .filter_map(|problem| {
+                            diagnostic(problem, doc.version, editor.text(), shown)
+                        })
+                        .collect();
+                    // GPUI seeks into the set by position. Multiple providers can
+                    // report the same file in different orders.
+                    diagnostics.sort_by_key(|d| (d.range.start, d.range.end));
+                    let Some(set) = editor.diagnostics_mut() else {
+                        return;
+                    };
+                    if set.iter().map(|entry| &entry.diagnostic).eq(&diagnostics) {
+                        // An edit can reset GPUI's set before this callback runs.
+                        if diagnostics.is_empty() {
+                            editor.clear_diagnostic_popover(cx);
+                        }
+                        return;
+                    }
+                    set.clear();
+                    set.extend(diagnostics);
+                    editor.clear_diagnostic_popover(cx);
+                    cx.notify();
+                });
+            }
         }
     }
 }
 
-fn diagnostic(problem: &Problem, version: u64, text: &Rope) -> Option<Diagnostic> {
+fn tags(problem: &Problem, shown: Shown) -> Vec<DiagnosticTag> {
+    let has = |tag| problem.tags.contains(&tag);
+    let unused = (has(UNUSED) && shown.unused).then_some(DiagnosticTag::UNNECESSARY);
+    let deprecated = (has(DEPRECATED) && shown.deprecated).then_some(DiagnosticTag::DEPRECATED);
+    unused.into_iter().chain(deprecated).collect()
+}
+
+fn diagnostic(problem: &Problem, version: u64, text: &Rope, shown: Shown) -> Option<Diagnostic> {
     if !problem.applies_to_version(version) || problem.line >= text.lines_len() {
+        return None;
+    }
+    let tags = tags(problem, shown);
+    if problem.is_quiet() && tags.is_empty() {
+        // Such a hint has no underline, so nothing of it is left.
         return None;
     }
     // VS Code columns count UTF-16 code units. GPUI diagnostic columns count
@@ -85,6 +134,7 @@ fn diagnostic(problem: &Problem, version: u64, text: &Rope) -> Option<Diagnostic
             "hint" => DiagnosticSeverity::Hint,
             _ => DiagnosticSeverity::Info,
         },
+        tags: (!tags.is_empty()).then_some(tags),
         ..Default::default()
     })
 }
@@ -93,6 +143,32 @@ fn diagnostic(problem: &Problem, version: u64, text: &Rope) -> Option<Diagnostic
 mod tests {
     use super::*;
     use gpui_kit::component::highlighter::DiagnosticSet;
+
+    const ALL: Shown = Shown {
+        unused: true,
+        deprecated: true,
+    };
+
+    #[test]
+    fn unused_and_deprecated_code_can_be_left_as_it_is() {
+        let text = Rope::from("old()");
+        let mut problem: Problem = serde_json::from_value(serde_json::json!({
+            "path": "example.js", "line": 0, "character": 0, "endLine": 0, "endCharacter": 3,
+            "severity": "hint", "message": "Unused", "tags": [1, 2]
+        }))
+        .unwrap();
+        let tags = |problem: &Problem, unused, deprecated| {
+            diagnostic(problem, 1, &text, Shown { unused, deprecated })
+                .map(|item| item.tags.unwrap_or_default())
+        };
+        let both = vec![DiagnosticTag::UNNECESSARY, DiagnosticTag::DEPRECATED];
+        assert_eq!(tags(&problem, true, true), Some(both));
+        let old = vec![DiagnosticTag::DEPRECATED];
+        assert_eq!(tags(&problem, false, true), Some(old));
+        assert_eq!(tags(&problem, false, false), None);
+        problem.severity = "warn".into();
+        assert_eq!(tags(&problem, false, false), Some(vec![]));
+    }
 
     #[test]
     fn versioned_underlines_expire_across_same_length_fixes_and_republication() {
@@ -103,12 +179,12 @@ mod tests {
             "endCharacter": 8, "severity": "error", "message": "Spelling", "modelVersionId": 41
         }))
         .unwrap();
-        assert!(diagnostic(&problem, 41, &before).is_some());
-        assert!(diagnostic(&problem, 42, &after).is_none());
+        assert!(diagnostic(&problem, 41, &before, ALL).is_some());
+        assert!(diagnostic(&problem, 42, &after, ALL).is_none());
         problem.model_version_id = Some(42);
-        assert!(diagnostic(&problem, 42, &after).is_some());
+        assert!(diagnostic(&problem, 42, &after, ALL).is_some());
         problem.model_version_id = None;
-        assert!(diagnostic(&problem, 43, &after).is_some());
+        assert!(diagnostic(&problem, 43, &after, ALL).is_some());
     }
 
     #[test]
@@ -120,7 +196,7 @@ mod tests {
         }))
         .unwrap();
         let mut set = DiagnosticSet::new(&text);
-        set.push(diagnostic(&problem, 10, &text).unwrap());
+        set.push(diagnostic(&problem, 10, &text, ALL).unwrap());
         let marker = set.for_offset(6).unwrap();
         assert_eq!(marker.range, 6..8);
         assert_eq!(marker.severity, DiagnosticSeverity::Warning);
@@ -129,9 +205,9 @@ mod tests {
         problem.character = 0;
         problem.end_character = 0;
         set.clear();
-        set.push(diagnostic(&problem, 10, &text).unwrap());
+        set.push(diagnostic(&problem, 10, &text, ALL).unwrap());
         assert_eq!(set.iter().next().unwrap().range, 2..6);
         problem.line = 10;
-        assert!(diagnostic(&problem, 10, &text).is_none());
+        assert!(diagnostic(&problem, 10, &text, ALL).is_none());
     }
 }

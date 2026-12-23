@@ -301,7 +301,7 @@ impl Selection {
                 "Extension profile exceeds 1 MiB of metadata"
             );
             tmp.as_file().sync_all()?;
-            tmp.persist(path)?;
+            crate::document::replace(tmp, &path)?;
         } else {
             fs::remove_file(path)?;
         }

@@ -1,6 +1,5 @@
 //! Lay out the enclosing scopes against the editor's actual visual rows.
 use super::*;
-use document::LineNumbers;
 use fonts::Letters;
 use gpui::{AnyElement, App, AvailableSpace, Bounds, Pixels, StyledText, canvas, point, size};
 use gpui_kit::component::{
@@ -104,9 +103,8 @@ impl Workbench {
     pub(super) fn sticky_layer(
         &self,
         state: &Entity<EditorState>,
-        mode: LineNumbers,
         letters: &Letters,
-        folding: bool,
+        lines: lines::Lines,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let session = self
@@ -180,7 +178,7 @@ impl Workbench {
                         .bg(rgb(colors.editor))
                         .shadow_sm();
                     let caret = editor.cursor_position().line as usize + 1;
-                    let right = offset - px(GAP) - px(if folding { FOLD_COLUMN } else { 0. });
+                    let right = offset - px(GAP) - px(if lines.folding { FOLD_COLUMN } else { 0. });
                     let scroll = if pane.options.horizontal {
                         editor.text_bounds()?.left() - area.left()
                     } else {
@@ -188,7 +186,7 @@ impl Workbench {
                     };
                     for (i, h) in headers.iter().enumerate() {
                         let line = h.start;
-                        let can_fold = folding
+                        let can_fold = lines.has_controls()
                             && editor
                                 .fold_candidates()
                                 .binary_search_by_key(&line, |r| r.start_line)
@@ -217,7 +215,7 @@ impl Workbench {
                                             .child(label(pane, editor, line, cx)),
                                     ),
                             );
-                        if let Some(number) = label_for(mode, line + 1, caret, last) {
+                        if let Some(number) = label_for(lines.numbers, line + 1, caret, last) {
                             content = content.child(
                                 div()
                                     .absolute()

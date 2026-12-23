@@ -48,6 +48,7 @@ pub(super) async fn exercise(
             doc.editor.read(cx).selections(),
         );
         app.problems.push(host::Problem {
+            tags: Vec::new(),
             path: doc.path.clone().unwrap(),
             model_version_id: Some(doc.version),
             line: 181,

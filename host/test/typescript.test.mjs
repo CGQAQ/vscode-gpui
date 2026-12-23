@@ -116,6 +116,17 @@ test('TypeScript updates and clears diagnostics without executing source files o
   await h.stop();
 });
 
+test('TypeScript marks unused and deprecated code without reporting it as an error', async t => {
+  const { h, edit } = await editor(t);
+  const doc = edit('quiet.ts', "import { join } from 'node:path';\n/** @deprecated */\nfunction old() {}\nold();\nexport {};");
+  const items = (await h.next('diagnostics')).items.filter(item => item.path === doc.path && item.tags?.length);
+  assert.deepEqual(items.map(item => [item.line, item.severity, item.tags]).sort(), [[0, 'hint', [1]], [3, 'hint', [2]]]);
+  edit('quiet.ts', 'const broken = ;');
+  const next = (await h.next('diagnostics')).items;
+  assert.ok(next.length && next.every(item => item.severity === 'error' && !item.tags?.length));
+  await h.stop();
+});
+
 test('TSX project discovers unopened importers with root tsconfig paths and excludes ignored files', async t => {
   const { root, edit, ask, h } = await editor(t, write => {
     write('tsconfig.json', JSON.stringify({
@@ -253,7 +264,7 @@ test('outer TypeScript project cannot read a nested project through imports, sym
   edit('nested/lib.ts', 'export const secret = 42;');
   assert.deepEqual((await h.next('diagnostics')).items, []);
   const parent = edit('outer.ts', "import { secret } from './nested/lib';\nimport { secret as link } from './linked/lib';");
-  const issues = (await h.next('diagnostics')).items;
+  const issues = (await h.next('diagnostics')).items.filter(item => item.severity === 'error');
   assert.equal(issues.length, 2);
   assert.ok(issues.every(item => item.path === parent.path && /Cannot find module/.test(item.message)));
   await h.stop();

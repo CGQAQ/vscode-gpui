@@ -827,6 +827,8 @@ pub struct Problem {
     pub severity: String,
     pub message: String,
     pub source: Option<String>,
+    #[serde(default)]
+    pub tags: Vec<u8>,
 }
 
 #[derive(Debug, Deserialize)]

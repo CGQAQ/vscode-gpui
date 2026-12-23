@@ -1,5 +1,5 @@
 use super::*;
-use crate::workbench::view::notebook_button;
+use crate::workbench::view::{cursor_layer, lines, notebook_button};
 use gpui::{Div, Stateful, div, px, rgb};
 use gpui_kit::component::input::{Editor, Enter, RopeExt};
 use preview::Output;
@@ -249,6 +249,9 @@ impl Notebook {
                         },
                         cx,
                     ));
+                let look = app.settings.lines(path, &cell.language, false).in_cell();
+                let cursor = app.cursor_shape(path, &cell.language, None);
+                let letters = app.letters(path, &cell.language, cx);
                 div()
                     .id(("cell", cell.handle))
                     .mb(px(14.))
@@ -266,14 +269,27 @@ impl Notebook {
                             .overflow_hidden()
                             .p(px(6.))
                             .child(
-                                Editor::new(&cell.editor)
-                                    .appearance(false)
-                                    .bordered(false)
+                                div()
+                                    .relative()
                                     .size_full()
-                                    .font(app.settings.editor_font(path, &cell.language, cx))
-                                    .text_size(px(metrics.font))
-                                    .line_height(px(metrics.height))
-                                    .text_color(rgb(colors.text)),
+                                    .child(lines::under(&cell.editor, look, !cursor.is_native()))
+                                    .child(
+                                        Editor::new(&cell.editor)
+                                            .appearance(false)
+                                            .bordered(false)
+                                            .size_full()
+                                            .font(letters.font.clone())
+                                            .text_size(letters.size)
+                                            .line_height(px(metrics.height))
+                                            .text_color(rgb(colors.text)),
+                                    )
+                                    .children(cursor_layer::layer(
+                                        &cell.editor,
+                                        cursor,
+                                        &letters,
+                                        &app.cursor_blink,
+                                        &app.cursor_trips,
+                                    )),
                             ),
                     )
                     .when_some(

@@ -535,9 +535,7 @@ impl Plan {
 
     pub fn commit(self, loaded: impl Fn(&str, &str) -> bool) -> Result<Vec<PathBuf>> {
         self.commit_with(loaded, |file, target| {
-            file.persist(target)
-                .context("Cannot replace the installed VSIX")?;
-            Ok(())
+            crate::document::replace(file, target).context("Cannot replace the installed VSIX")
         })
     }
 }

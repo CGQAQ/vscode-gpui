@@ -10,24 +10,40 @@ use gpui::{
 };
 use gpui_kit::{
     base::input::{DiagnosticColors, InputEditorStyle},
-    component::{
-        ActiveTheme, IconName, Selectable, Sizable,
-        button::{Button, ButtonRounded, ButtonVariants},
-    },
+    component::ActiveTheme,
 };
-use std::{cell::Cell, rc::Rc, time::Instant};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    time::Instant,
+};
 use unicode_segmentation::UnicodeSegmentation;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub(super) struct Shape {
+pub(in crate::workbench) struct Shape {
     pub style: CursorStyle,
     /// The width of a bar in pixels, or 0 for the usual one.
     pub width: f32,
+    /// Its height in pixels, or 0 for that of the line.
+    pub height: f32,
+    pub glide: Glide,
+}
+
+/// When the cursor moves to its new place over several frames.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(in crate::workbench) enum Glide {
+    Never,
+    /// Unless the text has changed.
+    Moved,
+    Always,
 }
 
 impl Shape {
     /// Whether the text component's own cursor already looks like this.
-    fn is_native(self) -> bool {
+    pub(in crate::workbench) fn is_native(self) -> bool {
+        if self.height > 0. || self.glide != Glide::Never {
+            return false;
+        }
         match self.style {
             CursorStyle::LineThin => true,
             CursorStyle::Line => self.width <= 1.,
@@ -67,6 +83,79 @@ impl Blink {
     }
 }
 
+const DURATION: f32 = 0.08;
+
+/// Cursors on their way, relative to the text, so that scrolling does not
+/// move them.
+struct Trip {
+    id: gpui::EntityId,
+    length: usize,
+    from: Vec<Bounds<Pixels>>,
+    to: Vec<Bounds<Pixels>>,
+    since: Instant,
+}
+
+impl Trip {
+    /// Where the cursors are, and whether they still move.
+    fn now(&self) -> (Vec<Bounds<Pixels>>, bool) {
+        let time = self.since.elapsed().as_secs_f32() / DURATION;
+        if time >= 1. {
+            return (self.to.clone(), false);
+        }
+        let done = 1. - (1. - time).powi(3);
+        let mix = |from: Pixels, to: Pixels| from + (to - from) * done;
+        let places = self.from.iter().zip(&self.to).map(|(from, to)| {
+            Bounds::new(
+                point(mix(from.left(), to.left()), mix(from.top(), to.top())),
+                size(
+                    mix(from.size.width, to.size.width),
+                    mix(from.size.height, to.size.height),
+                ),
+            )
+        });
+        (places.collect(), true)
+    }
+}
+
+#[derive(Clone, Default)]
+pub(in crate::workbench) struct Trips(Rc<RefCell<Option<Trip>>>);
+
+impl Trips {
+    fn follow(
+        &self,
+        id: gpui::EntityId,
+        length: usize,
+        glide: Glide,
+        to: Vec<Bounds<Pixels>>,
+    ) -> (Vec<Bounds<Pixels>>, bool) {
+        let mut last = self.0.borrow_mut();
+        let from = match last.as_ref() {
+            Some(trip) if trip.id == id && trip.to == to && trip.length == length => {
+                return trip.now();
+            }
+            Some(trip)
+                if trip.id == id
+                    && trip.to.len() == to.len()
+                    && (glide == Glide::Always || trip.length == length) =>
+            {
+                trip.now().0
+            }
+            _ => to.clone(),
+        };
+        let trip = last.insert(Trip {
+            id,
+            length,
+            from,
+            to,
+            since: Instant::now(),
+        });
+        if trip.from == trip.to {
+            return (trip.to.clone(), false);
+        }
+        trip.now()
+    }
+}
+
 /// The character after a caret, or nothing at the end of a line.
 fn grapheme(text: &gpui_kit::component::input::Rope, caret: usize) -> String {
     let near = text
@@ -82,82 +171,60 @@ fn opposite(color: u32) -> u32 {
     !color | 0xff
 }
 
+fn color(cx: &App) -> u32 {
+    theme::ink(cx, "editorCursor.foreground", 0xaeafadff, 0x000000ff)
+}
+
 // The component assigns this style whenever it renders. There is no way to
 // change one color, so repeat the rest of it.
-fn without_caret(cx: &App) -> InputEditorStyle {
+pub(super) fn style(hide_caret: bool, lines: &lines::Lines, cx: &App) -> InputEditorStyle {
     let theme = cx.theme();
     let style = &theme.highlight_theme.style;
+    let clear = Hsla::transparent_black();
+    let underline = |color| if lines.underline { color } else { clear };
+    let background = style.editor_background.unwrap_or(theme.background);
     InputEditorStyle {
         foreground: theme.foreground,
         muted_foreground: theme.muted_foreground,
-        background: style.editor_background.unwrap_or(theme.background),
+        background,
         border: theme.border,
         selection: theme.selection,
-        // Fully transparent means unset.
-        caret: Hsla {
-            a: f32::MIN_POSITIVE,
-            ..theme.caret
+        caret: if hide_caret {
+            // Fully transparent means unset.
+            Hsla {
+                a: f32::MIN_POSITIVE,
+                ..theme.caret
+            }
+        } else {
+            rgba(color(cx)).into()
         },
         diagnostics: DiagnosticColors {
-            error: style.status.error(cx),
-            warning: style.status.warning(cx),
-            info: style.status.info(cx),
-            hint: style.status.hint(cx),
+            error: underline(style.status.error(cx)),
+            warning: underline(style.status.warning(cx)),
+            info: underline(style.status.info(cx)),
+            hint: underline(style.status.hint(cx)),
         },
         highlight_styles: theme.highlight_theme.clone(),
         editor_invisible: style.editor_invisible,
-        editor_active_line: style.editor_active_line,
-        editor_gutter_background: style.editor_gutter_background,
-        fold_icon_renderer: Some(Rc::new(|row, folded| {
-            Button::new(("fold-icon", row))
-                .ghost()
-                .icon(if folded {
-                    IconName::ChevronRight
-                } else {
-                    IconName::ChevronDown
-                })
-                .xsmall()
-                .rounded(ButtonRounded::Small)
-                .size(px(14.))
-                .selected(folded)
-                .into_any_element()
-        })),
+        // What is behind the lines is painted before the editor.
+        editor_active_line: None,
+        editor_gutter_background: Some(clear),
+        fold_icon_renderer: Some(lines::no_fold_icon()),
     }
 }
 
-/// Place this in front of the editor. It runs after the editor has rendered
-/// and before it is painted.
-pub(super) fn hide_native(
-    state: &Entity<EditorState>,
-    shape: Shape,
-) -> Option<impl IntoElement + use<>> {
-    if shape.is_native() {
-        return None;
-    }
-    let state = state.clone();
-    Some(
-        canvas(
-            move |_, _, cx| {
-                let style = without_caret(cx);
-                state.update(cx, |state, _| state.set_editor_style(style));
-            },
-            |_, _, _, _| (),
-        )
-        .absolute()
-        .size_0(),
-    )
-}
-
-pub(super) fn layer(
+pub(in crate::workbench) fn layer(
     state: &Entity<EditorState>,
     shape: Shape,
     letters: &Letters,
     blink: &Blink,
+    trips: &Trips,
 ) -> Option<impl IntoElement + use<>> {
     if shape.is_native() {
         return None;
     }
-    let (state, letters, blink) = (state.clone(), letters.clone(), blink.clone());
+    let (state, letters) = (state.clone(), letters.clone());
+    let (blink, trips) = (blink.clone(), trips.clone());
     Some(
         canvas(
             |_, _, _| (),
@@ -177,7 +244,7 @@ pub(super) fn layer(
                 let Some(layout) = guide_layer::Layout::new(editor, &letters, w) else {
                     return;
                 };
-                let color = theme::ink(cx, "editorCursor.foreground", 0xaeafadff, 0x000000ff);
+                let color = color(cx);
                 let under = theme::ink(
                     cx,
                     "editorCursor.background",
@@ -189,16 +256,30 @@ pub(super) fn layer(
                     let caret = if reversed { range.start } else { range.end };
                     let text = grapheme(editor.text(), caret);
                     if let Some(bounds) = editor.range_to_bounds(&(caret..caret + text.len())) {
-                        cursors.push((bounds, text));
+                        let shown = place(shape, bounds, &text, layout.cell, layout.height, w);
+                        cursors.push((bounds, text, shown));
                     }
+                }
+                let mut moving = false;
+                if shape.glide != Glide::Never && !cx.reduce_motion() {
+                    let scroll = editor.scroll_offset();
+                    let to = cursors
+                        .iter()
+                        .map(|(_, _, shown)| Bounds::new(shown.origin - scroll, shown.size))
+                        .collect();
+                    let length = editor.text().len();
+                    let (places, still) = trips.follow(state.entity_id(), length, shape.glide, to);
+                    for (cursor, place) in cursors.iter_mut().zip(places) {
+                        cursor.2 = Bounds::new(place.origin + scroll, place.size);
+                    }
+                    moving = still;
                 }
                 w.with_content_mask(
                     Some(ContentMask {
                         bounds: layout.clip,
                     }),
                     |w| {
-                        for (bounds, text) in cursors {
-                            let shown = place(shape, bounds, &text, layout.cell, layout.height, w);
+                        for (bounds, text, shown) in cursors {
                             if shape.style == CursorStyle::BlockOutline {
                                 w.paint_quad(outline(shown, rgba(color), BorderStyle::Solid));
                                 continue;
@@ -206,7 +287,7 @@ pub(super) fn layer(
                             w.paint_quad(fill(shown, rgba(color)));
                             let covers = shape.style == CursorStyle::Block
                                 || shape.style == CursorStyle::Line && shown.size.width > px(2.);
-                            if !covers || text.trim().is_empty() {
+                            if moving || !covers || text.trim().is_empty() {
                                 continue;
                             }
                             let run = TextRun {
@@ -233,6 +314,9 @@ pub(super) fn layer(
                         }
                     },
                 );
+                if moving {
+                    w.request_animation_frame();
+                }
             },
         )
         .absolute()
@@ -262,7 +346,16 @@ fn place(
         CursorStyle::Line => {
             let width = px(shape.width).min(cell);
             let shift = if width >= px(2.) { px(1.) } else { px(0.) };
-            Bounds::new(origin - point(shift, px(0.)), size(width, height))
+            let (origin, tall) = (origin - point(shift, px(0.)), tall(shape, height));
+            Bounds::new(
+                origin + point(px(0.), (height - tall) / 2.),
+                size(width, tall),
+            )
+        }
+        CursorStyle::LineThin => {
+            let tall = tall(shape, height);
+            let top = (height - tall) / 2.;
+            Bounds::new(origin + point(px(0.), top), size(px(1.), tall))
         }
         CursorStyle::Underline | CursorStyle::UnderlineThin => {
             let thick = if shape.style == CursorStyle::Underline {
@@ -276,8 +369,17 @@ fn place(
     }
 }
 
+/// The height of a bar, which is in the middle of its line.
+fn tall(shape: Shape, height: Pixels) -> Pixels {
+    if shape.height > 0. {
+        px(shape.height).min(height)
+    } else {
+        height
+    }
+}
+
 impl Workbench {
-    pub(super) fn cursor_shape(
+    pub(in crate::workbench) fn cursor_shape(
         &self,
         path: Option<&Path>,
         language: &str,
@@ -291,13 +393,23 @@ impl Workbench {
                 .or_else(|| option("editor.cursorStyle"))
                 .unwrap_or_default()
         };
+        let size = |key| {
+            let value = self.settings.at(path, key, language).as_f64();
+            value.map_or(0., |size| size.clamp(0., 100.) as f32)
+        };
         Shape {
             style,
-            width: self
+            width: size("editor.cursorWidth"),
+            height: size("editor.cursorHeight"),
+            glide: match self
                 .settings
-                .at(path, "editor.cursorWidth", language)
-                .as_f64()
-                .map_or(0., |width| width.clamp(0., 100.) as f32),
+                .at(path, "editor.cursorSmoothCaretAnimation", language)
+                .as_str()
+            {
+                Some("on") => Glide::Always,
+                Some("explicit") => Glide::Moved,
+                _ => Glide::Never,
+            },
         }
     }
 }
@@ -321,6 +433,22 @@ mod tests {
         ] {
             assert_eq!(shown(elapsed), visible, "{elapsed}");
         }
+    }
+
+    #[test]
+    fn cursors_glide_to_a_new_place_unless_the_text_changed() {
+        let id = |id| gpui::EntityId::from(id);
+        let at = |x: f32| vec![Bounds::new(point(px(x), px(0.)), size(px(1.), px(20.)))];
+        let trips = Trips::default();
+        let follow = |editor: u64, length, glide, x| trips.follow(id(editor), length, glide, at(x));
+        assert_eq!(follow(1, 5, Glide::Moved, 0.), (at(0.), false));
+        let (places, moving) = follow(1, 5, Glide::Moved, 100.);
+        assert!(moving && places[0].left() < px(50.));
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert_eq!(follow(1, 5, Glide::Moved, 100.), (at(100.), false));
+        assert_eq!(follow(1, 6, Glide::Moved, 200.), (at(200.), false));
+        assert!(follow(1, 7, Glide::Always, 300.).1);
+        assert_eq!(follow(2, 7, Glide::Always, 0.), (at(0.), false));
     }
 
     #[test]

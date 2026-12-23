@@ -286,6 +286,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = quick_access_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_LINES_PROBE").is_some() {
+        let launch = lines_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_SCROLLING_PROBE").is_some() {
         let launch = scrolling_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1301,6 +1305,8 @@ mod history_probe;
 mod inset_probe;
 #[path = "smoke/layout.rs"]
 mod layout_probe;
+#[path = "smoke/lines.rs"]
+mod lines_probe;
 #[path = "smoke/minimap.rs"]
 mod minimap_probe;
 #[path = "smoke/multi_highlight.rs"]
@@ -1808,6 +1814,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_QUICK_ACCESS_PROBE").is_some() {
         quick_access_probe::exercise(&view, handle, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_LINES_PROBE").is_some() {
+        lines_probe::exercise(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_SCROLLING_PROBE").is_some() {

@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.356.0
+
+Choose what an editor shows behind your code and beside it. Mark the current line in the text, beside it or not at all. Keep space for more line numbers, hide the number of an empty last line, and remove the column for breakpoints. The [guide to lines, numbers and cursor](docs/line-display.md) lists all settings.
+
+Arrows to fold code can stay visible or disappear. Folded lines have a background, and dots at their end open them. Imports can fold when you open a file.
+
+Unused code is now faded, and outdated names are struck out. JavaScript and TypeScript files do this without an extension. Problems are also marked in the other half of a split editor, in separate windows, and in languages that come from an extension. In those languages, colors no longer move to the wrong letters behind folded code.
+
+The cursor uses the color of your theme, can glide to its new place and can be shorter than its line. Separate windows and notebook cells follow the cursor settings, too.
+
+On Windows, saving a file no longer fails because another program is reading it at that moment. It tries again for up to a second.
+
 ## 0.355.0
 
 Set how fast editors, lists and terminals scroll. Hold Alt to scroll five times as fast, or turn on smooth scrolling. A trackpad now scrolls editors in one direction at a time. The [scrolling guide](docs/scrolling.md) lists all settings.

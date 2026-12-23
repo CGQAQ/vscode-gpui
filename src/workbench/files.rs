@@ -392,7 +392,7 @@ impl Workbench {
         let indent = indent_defaults.resolve(&text);
         let editor = cx.new(|cx| {
             EditorState::new(window, cx)
-                .language(document::grammar(lang))
+                .language(document::highlighter(lang))
                 .indent_guides(false)
                 .soft_wrap(self.wrap)
                 .tab_size(indent.editor())
@@ -400,8 +400,9 @@ impl Workbench {
         });
         self.attach_language(&editor, cx);
         self.attach_layers(&editor, cx);
+        let icons = self.settings.has_icon_column(path.as_deref(), lang);
         let debug_lines = editor.update(cx, |state, cx| {
-            state.create_line_decorations_collection(self.debug.markers(path.as_deref()), cx)
+            state.create_line_decorations_collection(self.debug.markers(path.as_deref(), icons), cx)
         });
         // InputEditsEvent contains an ordered edit batch, including every
         // mirrored occurrence, before the ordinary Change event.
@@ -790,12 +791,13 @@ impl Workbench {
                 host.send(json!({"type":"close","path":old}));
             }
             doc.path = Some(path.clone());
+            let icons = self.settings.has_icon_column(Some(&path), doc.language());
             doc.debug_lines
-                .set_provider(self.debug.markers(Some(&path)), cx);
+                .set_provider(self.debug.markers(Some(&path), icons), cx);
             doc.title = name(&path);
             doc.mode = None;
             doc.configure_editor(&self.settings, None, cx);
-            let lang = document::grammar(doc.language()).to_owned();
+            let lang = document::highlighter(doc.language()).to_owned();
             doc.editor.update(cx, |s, cx| s.set_highlighter(lang, cx));
         }
         doc.saved = saved;

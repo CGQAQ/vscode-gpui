@@ -161,7 +161,7 @@ impl Workbench {
                 .unwrap_or("plaintext");
             self.channels.editor = Some(cx.new(|cx| {
                 let mut state = EditorState::new(window, cx)
-                    .language(document::grammar(language).to_owned())
+                    .language(document::highlighter(language).to_owned())
                     .soft_wrap(true)
                     .line_number(false)
                     .default_value(content);

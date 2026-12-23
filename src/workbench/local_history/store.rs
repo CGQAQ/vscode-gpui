@@ -440,7 +440,7 @@ impl Store {
         ensure!(data.len() <= MAX_INDEX, "Local history index is full");
         let mut file = NamedTempFile::new_in(&self.dir)?;
         file.write_all(&data)?;
-        file.persist(self.dir.join("entries.json"))?;
+        document::replace(file, &self.dir.join("entries.json"))?;
         Ok(())
     }
 
@@ -543,7 +543,7 @@ impl Store {
         );
         let stamp = Stamp::new(&output.as_file().metadata()?);
         if review.exists() {
-            output.persist(path)?;
+            document::replace(output, path)?;
         } else {
             output.persist_noclobber(path)?;
         }

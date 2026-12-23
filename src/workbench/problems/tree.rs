@@ -247,6 +247,7 @@ mod tests {
         ]
         .into_iter()
         .map(|(path, severity, message, line)| Problem {
+            tags: Vec::new(),
             path: path.into(),
             line,
             character: 0,

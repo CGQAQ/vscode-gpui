@@ -1,13 +1,9 @@
 //! Shared presentation for local and provider-backed text editors.
 use super::*;
 use document::LineNumbers;
-use gpui::{TextAlign, TextStyle, canvas, point};
-use gpui_kit::{
-    base::input::EditorLineNumberRenderer,
-    component::{
-        Sizable,
-        input::{self, RopeExt},
-    },
+use gpui_kit::component::{
+    Sizable,
+    input::{self, RopeExt},
 };
 
 pub(super) const GAP: f32 = 10.;
@@ -64,25 +60,10 @@ impl Workbench {
             local.is_none() || self.settings.at(path, "editor.folding", language) != false;
         let colors = theme::palette(cx);
         let owner = cx.weak_entity();
-        let gutter = GutterStyle::default()
-            .with_gap(px(GAP))
-            .with_line_number_color(rgb(colors.line_number).into())
-            .with_active_line_number_color(rgb(colors.text).into());
-        // Disabling GPUI's entire number lane would also disable breakpoint hit
-        // targets. Hide just the digits and collapse their reservation for Off.
-        let built_in = if mode == LineNumbers::On {
-            gutter.clone()
-        } else {
-            let hidden = GutterStyle::default()
-                .with_gap(px(GAP))
-                .with_line_number_color(gpui::Hsla::transparent_black())
-                .with_active_line_number_color(gpui::Hsla::transparent_black());
-            if mode == LineNumbers::Off {
-                hidden.with_line_number_font_size(px(1.))
-            } else {
-                hidden
-            }
-        };
+        let mut lines = self.settings.lines(path, language, readonly);
+        lines.numbers = mode;
+        lines.folding = folding;
+        let count = state.read(cx).text().lines_len();
         let editor = Editor::new(state)
             .readonly(readonly)
             .context_menu(move |menu, _, cx| {
@@ -100,7 +81,7 @@ impl Workbench {
             .font(letters.font.clone())
             .text_size(letters.size)
             .line_height(px(metrics.height))
-            .gutter_style(built_in);
+            .gutter_style(lines::gutter(&lines, count, letters.size));
         let target = state.entity_id();
         let review = self.comment_gutter(state, cx);
         let chosen = match local {
@@ -138,7 +119,7 @@ impl Workbench {
             .relative()
             .size_full()
             .when(review.is_some(), |s| s.pl(px(comment_gutter::WIDTH)))
-            .children(cursor_layer::hide_native(state, cursor))
+            .child(lines::under(state, lines, !cursor.is_native()))
             .child(
                 div()
                     .relative()
@@ -153,6 +134,7 @@ impl Workbench {
                     .child(editor),
             )
             .child(self.motion.area(self.settings.editor_wheel(path, language)))
+            .child(lines::over(state, lines, letters.clone()))
             .children(self.typing_layer(state, cx))
             .children(review)
             .children(self.comment_layer(state, cx))
@@ -170,6 +152,7 @@ impl Workbench {
                 cursor,
                 &letters,
                 &self.cursor_blink,
+                &self.cursor_trips,
             ));
         let zooms = self.settings.at(path, "editor.mouseWheelZoom", language) == true;
         let content = content.children(zooms.then(|| {
@@ -178,77 +161,8 @@ impl Workbench {
                 let _ = owner.update(cx, |app, cx| app.zoom_editors(steps, cx));
             })
         }));
-        let sticky = self.sticky_layer(state, mode, &letters, folding, cx);
-        if matches!(mode, LineNumbers::On | LineNumbers::Off) {
-            return content.children(sticky);
-        }
-        // The passive layer follows editor layout. Buffer bounds account for
-        // wrapped lines, hidden folds, code lenses, scrolling and ghost text.
-        let state = state.clone();
-        content
-            .child(
-                canvas(
-                    move |_, window, cx| {
-                        let mut labels = Vec::new();
-                        let editor = state.read(cx);
-                        let (Some(rows), Some(height), Some(offset)) = (
-                            editor.visible_row_range(),
-                            editor.line_height(),
-                            editor.text_origin_offset(),
-                        ) else {
-                            return labels;
-                        };
-                        let viewport = editor.input_bounds();
-                        let last = editor.text().lines_len();
-                        let caret = editor.cursor_position().line as usize + 1;
-                        let style = TextStyle {
-                            font_family: letters.font.family.clone(),
-                            font_features: letters.font.features.clone(),
-                            font_fallbacks: letters.font.fallbacks.clone(),
-                            font_weight: letters.font.weight,
-                            font_size: letters.size.into(),
-                            ..Default::default()
-                        };
-                        let digits = (last.max(1).ilog10() as usize + 1).clamp(3, 9);
-                        let (width, gap) = gutter.measure_line_numbers(digits, &style, window);
-                        let right = viewport.left() + offset
-                            - gap
-                            - px(if folding { FOLD_COLUMN } else { 0. });
-                        for index in guide_layer::visible_rows(editor, rows) {
-                            let line = index + 1;
-                            let Some(number) = label_for(mode, line, caret, last) else {
-                                continue;
-                            };
-                            let Some(bounds) = editor.row_bounds(index) else {
-                                continue;
-                            };
-                            if bounds.top() >= viewport.bottom()
-                                || bounds.top() + height <= viewport.top()
-                            {
-                                continue;
-                            }
-                            let active = line == caret;
-                            let text = gutter.shape_line_number(number, active, &style, window, cx);
-                            let x = if active && mode == LineNumbers::Relative {
-                                right - width
-                            } else {
-                                right - text.width
-                            };
-                            labels.push((text, point(x, bounds.top()), height));
-                        }
-                        labels
-                    },
-                    |_, labels, window, cx| {
-                        for (text, origin, height) in labels {
-                            let _ = text.paint(origin, height, TextAlign::Left, None, window, cx);
-                        }
-                    },
-                )
-                .absolute()
-                .inset_0()
-                .size_full(),
-            )
-            .children(sticky)
+        let sticky = self.sticky_layer(state, &letters, lines, cx);
+        content.children(sticky)
     }
 }
 

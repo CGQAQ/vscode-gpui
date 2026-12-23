@@ -36,6 +36,11 @@ impl State {
         Some((link.window, link.input.clone()))
     }
 
+    /// The editor in the separate window.
+    pub(super) fn live_input(&self) -> Option<&Entity<EditorState>> {
+        self.live.as_ref().map(|link| &link.input)
+    }
+
     pub(super) fn source_of(&self, input: &Entity<EditorState>) -> Option<&Entity<EditorState>> {
         let link = self.live.as_ref()?;
         (link.input == *input).then_some(&link.source)
@@ -374,6 +379,7 @@ impl Workbench {
                     _composition: composition,
                     _source_composition: source_composition,
                 });
+                app.sync_diagnostics(cx);
                 app.send(json!({"type":"windowState","focused":w.is_window_active() || active}));
                 app.keep_preview(ix, cx);
                 if app.active == ix {

@@ -342,6 +342,7 @@ impl Workbench {
         self.contributed_themes.clear();
         self.refresh_color_themes(None, cx);
         self.problems.clear();
+        self.quiet_problems.clear();
         self.refresh_problems();
         self.comments = Default::default();
         if self.bottom == Bottom::Comments {
@@ -839,6 +840,8 @@ impl Workbench {
             Event::LanguageStatus { revision, items } => self.language_status.replace(revision, items),
             Event::Status(entry) => self.update_status(*entry),
             Event::Diagnostics { items } => {
+                let (quiet, items) = items.into_iter().partition(host::Problem::is_quiet);
+                self.quiet_problems = quiet;
                 if self.problems != items {
                     self.problems = items;
                     self.refresh_problems();

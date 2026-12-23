@@ -119,7 +119,7 @@ pub fn change(dir: &Path, change: impl FnOnce(&mut Stored)) -> Result<Stored> {
     state.commands.truncate(MOST_COMMANDS);
     let mut file = tempfile::NamedTempFile::new_in(dir)?;
     serde_json::to_writer(file.as_file_mut(), &state)?;
-    file.persist(dir.join(FILE))?;
+    crate::document::replace(file, &dir.join(FILE))?;
     Ok(state)
 }
 

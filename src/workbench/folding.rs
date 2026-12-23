@@ -2,13 +2,15 @@
 //! replace its syntax candidates for a specific document version.
 use super::*;
 use gpui_kit::component::input::{FoldRange, RopeExt};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 #[derive(Default)]
 pub(super) struct Folding {
     providers: bool,
     sequence: u64,
     visible: Vec<Session>,
+    /// Editors whose imports were folded once.
+    imports: HashSet<gpui::EntityId>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -102,6 +104,31 @@ impl Ranges {
             }
         }
         result
+    }
+
+    /// Imports to fold, except those with a cursor inside.
+    fn imports(&self, state: &EditorState) -> Vec<usize> {
+        let carets = state
+            .selections()
+            .iter()
+            .map(|(range, reversed)| {
+                let caret = if *reversed { range.start } else { range.end };
+                state.text().offset_to_point(caret).row
+            })
+            .collect::<Vec<_>>();
+        self.folds
+            .iter()
+            .filter(|fold| {
+                self.kinds
+                    .get(&fold.start_line)
+                    .is_some_and(|kind| kind == "imports")
+            })
+            .filter(|fold| {
+                let hidden = fold.start_line + 1..fold.end_line;
+                !carets.iter().any(|row| hidden.contains(row))
+            })
+            .map(|fold| fold.start_line)
+            .collect()
     }
 
     fn apply(&self, state: &mut EditorState, cx: &mut Context<EditorState>) {
@@ -304,6 +331,23 @@ impl Workbench {
             let count = doc.editor.read(cx).text().lines_len();
             session.ranges = Some(Ranges::from_host(items, count, session.options.limit));
             session.enforce(cx);
+            let wanted = self.settings.at(
+                doc.path.as_deref(),
+                "editor.foldingImportsByDefault",
+                doc.language(),
+            );
+            if wanted == true && !self.folding.imports.contains(&doc.editor.entity_id()) {
+                let ranges = session.ranges.as_ref().unwrap();
+                let imports = ranges.imports(doc.editor.read(cx));
+                if !imports.is_empty() {
+                    self.folding.imports.insert(doc.editor.entity_id());
+                    doc.editor.update(cx, |state, cx| {
+                        for line in imports {
+                            state.set_folded(line, true, cx);
+                        }
+                    });
+                }
+            }
         }
         if let Some((command, selection)) = session.queued.take()
             && ix == self.active

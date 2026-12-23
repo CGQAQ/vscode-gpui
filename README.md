@@ -768,6 +768,10 @@ When you scroll through a long block, the editor keeps the enclosing declaration
 
 **View: Toggle Editor Sticky Scroll** changes `editor.stickyScroll.enabled`. Local files use document symbols first, then folding ranges and indentation. You can set `editor.stickyScroll.defaultModel` to `foldingProviderModel` or `indentationModel` to start with a different source. Untitled and provider text editors use the available folding ranges or indentation. The default limit is five lines. Set `editor.stickyScroll.maxLineCount` from 1 to 20, subject to a quarter of the visible editor height. Set `editor.stickyScroll.scrollWithEditor` to false to keep the left edge fixed during horizontal scrolling.
 
+## Choose what editors show beside your code
+
+An editor frames the current line and shows arrows to fold code when you move the mouse beside the text. The [guide to lines, numbers and cursor](docs/line-display.md) shows how to change both, keep space for line numbers, fold imports when a file opens, animate the cursor, and choose how problems and unused code look.
+
 ## Choose how editors scroll
 
 Hold Alt while you turn the mouse wheel to scroll faster. The [scrolling guide](docs/scrolling.md) shows how to change the speed, animate scrolling, keep lines visible around the cursor, and set up scroll bars. Lists and terminals have their own speed.

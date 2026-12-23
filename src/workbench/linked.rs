@@ -158,7 +158,7 @@ impl Workbench {
         let position = Position::capture(self.tabs[source].editor().unwrap().read(cx));
         let editor = cx.new(|cx| {
             let mut state = EditorState::new(w, cx)
-                .language(document::grammar(doc.language()))
+                .language(document::highlighter(doc.language()))
                 .indent_guides(false)
                 .soft_wrap(self.wrap)
                 .tab_size(doc.indent.editor())
@@ -211,6 +211,7 @@ impl Workbench {
             indent: doc.indent,
             _selection: subscription,
         })));
+        self.sync_diagnostics(cx);
         ix
     }
 
@@ -241,7 +242,7 @@ impl Workbench {
             if view.language != doc.language() || view.indent != doc.indent {
                 view.editor.update(cx, |state, cx| {
                     if view.language != doc.language() {
-                        state.set_highlighter(document::grammar(doc.language()).to_owned(), cx);
+                        state.set_highlighter(document::highlighter(doc.language()).to_owned(), cx);
                     }
                     state.set_tab_size(doc.indent.editor(), cx);
                 });

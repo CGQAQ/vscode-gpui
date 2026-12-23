@@ -11,6 +11,8 @@ const toggles = new Set([
   'editor.insertSpaces', 'editor.detectIndentation', 'editor.comments.insertSpace',
   'editor.comments.ignoreEmptyLines', 'editor.scrollBeyondLastLine', 'editor.smoothScrolling', 'editor.scrollPredominantAxis',
   'editor.scrollbar.scrollByPage', 'editor.scrollbar.ignoreHorizontalScrollbarInContentHeight', 'editor.overviewRulerBorder',
+  'editor.renderLineHighlightOnlyWhenFocus', 'editor.glyphMargin', 'editor.foldingHighlight', 'editor.foldingImportsByDefault',
+  'editor.unfoldOnClickAfterEndOfLine', 'editor.showUnused', 'editor.showDeprecated',
   'editor.hideCursorInOverviewRuler', 'workbench.list.smoothScrolling', 'terminal.integrated.smoothScrolling', 'editor.mouseWheelZoom', 'terminal.integrated.mouseWheelZoom',
   'terminal.integrated.fontLigatures.enabled', 'editor.guides.indentation', 'editor.guides.highlightActiveBracketPair',
   'editor.bracketPairColorization.enabled', 'editor.bracketPairColorization.independentColorPoolPerBracketType',
@@ -66,6 +68,7 @@ const toggles = new Set([
   'outline.showTypeParameters',
 ]);
 const ranges = new Map([
+  ['editor.lineNumbersMinChars', [1, 300]], ['editor.cursorHeight', [0, 100]],
   ['editor.cursorSurroundingLines', [0, 1000]], ['editor.padding.top', [0, 1000]], ['editor.padding.bottom', [0, 1000]],
   ['editor.scrollbar.verticalScrollbarSize', [0, 1000]], ['editor.scrollbar.horizontalScrollbarSize', [0, 1000]],
   ...['editor', 'workbench.list', 'terminal.integrated'].flatMap(group => [
@@ -140,6 +143,9 @@ const variants = new Map([
   ['search.collapseResults', ['auto', 'alwaysCollapse', 'alwaysExpand']],
   ['search.actionsPosition', ['auto', 'right']],
   ['explorer.confirmUndo', ['verbose', 'default', 'light']],
+  ['editor.renderLineHighlight', ['none', 'gutter', 'line', 'all']], ['editor.renderFinalNewline', ['on', 'off', 'dimmed']],
+  ['editor.showFoldingControls', ['always', 'never', 'mouseover']], ['editor.cursorSmoothCaretAnimation', ['off', 'explicit', 'on']],
+  ['editor.renderValidationDecorations', ['editable', 'on', 'off']],
   ['editor.cursorSurroundingLinesStyle', ['default', 'all']],
   ['editor.scrollbar.vertical', ['auto', 'visible', 'hidden']], ['editor.scrollbar.horizontal', ['auto', 'visible', 'hidden']],
   ['workbench.list.defaultFindMode', ['highlight', 'filter']],

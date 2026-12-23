@@ -13,6 +13,7 @@ mod hierarchy_view;
 mod hints;
 mod inline_toolbar;
 pub(super) mod language_status;
+pub(super) mod lines;
 pub(super) mod menu_bar;
 mod open_editors_view;
 mod outline_view;

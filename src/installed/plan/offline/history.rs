@@ -205,7 +205,7 @@ impl History {
                     .context("Cannot save prior VSIX")?;
                 written.push(path);
             }
-            index.persist(cache.join("index.json"))?;
+            crate::document::replace(index, &cache.join("index.json"))?;
             Ok(())
         })();
         if save.is_err() {

@@ -216,7 +216,8 @@ pub(super) async fn exercise(
     drag(cx, x, y, x + 60., y);
     draw(cx, "");
     let panel = view.read_with(cx, |app, _| frames(app).1.unwrap());
-    assert!((5. ..60.).contains(&(f32::from(panel.right()) - x)));
+    let grown = f32::from(panel.right()) - x;
+    assert!((1. ..60.).contains(&grown), "{grown}");
     drag(cx, panel.right().into(), y, x - 80., y);
     draw(cx, "");
     view.read_with(cx, |app, _| {

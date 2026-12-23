@@ -194,7 +194,7 @@ impl Workbench {
     ) -> Cell {
         let editor = cx.new(|cx| {
             EditorState::new(window, cx)
-                .language(data.language.clone())
+                .language(document::highlighter(&data.language).to_owned())
                 .line_number(false)
                 .soft_wrap(data.markup)
                 .default_value(data.text)

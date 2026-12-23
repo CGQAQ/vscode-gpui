@@ -45,7 +45,7 @@ pub fn change(dir: &Path, before: &Disabled, id: &str, enabled: bool) -> Result<
             "Too many disabled extensions"
         );
         tmp.as_file().sync_all()?;
-        tmp.persist(dir.join(FILE))
+        crate::document::replace(tmp, &dir.join(FILE))
             .context("Cannot save extension preferences")?;
     }
     Ok(next)

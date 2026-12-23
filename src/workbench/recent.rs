@@ -117,7 +117,7 @@ fn update(dir: &Path, entry: Option<&Entry>) -> Result<Vec<Entry>> {
         file.as_file().metadata()?.len() <= MAX_BYTES,
         "Recent list is too large"
     );
-    file.persist(dir.join("recent.json"))?;
+    crate::document::replace(file, &dir.join("recent.json"))?;
     Ok(entries)
 }
 

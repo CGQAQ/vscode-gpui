@@ -146,11 +146,20 @@ function project(root, diagnostics) {
     for (const [file, doc] of open) {
       const issues = service.getSyntacticDiagnostics(file);
       const results = issues.length ? issues : service.getSemanticDiagnostics(file);
-      changes.push([doc.uri, results.slice(0, 500).map(issue => {
+      // The editor fades unused code and strikes out what is outdated.
+      const quiet = issues.length ? [] : service.getSuggestionDiagnostics(file)
+        .filter(issue => issue.reportsUnnecessary || issue.reportsDeprecated);
+      changes.push([doc.uri, [...results.slice(0, 500), ...quiet.slice(0, 500)].map(issue => {
         const range = spanRange(doc, { start: issue.start ?? 0, length: issue.length ?? 0 });
         const message = ts.flattenDiagnosticMessageText(issue.messageText, '\n');
-        const diagnostic = new v.Diagnostic(range, message, issue.category === ts.DiagnosticCategory.Error
-          ? v.DiagnosticSeverity.Error : v.DiagnosticSeverity.Warning);
+        const { Error, Suggestion } = ts.DiagnosticCategory;
+        const severity = issue.category === Error ? v.DiagnosticSeverity.Error
+          : issue.category === Suggestion ? v.DiagnosticSeverity.Hint : v.DiagnosticSeverity.Warning;
+        const diagnostic = new v.Diagnostic(range, message, severity);
+        diagnostic.tags = [
+          ...issue.reportsUnnecessary ? [v.DiagnosticTag.Unnecessary] : [],
+          ...issue.reportsDeprecated ? [v.DiagnosticTag.Deprecated] : [],
+        ];
         diagnostic.source = 'ts';
         diagnostic.code = issue.code;
         return diagnostic;

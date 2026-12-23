@@ -6,12 +6,19 @@ pub(crate) mod snippets;
 
 use anyhow::{Context as _, Result, ensure};
 use gpui::{App, Entity, SharedString, Subscription};
-use gpui_kit::component::input::{EditorState, Rope, RopeExt};
+use gpui_kit::component::{
+    highlighter::{GrammarConfig, LanguageRegistry},
+    input::{EditorState, Rope, RopeExt},
+};
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::BTreeSet,
     fs,
     io::{Read, Write},
     path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+    thread,
+    time::{Duration, Instant},
 };
 
 // Numeric values are the Code - OSS RenderLineNumbersType wire format.
@@ -452,6 +459,28 @@ pub fn unlock(path: &Path) -> Result<()> {
     Ok(fs::set_permissions(path, perms)?)
 }
 
+/// Give a finished file its final place. Windows refuses this while another
+/// program has the old file open, which usually lasts for a moment only.
+pub fn replace(mut file: tempfile::NamedTempFile, path: &Path) -> std::io::Result<()> {
+    // Access denied, and files that are shared with others or locked by them.
+    let is_busy = |code| cfg!(windows) && matches!(code, Some(5 | 32 | 33));
+    let until = Instant::now() + Duration::from_secs(1);
+    loop {
+        match file.persist(path) {
+            Ok(_) => return Ok(()),
+            Err(failed)
+                if is_busy(failed.error.raw_os_error())
+                    && path.is_file()
+                    && Instant::now() < until =>
+            {
+                file = failed.file;
+                thread::sleep(Duration::from_millis(10));
+            }
+            Err(failed) => return Err(failed.error),
+        }
+    }
+}
+
 pub fn save_with_format(
     path: &Path,
     text: &str,
@@ -479,7 +508,7 @@ pub fn save_with_format(
         {
             return Err(Conflict.into());
         }
-        file.persist(path)?;
+        replace(file, path)?;
     } else {
         file.persist_noclobber(path)?;
     }
@@ -509,6 +538,25 @@ pub fn language(path: &Path) -> &'static str {
         .unwrap_or("plaintext")
 }
 
+/// The name to give an editor for this language. The component leaves out
+/// problems and mixes up colors behind folds in editors without a parser. With
+/// one that fails, it uses a highlighter that has nothing to parse instead.
+pub fn highlighter(lang: &str) -> &str {
+    static ADDED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+    let name = grammar(lang);
+    let registry = LanguageRegistry::singleton();
+    let has_grammar = registry
+        .language(name)
+        .is_some_and(|config| config.has_grammar());
+    // The component itself falls back to `text`.
+    if !has_grammar && name != "text" && ADDED.lock().unwrap().insert(name.to_owned()) {
+        registry.register(name, &GrammarConfig::plain(name.to_owned()));
+        let fail = || Err(anyhow::anyhow!("there is no grammar"));
+        registry.register_parser_factory(name, Arc::new(fail));
+    }
+    name
+}
+
 pub fn grammar(lang: &str) -> &str {
     match lang {
         "typescriptreact" => "tsx",
@@ -523,6 +571,46 @@ pub fn grammar(lang: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_can_be_replaced_after_another_program_has_read_it() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("open.txt");
+        fs::write(&path, "before")?;
+        let reader = fs::File::open(&path)?;
+        let mut file = tempfile::NamedTempFile::new_in(dir.path())?;
+        file.write_all(b"after")?;
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                thread::sleep(Duration::from_millis(100));
+                drop(reader);
+            });
+            replace(file, &path)
+        })?;
+        assert_eq!(fs::read_to_string(path)?, "after");
+        // A folder does not become free, so do not wait for it.
+        let start = Instant::now();
+        assert!(replace(tempfile::NamedTempFile::new_in(dir.path())?, dir.path()).is_err());
+        assert!(start.elapsed() < Duration::from_millis(900));
+        Ok(())
+    }
+
+    #[test]
+    fn languages_without_a_grammar_get_a_plain_highlighter() {
+        assert_eq!(highlighter("typescriptreact"), "tsx");
+        assert_eq!(highlighter("a-language"), "a-language");
+        let config = LanguageRegistry::singleton()
+            .language("a-language")
+            .unwrap();
+        assert!(!config.has_grammar());
+        assert!(
+            LanguageRegistry::singleton()
+                .language("tsx")
+                .unwrap()
+                .has_grammar()
+        );
+    }
+
     #[test]
     fn stylesheet_languages_keep_distinct_ids_and_share_syntax_highlighting() {
         for (file, id) in [

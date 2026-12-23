@@ -207,7 +207,7 @@ impl Workbench {
             }
             if draft.is_some() && doc.language != language_id {
                 doc.language = language_id;
-                let grammar = document::grammar(&doc.language).to_owned();
+                let grammar = document::highlighter(&doc.language).to_owned();
                 doc.editor
                     .update(cx, |s, cx| s.set_highlighter(grammar, cx));
             }
@@ -246,7 +246,7 @@ impl Workbench {
             let mut history = document::EolHistory::default();
             let editor = cx.new(|cx| {
                 let mut state = EditorState::new(window, cx)
-                    .language(document::grammar(&language_id))
+                    .language(document::highlighter(&language_id))
                     .indent_guides(false)
                     .soft_wrap(self.wrap)
                     .tab_size(self.settings.tab_size(None, &language_id))
@@ -310,9 +310,13 @@ impl Workbench {
                     }
                 },
             );
+            let icons = self.settings.has_icon_column(None, &language_id);
             let debug_lines = debug_session.as_ref().map(|_| {
                 editor.update(cx, |state, cx| {
-                    state.create_line_decorations_collection(self.debug.source_markers(&uri), cx)
+                    state.create_line_decorations_collection(
+                        self.debug.source_markers(&uri, icons),
+                        cx,
+                    )
                 })
             });
             self.tabs.push(Tab::Virtual(Box::new(ProviderTab {

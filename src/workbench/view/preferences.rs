@@ -1186,6 +1186,78 @@ const SETTINGS: &[Setting] = &[
         values: &["false", "true"],
     },
     Setting {
+        key: "editor.renderLineHighlight",
+        title: "Editor · Render Line Highlight",
+        help: "Mark the line of the cursor in the text (line), beside it (gutter), or both (all).",
+        values: &["line", "all", "gutter", "none"],
+    },
+    Setting {
+        key: "editor.renderLineHighlightOnlyWhenFocus",
+        title: "Editor · Render Line Highlight Only When Focus",
+        help: "Mark that line only in the editor you are typing in.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "editor.renderFinalNewline",
+        title: "Editor · Render Final Newline",
+        help: "Show, hide or dim the number of an empty last line.",
+        values: &["on", "off", "dimmed"],
+    },
+    Setting {
+        key: "editor.glyphMargin",
+        title: "Editor · Glyph Margin",
+        help: "Keep a column for breakpoints beside the line numbers.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "editor.showFoldingControls",
+        title: "Editor · Show Folding Controls",
+        help: "Show the arrows that fold code when the mouse is beside the text, always, or never.",
+        values: &["mouseover", "always", "never"],
+    },
+    Setting {
+        key: "editor.foldingHighlight",
+        title: "Editor · Folding Highlight",
+        help: "Give folded code another background.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "editor.foldingImportsByDefault",
+        title: "Editor · Folding Imports By Default",
+        help: "Fold the imports when you open a file. Its language extension must report them.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "editor.unfoldOnClickAfterEndOfLine",
+        title: "Editor · Unfold On Click After End Of Line",
+        help: "Unfold code with a click behind the end of its line.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "editor.cursorSmoothCaretAnimation",
+        title: "Editor · Cursor Smooth Caret Animation",
+        help: "Glide the cursor to its new place. Choose explicit to leave out typing.",
+        values: &["off", "explicit", "on"],
+    },
+    Setting {
+        key: "editor.renderValidationDecorations",
+        title: "Editor · Render Validation Decorations",
+        help: "Underline problems. Editable leaves out files that you cannot change.",
+        values: &["editable", "on", "off"],
+    },
+    Setting {
+        key: "editor.showUnused",
+        title: "Editor · Show Unused",
+        help: "Fade code that is not used.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "editor.showDeprecated",
+        title: "Editor · Show Deprecated",
+        help: "Strike out names that should not be used any more.",
+        values: &["true", "false"],
+    },
+    Setting {
         key: "editor.scrollBeyondLastLine",
         title: "Editor · Scroll Beyond Last Line",
         help: "Let the last line move up to the top of the editor.",
@@ -1755,6 +1827,7 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
         .chain(terminals::profiles::preferences())
         .chain(fonts::preferences())
         .chain(scrolling::preferences())
+        .chain(lines::preferences())
 }
 
 #[test]

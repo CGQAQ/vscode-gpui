@@ -390,7 +390,14 @@ export async function setup(workspace, roots, report) {
     'scrollbar.scrollByPage': false, 'scrollbar.ignoreHorizontalScrollbarInContentHeight': false,
     overviewRulerBorder: true, hideCursorInOverviewRuler: false,
   };
-  for (const [key, value] of Object.entries(scrolling)) defaults['editor.' + key] = value;
+  const lines = {
+    renderLineHighlight: 'line', renderLineHighlightOnlyWhenFocus: false, lineNumbersMinChars: 5,
+    renderFinalNewline: process.platform === 'linux' ? 'dimmed' : 'on', glyphMargin: true,
+    showFoldingControls: 'mouseover', foldingHighlight: true, foldingImportsByDefault: false,
+    unfoldOnClickAfterEndOfLine: false, cursorHeight: 0, cursorSmoothCaretAnimation: 'off',
+    renderValidationDecorations: 'editable', showUnused: true, showDeprecated: true,
+  };
+  for (const [key, value] of Object.entries({ ...scrolling, ...lines })) defaults['editor.' + key] = value;
   for (const group of ['workbench.list.', 'terminal.integrated.']) {
     Object.assign(defaults, {
       [group + 'mouseWheelScrollSensitivity']: 1, [group + 'fastScrollSensitivity']: 5, [group + 'smoothScrolling']: false,
@@ -465,7 +472,7 @@ export async function setup(workspace, roots, report) {
   const resourceKeys = new Set([
     ...Object.keys(saving), ...Object.keys(outline).filter(key => /^outline\.(show|collapse)/.test(key)),
     ...Object.keys(minimap).map(key => 'editor.minimap.' + key),
-    ...Object.keys({ ...typing, ...cursor, ...suggesting, ...brackets, ...fonts, ...scrolling }).map(key => 'editor.' + key),
+    ...Object.keys({ ...typing, ...cursor, ...suggesting, ...brackets, ...fonts, ...scrolling, ...lines }).map(key => 'editor.' + key),
     'editor.stickyScroll.enabled', 'editor.stickyScroll.defaultModel',
     'editor.stickyScroll.maxLineCount', 'editor.stickyScroll.scrollWithEditor',
     'editor.fontSize', 'editor.lineHeight', 'editor.lineNumbers', 'editor.renderWhitespace', 'editor.rulers',

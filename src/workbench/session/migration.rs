@@ -52,18 +52,15 @@ impl SessionMove {
 
 impl Replacement {
     fn install(self) -> (Store, Result<()>) {
-        let mut result =
-            self.incoming.persist(&self.next.path).map(|_| ()).context(
-                "Could not install the new recovery file. The next checkpoint will retry.",
-            );
+        let mut result = crate::document::replace(self.incoming, &self.next.path)
+            .context("Could not install the new recovery file. The next checkpoint will retry.");
         if let Some((old, clean)) = self.outgoing {
             // Drain an in-flight write and suppress queued writes before the
             // old lock can be reacquired, including by this very window.
             let mut writer = old.writer.lock().expect("session write lock");
             writer.finished = true;
             if result.is_ok() {
-                result = clean.persist(&old.path)
-                    .map(|_| ())
+                result = crate::document::replace(clean, &old.path)
                     .context("Could not clear the previous recovery file. It may still contain older drafts.");
             }
             writer.lock.take();

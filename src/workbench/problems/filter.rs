@@ -185,6 +185,7 @@ mod tests {
         ]
         .into_iter()
         .map(|(name, severity, source, message)| Problem {
+            tags: Vec::new(),
             path: root.join(name),
             model_version_id: None,
             line: 0,

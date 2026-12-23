@@ -91,7 +91,7 @@ fn store(dir: &Path, section: Section, shown: bool) -> Result<Shown> {
     views.insert(section, shown);
     let mut file = tempfile::NamedTempFile::new_in(dir)?;
     serde_json::to_writer(file.as_file_mut(), &views)?;
-    file.persist(dir.join(FILE))?;
+    crate::document::replace(file, &dir.join(FILE))?;
     Ok(views)
 }
 

@@ -191,7 +191,7 @@ mod dpapi {
                     let mut file = tempfile::NamedTempFile::new_in(dir)?;
                     file.write_all(encrypted)?;
                     file.as_file().sync_all()?;
-                    file.persist(path)?;
+                    crate::document::replace(file, &path)?;
                     Ok(())
                 })?;
             }

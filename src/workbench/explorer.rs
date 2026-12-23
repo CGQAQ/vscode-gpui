@@ -945,7 +945,7 @@ impl Workbench {
                 doc.path = Some(target);
                 if changed_extension {
                     doc.mode = None;
-                    let grammar = document::grammar(doc.language()).to_owned();
+                    let grammar = document::highlighter(doc.language()).to_owned();
                     doc.editor
                         .update(cx, |state, cx| state.set_highlighter(grammar, cx));
                 }
@@ -991,7 +991,9 @@ impl Workbench {
         self.closed_editors.remap(old, new);
         self.quick.opened.remap(old, new);
         self.navigation.remap(old, new);
-        self.problems.retain(|p| !p.path.starts_with(old));
+        for problems in [&mut self.problems, &mut self.quiet_problems] {
+            problems.retain(|problem| !problem.path.starts_with(old));
+        }
         if self
             .debug
             .points
