@@ -147,6 +147,8 @@ pub(super) enum Row {
 pub(super) struct How {
     pub side: bool,
     pub keep: bool,
+    /// Look at the changes of a new name first.
+    pub preview: bool,
     /// The list stays open and has the keyboard.
     pub background: bool,
 }
@@ -156,6 +158,7 @@ impl How {
         Self {
             side: keys.alt,
             keep: keys.secondary(cx),
+            preview: keys.shift,
             background: false,
         }
     }

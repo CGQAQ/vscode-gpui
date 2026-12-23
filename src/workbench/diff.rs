@@ -249,6 +249,15 @@ impl DiffEditor {
         self.original == uri || self.modified == uri
     }
 
+    /// Scroll to where the comparison that this one replaces was.
+    pub(super) fn stay_at(&mut self, last: &Self) {
+        if let Some(state) = Rc::get_mut(&mut self.state) {
+            state.scroll = last.state.scroll.clone();
+            state.width.set(last.state.width.get());
+            state.options.set(last.state.options.get());
+        }
+    }
+
     /// Whether the automatic layout has one column at this width.
     fn narrow(&self) -> bool {
         f32::from(self.state.width.get()) <= self.state.options.get().breakpoint

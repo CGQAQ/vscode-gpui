@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.420.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.421.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.421** · [See what a refactoring will change](docs/refactoring.md) before any file changes.
 - [x] **0.420** · [See each color theme before you choose it](docs/themes.md), and choose which extension formats a file.
 - [x] **0.419** · [Wrap long lines](docs/line-display.md#long-lines) in every file or only in one language, and see colors in every language.
 - [x] **0.418** · [Long lines keep the colors of a file](docs/line-display.md#long-lines) in the languages of extensions.

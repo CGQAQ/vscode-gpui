@@ -72,6 +72,10 @@ impl Workbench {
                 ] {
                     views.push(view(title, group, Target::Bottom(bottom)));
                 }
+                if self.refactoring() {
+                    let target = Target::Bottom(Bottom::RefactorPreview);
+                    views.push(view("Refactor Preview", group, target));
+                }
             }
             for stack in layout.stacks(side) {
                 let name = self.stack_name(&stack);

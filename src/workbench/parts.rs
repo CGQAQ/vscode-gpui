@@ -328,9 +328,11 @@ impl Workbench {
                     Bottom::Comments | Bottom::Tasks => true,
                     Bottom::Debug => !self.repl.enabled(),
                     Bottom::Views => self.view_locations.panel.is_none(),
-                    Bottom::Problems | Bottom::Output | Bottom::Terminal | Bottom::TestResults => {
-                        false
-                    }
+                    Bottom::Problems
+                    | Bottom::Output
+                    | Bottom::Terminal
+                    | Bottom::TestResults
+                    | Bottom::RefactorPreview => false,
                 };
                 if silent {
                     w.focus(&self.parts.panel, cx);

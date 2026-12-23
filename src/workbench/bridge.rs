@@ -312,6 +312,7 @@ impl Workbench {
         self.extension_paste = Default::default();
         self.testing = Default::default();
         self.clear_results(window, cx);
+        self.drop_refactoring(window, cx);
         self.forget_test_filter();
         self.empty_views = Default::default();
         self.coverage.clear(cx);
@@ -988,6 +989,11 @@ impl Workbench {
                     self.message("warn", format!("Workspace edit failed. {error:#}"), cx);
                 }
             }
+            Event::RefactorPreview { request_id, files, edits } => {
+                let model = refactor::Model::new(edits, files);
+                self.preview_refactoring(request_id, model, window, cx);
+            }
+            Event::Refactored { paths } => self.close_refactored(&paths, window, cx),
             Event::WorkspaceEditSequence { request_id, target, steps } => {
                 let ok = self.workspace_edit_sequence(target, steps, window, cx);
                 self.reply(request_id, ok, Value::Null);

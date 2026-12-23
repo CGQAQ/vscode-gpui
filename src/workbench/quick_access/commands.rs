@@ -198,6 +198,7 @@ impl Workbench {
             || !self.merge_available(id)
             || !self.comparison_available(id)
             || !self.problem_command_listed(id)
+            || (refactor::handles(id) && !self.refactor_command_listed(id))
             || (saving::conflict::handles(id) && self.active_conflict().is_none())
             || output::hidden(id)
             || !self.task_command_listed(id)

@@ -3,7 +3,7 @@
 use super::*;
 use crate::workbench::replacement::{Action, Review};
 
-fn check(count: usize, total: usize, colors: theme::Palette) -> Div {
+pub(super) fn check(count: usize, total: usize, colors: theme::Palette) -> Div {
     row()
         .size(px(15.))
         .flex_shrink_0()

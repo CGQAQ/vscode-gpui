@@ -2,6 +2,7 @@ import { raceTimeout } from 'vs/base/common/async.js';
 import { applyResources, prepareExplorer } from './resource-edits.mjs';
 import { createDocumentLinks } from './document-links.mjs';
 import { createTransferEdits } from './transfer-edits.mjs';
+import { createRefactorPreview, wantsReview } from './refactor-preview.mjs';
 import { detectMode } from './modes.mjs';
 import { containingFolder } from './workspace.mjs';
 import { readFile, stat } from 'node:fs/promises';
@@ -820,9 +821,36 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     docs, virtual, diffDocuments, fromDisk, editTransaction, request, participant: () => saves.participant(),
   });
 
+  const refactorPreview = createRefactorPreview({ docs, virtual, folders, fromDisk, request, send });
+
+  // Files that a refactoring changed are saved, so that others see all of it.
+  // Tabs that only appeared because of it can go.
+  async function saveRefactored(edits, versions) {
+    if (documentSettings(configuration, {}).getValue('files.refactoring.autoSave') === false) return;
+    const uris = edits.map(e => URI.revive(e.resource ?? e.newResource ?? e.oldResource));
+    const paths = [...new Set(uris.filter(uri => uri.scheme === 'file').map(uri => uri.fsPath))];
+    if (paths.length < 2) return;
+    await Promise.all(paths.filter(path => docs.get(path)?.dirty).map(save));
+    const opened = paths.filter(path => !versions.has(path) && docs.has(path));
+    if (opened.length) send({ type: 'refactored', paths: opened });
+  }
+
+  // Resolves with null if the user looked at the changes and discarded them.
+  async function applyEdits(edits, versions = versionsOfDocuments(), guard, { preview, refactoring } = {}) {
+    if ((preview || wantsReview(edits)) && !saves.participant() && !edits.some(e => e.cellEdit)) {
+      edits = await refactorPreview.review(edits);
+      if (!edits) return null;
+      versions = versionsOfDocuments();
+      guard = undefined;
+      if (!await makeEdits(edits, versions, guard, true)) return false;
+    } else if (!await makeEdits(edits, versions, guard)) return false;
+    if (refactoring) await saveRefactored(edits, versions);
+    return true;
+  }
+
   // Keep all changes in editors. The native transaction validates these
   // versions and disk snapshots again before changing the first buffer.
-  async function applyEdits(edits, versions = versionsOfDocuments(), guard) {
+  async function makeEdits(edits, versions, guard, reviewed) {
     if (!edits.length) return true;
     // A comparison is not an unopened disk file. Reject even unversioned
     // text edits instead of applying stale coordinates to the disk contents.
@@ -831,7 +859,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     if (edits.some(e => e.oldResource || e.newResource || e.metadata?.needsConfirmation)) {
       if (saves.participant()) return false;
       try {
-        const context = resourceContext(versions);
+        const context = { ...resourceContext(versions), reviewed };
         if (guard) context.request = event => guard.current() ? request(event, guard.token) : { ok: false };
         return await applyResources(edits, context);
       } catch { return false; }
@@ -1072,7 +1100,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
           if ((undoStopBefore === false || undoStopAfter === false) && singleTextResource(edits)) {
             return applySequence([{ edit: { edits }, undoStopBefore, undoStopAfter }]);
           }
-          return applyEdits(edits);
+          return applyEdits(edits, undefined, undefined, { refactoring }).then(Boolean);
         },
         $tryApplyWorkspaceEditSequence: ({ value }) => applySequence(value),
       },

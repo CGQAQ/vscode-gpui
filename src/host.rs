@@ -5,6 +5,7 @@ pub mod notebook;
 pub mod power;
 mod queue;
 pub use queue::Sender;
+pub mod refactor;
 pub mod review_comments;
 pub mod scm;
 pub mod secrets;
@@ -848,6 +849,8 @@ pub struct RenameName {
 #[serde(default, rename_all = "camelCase")]
 pub struct PickOptions {
     pub rename_session: Option<u64>,
+    /// Another key shows what the choice would change.
+    pub preview: bool,
     pub prompt: Option<String>,
     pub selection: Option<[usize; 2]>,
     pub password: bool,
@@ -1493,6 +1496,15 @@ pub enum Event {
         request_id: u64,
         target: SequenceTarget,
         steps: Vec<EditStep>,
+    },
+    RefactorPreview {
+        request_id: u64,
+        files: Vec<refactor::Source>,
+        edits: Vec<refactor::Edit>,
+    },
+    /// The files of a refactoring are saved. These were not open before it.
+    Refactored {
+        paths: Vec<PathBuf>,
     },
     WorkspaceEdit {
         request_id: u64,

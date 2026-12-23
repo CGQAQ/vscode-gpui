@@ -77,6 +77,8 @@ enum List {
     Calls,
     Problems,
     Comments,
+    /// The changes of a refactoring.
+    Refactor,
     /// The list below a part of the breadcrumbs.
     Crumbs,
     /// The tree of an extension.
@@ -171,6 +173,8 @@ impl Workbench {
             && self.bottom == Bottom::Comments
         {
             Some(List::Comments)
+        } else if self.refactoring() && self.refactor_focused(w) {
+            Some(List::Refactor)
         } else if self.crumbs.list.is_some() && self.crumbs.focus.is_focused(w) {
             Some(List::Crumbs)
         } else {
@@ -245,6 +249,11 @@ impl Workbench {
                 });
                 (lines.collect(), list.position())
             }
+            List::Refactor => self.refactor.live.as_ref().map_or((vec![], None), |live| {
+                let lines = live.rows.iter();
+                let lines = lines.map(|row| line(live.depth(*row), live.is_open(*row)));
+                (lines.collect(), live.at())
+            }),
             List::Crumbs => self.crumbs.list.as_ref().map_or((vec![], None), |list| {
                 let lines = list.lines().into_iter();
                 (
@@ -273,6 +282,7 @@ impl Workbench {
             List::Calls => &self.hierarchy.as_ref()?.scroll,
             List::Problems => &self.problem_view.scroll,
             List::Comments => &self.comments.list_scroll,
+            List::Refactor => &self.refactor.scroll,
             List::Crumbs => &self.crumbs.list.as_ref()?.scroll,
             List::Tree(ix) => &self.trees[ix].1,
         })
@@ -301,6 +311,7 @@ impl Workbench {
                 let list = &mut self.comments.list;
                 list.selected = list.rows.get(row).map(Entry::pick);
             }
+            List::Refactor => self.go_in_refactoring(row),
             List::Crumbs => {
                 if let Some(list) = &mut self.crumbs.list {
                     list.select(row);
@@ -332,6 +343,11 @@ impl Workbench {
                         self.refresh_comment_list();
                     }
                 }
+                List::Refactor => {
+                    if let Some(live) = &mut self.refactor.live {
+                        live.turn(row);
+                    }
+                }
                 List::Crumbs => self.turn_crumb_row(row),
                 _ => {}
             }
@@ -356,7 +372,7 @@ impl Workbench {
                 self.outline_command(outline::COLLAPSE, w, cx);
                 return true;
             }
-            List::Search | List::Problems | List::Comments | List::Crumbs => {
+            List::Search | List::Problems | List::Comments | List::Crumbs | List::Refactor => {
                 self.close_lines(list, &lines, 0..lines.len());
             }
         }
@@ -406,6 +422,7 @@ impl Workbench {
             List::Calls => self.hierarchy_key(&event, w, cx),
             List::Problems => self.problem_key(&event.keystroke, w, cx),
             List::Comments => self.comment_list_key(&event.keystroke, w, cx),
+            List::Refactor => self.refactor_key(&event.keystroke, w, cx),
             List::Crumbs => self.crumb_list_key(&event, w, cx),
             List::Tree(_) => self.tree_key(&event, w, cx),
             List::Timeline => {

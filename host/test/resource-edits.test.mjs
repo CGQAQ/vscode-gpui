@@ -63,7 +63,10 @@ test('file collisions, missing files and out-of-root edits are decided before mu
     run(mode);
     assert.equal((await h.message()).resourceEdit, mode === 'ignore');
   }
-  for (const mode of ['confirm', 'delete', 'deleteMoved', 'overwrite']) {
+  run('confirm');
+  h.result(await h.next('refactorPreview'), null, false);
+  assert.equal((await h.message()).resourceEdit, false);
+  for (const mode of ['delete', 'deleteMoved', 'overwrite']) {
     run(mode);
     const prompt = await h.next('pick');
     assert.equal(prompt.items[0].label, 'Cancel');

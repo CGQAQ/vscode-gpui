@@ -43,6 +43,7 @@ mod problem_status;
 mod profile_page;
 mod quick_diff;
 mod quick_rows;
+mod refactor_view;
 mod repl;
 mod replace_review;
 mod search;
@@ -1998,6 +1999,9 @@ impl Workbench {
             .when_some(self.shown_stack(Side::Panel), |s, stack| {
                 s.child(self.stack_actions(&stack, Side::Panel, cx))
             })
+            .when(self.bottom == Bottom::RefactorPreview, |s| {
+                self.refactor_tools(s, cx)
+            })
             .when(self.bottom == Bottom::Terminal, |s| {
                 s.child(self.terminal_tabs(cx))
                     .when(self.panel_has_fixes(), |s| {
@@ -2068,6 +2072,7 @@ impl Workbench {
             Bottom::Comments => self.comments_panel(cx).into_any_element(),
             Bottom::Output => self.output_panel(cx).into_any_element(),
             Bottom::Problems => self.problems_panel(cx).into_any_element(),
+            Bottom::RefactorPreview => self.refactor_panel(cx).into_any_element(),
             Bottom::TestResults => self
                 .results_view(crate::workbench::test_results::Spot::Panel, cx)
                 .into_any_element(),

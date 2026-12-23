@@ -12,7 +12,7 @@ use view_locations::{Side, Stack};
 #[action(no_json)]
 pub(super) struct Activate(pub PanelTab);
 
-const TABS: [(Bottom, &str); 7] = [
+const TABS: [(Bottom, &str); 8] = [
     (Bottom::Problems, "Problems"),
     (Bottom::Output, "Output"),
     (Bottom::Debug, "Debug Console"),
@@ -20,6 +20,7 @@ const TABS: [(Bottom, &str); 7] = [
     (Bottom::Comments, "Comments"),
     (Bottom::Tasks, "Tasks"),
     (Bottom::TestResults, "Test Results"),
+    (Bottom::RefactorPreview, "Refactor Preview"),
 ];
 
 fn glyph(icons: &file_icons::ProductIcons, tab: Bottom) -> &[u8] {
@@ -32,6 +33,7 @@ fn glyph(icons: &file_icons::ProductIcons, tab: Bottom) -> &[u8] {
         Bottom::Tasks => ("tasks-view-icon", "checklist", '\u{eab3}'),
         Bottom::TestResults => ("test-results-icon", "checklist", '\u{eab3}'),
         Bottom::Views => ("", "window", '\u{eb7f}'),
+        Bottom::RefactorPreview => ("refactor-preview-view-icon", "lightbulb", '\u{ea61}'),
     };
     icons.get(view, icons.get(name, icons::drawn(glyph)))
 }
@@ -145,6 +147,7 @@ impl Workbench {
             _ if self.bottom == tab => true,
             Bottom::Comments => !self.comments.data.controllers.is_empty(),
             Bottom::TestResults => !self.results.runs.is_empty(),
+            Bottom::RefactorPreview => self.refactoring(),
             _ => true,
         }
     }
@@ -251,6 +254,7 @@ impl Workbench {
             Bottom::Terminal => self.active_terminal().is_some(),
             Bottom::Tasks => self.tasks.label().is_some(),
             Bottom::TestResults => !self.results.runs.is_empty(),
+            Bottom::RefactorPreview => self.refactoring(),
             Bottom::Problems | Bottom::Comments => false,
             Bottom::Views => (self.shown_stack(Side::Panel)).is_some_and(|s| self.stack_acts(&s)),
         };

@@ -146,13 +146,15 @@ export function createCodeActions({
     return { items, valid: valid.filter(byTitle) };
   }
 
-  async function apply({ action, handle }, current, versions) {
+  async function apply({ action, handle }, current, versions, preview) {
     const resolved = !action.edit && action.cacheId && resolvable.has(handle)
       ? await features.$resolveCodeAction(handle, action.cacheId, none) : {};
     if (!current()) return;
     const edit = resolved.edit ?? action.edit;
     const command = resolved.command ?? action.command;
-    if (edit && !await applyEdits(edit.edits, versions)) throw new Error('Could not apply this code action. Check for changes or unsupported edits.');
+    const applied = !edit?.edits.length || await applyEdits(edit.edits, versions, undefined, { preview, refactoring: true });
+    if (applied === null) return;
+    if (!applied) throw new Error('Could not apply this code action. Check for changes or unsupported edits.');
     if (command) await execute(command.id, command.arguments);
   }
 
@@ -182,15 +184,15 @@ export function createCodeActions({
         if (!shown.length) return inform(message);
         const rows = setting(doc, 'showHeaders') ? headings(shown) : shown;
         const { ok, value } = await request({
-          type: 'pick', title, placeholder: 'Select a code action',
+          type: 'pick', title, placeholder: 'Select a code action', options: { preview: true },
           items: rows.map(({ action, group }, handle) => ({
             handle, group, label: action.title.replace(/\r\n|\r|\n/g, ' '), description: action.disabled,
           })),
         });
-        if (!ok || !current() || !rows[value]) return;
-        const chosen = rows[value];
+        const chosen = rows[value?.preview ?? value];
+        if (!ok || !current() || !chosen) return;
         if (chosen.action.disabled) throw new Error(chosen.action.disabled);
-        await apply(chosen, current, versions);
+        await apply(chosen, current, versions, value.preview !== undefined);
       } finally {
         for (const { release } of results) release();
       }

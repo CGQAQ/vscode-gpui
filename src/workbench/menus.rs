@@ -252,6 +252,7 @@ impl Contributions {
                     || wb.peek_key(&event.keystroke, window, cx)
                     || wb.extension_key(&event.keystroke, window, cx)
                     || wb.problem_key(&event.keystroke, window, cx)
+                    || wb.refactor_key(&event.keystroke, window, cx)
                     || wb.output_key(&event.keystroke, window, cx)
                     || wb.comment_list_key(&event.keystroke, window, cx)
                     || wb.test_peek_key(&event.keystroke, window, cx)

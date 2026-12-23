@@ -29,7 +29,7 @@ const toggles = new Set([
   'editor.definitionLinkOpensInPeek', 'editor.stablePeek',
   'editor.codeActions.triggerOnFocusChange', 'files.autoSaveWorkspaceFilesOnly', 'files.autoSaveWhenNoErrors',
   'files.trimTrailingWhitespace', 'files.trimTrailingWhitespaceInRegexAndStrings', 'files.insertFinalNewline',
-  'files.trimFinalNewlines', 'files.readonlyFromPermissions',
+  'files.trimFinalNewlines', 'files.readonlyFromPermissions', 'files.refactoring.autoSave', 'editor.rename.enablePreview',
   'workbench.editor.centeredLayoutAutoResize', 'workbench.editor.centeredLayoutFixedWidth',
   'workbench.editor.closeEmptyGroups', 'workbench.editor.focusRecentEditorAfterClose',
   'workbench.editor.enablePreviewFromCodeNavigation', 'workbench.editor.revealIfOpen',

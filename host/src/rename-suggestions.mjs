@@ -2,13 +2,16 @@ import { raceCancellation } from 'vs/base/common/async.js';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { NewSymbolNameTag, NewSymbolNameTriggerKind } from 'vs/editor/common/languages.js';
 import { prepareLocation } from './provider-commands.mjs';
+import { wantsReview } from './refactor-preview.mjs';
+import { documentSettings } from './settings.mjs';
 
 const maxNames = 100;
+const hint = `Enter to Rename, ${process.platform === 'darwin' ? '⇧Enter' : 'Shift+Enter'} to Preview`;
 
 // F2 owns one prompt and one prepared range. Suggestions have shorter lives:
 // typing, asking again, or stopping generation must leave manual rename usable.
 export function createRenameSuggestions({
-  features, providers, prepareRename, renameEdits, applyEdits, request, send,
+  features, providers, prepareRename, renameEdits, applyEdits, request, send, configuration,
 }) {
   const registry = new Map();
   let live, sequence = 0;
@@ -86,17 +89,30 @@ export function createRenameSuggestions({
       state.original = location.text;
       state.range = location.range;
       state.handles = providers(registry, doc);
-      const options = state.handles.length ? { renameSession: state.session, busy: true } : undefined;
+      const preview = documentSettings(configuration, doc).getValue('editor.rename.enablePreview') !== false;
+      const options = {
+        ...state.handles.length && { renameSession: state.session, busy: true },
+        ...preview && { preview: true, prompt: hint },
+      };
       const prompt = request({
         type: 'pick', title: 'Rename Symbol', placeholder: 'New name', initialValue: location.text, options,
       }, token);
-      if (options) void collect(state, NewSymbolNameTriggerKind.Automatic, location.text);
-      const { ok, value } = await prompt;
+      if (state.handles.length) void collect(state, NewSymbolNameTriggerKind.Automatic, location.text);
+      const reply = await prompt, { ok } = reply;
+      const previewed = typeof reply.value?.preview === 'string';
+      const value = previewed ? reply.value.preview : reply.value;
       stop(state);
       state.handles = undefined;
       if (!ok || typeof value !== 'string' || !value.trim() || value === location.text || !state.current()) return;
       const result = await renameEdits(handles.slice(location.index), uri, pos, value, token);
-      if (state.current() && !await applyEdits(result.edits, versions, { current: state.current, token })) {
+      if (!state.current()) return;
+      const guard = { current: state.current, token };
+      // Looking at a preview moves away from the name, which ends nothing.
+      if (previewed || wantsReview(result.edits)) live = undefined;
+      const applied = await applyEdits(result.edits, versions, guard, {
+        preview: previewed, refactoring: true,
+      });
+      if (applied === false) {
         throw new Error('Could not apply this rename. Check for changes or unsupported edits.');
       }
     } catch (error) {

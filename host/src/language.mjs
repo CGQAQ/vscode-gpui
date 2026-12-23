@@ -72,7 +72,7 @@ export function createLanguage({
   const hovers = createHovers({ features, send });
   const rename = register('renameSymbol');
   const renameSuggestions = createRenameSuggestions({
-    features, providers, prepareRename, renameEdits, applyEdits, request, send,
+    features, providers, prepareRename, renameEdits, applyEdits, request, send, configuration,
   });
   const action = register('codeAction');
   const codeActions = createCodeActions({

@@ -115,6 +115,7 @@ pub use readonly::Reason as ReadonlyReason;
 pub(crate) use source_control::merge::key_context as merge_key_context;
 mod recent;
 mod reduced_motion;
+pub(crate) mod refactor;
 mod reload;
 pub(crate) mod reopen;
 mod repl;
@@ -695,6 +696,16 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     ("quickInput.hide", "Quick Input: Close", ""),
+    (
+        "acceptRenameInputWithPreview",
+        "Rename: Preview Changes",
+        "",
+    ),
+    (
+        "previewSelectedCodeAction",
+        "Code Actions: Preview Changes",
+        "",
+    ),
     (
         "quickInput.toggleCheckbox",
         "Quick Input: Toggle Check Box",
@@ -2014,6 +2025,25 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Problems: Copy Message of Related Information",
         "",
     ),
+    (refactor::APPLY, "Refactor Preview: Apply Refactoring", ""),
+    (
+        refactor::DISCARD,
+        "Refactor Preview: Discard Refactoring",
+        "",
+    ),
+    (refactor::TOGGLE, "Refactor Preview: Toggle Change", ""),
+    (
+        refactor::BY_FILE,
+        "Refactor Preview: Group Changes By File",
+        "",
+    ),
+    (
+        refactor::BY_TYPE,
+        "Refactor Preview: Group Changes By Type",
+        "",
+    ),
+    (refactor::GROUPING, "Refactor Preview: Toggle Grouping", ""),
+    (refactor::FOCUS, "View: Focus on Refactor Preview View", ""),
     ("workbench.panel.comments", "View: Show Comments", ""),
     (
         "workbench.action.addComment",
@@ -4475,6 +4505,7 @@ enum Bottom {
     TestResults,
     /// Views of extensions. `view_locations` knows which.
     Views,
+    RefactorPreview,
 }
 
 #[derive(Clone, Copy)]
@@ -4784,6 +4815,7 @@ pub struct Workbench {
     /// Unused and outdated code. The editor shows it, but no list does.
     quiet_problems: Vec<host::Problem>,
     problem_view: problems::Panel,
+    refactor: refactor::Refactor,
     results: test_results::Results,
     test_filter: test_filter::Filter,
     status: Vec<StatusItem>,
@@ -5027,6 +5059,7 @@ impl Workbench {
             problems: vec![],
             quiet_problems: vec![],
             problem_view: problems::Panel::new(window, cx),
+            refactor: refactor::Refactor::new(cx),
             results: test_results::Results::new(cx),
             test_filter: test_filter::Filter::new(window, cx),
             status: Default::default(),
@@ -5238,6 +5271,8 @@ impl Workbench {
             self.focus_comment_list(window, cx);
         } else if tab == Bottom::TestResults {
             window.focus(&self.results.focus, cx);
+        } else if tab == Bottom::RefactorPreview {
+            window.focus(&self.refactor.focus, cx);
         } else if tab == Bottom::Debug && self.repl.enabled() {
             window.focus(&self.repl.input.focus_handle(cx), cx);
         } else {
@@ -5581,6 +5616,7 @@ impl Workbench {
             | "output.lock" => self.output_command(cmd.0, window, cx),
             id if output::handles(id) => self.output_command(id, window, cx),
             id if problems::handles(id) => self.problem_command(id, window, cx),
+            id if refactor::handles(id) => self.refactor_command(id, window, cx),
             "workbench.panel.comments" => self.show_bottom(Bottom::Comments, window, cx),
             id if comment_threads::handles(id) => self.comment_command(id, false, window, cx),
             "workbench.action.addFileComment" => {

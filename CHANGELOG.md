@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.421.0
+
+**Refactor Preview** shows what a rename or another refactoring will change before any file changes. Type the new name and press **Shift+Enter**, or press **Ctrl+Enter** on an entry in the list of refactorings and fixes.
+
+Take the check off files or single changes to leave them out, and click a row to compare a file before and after. **Apply** makes the checked changes, **Discard** makes none.
+
+Extensions can ask you to confirm some of their changes. These now appear in the preview without a check, sorted by file or by type, instead of a question for all of them together.
+
+A refactoring that changes several files now saves them, and closes those that were not open before. Set `files.refactoring.autoSave` to `false` to keep them open and unsaved. `editor.rename.enablePreview` turns off **Shift+Enter** in a rename.
+
+The new guide to [rename and refactor](docs/refactoring.md) lists the keys and settings.
+
 ## 0.420.0
 
 Move through the list of color themes and the window shows each one after a moment. **Enter** keeps it and **Escape** goes back. Light, dark and high contrast themes have their own groups, and **Install Additional Color Themes...** searches Open VSX for more.

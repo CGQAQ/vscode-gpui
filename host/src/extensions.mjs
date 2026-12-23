@@ -606,6 +606,8 @@ export async function setup(workspace, roots, report) {
   };
   Object.assign(defaults, saving);
   defaults['files.participants.timeout'] = 5000;
+  defaults['files.refactoring.autoSave'] = true;
+  defaults['editor.rename.enablePreview'] = true;
   defaults['editor.codeActions.triggerOnFocusChange'] = false;
   const minimap = { enabled: true, side: 'right', size: 'proportional', showSlider: 'mouseover',
     renderCharacters: true, scale: 1, maxColumn: 120, autohide: 'none', showRegionSectionHeaders: true,

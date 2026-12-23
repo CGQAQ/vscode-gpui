@@ -11,7 +11,7 @@ const normalize = path => path.replace(/^[A-Z]:/, drive => drive.toLowerCase());
 // Simulate file identities in WorkspaceEdit order. Keep the original version
 // and bytes attached to the file, even across multiple renames. Only the
 // workbench commits the plan, after checking every snapshot again.
-async function planResources(edits, { docs, versions, active, folders, filePath, editTransaction, encodingAt }) {
+async function planResources(edits, { docs, versions, active, folders, filePath, editTransaction, encodingAt, reviewed }) {
   const files = new Map();
   const directories = new Set();
   const snapshots = [], operations = [], confirmations = new Set();
@@ -62,7 +62,8 @@ async function planResources(edits, { docs, versions, active, folders, filePath,
     if (file.directory) throw new Error('Cannot delete or replace a folder');
     if (file.dirty || file.change) throw new Error('Cannot discard edited text');
     const name = file.origin && file.origin !== path ? file.origin + ' (moved to ' + path + ')' : path;
-    confirmations.add(reason + ' ' + name);
+    // A preview already listed it.
+    if (!reviewed || reason !== 'Delete') confirmations.add(reason + ' ' + name);
     operations.push({ operation: 'delete', path, replaced: reason === 'Replace' });
     files.set(path, undefined);
   }

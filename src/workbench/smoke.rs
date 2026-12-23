@@ -551,6 +551,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = problem_views::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_REFACTOR_PREVIEW_PROBE").is_some() {
+        let launch = refactor_preview::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_OUTPUT_VIEWS_PROBE").is_some() {
         let launch = output_views::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
@@ -1640,6 +1644,8 @@ mod problems_probe;
 mod quick_access_probe;
 #[path = "smoke/quick_diff.rs"]
 mod quick_diff_probe;
+#[path = "smoke/refactor_preview.rs"]
+mod refactor_preview;
 #[path = "smoke/replacement.rs"]
 mod replacement_probe;
 #[path = "smoke/repositories.rs"]
@@ -2455,6 +2461,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_PROBLEM_VIEWS_PROBE").is_some() {
         problem_views::exercise(&view, cx, &root, draw, key, modified_click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_REFACTOR_PREVIEW_PROBE").is_some() {
+        refactor_preview::exercise(&view, cx, &root, draw, key, modified_click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_OUTPUT_VIEWS_PROBE").is_some() {
@@ -7754,7 +7764,7 @@ async fn exercise(
         key(cx, "ctrl-space");
         wait_for!(|app: &Workbench, _: &App| app.choices.len() == 2
             && app.choices[0].title == "manualName");
-        click(cx, 540., 94.);
+        click(cx, 540., 120.);
         wait_for!(|app: &Workbench, _: &App| renamed(app, "manualName"));
         assert_eq!(fs::read_to_string(&file).unwrap(), "abc");
         println!(
@@ -12315,6 +12325,10 @@ async fn exercise(
     draw(cx, "references");
     key(cx, "escape");
     view.read_with(cx, |app, _| assert!(app.peek.is_none()));
+    view.update(cx, |app, cx| {
+        app.write_preference(false, "files.refactoring.autoSave", json!(false), cx)
+            .unwrap();
+    });
     key(cx, "f2");
     wait_for!(
         |a: &Workbench, cx: &App| a.query.read(cx).value().as_ref() == "ABC" && a.picker.is_some()

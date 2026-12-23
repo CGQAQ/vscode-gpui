@@ -158,6 +158,7 @@ impl Workbench {
                     let view = self.side_view(Side::Panel);
                     return view.map(|view| self.view_title(view)).unwrap_or_default();
                 }
+                Bottom::RefactorPreview => "Refactor Preview",
             }
             .into();
         }

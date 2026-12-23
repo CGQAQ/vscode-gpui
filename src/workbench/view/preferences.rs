@@ -225,6 +225,18 @@ const SETTINGS: &[Setting] = &[
         values: &["5000", "0", "2000", "10000"],
     },
     Setting {
+        key: "files.refactoring.autoSave",
+        title: "Files · Refactoring Auto Save",
+        help: "Save the files that a rename or another refactoring changed, when there is more than one.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "editor.rename.enablePreview",
+        title: "Editor · Rename · Enable Preview",
+        help: "Look at the changes of a rename with Shift+Enter before they are made.",
+        values: &["true", "false"],
+    },
+    Setting {
         key: "files.exclude",
         title: "Files · Exclude",
         help: "Hide paths in Explorer and search. Use workspace-relative glob patterns and prefix exceptions with !.",

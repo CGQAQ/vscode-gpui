@@ -184,6 +184,8 @@ struct Snapshot {
     changes: source_control::changes::Memory,
     #[serde(default, skip_serializing_if = "problems::Memory::is_empty")]
     problems: problems::Memory,
+    #[serde(default)]
+    refactor_by_type: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     repository_order: Option<source_control::repositories::Order>,
     #[serde(default)]
@@ -661,9 +663,18 @@ impl Workbench {
                 .before
                 .map_or(self.bottom_visible, |before| before.bottom)
                 .then_some(self.bottom)
-                // Runs aren't kept, so that it would be empty. `view_locations`
-                // knows whether views of extensions were open.
-                .filter(|panel| !matches!(panel, Bottom::TestResults | Bottom::Views)),
+                .and_then(|panel| match panel {
+                    // Runs aren't kept, so that it would be empty.
+                    Bottom::TestResults => None,
+                    // `view_locations` knows whether these were open.
+                    Bottom::Views => None,
+                    Bottom::RefactorPreview => {
+                        let before = self.refactor.panel_before();
+                        before.filter(|panel| *panel != Bottom::Views)
+                    }
+                    _ => Some(panel),
+                }),
+            refactor_by_type: self.refactor.by_type,
             wrap: self.wrap,
         }
     }
@@ -755,6 +766,7 @@ impl Workbench {
         self.working_sets = state.working_sets;
         self.fill_message(w, cx);
         self.recall_problems(state.problems, w, cx);
+        self.refactor.by_type = state.refactor_by_type;
         self.recall_output(state.output, w, cx);
         self.sidebar_visible = state.sidebar;
         self.centered = state.centered;
@@ -1404,6 +1416,7 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
             assert!(app.snapshot_session(false).zen);
             assert!(app.snapshot_session(false).sidebar);
         }
+        app.refactor.by_type = true;
         app.finish_session(false).unwrap();
         app.session.take();
     });
@@ -1413,6 +1426,7 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
     let missing = root.join("missing.txt");
     let second = cx.new(|cx| Workbench::new(launch(), w, cx));
     second.update(cx, |app, cx| {
+        assert!(app.refactor.by_type);
         if panel_test {
             assert_eq!(app.panel_position(), panel_position::Position::Left);
             assert!(app.panel_maximized());
@@ -1858,6 +1872,7 @@ mod tests {
             outline: Default::default(),
             changes: Default::default(),
             problems: Default::default(),
+            refactor_by_type: false,
             repository_order: None,
             output: Default::default(),
             graph: Default::default(),

@@ -137,6 +137,8 @@ export const probes = [
     'Verified file groups, collapse and expansion, filtered Problems, active-file updates, keyboard and mouse navigation, selection and scrolling across publications, versioned Quick Fixes and provider cleanup.'],
   ['editor', 'PROBLEM_VIEWS', 'smoke/problem_views.rs',
     'Verified problems as a tree and as a table, places, long messages, copies, selections, excluded files, sorting, the view of each window, revealing, F8 and the status bar.'],
+  ['editor', 'REFACTOR_PREVIEW', 'smoke/refactor_preview.rs',
+    'Verified the preview of renames and code actions, with checks, types, comparisons, questions, saved files and the panel afterwards.'],
   // explorer
   ['explorer', 'FILE_DECORATIONS', 'smoke.rs',
     'Verified Explorer, parent folder and editor tab decoration requests, refresh and disposal.'],

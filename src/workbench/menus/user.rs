@@ -302,6 +302,7 @@ impl Keys {
                 .chain(wb.part_context(window, cx))
                 .chain(wb.search_context(window, cx))
                 .chain(wb.problem_context(window, cx))
+                .chain(wb.refactor_context())
                 .chain(wb.output_context(window, cx))
                 .chain(wb.task_context())
                 .chain(wb.comparison_context())
@@ -366,7 +367,8 @@ impl Keys {
             debug_types: wb.debug.chosen_types(),
             debug_view: wb.debug.focused_view(window).or_else(|| {
                 let has = wb.repl.has_focus(window, cx);
-                has.then_some("workbench.panel.repl.view")
+                let console = has.then_some("workbench.panel.repl.view");
+                console.or_else(|| wb.refactor_focused(window).then_some("refactorPreview"))
             }),
             formatters: wb.formatters,
             several_profiles: wb.profiles.several(),

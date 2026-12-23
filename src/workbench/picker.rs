@@ -1183,21 +1183,30 @@ impl Workbench {
                 ..
             } => {
                 self.clear_masked_input(window, cx);
+                let previews = input.options.preview
+                    && match items.is_none() {
+                        true => how.preview,
+                        false => how.keep,
+                    };
+                let answer = |value: Value| match previews {
+                    true => json!({"preview":value}),
+                    false => value,
+                };
                 if input.options.rename_session.is_some() {
                     let name = self
                         .choices
                         .get(ix)
                         .map_or(query.as_ref(), |row| row.title.as_str());
-                    self.reply(request_id, true, json!(name));
+                    self.reply(request_id, true, answer(json!(name)));
                 } else if let Some(checked) = checked {
                     // An accepted empty list is different from dismissing the picker.
                     if !self.picked_logs(request_id, &checked, window, cx) {
                         self.reply(request_id, true, json!(checked));
                     }
                 } else if items.is_none() {
-                    self.reply(request_id, true, json!(query.as_ref()));
+                    self.reply(request_id, true, answer(json!(query.as_ref())));
                 } else {
-                    self.reply(request_id, item.is_some(), json!(item));
+                    self.reply(request_id, item.is_some(), answer(json!(item)));
                 }
             }
             Picker::Locations { targets, .. } => {

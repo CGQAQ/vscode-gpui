@@ -19,6 +19,7 @@ fn panel_name(tab: Bottom) -> Option<&'static str> {
         Bottom::Terminal => "terminal",
         Bottom::Comments => "workbench.panel.comments",
         Bottom::TestResults => "workbench.panel.testResults",
+        Bottom::RefactorPreview => "refactorPreview",
         Bottom::Tasks | Bottom::Views => return None,
     })
 }
