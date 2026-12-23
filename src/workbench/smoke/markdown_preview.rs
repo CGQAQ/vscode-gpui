@@ -83,17 +83,33 @@ impl Page<'_> {
 
     #[cfg(windows)]
     async fn click(&self, cx: &mut AsyncApp, element: &str, count: usize) {
+        self.press(cx, element, "left", count).await;
+    }
+
+    #[cfg(windows)]
+    async fn press(&self, cx: &mut AsyncApp, element: &str, button: &str, count: usize) {
         let place = format!(
-            "(() => {{ const at = {element}.getBoundingClientRect(); return [at.x + 4, at.y + at.height / 2]; }})()"
+            "(() => {{ const at = {element}.getBoundingClientRect(); return [at.x + Math.min(4, at.width / 2), at.y + at.height / 2]; }})()"
         );
         let place = self.ask(cx, &place).await;
         for clicks in 1..=count {
             for kind in ["mousePressed", "mouseReleased"] {
                 let event = json!({"type":kind,"x":place[0],"y":place[1],
-                    "button":"left","clickCount":clicks});
+                    "button":button,"clickCount":clicks});
                 self.devtools(cx, "Input.dispatchMouseEvent", event).await;
             }
         }
+    }
+
+    #[cfg(windows)]
+    async fn menu(&self, cx: &mut AsyncApp, element: &str) -> menus::Shown {
+        let view = self.view;
+        view.update(cx, |app, _| app.contributions.shown = None);
+        self.press(cx, element, "right", 1).await;
+        wait_until!(view, cx, |a: &Workbench, _: &App| {
+            a.contributions.shown.is_some()
+        });
+        view.update(cx, |app, _| app.contributions.shown.take().unwrap())
     }
 }
 
@@ -271,6 +287,51 @@ pub(super) async fn exercise(
         side.click(cx, link, 1).await;
         side.until(cx, "scrollY > 2000 && location.hash === ''")
             .await;
+
+        // The menu of the page has entries for what is under the pointer.
+        let choose = |cx: &mut AsyncApp, action: &menus::PageCommand| {
+            let action = action.clone();
+            view.downgrade()
+                .update_in(cx, |_, w, cx| w.dispatch_action(Box::new(action), cx))
+                .unwrap();
+        };
+        side.ask(cx, "scrollTo(0, 0)").await;
+        let (place, items) = side.menu(cx, "document.querySelector('h1')").await;
+        let titles: Vec<_> = items.iter().map(|(title, _)| title.as_str()).collect();
+        assert_eq!(titles, ["Cut", "Copy", "Paste"]);
+        let at = side.with(cx, |pane| pane.panel.origin());
+        assert!(at.x > px(100.) && place.x > at.x && place.y > at.y);
+        // Without a selection this doesn't reach the clipboard.
+        let listen = "getSelection().removeAllRanges(); addEventListener('copy', () => window.copies = true)";
+        side.ask(cx, listen).await;
+        assert_eq!(side.ask(cx, "getSelection().toString()").await, json!(""));
+        choose(cx, &items[1].1);
+        side.until(cx, "window.copies === true").await;
+
+        let stub = "navigator.clipboard.write = async ([item]) => {
+            window.copied = [item.types, (await item.getType('image/png')).size > 60];
+        }";
+        side.ask(cx, stub).await;
+        let picture = "document.querySelector('img[alt=dot]')";
+        let (_, items) = side.menu(cx, picture).await;
+        let titles: Vec<_> = items.iter().map(|(title, _)| title.as_str()).collect();
+        assert_eq!(titles, ["Copy Image", "Open Image"]);
+        choose(cx, &items[0].1);
+        side.until(
+            cx,
+            "JSON.stringify(window.copied) === '[[\"image/png\"],true]'",
+        )
+        .await;
+        let allowed = "navigator.permissions.query({ name: 'clipboard-write' }).then(p => window.writes = p.state)";
+        side.ask(cx, allowed).await;
+        side.until(cx, "window.writes === 'granted'").await;
+        let dot = root.join("dot.png");
+        choose(cx, &items[1].1);
+        wait_for!(|a: &Workbench, _: &App| a.image_index(&dot).is_some());
+        draw(cx, "markdown-preview-image");
+        assert!(view.read_with(cx, |app, _| app.toast.is_none()));
+        key(cx, "cmd-w");
+        wait_for!(|a: &Workbench, _: &App| a.image_index(&dot).is_none());
     }
 
     // The find widget of the page.

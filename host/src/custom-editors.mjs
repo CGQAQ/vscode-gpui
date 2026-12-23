@@ -255,7 +255,7 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
     if (!viewType || viewType === 'default') {
       const shown = { ...opts, position, background: opts?.inactive };
       if (opts?.selection && !opts.inactive) return await docs.showTextDocument(uri, shown) ?? path;
-      return docs.open(uri, true, shown);
+      return docs.open(uri, true, { ...shown, any: !viewType });
     }
     if (opening.has(path)) return;
     opening.add(path);

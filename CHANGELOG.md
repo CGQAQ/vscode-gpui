@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.439.0
+
+Right-click an image in a Markdown preview to copy or open it. On the front matter, the menu leads to the setting that shows or hides it.
+
+Webviews and custom editors have a context menu with **Cut**, **Copy** and **Paste** instead of the menu of the browser. Extensions can add commands for the element under the pointer with `webview/context` and `data-vscode-context`.
+
+Extensions can open files that aren't text. The editor says so and offers **Open Anyway**, where before there was only an error.
+
 ## 0.438.0
 
 Changed **images are compared side by side**: in Source Control, for commits in the Timeline, with Compare Selected, with `code-gpui --diff`, and when an extension opens a comparison.

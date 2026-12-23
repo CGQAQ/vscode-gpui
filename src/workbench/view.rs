@@ -2633,6 +2633,7 @@ impl Render for Workbench {
             )
             .on_action(cx.listener(Self::pane_action))
             .on_action(cx.listener(Self::explorer_action))
+            .on_action(cx.listener(Self::run_page_menu))
             .capture_any_mouse_down(cx.listener(|app, event: &MouseDownEvent, _, cx| {
                 app.hover_pressed(event.position, cx);
                 app.menu_alt_used();

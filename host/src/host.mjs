@@ -63,6 +63,7 @@ import { createDocuments, filePath } from './documents.mjs';
 import { createResourceLabels } from './resource-labels.mjs';
 import { transformPlaceholders } from './snippet-transforms.mjs';
 import { createSnippetFiles } from './snippet-files.mjs';
+import { createPageMenus } from './page-menus.mjs';
 import { createTimeline, timelineCommands } from './timeline.mjs';
 import { createTrees } from './trees.mjs';
 import { createCustomEditors } from './custom-editors.mjs';
@@ -240,6 +241,7 @@ const power = createPower({
 const openers = createUriOpeners({ ext, activate, request, configuration, ui, docs, execute, log });
 const editorInsets = createEditorInsets({ docs, ext, request, send, workspace: init.workspace, extensions: init.extensions.allExtensions });
 const reviews = createReviewComments({ ext, docs, menus, send, activate, log });
+const pageMenus = createPageMenus({ panels: ui.panels, menus, send, dispatch, execute });
 const timeline = createTimeline({ ext, send, activate, execute, dispatch, log, menus });
 const trees = createTrees({ ext, views, send, execute, dispatch, menus, activate, log, folders: init.workspace.folders });
 const terminals = createTerminals({
@@ -876,6 +878,7 @@ const events = {
     const open = (link, original) => openers.open(link, original, { allowContributedOpeners: true, clicked: true });
     dispatch(openWelcomeLink(href, execute, open));
   },
+  ...pageMenus,
   welcomeLink({ href }) { dispatch(openWelcomeLink(href, (id, args) => events.command({ id, args }), openers.open)); },
   treeAction(event) { dispatch(trees.act(event)); },
   panelFocus(event) {

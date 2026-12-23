@@ -3,7 +3,7 @@ use super::*;
 use gpui::{Focusable, IntoElement, NativeView, rgb};
 use percent_encoding::percent_decode_str;
 use std::{
-    cell::{OnceCell, RefCell},
+    cell::{Cell, OnceCell, RefCell},
     fs,
     path::Path,
     rc::{Rc, Weak},
@@ -22,6 +22,9 @@ use {std::ptr::NonNull, wry::WebViewExtMacOS};
 #[path = "find.rs"]
 mod find;
 pub use find::Search;
+#[allow(dead_code)] // The standalone example has no menus.
+#[path = "menu.rs"]
+mod menu;
 
 const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
 const MAX_BUFFER_BYTES: usize = 32 * 1024 * 1024;
@@ -67,6 +70,7 @@ pub struct Panel {
     page: Rc<RefCell<Page>>,
     scripts: bool,
     finder: find::Finder,
+    origin: Rc<Cell<gpui::Point<gpui::Pixels>>>,
     _theme: gpui::Subscription,
 }
 
@@ -326,6 +330,9 @@ impl Panel {
                             if let Some(theme) = &page.theme {
                                 pending.insert(0, theme.clone());
                             }
+                            if page.events.is_some() {
+                                pending.insert(0, menu::START.into());
+                            }
                             pending
                         };
                         for script in pending {
@@ -373,6 +380,7 @@ impl Panel {
             page,
             scripts: enable_scripts,
             finder: Default::default(),
+            origin: Default::default(),
         };
         panel.set_html(html)?;
         Ok(panel)
@@ -390,11 +398,10 @@ impl Panel {
 
     pub fn element(&self) -> AnyElement {
         #[cfg(target_os = "macos")]
-        {
-            self.native().clone().into_any_element()
-        }
+        let native = self.native().clone().into_any_element();
         #[cfg(windows)]
-        self.native.element(false)
+        let native = self.native.element(false);
+        self.placed(native)
     }
 
     #[cfg(windows)]

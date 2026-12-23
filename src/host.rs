@@ -1435,6 +1435,10 @@ pub enum Event {
         id: u64,
         items: Vec<MenuEntry>,
     },
+    PageMenu {
+        id: u64,
+        items: Vec<MenuEntry>,
+    },
     ScmValidation {
         handle: usize,
         revision: u64,
@@ -1685,6 +1689,9 @@ pub enum Event {
         placement: Placement,
         request_id: u64,
         path: PathBuf,
+        /// Files without text are welcome too.
+        #[serde(default)]
+        any: bool,
     },
     PreparedSave {
         path: PathBuf,

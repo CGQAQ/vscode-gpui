@@ -493,6 +493,8 @@ Custom text editors that support navigation can show the current heading above t
 
 Webview tabs and custom editors can display a product icon or an image from their extension. Light and dark variants follow the current theme. Changing the icon keeps the page running, even in a background tab.
 
+Right-click a webview or a custom editor to cut, copy or paste. Extensions can add commands for the element under the pointer with the `webview/context` menu and `data-vscode-context`. A page without scripts keeps the menu of the browser.
+
 In trusted workspaces, extensions that register a webview panel serializer can restore open panels. The session stores up to 16 panels with up to 1 MiB of JSON state each. Closing a panel removes it from the next backup. The extension rebuilds the page and sets its permissions when you reopen the workspace.
 
 In trusted workspaces, editable binary custom editors can also recover unsaved work if the extension supports backups. After 250 ms without another edit, Code GPUI asks the provider to back up the document. Wait for **Keep and Close** before closing or save the file. Reopen the same workspace with the same extension to restore the draft. If the original file changed on disk, saving the draft over it is blocked. Use **File → Save As…** to keep the edited bytes in a separate file. The new file opens in the same tab with the same provider. If the provider is unavailable, the recovery record stays in your profile.

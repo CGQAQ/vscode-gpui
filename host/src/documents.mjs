@@ -699,6 +699,8 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
       const event = { type: 'open', path };
       if (decode) event.encoding = encoding;
       if (preview !== undefined) event.preview = preview;
+      // Whoever only wants to see a file can get one that has no text.
+      if (options?.any) event.any = true;
       if (options?.background) {
         event.background = true;
       } else if (column !== undefined || options?.preserveFocus) {
@@ -710,6 +712,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
       const reply = await request(event);
       if (typeof reply.value === 'string') tabId = reply.value;
       const opened = docs.get(path);
+      if (reply.ok && !opened && options?.any) return { path };
       if (!reply.ok || !opened || (decode && (opened === existing || !matchesEncoding(encoding, opened.encoding)))) {
         throw new Error('Cannot open ' + path + (decode ? ' as ' + encoding : ''));
       }

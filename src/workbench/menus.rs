@@ -1,6 +1,7 @@
 //! Native commands and shortcuts contributed by Code - OSS extensions.
 mod explorer;
 mod notebook_toolbar;
+mod page;
 pub(super) mod pressed;
 mod scm;
 mod title;
@@ -13,6 +14,8 @@ use gpui::{App, FocusHandle, KeybindingKeystroke, Keystroke, OperatingSystem, Su
 use gpui_kit::component::{input, native_menu::NativeMenu};
 use host::{Binding, MenuEntry, Menus};
 pub(super) use notebook_toolbar::NotebookButton;
+#[cfg(feature = "smoke")]
+pub(super) use page::{PageCommand, Shown};
 pub(super) use scm::{ScmCommand, ScmTarget};
 use std::time::Instant;
 use terminals::skip::Bound;
@@ -138,6 +141,9 @@ pub(super) struct Contributions {
     pending: Option<Pending>,
     explorer: Option<ExplorerRequest>,
     tab: Option<TabRequest>,
+    page: Option<page::Request>,
+    #[cfg(feature = "smoke")]
+    pub(super) shown: Option<page::Shown>,
     sequence: u64,
     _interceptor: Subscription,
 }
@@ -287,6 +293,9 @@ impl Contributions {
             pending: None,
             explorer: None,
             tab: None,
+            page: None,
+            #[cfg(feature = "smoke")]
+            shown: None,
             sequence: 0,
             _interceptor: subscription,
         }

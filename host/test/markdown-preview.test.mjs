@@ -333,3 +333,33 @@ test('an editor can turn into its preview and back', async t => {
   h.result(request);
   await h.stop();
 });
+
+test('the menu of a page copies and opens images and leads to the setting for front matter', async t => {
+  const { h, edit } = await fixture(t, { files: { 'a b.png': '' } });
+  edit('images.md', '---\ntitle: Guide\n---\n\n![local](<a b.png>) ![web](https://example.com/b.png)');
+  h.command('markdown.showPreviewToSide');
+  const preview = await page(h);
+  assert.match(preview.body, /data-vscode-context='{&quot;webviewSection&quot;:&quot;frontMatter&quot;}'/);
+  h.send({ type: 'panelFocus', id: preview.id, editors: [null, preview.id] });
+  let id = 0;
+  const open = async context => {
+    h.send({ type: 'pageMenu', id: ++id, panel: preview.id, context });
+    return (await h.next('pageMenu')).items.map(item => item.title);
+  };
+  const run = command => h.send({ type: 'pageCommand', id, command });
+  const image = { id: 'image-1', preventDefaultContextMenuItems: true, resource: preview.settings.source };
+  assert.deepEqual(await open({ ...image, webviewSection: 'image', imageSource: 'https://example.com/b.png' }), ['Copy Image']);
+  run('_markdown.copyImage');
+  assert.equal((await posted(h, 'copyImage')).id, 'image-1');
+  assert.deepEqual(await open({ ...image, webviewSection: 'localImage', imageSource: 'a%20b.png' }), ['Copy Image', 'Open Image']);
+  run('_markdown.openImage');
+  const request = await h.next('open');
+  assert.equal(basename(request.path), 'a b.png');
+  // The window shows it as it can, but there is no document.
+  assert.equal(request.any, true);
+  h.result(request);
+  assert.deepEqual(await open({ webviewSection: 'frontMatter' }), ['Cut', 'Copy', 'Paste', 'Configure Frontmatter Visibility']);
+  run('_markdown.openFrontMatterSettings');
+  assert.equal((await h.next('nativeCommand')).arg, '@id:markdown.preview.frontMatter');
+  await h.stop();
+});

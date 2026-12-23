@@ -785,6 +785,7 @@ impl Workbench {
             }
             Event::TabMenu { id, items } => self.tab_reply(id, &items, window, cx),
             Event::ExplorerMenu { id, items } => self.explorer_reply(id, &items, window, cx),
+            Event::PageMenu { id, items } => self.page_menu_reply(id, &items, window, cx),
             Event::Menus(menus) => {
                 self.contributions.set(Some(menus), cx);
                 if matches!(self.picker, Some(Picker::Commands)) {
@@ -935,11 +936,15 @@ impl Workbench {
                 path, encoding,
                 request_id,
                 placement,
+                any,
             } => {
                 let opened = match encoding {
                     Some(id) => document::TextEncoding::parse(&id)
                         .filter(|format| self.open_encoded(&path, Some(format.encoding), placement, window, cx))
                         .and_then(|_| self.index(&workspace::canonicalize(&path).unwrap_or(path))),
+                    None if any && self.index(&path).is_none() => {
+                        self.open_file_as(&path, None, true, placement, window, cx)
+                    }
                     None => self.open_text_view(&path, placement, window, cx),
                 };
                 let id = opened.and_then(|ix| self.tabs.get(ix))

@@ -29,6 +29,12 @@ impl gpui::Global for WebTheme {}
 pub enum PageEvent {
     /// A click on a link that leads away from the page.
     Link { href: String },
+    /// A click for the context menu, and what the elements there say.
+    Menu {
+        x: f32,
+        y: f32,
+        context: serde_json::Map<String, Value>,
+    },
     /// Whether the page has the text that was looked for.
     #[serde(skip)]
     Found(bool),
@@ -47,6 +53,15 @@ pub use windows::{cleanup_profiles, display_scale, handle, zoom};
 #[cfg(any(target_os = "macos", windows))]
 #[allow(unused_imports)]
 pub use panel::{Panel, Search};
+
+/// What a menu does with the selection of a page.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[allow(dead_code)] // The standalone example has no menus.
+pub enum Clipboard {
+    Cut,
+    Copy,
+    Paste,
+}
 
 #[cfg(not(any(target_os = "macos", windows)))]
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -75,6 +90,14 @@ impl Panel {
     }
 
     pub fn end_search(&self, _: bool) -> Result<()> {
+        match *self {}
+    }
+
+    pub fn origin(&self) -> gpui::Point<gpui::Pixels> {
+        match *self {}
+    }
+
+    pub fn clipboard(&self, _: Clipboard) -> Result<()> {
         match *self {}
     }
 

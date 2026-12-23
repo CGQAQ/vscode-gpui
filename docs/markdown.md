@@ -22,6 +22,8 @@ A click on a link to a heading scrolls to it. A link to another Markdown file op
 
 Images load from the folders of the workspace. If a file is outside of every folder, its images load from its own folder.
 
+Right-click an image to choose **Copy Image** or **Open Image**. The menu elsewhere on the page has **Copy**. On the table with the front matter, it also leads to the setting that shows or hides the table.
+
 ## Security
 
 A Markdown file can come from anyone, so its page can't run scripts and loads only over secure connections. If something was blocked, the page says so. Click the message, or run **Change Preview Security Settings**, to choose another level for this workspace:

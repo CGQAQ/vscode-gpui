@@ -15,6 +15,8 @@
     }
     window.addEventListener("load", () => window.ipc.postMessage(documentURL), { once: true });
 
+    const page = event => window.ipc.postMessage("page:" + documentURL + "\n" + JSON.stringify(event));
+
     // As in Code - OSS: a link within the page scrolls to its place, and the
     // workbench decides about all others. The page itself never leaves.
     const links = event => event.composedPath().filter(node => node.tagName?.toLowerCase() === "a" && node.href);
@@ -34,13 +36,35 @@
             else if (name.toLowerCase() === "top") window.scrollTo(0, 0);
         } else {
             const href = link.href.baseVal || link.href;
-            window.ipc.postMessage("page:" + documentURL + "\n" + JSON.stringify({ type: "link", href }));
+            page({ type: "link", href });
         }
         event.preventDefault();
     });
     window.addEventListener("auxclick", event => {
         if (event.button === 1 && links(event).length) event.preventDefault();
     });
+
+    // The workbench shows the context menu, with the entries for what the
+    // elements around the pointer say about themselves. It calls this after
+    // the scripts of the page, which can handle the event before.
+    const menu = event => {
+        if (event.defaultPrevented) return;
+        event.preventDefault();
+        let context = {};
+        const next = element => element?.closest?.("[data-vscode-context]");
+        for (let element = next(event.target); element; element = next(element.parentElement)) {
+            try {
+                context = { ...JSON.parse(element.dataset.vscodeContext), ...context };
+            } catch (error) {
+                console.error("Error parsing 'data-vscode-context' as json", element, error);
+            }
+        }
+        page({ type: "menu", x: event.clientX, y: event.clientY, context });
+    };
+    Object.defineProperty(window, "__gpuiMenu", {
+        value: () => window.addEventListener("contextmenu", menu)
+    });
+
     const key = "vscode.webview.state";
     let acquired = false;
     let state;

@@ -263,6 +263,11 @@ export function createPanels({ ext, send, workspace, extensions = [], provided =
         : ['http', 'https', 'mailto'].includes(uri.scheme);
       return allowed ? uri : undefined;
     },
+    /** The id that conditions of menus know as `webviewId`. */
+    viewType(id) {
+      const panel = panels.get(id);
+      return panel?.viewId ?? panel?.viewType;
+    },
     restore, focused: () => focused, registered: viewId => providers.has(viewId),
     isViewFocused: () => !!panels.get(focused)?.viewId,
     activeEditor() {

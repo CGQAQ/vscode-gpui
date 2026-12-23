@@ -2,7 +2,7 @@
 //! that is a page.
 use super::*;
 use crate::webview::{PageEvent, Panel, Search};
-use gpui::{App, OperatingSystem};
+use gpui::{App, OperatingSystem, point, px};
 use gpui_kit::component::input::{InputEvent, InputState};
 
 pub(super) const FIND: &str = "editor.action.webvieweditor.showFind";
@@ -132,6 +132,9 @@ impl Workbench {
         match event {
             PageEvent::Link { href } => {
                 self.send(json!({"type":"webviewLink", "id":id, "href":href}));
+            }
+            PageEvent::Menu { x, y, context } => {
+                self.page_menu(id, point(px(x), px(y)), context, window, cx);
             }
             PageEvent::Found(found) => {
                 let Some(ix) = self.panel_index(id) else {

@@ -393,6 +393,7 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
       return refresh(undefined, reviewScope(controller, uri, thread, comment));
     },
     hasTimeline: menus.has('timeline/title') || menus.has('timeline/item/context'),
+    page: (values, own) => [...own, ...(menus.has('webview/context') ? refresh(undefined, { name: 'webview/context', values }) : [])].sort(compare),
     timeline: (name, values) => menus.has(name) ? refresh(undefined, { name, values }) : [],
     scm: (name, values) => menus.has(name) ? refresh(undefined, { name, values }) : [],
     changed() {
