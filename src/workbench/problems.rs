@@ -2,7 +2,7 @@
 //! projection can handle an open, copy or Quick Fix action.
 mod actions;
 mod copy;
-mod filter;
+pub(super) mod filter;
 pub(super) mod table;
 mod tree;
 mod walk;

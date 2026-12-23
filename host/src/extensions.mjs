@@ -610,6 +610,23 @@ export async function setup(workspace, roots, report) {
     'git.inputValidation': false, 'git.inputValidationLength': 72, 'git.inputValidationSubjectLength': 50,
     'git.discardUntrackedChangesToTrash': true,
   });
+  for (const name of ['positionHasError', 'positionHasWarning', 'lineHasError', 'lineHasWarning', 'lineHasFoldedArea',
+    'lineHasBreakpoint', 'terminalQuickFix', 'onDebugBreak', 'taskCompleted', 'taskFailed', 'terminalCommandFailed',
+    'terminalCommandSucceeded', 'terminalBell', 'notebookCellCompleted', 'notebookCellFailed', 'clear']) {
+    defaults['accessibility.signals.' + name] = { sound: 'auto', announcement: 'auto' };
+  }
+  for (const name of ['lineHasInlineSuggestion', 'diffLineInserted', 'diffLineDeleted', 'diffLineModified',
+    'codeActionTriggered', 'codeActionApplied']) {
+    defaults['accessibility.signals.' + name] = { sound: 'auto' };
+  }
+  defaults['accessibility.signals.progress'] = { sound: 'auto', announcement: 'off' };
+  for (const name of ['save', 'format']) defaults['accessibility.signals.' + name] = { sound: 'never', announcement: 'never' };
+  defaults['accessibility.signalOptions.volume'] = 70;
+  defaults['accessibility.signalOptions.debouncePositionChanges'] = false;
+  for (const [name, sound] of [['general', 400], ['errorAtPosition', 1000], ['warningAtPosition', 1000]]) {
+    defaults['accessibility.signalOptions.experimental.delays.' + name] = { sound, announcement: 3000 };
+  }
+  defaults['editor.accessibilitySupport'] = 'auto';
   defaults['editor.guides.indentation'] = true;
   defaults['editor.stickyScroll.enabled'] = true;
   defaults['editor.stickyScroll.defaultModel'] = 'outlineModel';

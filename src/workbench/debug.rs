@@ -532,9 +532,13 @@ impl Workbench {
                 if status != Status::Idle && !name.is_empty() {
                     self.debug.last_launch = Some(name.clone());
                 }
+                let breaks = status == Status::Paused && reason.as_deref() == Some("breakpoint");
                 self.debug.exception_stop = exception;
                 self.debug.status = status;
                 self.debug.reason = reason;
+                if breaks {
+                    self.signal(signals::Signal::DebugBreak, cx);
+                }
                 self.debug.name = name;
             }
             Update::FrameSupport {

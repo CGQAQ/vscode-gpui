@@ -484,8 +484,10 @@ impl Workbench {
             line: quick.mark.line,
             character: 0,
         };
+        let signal = signals::Signal::of_change(&quick.mark.old, &quick.mark.new);
         self.set_selection(ix, at, at, cx);
         self.focus_quick_host(w, cx);
+        self.signal(signal, cx);
     }
 
     /// Fill the comparison. It stays where it is while the text around it is

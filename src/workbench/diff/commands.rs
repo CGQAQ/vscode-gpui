@@ -3,7 +3,7 @@
 use super::*;
 use crate::{
     document,
-    workbench::{Cmd, Tab},
+    workbench::{Cmd, Tab, signals::Signal},
 };
 use gpui::Window;
 use gpui_kit::component::native_menu::NativeMenu;
@@ -284,7 +284,14 @@ impl Workbench {
             return self.message("error", error, cx);
         }
         match id {
-            NEXT | PREVIOUS => state.navigate(id == NEXT),
+            NEXT | PREVIOUS => {
+                state.navigate(id == NEXT);
+                let model = state.model();
+                if let Some(change) = model.changes.get(state.current.get()) {
+                    let (old, new) = change.ranges();
+                    self.signal(Signal::of_change(&old, &new), cx);
+                }
+            }
             COLLAPSE_ALL | SHOW_ALL => {
                 for region in &mut state.regions.borrow_mut().list {
                     if id == SHOW_ALL {

@@ -327,7 +327,10 @@ impl Workbench {
                 self.clear_masked_input(window, cx);
                 if let Some(live) = input.options.live {
                     self.quick_event(live, "hide", Value::Null);
-                } else if input.answer.is_none() && !output::is_pick(request_id) {
+                } else if input.answer.is_none()
+                    && !output::is_pick(request_id)
+                    && !signals::is_pick(request_id)
+                {
                     self.reply(request_id, false, Value::Null);
                 }
             }
@@ -1208,7 +1211,9 @@ impl Workbench {
                     self.reply(request_id, true, answer(json!(name)));
                 } else if let Some(checked) = checked {
                     // An accepted empty list is different from dismissing the picker.
-                    if !self.picked_logs(request_id, &checked, window, cx) {
+                    if !self.picked_logs(request_id, &checked, window, cx)
+                        && !self.picked_signals(request_id, &checked, cx)
+                    {
                         self.reply(request_id, true, json!(checked));
                     }
                 } else if items.is_none() {

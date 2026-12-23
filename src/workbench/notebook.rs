@@ -817,6 +817,7 @@ impl Workbench {
                         cell.output = output.into();
                         cell.update_previews(previews, &id, &book.budget, cx);
                     }
+                    let ended = cell.running && !running;
                     cell.running = running;
                     cell.success = success;
                     cell.order = order;
@@ -824,6 +825,12 @@ impl Workbench {
                         book.last_failed = Some(handle);
                     }
                     book.dirty |= dirty;
+                    let busy = book.cells.iter().any(|cell| cell.running);
+                    match success.filter(|_| ended) {
+                        Some(true) if !busy => self.signal(signals::Signal::CellCompleted, cx),
+                        Some(false) => self.signal(signals::Signal::CellFailed, cx),
+                        _ => {}
+                    }
                 }
             }
             Action::OutputData {
@@ -847,6 +854,8 @@ impl Workbench {
                 if book.saved(revision, clean) {
                     self.remove(ix, window, cx);
                 }
+                // Notebooks are never saved on their own.
+                self.signal_asked(signals::Signal::Save, true, cx);
                 self.refresh_git(cx);
             }
             Action::Failed { message } => {

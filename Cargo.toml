@@ -1,6 +1,6 @@
 [package]
 name = "code-gpui"
-version = "0.431.0"
+version = "0.432.0"
 edition = "2024"
 publish = false
 
@@ -66,6 +66,7 @@ winapi-util = "0.1"
 windows = { version = "0.61", features = [
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
+    "Win32_Media_Audio",
     "Win32_Security_Authorization",
     "Win32_Security_Cryptography",
     "Win32_Storage_FileSystem",

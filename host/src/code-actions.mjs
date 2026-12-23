@@ -147,6 +147,7 @@ export function createCodeActions({
   }
 
   async function apply({ action, handle }, current, versions, preview) {
+    send({ type: 'signal', name: 'codeActionTriggered' });
     const resolved = !action.edit && action.cacheId && resolvable.has(handle)
       ? await features.$resolveCodeAction(handle, action.cacheId, none) : {};
     if (!current()) return;
@@ -156,6 +157,7 @@ export function createCodeActions({
     if (applied === null) return;
     if (!applied) throw new Error('Could not apply this code action. Check for changes or unsupported edits.');
     if (command) await execute(command.id, command.arguments);
+    send({ type: 'signal', name: 'codeActionApplied' });
   }
 
   return {

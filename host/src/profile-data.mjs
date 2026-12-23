@@ -17,7 +17,7 @@ const toggles = new Set([
   'editor.find.findOnType', 'editor.find.cursorMoveOnType', 'editor.find.loop', 'editor.find.closeOnResult',
   'editor.find.addExtraSpaceOnTop', 'editor.find.globalFindClipboard',
   'editor.emptySelectionClipboard', 'editor.autoIndentOnPaste', 'editor.autoIndentOnPasteWithinString', 'editor.useTabStops',
-  'editor.stickyTabStops', 'editor.tabFocusMode', 'editor.trimAutoWhitespace', 'editor.trimWhitespaceOnDelete',
+  'accessibility.signalOptions.debouncePositionChanges', 'editor.stickyTabStops', 'editor.tabFocusMode', 'editor.trimAutoWhitespace', 'editor.trimWhitespaceOnDelete',
   'editor.linkedEditing', 'editor.renameOnType',
   'editor.renderControlCharacters', 'editor.wordWrapIndicator', 'editor.unicodeHighlight.ambiguousCharacters', 'editor.unicodeHighlight.invisibleCharacters',
   'editor.renderLineHighlightOnlyWhenFocus', 'editor.glyphMargin', 'editor.foldingHighlight', 'editor.foldingImportsByDefault',
@@ -124,7 +124,7 @@ const toggles = new Set([
   'breadcrumbs.showOperators', 'breadcrumbs.showTypeParameters',
 ]);
 const ranges = new Map([
-  ['editor.multiCursorLimit', [1, 100000]], ['editor.selectionHighlightMaxLength', [0, 2147483647]],
+  ['accessibility.signalOptions.volume', [0, 100]], ['editor.multiCursorLimit', [1, 100000]], ['editor.selectionHighlightMaxLength', [0, 2147483647]],
   ['editor.lineNumbersMinChars', [1, 300]], ['editor.cursorHeight', [0, 100]],
   ['editor.cursorSurroundingLines', [0, 1000]], ['editor.padding.top', [0, 1000]], ['editor.padding.bottom', [0, 1000]],
   ['editor.scrollbar.verticalScrollbarSize', [0, 1000]], ['editor.scrollbar.horizontalScrollbarSize', [0, 1000]],
@@ -172,6 +172,7 @@ const goingCommands = ['', ...['referenceSearch.trigger', 'goToReferences', 'pee
   'peekTypeDefinition', 'goToTypeDefinition', 'peekDeclaration', 'revealDeclaration', 'peekDefinition',
   'revealDefinitionAside', 'revealDefinition'].map(name => 'editor.action.' + name)];
 const variants = new Map([
+  ['editor.accessibilitySupport', ['auto', 'on', 'off']],
   ['editor.autoIndent', ['none', 'keep', 'brackets', 'advanced', 'full']],
   ['editor.autoClosingBrackets', closing], ['editor.autoClosingQuotes', closing], ['editor.autoClosingComments', closing],
   ['editor.autoClosingOvertype', ['always', 'auto', 'never']], ['editor.autoClosingDelete', ['always', 'auto', 'never']],

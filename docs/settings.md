@@ -14,7 +14,7 @@ A search covers all categories again and counts the matches in each one. Choose 
 | `@lang:rust` | Settings that Rust can have for itself |
 | `@ext:publisher.name` | Settings of one extension |
 | `@id:editor.tabSize` | One setting |
-| `@tag:accessibility` | Settings that matter for accessibility |
+| `@tag:accessibility` | Settings that matter for [accessibility](accessibility.md) |
 
 | Key | In the list | In the categories |
 | --- | --- | --- |

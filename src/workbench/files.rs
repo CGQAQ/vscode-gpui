@@ -716,6 +716,9 @@ impl Workbench {
         let conversion = crlf.is_some_and(|value| value != doc.crlf);
         doc.crlf ^= doc.eol_history.text_changed(&doc.text, &text, conversion);
         let is_replayed = tracked::is_replayed(&doc.editor, cx);
+        if self.active == ix {
+            self.signals.edited(is_replayed);
+        }
         doc.edits = tracked::take(&doc.editor, &doc.text, &text, cx);
         let spans = doc.edits.spans(&doc.text, &text);
         doc.marks.shift(&doc.edits);

@@ -144,6 +144,7 @@ impl Workbench {
         self.preview_choice(cx);
         self.preview_theme_row(cx);
         self.custom_symbol_preview(cx);
+        self.listed_signal();
         let Some(Picker::Extension {
             input,
             items: Some(_),

@@ -188,7 +188,16 @@ pub(super) async fn exercise(
     draw(cx, "settings-language");
     run(cx, "workbench.action.openAccessibilitySettings");
     assert_eq!(query(cx), "@tag:accessibility");
-    assert_eq!(keys(cx), ["window.zoomLevel", "window.zoomPerWindow"]);
+    let found = keys(cx);
+    let own = |key: &&String| !key.starts_with("accessibility.");
+    let others: Vec<_> = found.iter().filter(own).collect();
+    let expected = [
+        "editor.accessibilitySupport",
+        "window.zoomLevel",
+        "window.zoomPerWindow",
+    ];
+    assert_eq!(others, expected);
+    assert!(found.len() > 25, "{found:?}");
 
     // The entries of an object can be changed by commands.
     search(cx, "@id:files.exclude");

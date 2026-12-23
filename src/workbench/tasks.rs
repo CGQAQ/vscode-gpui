@@ -554,6 +554,23 @@ impl Workbench {
         }
         let reveal = matches!(event, TaskEvent::Reveal { .. });
         let ended = matches!(event, TaskEvent::Ended { .. });
+        if let TaskEvent::Ended {
+            code,
+            error,
+            cancelled: false,
+            ..
+        } = &event
+        {
+            let done = *code == Some(0) && error.is_none();
+            self.signal(
+                if done {
+                    signals::Signal::TaskCompleted
+                } else {
+                    signals::Signal::TaskFailed
+                },
+                cx,
+            );
+        }
         self.log_task(&event);
         self.tasks.update(event);
         if reveal {

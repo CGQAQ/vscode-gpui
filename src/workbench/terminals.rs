@@ -651,7 +651,11 @@ impl Workbench {
             }
             Action::QuickFixes { session } => {
                 if let Some(pane) = self.terminals.panes.get_mut(&key) {
+                    let new = session.is_some() && pane.fixes != session;
                     pane.fixes = session;
+                    if new {
+                        self.signal(signals::Signal::TerminalQuickFix, cx);
+                    }
                 }
             }
             Action::QuickFixInput { session, text, run } => {

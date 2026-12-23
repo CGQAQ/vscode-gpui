@@ -139,6 +139,7 @@ mod session;
 mod settings;
 mod shell_command;
 pub(crate) mod shifted;
+mod signals;
 mod signatures;
 mod smart_select;
 #[cfg(feature = "smoke")]
@@ -2995,6 +2996,17 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (finder::REPLACE_ALL, "Replace All Matches", ""),
     (finder::SELECT_ALL, "Select All Matches", ""),
     (
+        signals::TOGGLE_READER,
+        "Toggle Screen Reader Accessibility Mode",
+        if cfg!(target_os = "linux") {
+            "shift-alt-f4"
+        } else {
+            "shift-alt-f1"
+        },
+    ),
+    (signals::SOUNDS, "Help: List Signal Sounds", ""),
+    (signals::TEXTS, "Help: List Signal Announcements", ""),
+    (
         tab_focus::TOGGLE,
         "Toggle Tab Key Moves Focus",
         if cfg!(target_os = "macos") {
@@ -4886,6 +4898,7 @@ pub struct Workbench {
     unopened: unopened::State,
     navigation: navigation::Navigation,
     tab_focus: tab_focus::TabFocus,
+    signals: signals::Signals,
     finders: finder::Finders,
     goto: goto::Goto,
     peek: Option<peek::Peek>,
@@ -5138,6 +5151,7 @@ impl Workbench {
             unopened: Default::default(),
             navigation: Default::default(),
             tab_focus: Default::default(),
+            signals: Default::default(),
             finders: finder::Finders::new(cx),
             goto: Default::default(),
             peek: None,
@@ -5528,6 +5542,7 @@ impl Workbench {
         if self.chosen_command(cmd.0, window, cx) {
             return;
         }
+        self.signal_command(cmd.0, cx);
         match cmd.0 {
             id if saving::conflict::handles(id) => self.settle_conflict(id, None, window, cx),
             id if browsers::handles(id) => self.browser_command(id, window, cx),
@@ -5849,6 +5864,10 @@ impl Workbench {
             | "editor.action.fontZoomReset" => self.zoom_editor(cmd.0, cx),
             typing::OVERTYPE => self.toggle_overtype(cx),
             tab_focus::TOGGLE => self.toggle_tab_focus(cx),
+            signals::TOGGLE_READER => self.toggle_reader(cx),
+            signals::SOUNDS | signals::TEXTS => {
+                self.list_signals(cmd.0 == signals::SOUNDS, window, cx);
+            }
             id if id == "editor.action.toggleRenderWhitespace"
                 || id.starts_with("editor.action.renderWhitespace.") =>
             {

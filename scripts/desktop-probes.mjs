@@ -344,6 +344,8 @@ export const probes = [
     'Verified Tab that moves the focus out of editors, cells, separate windows and terminals, its setting, and Tab in a shell.'],
   ['editor', 'TEXTS', 'smoke/texts.rs',
     'Verified language features in new files and in files of a provided file system, with links, places, changes and problems across them.'],
+  ['editor', 'SIGNALS', 'smoke/signals.rs',
+    'Verified sounds and announcements for the cursor, saving, formatting, code actions, comparisons, terminals, notebooks, tasks, debugging and progress, their settings, delays and lists.'],
   ['editor', 'CONTROL_LETTERS', 'smoke/control_letters.rs',
     'Verified labels of control characters in files, a separate window and cells, while typing, with the setting, its command and a value for one language.'],
   ['editor', 'LINE_ENDS', 'smoke/line_ends.rs',

@@ -696,13 +696,14 @@ impl Workbench {
     }
 
     /// Keep what the shell told about for later sessions.
-    pub(super) fn keep_history(&self, term: &Entity<Terminal>, cx: &mut Context<Self>) {
+    pub(super) fn keep_history(&mut self, term: &Entity<Terminal>, cx: &mut Context<Self>) {
         let term = term.read(cx);
         let news = term.news();
         if news == Default::default() {
             return;
         }
         let shell = term.shell().name();
+        self.signal_ended(&news.codes, cx);
         let commands = news.commands.into_iter().map(|text| history::Entry {
             text,
             shell: shell.to_owned(),

@@ -55,6 +55,8 @@ pub(super) struct Marks {
 #[derive(Debug, Default, PartialEq)]
 pub struct News {
     pub commands: Vec<String>,
+    /// How each command ended, if the shell knows it.
+    pub codes: Vec<Option<i32>>,
     pub folders: Vec<String>,
 }
 
@@ -132,6 +134,7 @@ impl Marks {
             .and_then(|code| code.parse().ok());
         if !now.text().trim().is_empty() {
             self.news.commands.push(now.text().to_owned());
+            self.news.codes.push(now.code);
         }
         self.done.push(now);
     }
@@ -432,6 +435,7 @@ mod tests {
         assert_eq!(b.marks().folders(), ["/home/me", "/tmp"]);
         let news = b.marks().news();
         assert_eq!(news.commands, texts);
+        assert_eq!(news.codes, [Some(0), Some(1), Some(0)]);
         assert_eq!(news.folders, ["/home/me", "/tmp"]);
         assert_eq!(b.marks().news(), News::default());
         b.process(b"\x1b]633;P;Cwd=/home/me\x07");

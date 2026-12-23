@@ -1699,6 +1699,13 @@ pub enum Event {
         request_id: u64,
     },
     Progress(Progress),
+    /// Something to tell with a sound or a text.
+    Signal {
+        name: String,
+        /// The user has asked for it, and nothing else.
+        #[serde(default)]
+        asked: bool,
+    },
     Pick {
         request_id: u64,
         title: Option<String>,

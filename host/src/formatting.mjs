@@ -155,6 +155,8 @@ export function createFormatting({ ext, docs, active, activate, providers, edit,
     return next?.version === doc.version && next.languageId === doc.languageId && next.text === doc.text;
   }
 
+  const formatted = (asked = false) => send({ type: 'signal', name: 'format', asked });
+
   // `part` is true for the selection or 'modified' for changed lines.
   // `how` can ask for the formatter with 'choose', name one with an extension
   // ID in `formatter`, or offer to install one with 'offer'.
@@ -208,6 +210,7 @@ export function createFormatting({ ext, docs, active, activate, providers, edit,
     if (!await edit(path, doc.version, edits, { format: 'reveal', selection: before && { before: [anchor ?? caret, caret] } })) {
       throw new Error('Document changed before formatting completed');
     }
+    formatted(true);
   }
 
   async function offer(doc) {
@@ -239,7 +242,7 @@ export function createFormatting({ ext, docs, active, activate, providers, edit,
     if (!edits?.length || !owners.has(handle) || !current(doc)) return;
     const { anchor, activePosition } = docs.get(path);
     const before = [anchor ?? activePosition, activePosition ?? anchor];
-    await edit(path, version, edits, { format: 'reveal', selection: before[0] && { before } });
+    if (await edit(path, version, edits, { format: 'reveal', selection: before[0] && { before } })) formatted();
   }
 
   // Saving a background tab must never prompt or focus a formatter picker.
@@ -262,6 +265,7 @@ export function createFormatting({ ext, docs, active, activate, providers, edit,
     if (!current(doc) || !await edit(doc.path, doc.version, edits, { format: targets ? 'reveal' : 'keep' })) {
       throw new Error('Document changed before formatting completed');
     }
+    formatted();
   }
 
   // API queries return internal TextEdit DTOs for the upstream converter.

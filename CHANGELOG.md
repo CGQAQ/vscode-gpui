@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.432.0
+
+Code GPUI can tell with a sound, or let a screen reader say, what is easy to miss without looking: errors, warnings, folded lines and breakpoints on the line of the cursor, inline suggestions, tasks, commands and bells in terminals, notebook cells, stops at breakpoints, changes in comparisons, code actions, long operations, and saved or formatted files.
+
+By default this happens only while a screen reader is in use. On Windows the app notices Narrator and other readers. Press **Shift+Alt+F1** (**Shift+Alt+F4** on Linux) to switch it on or off yourself, or set `editor.accessibilitySupport`.
+
+**Help: List Signal Sounds** plays every sound and lets you choose which ones you want. **Help: List Signal Announcements** does the same for the texts.
+
+Set `accessibility.signalOptions.volume` for the volume, and `accessibility.signalOptions.debouncePositionChanges` to hear nothing about lines that you only pass.
+
+**Preferences: Open Accessibility Settings** shows all of these settings. The new [guide to accessibility](docs/accessibility.md) explains them.
+
 ## 0.431.0
 
 **Developer: Inspect Editor Tokens and Scopes** opens a card at the cursor. It has the language, colors and contrast of a token, what extensions say about it, its TextMate scopes with the rule of the theme, and its place in the syntax tree.

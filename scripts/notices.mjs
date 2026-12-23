@@ -9,6 +9,7 @@ const notices = [
   'The Node.js runtime and its bundled libraries are covered in Node-LICENSE.txt.',
   'Microsoft Codicons (https://github.com/microsoft/vscode-codicons) are embedded unmodified.',
   'See Codicons-LICENSE.txt (CC BY 4.0) and Codicons-LICENSE-CODE.txt.',
+  'The signal sounds come from Code - OSS, converted to WAV. See CODE-OSS-LICENSE.txt.',
   'The extension host retains npm package licenses under Resources/host/node_modules.',
   'The language services use vscode-css-languageservice, vscode-html-languageservice,',
   'vscode-json-languageservice, vscode-markdown-languageservice, markdown-it,',

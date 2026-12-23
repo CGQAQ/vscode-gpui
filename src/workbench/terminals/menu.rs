@@ -31,6 +31,7 @@ impl Workbench {
     }
 
     fn ring(&mut self, id: Id, cx: &mut Context<Self>) {
+        self.signal(signals::Signal::TerminalBell, cx);
         let get = |key: &str| self.settings.get(&format!("terminal.integrated.{key}"), "");
         let time = get("bellDuration")
             .as_f64()

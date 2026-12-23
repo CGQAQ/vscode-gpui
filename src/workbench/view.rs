@@ -2543,6 +2543,7 @@ impl Render for Workbench {
         self.sync_hover(window, cx);
         self.sync_lightbulb(window, cx);
         self.sync_developer(cx);
+        self.sync_signals(window, cx);
         let size = window.viewport_size();
         self.sync_file_decorations(f32::from(size.height));
         self.clamp_parts(window);
@@ -2893,6 +2894,7 @@ impl Render for Workbench {
             .children(self.hover_overlay(cx))
             .children(self.linked_editors(window, cx))
             .children(self.developer_overlays(window, cx))
+            .child(self.announcements())
             .child(self.motion.finish())
     }
 }

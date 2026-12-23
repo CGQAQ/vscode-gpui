@@ -3152,6 +3152,7 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
         .chain(settings::other_preferences())
         .chain(crate::workbench::source_control::merge::options::preferences())
         .chain(crate::workbench::repl::preferences())
+        .chain(crate::workbench::signals::preferences())
 }
 
 #[test]

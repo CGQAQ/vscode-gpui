@@ -263,6 +263,35 @@ impl Workbench {
         r.toolbar = toolbar;
         self.show_inline(window, cx);
         self.inline_settled(window, cx);
+        self.signal_inline(cx);
+    }
+
+    /// Tell about a suggestion, unless typing goes on right away.
+    fn signal_inline(&self, cx: &mut Context<Self>) {
+        let Some(r) = self.inline.current.as_ref() else {
+            return;
+        };
+        let session = r.id;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(50))
+                .await;
+            let _ = this.update(cx, |app, cx| {
+                let current = app.inline.current.as_ref();
+                let Some(r) = current.filter(|r| r.id == session) else {
+                    return;
+                };
+                let Some(item) = r.items.get(r.index) else {
+                    return;
+                };
+                let text = r.editor.read(cx).text();
+                let row = text.offset_to_point(r.offset).row;
+                let before = text.slice(text.line_start_offset(row)..r.offset);
+                let line = format!("{before}{}", item.text);
+                app.suggestion_shown(r.editor.entity_id(), row, line, cx);
+            });
+        })
+        .detach();
     }
 
     fn show_inline(&self, window: &mut Window, cx: &mut Context<Self>) {

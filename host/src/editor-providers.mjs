@@ -85,7 +85,9 @@ export function createEditorProviders(context) {
       const pos = new Position(position.line + 1, position.character + 1);
       const edits = await format(doc, pos, ch, undefined, source.token);
       if (!edits?.length || pending !== source || !current() || settings(doc).getValue('editor.formatOnType') !== true) return;
-      await edit(path, version, edits, { format: 'keep', selection: { before: [position, position] } });
+      if (await edit(path, version, edits, { format: 'keep', selection: { before: [position, position] } })) {
+        send({ type: 'signal', name: 'format' });
+      }
     } finally {
       if (pending === source) pending = undefined;
       source.dispose();

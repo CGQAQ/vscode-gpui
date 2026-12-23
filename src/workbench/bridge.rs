@@ -360,6 +360,7 @@ impl Workbench {
         self.last_tabs = None;
         self.viewports.clear();
         self.progress.clear();
+        self.watch_progress(cx);
         self.gutters.clear(cx);
         self.decorations.clear(cx);
         self.file_decorations = Default::default();
@@ -580,7 +581,9 @@ impl Workbench {
                 } else {
                     self.progress.insert(progress.id, progress);
                 }
+                self.watch_progress(cx);
             }
+            Event::Signal { name, asked } => self.host_signal(&name, asked, cx),
             Event::ScmValidation { handle, revision, text, cursor, validation } => {
                 if let Some(entry) = self.scm.entries.get_mut(&handle)
                     && entry.model.input.revision == revision

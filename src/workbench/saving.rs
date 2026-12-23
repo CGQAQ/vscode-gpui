@@ -736,6 +736,9 @@ impl Workbench {
         if let Reason::Extension(id) = reason {
             self.reply(id, result.is_ok(), Value::Null);
         }
+        if result.is_ok() {
+            self.signal_asked(signals::Signal::Save, reason.name() == "manual", cx);
+        }
         match (result, reason) {
             (Err(err), _) => self.ask_failed(ix, reason, err, w, cx),
             (Ok(()), Reason::Close | Reason::SavedAs { close: true }) => self.remove(ix, w, cx),
