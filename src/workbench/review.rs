@@ -127,7 +127,7 @@ impl Workbench {
             self.tabs.push(Tab::Diff(Box::new(editor), self.version));
             self.tabs.len() - 1
         };
-        self.place_tab(ix, placement, false, window, cx)
+        self.place_tab(ix, placement, window, cx)
     }
 
     pub(super) fn open_diff(

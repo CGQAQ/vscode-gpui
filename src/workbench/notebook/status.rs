@@ -181,7 +181,7 @@ impl Workbench {
         }
         let focus = cell.editor.focus_handle(cx);
         if ix != self.active {
-            self.activate(ix, false, window, cx);
+            self.activate(ix, window, cx);
         }
         window.focus(&focus, cx);
         self.send(

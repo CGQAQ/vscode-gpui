@@ -204,7 +204,7 @@ impl Workbench {
                 .and_then(|d| self.merge_for(d))
                 .is_some_and(|m| m.review.path() == change.path)
         }) {
-            self.activate(ix, true, w, cx);
+            self.activate(ix, w, cx);
             return;
         }
         let root = self.git_root().to_owned();
@@ -328,7 +328,7 @@ impl Workbench {
             },
         );
         self.set_mode(ix, lang, false, cx);
-        self.activate(ix, true, w, cx);
+        self.activate(ix, w, cx);
         if let Some(offset) = first {
             editor.update(cx, |s, cx| s.set_selected_range(offset..offset, cx));
         }

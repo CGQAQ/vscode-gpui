@@ -341,7 +341,7 @@ impl Workbench {
                                     move |app, event: &gpui::ClickEvent, w, cx| {
                                         if event.click_count() == 1 {
                                             cx.stop_propagation();
-                                            app.activate(ix, true, w, cx);
+                                            app.activate(ix, w, cx);
                                             app.quick_open("", w, cx);
                                         }
                                     },
@@ -402,7 +402,7 @@ impl Workbench {
                 if twice {
                     app.keep_preview(ix, cx);
                 }
-                app.activate(ix, true, w, cx);
+                app.activate(ix, w, cx);
                 if twice && kept {
                     app.resize_from_tab(w, cx);
                 }
@@ -627,7 +627,7 @@ impl Workbench {
         cx.stop_propagation();
         if let Some(&ix) = next {
             self.tab_wheel = Some(Instant::now());
-            self.activate(ix, true, w, cx);
+            self.activate(ix, w, cx);
         }
     }
 

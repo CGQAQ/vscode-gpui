@@ -232,7 +232,7 @@ impl Workbench {
                 self.tabs.len() - 1
             });
         self.refresh_shortcuts(cx);
-        self.activate(ix, false, w, cx);
+        self.activate(ix, w, cx);
         self.focus_editor(w, cx);
     }
 
@@ -304,7 +304,7 @@ impl Workbench {
             return;
         };
         if ix != self.active {
-            self.activate(ix, false, w, cx);
+            self.activate(ix, w, cx);
         }
         let Some(page) = self.shortcut_page() else {
             return;

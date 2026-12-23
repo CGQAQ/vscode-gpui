@@ -182,6 +182,9 @@ impl Workbench {
         self.refresh_folder_tasks(cx);
         self.refresh_zen(cx);
         self.names = tab_names::Names::read(&self.settings);
+        self.navigation.read(&self.settings);
+        self.frame.read(&self.settings);
+        self.menu_bar.mode = view::menu_bar::Mode::read(&self.settings);
         self.groups.set_focus_recent(
             self.settings
                 .get("workbench.editor.focusRecentEditorAfterClose", "")
@@ -741,7 +744,7 @@ impl Workbench {
                 };
                 match answer {
                     Ok(1) => {
-                        app.activate(ix, true, w, cx);
+                        app.activate(ix, w, cx);
                         app.compare_saved(w, cx);
                     }
                     // The answer was about the text that was shown.

@@ -7,8 +7,20 @@ mod sizing;
 use super::NO_EDITOR;
 use serde_json::{Value, json};
 
+/// Groups change their numbers as others open and close. This one stays.
+#[derive(Clone, Copy, PartialEq)]
+struct Id(u64);
+
+impl Default for Id {
+    fn default() -> Self {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        Self(NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+    }
+}
+
 #[derive(Default)]
 struct Pane {
+    id: Id,
     mru: Vec<usize>,
     indices: Vec<usize>,
     // A layout can deliberately leave an empty drop target. Sparse
@@ -311,6 +323,14 @@ impl Groups {
                 .position(|&i| i == ix)
                 .map(|pos| (group, pos))
         })
+    }
+
+    pub(super) fn id(&self, group: usize) -> u64 {
+        self.panes[group].id.0
+    }
+
+    pub(super) fn with_id(&self, id: u64) -> Option<usize> {
+        self.panes.iter().position(|pane| pane.id.0 == id)
     }
 
     pub(super) fn group_of(&self, ix: usize) -> Option<usize> {

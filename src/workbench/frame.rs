@@ -1,0 +1,271 @@
+//! The window around the workbench: its title, zoom, full screen and the
+//! parts of the title bar.
+#[cfg(windows)]
+mod scale;
+mod title;
+
+use super::settings::Settings;
+use super::*;
+use gpui::App;
+
+pub(super) const APP: &str = "Code GPUI";
+pub(super) const ABOUT: &str = "workbench.action.showAboutDialog";
+pub(crate) const FULL_SCREEN: &str = "workbench.action.toggleFullScreen";
+pub(super) const MENU_BAR: &str = "workbench.action.toggleMenuBar";
+pub(crate) const ZOOM_IN: &str = "workbench.action.zoomIn";
+pub(crate) const ZOOM_OUT: &str = "workbench.action.zoomOut";
+pub(super) const ZOOM_RESET: &str = "workbench.action.zoomReset";
+
+const ZOOM: &str = "window.zoomLevel";
+const LEVELS: std::ops::RangeInclusive<f64> = -8.0..=8.0;
+
+/// How much larger a level draws everything.
+pub(super) fn factor(level: f64) -> f64 {
+    1.2_f64.powf(level)
+}
+
+fn valid(level: f64) -> f64 {
+    if level.is_finite() {
+        level.clamp(*LEVELS.start(), *LEVELS.end())
+    } else {
+        0.
+    }
+}
+
+/// Gives one window the wanted scale.
+#[derive(Default)]
+pub(super) struct Fit {
+    /// The scale that a pending change will give the window.
+    #[cfg(windows)]
+    pending: Option<f32>,
+}
+
+impl Fit {
+    /// Call this while drawing. It acts after a change of the level or of the
+    /// display, which sets a scale of its own.
+    pub(super) fn sync<V: 'static>(
+        &mut self,
+        _level: f64,
+        _w: &Window,
+        _cx: &mut Context<V>,
+        _own: fn(&mut V) -> &mut Self,
+    ) {
+        #[cfg(windows)]
+        {
+            let Some(display) = crate::webview::display_scale(_w) else {
+                return;
+            };
+            let wanted = display * factor(_level) as f32;
+            // The message carries whole dots per inch.
+            let wanted = (wanted * 96.).round() / 96.;
+            if (_w.scale_factor() - wanted).abs() < 0.001 {
+                self.pending = None;
+                return;
+            }
+            if self.pending == Some(wanted) {
+                return;
+            }
+            self.pending = Some(wanted);
+            let Some(change) = scale::change(_w, wanted) else {
+                return;
+            };
+            _cx.spawn(async move |this, cx| {
+                change();
+                let _ = this.update(cx, |view, cx| {
+                    _own(view).pending = None;
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
+    }
+}
+
+pub(super) struct Frame {
+    /// The level in the settings, and the one this window has instead.
+    setting: f64,
+    own: Option<f64>,
+    title: String,
+    fit: Fit,
+    pub(super) navigation: bool,
+    pub(super) command_center: bool,
+    pub(super) layout: bool,
+    /// Whether full screen has a title bar.
+    pub(super) bar: bool,
+}
+
+impl Default for Frame {
+    fn default() -> Self {
+        Self {
+            setting: 0.,
+            own: None,
+            title: String::new(),
+            fit: Fit::default(),
+            navigation: true,
+            command_center: true,
+            layout: true,
+            bar: true,
+        }
+    }
+}
+
+impl Frame {
+    pub(super) fn read(&mut self, settings: &Settings) {
+        let on = |key: &str| settings.get(key, "") != false;
+        self.navigation = on("workbench.navigationControl.enabled");
+        self.command_center = on("window.commandCenter");
+        self.layout = on("workbench.layoutControl.enabled");
+        self.bar = settings.get("window.customTitleBarVisibility", "") != "windowed";
+        let level = valid(settings.get(ZOOM, "").as_f64().unwrap_or(0.));
+        if self.setting != level {
+            self.setting = level;
+            self.own = None;
+        }
+    }
+
+    #[cfg(feature = "smoke")]
+    pub(super) fn title(&self) -> &str {
+        &self.title
+    }
+
+    pub(super) fn zoom(&self) -> f64 {
+        self.own.unwrap_or(self.setting)
+    }
+
+    /// The level to save with the window, if it is not the usual one.
+    pub(super) fn own_zoom(&self) -> Option<f64> {
+        self.own.filter(|&own| own != self.setting)
+    }
+
+    pub(super) fn restore_zoom(&mut self, level: Option<f64>) {
+        self.own = level.map(valid);
+    }
+}
+
+pub(super) fn handles(id: &str) -> bool {
+    matches!(
+        id,
+        ABOUT | FULL_SCREEN | MENU_BAR | ZOOM_IN | ZOOM_OUT | ZOOM_RESET
+    )
+}
+
+impl Workbench {
+    pub(super) fn frame_command(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
+        let result = match id {
+            FULL_SCREEN => {
+                w.toggle_fullscreen();
+                Ok(())
+            }
+            ABOUT => {
+                self.show_about(w, cx);
+                Ok(())
+            }
+            MENU_BAR => self.toggle_menu_bar(cx),
+            _ => self.change_zoom(id, cx),
+        };
+        if let Err(error) = result {
+            self.message("error", format!("{error:#}"), cx);
+        }
+        cx.notify();
+    }
+
+    fn toggle_menu_bar(&mut self, cx: &mut Context<Self>) -> anyhow::Result<()> {
+        use view::menu_bar::{Mode, VISIBILITY};
+        let next = match self.menu_bar.mode {
+            Mode::Classic | Mode::Visible => "compact",
+            _ => "classic",
+        };
+        self.write_preference(false, VISIBILITY, json!(next), cx)
+    }
+
+    fn change_zoom(&mut self, id: &str, cx: &mut Context<Self>) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            cfg!(windows),
+            "This system does not let the app scale its window. Change the editor font size instead."
+        );
+        let alone = self.settings.get("window.zoomPerWindow", "") != false;
+        let level = match id {
+            ZOOM_IN => (self.frame.zoom() + 1.).round(),
+            ZOOM_OUT => (self.frame.zoom() - 1.).round(),
+            _ if alone => self.frame.setting,
+            _ => 0.,
+        };
+        if !LEVELS.contains(&level) {
+            return Ok(());
+        }
+        if !alone {
+            self.write_preference(false, ZOOM, json!(level), cx)?;
+        }
+        self.frame.own = alone.then_some(level);
+        Ok(())
+    }
+
+    pub(super) fn sync_zoom(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let level = self.frame.zoom();
+        self.frame.fit.sync(level, w, cx, |app| &mut app.frame.fit);
+    }
+
+    pub(super) fn sync_title(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let title = self.window_title(self.active, w, cx);
+        if self.frame.title != title {
+            w.set_window_title(&title);
+            self.frame.title = title;
+        }
+    }
+
+    fn show_about(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let details = format!(
+            "Version: {}\nOS: {} {}",
+            env!("CARGO_PKG_VERSION"),
+            std::env::consts::OS,
+            std::env::consts::ARCH,
+        );
+        let answer = w.prompt(
+            gpui::PromptLevel::Info,
+            APP,
+            Some(&details),
+            &["OK", "Copy"],
+            cx,
+        );
+        cx.spawn(async move |this, cx| {
+            if answer.await == Ok(1) {
+                let _ = this.update(cx, |app, cx| {
+                    app.copy_text(format!("{APP}\n{details}"), cx);
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// The zoom in the status bar, when it is not the usual one.
+    pub(super) fn zoom_label(&self) -> Option<String> {
+        let level = self.frame.own_zoom()?;
+        Some(format!("{}%", (factor(level) * 100.).round()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_window_keeps_its_own_zoom_until_the_setting_changes() {
+        let mut settings = Settings::default();
+        let mut frame = Frame::default();
+        let mut read = |frame: &mut Frame, level: Value| {
+            settings.user[ZOOM] = level;
+            frame.read(&settings);
+        };
+        read(&mut frame, json!(1));
+        assert_eq!((frame.zoom(), frame.own_zoom()), (1., None));
+        frame.restore_zoom(Some(3.));
+        read(&mut frame, json!(1));
+        assert_eq!((frame.zoom(), frame.own_zoom()), (3., Some(3.)));
+        read(&mut frame, json!(50));
+        assert_eq!((frame.zoom(), frame.own_zoom()), (8., None));
+        read(&mut frame, json!("large"));
+        assert_eq!(frame.zoom(), 0.);
+        assert_eq!((factor(1.) * 100.).round(), 120.);
+        assert_eq!((factor(-1.) * 100.).round(), 83.);
+    }
+}

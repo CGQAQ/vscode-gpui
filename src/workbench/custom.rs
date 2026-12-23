@@ -208,7 +208,7 @@ impl Workbench {
             })),
         );
         if foreground {
-            self.place_tab(index, placement, false, window, cx);
+            self.place_tab(index, placement, window, cx);
             if let Some(slot) = custom.reopen {
                 self.place_reopened(index, slot);
             }
@@ -224,14 +224,14 @@ impl Workbench {
             if let Some(doc) = editor.document.take() {
                 self.tabs[ix] = Tab::Doc(doc);
                 if self.active == ix {
-                    self.activate(ix, false, window, cx);
+                    self.activate(ix, window, cx);
                 } else {
                     self.sync_tabs();
                 }
             } else {
                 // Detaching a host-owned panel is an editor replacement.
                 let next = self.discard_tab(ix, window, cx);
-                self.activate(next, false, window, cx);
+                self.activate(next, window, cx);
                 return;
             }
             self.send(json!({"type":"dispose","id":id}));

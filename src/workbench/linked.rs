@@ -120,7 +120,7 @@ impl Workbench {
         if let Some(source) = source {
             self.keep_preview(source, cx);
             let ix = self.add_linked_view(source, w, cx);
-            self.activate(ix, false, w, cx);
+            self.activate(ix, w, cx);
         } else {
             self.focus_group_at(self.groups.focused(), w, cx);
         }

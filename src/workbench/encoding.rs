@@ -294,14 +294,14 @@ impl Workbench {
             self.cancel_save(&path);
             self.reload_encoded(ix, saved, w, cx);
             if !placement.background && ix != self.active {
-                self.place_tab(ix, placement, true, w, cx);
+                self.place_tab(ix, placement, w, cx);
             }
         } else {
             let ix = self.add_doc(Some(path.clone()), saved, w, cx);
             if let Some(doc) = self.tabs[ix].doc_mut() {
                 doc.preloaded = placement.background;
             }
-            self.place_tab(ix, placement, true, w, cx);
+            self.place_tab(ix, placement, w, cx);
             self.start_script_host(w, cx);
         }
         if !background {

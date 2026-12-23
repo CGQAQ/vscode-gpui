@@ -257,7 +257,7 @@ impl Workbench {
             page.current_language = lang;
         }
         self.refresh_preferences(cx);
-        self.activate(ix, false, w, cx);
+        self.activate(ix, w, cx);
         if let Tab::Settings(page) = &self.tabs[ix] {
             w.focus(&page.focus_target(cx), cx);
         }

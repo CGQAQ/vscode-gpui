@@ -131,6 +131,9 @@ struct Snapshot {
     centered: centered::Mode,
     #[serde(default)]
     zen: bool,
+    /// The zoom of this window, when it differs from the setting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    zoom: Option<f64>,
     #[serde(default)]
     view_locations: view_locations::Snapshot,
     secondary_width: f32,
@@ -513,6 +516,7 @@ impl Workbench {
                 ..self.centered
             },
             zen: self.zen_option("restore"),
+            zoom: self.frame.own_zoom(),
             view_locations: self.snapshot_views(),
             secondary_width: self.secondary.width,
             panel_height: self.bottom_height,
@@ -593,6 +597,7 @@ impl Workbench {
         self.closed_editors = state.closed_editors;
         self.sidebar_visible = state.sidebar;
         self.centered = state.centered;
+        self.frame.restore_zoom(state.zoom);
         self.sidebar_width = state.primary_width.clamp(120., 1200.);
         self.secondary.width = state.secondary_width.clamp(160., 1200.);
         self.restore_views(state.view_locations);
@@ -739,7 +744,7 @@ impl Workbench {
             .or_else(|| panes.iter().position(|(selected, _)| selected.is_some()))
         {
             if let Some(ix) = panes[group].0 {
-                self.activate(ix, true, w, cx);
+                self.activate(ix, w, cx);
             } else {
                 self.focus_group_at(group, w, cx);
             }
@@ -1179,7 +1184,7 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
             assert!(app.open_file(path, Some(Pos::default()), w, cx));
         }
         for path in [&file, &recent, &closed, &missing] {
-            app.activate(app.index(path).unwrap(), false, w, cx);
+            app.activate(app.index(path).unwrap(), w, cx);
         }
         assert!(app.groups.add_empty_after(0, true));
         app.focus_group_at(1, w, cx);
@@ -1212,7 +1217,7 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
         assert!(app.groups.close_empty(2));
         assert!(app.groups.close_empty(1));
         let left = app.index(&file).unwrap();
-        app.activate(left, false, w, cx);
+        app.activate(left, w, cx);
         let editor = app.tabs[left].editor().unwrap().clone();
         editor.update(cx, |s, cx| s.replace_all("shared draft\n", w, cx));
         app.changed(left, w, cx);
@@ -1241,7 +1246,7 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
         app.groups.restore_tab(0, copy);
         app.pin_tab(left, true, cx);
         app.pin_tab(draft, true, cx);
-        app.activate(right, false, w, cx);
+        app.activate(right, w, cx);
         assert!(app.can_keep_drafts());
         let saved = app.snapshot_session(false);
         assert_eq!(
@@ -1328,7 +1333,7 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
         }
         // Put the owner first in the tab list. Removing that one alone
         // would otherwise leave a promoted view of the deleted file.
-        app.activate(left, false, w, cx);
+        app.activate(left, w, cx);
         fs::remove_file(&renamed).unwrap();
         app.remap_entry(&renamed, None, w, cx);
         assert!(app.index(&renamed).is_none());
@@ -1551,6 +1556,7 @@ mod tests {
             primary_width: 280.,
             centered: Default::default(),
             zen: false,
+            zoom: None,
             secondary_width: 390.,
             view_locations: Default::default(),
             panel_height: 100.,

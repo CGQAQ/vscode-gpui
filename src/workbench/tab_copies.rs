@@ -47,7 +47,7 @@ impl Workbench {
             ix
         };
         self.resizing = None;
-        self.activate(copy, false, w, cx);
+        self.activate(copy, w, cx);
     }
 
     pub(super) fn duplicate_editor_group(
@@ -105,7 +105,7 @@ impl Workbench {
             .or_else(|| history.first().copied())
             .or_else(|| self.groups.selected(target))
         {
-            self.activate(ix, false, w, cx);
+            self.activate(ix, w, cx);
             self.groups.restore_recent_editors(target, &history);
         } else {
             self.focus_group_at(target, w, cx);

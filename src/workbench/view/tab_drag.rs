@@ -124,7 +124,7 @@ impl Workbench {
             self.copy_editor_to(ix, group, Some(slot), w, cx);
         } else if self.groups.insert_at(ix, group, slot) {
             self.auto_lock(ix);
-            self.activate(ix, true, w, cx);
+            self.activate(ix, w, cx);
         }
     }
 }

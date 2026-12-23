@@ -399,7 +399,7 @@ impl Workbench {
             return;
         }
         let destination = if end { header.end } else { line };
-        self.activate(ix, true, w, cx);
+        self.activate(ix, w, cx);
         let Some(editor) = self.tabs.get(self.active).and_then(Tab::editor).cloned() else {
             return;
         };

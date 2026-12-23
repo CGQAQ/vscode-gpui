@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.345.0
+
+Go back to where you were. **Go Back** now returns to earlier positions in the same file, not just to other files. The mouse's side buttons and new arrows in the title bar work too. Other commands visit only the places where you typed or the places you jumped to. The [window guide](docs/window.md) lists the shortcuts.
+
+Use a menu bar on Windows and Linux, where most menus could only be reached through the Command Palette. Open menus with Alt and a letter, move with the arrow keys, or fold them into one button. The title bar has its own minimize, maximize and close buttons.
+
+Zoom the whole window on Windows, including extension pages. Each window keeps its zoom when you reopen the workspace. Press F11 to fill the screen. While you debug, F11 still steps into a function.
+
+Choose the window title with `window.title` and hide the buttons you don't use. Shortcuts are written as Ctrl+Shift+P instead of symbols on Windows and Linux.
+
+Windows can now be as small as 400×270.
+
+Fix the title bar's lower edge, which stopped before the window buttons.
+
 ## 0.344.0
 
 Add the tab and group commands that VS Code has and this editor lacked. Close the other tabs, those on one side, those in other groups or all of them. One question covers every unsaved file, and Cancel closes nothing. The [guide to tabs and groups](docs/tabs.md) lists the commands and settings.

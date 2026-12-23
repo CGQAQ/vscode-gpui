@@ -185,6 +185,16 @@ impl Workbench {
         }
     }
 
+    pub(super) fn copy_text(&mut self, text: String, cx: &mut Context<Self>) {
+        let item = ClipboardItem::new_string(text);
+        #[cfg(feature = "smoke")]
+        if services::smoke_test() {
+            self.extension_paste.clipboard = Some(item);
+            return;
+        }
+        cx.write_to_clipboard(item);
+    }
+
     pub(super) fn clipboard_text(&self, cx: &App) -> Option<String> {
         self.clipboard_item(cx)?.text()
     }

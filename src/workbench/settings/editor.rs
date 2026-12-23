@@ -381,7 +381,7 @@ impl Workbench {
             return Ok(());
         };
         if ix != self.active {
-            self.activate(ix, false, w, cx);
+            self.activate(ix, w, cx);
         }
         let Tab::Settings(page) = &mut self.tabs[ix] else {
             return Ok(());

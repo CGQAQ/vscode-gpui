@@ -29,7 +29,8 @@ mod panel;
 #[path = "webview/windows.rs"]
 mod windows;
 #[cfg(windows)]
-pub use windows::cleanup_profiles;
+#[allow(unused_imports)]
+pub use windows::{cleanup_profiles, display_scale, handle, zoom};
 
 #[cfg(any(target_os = "macos", windows))]
 pub use panel::Panel;

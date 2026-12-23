@@ -364,7 +364,7 @@ fn lens_action(
                     return;
                 }
                 if wb.active != ix {
-                    wb.activate(ix, false, w, cx);
+                    wb.activate(ix, w, cx);
                 }
                 wb.send(json!({"type":"runCodeLens","session":id,"index":index}));
             });

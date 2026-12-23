@@ -115,6 +115,9 @@ impl Workbench {
         let event = json!({"selectionSource":self.selection_input.source(&doc.editor),"type":"virtualSelection", "uri":doc.uri, "version":doc.version,
             "anchor":selection.0,"activePosition":selection.1,"secondary":doc.secondary,"model":doc.model});
         self.send(event);
+        if ix == self.active {
+            self.note_place(locations::Cause::Move, cx);
+        }
         cx.notify();
     }
 
@@ -287,6 +290,9 @@ impl Workbench {
                                 };
                                 let old = typing.before().unwrap_or_else(|| doc.before());
                                 app.virtual_changed(ix, None, window, cx);
+                                if ix == app.active {
+                                    app.note_place(locations::Cause::Edit, cx);
+                                }
                                 app.take_line_break(editor);
                                 if let Some((_, ch)) = typing.take()
                                     && let Tab::Virtual(doc) = &app.tabs[ix]
@@ -343,7 +349,7 @@ impl Workbench {
         {
             placement.preview = Some(false);
         }
-        let ix = self.place_tab(ix, placement, false, window, cx);
+        let ix = self.place_tab(ix, placement, window, cx);
         if let (Some(a), Some(b), Tab::Virtual(doc)) = (anchor, active_position, &self.tabs[ix]) {
             doc.select(a, b, cx);
             if doc.debug_session.is_some() {

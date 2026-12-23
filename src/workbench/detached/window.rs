@@ -1,5 +1,5 @@
 use super::*;
-use gpui::{WeakEntity, div, rgb};
+use gpui::{App, WeakEntity, div, rgb};
 use gpui_kit::component::input::{self, Editor};
 
 pub(super) struct EditorWindow {
@@ -14,6 +14,10 @@ pub(super) struct EditorWindow {
     metrics: typography::Metrics,
     wrap: bool,
     path: Option<PathBuf>,
+    /// The zoom of the main window. Drawing must not read the owner, since
+    /// GPUI would then take this window for the owner's.
+    zoom: f64,
+    fit: frame::Fit,
 }
 
 type Take = fn(&mut Workbench, &Entity<EditorState>, &mut Window, &mut Context<Workbench>) -> bool;
@@ -112,6 +116,8 @@ impl EditorWindow {
             },
             wrap: false,
             path: None,
+            zoom: 0.,
+            fit: Default::default(),
         }
     }
 
@@ -135,21 +141,24 @@ impl EditorWindow {
         });
         self.input = Some(input.clone());
         self.wrap = app.wrap;
+        self.zoom = app.frame.zoom();
         self.metrics = app.metrics(doc.path.as_deref(), doc.language());
         self.language = doc.language().to_owned();
         self.indent = Some(doc.indent);
-        self.title(doc, w);
+        self.title(doc, app, w, cx);
         w.focus(&input.focus_handle(cx), cx);
         cx.notify();
         input
     }
 
-    fn title(&mut self, doc: &Document, w: &mut Window) {
+    fn title(&mut self, doc: &Document, app: &Workbench, w: &mut Window, cx: &App) {
         self.title.clone_from(&doc.title);
         self.path.clone_from(&doc.path);
         self.dirty = doc.dirty();
         self.readonly = doc.readonly.is_some();
-        w.set_window_title(&format!("{} — Code GPUI", self.title));
+        if let Some(ix) = app.editor_index(&doc.editor) {
+            w.set_window_title(&app.window_title(ix, w, cx));
+        }
         w.set_document_path(doc.path.as_deref());
         w.set_window_edited(self.dirty);
     }
@@ -170,12 +179,16 @@ impl EditorWindow {
             || self.path != doc.path
             || self.readonly != doc.readonly.is_some()
         {
-            self.title(doc, w);
+            self.title(doc, app, w, cx);
             w.refresh();
         }
         let metrics = app.metrics(doc.path.as_deref(), doc.language());
         if self.metrics != metrics {
             self.metrics = metrics;
+            w.refresh();
+        }
+        if self.zoom != app.frame.zoom() {
+            self.zoom = app.frame.zoom();
             w.refresh();
         }
         if self.wrap != app.wrap {
@@ -248,6 +261,13 @@ impl EditorWindow {
                     }
                 });
             }
+            frame::FULL_SCREEN => w.toggle_fullscreen(),
+            id if frame::handles(id) => {
+                let _ = self
+                    .owner
+                    .update_in(cx, |app, main, cx| app.frame_command(id, main, cx));
+                cx.notify();
+            }
             "close" | "quit" | RETURN => {
                 if self.close(cmd.0 == "quit", cx) {
                     w.remove_window();
@@ -259,7 +279,8 @@ impl EditorWindow {
 }
 
 impl Render for EditorWindow {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.fit.sync(self.zoom, w, cx, |view| &mut view.fit);
         let colors = theme::palette(cx);
         let root = div()
             .flex()

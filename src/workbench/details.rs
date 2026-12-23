@@ -255,7 +255,7 @@ impl Workbench {
             && page.matches(&listing.id, local)
             && (page.listing.version == listing.version || listing.version.is_empty())
         {
-            self.activate(index, false, window, cx);
+            self.activate(index, window, cx);
             return;
         }
 
@@ -335,7 +335,7 @@ impl Workbench {
         } else {
             self.tabs.push(tab);
         }
-        self.activate(index, false, window, cx);
+        self.activate(index, window, cx);
     }
 }
 

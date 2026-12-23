@@ -137,7 +137,7 @@ impl Workbench {
                         || self.parts.secondary.contains_focused(w, cx)
                         || self.parts.panel.contains_focused(w, cx))
             });
-            self.activate(active, false, w, cx);
+            self.activate(active, w, cx);
             if let Some(focus) = focus {
                 w.focus(&focus, cx);
             }
@@ -267,7 +267,7 @@ impl Workbench {
             }
             Action::New(_) | Action::Duplicate(_) => unreachable!(),
         }
-        self.activate(ix, false, w, cx);
+        self.activate(ix, w, cx);
     }
 }
 

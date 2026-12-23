@@ -165,7 +165,7 @@ impl Workbench {
     ) {
         let path = workspace::canonicalize(path).unwrap_or_else(|_| path.to_owned());
         if let Some(ix) = self.notebook_index(&path) {
-            self.activate(ix, false, window, cx);
+            self.activate(ix, window, cx);
         } else if self.host.is_none() {
             self.message("info", "Load a notebook extension first.", cx);
         } else if self.index(&path).is_some_and(|i| self.tabs[i].dirty()) {
@@ -742,14 +742,14 @@ impl Workbench {
                 if close {
                     self.remove(ix, window, cx);
                 } else if self.active == ix {
-                    self.activate(ix, false, window, cx);
+                    self.activate(ix, window, cx);
                 } else {
                     self.sync_tabs();
                 }
                 return;
             }
             self.tabs.push(tab);
-            let index = self.place_tab(self.tabs.len() - 1, placement, false, window, cx);
+            let index = self.place_tab(self.tabs.len() - 1, placement, window, cx);
             if let Some(slot) = reopen {
                 self.place_reopened(index, *slot);
             }
@@ -774,7 +774,7 @@ impl Workbench {
                         book.scroll.scroll_to_item(book.selection.focus);
                     }
                 }
-                self.place_tab(ix, placement, false, window, cx);
+                self.place_tab(ix, placement, window, cx);
                 return;
             }
             Action::Position {

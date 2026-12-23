@@ -130,6 +130,27 @@ pub(in crate::workbench) async fn exercise(
     assert_eq!(std::fs::read_to_string(file).unwrap(), "draft 😀文");
     view.read_with(cx, |app, _| app.assert_recovery_draft(file, None));
 
+    // Both windows have one zoom.
+    if cfg!(windows) {
+        let scale = |cx: &mut AsyncApp| child.update(cx, |_, w, _| w.scale_factor()).unwrap();
+        let usual = scale(cx);
+        for (key, zoom) in [("cmd-=", 1.2), ("cmd--", 1.)] {
+            press(child, key, cx);
+            for turn in 0.. {
+                draw(cx, "");
+                child.update(cx, |_, w, cx| w.draw(cx).clear(cx)).unwrap();
+                let main = owner.update_in(cx, |_, w, _| w.scale_factor()).unwrap();
+                if (scale(cx) / usual - zoom).abs() < 0.02 && main == scale(cx) {
+                    break;
+                }
+                assert!(turn < 200, "{key}: {main} and {}", scale(cx));
+                cx.background_executor()
+                    .timer(Duration::from_millis(20))
+                    .await;
+            }
+        }
+    }
+
     // Typing in this window follows the language's indentation too.
     owner
         .update_in(cx, |app, w, cx| {
@@ -398,7 +419,7 @@ async fn exercise_splits(
         .update_in(cx, |app, w, cx| {
             // The previous conflict left an untitled recovery editor active.
             let index = app.index(file).unwrap();
-            app.activate(index, false, w, cx);
+            app.activate(index, w, cx);
             let left = app.tabs[index].tab_id();
             app.tabs[index]
                 .editor()

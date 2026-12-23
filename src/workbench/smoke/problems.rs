@@ -207,7 +207,7 @@ pub(super) async fn exercise(
             let shown = &app.problems[app.problem_view.rows.indices[0]];
             assert_eq!(shown.severity, "warn");
             assert_eq!(shown.path, other);
-            app.activate(app.index(&file).unwrap(), true, w, cx);
+            app.activate(app.index(&file).unwrap(), w, cx);
         })
         .unwrap();
     command(cx, problems::RESET);

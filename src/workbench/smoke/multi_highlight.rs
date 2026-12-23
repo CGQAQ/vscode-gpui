@@ -48,7 +48,7 @@ pub(super) async fn run(
             a.command(&Cmd("workbench.action.newGroupRight"), w, cx);
             assert!(a.open_file(&peer, Some(Pos::default()), w, cx));
             assert_eq!(a.groups.len(), 2);
-            a.activate(a.index(&main).unwrap(), false, w, cx);
+            a.activate(a.index(&main).unwrap(), w, cx);
             let caret = Pos {
                 line: 0,
                 character: 5,
@@ -92,9 +92,9 @@ pub(super) async fn run(
     // excludes the new foreground tab and the old tab is now hidden.
     view.downgrade()
         .update_in(cx, |a, w, cx| {
-            a.activate(a.index(&peer).unwrap(), false, w, cx);
+            a.activate(a.index(&peer).unwrap(), w, cx);
             assert!(a.open_file(&other, None, w, cx));
-            a.activate(a.index(&main).unwrap(), false, w, cx);
+            a.activate(a.index(&main).unwrap(), w, cx);
         })
         .unwrap();
     draw(cx, "");

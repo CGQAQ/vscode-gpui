@@ -107,7 +107,7 @@ impl Workbench {
             .flatten()
             .find_map(|id| self.tabs.iter().position(|tab| tab.tab_id() == id));
         if let Some(ix) = shown {
-            self.activate(ix, true, w, cx);
+            self.activate(ix, w, cx);
         }
     }
 

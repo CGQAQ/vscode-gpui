@@ -62,13 +62,7 @@ impl Workbench {
             window.focus(&self.focus, cx)
         }
     }
-    pub(super) fn activate(
-        &mut self,
-        ix: usize,
-        remember: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn activate(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.walk = None;
         self.dismiss_symbols(window, cx);
         self.reset_smart_select();
@@ -108,11 +102,6 @@ impl Workbench {
         if let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc)
             && let Some(path) = &doc.path
         {
-            if remember && self.history.get(self.history_index) != Some(path) {
-                self.history.truncate(self.history_index + 1);
-                self.history.push(path.clone());
-                self.history_index = self.history.len() - 1;
-            }
             self.explorer.selection.single(Some(path.clone()));
             self.workspace.reveal(path);
             if let Some(row) = self
@@ -137,23 +126,8 @@ impl Workbench {
         }
         self.refresh_highlights(true, cx);
         self.sync_coverage(cx);
+        self.note_place_later(cx);
         cx.notify()
-    }
-
-    pub(super) fn navigate(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(index) = self
-            .history_index
-            .checked_add_signed(if back { -1 } else { 1 })
-        else {
-            return;
-        };
-        if let Some(path) = self.history.get(index).cloned() {
-            let previous = self.history_index;
-            self.history_index = index;
-            if !self.open_file(&path, None, window, cx) {
-                self.history_index = previous;
-            }
-        }
     }
 
     pub(super) fn open_text(
@@ -275,7 +249,7 @@ impl Workbench {
                     if placement.preview == Some(false) {
                         self.record_recent(recent::Entry::File(path), cx);
                     }
-                    return Some(self.place_tab(ix, placement, true, window, cx));
+                    return Some(self.place_tab(ix, placement, window, cx));
                 }
                 Err(e) => self.message("warn", format!("Opening as plain text. {e}"), cx),
             }
@@ -328,7 +302,7 @@ impl Workbench {
         if auto && position.is_none() && placement.preview == Some(false) {
             self.record_recent(recent::Entry::File(path.clone()), cx);
         }
-        let ix = self.place_tab(view, placement, true, window, cx);
+        let ix = self.place_tab(view, placement, window, cx);
         self.start_script_host(window, cx);
         if try_custom {
             self.send(json!({"type":"openEditor","path":path,"auto":true}));
@@ -397,7 +371,7 @@ impl Workbench {
             None,
         );
         let ix = self.add_doc(None, saved, window, cx);
-        self.place_tab(ix, Default::default(), true, window, cx);
+        self.place_tab(ix, Default::default(), window, cx);
     }
     pub(super) fn add_doc(
         &mut self,
@@ -475,6 +449,7 @@ impl Workbench {
                         }
                         let line_break = this.take_line_break(editor);
                         if ix == this.active && !this.detached_tab(ix) {
+                            this.note_place(locations::Cause::Edit, cx);
                             this.refresh_signature(typed.map(|(_, ch)| ch), window, cx);
                             if let Some((end, ch)) = typed {
                                 this.typed(end, ch, window, cx);
@@ -539,6 +514,7 @@ impl Workbench {
             }
             let next = doc.selection;
             if ix == this.active {
+                this.note_place(locations::Cause::Move, cx);
                 this.check_smart_select(next);
                 this.refresh_highlights(false, cx);
                 this.cancel_inline(false, cx);
@@ -994,7 +970,7 @@ impl Workbench {
             self.remember_closed(ix, cx);
         }
         let next = self.discard_tab(ix, window, cx);
-        self.activate(next, false, window, cx)
+        self.activate(next, window, cx)
     }
 
     pub(super) fn discard_tab(
@@ -1017,6 +993,7 @@ impl Workbench {
             self.send(json!({"type":"notebook", "op":"close", "id":book.id}));
         }
         let tab = self.tabs.remove(ix);
+        self.left_tab(&tab);
         if let Some(doc) = tab.doc() {
             self.git_merges.remove(&doc.editor.entity_id().as_u64());
         }

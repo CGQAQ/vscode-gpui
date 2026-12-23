@@ -35,6 +35,7 @@ mod file_decorations;
 mod file_icons;
 mod files;
 mod folding;
+pub(crate) mod frame;
 mod gallery;
 mod group_merge;
 mod group_navigation;
@@ -54,10 +55,13 @@ mod lenses;
 pub(crate) mod line_commands;
 mod linked;
 mod local_history;
+mod locations;
+pub(crate) mod main_menu;
 mod menus;
 mod minimap;
 mod multi_cursor;
 mod native_commands;
+mod navigation;
 #[cfg(target_os = "macos")]
 mod negotiate;
 mod notebook;
@@ -1211,8 +1215,67 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("editor.action.fontZoomOut", "Decrease Editor Font Size", ""),
     ("editor.action.fontZoomReset", "Reset Editor Font Size", ""),
     (typing::OVERTYPE, "View: Toggle Overtype/Insert Mode", ""),
-    ("back", "Go Back", "ctrl--"),
-    ("forward", "Go Forward", "ctrl-shift--"),
+    (
+        "back",
+        "Go Back",
+        if cfg!(target_os = "macos") {
+            "ctrl--"
+        } else if cfg!(windows) {
+            "alt-left"
+        } else {
+            "ctrl-alt--"
+        },
+    ),
+    (
+        "forward",
+        "Go Forward",
+        if cfg!(windows) {
+            "alt-right"
+        } else {
+            "ctrl-shift--"
+        },
+    ),
+    (navigation::PREVIOUS, "Go Previous", ""),
+    (
+        navigation::LAST_EDIT,
+        "Go to Last Edit Location",
+        "cmd-k cmd-q",
+    ),
+    (
+        "workbench.action.navigateBackInEditLocations",
+        "Go Back in Edit Locations",
+        "",
+    ),
+    (
+        "workbench.action.navigateForwardInEditLocations",
+        "Go Forward in Edit Locations",
+        "",
+    ),
+    (
+        "workbench.action.navigatePreviousInEditLocations",
+        "Go Previous in Edit Locations",
+        "",
+    ),
+    (
+        "workbench.action.navigateBackInNavigationLocations",
+        "Go Back in Navigation Locations",
+        "",
+    ),
+    (
+        "workbench.action.navigateForwardInNavigationLocations",
+        "Go Forward in Navigation Locations",
+        "",
+    ),
+    (
+        "workbench.action.navigatePreviousInNavigationLocations",
+        "Go Previous in Navigation Locations",
+        "",
+    ),
+    (
+        "workbench.action.navigateToLastNavigationLocation",
+        "Go to Last Navigation Location",
+        "",
+    ),
     (
         "workbench.action.splitEditorLeft",
         "View: Split Editor Left",
@@ -1972,6 +2035,20 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("debug.watchRefresh", "Debug: Refresh Watch Expressions", ""),
     ("debug.showHover", "Debug: Show Hover", ""),
     ("debug.evaluate", "Debug: Evaluate Expression…", ""),
+    (
+        frame::FULL_SCREEN,
+        "View: Toggle Full Screen",
+        if cfg!(target_os = "macos") {
+            "ctrl-cmd-f"
+        } else {
+            "f11"
+        },
+    ),
+    (frame::MENU_BAR, "View: Toggle Menu Bar", ""),
+    (frame::ZOOM_IN, "View: Zoom In", "cmd-="),
+    (frame::ZOOM_OUT, "View: Zoom Out", "cmd--"),
+    (frame::ZOOM_RESET, "View: Reset Zoom", ""),
+    (frame::ABOUT, "Help: About", ""),
     ("quit", "File: Close Window", "cmd-q"),
 ];
 
@@ -2147,8 +2224,9 @@ pub struct Workbench {
     wrap: bool,
     editor_zoom: i8,
     closed_editors: reopen::History,
-    history: Vec<PathBuf>,
-    history_index: usize,
+    navigation: navigation::Navigation,
+    frame: frame::Frame,
+    menu_bar: view::menu_bar::MenuBar,
     sidebar: Sidebar,
     sidebar_visible: bool,
     sidebar_width: f32,
@@ -2331,8 +2409,9 @@ impl Workbench {
             wrap: false,
             editor_zoom: 0,
             closed_editors: Default::default(),
-            history: vec![],
-            history_index: 0,
+            navigation: Default::default(),
+            frame: Default::default(),
+            menu_bar: view::menu_bar::MenuBar::new(cx),
             sidebar: Sidebar::Explorer,
             sidebar_visible: true,
             sidebar_width: 252.,
@@ -2491,15 +2570,6 @@ impl Workbench {
 
     fn title(&mut self, window: &mut Window) {
         self.sync_tabs();
-        let file = self
-            .tabs
-            .get(self.active)
-            .map(|_| format!("{} — ", self.tab_name(self.active)))
-            .unwrap_or_default();
-        window.set_window_title(&format!(
-            "{file}{} — Code GPUI",
-            self.workspace.project.name()
-        ));
         window.set_window_edited(self.tabs.iter().any(Tab::dirty));
     }
 
@@ -2786,7 +2856,8 @@ impl Workbench {
                 self.group_command(cmd.0, window, cx)
             }
             "next" | "previous" => self.open_beside(cmd.0 == "next", window, cx),
-            "back" | "forward" => self.navigate(cmd.0 == "back", window, cx),
+            id if navigation::handles(id) => self.navigate(id, window, cx),
+            id if frame::handles(id) => self.frame_command(id, window, cx),
             id if id.starts_with("explorer.") => self.explorer_command(id, window, cx),
             "explorer" => self.show_side(Sidebar::Explorer, window, cx),
             "workbench.view.testing" => self.show_side(Sidebar::Testing, window, cx),

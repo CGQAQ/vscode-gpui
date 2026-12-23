@@ -138,7 +138,7 @@ impl Workbench {
         }
         if !window.modifiers().shift {
             if ix != self.active {
-                self.activate(ix, true, window, cx);
+                self.activate(ix, window, cx);
             }
             for path in paths {
                 self.open_file(path, None, window, cx);
@@ -172,7 +172,7 @@ impl Workbench {
         if !self.require_trust(cx) {
             return;
         }
-        self.activate(ix, true, window, cx);
+        self.activate(ix, window, cx);
         if self.host.is_some() || self.start_host(window, cx) {
             self.send(json!({"type":"dropFiles", "path":path, "version":version,
                 "position":position, "paths":paths}));

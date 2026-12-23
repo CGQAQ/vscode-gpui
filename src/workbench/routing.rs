@@ -162,7 +162,7 @@ impl Workbench {
                 self.index(path).expect("preflighted editor")
             };
             self.keep_preview(ix, cx);
-            self.activate(ix, true, w, cx);
+            self.activate(ix, w, cx);
             if let Some(point) = position {
                 self.set_selection(self.active, *point, *point, cx);
             }

@@ -247,7 +247,7 @@ impl Workbench {
             TabAction::MoveTerminalToPanel(_) => self.terminal_to_panel(ix, w, cx),
             TabAction::Keep(_) => self.keep_open(ix, cx),
             TabAction::Split(_, command) => {
-                self.activate(ix, true, w, cx);
+                self.activate(ix, w, cx);
                 self.split_editor(command, w, cx);
             }
             TabAction::CopyPath(_, relative) => {
@@ -301,7 +301,6 @@ impl Workbench {
         &mut self,
         mut ix: usize,
         mut placement: host::Placement,
-        remember: bool,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> usize {
@@ -421,7 +420,7 @@ impl Workbench {
                         .is_some_and(|editor| editor.focus_handle(cx).is_focused(w))
                 })
         });
-        self.activate(ix, remember, w, cx);
+        self.activate(ix, w, cx);
         if let Some(focus) = focus {
             w.focus(&focus, cx)
         }
@@ -437,7 +436,6 @@ impl Workbench {
                 column: Some(group as i32),
                 ..Default::default()
             },
-            true,
             w,
             cx,
         );
@@ -509,7 +507,7 @@ impl Workbench {
             }
             "group.move" if self.groups.split() => {
                 self.groups.move_to(self.active, (focused + 1) % count);
-                self.activate(self.active, false, w, cx);
+                self.activate(self.active, w, cx);
             }
             "group.move" | "group.toggleLayout" => {
                 // Preserve the single-group layout actions without duplicating
@@ -526,7 +524,7 @@ impl Workbench {
                     self.active
                 };
                 self.groups.split_tab(ix, command == "group.toggleLayout");
-                self.activate(ix, false, w, cx);
+                self.activate(ix, w, cx);
             }
             _ => {}
         }

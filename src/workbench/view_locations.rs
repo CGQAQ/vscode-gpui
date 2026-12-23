@@ -5,7 +5,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 mod builtins;
-use builtins::{Builtin, Builtins};
+pub(super) use builtins::Builtin;
+use builtins::Builtins;
 mod commands;
 pub(super) use commands::{Choice, FOCUSED, MOVE, Menu, RESET};
 #[cfg(feature = "smoke")]

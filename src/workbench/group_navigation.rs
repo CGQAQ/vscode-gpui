@@ -58,9 +58,9 @@ pub(super) fn handles(id: &str) -> bool {
 impl Workbench {
     pub(super) fn focus_group_at(&mut self, group: usize, w: &mut Window, cx: &mut Context<Self>) {
         if let Some(ix) = self.groups.selected(group) {
-            self.activate(ix, false, w, cx);
+            self.activate(ix, w, cx);
         } else if self.groups.focus_empty(group) {
-            self.activate(NO_EDITOR, false, w, cx);
+            self.activate(NO_EDITOR, w, cx);
         }
     }
 

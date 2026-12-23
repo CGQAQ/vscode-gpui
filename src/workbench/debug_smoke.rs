@@ -336,7 +336,4 @@ pub(super) async fn exercise(
         .unwrap();
     wait!(|app: &Workbench| app.debug.points.is_empty());
     key(cx, "cmd-w");
-    println!(
-        "Verified DAP configuration, task approvals, breakpoints, stepping, Watch, Set Value and evaluation."
-    );
 }

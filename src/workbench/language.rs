@@ -288,7 +288,7 @@ impl Workbench {
             .is_some()
             && self.active_path() == Some(target.path.as_path())
         {
-            self.set_selection(self.active, target.start, target.end, cx);
+            self.jump(target.start, target.end, cx);
         }
     }
 

@@ -145,7 +145,7 @@ pub(crate) fn window(args: &[OsString], reply: Reply, cx: &mut App) {
             let focus = |path: &Path, cx: &mut gpui::AsyncApp| {
                 view.downgrade()
                     .update_in(cx, |app, w, cx| {
-                        app.activate(app.index(path).unwrap(), false, w, cx)
+                        app.activate(app.index(path).unwrap(), w, cx)
                     })
                     .unwrap();
             };
@@ -198,7 +198,7 @@ pub(crate) fn window(args: &[OsString], reply: Reply, cx: &mut App) {
                                 .iter()
                                 .position(|tab| matches!(tab, Tab::Diff(..)))
                                 .unwrap();
-                            app.activate(index, false, w, cx);
+                            app.activate(index, w, cx);
                         })
                         .unwrap();
                     key(cx, "cmd-w");

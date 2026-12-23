@@ -195,7 +195,7 @@ impl Workbench {
                     && app.groups.visible(ix)
                     && ix != app.active
                 {
-                    app.activate(ix, false, w, cx);
+                    app.activate(ix, w, cx);
                 }
             }
         });
@@ -276,7 +276,7 @@ impl Workbench {
         page.set_address(w, cx);
         let dto = page.snapshot();
         self.tabs.push(Tab::Browser(page));
-        self.place_tab(self.tabs.len() - 1, placement, false, w, cx);
+        self.place_tab(self.tabs.len() - 1, placement, w, cx);
         Ok(dto)
     }
 
@@ -330,7 +330,7 @@ impl Workbench {
     ) {
         if let Some(ix) = self.browser_index(id) {
             if ix != self.active {
-                self.activate(ix, false, w, cx);
+                self.activate(ix, w, cx);
             }
             self.browser_command(cmd, w, cx);
         }
@@ -521,7 +521,7 @@ impl Workbench {
                 .browser
                 .reload()?,
             BrowserAction::Focus { id } => {
-                self.activate(self.browser_index(&id).ok_or_else(closed)?, false, w, cx)
+                self.activate(self.browser_index(&id).ok_or_else(closed)?, w, cx)
             }
         }
         Ok(Value::Bool(true))

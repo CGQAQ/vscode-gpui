@@ -831,6 +831,13 @@ pub(crate) fn run(cx: &mut App) {
         saving_probe::prepare(&root, &mut launch);
         modal::install(cx);
     }
+    if std::env::var_os("CODE_GPUI_FRAME_PROBE").is_some() {
+        frame_probe::prepare(&root);
+    }
+    if std::env::var_os("CODE_GPUI_PLACES_PROBE").is_some() {
+        places_probe::prepare(&root);
+        modal::install(cx);
+    }
     if std::env::var_os("CODE_GPUI_TABS_PROBE").is_some() {
         tabs_probe::prepare(&root);
         modal::install(cx);
@@ -1227,6 +1234,8 @@ mod excludes_probe;
 mod explorer_selection;
 #[path = "smoke/extension_profiles.rs"]
 mod extension_profiles;
+#[path = "smoke/frame.rs"]
+mod frame_probe;
 #[path = "smoke/git_actions.rs"]
 mod git_actions_probe;
 #[path = "smoke/git_merge.rs"]
@@ -1249,6 +1258,8 @@ mod multi_highlight_probe;
 mod offline_rollback;
 #[path = "smoke/panel_icon.rs"]
 mod panel_icon_probe;
+#[path = "smoke/places.rs"]
+mod places_probe;
 #[path = "smoke/ports.rs"]
 mod ports_probe;
 #[path = "smoke/problems.rs"]
@@ -1937,6 +1948,14 @@ async fn exercise(
         saving_probe::run(&view, cx, &root, draw, key).await;
         return;
     }
+    if std::env::var_os("CODE_GPUI_FRAME_PROBE").is_some() {
+        frame_probe::run(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_PLACES_PROBE").is_some() {
+        places_probe::run(&view, cx, &root, draw, key).await;
+        return;
+    }
     if std::env::var_os("CODE_GPUI_TABS_PROBE").is_some() {
         tabs_probe::run(&view, cx, &root, draw, key, drag_with).await;
         return;
@@ -2338,7 +2357,7 @@ async fn exercise(
         ] {
             view.downgrade()
                 .update_in(cx, |app, w, cx| {
-                    app.activate(app.index(path).unwrap(), false, w, cx);
+                    app.activate(app.index(path).unwrap(), w, cx);
                 })
                 .unwrap();
             key(cx, "cmd-s");
@@ -4187,7 +4206,7 @@ async fn exercise(
             .update_in(cx, |app, w, cx| {
                 let ix = app.panel_index(&worker_id).unwrap();
                 assert_ne!(app.active, ix);
-                app.activate(ix, false, w, cx);
+                app.activate(ix, w, cx);
                 app.execute("test.workerPanel");
             })
             .unwrap();
@@ -6224,6 +6243,9 @@ async fn exercise(
     if std::env::var_os("CODE_GPUI_DEBUG_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
         super::debug_smoke::exercise(handle, &view, &root, cx).await;
+        println!(
+            "Verified DAP configuration, task approvals, breakpoints, stepping, Watch, Set Value and evaluation."
+        );
         return;
     }
     if std::env::var_os("CODE_GPUI_EDITOR_ACTIONS_PROBE").is_some() {
@@ -11285,7 +11307,7 @@ async fn exercise(
     );
     view.downgrade()
         .update_in(cx, |app, w, cx| {
-            app.activate(app.index(&search_path).unwrap(), false, w, cx);
+            app.activate(app.index(&search_path).unwrap(), w, cx);
         })
         .unwrap();
     key(cx, "cmd-z");
@@ -11567,7 +11589,12 @@ async fn exercise(
         && a.choices.first().is_some_and(|c| c.title == "Replace new"));
     key(cx, "enter");
     wait_for!(|a: &Workbench, _: &App| a.tabs[0].doc().unwrap().text.as_ref() == "fix 😀\n");
-    key(cx, "cmd-alt-s");
+    if cfg!(target_os = "macos") {
+        key(cx, "cmd-alt-s");
+    } else {
+        key(cx, "ctrl-k");
+        key(cx, "s");
+    }
     wait_for!(|a: &Workbench, _: &App| a.tabs.iter().all(|t| !t.dirty()));
     assert_eq!(fs::read_to_string(&target).unwrap(), "\u{feff}😀 new\r\n");
     assert_eq!(fs::read_to_string(&file).unwrap(), "fix 😀\n");
@@ -11583,7 +11610,7 @@ async fn exercise(
     );
     view.downgrade()
         .update_in(cx, |app, w, cx| {
-            app.activate(0, true, w, cx);
+            app.activate(0, w, cx);
             app.tabs[0].doc().unwrap().editor.update(cx, |editor, cx| {
                 editor.replace_all("unsaved", w, cx);
             });
@@ -11678,6 +11705,11 @@ async fn exercise(
     println!(
         "Verified VSIX activation, GPUI commands, document edits, save, completions, webviews, diagnostics and file search."
     );
+    if std::env::var_os("CODE_GPUI_WORKBENCH_PROBE").is_some() {
+        println!(
+            "Verified one tour through files, extensions, webviews, debugging, tasks, notebooks, languages and tests."
+        );
+    }
 }
 
 async fn exercise_custom_editors(

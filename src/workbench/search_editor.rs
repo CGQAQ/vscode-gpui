@@ -262,7 +262,7 @@ impl Workbench {
                 .into_iter()
                 .find(|&ix| matches!(self.tabs[ix], Tab::Search(_)))
         {
-            self.activate(ix, false, w, cx);
+            self.activate(ix, w, cx);
             if let Tab::Search(page) = &mut self.tabs[ix] {
                 page.focus_input(FOCUS, w, cx);
             }
@@ -342,7 +342,6 @@ impl Workbench {
                 preview: Some(false),
                 ..Default::default()
             },
-            false,
             w,
             cx,
         );

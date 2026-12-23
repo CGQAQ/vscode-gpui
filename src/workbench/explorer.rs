@@ -904,18 +904,7 @@ impl Workbench {
             }
         }
         self.closed_editors.remap(old, new);
-        self.history.retain_mut(|path| {
-            if !path.starts_with(old) {
-                return true;
-            }
-            if let Some(new) = new {
-                *path = remap(path, old, new);
-                true
-            } else {
-                false
-            }
-        });
-        self.history_index = self.history_index.min(self.history.len().saturating_sub(1));
+        self.navigation.remap(old, new);
         self.problems.retain(|p| !p.path.starts_with(old));
         if self
             .debug

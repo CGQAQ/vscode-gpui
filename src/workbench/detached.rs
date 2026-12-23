@@ -213,7 +213,7 @@ impl Workbench {
             return;
         }
         let ix = if self.active != ix && restore.is_none() {
-            self.activate(ix, true, w, cx);
+            self.activate(ix, w, cx);
             self.active
         } else {
             ix
@@ -572,7 +572,7 @@ impl Workbench {
         }
         if focus {
             w.activate_window();
-            self.activate(slot, true, w, cx);
+            self.activate(slot, w, cx);
         } else if self.active == slot {
             self.focus_editor(w, cx);
         }

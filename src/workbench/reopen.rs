@@ -262,6 +262,10 @@ impl Workbench {
         self.sync_tabs();
     }
 
+    pub(super) fn can_reopen(&self) -> bool {
+        self.closed_editors.entries.back().is_some()
+    }
+
     pub(super) fn reopen_closed(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         // Restore a batch in reverse removal order to undo the index shifts
         // caused by earlier removals. Skip missing or already-open editors.
@@ -313,7 +317,6 @@ impl Workbench {
                         preview: Some(false),
                         ..Default::default()
                     },
-                    true,
                     w,
                     cx,
                 );

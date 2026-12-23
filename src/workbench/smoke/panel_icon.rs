@@ -71,7 +71,7 @@ pub(super) async fn run(
     };
     let activate = |cx: &mut AsyncApp, index| {
         view.downgrade()
-            .update_in(cx, |app, w, cx| app.activate(index, false, w, cx))
+            .update_in(cx, |app, w, cx| app.activate(index, w, cx))
             .unwrap();
     };
     wait_until!(view, cx, |app: &Workbench, _: &App| app

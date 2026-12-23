@@ -1,0 +1,201 @@
+//! The window title template, with the rules VS Code uses.
+use super::*;
+use view_locations::Builtin;
+
+pub(super) const DEFAULT: &str = if cfg!(target_os = "macos") {
+    "${activeEditorShort}${separator}${rootName}"
+} else {
+    "${dirty}${activeEditorShort}${separator}${rootName}${separator}${appName}"
+};
+pub(super) const SEPARATOR: &str = if cfg!(target_os = "macos") {
+    " — "
+} else {
+    " - "
+};
+
+enum Part {
+    Text(String),
+    Separator,
+}
+
+/// Put values into `${name}` and drop separators that have nothing on a side.
+pub(super) fn fill(
+    template: &str,
+    separator: &str,
+    mut value: impl FnMut(&str) -> String,
+) -> String {
+    let mut parts = vec![];
+    let mut text = String::new();
+    let mut inside = false;
+    for c in template.chars() {
+        match c {
+            '$' => {
+                if !text.is_empty() {
+                    parts.push(Part::Text(std::mem::take(&mut text)));
+                }
+                inside = true;
+            }
+            '{' if inside => text.clear(),
+            '}' if inside => {
+                let name = std::mem::take(&mut text);
+                if name == "separator" {
+                    if !matches!(parts.last(), Some(Part::Separator)) {
+                        parts.push(Part::Separator);
+                    }
+                } else {
+                    let value = value(&name);
+                    if !value.is_empty() {
+                        parts.push(Part::Text(value));
+                    }
+                }
+                inside = false;
+            }
+            c => text.push(c),
+        }
+    }
+    if !text.is_empty() && !inside {
+        parts.push(Part::Text(text));
+    }
+    let beside = |at: Option<usize>| matches!(at.and_then(|at| parts.get(at)), Some(Part::Text(text)) if !text.is_empty());
+    parts
+        .iter()
+        .enumerate()
+        .map(|(ix, part)| match part {
+            Part::Text(text) => text.as_str(),
+            Part::Separator if beside(ix.checked_sub(1)) && beside(Some(ix + 1)) => separator,
+            Part::Separator => "",
+        })
+        .collect()
+}
+
+impl Workbench {
+    /// The value of one variable of `window.title`.
+    fn title_value(&self, name: &str, ix: usize, w: &Window, cx: &App) -> String {
+        let tab = self.tabs.get(ix);
+        let path = tab.and_then(Tab::path);
+        let folder = path.and_then(Path::parent);
+        let project = &self.workspace.project;
+        // A single folder counts for files elsewhere, too.
+        let root = match path {
+            _ if !project.multi() => project.folders.first(),
+            Some(path) => project.folder(path),
+            None => None,
+        };
+        let full = |path: Option<&Path>| path.map(|p| p.display().to_string()).unwrap_or_default();
+        let near = |path: &Path| project.relative(path).display().to_string();
+        match name {
+            "activeEditorShort" if tab.is_some() => self.tab_name(ix),
+            "activeEditorMedium" => match (path, tab) {
+                (Some(path), _) => near(path),
+                (None, Some(_)) => self.tab_name(ix),
+                _ => String::new(),
+            },
+            "activeEditorLong" => match (path, tab) {
+                (None, Some(_)) => self.tab_name(ix),
+                _ => full(path),
+            },
+            "activeEditorLanguageId" => tab
+                .and_then(Tab::doc)
+                .map(|doc| doc.language().to_owned())
+                .unwrap_or_default(),
+            "activeFolderShort" => folder
+                .and_then(Path::file_name)
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            "activeFolderMedium" => folder.map(near).unwrap_or_default(),
+            "activeFolderLong" => full(folder),
+            "folderName" => root.map(|folder| folder.name.clone()).unwrap_or_default(),
+            "folderPath" => full(root.map(|folder| folder.path.as_path())),
+            "rootName" => project.name(),
+            "rootNameShort" => project.name().trim_end_matches(" (Workspace)").to_owned(),
+            "rootPath" => match &project.file {
+                Some(file) => full(Some(file)),
+                None if project.multi() => String::new(),
+                None => full(project.folders.first().map(|folder| folder.path.as_path())),
+            },
+            "appName" => APP.into(),
+            "dirty" if tab.is_some_and(Tab::dirty) => "● ".into(),
+            "focusedView" => self.focused_view(w, cx),
+            "activeRepositoryName" if !self.git.branch.is_empty() => self.git_folder_name().into(),
+            "activeRepositoryBranchName" => self.git.branch.clone(),
+            "activeEditorState" => path
+                .and_then(|path| self.file_decorations.entries.get(path)?.tooltip.clone())
+                .unwrap_or_default(),
+            _ => String::new(),
+        }
+    }
+
+    fn focused_view(&self, w: &Window, cx: &App) -> String {
+        if self.focused_terminal(w, cx).is_some() {
+            return "Terminal".into();
+        }
+        if self.parts.primary.contains_focused(w, cx) || self.explorer.focus.is_focused(w) {
+            return self.sidebar.builtin().map_or("", Builtin::title).into();
+        }
+        if self.parts.panel.contains_focused(w, cx) {
+            return match self.bottom {
+                Bottom::Problems => "Problems",
+                Bottom::Comments => "Comments",
+                Bottom::Output => "Output",
+                Bottom::Tasks => "Tasks",
+                Bottom::Debug => "Debug Console",
+                Bottom::Terminal => "Terminal",
+            }
+            .into();
+        }
+        String::new()
+    }
+
+    /// The title of a window that shows this editor.
+    pub(in crate::workbench) fn window_title(&self, ix: usize, w: &Window, cx: &App) -> String {
+        let template = self.settings.get("window.title", "");
+        let separator = self.settings.get("window.titleSeparator", "");
+        let title = fill(
+            template.as_str().unwrap_or(DEFAULT),
+            separator.as_str().unwrap_or(SEPARATOR),
+            |name| self.title_value(name, ix, w, cx),
+        );
+        // Taskbars and window lists need a name.
+        let title = title.trim().replace(['\n', '\r'], " ");
+        if title.is_empty() { APP.into() } else { title }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn separators_need_text_on_both_sides() {
+        let fill = |template: &str| {
+            fill(template, " - ", |name| match name {
+                "dirty" => "● ".into(),
+                "activeEditorShort" => "a.rs".into(),
+                "rootName" => "demo".into(),
+                "appName" => "App".into(),
+                _ => String::new(),
+            })
+        };
+        assert!(fill(DEFAULT).contains("a.rs"));
+        for (template, title) in [
+            (
+                "${dirty}${activeEditorShort}${separator}${rootName}${separator}${appName}",
+                "● a.rs - demo - App",
+            ),
+            ("${none}${separator}${rootName}${separator}${none}", "demo"),
+            ("${none}${separator}${none}${separator}${rootName}", "demo"),
+            (
+                "${rootName}${separator}${none}${separator}${appName}",
+                "demo - App",
+            ),
+            ("in ${rootName}: ${unknown}", "in demo: "),
+            ("[${separator}]", "[ - ]"),
+            ("${separator}", ""),
+            ("plain", "plain"),
+            ("$rootName}", "demo"),
+            ("open ${rootName", "open "),
+        ] {
+            assert_eq!(fill(template), title, "{template}");
+        }
+    }
+}

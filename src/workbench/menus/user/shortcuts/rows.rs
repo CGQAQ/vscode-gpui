@@ -85,6 +85,8 @@ pub(in crate::workbench::menus::user) fn extra_keys(
             },
         ),
         ("editor.action.startFindReplaceAction", "cmd-alt-f"),
+        (frame::ZOOM_IN, "cmd-shift-="),
+        (frame::ZOOM_OUT, "cmd-shift--"),
     ]
     .into_iter()
     .chain(

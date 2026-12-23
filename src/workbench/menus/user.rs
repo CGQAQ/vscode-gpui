@@ -161,6 +161,8 @@ pub(super) struct Keys {
     slot: Option<(usize, usize)>,
     group: String,
     last_group: bool,
+    // Whether Go Back and similar commands lead anywhere.
+    navigation: Vec<(&'static str, bool)>,
     diff: bool,
     snippet: bool,
     suggest: bool,
@@ -226,6 +228,7 @@ impl Keys {
             },
             group: (wb.groups.focused() + 1).to_string(),
             last_group: wb.groups.focused() + 1 == wb.groups.len(),
+            navigation: wb.navigation_context().collect(),
             diff: wb.diff_uri().is_some(),
             snippet: doc.is_some_and(|d| d.snippet.is_some()),
             suggest: wb.completion.menu().is_some(),
@@ -256,6 +259,9 @@ impl Keys {
     }
 
     fn get(&self, key: &str) -> Option<&str> {
+        if let Some((_, can)) = self.navigation.iter().find(|(name, _)| *name == key) {
+            return Some(if *can { "true" } else { "false" });
+        }
         let yes = match key {
             "editorFocus" | "editorTextFocus" => self.focus == 0,
             "inputFocus" | "textInputFocus" => self.focus <= 1 || self.debug_console,

@@ -67,7 +67,7 @@ impl Workbench {
                     return;
                 }
                 if app.active != ix {
-                    app.activate(ix, false, w, cx);
+                    app.activate(ix, w, cx);
                 }
                 app.terminals.panel_focused = false;
             } else if app.bottom_visible
@@ -149,7 +149,7 @@ impl Workbench {
             title: pane.name.clone(),
         };
         self.tabs.push(Tab::Terminal(page));
-        self.place_tab(self.tabs.len() - 1, placement, false, w, cx);
+        self.place_tab(self.tabs.len() - 1, placement, w, cx);
     }
 
     pub(super) fn reveal_terminal_editor(
@@ -167,7 +167,6 @@ impl Workbench {
                     preview: Some(false),
                     ..Default::default()
                 },
-                false,
                 w,
                 cx,
             );
@@ -227,7 +226,7 @@ impl Workbench {
         // Avoid a spurious activeTerminal -> undefined transition on the wire.
         self.terminals.moving_to_panel = true;
         let next = self.discard_tab(ix, w, cx);
-        self.activate(next, false, w, cx);
+        self.activate(next, w, cx);
         self.terminals.moving_to_panel = false;
         self.show_bottom(Bottom::Terminal, w, cx);
     }

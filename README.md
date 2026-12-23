@@ -750,7 +750,7 @@ When you scroll through a long block, the editor keeps the enclosing declaration
 
 ## Adjust editor text and line numbers
 
-Open Settings and search for **Font Size**, **Line Height**, or **Line Numbers**. Text editors use 13 px type by default. A line height of 0 chooses automatic spacing. A value between 0 and 8 is a multiple of the font size, and 8 or more sets a pixel height. Font size and spacing also apply to notebook cell editors. Use **View → Increase Editor Font Size**, **Decrease Editor Font Size**, or **Reset Editor Font Size** for temporary zoom in this window.
+Open Settings and search for **Font Size**, **Line Height**, or **Line Numbers**. Text editors use 13 px type by default. A line height of 0 chooses automatic spacing. A value between 0 and 8 is a multiple of the font size, and 8 or more sets a pixel height. Font size and spacing also apply to notebook cell editors. Use **View → Increase Editor Font Size**, **Decrease Editor Font Size**, or **Reset Editor Font Size** to resize only the text of this window's editors. To resize everything, [zoom the window](docs/window.md#zoom-the-window).
 
 Set `editor.lineNumbers` to `on`, `off`, `relative`, or `interval`. Relative mode counts lines from the cursor and keeps the current line’s absolute number. Interval mode labels every tenth line, the current line and the last line. The breakpoint column stays available in every mode. User, workspace, folder and language settings apply to local files. For example, put this in settings.json to change only Rust files.
 
@@ -811,6 +811,15 @@ Right-click a local text file’s tab and choose **Move Editor into New Window**
 The main window owns the document, saves and recovery. If both views change before edits can synchronize, the separate editor’s changes are preserved in an untitled draft. Finish composing text with the input method before saving or closing. Reopen the workspace to restore the separate window and its selected text. If the display is missing, the window moves to a visible screen. Files that conflict with recovery stay in the main window. Close the separate window or use **Return Editor to Main Window** before quitting to keep that view in the main window next time.
 
 You can move one local text view per workbench. For a split file, right-click the tab in the group you want to move. Its siblings stay editable in the main window. Each view keeps its own selection. Both windows update the same file and share one recovery draft. The separate window has its own undo history, which starts when you move the file and resets if the main document changes externally. Extension panels stay in the main window. Return the editor before changing workspace folders.
+
+## Navigate, zoom and arrange the window
+
+The [guide to navigation, menus and the window](docs/window.md) explains how to:
+
+- [Go back](docs/window.md#go-back-to-where-you-were) to an earlier position in the same file or another one.
+- [Use the menu bar](docs/window.md#use-the-menu-bar) by keyboard, make it compact or hide it.
+- [Zoom the window](docs/window.md#zoom-the-window) on Windows, or [fill the screen](docs/window.md#fill-the-screen).
+- [Change the window title](docs/window.md#change-the-title) and choose which buttons the title bar shows.
 
 ## Work in editor groups
 
@@ -1161,7 +1170,7 @@ node scripts/desktop-checks.mjs --list
 node scripts/desktop-checks.mjs --report target/desktop.json
 ```
 
-**List** prints the plan without opening windows. The next command runs each selected workflow in a separate temporary profile and writes JSON to a new file. Use a fresh output name for each run. Limit the checks with `--area editor,git` or `--probe MOVE_VIEWS,DETACH`. The default timeout is three minutes per workflow. Use `--verbose` for native logs. The Seti theme check extracts only the theme from the checksum-pinned Code OSS archive cached by the host build.
+**List** prints the plan without opening windows. The next command runs each selected workflow in a separate temporary profile and writes JSON to a new file. Use a fresh output name for each run. Limit the checks with `--area editor,git` or `--probe MOVE_VIEWS,DETACH`. The default timeout is three minutes per workflow. Use `--verbose` for native logs. The **WORKBENCH** check walks through the whole window in one run and takes the longest. The Seti theme check extracts only the theme from the checksum-pinned Code OSS archive cached by the host build.
 
 Use `--binary` to test a specific smoke-enabled build from this checkout, including a packaged debug binary. The verifier checks the release, executable hash, exit status and expected completion message. It reports skipped and unrun checks. The report groups results by area. `verified` covers the selection on that machine. `complete` requires every catalog entry to pass with no skipped workflows. The [catalog test](scripts/desktop-checks.test.mjs) checks the inventory against flags and completion messages in the Rust source. Windows skips the two Unix Bash workflows and makes fewer terminal process assertions.
 

@@ -11,6 +11,7 @@ mod hierarchy_view;
 mod hints;
 mod inline_toolbar;
 pub(super) mod language_status;
+pub(super) mod menu_bar;
 mod panel;
 pub(super) mod preferences;
 mod problem_list;
@@ -36,8 +37,8 @@ pub(super) mod viewport;
 use super::*;
 use crate::workbench::debug::Toolbar;
 use gpui::{
-    Div, FontWeight, MouseButton, MouseMoveEvent, Stateful, WindowControlArea, div, px, relative,
-    rgb, uniform_list,
+    Div, FontWeight, MouseButton, MouseMoveEvent, NavigationDirection, Stateful, WindowControlArea,
+    div, px, relative, rgb, uniform_list,
 };
 use gpui_kit::component::{
     input::{Editor, GutterStyle, Input},
@@ -280,65 +281,93 @@ fn severity(level: &str) -> gpui::Svg {
 }
 
 impl Workbench {
-    fn titlebar(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+    fn titlebar(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
+        let colors = theme::palette(cx);
+        let menus = self.menu_bar(window, cx);
+        if window.is_fullscreen() && !self.frame.bar && menus.is_none() {
+            return None;
+        }
+        // Windows takes the first area under the pointer, so the buttons
+        // must not be inside the one that drags the window.
+        Some(
+            row()
+                .h(px(35.))
+                .flex_shrink_0()
+                .border_b_1()
+                .border_color(rgb(colors.border))
+                .bg(rgb(colors.title))
+                .child(self.title_content(menus, window, cx))
+                .children(self.window_buttons(window, cx)),
+        )
+    }
+
+    fn title_content(&self, menus: Option<Div>, window: &Window, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
         row()
-            .h(px(35.))
-            .flex_shrink_0()
-            .border_b_1()
-            .border_color(rgb(colors.border))
-            .bg(rgb(colors.title))
+            .h_full()
+            .flex_1()
+            .min_w_0()
             .text_color(rgb(colors.title_text))
             .window_control_area(WindowControlArea::Drag)
+            .when_some(menus, |s, menus| s.pl(px(6.)).child(menus))
             .child(spacer())
-            .child(
-                row()
-                    .gap(px(1.))
-                    .child(
-                        tool(
-                            "back",
-                            self.product_icons.get("arrow-left", icons::ARROW_LEFT),
-                            "Go Back",
-                            cx,
+            .when(self.frame.navigation, |s| {
+                s.child(
+                    row()
+                        .gap(px(1.))
+                        .child(
+                            tool(
+                                "back",
+                                self.product_icons.get("arrow-left", icons::ARROW_LEFT),
+                                "Go Back",
+                                cx,
+                            )
+                            .when(!self.can_navigate("back"), |s| s.opacity(0.35)),
                         )
-                        .when(self.history_index == 0, |s| s.opacity(0.35)),
-                    )
-                    .child(
-                        tool(
-                            "forward",
-                            self.product_icons.get("arrow-right", icons::ARROW_RIGHT),
-                            "Go Forward",
-                            cx,
-                        )
-                        .when(self.history_index + 1 >= self.history.len(), |s| {
-                            s.opacity(0.35)
-                        }),
-                    ),
-            )
-            .child(
-                row()
-                    .id("center-command")
-                    .w(relative(0.39))
-                    .max_w(px(610.))
-                    .mx(px(10.))
-                    .gap(px(7.))
-                    .h(px(23.))
-                    .justify_center()
-                    .bg(rgb(colors.command))
-                    .border_1()
-                    .border_color(rgb(colors.input_border))
-                    .rounded(px(6.))
-                    .text_size(px(12.))
-                    .cursor_pointer()
-                    .hover(|s| s.bg(rgb(colors.hover)).border_color(rgb(colors.dim)))
-                    .child(icon(
-                        self.product_icons.get("search", icons::SEARCH),
-                        14.,
-                        colors.text,
-                    ))
-                    .child(div().truncate().child(self.workspace.project.name()))
-                    .on_click(cx.listener(|this, _, w, cx| this.command(&Cmd("quick"), w, cx))),
-            )
+                        .child(
+                            tool(
+                                "forward",
+                                self.product_icons.get("arrow-right", icons::ARROW_RIGHT),
+                                "Go Forward",
+                                cx,
+                            )
+                            .when(!self.can_navigate("forward"), |s| s.opacity(0.35)),
+                        ),
+                )
+            })
+            .when(self.frame.command_center, |s| {
+                s.child(
+                    row()
+                        .id("center-command")
+                        .w(relative(0.39))
+                        .max_w(px(610.))
+                        .mx(px(10.))
+                        .gap(px(7.))
+                        .h(px(23.))
+                        .justify_center()
+                        .bg(rgb(colors.command))
+                        .border_1()
+                        .border_color(rgb(colors.input_border))
+                        .rounded(px(6.))
+                        .text_size(px(12.))
+                        .cursor_pointer()
+                        .hover(|s| s.bg(rgb(colors.hover)).border_color(rgb(colors.dim)))
+                        .child(icon(
+                            self.product_icons.get("search", icons::SEARCH),
+                            14.,
+                            colors.text,
+                        ))
+                        .child(div().truncate().child(self.workspace.project.name()))
+                        .on_click(cx.listener(|this, _, w, cx| this.command(&Cmd("quick"), w, cx))),
+                )
+            })
+            .when(!self.frame.command_center, |s| {
+                s.child(div().truncate().px(px(10.)).child(self.window_title(
+                    self.active,
+                    window,
+                    cx,
+                )))
+            })
             .when(
                 self.debug_toolbar_location() == Toolbar::CommandCenter,
                 |s| s.child(self.debug_toolbar(Toolbar::CommandCenter, 0., 0., cx)),
@@ -352,62 +381,65 @@ impl Workbench {
                     s.child(self.editor_tools(tools, true, 400., focus, cx))
                 },
             )
-            .child(
-                row()
-                    .gap(px(3.))
-                    .mr(px(9.))
-                    .child(tool(
-                        "sidebar",
-                        self.product_icons
-                            .get("layout-sidebar-left", icons::LAYOUT_SIDEBAR_LEFT),
-                        "Toggle Primary Side Bar",
-                        cx,
-                    ))
-                    .child(
-                        tool(
-                            "panel",
-                            self.product_icons.get("layout-panel", icons::LAYOUT_PANEL),
-                            "Toggle Panel",
-                            cx,
-                        )
-                        .on_mouse_down(
-                            MouseButton::Right,
-                            cx.listener(|app, _, w, cx| app.panel_menu(w, cx)),
-                        ),
-                    )
-                    .child(
-                        tool(
-                            "secondary",
+            .when(self.frame.layout, |s| {
+                s.child(
+                    row()
+                        .gap(px(3.))
+                        .mr(px(9.))
+                        .child(tool(
+                            "sidebar",
                             self.product_icons
-                                .get("layout-sidebar-right", secondary::ICON),
-                            "Toggle Secondary Side Bar",
+                                .get("layout-sidebar-left", icons::LAYOUT_SIDEBAR_LEFT),
+                            "Toggle Primary Side Bar",
                             cx,
+                        ))
+                        .child(
+                            tool(
+                                "panel",
+                                self.product_icons.get("layout-panel", icons::LAYOUT_PANEL),
+                                "Toggle Panel",
+                                cx,
+                            )
+                            .on_mouse_down(
+                                MouseButton::Right,
+                                cx.listener(|app, _, w, cx| app.panel_menu(w, cx)),
+                            ),
                         )
-                        .relative()
-                        .when(self.secondary.visible, |s| s.bg(rgb(colors.hover)))
-                        .when(!self.secondary.visible, |s| {
-                            let count = self.secondary_badge_count();
-                            s.when(count > 0, |s| {
-                                s.child(
-                                    count_badge(count, colors)
-                                        .absolute()
-                                        .right(px(-5.))
-                                        .bottom(px(-4.)),
-                                )
-                            })
-                        }),
-                    ),
-            )
+                        .child(
+                            tool(
+                                "secondary",
+                                self.product_icons
+                                    .get("layout-sidebar-right", secondary::ICON),
+                                "Toggle Secondary Side Bar",
+                                cx,
+                            )
+                            .relative()
+                            .when(self.secondary.visible, |s| s.bg(rgb(colors.hover)))
+                            .when(!self.secondary.visible, |s| {
+                                let count = self.secondary_badge_count();
+                                s.when(count > 0, |s| {
+                                    s.child(
+                                        count_badge(count, colors)
+                                            .absolute()
+                                            .right(px(-5.))
+                                            .bottom(px(-4.)),
+                                    )
+                                })
+                            }),
+                        ),
+                )
+            })
     }
 
-    fn activities(&self, cx: &mut Context<Self>) -> Div {
+    fn activities(&mut self, window: &Window, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
         let mut rail = col()
             .w(px(self.activity_width()))
             .flex_shrink_0()
             .border_r_1()
             .bg(rgb(colors.activity))
-            .border_color(rgb(colors.border));
+            .border_color(rgb(colors.border))
+            .children(self.compact_menu(window, cx));
         for (id, glyph, title, side) in [
             (
                 "explorer",
@@ -1766,7 +1798,7 @@ impl Workbench {
                     .on_click(cx.listener(move |app, _, w, cx| {
                         if let Some(ix) = app.panel_index(&panel) {
                             if app.active != ix {
-                                app.activate(ix, true, w, cx);
+                                app.activate(ix, w, cx);
                             }
                             app.document_symbols("@", w, cx);
                         }
@@ -2453,6 +2485,22 @@ impl Workbench {
                     ))
                     .on_click(cx.listener(|this, _, w, cx| this.command(&Cmd("commands"), w, cx))),
             )
+            .when_some(self.zoom_label(), |s, label| {
+                s.child(
+                    row()
+                        .id("zoom-status")
+                        .cursor_pointer()
+                        .child(label.clone())
+                        .tooltip(move |w, cx| {
+                            Tooltip::new(format!("Zoom: {label}. Click to reset.")).build(w, cx)
+                        })
+                        .on_click(
+                            cx.listener(|app, _, w, cx| {
+                                app.command(&Cmd(frame::ZOOM_RESET), w, cx)
+                            }),
+                        ),
+                )
+            })
             .when(!self.trust.trusted, |s| {
                 s.child(
                     row()
@@ -2994,6 +3042,8 @@ impl Workbench {
 impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = theme::palette(cx);
+        self.sync_zoom(window, cx);
+        self.sync_title(window, cx);
         self.sync_linked(window, cx);
         self.sync_highlight_peers(cx);
         self.sync_output(window, cx);
@@ -3017,7 +3067,11 @@ impl Render for Workbench {
             .size_full()
             .relative()
             .track_focus(&self.focus)
-            .key_context("Workbench")
+            .key_context(if self.debug.active_session().is_some() {
+                "Workbench Debugging"
+            } else {
+                "Workbench"
+            })
             .child(self.selection_input.end_gestures())
             .bg(rgb(colors.chrome))
             .text_size(px(13.))
@@ -3045,7 +3099,18 @@ impl Render for Workbench {
                 cx.listener(|app, action: &secondary::ViewAction, _, _| app.execute(&action.0)),
             )
             .on_action(cx.listener(Self::explorer_action))
-            .capture_any_mouse_down(cx.listener(|app, _, _, cx| app.note_activity(cx)))
+            .capture_any_mouse_down(cx.listener(|app, _, _, cx| {
+                app.menu_alt_used();
+                app.note_activity(cx);
+            }))
+            .on_mouse_down(
+                MouseButton::Navigate(NavigationDirection::Back),
+                cx.listener(|app, _, w, cx| app.navigate_by_mouse("back", w, cx)),
+            )
+            .on_mouse_down(
+                MouseButton::Navigate(NavigationDirection::Forward),
+                cx.listener(|app, _, w, cx| app.navigate_by_mouse("forward", w, cx)),
+            )
             .capture_action(
                 cx.listener(|app, _: &gpui_kit::component::input::Undo, window, cx| {
                     app.replay_eol(true, window, cx);
@@ -3058,11 +3123,17 @@ impl Render for Workbench {
             )
             .capture_key_down(cx.listener(|app, event, window, cx| {
                 app.note_activity(cx);
+                if app.menu_letter(event, window, cx) {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    return;
+                }
                 app.readonly_key(event, window, cx);
                 app.capture(event, window, cx);
             }))
             .on_modifiers_changed(
                 cx.listener(|app, event: &gpui::ModifiersChangedEvent, w, cx| {
+                    app.menu_modifiers(event.modifiers, w, cx);
                     if !event.modifiers.control {
                         app.finish_editor_switch(w, cx);
                     }
@@ -3144,14 +3215,16 @@ impl Render for Workbench {
                     }
                 }),
             )
-            .child(self.titlebar(window, cx))
+            .children(self.titlebar(window, cx))
             .child(
                 row()
                     .items_stretch()
                     .flex_1()
                     .min_h_0()
                     .overflow_hidden()
-                    .when(activity_width > 0., |s| s.child(self.activities(cx)))
+                    .when(activity_width > 0., |s| {
+                        s.child(self.activities(window, cx))
+                    })
                     .when(self.sidebar_visible, |s| s.child(self.sidebar(cx)))
                     .child(
                         col()
@@ -3233,6 +3306,7 @@ impl Render for Workbench {
                 s.children(self.inline_toolbar(cx))
             })
             .when_some(self.picker.as_ref(), |s, p| s.child(self.overlay(p, cx)))
+            .children(self.menu_backdrop(cx))
             .when(
                 self.completion.menu().is_some() || self.signatures.visible.is_some(),
                 |s| {

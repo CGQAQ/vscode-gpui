@@ -68,7 +68,7 @@ impl Workbench {
             .map(|group| self.groups.indices(group))
             .collect::<Vec<_>>();
         if let Some(ix) = beside(&strips, self.groups.focused(), self.active, forward) {
-            self.activate(ix, true, w, cx);
+            self.activate(ix, w, cx);
         }
     }
 
@@ -97,7 +97,7 @@ impl Workbench {
             _ => place(id, arg).and_then(|slot| strip.get(slot)),
         };
         if let Some(&ix) = target {
-            self.activate(ix, true, w, cx);
+            self.activate(ix, w, cx);
         }
     }
 
@@ -139,7 +139,7 @@ impl Workbench {
             {
                 walk.at = at;
                 // Opening any editor ends a walk, so put this one back.
-                self.activate(ix, true, w, cx);
+                self.activate(ix, w, cx);
                 break;
             }
         }

@@ -1351,7 +1351,7 @@ impl Workbench {
                                 // Keep the source tab's position, group and pin.
                                 self.tabs.swap(ix, target);
                                 self.discard_tab(target, window, cx);
-                                self.activate(ix - usize::from(target < ix), false, window, cx);
+                                self.activate(ix - usize::from(target < ix), window, cx);
                             } else {
                                 self.remove(ix, window, cx);
                             }
@@ -1500,7 +1500,7 @@ impl Workbench {
                                     .group_of(ix)
                                     .is_some_and(|g| app.groups.selected(g) == Some(ix))
                             {
-                                app.activate(ix, false, w, cx);
+                                app.activate(ix, w, cx);
                             }
                         })
                     });
@@ -1540,7 +1540,7 @@ impl Workbench {
                         self.reveal_view(self.views.len() - 1, placement.preserve_focus, window, cx);
                     } else {
                         self.tabs.push(Tab::Web(Box::new(pane)));
-                        self.place_tab(self.tabs.len() - 1, placement, false, window, cx);
+                        self.place_tab(self.tabs.len() - 1, placement, window, cx);
                     }
                 }
             }
@@ -1561,7 +1561,7 @@ impl Workbench {
                 if let Some(ix) = self.views.iter().position(|v| v.id == id) {
                     self.reveal_view(ix, placement.preserve_focus, window, cx);
                 } else if let Some(ix) = self.panel_index(&id) {
-                    self.place_tab(ix, placement, false, window, cx);
+                    self.place_tab(ix, placement, window, cx);
                 }
             }
             Event::Dispose { id } => {

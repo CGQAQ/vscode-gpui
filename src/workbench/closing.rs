@@ -140,7 +140,7 @@ impl Workbench {
                 .flat_map(|order| self.groups.editor_order(order))
                 .find(|&ix| !self.groups.is_pinned(ix));
             if let Some(next) = next {
-                self.activate(next, true, w, cx);
+                self.activate(next, w, cx);
             }
             return;
         }
@@ -354,7 +354,7 @@ impl Workbench {
                 self.binary_action(ix, if save { "save" } else { "discard" }, true)
             }
             Tab::Doc(doc) if merging(doc) => {
-                self.activate(ix, true, w, cx);
+                self.activate(ix, w, cx);
                 self.merge_command(source_control::merge::ACCEPT, w, cx);
             }
             _ => self.request_save(ix, saving::Reason::Close, w, cx),

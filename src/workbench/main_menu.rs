@@ -1,0 +1,531 @@
+//! The application menus, in the order VS Code uses. macOS draws them itself.
+//! Other systems get the menu bar in `view/menu_bar.rs`.
+use super::*;
+use gpui::{Menu, MenuItem};
+use gpui_kit::component::input;
+
+fn item(title: &'static str, id: &'static str) -> MenuItem {
+    MenuItem::action(title, Cmd(id))
+}
+
+fn submenu(title: &'static str, items: impl IntoIterator<Item = MenuItem>) -> MenuItem {
+    MenuItem::submenu(Menu::new(title).items(items))
+}
+
+fn line() -> MenuItem {
+    MenuItem::separator()
+}
+
+pub fn menus(mac: bool) -> Vec<Menu> {
+    let mut menus = vec![];
+    if mac {
+        menus.push(Menu::new("Code GPUI").items([
+            item("About Code GPUI", frame::ABOUT),
+            line(),
+            preferences(),
+            line(),
+            item("Close Window", "quit"),
+        ]));
+    }
+    menus.extend([
+        file(mac),
+        edit(),
+        selection(),
+        view(mac),
+        go(),
+        run(),
+        terminal(),
+        help(mac),
+    ]);
+    menus
+}
+
+fn preferences() -> MenuItem {
+    submenu(
+        "Preferences",
+        [
+            item("Settings…", "settings"),
+            item("Extensions", "extensions"),
+            item(
+                "Keyboard Shortcuts…",
+                "workbench.action.openGlobalKeybindings",
+            ),
+            item("Keyboard Shortcuts (JSON)…", "keybindings"),
+            line(),
+            item("Color Theme…", "theme"),
+            item("File Icon Theme…", "workbench.action.selectIconTheme"),
+            item(
+                "Product Icon Theme…",
+                "workbench.action.selectProductIconTheme",
+            ),
+            line(),
+            item("Manage Workspace Trust…", "workbench.trust.manage"),
+        ],
+    )
+}
+
+fn file(mac: bool) -> Menu {
+    let mut items = vec![
+        item("New Text File", "new"),
+        line(),
+        item("Open File…", "open"),
+        item("Open Folder…", "folder"),
+        item("Open Workspace from File…", "openWorkspace"),
+        item("Open Recent…", "recent"),
+        item("Clear Recently Opened", "clearRecent"),
+        line(),
+        item("Add Folder to Workspace…", "addFolder"),
+        item("Save Workspace As…", "saveWorkspaceAs"),
+        line(),
+        item("Save", "save"),
+        item("Save As…", "saveAs"),
+        item("Save All", "saveAll"),
+        line(),
+        item("Auto Save", "autoSave"),
+    ];
+    if !mac {
+        items.push(preferences());
+    }
+    items.extend([
+        line(),
+        item("Reopen Editor With…", "openWith"),
+        item("Reopen Closed Editor", "reopenClosed"),
+        item("Compare Active File with Saved", "compareSaved"),
+        item("Revert File", "revert"),
+        item("Close Editor", "close"),
+    ]);
+    if !mac {
+        items.push(item("Close Window", "quit"));
+    }
+    Menu::new("File").items(items)
+}
+
+fn edit() -> Menu {
+    Menu::new("Edit").items([
+        MenuItem::action("Undo", input::Undo),
+        MenuItem::action("Redo", input::Redo),
+        line(),
+        MenuItem::action("Cut", input::Cut),
+        MenuItem::action("Copy", input::Copy),
+        MenuItem::action("Paste", input::Paste),
+        line(),
+        MenuItem::action("Find", input::Search),
+        line(),
+        item("Find in Files", "search"),
+        item("Replace in Files", "search.replace"),
+        line(),
+        item("Toggle Line Comment", "editor.action.commentLine"),
+        item("Toggle Block Comment", "editor.action.blockComment"),
+        item("Remove Brackets", "editor.action.removeBrackets"),
+        line(),
+        item("Rename Symbol", "renameSymbol"),
+        item("Quick Fix…", "codeAction"),
+        item("Format Document", "format"),
+        item("Format Selection", "formatSelection"),
+    ])
+}
+
+fn selection() -> Menu {
+    Menu::new("Selection").items([
+        MenuItem::action("Select All", input::SelectAll),
+        item("Expand Selection", "expandSelection"),
+        item("Shrink Selection", "shrinkSelection"),
+        item("Select to Bracket", "editor.action.selectToBracket"),
+        line(),
+        item("Copy Line Up", "editor.action.copyLinesUpAction"),
+        item("Copy Line Down", "editor.action.copyLinesDownAction"),
+        item("Move Line Up", "editor.action.moveLinesUpAction"),
+        item("Move Line Down", "editor.action.moveLinesDownAction"),
+        item("Duplicate Selection", "editor.action.duplicateSelection"),
+        line(),
+        item("Add Cursor Above", "editor.action.insertCursorAbove"),
+        item("Add Cursor Below", "editor.action.insertCursorBelow"),
+        item(
+            "Add Cursors to Line Ends",
+            "editor.action.insertCursorAtEndOfEachLineSelected",
+        ),
+        item(
+            "Add Next Occurrence",
+            "editor.action.addSelectionToNextFindMatch",
+        ),
+        item(
+            "Add Previous Occurrence",
+            "editor.action.addSelectionToPreviousFindMatch",
+        ),
+        item("Select All Occurrences", "editor.action.selectHighlights"),
+        item("Remove Secondary Cursors", "removeSecondaryCursors"),
+    ])
+}
+
+fn view(mac: bool) -> Menu {
+    let mut appearance = vec![
+        item("Full Screen", frame::FULL_SCREEN),
+        item("Zen Mode", zen::TOGGLE),
+        item("Centered Layout", centered::TOGGLE),
+        line(),
+    ];
+    if !mac {
+        appearance.push(item("Menu Bar", frame::MENU_BAR));
+    }
+    appearance.extend([
+        item("Primary Side Bar", "sidebar"),
+        item("Secondary Side Bar", "secondary"),
+        item("Panel", "panel"),
+        line(),
+        submenu(
+            "Panel Position",
+            [
+                item("Top", panel_position::TOP),
+                item("Left", panel_position::LEFT),
+                item("Right", panel_position::RIGHT),
+                item("Bottom", panel_position::BOTTOM),
+            ],
+        ),
+        line(),
+        item("Zoom In", frame::ZOOM_IN),
+        item("Zoom Out", frame::ZOOM_OUT),
+        item("Reset Zoom", frame::ZOOM_RESET),
+    ]);
+    Menu::new("View").items([
+        item("Command Palette…", "commands"),
+        line(),
+        submenu("Appearance", appearance),
+        submenu("Editor Layout", layout()),
+        line(),
+        item("Explorer", "explorer"),
+        item("Search", "search"),
+        item("Source Control", "scm"),
+        item("Run", "debug.view"),
+        item("Extensions", "extensions"),
+        item("Testing", "workbench.view.testing"),
+        line(),
+        item("Problems", "problems"),
+        item("Output", "output"),
+        item("Debug Console", "debug.console"),
+        item("Terminal", "terminal"),
+        line(),
+        item("Word Wrap", "wrap"),
+        submenu(
+            "Editor Appearance",
+            [
+                item("Minimap", minimap::TOGGLE),
+                item("Sticky Scroll", sticky::TOGGLE),
+                submenu(
+                    "Render Whitespace",
+                    [
+                        item("None", "editor.action.renderWhitespace.none"),
+                        item("Boundary", "editor.action.renderWhitespace.boundary"),
+                        item("Selection", "editor.action.renderWhitespace.selection"),
+                        item("Trailing", "editor.action.renderWhitespace.trailing"),
+                        item("All", "editor.action.renderWhitespace.all"),
+                    ],
+                ),
+                line(),
+                item("Increase Editor Font Size", "editor.action.fontZoomIn"),
+                item("Decrease Editor Font Size", "editor.action.fontZoomOut"),
+                item("Reset Editor Font Size", "editor.action.fontZoomReset"),
+            ],
+        ),
+        submenu(
+            "Folding",
+            [
+                item("Fold", "editor.fold"),
+                item("Unfold", "editor.unfold"),
+                item("Toggle Fold", "editor.toggleFold"),
+                item("Fold All", "editor.foldAll"),
+                item("Unfold All", "editor.unfoldAll"),
+            ],
+        ),
+    ])
+}
+
+fn layout() -> Vec<MenuItem> {
+    vec![
+        item("Split Up", "workbench.action.splitEditorUp"),
+        item("Split Down", "split.down"),
+        item("Split Left", "workbench.action.splitEditorLeft"),
+        item("Split Right", "workbench.action.splitEditorRight"),
+        line(),
+        item("Single", "workbench.action.editorLayoutSingle"),
+        item("Two Columns", "workbench.action.editorLayoutTwoColumns"),
+        item("Three Columns", "workbench.action.editorLayoutThreeColumns"),
+        item("Two Rows", "workbench.action.editorLayoutTwoRows"),
+        item("Three Rows", "workbench.action.editorLayoutThreeRows"),
+        item("Grid (2×2)", "workbench.action.editorLayoutTwoByTwoGrid"),
+        item(
+            "Two Rows Right",
+            "workbench.action.editorLayoutTwoRowsRight",
+        ),
+        item(
+            "Two Columns Bottom",
+            "workbench.action.editorLayoutTwoColumnsBottom",
+        ),
+        line(),
+        item("Flip Layout", "group.toggleLayout"),
+        item("Join All Groups", "group.join"),
+        submenu("New Group", new_group()),
+        submenu("Move Group", move_group()),
+        submenu("Duplicate Group", duplicate_group()),
+        submenu("Group Sizes", group_sizes()),
+        line(),
+        item("Move Editor into New Window", detached::MOVE),
+    ]
+}
+
+fn new_group() -> Vec<MenuItem> {
+    vec![
+        item("Above", "workbench.action.newGroupAbove"),
+        item("Below", "workbench.action.newGroupBelow"),
+        item("Left", "workbench.action.newGroupLeft"),
+        item("Right", "workbench.action.newGroupRight"),
+    ]
+}
+
+fn move_group() -> Vec<MenuItem> {
+    vec![
+        item("Up", "workbench.action.moveActiveEditorGroupUp"),
+        item("Down", "workbench.action.moveActiveEditorGroupDown"),
+        item("Left", "workbench.action.moveActiveEditorGroupLeft"),
+        item("Right", "workbench.action.moveActiveEditorGroupRight"),
+    ]
+}
+
+fn duplicate_group() -> Vec<MenuItem> {
+    vec![
+        item("Up", "workbench.action.duplicateActiveEditorGroupUp"),
+        item("Down", "workbench.action.duplicateActiveEditorGroupDown"),
+        item("Left", "workbench.action.duplicateActiveEditorGroupLeft"),
+        item("Right", "workbench.action.duplicateActiveEditorGroupRight"),
+    ]
+}
+
+fn group_sizes() -> Vec<MenuItem> {
+    vec![
+        item("Maximize", group_sizing::MAXIMIZE),
+        item("Maximize and Hide Side Bars", group_sizing::MAXIMIZE_HIDE),
+        item("Expand", group_sizing::EXPAND),
+        item("Expand and Hide Side Bars", group_sizing::EXPAND_HIDE),
+        item("Toggle Sizes", group_sizing::TOGGLE),
+        item("Reset Sizes", group_sizing::EVEN),
+        line(),
+        item("Increase Width", group_sizing::WIDER),
+        item("Decrease Width", group_sizing::NARROWER),
+        item("Increase Height", group_sizing::TALLER),
+        item("Decrease Height", group_sizing::SHORTER),
+    ]
+}
+
+fn go() -> Menu {
+    Menu::new("Go").items([
+        item("Back", "back"),
+        item("Forward", "forward"),
+        item("Last Edit Location", navigation::LAST_EDIT),
+        line(),
+        submenu(
+            "Switch Editor",
+            [
+                item("Next Editor", "next"),
+                item("Previous Editor", "previous"),
+                line(),
+                item("Next Used Editor", editor_walk::NEWER),
+                item("Previous Used Editor", editor_walk::OLDER),
+                line(),
+                item("Next Editor in Group", editor_walk::NEXT),
+                item("Previous Editor in Group", editor_walk::PREVIOUS),
+                line(),
+                item("All Editors by Appearance", editor_switch::SHOW),
+                item("All Editors by Most Recently Used", editor_switch::SHOW_MRU),
+                item("Editors in Active Group", editor_switch::SHOW_GROUP),
+            ],
+        ),
+        submenu(
+            "Switch Group",
+            [
+                item("Group 1", "group.first"),
+                item("Group 2", "group.second"),
+                item("Group 3", "group.third"),
+                item("Group 4", "group.fourth"),
+                item("Group 5", "group.fifth"),
+                line(),
+                item("Next Group", "group.next"),
+                item("Previous Group", "group.previous"),
+                line(),
+                item("Group Left", "workbench.action.focusLeftGroup"),
+                item("Group Right", "workbench.action.focusRightGroup"),
+                item("Group Above", "workbench.action.focusAboveGroup"),
+                item("Group Below", "workbench.action.focusBelowGroup"),
+            ],
+        ),
+        submenu(
+            "Move Editor",
+            [
+                item("Left", "workbench.action.moveEditorLeftInGroup"),
+                item("Right", "workbench.action.moveEditorRightInGroup"),
+                item("To Start", "workbench.action.moveEditorToStart"),
+                item("To End", "workbench.action.moveEditorToEnd"),
+                line(),
+                item(
+                    "Into Previous Group",
+                    "workbench.action.moveEditorToPreviousGroup",
+                ),
+                item("Into Next Group", "workbench.action.moveEditorToNextGroup"),
+                item(
+                    "Into First Group",
+                    "workbench.action.moveEditorToFirstGroup",
+                ),
+                item("Into Last Group", "workbench.action.moveEditorToLastGroup"),
+                item("Into Group Left", "workbench.action.moveEditorToLeftGroup"),
+                item(
+                    "Into Group Right",
+                    "workbench.action.moveEditorToRightGroup",
+                ),
+                item(
+                    "Into Group Above",
+                    "workbench.action.moveEditorToAboveGroup",
+                ),
+                item(
+                    "Into Group Below",
+                    "workbench.action.moveEditorToBelowGroup",
+                ),
+            ],
+        ),
+        line(),
+        item("Go to File…", "quick"),
+        item("Go to Symbol in Workspace…", "showAllSymbols"),
+        line(),
+        item("Go to Symbol in Editor…", "gotoSymbol"),
+        item("Go to Definition", "definition"),
+        item("Go to Declaration", "declaration"),
+        item("Go to Type Definition", "typeDefinition"),
+        item("Go to Implementations", "implementation"),
+        item("Go to References", "references"),
+        item("Show Call Hierarchy", "editor.showCallHierarchy"),
+        item("Show Type Hierarchy", "editor.showTypeHierarchy"),
+        line(),
+        item("Go to Line…", "line"),
+        item("Go to Bracket", "editor.action.jumpToBracket"),
+        line(),
+        item("Next Symbol Highlight", "navigate.next"),
+        item("Previous Symbol Highlight", "navigate.prev"),
+        item("Next Change", "workbench.action.editor.nextChange"),
+        item("Previous Change", "workbench.action.editor.previousChange"),
+    ])
+}
+
+fn run() -> Menu {
+    Menu::new("Run").items([
+        item("Start Debugging / Continue", "debug.start"),
+        item("Run Without Debugging", "debug.run"),
+        item("Stop Debugging", "debug.stop"),
+        item("Pause", "debug.pause"),
+        line(),
+        item("Select and Start Debugging…", "debug.selectAndStart"),
+        item("Select Debug Session…", "debug.selectSession"),
+        item("Stop Launch Group", "debug.stopGroup"),
+        item("Stop All Debug Sessions", "debug.stopAll"),
+        line(),
+        item("Step Over", "debug.next"),
+        item("Step Into", "debug.stepIn"),
+        item("Step Out", "debug.stepOut"),
+        submenu(
+            "More Steps",
+            [
+                item("Step Back", "debug.stepBack"),
+                item("Reverse Continue", "debug.reverseContinue"),
+                item("Step Into Target…", "debug.stepIntoTarget"),
+                item("Run to Cursor", "debug.runToCursor"),
+                item("Jump to Cursor", "debug.jumpToCursor"),
+                item("Restart Frame", "debug.restartFrame"),
+                item("Focus Next Paused Thread", "debug.nextThread"),
+            ],
+        ),
+        line(),
+        item("Toggle Breakpoint", "debug.toggle"),
+        submenu(
+            "New Breakpoint",
+            [
+                item("Conditional Breakpoint…", "debug.condition"),
+                item("Hit Count Breakpoint…", "debug.hitCondition"),
+                item("Function Breakpoint…", "debug.functionAdd"),
+                item("Logpoint…", "debug.logMessage"),
+            ],
+        ),
+        line(),
+        item("Add Watch Expression…", "debug.watchAdd"),
+        item("Evaluate Expression…", "debug.evaluate"),
+    ])
+}
+
+fn terminal() -> Menu {
+    Menu::new("Terminal").items([
+        item("New Terminal", "terminalNew"),
+        item("Split Terminal", "workbench.action.terminal.split"),
+        item("New Terminal with Profile…", "terminalProfile"),
+        item("New Terminal in Editor Area", terminals::editor::NEW),
+        line(),
+        item("Run Task…", "runTask"),
+        item("Run Build Task…", "buildTask"),
+        item("Run Test Task…", "testTask"),
+        item("Rerun Last Task", "rerunTask"),
+        line(),
+        item("Show Running Tasks…", "runningTasks"),
+        item("Restart Running Task…", "restartTask"),
+        item("Terminate Task…", "stopTask"),
+        line(),
+        item("Configure Tasks…", tasks::CONFIGURE),
+    ])
+}
+
+fn help(mac: bool) -> Menu {
+    let mut items = vec![
+        item("Show All Commands", "commands"),
+        item(
+            "Keyboard Shortcuts Reference",
+            "workbench.action.openGlobalKeybindings",
+        ),
+        line(),
+        item(
+            "Running Extensions",
+            "workbench.action.showRuntimeExtensions",
+        ),
+        item("Startup Performance", "perfview.show"),
+    ];
+    if !mac {
+        items.extend([line(), item("About Code GPUI", frame::ABOUT)]);
+    }
+    Menu::new("Help").items(items)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{OwnedMenu, OwnedMenuItem};
+
+    #[test]
+    fn every_item_runs_a_command_and_no_menu_repeats_a_name() {
+        fn check(menu: &OwnedMenu) {
+            let mut names = std::collections::HashSet::new();
+            for item in &menu.items {
+                match item {
+                    OwnedMenuItem::Action { name, action, .. } => {
+                        assert!(names.insert(name.to_string()), "{name}");
+                        if let Some(Cmd(id)) = action.as_any().downcast_ref() {
+                            assert!(COMMANDS.iter().any(|command| command.0 == *id), "{id}");
+                        }
+                    }
+                    OwnedMenuItem::Submenu(menu) => {
+                        assert!(names.insert(menu.name.to_string()), "{}", menu.name);
+                        check(menu);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        for mac in [false, true] {
+            menus(mac)
+                .into_iter()
+                .map(Menu::owned)
+                .for_each(|menu| check(&menu));
+        }
+    }
+}

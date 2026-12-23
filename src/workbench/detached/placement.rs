@@ -33,6 +33,12 @@ impl Placement {
         } else {
             frame
         };
+        // A zoomed window measures itself in larger units than its display.
+        #[cfg(windows)]
+        let frame = {
+            let zoom = crate::webview::zoom(w) as f32;
+            Bounds::new(frame.origin * zoom, frame.size.map(|side| side * zoom))
+        };
         let display = w
             .display(cx)
             .and_then(|d| d.uuid().ok())

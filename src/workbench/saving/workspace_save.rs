@@ -264,7 +264,7 @@ impl Workbench {
                 self.record_recent(recent::Entry::File(path.clone()), cx);
                 self.title(w);
                 if self.active == ix {
-                    self.activate(ix, true, w, cx);
+                    self.activate(ix, w, cx);
                 }
                 self.refresh_git(cx);
                 cx.notify();

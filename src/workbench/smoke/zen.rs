@@ -32,7 +32,9 @@ pub(super) async fn run(
         .update_in(cx, |_, w, _| f32::from(w.viewport_size().width))
         .unwrap();
     // Open from the title bar and close from the secondary header.
-    click(cx, right - 20., 17.);
+    // Windows draws its own buttons at the end of the title bar.
+    let buttons = if cfg!(windows) { 138. } else { 0. };
+    click(cx, right - buttons - 20., 17.);
     draw(cx, "zen-empty-side-bar");
     view.downgrade()
         .update_in(cx, |a, w, _| {

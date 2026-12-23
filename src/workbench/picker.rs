@@ -816,7 +816,7 @@ impl Workbench {
         match picker {
             Picker::Editors(editors) => {
                 if let Some(ix) = item.and_then(|row| editors.resolve(row, self)) {
-                    self.activate(ix, true, window, cx);
+                    self.activate(ix, window, cx);
                 }
             }
             Picker::Transfer(review) => self.choose_transfer(review, item, window, cx),
@@ -897,7 +897,7 @@ impl Workbench {
                         .doc()
                         .is_some_and(|doc| doc.version == version)
                 {
-                    self.set_selection(self.active, symbol.start, symbol.end, cx);
+                    self.jump(symbol.start, symbol.end, cx);
                 }
             }
             Picker::TerminalProfile(menu) => menu.submit(item, self, window, cx),
@@ -1030,7 +1030,7 @@ impl Workbench {
                     line: nums.next().unwrap_or_default(),
                     character: nums.next().unwrap_or_default(),
                 };
-                self.set_selection(self.active, pos, pos, cx);
+                self.jump(pos, pos, cx);
             }
             Picker::Extension {
                 request_id,

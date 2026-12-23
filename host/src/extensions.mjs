@@ -286,6 +286,7 @@ export async function setup(workspace, roots, report) {
     'tabActionCloseVisibility': true, 'tabActionUnpinVisibility': true,
     'doubleClickTabToToggleEditorGroupSizes': 'expand', 'splitOnDragAndDrop': true, 'limit.enabled': false,
     'limit.value': 10, 'limit.excludeDirty': false, 'limit.perEditorGroup': false,
+    'navigationScope': 'default', 'mouseBackForwardToNavigate': true,
   };
   for (const [key, value] of Object.entries(tabs)) defaults['workbench.editor.' + key] = value;
   defaults['workbench.editor.customLabels.patterns'] = {};
@@ -293,6 +294,17 @@ export async function setup(workspace, roots, report) {
     terminalEditor: true, 'mainThreadWebview-simpleBrowser.view': true, 'mainThreadWebview-browserPreview': true,
   };
   defaults['window.density.editorTabHeight'] = 'default';
+  const mac = process.platform === 'darwin';
+  const frame = {
+    'title': (mac ? '' : '${dirty}') + '${activeEditorShort}${separator}${rootName}' + (mac ? '' : '${separator}${appName}'),
+    'titleSeparator': mac ? ' \u2014 ' : ' - ', 'menuBarVisibility': 'classic',
+    'enableMenuBarMnemonics': true, 'customMenuBarAltFocus': true, 'commandCenter': true,
+    'customTitleBarVisibility': 'auto', 'zoomLevel': 0, 'zoomPerWindow': true,
+  };
+  for (const [key, value] of Object.entries(frame)) defaults['window.' + key] = value;
+  defaults['workbench.layoutControl.enabled'] = true;
+  defaults['workbench.navigationControl.enabled'] = true;
+  defaults['terminal.integrated.allowMnemonics'] = false;
   defaults['workbench.panel.defaultLocation'] = 'bottom';
   defaults['workbench.editor.openPositioning'] = 'right';
   defaults['zenMode.fullScreen'] = true;

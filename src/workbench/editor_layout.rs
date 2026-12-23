@@ -197,7 +197,7 @@ impl Workbench {
         if self.active == NO_EDITOR
             && let Some(index) = self.groups.selected(self.groups.focused())
         {
-            self.activate(index, false, window, cx);
+            self.activate(index, window, cx);
         }
         // Extensions reading tabGroups immediately after await must see the
         // new columns before the command reply, including all empty groups.

@@ -237,7 +237,7 @@ impl Workbench {
                     && index != app.active
                     && app.groups.visible(index)
                 {
-                    app.activate(index, false, window, cx);
+                    app.activate(index, window, cx);
                     window.focus(&focus, cx);
                 }
             })

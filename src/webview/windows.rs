@@ -3,8 +3,9 @@
 use super::*;
 use ::windows::{
     Win32::{
+        Foundation::HWND,
         Graphics::Gdi::{CombineRgn, CreateRectRgn, RGN_DIFF, RGN_ERROR, SetWindowRgn},
-        UI::Input::KeyboardAndMouse::*,
+        UI::{HiDpi::GetDpiForWindow, Input::KeyboardAndMouse::*},
     },
     core::Owned,
 };
@@ -22,7 +23,33 @@ use webview2_com::{
 use wry::{
     Rect, WebView, WebViewExtWindows,
     dpi::{PhysicalPosition, PhysicalSize},
+    raw_window_handle::{HasWindowHandle, RawWindowHandle},
 };
+
+pub fn handle(window: &Window) -> Option<HWND> {
+    match HasWindowHandle::window_handle(window).ok()?.as_raw() {
+        RawWindowHandle::Win32(handle) => Some(HWND(handle.hwnd.get() as *mut _)),
+        _ => None,
+    }
+}
+
+/// The scale the window's display has, whatever the window itself uses.
+pub fn display_scale(window: &Window) -> Option<f32> {
+    // SAFETY: the handle belongs to this live window.
+    let dpi = unsafe { GetDpiForWindow(handle(window)?) };
+    (dpi > 0).then_some(dpi as f32 / 96.)
+}
+
+/// How much larger this window draws than its display asks for.
+pub fn zoom(window: &Window) -> f64 {
+    let zoom = display_scale(window).map_or(1., |display| window.scale_factor() / display);
+    // The scale of a window is a whole number of dots per inch.
+    if (zoom - 1.).abs() < 0.001 {
+        1.
+    } else {
+        zoom.into()
+    }
+}
 
 // InPrivate views can share storage when backed by the same data folder.
 // Keep one temporary directory per panel, under a single application directory.
@@ -91,6 +118,7 @@ struct Surface {
 struct Mounted {
     surface: Rc<Surface>,
     bounds: Cell<Option<Rect>>,
+    zoom: Cell<f64>,
     holes: RefCell<Vec<[i32; 4]>>,
 }
 
@@ -147,6 +175,7 @@ impl Surface {
                         let mount = Rc::new(Mounted {
                             surface: self.clone(),
                             bounds: Cell::new(None),
+                            zoom: Cell::new(1.),
                             holes: RefCell::default(),
                         });
                         *self.mounted.borrow_mut() = Rc::downgrade(&mount);
@@ -155,6 +184,10 @@ impl Surface {
                 (mount.clone(), mount)
             })
         });
+        let zoom = zoom(window);
+        if mounted.zoom.replace(zoom) != zoom {
+            browser.zoom(zoom)?;
+        }
         let moved = mounted.bounds.get() != Some(rect);
         if moved {
             browser.set_bounds(rect)?;

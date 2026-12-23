@@ -1524,7 +1524,7 @@ pub(super) async fn tab_moves(
     key(cx, "cmd-w");
     wait_until!(view, cx, |a: &Workbench, _: &App| a.tabs.len() == 2);
     view.downgrade()
-        .update_in(cx, |a, w, cx| a.activate(ix, false, w, cx))
+        .update_in(cx, |a, w, cx| a.activate(ix, w, cx))
         .unwrap();
     key(
         cx,
@@ -1761,7 +1761,7 @@ pub(super) async fn copy_editor(
     let closed = run_test(view, cx, "test.layoutCloseGroup", json!([2])).await;
     assert_eq!(closed["closed"], true, "{closed}");
     view.downgrade()
-        .update_in(cx, |a, w, cx| a.activate(draft, false, w, cx))
+        .update_in(cx, |a, w, cx| a.activate(draft, w, cx))
         .unwrap();
     let source_ids = view.read_with(cx, |a, _| ids(a, 0));
     let labels = json!(["notes.txt", "Untitled-1", "Cargo.toml"]);

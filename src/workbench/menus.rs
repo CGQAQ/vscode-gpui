@@ -65,17 +65,57 @@ struct Shortcut {
 impl Shortcut {
     fn parse(binding: Binding, os: OperatingSystem) -> Option<Self> {
         let strokes = parse_strokes(&binding.key, os)?;
-        let label = strokes
-            .iter()
-            .map(|s| s.inner().display(os).to_string())
-            .collect::<Vec<_>>()
-            .join(" ");
+        let label = key_label(&strokes, os);
         Some(Self {
             binding,
             strokes,
             label,
         })
     }
+}
+
+/// Keys as VS Code writes them in menus and lists: "Ctrl+Shift+P" or "⇧⌘P".
+pub(super) fn key_label(strokes: &[KeybindingKeystroke], os: OperatingSystem) -> String {
+    let one = |stroke: &KeybindingKeystroke| {
+        let stroke = stroke.inner();
+        if os == OperatingSystem::Mac {
+            return stroke.display(os).to_string();
+        }
+        let held = stroke.modifiers;
+        let mut text = String::new();
+        for (held, name) in [
+            (held.control, "Ctrl+"),
+            (held.shift, "Shift+"),
+            (held.alt, "Alt+"),
+            (
+                held.platform,
+                if os == OperatingSystem::Windows {
+                    "Windows+"
+                } else {
+                    "Super+"
+                },
+            ),
+        ] {
+            if held {
+                text.push_str(name);
+            }
+        }
+        match stroke.key.as_str() {
+            "left" => text.push_str("LeftArrow"),
+            "right" => text.push_str("RightArrow"),
+            "up" => text.push_str("UpArrow"),
+            "down" => text.push_str("DownArrow"),
+            "pageup" => text.push_str("PageUp"),
+            "pagedown" => text.push_str("PageDown"),
+            key => {
+                let mut rest = key.chars();
+                text.extend(rest.next().into_iter().flat_map(char::to_uppercase));
+                text.push_str(rest.as_str());
+            }
+        }
+        text
+    };
+    strokes.iter().map(one).collect::<Vec<_>>().join(" ")
 }
 
 fn parse_strokes(key: &str, os: OperatingSystem) -> Option<Vec<KeybindingKeystroke>> {
@@ -361,10 +401,7 @@ impl Workbench {
         if bindings.matched(ctx, same).is_some() || bindings.blocked(ctx, same).is_some() {
             return String::new();
         }
-        keys.iter()
-            .map(|k| k.inner().display(os).to_string())
-            .collect::<Vec<_>>()
-            .join(" ")
+        key_label(&keys, os)
     }
 
     pub(super) fn palette_entries<'a>(
