@@ -199,6 +199,7 @@ impl Debugger {
     }
 
     pub(super) fn apply(&mut self, change: &Change) {
+        self.texts.take();
         if let Some(value) = change.activated {
             self.is_inactive = !value;
         }
@@ -241,6 +242,7 @@ impl Debugger {
     /// The host has all breakpoints, but not in the order of the list.
     pub(super) fn receive_points(&mut self, mut points: Vec<Breakpoint>) {
         points.sort_by(order);
+        self.texts.take();
         self.points = points;
     }
 

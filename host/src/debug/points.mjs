@@ -12,11 +12,11 @@ export function plain({ path, generated, ...dto }) {
 }
 
 /** The window counts lines and columns from 1. A breakpoint in the first column has the whole line. */
-export function sourcePoint({ id, path, line, column, enabled = true, condition, hitCondition, logMessage, triggeredBy },
+export function sourcePoint({ id, path, line, column, enabled = true, condition, hitCondition, logMessage, mode, triggeredBy },
   uri = URI.file(path)) {
   return {
     id: id || randomUUID(), type: 'source', uri, line: line - 1, character: column > 1 ? column - 1 : 0,
-    enabled, condition, hitCondition, logMessage, triggeredBy,
+    enabled, condition, hitCondition, logMessage, mode, triggeredBy,
   };
 }
 

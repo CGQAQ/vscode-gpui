@@ -791,6 +791,7 @@ export async function setup(workspace, roots, report) {
   defaults['debug.showVariableTypes'] = false;
   defaults['debug.autoExpandLazyVariables'] = 'auto';
   defaults['debug.gutterMiddleClickAction'] = 'logpoint';
+  defaults['debug.breakpointsView.presentation'] = 'list';
   defaults['debug.showBreakpointsInOverviewRuler'] = false;
   defaults['debug.showInlineBreakpointCandidates'] = true;
   defaults['debug.focusWindowOnBreak'] = true;

@@ -98,7 +98,7 @@ export class Session {
     if (point.logMessage && !this.#capabilities.supportsLogPoints) return 'logpoints';
   }
 
-  constructor({ api, visualizers, terminals, generated, handle, config, folderUri, scope, publish, focused, setInlineFrame, startChild, showsLazy, configure, syncSource, breakpointEvent, pointHit, revealSource, createLoadedSources, createExceptions, ended }) {
+  constructor({ api, visualizers, terminals, generated, handle, config, folderUri, scope, publish, focused, setInlineFrame, startChild, showsLazy, configure, syncSource, breakpointEvent, pointHit, revealSource, registerModes, createLoadedSources, createExceptions, ended }) {
     this.api = api;
     this.terminals = terminals;
     this.generated = generated;
@@ -115,6 +115,7 @@ export class Session {
     this.pointHit = pointHit;
     this.showsLazy = showsLazy;
     this.revealSource = revealSource;
+    this.registerModes = registerModes;
     this.loaded = createLoadedSources(this);
     this.ended = ended;
     this.dto = {
@@ -163,7 +164,8 @@ export class Session {
   #publishException() {
     const stop = this.#exception;
     if (stop && this.focused() && !this.#stopping) {
-      this.publish({ kind: 'exceptionInfo', session: this.id, stop: stop.id, info: stop.info });
+      const pending = this.#capabilities.supportsExceptionInfoRequest === true && !stop.loaded;
+      this.publish({ kind: 'exceptionInfo', session: this.id, stop: stop.id, pending, info: stop.info });
     }
   }
 
@@ -179,9 +181,11 @@ export class Session {
       if (!current()) return;
       if (!result || typeof result !== 'object') throw new Error('No exception details returned');
       stop.info = exceptionInfo(stop.event, result);
+      stop.loaded = true;
     } catch (error) {
       if (!current()) return;
       stop.info = exceptionInfo(stop.event, undefined, error.message);
+      stop.loaded = true;
     }
     this.#publishException();
   }
@@ -247,6 +251,7 @@ export class Session {
       supportsRunInTerminalRequest: true, supportsArgsCanBeInterpretedByShell: false, supportsStartDebuggingRequest: true,
     });
     this.#capabilities = capabilities ?? {};
+    this.registerModes(this.#capabilities.breakpointModes);
     this.exceptions.capabilities(this.#capabilities);
     this.loaded.capability(this.#capabilities.supportsLoadedSourcesRequest === true);
     this.publish({ kind: 'dataSupport', supported: this.supportsData });
@@ -351,6 +356,7 @@ export class Session {
           if (this.context) this.publish({ kind: 'clearHover' });
         }
         Object.assign(this.#capabilities, body.capabilities);
+        this.registerModes(body.capabilities?.breakpointModes);
         if (body.capabilities?.supportsCompletionsRequest !== undefined ||
             body.capabilities?.completionTriggerCharacters !== undefined) this.#publishConsole();
         if (['supportsRestartFrame', 'supportsStepInTargetsRequest', 'supportsGotoTargetsRequest']

@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.463.0
+
+Shows a box below the line where an exception stopped the program, as in VS Code, with its name, message and stack trace. Files and pages in the trace are links. Escape or a button closes it, and another button copies its text.
+
+Adds `Debug: Toggle Exception Breakpoints` to turn the exceptions of a debugger on and off in one list. They stay in Breakpoints after the program, so that you can choose before the next start.
+
+Supports the modes of a debugger, such as breakpoints in hardware. **Edit Mode…** in the menu of a breakpoint or an exception and the row **Mode…** in the input for a breakpoint change it, and the list shows it.
+
+Shows breakpoints as a tree with `debug.breakpointsView.presentation` or a button above the list. Each file has a row that turns its breakpoints on or off or removes them, and each breakpoint shows the text of its line.
+
 ## 0.462.0
 
 With several bars that had the keyboard before, **Shift+F10** or the menu key could open a menu at the wrong one. Now only the bar with the keyboard counts.

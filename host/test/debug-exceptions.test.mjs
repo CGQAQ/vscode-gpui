@@ -42,7 +42,7 @@ async function setup(t, first = {}, second = {}) {
     }
   };
   const edit = ({ session, revision }, filter, value) => action('exception', {
-    sessionId: session, revision, filter, field: value == null ? 'enabled' : 'condition', value,
+    session, revision, filter, field: value == null ? 'enabled' : 'condition', value,
   });
   const stop = async () => { action('stopAll'); await until('state', u => u.status === 'idle'); };
   return { h, start, stop, action, emit, inspect, until, edit };

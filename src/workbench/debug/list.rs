@@ -10,9 +10,13 @@ const SIDE: &str = "debug.openBreakpointToSide";
 const EDIT: &str = "debug.editBreakpoint";
 const FUNCTION: &str = "debug.editFunctionBreakpoint";
 const FUNCTION_HITS: &str = "debug.editFunctionBreakpointHitCount";
+pub(in crate::workbench) const MODE: &str = "debug.editBreakpointMode";
 
 pub(super) fn handles(id: &str) -> bool {
-    matches!(id, SWITCH | REMOVE | SIDE | EDIT | FUNCTION | FUNCTION_HITS)
+    matches!(
+        id,
+        SWITCH | REMOVE | SIDE | EDIT | FUNCTION | FUNCTION_HITS | MODE
+    )
 }
 
 /// The keys of the list, with Ctrl as `cmd-` like in the other tables.
@@ -38,6 +42,8 @@ pub(in crate::workbench) enum Row {
     Data(String),
     /// In a source that a program made.
     Generated(String),
+    /// All breakpoints of a file.
+    File(PathBuf),
     Source(String),
 }
 
@@ -93,7 +99,7 @@ impl Debugger {
             Some(Row::Function(_)) => "functionBreakpoint",
             Some(Row::Data(_)) => "dataBreakpoint",
             Some(Row::Exception(_)) => "exceptionBreakpoint",
-            None => "",
+            Some(Row::File(_)) | None => "",
         }
     }
 
@@ -107,11 +113,7 @@ impl Debugger {
             .chain(functions.map(|point| Row::Function(point.id.clone())))
             .chain(data.map(|point| Row::Data(point.id.clone())))
             .chain(generated.map(|point| Row::Generated(point.id.clone())))
-            .chain(
-                self.points
-                    .iter()
-                    .map(|point| Row::Source(point.id.clone())),
-            )
+            .chain(self.file_rows())
             .collect()
     }
 }
@@ -160,6 +162,16 @@ impl Workbench {
             if let Some(at) = at {
                 self.open_point_row(&rows[at], true, window, cx);
             }
+        } else if let ("left" | "right", Some(Row::File(path))) = (key, at.map(|at| &rows[at])) {
+            self.debug.fold_file(path, Some(key == "right"));
+            cx.notify();
+        } else if let ("left", Some(Row::Source(id)), true) =
+            (key, at.map(|at| &rows[at]), self.debug.is_tree)
+        {
+            let path = self.debug.point(id).map(|point| point.path.clone());
+            self.debug.list.chosen = path.map(Row::File);
+            self.debug.list.reveal.set(true);
+            cx.notify();
         } else if let Some(next) = step(rows.len(), at, key) {
             self.debug.list.chosen = Some(rows[next].clone());
             self.debug.list.reveal.set(true);
@@ -186,6 +198,10 @@ impl Workbench {
                     ..Default::default()
                 };
                 self.open_point(id, placement, window, cx);
+            }
+            Row::File(path) => {
+                self.debug.fold_file(path, None);
+                cx.notify();
             }
             Row::Generated(id) if self.require_trust(cx) => {
                 self.send(json!({"type":"debug","action":"revealGenerated","id":id,
@@ -227,6 +243,19 @@ impl Workbench {
                     self.change_points(&change, cx);
                 }
             }
+            (SWITCH, Row::File(path)) => {
+                let points = self.debug.points_in(path);
+                let enable = tree::state(&points) != Some(true);
+                let ids: Vec<_> = points.iter().map(|point| point.id.clone()).collect();
+                let change = self.debug.switch(&ids, enable);
+                self.change_points(&change, cx);
+            }
+            (REMOVE, Row::File(path)) => {
+                let points = self.debug.points_in(path).into_iter();
+                let ids = points.map(|point| point.id.clone()).collect();
+                self.change_points(&Change::remove(ids), cx);
+            }
+            (MODE, row) => self.edit_mode(row, cx),
             (REMOVE, Row::Function(id) | Row::Data(id) | Row::Generated(id) | Row::Source(id)) => {
                 let is_chosen = self.debug.list.chosen.as_ref() == Some(row);
                 let at = self.debug.rows().iter().position(|other| other == row);

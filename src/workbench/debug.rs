@@ -3,16 +3,20 @@ mod commands;
 mod cursor;
 mod data;
 mod edit;
+pub(crate) mod exception_box;
 mod exceptions;
 mod functions;
 mod inline;
+pub(crate) mod links;
 pub(crate) mod list;
+mod modes;
 mod points;
 mod presentation;
 pub(super) use presentation::Toolbar;
 mod selection;
 mod session;
 pub(crate) mod stack;
+pub(crate) mod tree;
 mod value_commands;
 pub(crate) mod values;
 mod watch;
@@ -77,6 +81,9 @@ pub(super) struct Debugger {
     pub collapsed: [bool; 5],
     exception_stop: Option<u64>,
     pub exception_info: Option<host::debug::ExceptionInfo>,
+    /// The debugger still looks for the details.
+    exception_pending: bool,
+    pub exception_box: Option<exception_box::ExceptionBox>,
     pub watches: Vec<Variable>,
     pub context: Option<String>,
     pub name: String,
@@ -88,6 +95,10 @@ pub(super) struct Debugger {
     pub languages: Option<Vec<String>>,
     pub places: inline::Places,
     pub list: list::List<list::Row>,
+    /// Breakpoints have a row for their file above them.
+    pub is_tree: bool,
+    closed_files: HashSet<PathBuf>,
+    texts: tree::Texts,
     pub values: values::Tree,
     pub watch: values::Tree,
     /// The list of values that a command without a target means.
@@ -101,7 +112,10 @@ pub(super) struct Debugger {
     pub supports_data: bool,
     pub exceptions: Vec<host::debug::ExceptionFilter>,
     pub exception_settings: Vec<host::debug::ExceptionSetting>,
+    /// The program that has these filters. It can be over.
+    exception_owner: String,
     exception_revision: u64,
+    pub modes: Vec<host::debug::Mode>,
     pub frames: Vec<Frame>,
     pub more_frames: bool,
     pub scroll: gpui::ScrollHandle,
@@ -293,6 +307,7 @@ impl Debugger {
     fn clear_stack(&mut self) {
         self.exception_stop = None;
         self.exception_info = None;
+        self.exception_box = None;
         self.frames.clear();
         self.more_frames = false;
         self.supports_restart = false;
@@ -466,11 +481,16 @@ impl Workbench {
                 filters,
                 settings,
             } => {
-                if self.debug.session_id.as_ref() == Some(&session) {
+                if (self.debug.session_id.as_ref()).is_none_or(|id| *id == session) {
                     self.debug.exceptions = filters;
+                    self.debug.exception_owner = session;
                     self.debug.exception_revision = revision;
                     self.debug.exception_settings = settings;
                 }
+                return;
+            }
+            Update::Modes { modes } => {
+                self.debug.modes = modes;
                 return;
             }
             Update::Languages { languages } => {
@@ -503,6 +523,7 @@ impl Workbench {
             Update::ExceptionInfo {
                 session,
                 stop,
+                pending,
                 info,
             } => {
                 if self.debug.session_id.as_ref() == Some(&session)
@@ -510,6 +531,8 @@ impl Workbench {
                     && self.debug.exception_stop == Some(stop)
                 {
                     self.debug.exception_info = Some(info);
+                    self.debug.exception_pending = pending;
+                    self.show_exception(cx);
                 }
                 return;
             }
@@ -593,6 +616,7 @@ impl Workbench {
                 self.debug.selected = Some(selected);
                 self.debug.clear_values();
                 self.debug.context = Some(context);
+                self.show_exception(cx);
                 self.refresh_watches();
             }
             Update::Watch { context, item } => {

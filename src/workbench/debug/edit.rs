@@ -1,6 +1,7 @@
 //! The input that asks for what a breakpoint needs before it stops. The other
 //! kinds of input are in the list below, and keep what was typed in them.
 use super::*;
+use list::Row;
 use points::Target;
 
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
@@ -21,6 +22,8 @@ const FIELDS: [Field; 4] = [
 ];
 /// Rows after the ones for the fields: no other breakpoint, then all of them.
 const NONE: usize = FIELDS.len();
+/// The row after all others.
+const MODE: usize = usize::MAX;
 
 impl Field {
     fn current(self, bp: &SourceBinding) -> Option<&str> {
@@ -86,6 +89,8 @@ pub(in crate::workbench) struct BreakpointEdit {
     expected_id: Option<String>,
     texts: [String; 3],
     others: Vec<Other>,
+    /// The way to carry it out, if there are several.
+    mode: Option<String>,
 }
 
 impl BreakpointEdit {
@@ -98,6 +103,7 @@ impl BreakpointEdit {
             expected_id: None,
             texts: Default::default(),
             others: vec![],
+            mode: None,
         }
     }
 
@@ -168,12 +174,14 @@ impl BreakpointEdit {
             return (vec![], 0);
         }
         let field = self.field();
+        let mode = self.mode.iter().map(|mode| row(MODE, "Mode…", mode));
         let kinds = (FIELDS.iter().enumerate())
             .filter(|(_, other)| **other != field)
             .map(|(i, other)| {
                 let text = self.texts.get(i).map(String::as_str).unwrap_or_default();
                 row(i, other.row(), text)
-            });
+            })
+            .chain(mode);
         if field != Field::Trigger {
             let rows: Vec<_> = kinds.collect();
             let count = rows.len();
@@ -235,23 +243,6 @@ pub(super) fn generated_menu(target: &Target, line: usize) -> NativeMenu {
 }
 
 impl Workbench {
-    /// The text of a line, from its editor or from the disk.
-    fn line_text(&self, path: &Path, line: usize, cx: &App) -> String {
-        if let Some(doc) = self.index(path).and_then(|ix| self.tabs[ix].doc()) {
-            let text = doc.editor.read(cx).text();
-            return if line <= text.lines_len() {
-                text.slice_line(line - 1).to_string().trim().to_owned()
-            } else {
-                String::new()
-            };
-        }
-        let small = std::fs::metadata(path).is_ok_and(|file| file.len() < 1 << 20);
-        let text = small.then(|| std::fs::read(path).ok()).flatten();
-        let text = String::from_utf8_lossy(text.as_deref().unwrap_or_default());
-        let line = text.lines().nth(line - 1);
-        line.unwrap_or_default().trim().to_owned()
-    }
-
     fn others(&self, edit: &BreakpointEdit, cx: &App) -> Vec<Other> {
         let points = self.debug.points.iter();
         points
@@ -265,7 +256,7 @@ impl Workbench {
                     self.workspace.project.relative(&point.path).display(),
                     point.line
                 ),
-                text: self.line_text(&point.path, point.line.max(1), cx),
+                text: self.point_text(point, cx),
             })
             .collect()
     }
@@ -297,6 +288,16 @@ impl Workbench {
                     chosen.clone_from(&point.triggered_by);
                 }
                 edit.others = self.others(&edit, cx);
+                // Which one it is does not matter before there is a breakpoint.
+                let row = Row::Source(edit.expected_id.clone().unwrap_or_default());
+                if self.debug.has_modes(&row) {
+                    let point = edit
+                        .expected_id
+                        .as_deref()
+                        .and_then(|id| self.debug.point(id));
+                    let mode = point.and_then(|point| point.mode.as_deref());
+                    edit.mode = Some(self.debug.mode_label(mode).unwrap_or_default().to_owned());
+                }
             }
             Target::Generated { uri, session, .. } => {
                 if Target::current(self).as_ref() != Some(&action.target) {
@@ -359,6 +360,9 @@ impl Workbench {
             self.send(event);
             return;
         }
+        if row == Some(MODE) {
+            return self.save_for_mode(&edit, cx);
+        }
         let trigger = match row {
             Some(row) => edit.others.get(row.wrapping_sub(NONE + 1)),
             None => None,
@@ -387,6 +391,28 @@ impl Workbench {
         if let Some(change) = change {
             self.change_points(&change, cx);
         }
+    }
+
+    /// Keep what was typed, also in a new breakpoint, and then ask for its mode.
+    fn save_for_mode(&mut self, edit: &BreakpointEdit, cx: &mut Context<Self>) {
+        let old = match &edit.expected_id {
+            Some(id) => match self.debug.point(id) {
+                Some(point) => Some(point),
+                None => return,
+            },
+            None => None,
+        };
+        let trigger = old.and_then(|point| point.triggered_by.clone());
+        let Some(point) = edit.result(old, trigger) else {
+            return;
+        };
+        let row = Row::Source(point.id.clone());
+        let change = match old {
+            Some(_) => Change::update(point),
+            None => Change::add(point),
+        };
+        self.change_points(&change, cx);
+        self.edit_mode(&row, cx);
     }
 }
 

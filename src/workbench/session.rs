@@ -1472,6 +1472,7 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
                 filter: "raised".into(),
                 enabled: false,
                 condition: Some("TypeError".into()),
+                mode: None,
             });
         app.debug.functions.push(host::debug::FunctionBreakpoint {
             id: "saved".into(),

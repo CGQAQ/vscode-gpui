@@ -328,6 +328,7 @@ impl Keys {
                 .chain(wb.task_context())
                 .chain(wb.comparison_context())
                 .chain(wb.quick_diff_context())
+                .chain(wb.exception_context())
                 .chain(wb.peek_context(window, cx))
                 .chain(wb.point_context(window))
                 .chain(wb.message_context(window, cx))

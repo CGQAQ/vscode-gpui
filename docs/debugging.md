@@ -49,6 +49,16 @@ Press **Shift+F9** to add a breakpoint at the character of the cursor instead of
 
 While a program runs or is paused, some debuggers can name the places on a line where they can stop. Faint icons show them on lines that already have a breakpoint. Click one to stop there too. Set `debug.showInlineBreakpointCandidates` to `false` to hide them.
 
+### Stop at an exception
+
+**Breakpoints** also lists the exceptions that your debugger can stop at. Turn on the ones that you want. Some take a condition: right-click the row and choose **Edit Condition…**. After the program the rows stay, so that you can choose before the next start. **Debug: Toggle Exception Breakpoints** shows all of them to pick from.
+
+When the program stops at an exception, a box below its line has the message and the stack trace. Click a file or a page in it to open it. The button **Copy** takes all of the text. Press Escape to close the box. It comes back when you select the first frame in **Call Stack** again.
+
+### Choose how the debugger stops
+
+Some debuggers can stop in more than one way, such as in hardware. Then **Edit Mode…** in the menu of a breakpoint or an exception lets you choose, and so does the row **Mode…** below the input for a breakpoint. The list shows the name of the mode.
+
 ### Work with all breakpoints
 
 **Breakpoints** in Run and Debug lists them in the order of their files. Click a row to show its line. Double-click it to go on in the editor.
@@ -59,6 +69,8 @@ While a program runs or is paused, some debuggers can name the places on a line 
 | Delete, or ⌘⌫ on macOS | Remove it |
 | Enter | Go to its line |
 | Ctrl+Enter or Alt+Enter, ⌘Enter on macOS | Open its line to the side |
+
+**Toggle Breakpoints View Presentation** above the list shows a row for each file, with the text of the lines below it. Close and open a file with Left and Right. Its box turns all its breakpoints on or off. You can also set `debug.breakpointsView.presentation` to `tree`.
 
 Right-click a row for its condition and for commands that change every breakpoint. **Toggle Activate Breakpoints** above the list lets the program run past all of them without changing any. Adding a breakpoint activates them again, and so does turning one on.
 

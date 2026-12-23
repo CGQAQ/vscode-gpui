@@ -362,6 +362,7 @@ const variants = new Map([
   ['debug.saveBeforeStart', ['allEditorsInActiveGroup', 'nonUntitledEditorsInActiveGroup', 'none']],
   ['debug.confirmOnExit', ['never', 'always']],
   ['debug.toolBarLocation', ['floating', 'docked', 'commandCenter', 'hidden']],
+  ['debug.breakpointsView.presentation', ['list', 'tree']],
   ['debug.gutterMiddleClickAction', ['logpoint', 'conditionalBreakpoint', 'triggeredBreakpoint', 'none']],
 ]);
 

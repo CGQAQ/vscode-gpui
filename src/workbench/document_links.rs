@@ -292,7 +292,10 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.is_on_quick_diff(event.position) || self.is_on_peek(event.position) {
+        if self.is_on_quick_diff(event.position)
+            || self.is_on_peek(event.position)
+            || self.is_on_exception(event.position)
+        {
             return;
         }
         if event.button == MouseButton::Left

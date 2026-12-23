@@ -1,4 +1,5 @@
 mod exception;
+mod exception_box;
 mod points;
 mod values;
 use super::*;
@@ -823,6 +824,7 @@ impl Workbench {
     fn exception_row(
         index: usize,
         point: &host::debug::ExceptionFilter,
+        mode: Option<&str>,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let colors = theme::palette(cx);
@@ -871,6 +873,7 @@ impl Workbench {
                         )
                     }),
             )
+            .children(mode.map(|mode| div().child(mode.to_owned())))
             .on_click(cx.listener(move |app, _, w, cx| app.edit_exception(index, false, w, cx)))
             .when(point.supports_condition || point.condition.is_some(), |s| {
                 let (title, glyph) = if point.supports_condition {

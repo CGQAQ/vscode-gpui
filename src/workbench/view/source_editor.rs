@@ -40,6 +40,7 @@ impl Workbench {
             return content;
         }
         let content = self.with_quick_diff(state, content, cx);
+        let content = self.with_exception(state, content, cx);
         let content = self.with_minimap(state, path, language, local, content, cx);
         self.with_letter_banner(state, content, cx)
     }

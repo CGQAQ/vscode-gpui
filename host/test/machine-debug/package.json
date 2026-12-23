@@ -1,0 +1,16 @@
+{
+  "name": "machine-debug", "publisher": "local", "version": "1.0.0",
+  "engines": { "vscode": "*" }, "main": "extension.cjs",
+  "activationEvents": ["onDebugResolve:machine", "onCommand:machine.requests"],
+  "contributes": {
+    "languages": [{ "id": "machine", "extensions": [".machine"] }],
+    "breakpoints": [{ "language": "machine" }],
+    "commands": [{ "command": "machine.requests", "title": "Show Requests" }],
+    "debuggers": [{
+      "type": "machine", "label": "Machine",
+      "configurationAttributes": { "launch": { "required": ["program"], "properties": {
+        "program": { "type": "string" }, "stopOnEntry": { "type": "boolean" }, "caps": { "type": "object" }
+      } } }
+    }]
+  }
+}

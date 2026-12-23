@@ -21,13 +21,11 @@ impl Workbench {
         if !self.require_trust(cx) {
             return;
         }
-        let (Some(session), Some(point)) =
-            (&self.debug.session_id, self.debug.exceptions.get(index))
-        else {
+        let Some(point) = self.debug.exceptions.get(index) else {
             return;
         };
         let edit = ExceptionEdit {
-            session: session.clone(),
+            session: self.debug.exception_owner.clone(),
             revision: self.debug.exception_revision,
             filter: point.filter.clone(),
             label: point.label.clone(),
@@ -49,13 +47,13 @@ impl Workbench {
     }
 
     pub(super) fn change_exception(&self, edit: &ExceptionEdit, value: Option<&str>) {
-        if self.debug.session_id.as_ref() != Some(&edit.session)
+        if self.debug.exception_owner != edit.session
             || self.debug.exception_revision != edit.revision
         {
             return;
         }
         self.send(json!({
-            "type":"debug", "action":"exception", "sessionId":edit.session,
+            "type":"debug", "action":"exception", "session":edit.session,
             "revision":edit.revision, "filter":edit.filter,
             "field":if value.is_some() {"condition"} else {"enabled"}, "value":value,
         }));

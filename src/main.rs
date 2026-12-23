@@ -318,6 +318,10 @@ fn main() -> Result<()> {
                 };
                 bind(&key, id, Some("QuickDiff > Input"), cx);
             }
+            for (id, key) in workbench::debug::exception_box::KEYS {
+                bind(key, id, Some("Exception > Input"), cx);
+                bind(key, id, Some("ExceptionBox"), cx);
+            }
             for (keys, id) in [
                 ("-shift-=", workbench::frame::ZOOM_IN),
                 ("-shift--", workbench::frame::ZOOM_OUT),

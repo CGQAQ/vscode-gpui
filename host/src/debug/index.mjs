@@ -10,6 +10,7 @@ import { childConfiguration, launchPicker } from './configuration.mjs';
 import { chooseDataPoint, validDataPoint } from './data.mjs';
 import { exceptionFilters } from './exceptions.mjs';
 import { cursorLocation } from './cursor.mjs';
+import { breakpointModes } from './modes.mjs';
 import { plain, sourcePoint, windowPoints } from './points.mjs';
 import { debugTerminals } from './terminals.mjs';
 import { Session } from './session.mjs';
@@ -23,7 +24,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
   const providers = new Map();
   const breakpoints = new Map();
   const sessions = new Map();
-  const exceptions = exceptionFilters(sessions);
+  const exceptions = exceptionFilters(sessions, update => publish(update));
   const generated = generatedSources({ sessions, docs, breakpoints, change, dispatch, sync, notifyPoints });
   const sources = debugSources({ docs, send, request, init, sessions, setting });
   const adapters = new Map();
@@ -41,6 +42,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
   }
   const pick = launchPicker({ workspace, contributions, types, adapterFor, request, resolveInputs, activate, api, providers, sessions });
   const publish = update => send({ type: 'debug', update });
+  const modes = breakpointModes(publish);
   const files = windowPoints({
     contributions: extensions.flatMap(item => item.contributes?.breakpoints || []), menus, breakpoints,
     active: () => active, change, sync, group: bp => pointGroup(bp), resend, notify: notifyPoints, publish,
@@ -68,8 +70,8 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
       const { id, path, line, character, triggeredBy, functionName, mode, enabled, condition, hitCondition, logMessage } = bp;
       if (bp.owner && bp.owner !== active?.id) continue;
       const result = active?.results.get(id);
-      const common = { verified: result?.verified, message: result?.message, enabled, condition, hitCondition, logMessage };
-      if (bp.type === 'function') functions.push({ id, functionName, mode, ...common });
+      const common = { verified: result?.verified, message: result?.message, enabled, condition, hitCondition, logMessage, mode };
+      if (bp.type === 'function') functions.push({ id, functionName, ...common });
       else if (bp.type === 'data') {
         const { debugType, label, dataId, accessType, canPersist } = bp;
         data.push({ id, debugType, label, dataId, accessType, canPersist, ...common });
@@ -118,9 +120,9 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
         // An adapter-owned source uses its original DAP Source as the key.
         // It cannot collide with a local path, even when labels match.
         const source = typeof path === 'string' ? { name: basename(path), path: URI.file(path) } : path.info.source;
-        const rows = enabled.map(({ line, character, condition, hitCondition, logMessage }) => ({
+        const rows = enabled.map(({ line, character, condition, hitCondition, logMessage, mode }) => ({
           line: line + 1, column: character > 0 ? character + 1 : undefined,
-          condition, hitCondition, logMessage,
+          condition, hitCondition, logMessage, mode,
         }));
         cursorIndex = session.cursor.merge(path, rows);
         try {
@@ -448,6 +450,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
     if (setting('debug.openExplorerOnEnd') === true) publish({ kind: 'showExplorer' });
     if (setting('debug.console.closeOnEnd') === true) publish({ kind: 'hideConsole' });
     publish({ kind: 'state', name: session.dto.name, status: 'idle' });
+    exceptions.current()?.publish();
     notifyPoints();
   }
 
@@ -488,6 +491,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
         }),
         publish: update => updateSession(session, update),
         breakpointEvent: body => breakpointEvent(session, body),
+        registerModes: list => modes.register(session.dto.type, list),
         syncSource: key => sync(session, key),
         pointHit: (ids, frame) => files.hit(session, ids, frame),
         showsLazy,
@@ -560,7 +564,17 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
       case 'activate': return files.activate(event.value === true);
       case 'locations': return files.locations(event);
       case 'restoreExceptions': return exceptions.restore(event.settings);
-      case 'exception': return active?.exceptions.edit(event);
+      case 'exception': return exceptions.current(active)?.edit(event);
+      case 'exceptionMode': {
+        const value = await modes.pick('exception', request);
+        return value && exceptions.current(active)?.edit({ ...event, field: 'mode', value });
+      }
+      case 'toggleExceptionBreakpoints': return exceptions.current(active)?.choose(request);
+      case 'mode': {
+        const mode = await modes.pick('source', request);
+        const bp = mode && breakpoints.get(event.id);
+        return bp?.type === 'source' ? change([], [], [{ ...plain(bp), mode }]) : undefined;
+      }
       case 'restoreFunctions': {
         const added = event.functions.filter(bp => !breakpoints.has(bp.id) && bp.functionName.trim())
           .map(bp => ({ ...bp, type: 'function' }));

@@ -349,6 +349,8 @@ export const nativeCommands = new Set([
   'workbench.debug.viewlet.action.reapplyBreakpointsAction', 'workbench.debug.viewlet.action.removeBreakpoint',
   'repl.action.acceptInput', 'repl.action.filter', 'repl.action.find', 'workbench.debug.action.copyAll',
   'debug.collapseRepl', 'debug.replCopy', 'debug.replPaste', 'debug.toggleReplIgnoreFocus',
+  'debug.toggleExceptionBreakpoints', 'debug.editBreakpointMode', 'editor.debug.action.closeExceptionWidget',
+  'workbench.debug.viewlet.action.toggleBreakpointsPresentation',
   'debug.toggleBreakpoint', 'debug.removeBreakpoint', 'debug.openBreakpointToSide', 'debug.editBreakpoint',
   'debug.editFunctionBreakpoint', 'debug.editFunctionBreakpointHitCount',
   'editor.debug.action.selectionToWatch', 'editor.debug.action.selectionToRepl',

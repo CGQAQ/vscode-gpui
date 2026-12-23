@@ -2921,6 +2921,12 @@ const SETTINGS: &[Setting] = &[
         ],
     },
     Setting {
+        key: "debug.breakpointsView.presentation",
+        title: "Debug · Breakpoints View · Presentation",
+        help: "Show the breakpoints of files in one list, or as a tree with a row for each file.",
+        values: &["list", "tree"],
+    },
+    Setting {
         key: "debug.showBreakpointsInOverviewRuler",
         title: "Debug · Show Breakpoints in Overview Ruler",
         help: "Mark the lines with breakpoints beside the scroll bar.",

@@ -178,6 +178,7 @@ impl Debugger {
 
 impl Workbench {
     pub(in crate::workbench) fn sync_debug_markers(&mut self, cx: &mut Context<Self>) {
+        self.sync_points_presentation();
         let ruler = theme::ink(cx, "debugIcon.breakpointForeground", 0xe51400ff, 0xe51400ff);
         let mut open = HashSet::new();
         let mut asks = vec![];

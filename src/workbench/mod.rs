@@ -4946,6 +4946,22 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     (
+        "debug.toggleExceptionBreakpoints",
+        "Debug: Toggle Exception Breakpoints",
+        "",
+    ),
+    (
+        "workbench.debug.viewlet.action.toggleBreakpointsPresentation",
+        "Debug: Toggle Breakpoints View Presentation",
+        "",
+    ),
+    (
+        "editor.debug.action.closeExceptionWidget",
+        "Close Exception Widget",
+        "",
+    ),
+    ("debug.editBreakpointMode", "Breakpoints: Edit Mode…", ""),
+    (
         "workbench.debug.viewlet.action.reapplyBreakpointsAction",
         "Debug: Reapply All Breakpoints",
         "",

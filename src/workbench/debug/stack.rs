@@ -224,6 +224,7 @@ mod tests {
     fn frame(id: i64, name: &str, path: Option<&str>, source: Option<&str>) -> Frame {
         Frame {
             can_restart: false,
+            skip: false,
             uri: None,
             source_name: source.map(str::to_owned),
             id,

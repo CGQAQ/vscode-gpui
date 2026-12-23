@@ -303,7 +303,11 @@ impl Workbench {
             .insets
             .layout(editor.entity_id(), self.comment_blocks(editor, cx))
             .gaps;
-        let below = [self.quick_diff_rows(editor), self.peek_rows(editor, cx)];
+        let below = [
+            self.quick_diff_rows(editor),
+            self.peek_rows(editor, cx),
+            self.exception_rows(editor),
+        ];
         for (line, rows) in below.into_iter().flatten() {
             match gaps.binary_search_by_key(&line, |gap| gap.0) {
                 Ok(ix) => gaps[ix].1 += rows,
@@ -313,8 +317,8 @@ impl Workbench {
         gaps
     }
 
-    /// The rows of comments and of extensions below a line. The peek view and
-    /// the comparison of changed lines come after them.
+    /// The rows of comments and of extensions below a line. The comparison of
+    /// changed lines, the peek view and an exception come after them.
     pub(super) fn rows_below(&self, editor: &Entity<EditorState>, line: usize, cx: &App) -> usize {
         self.insets
             .layout(editor.entity_id(), self.comment_blocks(editor, cx))

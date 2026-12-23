@@ -14,6 +14,8 @@ const INLINE: &str = "editor.debug.action.toggleInlineBreakpoint";
 const NEXT: &str = "editor.debug.action.goToNextBreakpoint";
 const PREVIOUS: &str = "editor.debug.action.goToPreviousBreakpoint";
 const SWITCH_LINE: &str = "debug.enableOrDisableBreakpoint";
+pub(in crate::workbench) const PRESENTATION: &str =
+    "workbench.debug.viewlet.action.toggleBreakpointsPresentation";
 
 pub(in crate::workbench) fn handles(id: &str) -> bool {
     matches!(
@@ -29,6 +31,8 @@ pub(in crate::workbench) fn handles(id: &str) -> bool {
             | NEXT
             | PREVIOUS
             | SWITCH_LINE
+            | PRESENTATION
+            | exception_box::CLOSE
     ) || list::handles(id)
         || value_commands::handles(id)
         || selection::handles(id)
@@ -37,7 +41,7 @@ pub(in crate::workbench) fn handles(id: &str) -> bool {
 
 /// Commands that work for a chosen row or have no name in Code - OSS.
 pub(in crate::workbench) fn hidden(id: &str) -> bool {
-    id == SWITCH_LINE
+    matches!(id, SWITCH_LINE | exception_box::CLOSE)
         || list::handles(id)
         || value_commands::handles(id)
         || (stack::handles(id) && !stack::is_part(id))
@@ -327,6 +331,8 @@ impl Workbench {
             TRIGGER => {
                 self.editor_point("trigger", window, cx);
             }
+            PRESENTATION => self.switch_presentation(cx),
+            exception_box::CLOSE => self.close_exception(window, cx),
             NEXT | PREVIOUS => self.go_to_point(id == NEXT, window, cx),
             EDIT | INLINE | SWITCH_LINE => self.cursor_point(id, window, cx),
             _ if value_commands::handles(id) => self.value_command(id, window, cx),

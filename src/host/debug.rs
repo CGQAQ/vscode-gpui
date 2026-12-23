@@ -59,8 +59,20 @@ pub struct SourceBinding {
     pub hit_condition: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub log_message: Option<String>,
+    /// How the debugger carries it out, by the name that it has there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
     #[serde(skip_serializing)]
     pub message: Option<String>,
+}
+
+/// A way to carry out breakpoints that a debugger offers.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Mode {
+    pub mode: String,
+    pub label: String,
+    pub applies_to: Vec<String>,
 }
 
 // Only the debugger owns binding status. Session snapshots retain the VS Code
@@ -125,6 +137,8 @@ pub struct ExceptionSetting {
     pub enabled: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub condition: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
 }
 
 fn yes() -> bool {
@@ -141,6 +155,7 @@ pub struct ExceptionFilter {
     pub supports_condition: bool,
     pub enabled: bool,
     pub condition: Option<String>,
+    pub mode: Option<String>,
     pub verified: Option<bool>,
     pub message: Option<String>,
 }
@@ -172,6 +187,9 @@ pub struct ExceptionDetail {
 pub struct Frame {
     #[serde(default)]
     pub can_restart: bool,
+    /// The debugger says that it does not matter.
+    #[serde(default)]
+    pub skip: bool,
     pub uri: Option<String>,
     pub source_name: Option<String>,
     pub id: i64,
@@ -382,12 +400,18 @@ pub enum Update {
         filters: Vec<ExceptionFilter>,
         settings: Vec<ExceptionSetting>,
     },
+    Modes {
+        modes: Vec<Mode>,
+    },
     DataSupport {
         supported: bool,
     },
     ExceptionInfo {
         session: String,
         stop: u64,
+        /// More details follow.
+        #[serde(default)]
+        pending: bool,
         info: ExceptionInfo,
     },
     State {

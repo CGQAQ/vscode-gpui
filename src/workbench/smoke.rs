@@ -602,6 +602,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = peek_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_MACHINE_PROBE").is_some() {
+        let launch = machine_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_BREAKPOINTS_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_DEBUG_VALUES_PROBE").is_some()
     {
@@ -1818,6 +1822,8 @@ mod lists_probe;
 mod local_history_probe;
 #[path = "smoke/lookalikes.rs"]
 mod lookalikes_probe;
+#[path = "smoke/machine.rs"]
+mod machine_probe;
 #[path = "smoke/map_headers.rs"]
 mod map_headers_probe;
 #[path = "smoke/markdown_editing.rs"]
@@ -2794,6 +2800,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_PEEK_PROBE").is_some() {
         peek_probe::exercise(&view, cx, draw, key, drag, modified_click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_MACHINE_PROBE").is_some() {
+        machine_probe::exercise(handle, &view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_BREAKPOINTS_PROBE").is_some() {
@@ -6806,7 +6816,16 @@ async fn exercise(
             key(cx, "shift-f5");
             wait_for!(
                 |app: &Workbench, _: &App| app.debug.status == host::debug::Status::Idle
-                    && app.debug.exceptions.is_empty()
+                    && app
+                        .debug
+                        .exceptions
+                        .iter()
+                        .all(|filter| filter.verified.is_none())
+                    && app
+                        .debug
+                        .exceptions
+                        .iter()
+                        .any(|filter| filter.condition.is_some())
                     && app.debug.exception_settings.len() == 1
             );
         }
