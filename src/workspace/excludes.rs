@@ -173,6 +173,11 @@ impl Excludes {
         true
     }
 
+    /// Whether a search leaves out the path or a folder above it.
+    pub fn hides(&self, root: &Path, path: &Path) -> bool {
+        self.folder(root).search.excluded_with_parents(root, path)
+    }
+
     pub fn same_snapshot(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.folders, &other.folders)
     }

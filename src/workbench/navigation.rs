@@ -125,7 +125,7 @@ impl Navigation {
 impl Tab {
     /// The file that brings this tab back after it closes. A comparison also
     /// has a path, but opening that would show something else.
-    fn reopens(&self) -> Option<&Path> {
+    pub(super) fn reopens(&self) -> Option<&Path> {
         match self {
             Self::Doc(doc) => doc.path.as_deref(),
             Self::Linked(view) => view.path.as_deref(),
@@ -164,6 +164,9 @@ impl Workbench {
 
     /// Remember where the user is now.
     pub(super) fn note_place(&mut self, cause: Cause, cx: &App) {
+        if self.quick.preview.active() {
+            return;
+        }
         if let Some(place) = self.place(self.active, cx) {
             let scope = self.history_scope();
             self.navigation
@@ -193,6 +196,7 @@ impl Workbench {
     pub(super) fn left_tab(&mut self, tab: &Tab) {
         self.navigation
             .closed(&tab.tab_id(), tab.reopens().is_some());
+        self.quick.left(tab);
     }
 
     pub(super) fn can_navigate(&self, id: &str) -> bool {

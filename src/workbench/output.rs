@@ -13,7 +13,7 @@ pub(super) struct Channel {
     pub extension: String,
     language: Option<String>,
     pub level: Option<usize>,
-    hidden: bool,
+    pub hidden: bool,
     chunks: VecDeque<(u64, String)>,
     bytes: usize,
     minimum: u64,

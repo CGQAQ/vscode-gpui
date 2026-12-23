@@ -229,7 +229,7 @@ fn typing_delay(query: &Query, period: u64) -> Duration {
 }
 
 impl Workbench {
-    fn search_buffers(&self, only_open: bool) -> Buffers {
+    pub(super) fn search_buffers(&self, only_open: bool) -> Buffers {
         self.tabs
             .iter()
             .filter_map(|tab| {

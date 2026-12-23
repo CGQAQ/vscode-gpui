@@ -30,6 +30,8 @@ pub(in crate::workbench) struct List {
     changes: u64,
     /// Where to go after a replacement.
     next: Option<Next>,
+    /// A file to select once the matches are there.
+    pub(super) wanted: Option<PathBuf>,
     opening: Option<Task<()>>,
     updating: Option<Task<()>>,
     replacing: Option<Task<()>>,
@@ -134,6 +136,7 @@ impl List {
             changed: Default::default(),
             changes: 0,
             next: None,
+            wanted: None,
             opening: None,
             updating: None,
             replacing: None,
@@ -251,7 +254,7 @@ impl List {
 
 impl Workbench {
     /// A Search Editor lists files in the same order as the view.
-    pub(super) fn sort_for_editor(&self, found: &mut search::Results) {
+    pub(in crate::workbench) fn sort_for_editor(&self, found: &mut search::Results) {
         let order = self.search_options().order;
         if order == Order::Path {
             return;
@@ -285,7 +288,7 @@ impl Workbench {
         found.lines = Some(sorted);
     }
 
-    pub(super) fn search_rules(&self) -> Rules {
+    pub(in crate::workbench) fn search_rules(&self) -> Rules {
         const LIMIT: &str = "search.maxResults";
         let limit = [&self.settings.workspace, &self.settings.user]
             .iter()
@@ -350,6 +353,11 @@ impl Workbench {
             (self.search.matches).retain(|hit| !found.dismissed.contains_key(&Key::hit(hit)));
         }
         self.arrange_search();
+        if let Some(path) = self.found.wanted.take()
+            && let Some(ix) = self.search.matches.iter().position(|hit| hit.path == path)
+        {
+            self.choose_match(ix);
+        }
         self.refresh_replace_previews(cx);
         // Texts that were only typed on the way to another are not kept.
         self.found.remembering = Some(cx.spawn(async move |this, cx| {

@@ -257,6 +257,9 @@ fn main() -> Result<()> {
                 )]);
             }
             cx.bind_keys([KeyBinding::new("f1", Cmd("commands"), None)]);
+            if os != gpui::OperatingSystem::Mac {
+                bind("ctrl-e", "quick", None, cx);
+            }
             cx.bind_keys([
                 KeyBinding::new(
                     if cfg!(windows) { "ctrl-z" } else { "cmd-z" },

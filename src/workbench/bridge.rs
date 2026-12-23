@@ -1210,13 +1210,13 @@ impl Workbench {
                 }
             }
             Event::QuickOpen {query} => {
-                if let Some(filter) = query.strip_prefix('>') {
-                    self.pick_with_query(Picker::Commands, filter.trim_start(), window, cx);
+                if query.is_empty() {
+                    self.show_quick("", window, cx);
                 } else {
-                    self.quick_open(&query, window, cx);
+                    self.show_quick_as_is(&query, window, cx);
                 }
             }
-            Event::ShowAllSymbols => self.workspace_symbols("#", window, cx),
+            Event::ShowAllSymbols => self.show_quick("#", window, cx),
             Event::WorkspaceSymbols { session, items } => {
                 if matches!(self.picker, Some(Picker::WorkspaceSymbols {
                     session: current, state: symbols::Search::Loading { .. }
@@ -1227,13 +1227,15 @@ impl Workbench {
                         state: symbols::Search::Ready(items),
                     });
                     self.filter(cx);
+                } else {
+                    self.quick_symbols(session, items, cx);
                 }
             }
             Event::WorkspaceSymbol { session, item } => {
                 self.open_workspace_symbol(session, item, window, cx);
             }
             Event::CustomNavigation{id,enabled,version,selection}=>self.update_custom_navigation(&id,enabled,version,selection,window,cx),
-            Event::GotoSymbol => self.document_symbols("@", window, cx),
+            Event::GotoSymbol => self.show_quick("@", window, cx),
             Event::DocumentSymbols {
                 id,
                 session,

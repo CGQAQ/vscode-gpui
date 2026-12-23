@@ -186,7 +186,7 @@ impl Workbench {
             self.workspace.refresh();
         }
         if hidden {
-            self.quick_files.clear();
+            self.quick_files = Default::default();
             if matches!(self.picker, Some(Picker::Files | Picker::CompareFile(_))) {
                 self.filter(cx);
                 self.index_quick_files(cx);

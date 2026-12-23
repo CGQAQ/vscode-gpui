@@ -119,6 +119,7 @@ impl Workbench {
         }
         self.refresh_highlights(true, cx);
         self.sync_coverage(cx);
+        self.quick_visit();
         self.note_place_later(cx);
         cx.notify()
     }

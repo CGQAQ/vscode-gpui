@@ -1,0 +1,334 @@
+//! Commands by name. The ones that ran before come first.
+use super::*;
+
+/// A command that can run now.
+struct Entry<'a> {
+    /// Where the palette finds it: first the native commands, then the ones
+    /// of extensions.
+    index: usize,
+    id: &'a str,
+    title: &'a str,
+    keys: String,
+}
+
+const RECENT: &str = "recently used";
+const SIMILAR: &str = "similar commands";
+const OTHER: &str = "other commands";
+
+/// Which group a command belongs to, and its place there.
+#[derive(Debug, PartialEq, PartialOrd)]
+enum Rank {
+    Used(usize),
+    Name(bool, String),
+    Similar(f64),
+}
+
+impl Rank {
+    fn group(&self) -> &'static str {
+        match self {
+            Self::Used(_) => RECENT,
+            Self::Name(..) => OTHER,
+            Self::Similar(_) => SIMILAR,
+        }
+    }
+}
+
+/// What the text finds, in order: the entry, its rank and the marks.
+fn arrange(typed: &str, entries: &[(&str, &str)], used: &[String]) -> Vec<(usize, Rank, Marks)> {
+    let typed = typed.trim();
+    let exact = |id: &str| id == typed || menus::user::alias(typed) == Some(id);
+    let mut found = vec![];
+    let mut rest = vec![];
+    for (ix, (id, title)) in entries.iter().enumerate() {
+        let marks = match fuzzy::words(typed, title) {
+            Some(marks) => marks,
+            None if !typed.is_empty() && exact(id) => vec![],
+            None => {
+                rest.push(ix);
+                continue;
+            }
+        };
+        let rank = match used.iter().position(|old| old == id) {
+            Some(place) => Rank::Used(place),
+            None => Rank::Name(title.starts_with("Developer: "), title.to_lowercase()),
+        };
+        found.push((ix, rank, marks));
+    }
+    if typed.chars().count() >= 3 {
+        let titles: Vec<_> = rest.iter().map(|ix| entries[*ix].1).collect();
+        let similar = similar::best(typed, &titles);
+        found.extend(
+            (similar.into_iter())
+                .map(|(place, score)| (rest[place], Rank::Similar(-score), vec![])),
+        );
+    }
+    // The whole name wins over a longer one that ran before.
+    let whole = |ix: usize| !entries[ix].1.eq_ignore_ascii_case(typed);
+    found
+        .sort_by(|a, b| (whole(a.0).cmp(&whole(b.0))).then_with(|| a.1.partial_cmp(&b.1).unwrap()));
+    found
+}
+
+impl Workbench {
+    pub(super) fn remember_palette_focus(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let focus = self.binding_focus(w, cx);
+        self.contributions.palette_focus = focus;
+        self.contributions.palette_keys = menus::user::Keys::new(self, focus, w, cx);
+    }
+
+    pub(super) fn list_commands(&mut self, text: &str, cx: &mut Context<Self>) {
+        let typed = text.strip_prefix('>').unwrap_or(text);
+        let mut entries = vec![];
+        for (index, (id, title, key)) in COMMANDS.iter().enumerate() {
+            if let Some(title) = self.palette_title(id, title) {
+                let keys = self.palette_shortcut(id, key, cx);
+                entries.push(Entry {
+                    index,
+                    id,
+                    title,
+                    keys,
+                });
+            }
+        }
+        for (i, (cmd, key)) in self.palette_entries(cx).enumerate() {
+            entries.push(Entry {
+                index: COMMANDS.len() + i,
+                id: &cmd.id,
+                title: &cmd.title,
+                keys: key.unwrap_or_default().to_owned(),
+            });
+        }
+        let names: Vec<_> = entries.iter().map(|e| (e.id, e.title)).collect();
+        let found = arrange(typed, &names, &self.quick.stored.commands);
+        let mut titles = std::collections::HashMap::<_, usize>::new();
+        for (ix, _, _) in &found {
+            *titles.entry(entries[*ix].title).or_default() += 1;
+        }
+        let mut list = List::default();
+        let mut group = None;
+        for (ix, rank, marks) in found {
+            let entry = &entries[ix];
+            // The id tells commands with the same name apart.
+            let detail = if titles[entry.title] > 1 {
+                entry.id
+            } else {
+                ""
+            };
+            list.add(Row::Note, entry.title, detail);
+            let choice = list.last();
+            choice.index = entry.index;
+            choice.marks = marks;
+            choice.keys = entry.keys.clone();
+            if group != Some(rank.group()) {
+                group = Some(rank.group());
+                choice.group = group.map(Into::into);
+            }
+        }
+        // One group needs no name, unless it says something about its rows.
+        let groups = list.choices.iter().filter(|c| c.group.is_some()).count();
+        if groups == 1 && group == Some(OTHER) {
+            list.choices[0].group = None;
+        }
+        self.show_rows(list, cx);
+    }
+
+    /// The name in the palette, or nothing while the command makes no sense.
+    fn palette_title(&self, id: &str, title: &'static str) -> Option<&'static str> {
+        let tab = self.tabs.get(self.active);
+        let diff = matches!(tab, Some(Tab::Diff(..)));
+        let hidden = (search_editor::in_editor(id) && !matches!(tab, Some(Tab::Search(_))))
+            || (id == replacement::REVIEW
+                && (!self.search.replacing || self.search.matches.is_empty()))
+            || (id == replacement::CANCEL && !self.search.searching)
+            || (id == search_editor::HANDOFF && self.search.matches.is_empty())
+            || (browsers::handles(id) && !self.browser_available(id))
+            || (find_view::handles(id) && !self.search_available(id))
+            || file_commands::hidden(id)
+            || tree_find::handles(id)
+            || keys::list_only(id)
+            || explorer::compact(id).is_some()
+            || !self.partial_available(id)
+            || !self.merge_available(id)
+            || !self.sizing_available(id)
+            || (zen::command(id) && id != zen::TOGGLE && !self.zen_active());
+        if hidden {
+            return None;
+        }
+        if let Some(action) = hierarchy::command(id) {
+            let page = self.hierarchy.as_ref().map(|view| &view.page);
+            if !page.is_some_and(|page| page.allows(action)) {
+                return None;
+            }
+        }
+        Some(match id {
+            "navigate.next" if self.active_merge().is_some() => "Go to Next Conflict",
+            "navigate.prev" if self.active_merge().is_some() => "Go to Previous Conflict",
+            "navigate.next" if diff => "Go to Next Change",
+            "navigate.prev" if diff => "Go to Previous Change",
+            "highlight.trigger" if diff => return None,
+            coverage::FILTER if !self.coverage.can_filter() => return None,
+            coverage::FILTER_EDITOR => {
+                let doc = tab.and_then(Tab::doc);
+                doc.filter(|doc| self.coverage.editor_filter(doc))?;
+                title
+            }
+            coverage::CLEAR_FILTER if self.coverage.filtered_test().is_none() => return None,
+            "git.selectRepository" if self.workspace.project.folders.len() <= 1 => return None,
+            _ => title,
+        })
+    }
+
+    pub(in crate::workbench) fn palette_id(&self, index: usize, cx: &App) -> Option<String> {
+        if let Some((id, _, _)) = COMMANDS.get(index) {
+            return Some((*id).to_owned());
+        }
+        let (cmd, _) = self.palette_entries(cx).nth(index - COMMANDS.len())?;
+        Some(cmd.id.clone())
+    }
+
+    /// Whether the row can be taken out of the recently used commands.
+    pub(super) fn used_command(&self, index: usize, choice: &Choice) -> bool {
+        let native = COMMANDS.get(index).map(|entry| entry.0);
+        match native {
+            Some(id) => self.quick.stored.commands.iter().any(|old| old == id),
+            None => {
+                let entries = self.extensions.iter().flat_map(|ext| &ext.commands);
+                (entries.chain(&self.builtin_commands))
+                    .filter(|cmd| cmd.title == choice.title)
+                    .any(|cmd| self.quick.stored.commands.contains(&cmd.id))
+            }
+        }
+    }
+
+    fn most_commands(&self) -> usize {
+        let most = self.settings.get("workbench.commandPalette.history", "");
+        most.as_u64().map_or(50, |most| most as usize)
+    }
+
+    pub(in crate::workbench) fn record_command(&mut self, id: &str, cx: &mut Context<Self>) {
+        let most = self.most_commands();
+        if most > 0 {
+            self.change_used(most, |ids| history::used(ids, id), cx);
+        }
+    }
+
+    pub(super) fn forget_command(&mut self, id: &str, cx: &mut Context<Self>) {
+        let most = self.most_commands();
+        self.change_used(most, |ids| ids.retain(|old| old != id), cx);
+    }
+
+    fn change_used(
+        &mut self,
+        most: usize,
+        change: impl Fn(&mut Vec<String>),
+        cx: &mut Context<Self>,
+    ) {
+        self.change_stored(
+            |state| {
+                change(&mut state.commands);
+                state.commands.truncate(most);
+            },
+            cx,
+        );
+    }
+
+    /// Change what all windows share. Without a profile it stays here.
+    pub(super) fn change_stored(
+        &mut self,
+        change: impl Fn(&mut history::Stored),
+        cx: &mut Context<Self>,
+    ) {
+        match settings::profile().and_then(|dir| history::change(&dir, &change)) {
+            Ok(state) => self.quick.stored = state,
+            Err(error) => {
+                change(&mut self.quick.stored);
+                self.message(
+                    "warn",
+                    format!("Quick Open history was not saved: {error:#}"),
+                    cx,
+                );
+            }
+        }
+        cx.notify();
+    }
+
+    /// Ask before the history of commands or of editors is gone.
+    pub(in crate::workbench) fn clear_quick_history(
+        &mut self,
+        commands: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let question = match commands {
+            true => "Do you want to clear the history of recently used commands?",
+            false => "Do you want to clear the history of recently opened editors?",
+        };
+        let detail = "This action is irreversible!";
+        let buttons = ["Cancel", "Clear"];
+        let answer = w.prompt(PromptLevel::Warning, question, Some(detail), &buttons, cx);
+        cx.spawn(async move |this, cx| {
+            if !matches!(answer.await, Ok(1)) {
+                return;
+            }
+            let _ = this.update(cx, |app, cx| match commands {
+                true => app.change_used(0, Vec::clear, cx),
+                false => app.quick.opened.clear(),
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn configure_keys(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
+        self.show_shortcuts(w, cx);
+        let filter = format!("@command:{id}");
+        if let Some(Tab::Shortcuts(page)) = self.tabs.get(self.active) {
+            let query = page.query.clone();
+            query.update(cx, |query, cx| {
+                query.replace_all(filter, w, cx);
+            });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ENTRIES: [(&str, &str); 7] = [
+        ("save", "File: Save"),
+        ("saveAll", "File: Save All"),
+        ("a", "View: Split Editor Down"),
+        ("b", "Developer: Save State"),
+        ("quick", "Go to File…"),
+        ("c", "View: Close Editor"),
+        ("d", "Preferences: Color Theme"),
+    ];
+
+    fn found(typed: &str, used: &[&str]) -> Vec<(&'static str, &'static str)> {
+        let used: Vec<_> = used.iter().map(|id| (*id).to_owned()).collect();
+        (arrange(typed, &ENTRIES, &used).into_iter())
+            .map(|(ix, rank, _)| (ENTRIES[ix].0, rank.group()))
+            .collect()
+    }
+
+    #[test]
+    fn used_commands_come_first_and_developers_last() {
+        let all = found("", &["c", "gone", "save"]);
+        let ids: Vec<_> = all.iter().map(|(id, _)| *id).collect();
+        assert_eq!(ids, ["c", "save", "saveAll", "quick", "d", "a", "b"]);
+        assert_eq!(all[1].1, RECENT);
+        assert_eq!(all[2].1, OTHER);
+        let save = [("saveAll", RECENT), ("save", OTHER), ("b", OTHER)];
+        assert_eq!(found("save", &["saveAll"]), save);
+        // The whole name is what someone means.
+        assert_eq!(found("file: save", &["saveAll"])[0].0, "save");
+    }
+
+    #[test]
+    fn ids_and_similar_words_find_commands() {
+        assert_eq!(found("workbench.action.quickOpen", &[])[0].0, "quick");
+        assert_eq!(found("quick", &[]), [("quick", OTHER)]);
+        assert_eq!(found("editor split", &[]), [("a", SIMILAR)]);
+        assert!(found("zzz", &[]).is_empty());
+    }
+}

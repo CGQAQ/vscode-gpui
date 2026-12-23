@@ -342,9 +342,15 @@ export async function setup(workspace, roots, report) {
     'maxResults': 20000, 'sortOrder': 'default', 'defaultViewMode': 'list', 'collapseResults': 'alwaysExpand',
     'showLineNumbers': false, 'useReplacePreview': true, 'actionsPosition': 'right',
     'decorations.colors': true, 'decorations.badges': true, 'seedWithNearestWord': false, 'seedOnFocus': false,
+    'quickOpen.includeHistory': true, 'quickOpen.includeSymbols': false,
+    'quickOpen.history.filterSortOrder': 'default', 'quickAccess.preserveInput': false,
     'ripgrep.maxThreads': 0, ...(mac ? { 'globalFindClipboard': false } : {}),
   };
   for (const [key, value] of Object.entries(search)) defaults['search.' + key] = value;
+  defaults['workbench.quickOpen.closeOnFocusLost'] = true;
+  defaults['workbench.quickOpen.preserveInput'] = false;
+  defaults['workbench.commandPalette.history'] = 50;
+  defaults['workbench.commandPalette.preserveInput'] = false;
   defaults['workbench.list.defaultFindMode'] = 'highlight';
   defaults['workbench.list.defaultFindMatchType'] = 'fuzzy';
   defaults['workbench.list.typeNavigationMode'] = 'automatic';

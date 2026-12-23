@@ -276,6 +276,38 @@ impl Workbench {
         }
     }
 
+    /// All terminals in the order of the panel, then those in editors.
+    pub(super) fn terminal_names(&self) -> Vec<(Id, String)> {
+        let mut names = vec![];
+        for (group, slots) in self.terminals.layout.groups.iter().enumerate() {
+            for (ix, slot) in slots.iter().enumerate() {
+                let place = match slots.len() {
+                    1 => format!("{}", group + 1),
+                    _ => format!("{}.{}", group + 1, ix + 1),
+                };
+                names.push((
+                    slot.id,
+                    format!("{place}: {}", self.terminals.panes[&slot.id].name),
+                ));
+            }
+        }
+        let editors = self.tabs.iter().filter_map(|tab| match tab {
+            Tab::Terminal(page) => Some((page.terminal_id(), tab.title().to_owned())),
+            _ => None,
+        });
+        names.extend(editors);
+        names
+    }
+
+    pub(super) fn go_to_terminal(&mut self, id: Id, w: &mut Window, cx: &mut Context<Self>) {
+        if self.terminals.layout.contains(id) {
+            self.terminals.layout.selected = Some(id);
+            self.show_bottom(Bottom::Terminal, w, cx);
+        } else {
+            self.reveal_terminal_editor(id, false, w, cx);
+        }
+    }
+
     pub(super) fn active_terminal(&self) -> Option<&Entity<Terminal>> {
         let id = self.terminals.layout.selected?;
         Some(&self.terminals.panes.get(&id)?.terminal)

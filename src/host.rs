@@ -150,7 +150,7 @@ pub struct TextRange {
     pub end: Pos,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct Symbol {
     pub body: Option<(Pos, Pos)>,
     pub name: String,
@@ -173,7 +173,7 @@ impl Symbol {
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct WorkspaceSymbol {
     pub path: PathBuf,
     #[serde(flatten)]

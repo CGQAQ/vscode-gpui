@@ -59,6 +59,22 @@ impl Workbench {
         self.picker.as_ref()?.input()?.options.live
     }
 
+    /// Press the Back button of an extension's input, if it has one.
+    pub(super) fn press_back(&self) {
+        let Some(input) = self.picker.as_ref().and_then(Picker::input) else {
+            return;
+        };
+        let back = input
+            .options
+            .buttons
+            .iter()
+            .any(|button| button.handle == -1);
+        let (true, Some(live)) = (back, input.options.live) else {
+            return;
+        };
+        self.send(json!({"type":"quickInput","session":live.session,"revision":live.revision,"action":"button","handle":-1}));
+    }
+
     pub(super) fn open_extension_input(
         &mut self,
         mut picker: Picker,
@@ -118,7 +134,8 @@ impl Workbench {
         self.send(json!({"type":"quickInput","session":live.session,"revision":live.revision,"action":action,"value":value}));
     }
 
-    pub(super) fn choice_focused(&self, cx: &gpui::App) {
+    pub(super) fn choice_focused(&mut self, cx: &mut Context<Self>) {
+        self.preview_choice(cx);
         self.custom_symbol_preview(cx);
         let Some(Picker::Extension {
             input,
@@ -149,12 +166,12 @@ impl Workbench {
             if let Some(checked) = checked {
                 self.quick_event(live, "selection", json!(checked));
             } else {
-                let Some(choice) = self.choices.get(ix) else {
+                let Some(index) = self.choices.get(ix).map(|choice| choice.index) else {
                     return true;
                 };
                 self.selected = ix;
                 self.choice_focused(cx);
-                self.quick_event(live, "selection", json!([choice.index]));
+                self.quick_event(live, "selection", json!([index]));
             }
         }
         // The extension can change steps, update its validation message or

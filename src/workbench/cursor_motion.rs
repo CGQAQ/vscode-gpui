@@ -12,6 +12,28 @@ use std::ops::Range;
 
 type Selection = (Range<usize>, bool);
 
+fn byte_of(text: &str, character: usize) -> usize {
+    let mut units = 0;
+    for (at, ch) in text.char_indices() {
+        if units >= character {
+            return at;
+        }
+        units += ch.len_utf16();
+    }
+    text.len()
+}
+
+/// The column that is shown for a UTF-16 character of a line.
+pub(super) fn column_of(text: &str, character: usize, tab: usize) -> usize {
+    columns::visible(&text[..byte_of(text, character)], tab)
+}
+
+/// The UTF-16 character nearest to a shown column.
+pub(super) fn column_at(text: &str, column: usize, tab: usize) -> usize {
+    let (byte, _) = columns::offset(text, column, tab);
+    text[..byte].encode_utf16().count()
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 struct Goal {
     // Retain only the columns lost to short lines and tab/grapheme snapping.

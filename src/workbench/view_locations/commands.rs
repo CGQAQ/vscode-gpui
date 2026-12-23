@@ -153,6 +153,17 @@ impl Workbench {
         }
     }
 
+    /// Views of extensions with their ids and titles.
+    pub(in crate::workbench) fn contributed_views(&self) -> Vec<(String, String)> {
+        let records = self.view_locations.available.iter();
+        records
+            .filter_map(|record| {
+                let choice = self.view_move_choice(&record.key.id)?;
+                Some((record.key.id.clone(), choice.title))
+            })
+            .collect()
+    }
+
     fn visible_choices(&self) -> Vec<Choice> {
         let mut result = Vec::new();
         if self.sidebar_visible {

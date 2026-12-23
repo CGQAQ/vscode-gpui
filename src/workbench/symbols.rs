@@ -95,6 +95,15 @@ impl Workbench {
         }
     }
 
+    pub(super) fn symbol_detail(&self, item: &host::WorkspaceSymbol) -> String {
+        let relative = self.workspace.project.relative(&item.path);
+        let path = relative.to_string_lossy();
+        match &item.symbol.container {
+            Some(name) => format!("{name} · {path}"),
+            None => path.into_owned(),
+        }
+    }
+
     pub(super) fn open_workspace_symbol(
         &mut self,
         session: u64,
@@ -208,26 +217,8 @@ impl Workbench {
         if let Some(live) = self.live_input() {
             self.quick_event(live, "value", json!(query.as_ref()));
         }
-        if self.editor_query(&query, window, cx) {
-            return;
-        }
-        match (&self.picker, query.chars().next()) {
-            (Some(Picker::Files | Picker::WorkspaceSymbols { .. }), Some('@')) => {
-                self.document_symbols(&query, window, cx)
-            }
-            (
-                Some(
-                    Picker::Files
-                    | Picker::DocumentSymbols { .. }
-                    | Picker::WorkspaceSymbols { .. },
-                ),
-                Some('#'),
-            ) => self.workspace_symbols(&query, window, cx),
-            (Some(Picker::DocumentSymbols { .. }), Some('@')) => self.filter(cx),
-            (Some(Picker::DocumentSymbols { .. } | Picker::WorkspaceSymbols { .. }), _) => {
-                self.quick_open(&query, window, cx)
-            }
-            _ => self.filter(cx),
+        if !self.quick_typed(window, cx) {
+            self.filter(cx);
         }
     }
 }

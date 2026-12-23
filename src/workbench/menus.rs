@@ -4,7 +4,7 @@ mod notebook_toolbar;
 mod scm;
 mod title;
 mod tree;
-mod user;
+pub(super) mod user;
 use super::*;
 #[cfg(feature = "smoke")]
 pub(super) use explorer::ExplorerAction;
@@ -129,8 +129,8 @@ struct Pending {
 pub(super) struct Contributions {
     state: Option<Menus>,
     user: user::Bindings,
-    palette_keys: user::Keys,
-    palette_focus: u16,
+    pub(super) palette_keys: user::Keys,
+    pub(super) palette_focus: u16,
     shortcuts: Vec<Shortcut>,
     pending: Option<Pending>,
     explorer: Option<ExplorerRequest>,
@@ -140,6 +140,11 @@ pub(super) struct Contributions {
 }
 
 impl Contributions {
+    #[cfg(feature = "smoke")]
+    pub(super) fn has_user_keys(&self) -> bool {
+        !self.user.is_empty()
+    }
+
     pub(super) fn new(window: &Window, cx: &mut Context<Workbench>) -> Self {
         // A per-window interceptor lets us unload bindings on a host restart
         // without leaving app-wide shortcuts in other windows' keymaps.
@@ -797,21 +802,13 @@ impl Workbench {
         }
     }
 
-    pub(super) fn show_commands(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.show_commands_filtered("", window, cx);
-    }
-
     pub(super) fn show_commands_filtered(
         &mut self,
         id: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.parts.previous = window.focused(cx).map(|focus| focus.downgrade());
-        self.contributions.palette_focus = self.binding_focus(window, cx);
-        self.contributions.palette_keys =
-            user::Keys::new(self, self.contributions.palette_focus, window, cx);
-        self.pick_with_query(Picker::Commands, command_filter(id), window, cx);
+        self.show_quick(&format!(">{}", command_filter(id)), window, cx);
     }
 
     pub(super) fn binding_focus(&self, window: &Window, cx: &App) -> u16 {
@@ -894,11 +891,12 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let word = user::word_key(key, cx.platform_info().os);
+        // Only the user's own shortcuts work while a list is open.
+        let quick = self.picker.is_some();
+        let word = user::word_key(key, cx.platform_info().os).filter(|_| !quick);
         if (word.is_none()
-            && self.contributions.shortcuts.is_empty()
+            && (quick || self.contributions.shortcuts.is_empty())
             && self.contributions.user.is_empty())
-            || self.picker.is_some()
             || self.explorer.edit.is_some()
         {
             self.contributions.pending = None;
@@ -944,7 +942,10 @@ impl Workbench {
         let custom = bindings.matched(&ctx, matches);
         if let Some(shortcut) = custom.or_else(|| {
             self.contributions.shortcuts.iter().rev().find(|s| {
-                s.binding.enabled & mask != 0 && matches(&s.strokes) && !bindings.removed(&ctx, s)
+                !quick
+                    && s.binding.enabled & mask != 0
+                    && matches(&s.strokes)
+                    && !bindings.removed(&ctx, s)
             })
         }) {
             if pressed.len() < shortcut.strokes.len() {

@@ -19,6 +19,7 @@ mod outline_view;
 mod panel;
 pub(super) mod preferences;
 mod problem_list;
+mod quick_rows;
 mod repl;
 mod replace_review;
 mod search;
@@ -372,7 +373,9 @@ impl Workbench {
                                 self.workspace.project.name()
                             },
                         ))
-                        .on_click(cx.listener(|this, _, w, cx| this.command(&Cmd("quick"), w, cx))),
+                        .on_click(cx.listener(|this, _, w, cx| {
+                            this.command(&Cmd("workbench.action.quickOpenWithModes"), w, cx)
+                        })),
                 )
             })
             .when(!self.frame.command_center, |s| {
@@ -2555,14 +2558,6 @@ impl Workbench {
         )
     }
 
-    fn editor_choice_icon(&self, index: usize, cx: &gpui::App) -> Option<gpui::AnyElement> {
-        let Picker::Editors(editors) = self.picker.as_ref()? else {
-            return None;
-        };
-        let ix = editors.resolve(index, self)?;
-        Some(self.tab_icon(&self.tabs[ix], cx))
-    }
-
     fn quick_button(
         &self,
         button: &host::PickButton,
@@ -2616,7 +2611,7 @@ impl Workbench {
                 !picker
                     .input()
                     .is_some_and(|input| input.options.ignore_focus_out),
-                |s| s.on_mouse_down_out(cx.listener(|this, _, w, cx| this.dismiss(w, cx))),
+                |s| s.on_mouse_down_out(cx.listener(|this, _, w, cx| this.click_beside(w, cx))),
             );
         if let Picker::Debug(input) = picker {
             picker_view = picker_view.child(div().pb(px(6.)).truncate().child(input.title()));
@@ -2695,7 +2690,6 @@ impl Workbench {
                 .border_color(rgb(colors.accent))
                 .px(px(6.))
                 .rounded(px(3.))
-                .when(matches!(picker, Picker::Commands), |s| s.child(">"))
                 .child(
                     Input::new(&self.query)
                         .disabled(picker.input().is_some_and(|input| input.options.disabled))
@@ -2756,16 +2750,22 @@ impl Workbench {
                                     .unwrap_or_default();
                                 row()
                                     .id(ix)
+                                    .group("choice")
                                     .w_full()
                                     .h(px(row_height))
                                     .px(px(7.))
                                     .gap(px(9.))
                                     .rounded(px(3.))
-                                    .cursor_pointer()
+                                    .when(ix > 0 && choice.group.is_some(), |s| {
+                                        s.border_t_1().border_color(rgb(colors.border))
+                                    })
+                                    .when(!choice.header, |s| s.cursor_pointer())
                                     .when(active, |s| {
                                         s.bg(rgb(colors.active)).text_color(rgb(colors.active_text))
                                     })
-                                    .when(!active, |s| s.hover(|s| s.bg(rgb(colors.selected))))
+                                    .when(!active && !choice.header, |s| {
+                                        s.hover(|s| s.bg(rgb(colors.selected)))
+                                    })
                                     .when_some(
                                         this.picker.as_ref().and_then(Picker::checked),
                                         |s, checked| {
@@ -2791,10 +2791,9 @@ impl Workbench {
                                             )
                                         },
                                     )
-                                    .when_some(
-                                        this.editor_choice_icon(choice.index, cx),
-                                        |s, glyph| s.child(glyph),
-                                    )
+                                    .when_some(this.choice_icon(choice, cx), |s, glyph| {
+                                        s.child(glyph)
+                                    })
                                     .when_some(choice.glyph, |s, glyph| {
                                         s.child(icon(
                                             glyph,
@@ -2808,8 +2807,9 @@ impl Workbench {
                                     })
                                     .child(
                                         col()
+                                            .flex_1()
                                             .min_w_0()
-                                            .child(div().truncate().child(choice.title.clone()))
+                                            .child(this.choice_texts(choice, active, cx))
                                             .when(!subtitle.is_empty(), |s| {
                                                 s.child(
                                                     div()
@@ -2824,26 +2824,7 @@ impl Workbench {
                                                 )
                                             }),
                                     )
-                                    .child(spacer())
-                                    .child(
-                                        div()
-                                            .id("choice-detail")
-                                            .when(!choice.detail.is_empty(), |s| {
-                                                let text = choice.detail.clone();
-                                                s.tooltip(move |w, cx| {
-                                                    Tooltip::new(text.clone()).build(w, cx)
-                                                })
-                                            })
-                                            .max_w(relative(0.5))
-                                            .text_size(px(11.))
-                                            .truncate()
-                                            .text_color(rgb(if active {
-                                                colors.active_text
-                                            } else {
-                                                colors.dim
-                                            }))
-                                            .child(choice.detail.clone()),
-                                    )
+                                    .child(this.choice_tail(ix, choice, active, cx))
                                     .when_some(live.zip(item), |mut s, (live, item)| {
                                         for button in &item.buttons {
                                             s = s.child(this.quick_button(
@@ -2855,22 +2836,28 @@ impl Workbench {
                                         }
                                         s
                                     })
-                                    .on_click(cx.listener(move |this, _, w, cx| {
-                                        if this.live_input() != live
-                                            || rename.as_ref().is_some_and(|(id, name)| {
-                                                this.rename_session() != Some(*id)
-                                                    || this
-                                                        .choices
-                                                        .get(ix)
-                                                        .is_none_or(|row| row.title != *name)
-                                            })
-                                        {
-                                            return;
-                                        }
-                                        if !this.toggle_choice(ix, w, cx) {
-                                            this.choose(ix, w, cx)
-                                        }
-                                    }))
+                                    .on_click(cx.listener(
+                                        move |this, event: &gpui::ClickEvent, w, cx| {
+                                            if this.live_input() != live
+                                                || rename.as_ref().is_some_and(|(id, name)| {
+                                                    this.rename_session() != Some(*id)
+                                                        || this
+                                                            .choices
+                                                            .get(ix)
+                                                            .is_none_or(|row| row.title != *name)
+                                                })
+                                            {
+                                                return;
+                                            }
+                                            if !this.toggle_choice(ix, w, cx) {
+                                                let how = quick_access::How::pressed(
+                                                    event.modifiers(),
+                                                    cx,
+                                                );
+                                                this.choose_with(ix, how, w, cx)
+                                            }
+                                        },
+                                    ))
                             })
                             .collect()
                     }),
@@ -2881,8 +2868,7 @@ impl Workbench {
             );
         } else if !matches!(
             picker,
-            Picker::Line
-                | Picker::NewBranch(_)
+            Picker::NewBranch(_)
                 | Picker::NewExtensionProfile(_)
                 | Picker::Breakpoint(_)
                 | Picker::Debug(_)
@@ -2908,6 +2894,13 @@ impl Workbench {
                 Picker::DocumentSymbols {
                     items: Some(items), ..
                 } if items.is_empty() => "No symbols found in this editor",
+                Picker::Text if self.quick.text.searching => "Searching…",
+                Picker::Text if self.quick.text.asked.is_empty() => {
+                    "Type text to search for in all files"
+                }
+                Picker::Files if self.query.read(cx).value().is_empty() => {
+                    "No recently opened editors"
+                }
                 _ => "No matching results",
             };
             picker_view = picker_view.child(div().p(px(7.)).child(message));
@@ -2936,9 +2929,13 @@ impl Workbench {
                         )),
                 );
         }
+        let top = match self.quick.stored.centered {
+            true => relative(0.25).into(),
+            false => gpui::Length::from(px(8.)),
+        };
         row()
             .absolute()
-            .top(px(8.))
+            .top(top)
             .left_0()
             .right_0()
             .justify_center()
@@ -3049,6 +3046,7 @@ impl Render for Workbench {
                     if !event.modifiers.control {
                         app.finish_editor_switch(w, cx);
                     }
+                    app.finish_held(event.modifiers, w, cx);
                 }),
             )
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, window, cx| {

@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.351.0
+
+Press Ctrl+P for the files you opened recently, or Ctrl+Shift+P for the commands you ran before. Both open one list, and the start of the text decides what it shows. Type `?` to see all choices. The [Quick Open guide](docs/quick-open.md) lists them with their keys and settings.
+
+Type `%` and a text to search all files from the same list. The editor shows each match, line or symbol as you move through the list, and Escape goes back to where you were.
+
+Files are ranked as in VS Code. Folders, several words, quotes, a line and column, and whole paths outside the workspace all work. The palette no longer shows or searches command IDs, except for one that is typed in full.
+
 ## 0.350.0
 
 See search results as a tree of folders, and open, copy, remove or replace whole files and folders from the keyboard. Choose several rows at once, search only one folder or file type, and step through earlier searches with the arrow keys. The [Search guide](docs/search.md) lists the keys.

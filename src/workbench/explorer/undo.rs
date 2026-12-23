@@ -423,7 +423,7 @@ impl Workbench {
             (String::new(), Care::Verbose, Change::Remove(paths)),
             cx,
         );
-        self.quick_files.clear();
+        self.quick_files = Default::default();
         self.refresh_timeline(false, cx);
         cx.notify();
     }

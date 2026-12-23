@@ -45,6 +45,10 @@ pub(super) fn launch(root: &Path, file: &Path) -> Launch {
     }
 }
 
+fn indexed(app: &Workbench, path: &Path) -> bool {
+    app.quick_files.iter().any(|file| file.path == path)
+}
+
 pub(super) async fn exercise(
     view: &Entity<Workbench>,
     root: &Path,
@@ -125,10 +129,13 @@ pub(super) async fn exercise(
     wait_until!(view, cx, |app: &Workbench, _: &App| matches!(
         app.picker,
         Some(Picker::Files)
-    ) && app
-        .quick_files
-        .contains(&root.join("visible.txt"))
-        && !app.quick_files.contains(&root.join("only-search.txt")));
+    ) && indexed(
+        app,
+        &root.join("visible.txt")
+    ) && !indexed(
+        app,
+        &root.join("only-search.txt")
+    ));
     fs::write(
         root.join(".vscode/settings.json"),
         r#"{
@@ -147,11 +154,17 @@ pub(super) async fn exercise(
     ) && visible(
         app,
         &other.join("visible.txt")
+    ) && indexed(
+        app,
+        &root.join("only-search.txt")
+    ) && !indexed(
+        app,
+        &root.join("visible.txt")
     ) && app
-        .quick_files
-        .contains(&root.join("only-search.txt"))
-        && !app.quick_files.contains(&root.join("visible.txt"))
-        && app.search.matches.len() == 8
+        .search
+        .matches
+        .len()
+        == 8
         && matches!(&app.tabs[app.active], Tab::Search(page)
             if page.search.matches.len() == 4 && page.search.matches.iter().any(|hit| hit.path == root.join("only-search.txt"))));
     key(cx, "escape");

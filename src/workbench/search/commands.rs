@@ -302,7 +302,7 @@ impl Workbench {
     }
 
     /// What is selected, or the word at the cursor.
-    fn selected_term(&self, word: bool, cx: &App) -> Option<String> {
+    pub(in crate::workbench) fn selected_term(&self, word: bool, cx: &App) -> Option<String> {
         let state = self.tabs.get(self.active)?.editor()?.read(cx);
         let mut range = state.selected_range();
         let nearest = "search.seedWithNearestWord";
@@ -410,6 +410,25 @@ impl Workbench {
         }
         self.set_field(true, folders, w, cx);
         self.show_search(false, w, cx);
+        self.run_search(cx);
+    }
+
+    /// Show the matches of a text that was typed somewhere else.
+    pub(in crate::workbench) fn search_in_view(
+        &mut self,
+        term: String,
+        path: Option<PathBuf>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let search = &mut self.search;
+        (search.regex, search.case, search.word) = (false, false, false);
+        (search.escaped, search.only_open) = (false, false);
+        (search.query.clone()).update(cx, |query, cx| query.set_value(term, w, cx));
+        self.set_field(true, String::new(), w, cx);
+        self.set_field(false, String::new(), w, cx);
+        self.show_search(false, w, cx);
+        self.found.wanted = path;
         self.run_search(cx);
     }
 

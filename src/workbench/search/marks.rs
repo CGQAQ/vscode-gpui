@@ -103,7 +103,7 @@ fn lines(group: &[Match]) -> Vec<Range<usize>> {
 impl Workbench {
     pub(in crate::workbench) fn sync_search_marks(&mut self, cx: &mut Context<Self>) {
         let shown = self.side_visible(Sidebar::Search);
-        self.sync_shown_match(shown, cx);
+        self.sync_shown_match(shown || self.quick.preview.active(), cx);
         if !shown || self.search.matches.is_empty() {
             if self.found.marks.state.take().is_some() {
                 self.found.marks.clear(cx);
@@ -195,16 +195,17 @@ impl Workbench {
 
     /// The whole line stands out until the text changes or the user goes in.
     fn sync_shown_match(&mut self, visible: bool, cx: &mut Context<Self>) {
-        let marks = &mut self.found.marks;
-        let editor = marks.shown.as_ref().and_then(|shown| {
-            self.tabs.iter().find_map(|tab| match tab {
-                Tab::Doc(doc) if doc.editor.entity_id() == shown.editor => {
-                    (doc.version == shown.version).then_some(&doc.editor)
-                }
-                _ => None,
-            })
+        let shown = self.found.marks.shown.as_ref();
+        let editor = shown.filter(|_| visible).and_then(|shown| {
+            let is_shown = |tab: &Tab| {
+                let editor = tab.editor();
+                editor.is_some_and(|editor| editor.entity_id() == shown.editor)
+            };
+            let ix = self.tabs.iter().position(is_shown)?;
+            let doc = self.tabs[self.model_index(ix)?].doc()?;
+            (doc.version == shown.version).then(|| self.tabs[ix].editor().cloned())?
         });
-        let editor = editor.filter(|_| visible);
+        let marks = &mut self.found.marks;
         if editor.is_none() {
             marks.shown = None;
         }

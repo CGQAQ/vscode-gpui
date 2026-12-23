@@ -145,6 +145,12 @@ impl Repl {
         self.focus_requested = None;
     }
 
+    /// The ids and titles of all consoles.
+    pub(super) fn console_names(&self) -> Vec<(String, String)> {
+        let choices = self.consoles.choices().into_iter();
+        choices.map(|(id, title, _)| (id, title)).collect()
+    }
+
     pub(super) fn enabled(&self) -> bool {
         self.context.is_some()
             && self.consoles.selected == self.consoles.focused

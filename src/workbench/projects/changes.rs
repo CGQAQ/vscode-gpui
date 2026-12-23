@@ -315,7 +315,7 @@ impl Workbench {
         self.coverage.clear(cx);
         self.test_action("closeCoverage", None, cx);
         self.close_history(w, cx);
-        self.quick_files.clear();
+        self.quick_files = Default::default();
         self.explorer.selection.single(None);
         self.explorer.clipboard = None;
         self.expanded = true;

@@ -24,6 +24,10 @@ impl Page {
         self.id.host().is_none()
     }
 
+    pub fn terminal_id(&self) -> Id {
+        self.id
+    }
+
     pub fn tab_id(&self) -> String {
         // Separate tab lifetimes even if the same terminal returns to the
         // editor after a menu, prompt or host close request was issued.

@@ -989,6 +989,7 @@ impl Workbench {
             }
         }
         self.closed_editors.remap(old, new);
+        self.quick.opened.remap(old, new);
         self.navigation.remap(old, new);
         self.problems.retain(|p| !p.path.starts_with(old));
         if self

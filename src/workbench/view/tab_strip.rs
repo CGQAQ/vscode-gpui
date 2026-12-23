@@ -345,7 +345,7 @@ impl Workbench {
                                         if event.click_count() == 1 {
                                             cx.stop_propagation();
                                             app.activate(ix, w, cx);
-                                            app.quick_open("", w, cx);
+                                            app.show_quick("", w, cx);
                                         }
                                     },
                                 ))

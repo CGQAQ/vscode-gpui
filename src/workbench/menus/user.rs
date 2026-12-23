@@ -145,7 +145,7 @@ impl Rule {
 }
 
 #[derive(Default)]
-pub(super) struct Keys {
+pub(in crate::workbench) struct Keys {
     focus: u16,
     lang: Option<String>,
     extension: Option<String>,
@@ -184,10 +184,11 @@ pub(super) struct Keys {
     debug_console: bool,
     terminal_editor: bool,
     terminal_editor_focus: bool,
+    quick: quick_access::keys::Context,
 }
 
 impl Keys {
-    pub(super) fn new(wb: &Workbench, focus: u16, window: &Window, cx: &App) -> Self {
+    pub(in crate::workbench) fn new(wb: &Workbench, focus: u16, window: &Window, cx: &App) -> Self {
         let tab = wb.tabs.get(wb.active);
         let doc = tab.and_then(Tab::doc);
         let state = tab.and_then(Tab::editor).map(|editor| editor.read(cx));
@@ -197,6 +198,7 @@ impl Keys {
         };
         let path = doc.and_then(|d| d.path.as_deref());
         Self {
+            quick: wb.quick_context(cx),
             focus,
             lang: doc
                 .map(|d| normalized(d.language()))
@@ -264,9 +266,14 @@ impl Keys {
         if let Some((_, can)) = self.navigation.iter().find(|(name, _)| *name == key) {
             return Some(if *can { "true" } else { "false" });
         }
+        if let Some(value) = self.quick.get(key) {
+            return Some(value);
+        }
         let yes = match key {
             "editorFocus" | "editorTextFocus" => self.focus == 0,
-            "inputFocus" | "textInputFocus" => self.focus <= 1 || self.debug_console,
+            "inputFocus" | "textInputFocus" => {
+                self.focus <= 1 || self.debug_console || self.quick.open()
+            }
             "searchInputBoxFocus" => self.focus == 1,
             "terminalFocus" => self.focus == 2,
             "terminalEditorActive" => self.terminal_editor,

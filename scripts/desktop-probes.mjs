@@ -146,6 +146,8 @@ export const probes = [
     'Verified Open Editors, the Outline with problems, orders, find, cursor and text changes, section sizes, extension menus and remembered views.'],
   ['explorer', 'SEARCH_VIEW', 'smoke/search_view.rs',
     'Verified Search results as a list and a tree, their keys, menus, copies, replacements, filters, changed files, history and settings.'],
+  ['explorer', 'QUICK_ACCESS', 'smoke/quick_access.rs',
+    'Verified Quick Open files, history, commands, lines, text with previews, symbols, views, terminals, shortcuts and remembered text.'],
   ['explorer', 'EXCLUDES', 'smoke/excludes.rs',
     'Verified per-root Explorer and search exclusions, manual filters, Search Editor handoff, live settings and Quick Open refresh.'],
   ['explorer', 'REPLACEMENT', 'smoke/replacement.rs',

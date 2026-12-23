@@ -436,7 +436,7 @@ impl Workbench {
         self.send(deleted_event(items));
         self.explorer.selection.single(None);
         self.explorer.selection.cursor = next;
-        self.quick_files.clear();
+        self.quick_files = Default::default();
         self.refresh_git(cx);
         cx.notify();
     }

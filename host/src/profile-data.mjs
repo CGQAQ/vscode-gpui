@@ -31,6 +31,8 @@ const toggles = new Set([
   'zenMode.hideLineNumbers', 'zenMode.restore', 'zenMode.silentNotifications',
   'debug.enableStatusBarColor', 'debug.console.closeOnEnd',
   'search.searchOnType', 'search.smartCase', 'search.showLineNumbers', 'search.useReplacePreview',
+  'search.quickOpen.includeHistory', 'search.quickOpen.includeSymbols', 'search.quickAccess.preserveInput',
+  'workbench.quickOpen.closeOnFocusLost', 'workbench.quickOpen.preserveInput', 'workbench.commandPalette.preserveInput',
   'search.decorations.colors', 'search.decorations.badges', 'search.seedWithNearestWord', 'search.seedOnFocus',
   'search.globalFindClipboard',
   'files.enableTrash', 'explorer.compactFolders', 'explorer.sortOrderReverse', 'explorer.fileNesting.enabled',
@@ -52,7 +54,7 @@ const ranges = new Map([
   ['workbench.editor.limit.value', [1, 1000]],
   ['explorer.openEditors.visible', [1, 1000]], ['explorer.openEditors.minVisible', [0, 100]],
   ['search.searchOnTypeDebouncePeriod', [0, 60000]], ['search.maxResults', [1, 1000000]],
-  ['search.ripgrep.maxThreads', [0, 64]],
+  ['search.ripgrep.maxThreads', [0, 64]], ['workbench.commandPalette.history', [0, 1000]],
   ['editor.occurrencesHighlightDelay', [0, 10000]], ['editor.wordWrapColumn', [1, 1000]],
 ]);
 const variants = new Map([
@@ -90,6 +92,7 @@ const variants = new Map([
   ['explorer.openEditors.sortOrder', ['editorOrder', 'alphabetical', 'fullPath']],
   ['outline.collapseItems', ['alwaysExpand', 'alwaysCollapse']],
   ['search.mode', ['view', 'reuseEditor', 'newEditor']],
+  ['search.quickOpen.history.filterSortOrder', ['default', 'recency']],
   ['search.sortOrder', ['default', 'fileNames', 'type', 'modified', 'countDescending', 'countAscending']],
   ['search.defaultViewMode', ['list', 'tree']],
   ['search.collapseResults', ['auto', 'alwaysCollapse', 'alwaysExpand']],

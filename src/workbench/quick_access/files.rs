@@ -1,0 +1,564 @@
+//! Files by name. The ones that were open come first.
+use super::*;
+use history::Visit;
+use std::{
+    collections::HashSet,
+    sync::{
+        Arc, LazyLock,
+        atomic::{AtomicBool, Ordering},
+    },
+};
+
+/// More files are compared in the background.
+const AT_ONCE: usize = 4_000;
+const LIMIT: usize = 512;
+
+/// A file of the workspace with the texts of its row.
+#[derive(Clone, Debug)]
+pub struct Known {
+    pub path: PathBuf,
+    title: String,
+    detail: String,
+}
+
+impl Known {
+    pub fn new(project: &workspace::Project, path: PathBuf) -> Self {
+        let folder = path.parent().map(|folder| project.relative(folder));
+        let mut detail = folder.map_or_else(String::new, |folder| folder.display().to_string());
+        // The root of a single folder needs no name.
+        if detail == "." {
+            detail.clear();
+        }
+        Self {
+            title: name(&path),
+            detail,
+            path,
+        }
+    }
+
+    /// The row above the matches in this file.
+    pub fn header(self, list: &mut List) {
+        list.add(Row::File(self.path), self.title, self.detail);
+        list.last().header = true;
+    }
+
+    fn item(&self) -> fuzzy::Item<'_> {
+        fuzzy::Item {
+            title: &self.title,
+            detail: &self.detail,
+            path: self.path.to_str(),
+        }
+    }
+}
+
+type Found = Vec<(Known, fuzzy::Score)>;
+
+#[derive(Default)]
+pub struct State {
+    /// Results for a text. While they are missing, Enter has to wait.
+    asked: Option<String>,
+    found: Option<(String, Found)>,
+    accept: Option<How>,
+    task: Option<Task<()>>,
+    stop: Option<Arc<AtomicBool>>,
+    /// Symbols of the workspace that match the same text.
+    pub symbols: Option<(u64, String, Vec<host::WorkspaceSymbol>)>,
+}
+
+impl State {
+    pub fn cancel(&mut self) {
+        if let Some(stop) = self.stop.take() {
+            stop.store(true, Ordering::Relaxed);
+        }
+        self.task = None;
+        self.accept = None;
+        self.asked = None;
+    }
+}
+
+/// `name:12:3` and the other ways to write a place behind a name.
+fn place(text: &str) -> (&str, Option<(Pos, Pos)>) {
+    static PLACE: LazyLock<regex::Regex> = LazyLock::new(|| {
+        let number = r"(?:line )?(\d*)(?:[#:,](\d*))?";
+        let end = r"(?:-(\d*)(?:[#:,](\d*))?)?";
+        regex::Regex::new(&format!(r"\s?[#:\(]{number}{end}\)?:?\s*$")).unwrap()
+    });
+    let Some(found) = PLACE.captures(text) else {
+        return (text, None);
+    };
+    let at = found.get(0).unwrap().start();
+    if at == 0 || text[..at].contains('@') {
+        return (text, None);
+    }
+    let number = |group| {
+        let digits = found.get(group)?.as_str();
+        digits.parse().ok().map(|n: usize| n.saturating_sub(1))
+    };
+    let start = Pos {
+        line: number(1).unwrap_or(0),
+        character: number(2).unwrap_or(0),
+    };
+    let end = number(3).map(|line| Pos {
+        line,
+        character: number(4).unwrap_or(0),
+    });
+    let end = end.filter(|end| (end.line, end.character) >= (start.line, start.character));
+    (&text[..at], Some((start, end.unwrap_or(start))))
+}
+
+/// Files that a typed path means, although the search may leave them out.
+fn typed_paths(text: &str, roots: &[PathBuf]) -> Vec<PathBuf> {
+    let text = text.trim();
+    let home = (text.strip_prefix('~'))
+        .filter(|rest| rest.starts_with(['/', '\\']))
+        .and_then(|rest| Some(std::env::home_dir()?.join(&rest[1..])));
+    let typed = home.unwrap_or_else(|| PathBuf::from(text));
+    let paths = match typed.is_absolute() {
+        true => vec![typed],
+        false => roots.iter().map(|root| root.join(&typed)).collect(),
+    };
+    let files = paths.into_iter().filter(|path| path.is_file());
+    files
+        .filter_map(|path| workspace::canonicalize(&path).ok())
+        .collect()
+}
+
+fn compare(
+    files: &[Known],
+    listed: &HashSet<PathBuf>,
+    query: &fuzzy::Query,
+    stopped: impl Fn() -> bool,
+) -> Found {
+    let kept: Vec<_> = files.iter().filter(|f| !listed.contains(&f.path)).collect();
+    let best = fuzzy::best(kept.iter().map(|f| f.item()), query, true, LIMIT, stopped);
+    best.into_iter()
+        .map(|(ix, score)| (kept[ix].clone(), score))
+        .collect()
+}
+
+impl Workbench {
+    pub(in crate::workbench) fn quick_open(
+        &mut self,
+        text: &str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.picker.is_none() {
+            self.remember_focus(w, cx);
+        }
+        self.quick.files.cancel();
+        self.quick.files.symbols = None;
+        self.quick.help = false;
+        self.pick_with_query(Picker::Files, text, w, cx);
+        self.index_quick_files(cx);
+    }
+
+    pub(in crate::workbench) fn index_quick_files(&mut self, cx: &mut Context<Self>) {
+        let root = self.workspace.project.clone();
+        let revision = self.folder_changes.revision;
+        let exclusions = self.workspace.excludes.clone();
+        let index = cx.background_spawn(async move {
+            let files = workspace::list_files(&root, &exclusions);
+            let files = files.into_iter().map(|path| Known::new(&root, path));
+            (files.collect::<Vec<_>>(), exclusions)
+        });
+        cx.spawn(async move |this, cx| {
+            let (files, exclusions) = index.await;
+            let _ = this.update(cx, |this, cx| {
+                if this.folder_changes.revision != revision
+                    || !this.workspace.excludes.same_snapshot(&exclusions)
+                {
+                    return;
+                }
+                this.quick_files = Arc::new(files);
+                this.quick.files.found = None;
+                if matches!(this.picker, Some(Picker::Files | Picker::CompareFile(_))) {
+                    this.filter(cx)
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// The visits that can still be shown, with the texts of their rows.
+    fn recent_items(&self) -> Vec<(Visit, Known)> {
+        let project = &self.workspace.project;
+        let hidden = |path: &Path| {
+            project.folder(path).is_some_and(|folder| {
+                let excludes = &self.workspace.excludes;
+                excludes.hides(&folder.path, path)
+            })
+        };
+        let known = |visit: &Visit| match visit {
+            Visit::File(path) if hidden(path) => None,
+            Visit::File(path) => Some(Known::new(project, path.clone())),
+            Visit::Tab(id) => {
+                let tab = self.tabs.iter().find(|tab| tab.tab_id() == *id)?;
+                Some(Known {
+                    path: PathBuf::new(),
+                    title: tab.title().to_owned(),
+                    detail: String::new(),
+                })
+            }
+        };
+        (self.quick.opened.iter())
+            .filter_map(|visit| Some((visit.clone(), known(visit)?)))
+            .collect()
+    }
+
+    pub(super) fn list_files(&mut self, text: &str, cx: &mut Context<Self>) {
+        let mut list = List::default();
+        if self.list_link(text, &mut list) {
+            self.quick.files.cancel();
+            return self.show_rows(list, cx);
+        }
+        let (typed, range) = place(text);
+        self.quick.range = range;
+        let query = fuzzy::Query::new(typed);
+        if self.quick.help && text.is_empty() {
+            self.help_rows("", &mut list, cx);
+        }
+        let start = list.rows.len();
+        self.list_recent(&query, &mut list);
+        list.group(start, "recently opened");
+        let start = list.rows.len();
+        if query.is_empty() {
+            self.quick.files.cancel();
+            if start == 0 {
+                // A new workspace has nothing recent yet.
+                for file in self.quick_files.iter().take(200) {
+                    let row = Row::File(file.path.clone());
+                    list.add(row, &file.title, &file.detail);
+                }
+            }
+            return self.show_rows(list, cx);
+        }
+        self.ask_symbols(typed, cx);
+        let Some(files) = self.matching_files(typed, &query, &list, cx) else {
+            // Keep the old rows until the new ones are there.
+            return;
+        };
+        for (file, score) in files {
+            list.add(Row::File(file.path), file.title, file.detail);
+            let choice = list.last();
+            choice.marks = score.title;
+            choice.detail_marks = score.detail;
+        }
+        let symbols = self.list_symbols(typed, &query, &mut list);
+        let label = match symbols {
+            true => "file and symbol results",
+            false => "file results",
+        };
+        list.group(start, label);
+        self.show_rows(list, cx);
+    }
+
+    fn list_recent(&self, query: &fuzzy::Query, list: &mut List) {
+        let searching = !query.is_empty();
+        if searching && self.settings.get("search.quickOpen.includeHistory", "") == false {
+            return;
+        }
+        let recent = self.recent_items();
+        let mut order: Vec<_> = match searching {
+            true => {
+                let items = recent.iter().map(|(_, known)| known.item());
+                fuzzy::best(items, query, true, usize::MAX, || false)
+            }
+            false => (0..recent.len())
+                .map(|ix| (ix, Default::default()))
+                .collect(),
+        };
+        let key = "search.quickOpen.history.filterSortOrder";
+        if self.settings.get(key, "") == "recency" {
+            order.sort_by_key(|(ix, _)| *ix);
+        }
+        for (ix, score) in order {
+            let (visit, known) = &recent[ix];
+            let row = match visit {
+                Visit::File(path) => Row::File(path.clone()),
+                Visit::Tab(id) => Row::Tab(id.clone()),
+            };
+            list.add(row, &known.title, &known.detail);
+            let choice = list.last();
+            choice.marks = score.title;
+            choice.detail_marks = score.detail;
+        }
+    }
+
+    /// The results for this text, or nothing until the background has them.
+    fn matching_files(
+        &mut self,
+        typed: &str,
+        query: &fuzzy::Query,
+        list: &List,
+        cx: &mut Context<Self>,
+    ) -> Option<Found> {
+        let listed: HashSet<_> = (list.rows.iter())
+            .filter_map(|row| match row {
+                Row::File(path) => Some(path.clone()),
+                _ => None,
+            })
+            .collect();
+        if let Some((text, found)) = &self.quick.files.found
+            && text == typed
+        {
+            let new = |(file, _): &&(Known, fuzzy::Score)| !listed.contains(&file.path);
+            return Some(found.iter().filter(new).cloned().collect());
+        }
+        if self.quick.files.asked.as_deref() == Some(typed) {
+            return None;
+        }
+        self.quick.files.cancel();
+        if self.quick_files.len() <= AT_ONCE && !query.has_separator() {
+            return Some(compare(&self.quick_files, &listed, query, || false));
+        }
+        let stop = Arc::new(AtomicBool::new(false));
+        self.quick.files.asked = Some(typed.to_owned());
+        self.quick.files.stop = Some(stop.clone());
+        let files = self.quick_files.clone();
+        let project = self.workspace.project.clone();
+        let (text, query) = (typed.to_owned(), query.clone());
+        let work = cx.background_spawn(async move {
+            let roots: Vec<_> = project.folders.iter().map(|f| f.path.clone()).collect();
+            let mut found: Found = vec![];
+            if query.has_separator() {
+                for path in typed_paths(&text, &roots) {
+                    found.push((Known::new(&project, path), Default::default()));
+                }
+            }
+            let mut listed = listed;
+            listed.extend(found.iter().map(|(file, _)| file.path.clone()));
+            let stopped = || stop.load(Ordering::Relaxed);
+            found.extend(compare(&files, &listed, &query, stopped));
+            (text, found)
+        });
+        self.quick.files.task = Some(cx.spawn(async move |this, cx| {
+            let found = work.await;
+            let _ = this.update(cx, |app, cx| {
+                if app.quick.files.asked.as_ref() != Some(&found.0) {
+                    return;
+                }
+                let accept = app.quick.files.accept.take();
+                app.quick.files.asked = None;
+                app.quick.files.found = Some(found);
+                app.filter(cx);
+                if let Some(how) = accept {
+                    app.accept_later(how, cx);
+                }
+            });
+        }));
+        None
+    }
+
+    /// Enter came before the results. Accept the first one when it is there.
+    pub(super) fn wait_for_files(&mut self, how: How) -> bool {
+        let waits = self.quick.files.asked.is_some();
+        if waits {
+            self.quick.files.accept = Some(how);
+        }
+        waits
+    }
+
+    fn list_link(&self, text: &str, list: &mut List) -> bool {
+        let scheme = text.split_once("://").map(|(scheme, _)| scheme);
+        let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-');
+        if !scheme.is_some_and(|scheme| scheme.len() > 1 && scheme.chars().all(plain)) {
+            return false;
+        }
+        let local = url::Url::parse(text)
+            .ok()
+            .filter(|url| url.scheme() == "file");
+        let local = local.and_then(|url| url.to_file_path().ok());
+        let web = |url: &url::Url| matches!(url.scheme(), "http" | "https") && url.has_host();
+        let link = url::Url::parse(text).ok().filter(web);
+        match (link, local) {
+            (Some(link), _) => list.add(Row::Link(link.into()), "Open Link", text),
+            (_, Some(path)) => {
+                let title = name(&path);
+                list.add(Row::File(path), title, text);
+            }
+            _ => list.add(
+                Row::Note,
+                "Invalid Link",
+                "Enter a valid web or file link to open it from Quick Open.",
+            ),
+        }
+        true
+    }
+
+    pub(super) fn open_typed_link(&mut self, link: String, cx: &mut Context<Self>) {
+        // A desktop check must not start a real browser.
+        if services::smoke_test() {
+            self.message("info", format!("Open link: {link}"), cx);
+        } else {
+            cx.open_url(&link);
+        }
+    }
+
+    /// `file@` goes on with the symbols of the selected file.
+    pub(super) fn symbols_of_file(
+        &mut self,
+        text: &str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some((before, rest)) = text.split_once('@') else {
+            return false;
+        };
+        // Only the character that was just typed counts. A name that is
+        // pasted can have one as well.
+        let typed = self.quick.shown.as_deref() == Some(before) && rest.is_empty();
+        if self.quick_mode() != Some(Mode::Files) || before.is_empty() || !typed {
+            return false;
+        }
+        let row = self.choices.get(self.selected);
+        let Some(Row::File(path)) = row.and_then(|row| self.quick.rows.get(row.index)).cloned()
+        else {
+            return false;
+        };
+        if self.host.is_none() || !self.show_unkept(&path, w, cx) {
+            return false;
+        }
+        let place = self.quick.preview.take();
+        self.document_symbols(text, w, cx);
+        self.quick.preview.put_back(place);
+        self.quick.base = format!("{before}@");
+        true
+    }
+
+    fn ask_symbols(&mut self, typed: &str, cx: &mut Context<Self>) {
+        let key = "search.quickOpen.includeSymbols";
+        if self.host.is_none() || self.settings.get(key, "") != true {
+            return;
+        }
+        if (self.quick.files.symbols.as_ref()).is_some_and(|(_, text, _)| text == typed) {
+            return;
+        }
+        if let Some((old, _, _)) = self.quick.files.symbols.take() {
+            self.send(json!({"type":"dismissWorkspaceSymbols", "session":old}));
+        }
+        self.symbol_session += 1;
+        let session = self.symbol_session;
+        self.quick.files.symbols = Some((session, typed.to_owned(), vec![]));
+        let term = typed.to_owned();
+        cx.spawn(async move |this, cx| {
+            let delay = Duration::from_millis(200);
+            cx.background_executor().timer(delay).await;
+            let _ = this.update(cx, |app, _| {
+                let current = app.quick.files.symbols.as_ref().map(|(id, _, _)| *id);
+                if current == Some(session) {
+                    app.send(json!({"type":"workspaceSymbols", "session":session, "query":term}));
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Symbols that came for the text in Quick Open.
+    pub(in crate::workbench) fn quick_symbols(
+        &mut self,
+        session: u64,
+        items: Vec<host::WorkspaceSymbol>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some((current, _, symbols)) = &mut self.quick.files.symbols
+            && *current == session
+        {
+            *symbols = items;
+            if matches!(self.picker, Some(Picker::Files)) {
+                self.filter(cx);
+            }
+        }
+    }
+
+    fn list_symbols(&self, typed: &str, query: &fuzzy::Query, list: &mut List) -> bool {
+        let Some((_, text, symbols)) = &self.quick.files.symbols else {
+            return false;
+        };
+        if text != typed {
+            return false;
+        }
+        let details: Vec<_> = (symbols.iter())
+            .map(|item| self.symbol_detail(item))
+            .collect();
+        let items = symbols
+            .iter()
+            .zip(&details)
+            .map(|(item, detail)| fuzzy::Item {
+                title: &item.symbol.name,
+                detail,
+                path: None,
+            });
+        let best = fuzzy::best(items, query, true, 50, || false);
+        for (ix, score) in &best {
+            let item = &symbols[*ix];
+            list.add(
+                Row::Symbol((*item).clone()),
+                &item.symbol.name,
+                &details[*ix],
+            );
+            let choice = list.last();
+            choice.glyph = item.symbol.glyph();
+            choice.marks = score.title.clone();
+            choice.detail_marks = score.detail.clone();
+        }
+        !best.is_empty()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(line: usize, character: usize) -> Pos {
+        Pos { line, character }
+    }
+
+    #[test]
+    fn a_place_can_follow_the_name() {
+        let same = |line, column| Some((at(line, column), at(line, column)));
+        assert_eq!(place("main.rs"), ("main.rs", None));
+        assert_eq!(place("main.rs:12"), ("main.rs", same(11, 0)));
+        assert_eq!(place("main.rs:12:3"), ("main.rs", same(11, 2)));
+        assert_eq!(place("main.rs(12,3)"), ("main.rs", same(11, 2)));
+        assert_eq!(place("main.rs#12"), ("main.rs", same(11, 0)));
+        assert_eq!(place("main.rs:"), ("main.rs", same(0, 0)));
+        assert_eq!(place("main.rs (line 7)"), ("main.rs", same(6, 0)));
+        let range = Some((at(1, 0), at(3, 4)));
+        assert_eq!(place("main.rs:2-4:5"), ("main.rs", range));
+        assert_eq!(place("main.rs:4-2"), ("main.rs", same(3, 0)));
+        assert_eq!(place(":12"), (":12", None));
+        assert_eq!(place("main@a:3"), ("main@a:3", None));
+    }
+
+    #[test]
+    fn files_of_the_history_do_not_come_twice() {
+        let root = PathBuf::from(if cfg!(windows) { "C:\\work" } else { "/work" });
+        let project = workspace::Project::single(root.clone());
+        let known = |name: &str| Known::new(&project, root.join(name));
+        let files = [known("src/main.rs"), known("tests/main.rs"), known("a.txt")];
+        assert_eq!(files[2].detail, "");
+        assert_eq!(files[0].detail, "src");
+        let listed = HashSet::from([root.join("src/main.rs")]);
+        let query = fuzzy::Query::new("main");
+        let found = compare(&files, &listed, &query, || false);
+        let paths: Vec<_> = found.iter().map(|(file, _)| &file.path).collect();
+        assert_eq!(paths, [&root.join("tests/main.rs")]);
+        assert_eq!(found[0].1.title.len(), 1);
+        assert!(compare(&files, &listed, &query, || true).is_empty());
+    }
+
+    #[test]
+    fn typed_paths_reach_files_that_the_search_leaves_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = workspace::canonicalize(dir.path()).unwrap();
+        std::fs::create_dir(root.join("out")).unwrap();
+        std::fs::write(root.join("out/a.txt"), "").unwrap();
+        let roots = [root.clone()];
+        assert_eq!(typed_paths("out/a.txt", &roots), [root.join("out/a.txt")]);
+        let whole = root.join("out/a.txt");
+        assert_eq!(typed_paths(whole.to_str().unwrap(), &[]), [whole]);
+        assert!(typed_paths("out/b.txt", &roots).is_empty());
+        assert!(typed_paths("out", &roots).is_empty());
+    }
+}

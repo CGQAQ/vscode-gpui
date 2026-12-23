@@ -44,6 +44,12 @@ pub(super) enum Picker {
         _load: Task<()>,
     },
     Files,
+    /// Text in all files.
+    Text,
+    Views(Vec<quick_access::views::View>),
+    Terminals(Vec<quick_access::views::View>),
+    Extensions,
+    Help,
     WorkspaceSymbols {
         session: u64,
         state: symbols::Search,
@@ -130,7 +136,12 @@ impl Picker {
             Self::Branches { .. } => "Select a local branch to switch to",
             Self::NewBranch(_) => "Enter a new branch name",
             Self::Commands => "Type the name of a command to run",
-            Self::Files => "Search files by name",
+            Self::Files => "Search files by name (append : to go to line or @ to go to symbol)",
+            Self::Text => "Search for text in your workspace files",
+            Self::Views(_) => "Type the name of a view, output channel or terminal to open",
+            Self::Terminals(_) => "Type the name of a terminal to open",
+            Self::Extensions => "Type the name of an extension to install or search",
+            Self::Help => "Type '?' to get help on the actions you can take from here",
             Self::CompareFile(_) => "Select a file to compare with",
             Self::Editors(editors) => editors.prompt(),
             Self::Transfer(review) => review.prompt(),
@@ -143,7 +154,9 @@ impl Picker {
             Self::Windows(_) => "Select a window to switch to",
             Self::WorkspaceSymbols { .. } => "Go to Symbol in Workspace",
             Self::DocumentSymbols { .. } => "Go to Symbol in Editor",
-            Self::Line => "Go to Line/Column (e.g. 15:3)",
+            Self::Line => {
+                "Type the line number and optional column to go to (e.g. :42:5), or :: and a character offset"
+            }
             Self::Extension { placeholder, .. } => placeholder.as_deref().unwrap_or(""),
             Self::Locations { references, .. } => {
                 if *references {
@@ -156,13 +169,22 @@ impl Picker {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub(super) struct Choice {
     pub glyph: Option<&'static [u8]>,
     pub title: String,
     pub detail: String,
+    /// Where the typed text is in both.
+    pub marks: fuzzy::Marks,
+    pub detail_marks: fuzzy::Marks,
+    /// The name of the group that starts here.
+    pub group: Option<SharedString>,
+    /// Names the rows below. It cannot be chosen.
+    pub header: bool,
+    /// The shortcut of a command.
+    pub keys: String,
     pub(super) index: usize,
-    score: usize,
+    pub(super) score: usize,
 }
 
 fn score(label: &str, query: &str) -> Option<usize> {
@@ -189,36 +211,6 @@ fn score(label: &str, query: &str) -> Option<usize> {
 }
 
 impl Workbench {
-    pub(super) fn quick_open(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.pick_with_query(Picker::Files, query, window, cx);
-        self.index_quick_files(cx);
-    }
-
-    pub(super) fn index_quick_files(&mut self, cx: &mut Context<Self>) {
-        let root = self.workspace.project.clone();
-        let revision = self.folder_changes.revision;
-        let exclusions = self.workspace.excludes.clone();
-        let index = cx.background_spawn(async move {
-            let files = workspace::list_files(&root, &exclusions);
-            (files, exclusions)
-        });
-        cx.spawn(async move |this, cx| {
-            let (files, exclusions) = index.await;
-            let _ = this.update(cx, |this, cx| {
-                if this.folder_changes.revision != revision
-                    || !this.workspace.excludes.same_snapshot(&exclusions)
-                {
-                    return;
-                }
-                this.quick_files = files;
-                if matches!(this.picker, Some(Picker::Files | Picker::CompareFile(_))) {
-                    this.filter(cx)
-                }
-            });
-        })
-        .detach();
-    }
-
     pub(super) fn pick(&mut self, picker: Picker, window: &mut Window, cx: &mut Context<Self>) {
         self.pick_with_query(picker, "", window, cx);
     }
@@ -230,6 +222,8 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Typing another prefix must not move the cursor.
+        let typed = self.picker.is_some() && self.query.read(cx).value() == query;
         if self.picker.is_some() {
             self.dismiss(window, cx)
         }
@@ -255,14 +249,18 @@ impl Workbench {
                 cx,
             );
             q.set_placeholder(hint.to_string(), window, cx);
-            q.set_value(query.to_owned(), window, cx);
+            if !typed {
+                q.set_value(query.to_owned(), window, cx);
+            }
             q.focus(window, cx);
         });
         self.picker = Some(picker);
         self.input_changed(cx);
         self.filter(cx);
     }
+
     pub(super) fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.quick_closed(window, cx);
         match self.picker.take() {
             Some(Picker::Transfer(_)) => {
                 window.focus(&self.explorer.focus, cx);
@@ -316,7 +314,6 @@ impl Workbench {
                 for (index, candidate) in input.rename_names.iter().enumerate() {
                     if candidate.name != value.as_ref() {
                         self.choices.push(Choice {
-                            glyph: None,
                             index,
                             title: candidate.name.clone(),
                             detail: if candidate.ai {
@@ -324,7 +321,7 @@ impl Workbench {
                             } else {
                                 String::new()
                             },
-                            score: 0,
+                            ..Default::default()
                         });
                     }
                 }
@@ -335,8 +332,13 @@ impl Workbench {
             cx.notify();
             return;
         }
+        if self.filter_quick(cx) {
+            return;
+        }
+        let Some(picker) = &self.picker else { return };
         let input = self.query.read(cx).value().to_lowercase();
         let query = match picker {
+            Picker::DocumentSymbols { .. } => self.quick_term(&input),
             Picker::Editors(editors) => editors.term(&input),
             _ => input.as_str(),
         };
@@ -345,11 +347,12 @@ impl Workbench {
             let key = score(title, query).or_else(|| score(detail, query).map(|rank| rank + 2048));
             if let Some(score) = key {
                 list.push(Choice {
-                    glyph: None,
                     index: i,
                     title: title.to_owned(),
                     detail: detail.to_owned(),
                     score,
+                    marks: quick_access::marks(title, query).unwrap_or_default(),
+                    ..Default::default()
                 });
             }
         };
@@ -445,28 +448,24 @@ impl Workbench {
                 state: symbols::Search::Ready(items),
                 ..
             } => {
-                for (index, host::WorkspaceSymbol { path, symbol }) in items.iter().enumerate() {
-                    let relative = self.workspace.project.relative(path);
-                    let path = relative.to_string_lossy();
-                    let detail = match &symbol.container {
-                        Some(name) => format!("{name} · {path}"),
-                        None => path.into_owned(),
-                    };
+                let term = query.strip_prefix('#').unwrap_or(query).trim();
+                for (index, item) in items.iter().enumerate() {
+                    let title = item.symbol.name.clone();
                     list.push(Choice {
                         index,
-                        title: symbol.name.clone(),
-                        detail,
-                        score: 0,
-                        glyph: symbol.glyph(),
+                        detail: self.symbol_detail(item),
+                        glyph: item.symbol.glyph(),
+                        marks: quick_access::marks(&title, term).unwrap_or_default(),
+                        title,
+                        ..Default::default()
                     });
                 }
             }
             Picker::DocumentSymbols {
                 items: Some(items), ..
             } => {
-                let term = query.strip_prefix('@').unwrap_or(query);
-                let grouped = term.starts_with(':');
-                let term = term.strip_prefix(':').unwrap_or(term).trim();
+                let grouped = input.starts_with("@:") || query.starts_with(':');
+                let term = query.strip_prefix(':').unwrap_or(query).trim();
                 for (index, symbol) in items.iter().enumerate() {
                     let container = symbol.container.as_deref().unwrap_or("");
                     let detail = [Some(container), symbol.detail.as_deref()]
@@ -483,20 +482,21 @@ impl Workbench {
                             score,
                             glyph: symbol.glyph(),
                             title: symbol.name.clone(),
-                            detail: if grouped {
-                                if detail.is_empty() {
-                                    symbol.kind_label().into()
-                                } else {
-                                    format!("{} · {detail}", symbol.kind_label())
-                                }
-                            } else {
-                                detail
-                            },
+                            marks: quick_access::marks(&symbol.name, term).unwrap_or_default(),
+                            detail,
+                            ..Default::default()
                         });
                     }
                 }
                 if grouped {
-                    list.sort_by_key(|c| (items[c.index].kind_label(), c.score));
+                    let kind = |choice: &Choice| items[choice.index].kind_label();
+                    list.sort_by_key(|c| (kind(c), c.score));
+                    for ix in 0..list.len() {
+                        let label = kind(&list[ix]);
+                        if ix == 0 || kind(&list[ix - 1]) != label {
+                            list[ix].group = Some(label.into());
+                        }
+                    }
                 } else {
                     list.sort_by_key(|c| c.score);
                 }
@@ -513,90 +513,6 @@ impl Workbench {
             Picker::Modes(modes) => {
                 for (i, id) in modes.iter().enumerate() {
                     add(i, &mode_name(id), id);
-                }
-            }
-            Picker::Commands => {
-                let diff = matches!(self.tabs.get(self.active), Some(Tab::Diff(..)));
-                for (i, (id, title, key)) in COMMANDS.iter().enumerate() {
-                    if search_editor::in_editor(id)
-                        && !matches!(self.tabs.get(self.active), Some(Tab::Search(_)))
-                    {
-                        continue;
-                    }
-                    if (*id == replacement::REVIEW
-                        && (!self.search.replacing || self.search.matches.is_empty()))
-                        || (*id == replacement::CANCEL && !self.search.searching)
-                    {
-                        continue;
-                    }
-                    if *id == search_editor::HANDOFF && self.search.matches.is_empty() {
-                        continue;
-                    }
-                    if browsers::handles(id) && !self.browser_available(id) {
-                        continue;
-                    }
-                    if find_view::handles(id) && !self.search_available(id) {
-                        continue;
-                    }
-                    if file_commands::hidden(id)
-                        || tree_find::handles(id)
-                        || explorer::compact(id).is_some()
-                    {
-                        continue;
-                    }
-                    if !self.partial_available(id) || !self.merge_available(id) {
-                        continue;
-                    }
-                    if !self.sizing_available(id) {
-                        continue;
-                    }
-                    if zen::command(id) && *id != zen::TOGGLE && !self.zen_active() {
-                        continue;
-                    }
-                    if let Some(action) = hierarchy::command(id)
-                        && !self
-                            .hierarchy
-                            .as_ref()
-                            .is_some_and(|view| view.page.allows(action))
-                    {
-                        continue;
-                    }
-                    let title = match *id {
-                        "navigate.next" if self.active_merge().is_some() => "Go to Next Conflict",
-                        "navigate.prev" if self.active_merge().is_some() => {
-                            "Go to Previous Conflict"
-                        }
-                        "navigate.next" if diff => "Go to Next Change",
-                        "navigate.prev" if diff => "Go to Previous Change",
-                        "highlight.trigger" if diff => continue,
-                        coverage::FILTER if !self.coverage.can_filter() => continue,
-                        coverage::FILTER_EDITOR
-                            if !self
-                                .tabs
-                                .get(self.active)
-                                .and_then(Tab::doc)
-                                .is_some_and(|doc| self.coverage.editor_filter(doc)) =>
-                        {
-                            continue;
-                        }
-                        coverage::CLEAR_FILTER if self.coverage.filtered_test().is_none() => {
-                            continue;
-                        }
-                        "git.selectRepository" if self.workspace.project.folders.len() <= 1 => {
-                            continue;
-                        }
-                        _ => title,
-                    };
-                    let shortcut = self.palette_shortcut(id, key, cx);
-                    add(i, title, &shortcut);
-                }
-                for (i, (cmd, key)) in self.palette_entries(cx).enumerate() {
-                    let detail = key.map(|k| format!("{}   {k}", cmd.id));
-                    add(
-                        COMMANDS.len() + i,
-                        &cmd.title,
-                        detail.as_deref().unwrap_or(&cmd.id),
-                    );
                 }
             }
             Picker::IconThemes { kind, items, .. } => {
@@ -663,10 +579,10 @@ impl Workbench {
                     add(i, &theme.label, &detail);
                 }
             }
-            Picker::Files | Picker::CompareFile(_) => {
-                for (i, path) in self.quick_files.iter().enumerate() {
-                    let relative = self.workspace.project.relative(path);
-                    add(i, &name(path), &relative.to_string_lossy());
+            Picker::CompareFile(_) => {
+                for (i, file) in self.quick_files.iter().enumerate() {
+                    let relative = self.workspace.project.relative(&file.path);
+                    add(i, &name(&file.path), &relative.to_string_lossy());
                     if query.is_empty() && i >= 199 {
                         break;
                     }
@@ -697,11 +613,12 @@ impl Workbench {
                         .or_else(|| item.always_show.then_some(usize::MAX));
                     if let Some(rank) = rank {
                         list.push(Choice {
-                            glyph: None,
                             index: item.handle,
                             title: item.label.clone(),
                             detail: item.description.clone().unwrap_or_default(),
                             score: if options.keep_order { 0 } else { rank },
+                            marks: quick_access::marks(&item.label, query).unwrap_or_default(),
+                            ..Default::default()
                         });
                     }
                 }
@@ -725,11 +642,11 @@ impl Workbench {
             list.sort_by_key(|c| c.score);
             if menu.more() {
                 list.push(Choice {
-                    glyph: None,
                     index: usize::MAX,
                     title: "Load More Versions…".into(),
                     detail: "Open VSX".into(),
                     score: usize::MAX,
+                    ..Default::default()
                 });
             }
         } else if !matches!(
@@ -804,12 +721,25 @@ impl Workbench {
     }
 
     pub(super) fn choose(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.choose_with(ix, Default::default(), window, cx);
+    }
+
+    pub(super) fn choose_with(
+        &mut self,
+        ix: usize,
+        how: quick_access::How,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(Picker::Extension { input, .. }) = &mut self.picker
             && !input.can_accept()
         {
             return;
         }
         if self.accept_live_input(ix, cx) {
+            return;
+        }
+        if self.choose_quick(ix, how, window, cx) {
             return;
         }
         let item = self.choices.get(ix).map(|choice| choice.index);
@@ -827,6 +757,7 @@ impl Workbench {
         {
             return;
         }
+        self.settle_preview(self.chosen_file().as_deref(), window, cx);
         let Some(picker) = self.picker.take() else {
             return;
         };
@@ -952,6 +883,9 @@ impl Workbench {
             }
             Picker::Commands => {
                 if let Some(i) = item {
+                    if let Some(id) = self.palette_id(i, cx) {
+                        self.record_command(&id, cx);
+                    }
                     if let Some((id, _, _)) = COMMANDS.get(i) {
                         if (matches!(*id, group_sizing::BIGGER | group_sizing::SMALLER)
                             || panel_position::handles(id))
@@ -1012,24 +946,19 @@ impl Workbench {
                 }
             }
             Picker::CompareFile(active) => {
-                if let Some(path) = item.and_then(|ix| self.quick_files.get(ix)).cloned() {
+                let file = item.and_then(|ix| self.quick_files.get(ix));
+                if let Some(path) = file.map(|file| file.path.clone()) {
                     self.compare_files(active, path, window, cx);
                 }
             }
-            Picker::Files => {
-                if let Some(path) = item.and_then(|ix| self.quick_files.get(ix)).cloned() {
-                    if self.settings.at(
-                        Some(&path),
-                        "workbench.editor.enablePreviewFromQuickOpen",
-                        "",
-                    ) == true
-                    {
-                        self.preview_file(&path, None, window, cx);
-                    } else {
-                        self.open_file(&path, None, window, cx);
-                    }
-                }
-            }
+            // These are chosen above.
+            Picker::Files
+            | Picker::Line
+            | Picker::Text
+            | Picker::Views(_)
+            | Picker::Terminals(_)
+            | Picker::Extensions
+            | Picker::Help => {}
             Picker::GitStashes(plan) => {
                 if let Some(index) = item {
                     self.approve_git_action(*plan, index, window, cx);
@@ -1054,16 +983,6 @@ impl Workbench {
             Picker::Branches { list: None, .. } => {}
             Picker::NewBranch(list) => {
                 self.confirm_branch(list, query.trim().to_owned(), true, window, cx)
-            }
-            Picker::Line => {
-                let mut nums = query
-                    .split(':')
-                    .map(|s| s.trim().parse::<usize>().unwrap_or(1).saturating_sub(1));
-                let pos = Pos {
-                    line: nums.next().unwrap_or_default(),
-                    character: nums.next().unwrap_or_default(),
-                };
-                self.jump(pos, pos, cx);
             }
             Picker::Extension {
                 request_id,
@@ -1119,8 +1038,8 @@ impl Workbench {
             // Focused sidebar controls own tree navigation and inline editing.
         } else if self.picker.is_some() {
             match key {
-                "escape" => self.dismiss(window, cx),
-                "enter" => self.choose(self.selected, window, cx),
+                "escape" => self.leave_quick(window, cx),
+                _ if self.quick_key(&event.keystroke, window, cx) => {}
                 "space" if event.keystroke.modifiers.control => {
                     let Some(session) = self.rename_session() else {
                         return;

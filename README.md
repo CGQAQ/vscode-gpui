@@ -587,6 +587,15 @@ Set a pattern to `false` to override it. Use a leading `!` for exceptions. Set `
 
 Turn off **Use Exclude Settings and Ignore Files** for a broader search. Explicit include and exclude filters still apply and version control internals stay hidden. A saved Search Editor remembers this choice.
 
+## Go to files, commands and text
+
+Press **⌘P** on macOS or **Ctrl+P** on Windows for Quick Open. Files that you opened recently come first. The [guide to Quick Open](docs/quick-open.md) lists the keys, prefixes and settings. It explains how to:
+
+- [Go to a file](docs/quick-open.md#go-to-a-file) at a line, or open it to the side.
+- [Run a command](docs/quick-open.md#run-a-command) that you used recently, or find one by similar words.
+- [Search text](docs/quick-open.md#search-text) while the editor shows each match.
+- [Go to a line, character or symbol](docs/quick-open.md#go-to-a-line-character-or-symbol).
+
 ## Search and replace across files
 
 Press **⇧⌘F** to find or **⇧⌘H** to replace on macOS, and **Ctrl+Shift+F** or **Ctrl+Shift+H** on Windows. Searches include unsaved text in open editors.
@@ -849,7 +858,7 @@ Choose **View → Editor Layout** to arrange your groups as a single column, two
 
 Hold **Ctrl** and press **Tab** to move through recently used editors in the active group. **Ctrl+Shift+Tab** moves the other way. Release **Ctrl** to switch or press **Escape** to cancel. To move by tab position, use **⌘⌥←** and **⌘⌥→** on macOS or **Ctrl+Page Up** and **Ctrl+Page Down** on Windows.
 
-In Quick Open, enter `edt ` to list open editors by group, `edt mru ` to sort them by recent use or `edt active ` to search only the active group. Type a file name or path after the space. These pickers are also in the **View** menu.
+In [Quick Open](docs/quick-open.md), enter `edt ` to list open editors by group, `edt mru ` to sort them by recent use or `edt active ` to search only the active group. Type a file name or path after the space. These pickers are also in the **View** menu.
 
 Press **⌘\\** on macOS or **Ctrl+\\** on Windows to split a local text editor. You can also split an untitled draft. Both panes share edits and undo history. Each keeps its own selections, scrolling and extension decorations. Extensions can track which lines you see in each pane as you scroll, fold code or change word wrap. Closing one view leaves unsaved changes in the others. Joining groups keeps one tab per file in the merged group.
 

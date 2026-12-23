@@ -102,6 +102,8 @@ pub(in crate::workbench::menus::user) fn extra_keys(
     .chain(crate::workbench::explorer::keys(os))
     .chain(windows::keys(os))
     .chain(editor_commands::keys(os))
+    .chain(crate::workbench::quick_access::keys::keys(os))
+    .chain((!mac).then_some(("quick", "ctrl-e")))
     .chain([(editor_commands::CANCEL_ANCHOR, "escape")])
 }
 

@@ -207,6 +207,10 @@ impl History {
 
 impl Workbench {
     pub(super) fn remember_closed(&mut self, ix: usize, cx: &gpui::App) {
+        // Quick Open closes what it only showed.
+        if self.quick.preview.active() {
+            return;
+        }
         let Some(slot) = Slot::capture(&self.groups, ix) else {
             return;
         };

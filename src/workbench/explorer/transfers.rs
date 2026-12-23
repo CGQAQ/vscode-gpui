@@ -478,7 +478,7 @@ impl Workbench {
         if self.side_visible(Sidebar::Explorer) && self.picker.is_none() {
             w.focus(&self.explorer.focus, cx);
         }
-        self.quick_files.clear();
+        self.quick_files = Default::default();
         self.run_search(cx);
         self.refresh_search_editors(cx);
         self.refresh_git(cx);

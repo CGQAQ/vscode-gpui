@@ -75,6 +75,7 @@ mod picker;
 mod placement;
 mod problems;
 mod projects;
+mod quick_access;
 mod quick_input;
 mod readonly;
 pub use readonly::Reason as ReadonlyReason;
@@ -138,6 +139,7 @@ use gpui::{
 };
 use gpui_kit::component::input::{EditorState, InputEvent, InputState, TabSize};
 use picker::{Choice, Picker};
+use quick_access::fuzzy;
 use reload::REVERT_CLOSE;
 use search::commands as find_view;
 pub(crate) use search::commands::keys as search_keys;
@@ -166,6 +168,159 @@ const STOP_PORT: &str = "remote.tunnel.closeCommandPalette";
 pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("commands", "View: Show All Commands", "cmd-shift-p"),
     ("quick", "Go to File…", "cmd-p"),
+    ("workbench.action.quickOpenWithModes", "Quick Open", ""),
+    (
+        "workbench.action.quickTextSearch",
+        "Search: Quick Search",
+        "",
+    ),
+    ("workbench.action.openView", "View: Open View…", ""),
+    (
+        "workbench.action.quickOpenView",
+        "View: Quick Open View",
+        if cfg!(target_os = "linux") {
+            ""
+        } else {
+            "ctrl-q"
+        },
+    ),
+    (
+        "workbench.action.quickOpenTerm",
+        "Terminal: Switch Active Terminal",
+        "",
+    ),
+    (
+        "workbench.action.clearCommandHistory",
+        "Clear Command History",
+        "",
+    ),
+    (
+        "workbench.action.clearEditorHistory",
+        "Clear Editor History",
+        "",
+    ),
+    (
+        "workbench.action.clearEditorHistoryWithoutConfirm",
+        "Clear Editor History without Confirmation",
+        "",
+    ),
+    (
+        "workbench.action.openPreviousEditorFromHistory",
+        "View: Quick Open Previous Editor from History",
+        "",
+    ),
+    (
+        "workbench.action.quickOpenPreviousEditor",
+        "View: Quick Open with the Previous Editor",
+        "",
+    ),
+    (
+        "workbench.action.quickOpenNavigateNext",
+        "Navigate Next in Quick Open",
+        "",
+    ),
+    (
+        "workbench.action.quickOpenNavigatePrevious",
+        "Navigate Previous in Quick Open",
+        "",
+    ),
+    (
+        "workbench.action.quickOpenNavigateNextInFilePicker",
+        "Navigate Next in the File List",
+        "",
+    ),
+    (
+        "workbench.action.quickOpenNavigatePreviousInFilePicker",
+        "Navigate Previous in the File List",
+        "",
+    ),
+    (
+        "workbench.action.quickOpenNavigateNextInViewPicker",
+        "Navigate Next in the View List",
+        "",
+    ),
+    (
+        "workbench.action.quickOpenNavigatePreviousInViewPicker",
+        "Navigate Previous in the View List",
+        "",
+    ),
+    (
+        "workbench.action.quickOpenSelectNext",
+        "Select Next in Quick Open",
+        "",
+    ),
+    (
+        "workbench.action.quickOpenSelectPrevious",
+        "Select Previous in Quick Open",
+        "",
+    ),
+    (
+        "workbench.action.quickOpenNavigateNextInEditorPicker",
+        "Navigate Next in the Editor List",
+        "",
+    ),
+    (
+        "workbench.action.quickOpenNavigatePreviousInEditorPicker",
+        "Navigate Previous in the Editor List",
+        "",
+    ),
+    (
+        "workbench.action.quickOpenNavigateNextInTerminalPicker",
+        "Navigate Next in the Terminal List",
+        "",
+    ),
+    (
+        "workbench.action.quickOpenNavigatePreviousInTerminalPicker",
+        "Navigate Previous in the Terminal List",
+        "",
+    ),
+    (
+        "workbench.action.quickOpenNavigateNextInRecentFilesPicker",
+        "Navigate Next in the Recent List",
+        "",
+    ),
+    (
+        "workbench.action.quickOpenNavigatePreviousInRecentFilesPicker",
+        "Navigate Previous in the Recent List",
+        "",
+    ),
+    (
+        "workbench.action.quickOpenRecent",
+        "File: Quick Open Recent…",
+        "",
+    ),
+    (
+        "workbench.action.alignQuickInputTop",
+        "Align Quick Input Top",
+        "",
+    ),
+    (
+        "workbench.action.alignQuickInputCenter",
+        "Align Quick Input Center",
+        "",
+    ),
+    ("workbench.action.focusQuickOpen", "Focus Quick Open", ""),
+    (
+        "workbench.action.acceptSelectedQuickOpenItem",
+        "Accept the Selected Quick Open Item",
+        "",
+    ),
+    (
+        "workbench.action.alternativeAcceptSelectedQuickOpenItem",
+        "Accept the Selected Quick Open Item and Keep It Open",
+        "",
+    ),
+    ("workbench.action.closeQuickOpen", "Close Quick Open", ""),
+    (
+        "workbench.action.quickPickManyToggle",
+        "Toggle the Selected Quick Pick Item",
+        "",
+    ),
+    (
+        "workbench.action.quickInputBack",
+        "Go Back in Quick Input",
+        "",
+    ),
     ("settings", "Preferences: Open Settings", "cmd-,"),
     (browsers::OPEN, "Browser: Open Integrated Browser", ""),
     (browsers::NEW, "Browser: New Tab", ""),
@@ -230,7 +385,42 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     ("workbench.trust.manage", "Manage Workspace Trust", ""),
+    ("quickInput.next", "Quick Input: Next Item", ""),
+    ("quickInput.previous", "Quick Input: Previous Item", ""),
+    ("quickInput.pageNext", "Quick Input: Next Page", ""),
+    ("quickInput.pagePrevious", "Quick Input: Previous Page", ""),
+    ("quickInput.first", "Quick Input: First Item", ""),
+    ("quickInput.last", "Quick Input: Last Item", ""),
+    (
+        "quickInput.nextSeparatorWithQuickAccessFallback",
+        "Quick Input: Next Group or Item",
+        "",
+    ),
+    (
+        "quickInput.previousSeparatorWithQuickAccessFallback",
+        "Quick Input: Previous Group or Item",
+        "",
+    ),
+    ("quickInput.nextSeparator", "Quick Input: Next Group", ""),
+    (
+        "quickInput.previousSeparator",
+        "Quick Input: Previous Group",
+        "",
+    ),
+    ("quickInput.accept", "Quick Input: Accept", ""),
+    (
+        "quickInput.acceptInBackground",
+        "Quick Input: Accept and Keep Open",
+        "",
+    ),
+    ("quickInput.hide", "Quick Input: Close", ""),
+    (
+        "quickInput.toggleCheckbox",
+        "Quick Input: Toggle Check Box",
+        "",
+    ),
     ("line", "Go to Line/Column…", "ctrl-g"),
+    ("workbench.action.gotoOffset", "Go to Offset…", ""),
     (eol::COMMAND, "Change End of Line Sequence", ""),
     ("indentation", "Change Indentation", ""),
     ("editor.action.indentUsingTabs", "Indent Using Tabs", ""),
@@ -2477,7 +2667,8 @@ pub struct Workbench {
     hierarchy: Option<hierarchy::View>,
     choices: Vec<Choice>,
     selected: usize,
-    quick_files: Vec<PathBuf>,
+    quick: quick_access::Quick,
+    quick_files: std::sync::Arc<Vec<quick_access::files::Known>>,
     choice_scroll: UniformListScrollHandle,
     language: language::Language,
     extension_paste: paste::ExtensionPaste,
@@ -2666,7 +2857,8 @@ impl Workbench {
             hierarchy: None,
             choices: vec![],
             selected: 0,
-            quick_files: vec![],
+            quick: quick_access::Quick::load(),
+            quick_files: Default::default(),
             choice_scroll: Default::default(),
             language: Default::default(),
             extension_paste: Default::default(),
@@ -2928,7 +3120,7 @@ impl Workbench {
             self.request_rename_suggestions(session, false, cx);
             return;
         }
-        if self.editor_switch_command(cmd.0, window, cx) {
+        if self.editor_switch_command(cmd.0, window, cx) || self.quick_command(cmd.0, window, cx) {
             return;
         }
         if self.picker.is_some() {
@@ -2967,7 +3159,6 @@ impl Workbench {
             "more" => self
                 .editor_menu(true, cx)
                 .show(window.mouse_position(), window, cx),
-            "commands" => self.show_commands(window, cx),
             "workbench.trust.manage" => self.manage_trust(window, cx),
             "settings" => self.show_preferences(window, cx),
             menus::shortcuts::OPEN => self.show_shortcuts(window, cx),
@@ -2986,7 +3177,9 @@ impl Workbench {
             "workbench.action.selectProductIconTheme" => {
                 self.pick_icon_theme(file_icons::Kind::Product, window, cx)
             }
-            "quick" => self.quick_open("", window, cx),
+            "workbench.action.clearCommandHistory" => self.clear_quick_history(true, window, cx),
+            "workbench.action.clearEditorHistory" => self.clear_quick_history(false, window, cx),
+            "workbench.action.clearEditorHistoryWithoutConfirm" => self.quick.opened.clear(),
             local_history::FIND => self.find_history(window, cx),
             local_history::RESTORE => self.ask_restore(None, window, cx),
             local_history::CLEAR => self.clear_history(window, cx),
@@ -2995,9 +3188,6 @@ impl Workbench {
             "expandSelection" | "shrinkSelection" => {
                 self.smart_select(cmd.0 == "shrinkSelection", cx)
             }
-            "gotoSymbol" => self.document_symbols("@", window, cx),
-            "showAllSymbols" => self.workspace_symbols("#", window, cx),
-            "line" => self.pick(Picker::Line, window, cx),
             "new" => self.new_file(window, cx),
             "newNotebook"
             | "openNotebook"

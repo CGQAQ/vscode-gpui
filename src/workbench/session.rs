@@ -126,6 +126,9 @@ struct Snapshot {
     exception_settings: Vec<host::debug::ExceptionSetting>,
     #[serde(default)]
     closed_editors: reopen::History,
+    /// Files that Quick Open lists first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    recent_files: Vec<PathBuf>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     explorer: Option<workspace::tree::Memory>,
     #[serde(default)]
@@ -550,6 +553,7 @@ impl Workbench {
             split: self.groups.layout.root().1,
             stacked: self.groups.root_stacked(),
             closed_editors: self.closed_editors.snapshot(),
+            recent_files: self.quick.opened.files(),
             function_breakpoints: self.debug.functions.clone(),
             data_breakpoints: self.debug.persisted_data(),
             exception_settings: self.debug.exception_settings.clone(),
@@ -652,6 +656,7 @@ impl Workbench {
         self.debug.restore_data(state.data_breakpoints);
         self.debug.exception_settings = state.exception_settings;
         self.closed_editors = state.closed_editors;
+        self.quick.opened.recall(state.recent_files);
         if let Some(memory) = state.explorer {
             let key = "explorer.expandSingleFolderWorkspaces";
             let open_only = self.settings.get(key, "") != false;
@@ -1697,6 +1702,7 @@ mod tests {
             data_breakpoints: vec![],
             exception_settings: vec![],
             closed_editors: Default::default(),
+            recent_files: vec![],
             explorer: None,
             sections: Default::default(),
             search: Default::default(),

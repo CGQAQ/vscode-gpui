@@ -282,6 +282,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = explorer_views::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_QUICK_ACCESS_PROBE").is_some() {
+        let launch = quick_access_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_SEARCH_VIEW_PROBE").is_some() {
         let launch = search_view::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1291,6 +1295,8 @@ mod places_probe;
 mod ports_probe;
 #[path = "smoke/problems.rs"]
 mod problems_probe;
+#[path = "smoke/quick_access.rs"]
+mod quick_access_probe;
 #[path = "smoke/replacement.rs"]
 mod replacement_probe;
 #[path = "smoke/review_comments.rs"]
@@ -1767,6 +1773,10 @@ async fn exercise(
         explorer_views::exercise(&view, cx, &root, draw, key, modified_click, drag).await;
         return;
     }
+    if std::env::var_os("CODE_GPUI_QUICK_ACCESS_PROBE").is_some() {
+        quick_access_probe::exercise(&view, handle, cx, draw, key).await;
+        return;
+    }
     if std::env::var_os("CODE_GPUI_SEARCH_VIEW_PROBE").is_some() {
         search_view::exercise(&view, cx, draw, key, modified_click).await;
         return;
@@ -1963,9 +1973,7 @@ async fn exercise(
         wait_until!(view, cx, |a: &Workbench, _: &App| a
             .choices
             .first()
-            .is_some_and(|item| item
-                .detail
-                .starts_with("gpui.localization.inspect")));
+            .is_some_and(|item| item.title == "Exemple: Inspecter"));
         draw(cx, "localized-command");
         key(cx, "enter");
         wait_until!(view, cx, |a: &Workbench, _: &App| a.output.iter().any(
@@ -9509,13 +9517,22 @@ async fn exercise(
     key(cx, "cmd-7");
     wait_for!(|a: &Workbench, _: &App| a.output.iter().any(|s| s.contains(r#"["chord","abc"]"#)));
     key(cx, "cmd-shift-p");
-    for ch in ["m", "e", "n", "u", "s", "."] {
+    // A whole id finds its command, and the start of one does not.
+    for ch in ["m", "e", "n", "u", "s", ".", "a", "c", "t", "i", "o"] {
         key(cx, ch);
     }
-    wait_for!(|a: &Workbench, _: &App| a.choices.len() == 2
-        && a.choices
+    let shows = |a: &Workbench| {
+        a.choices
             .iter()
-            .any(|item| item.detail.starts_with("menus.action ")));
+            .any(|item| item.title == "Selection Action")
+    };
+    view.read_with(cx, |a, _| assert!(!shows(a)));
+    key(cx, "n");
+    // Commands with similar names may follow it.
+    wait_for!(|a: &Workbench, _: &App| a
+        .choices
+        .first()
+        .is_some_and(|item| item.title == "Selection Action"));
     draw(cx, "extension-commands");
     key(cx, "enter");
     wait_for!(|a: &Workbench, _: &App| a.output.iter().any(|s| s.contains(r#"["palette","abc"]"#)));
@@ -9580,8 +9597,10 @@ async fn exercise(
     for ch in ["u", "p", "p", "e", "r", "c", "a", "s", "e", "s", "e", "l"] {
         key(cx, ch);
     }
-    wait_for!(|a: &Workbench, _: &App| a.choices.len() == 1
-        && a.choices[0].detail == "gpui.uppercaseSelection");
+    wait_for!(|a: &Workbench, _: &App| a
+        .choices
+        .first()
+        .is_some_and(|item| item.title == "GPUI: Uppercase Selection"));
     key(cx, "enter");
     wait_for!(|a: &Workbench, _: &App| a.tabs[0].doc().unwrap().text.as_ref() == "ABC 😀\n");
     key(cx, "cmd-z");
@@ -10004,10 +10023,12 @@ async fn exercise(
         key(cx, ch);
     }
     draw(cx, "snippet-command");
+    // The command of a test extension comes first by name.
     wait_for!(|a: &Workbench, _: &App| a
         .choices
-        .first()
+        .get(1)
         .is_some_and(|c| c.title == "Snippets: Insert Snippet"));
+    key(cx, "down");
     key(cx, "enter");
     wait_for!(
         |a: &Workbench, _: &App| matches!(a.picker, Some(Picker::Extension { .. }))

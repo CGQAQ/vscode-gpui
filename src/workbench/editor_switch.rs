@@ -33,7 +33,8 @@ impl Order {
 
 pub(super) struct Editors {
     order: Order,
-    quick_open: bool,
+    /// The prefix is part of the text.
+    pub quick_open: bool,
     held: bool,
     items: Vec<(usize, String)>,
 }
@@ -136,28 +137,10 @@ impl Workbench {
         })
     }
 
-    pub(super) fn editor_query(
-        &mut self,
-        query: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let from_editor = matches!(&self.picker,Some(Picker::Editors(p)) if p.quick_open);
-        if !from_editor && !matches!(self.picker, Some(Picker::Files)) {
-            return false;
-        }
-        if let Some((order, _)) = Order::parse(query) {
-            if !matches!(&self.picker,Some(Picker::Editors(p)) if p.order == order) {
-                self.picker = Some(self.editors(order, true, false));
-            }
-            self.filter(cx);
-            return true;
-        }
-        if from_editor {
-            self.quick_open(query, window, cx);
-            return true;
-        }
-        false
+    /// The list for `edt ` and the words behind it.
+    pub(super) fn quick_editors(&self, query: &str) -> Picker {
+        let order = Order::parse(query).map_or(Order::Appearance, |(order, _)| order);
+        self.editors(order, true, false)
     }
 
     pub(super) fn editor_switch_command(
@@ -211,7 +194,14 @@ impl Workbench {
         if count > 0 {
             // A rename prompt also lets the user cycle back to their typed text.
             let slots = count + usize::from(self.rename_session().is_some());
-            self.selected = (self.selected + if previous { slots - 1 } else { 1 }) % slots;
+            let step = if previous { slots - 1 } else { 1 };
+            let header = |ix: usize| self.choices.get(ix).is_some_and(|row| row.header);
+            for _ in 0..slots {
+                self.selected = (self.selected + step) % slots;
+                if !header(self.selected) {
+                    break;
+                }
+            }
             self.choice_focused(cx);
             self.choice_scroll
                 .scroll_to_item(self.selected.min(count - 1), ScrollStrategy::Nearest);
