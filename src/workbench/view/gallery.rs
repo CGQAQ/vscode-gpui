@@ -4,6 +4,7 @@ use crate::registry::Listing;
 use crate::workbench::gallery::{commands, query::Source, recommend, shelves, suggest, updates};
 
 mod card;
+mod ready;
 mod rows;
 mod shelf_list;
 

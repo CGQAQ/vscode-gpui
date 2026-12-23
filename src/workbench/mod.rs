@@ -4137,6 +4137,57 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     (
+        gallery::releases::ANOTHER,
+        "Extensions: Install Another Version…",
+        "",
+    ),
+    (
+        gallery::releases::TO_PREVIEW,
+        "Extensions: Switch to Pre-Release Version",
+        "",
+    ),
+    (
+        gallery::releases::TO_RELEASE,
+        "Extensions: Switch to Release Version",
+        "",
+    ),
+    (
+        gallery::releases::SWITCH,
+        "Extensions: Toggle Pre-Release Version",
+        "",
+    ),
+    (
+        gallery::releases::DOWNLOAD,
+        "Extensions: Download VSIX…",
+        "",
+    ),
+    (
+        gallery::releases::DOWNLOAD_PREVIEW,
+        "Extensions: Download Pre-Release VSIX…",
+        "",
+    ),
+    (
+        gallery::releases::DOWNLOAD_OTHER,
+        "Extensions: Download Specific Version VSIX…",
+        "",
+    ),
+    (gallery::auto::TOGGLE, "Extensions: Auto Update", ""),
+    (
+        gallery::auto::TOGGLE_PUBLISHER,
+        "Extensions: Auto Update All (From Publisher)",
+        "",
+    ),
+    (
+        gallery::auto::ENABLE,
+        "Extensions: Enable Auto Update for Extensions",
+        "",
+    ),
+    (
+        gallery::auto::DISABLE,
+        "Extensions: Disable Auto Update for Extensions",
+        "",
+    ),
+    (
         gallery::manage::FOLDER,
         "Developer: Open Extensions Folder",
         "",

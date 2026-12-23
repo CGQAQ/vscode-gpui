@@ -1,6 +1,7 @@
 //! Which installed extensions have a newer version, and which got one lately.
 use super::*;
-use registry::versions::News;
+use crate::installed::channels::Wish;
+use registry::versions::{Choice, News};
 use std::{
     collections::HashMap,
     time::{Instant, SystemTime},
@@ -54,10 +55,22 @@ fn merged(
 impl Workbench {
     /// The version that Open VSX had at the last check, if it is newer.
     pub(in crate::workbench) fn newer_version(&self, id: &str) -> Option<String> {
-        let version = self.news(id)?.version.as_ref()?.to_string();
+        self.newer_choice(id)
+            .map(|choice| choice.version.to_string())
+    }
+
+    pub(super) fn newer_choice(&self, id: &str) -> Option<&Choice> {
+        let choice = self.news(id)?.update.as_ref()?;
         let current = &self.local_info(id)?.version;
-        (self.is_installed(id) && crate::installed::plan::newer(&version, current))
-            .then_some(version)
+        let newer = crate::installed::plan::newer(&choice.version.to_string(), current);
+        // A pre-release may be left from before the user went back.
+        let fits = !choice.is_preview() || self.gallery.channels.previews(id);
+        (self.is_installed(id) && newer && fits).then_some(choice)
+    }
+
+    /// Whether the last check saw a pre-release.
+    pub(super) fn previews_found(&self, id: &str) -> bool {
+        self.news(id).is_some_and(|news| news.previews)
     }
 
     fn news(&self, id: &str) -> Option<&News> {
@@ -96,6 +109,8 @@ impl Workbench {
             .into_iter()
             .filter_map(|id| Some((id.to_ascii_lowercase(), self.package_date(&id)?)));
         self.gallery.updates.replaced = dated.collect();
+        self.read_channels();
+        self.check_ready_updates();
     }
 
     /// Check at the start and twice a day, while the user's settings say so.
@@ -167,6 +182,7 @@ impl Workbench {
             })
             .collect::<Vec<_>>();
         self.gallery.updates.checking = true;
+        let channels = self.gallery.channels.clone();
         cx.notify();
         let check = cx.background_spawn(async move {
             let mut found = HashMap::new();
@@ -183,7 +199,7 @@ impl Workbench {
                         }
                     };
                     let current = semver::Version::parse(&version)?;
-                    registry::versions::newest(&id, &current)
+                    registry::versions::newest(&id, &current, channels.previews(&id))
                 };
                 match newest() {
                     Ok(news) => {
@@ -205,6 +221,7 @@ impl Workbench {
                     app.log(format!("Could not check for updates of {id}: {error}"));
                 }
                 cx.notify();
+                app.update_by_itself(w, cx);
                 if quiet {
                     return;
                 }
@@ -236,12 +253,14 @@ impl Workbench {
             return;
         };
         let id = id.to_owned();
+        let previews = self.gallery.channels.previews(&id);
         self.install_package(
             id.clone(),
             None,
+            Wish::Next,
             move |dir| {
                 let current = semver::Version::parse(&version)?;
-                registry::versions::update(&id, &current, dir)?.ok_or_else(|| {
+                registry::versions::update(&id, &current, previews, dir)?.ok_or_else(|| {
                     anyhow::anyhow!("Open VSX has no newer version of {id} any more.")
                 })
             },
@@ -259,8 +278,13 @@ mod tests {
     fn a_failed_check_keeps_what_was_known() {
         let map = |items: &[(&str, &str)]| {
             let news = |version: &str| News {
-                version: Some(version.parse().unwrap()),
-                deprecated: false,
+                update: Some(Choice {
+                    version: version.parse().unwrap(),
+                    target: "universal",
+                    pre_release: false,
+                    published: None,
+                }),
+                ..Default::default()
             };
             let items = items.iter();
             items

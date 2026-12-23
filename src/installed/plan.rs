@@ -7,7 +7,7 @@ use crate::document::Stamp;
 use semver::Version;
 use std::collections::{BTreeMap, BTreeSet};
 
-const MAX_PACKAGES: usize = 12;
+pub const MAX_PACKAGES: usize = 12;
 const MAX_GRAPH: usize = 64;
 const MAX_DEPTH: usize = 8;
 
@@ -28,6 +28,9 @@ pub(super) fn identity(id: &str) -> Result<String> {
     );
     Ok(id.to_ascii_lowercase())
 }
+
+/// Extensions that need the user for an update, and why.
+pub type Refused = Vec<(String, String)>;
 
 pub fn lock(dir: &Path) -> Result<crate::profile_lock::ProfileLock> {
     crate::profile_lock::ProfileLock::acquire(
@@ -103,6 +106,8 @@ pub struct Plan {
     absent: Vec<String>,
     roots: usize,
     bytes: u64,
+    /// Which later versions the user wants of the roots.
+    pub wish: channels::Wish,
 }
 
 impl Plan {
@@ -148,7 +153,7 @@ impl Plan {
         ids: &[String],
     ) -> Result<Option<Self>> {
         Self::chosen_with(dir, installed, session, ids, |id, dir| {
-            crate::registry::versions::update(id, &Version::new(0, 0, 0), dir)
+            crate::registry::versions::update(id, &Version::new(0, 0, 0), false, dir)
         })
     }
 
@@ -195,6 +200,7 @@ impl Plan {
             absent: vec![],
             roots: 0,
             bytes: 0,
+            wish: Default::default(),
         };
         plan.check()?;
         Ok(plan)
@@ -259,13 +265,71 @@ impl Plan {
         session: BTreeSet<String>,
         disabled: &enablement::Disabled,
     ) -> Result<Option<Self>> {
-        Self::updates_with(
-            dir,
-            installed,
-            session,
-            disabled,
-            crate::registry::versions::update,
-        )
+        let channels = channels::read(dir)?;
+        let fetch = |id: &str, current: &Version, dir: &Path| {
+            let previews = channels.previews(id);
+            crate::registry::versions::update(id, current, previews, dir)
+        };
+        Self::updates_with(dir, installed, session, disabled, fetch)
+    }
+
+    /// Updates that need no answer from the user. The others come back with
+    /// the reason.
+    pub fn quiet(
+        dir: &Path,
+        installed: &[PathBuf],
+        session: BTreeSet<String>,
+        disabled: &enablement::Disabled,
+        mut fetch: impl FnMut(&str, &Version, &Path) -> Result<Option<(Staged, String)>>,
+    ) -> Result<(Option<Self>, Refused)> {
+        let mut left = vec![];
+        let present: BTreeSet<_> = (installed.iter())
+            .filter_map(|path| path.file_stem()?.to_str())
+            .map(str::to_ascii_lowercase)
+            .chain(session.iter().cloned())
+            .collect();
+        let plan = Self::updates_with(dir, installed, session, disabled, |id, current, dir| {
+            let found = match fetch(id, current, dir) {
+                Ok(Some(found)) => found,
+                Ok(None) => return Ok(None),
+                Err(error) => {
+                    left.push((id.to_owned(), format!("{error:#}")));
+                    return Ok(None);
+                }
+            };
+            let old = details::manifest(&dir.join(format!("{id}.vsix")))?;
+            let new = &found.0;
+            let lacks =
+                (new.dependencies.iter()).any(|id| !present.contains(&id.to_ascii_lowercase()));
+            let reason = if new.runs && !old.runs() {
+                "It has code now, which the installed version does not have."
+            } else if lacks {
+                "It needs another extension that is not installed."
+            } else if !new.origin.is_signed() {
+                "Open VSX has no signature for it."
+            } else {
+                return Ok(Some(found));
+            };
+            left.push((id.to_owned(), reason.to_owned()));
+            Ok(None)
+        })?;
+        Ok((plan, left))
+    }
+
+    /// The extensions that the user asked for, without their requirements.
+    pub fn root_ids(&self) -> impl Iterator<Item = &str> {
+        let roots = self.packages.iter().take(self.roots);
+        roots.map(|package| &*package.staged.id)
+    }
+
+    /// The updates in this set: ID, old version and new version.
+    pub fn changes(&self) -> Vec<(String, String, String)> {
+        let news = self.previous.iter();
+        news.filter_map(|(id, old)| {
+            let new = self.staged_version(id)?;
+            Some((id.clone(), old.clone(), new.to_owned()))
+        })
+        .collect()
     }
 
     fn updates_with(
@@ -326,6 +390,11 @@ impl Plan {
             "Installed package identity mismatch for {id}"
         );
         Ok(Some(m))
+    }
+
+    /// Whether nobody changed the installed packages since this was made.
+    pub fn is_current(&self) -> bool {
+        self.check().is_ok()
     }
 
     fn check(&self) -> Result<()> {

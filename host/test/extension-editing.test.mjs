@@ -65,7 +65,7 @@ test('themes and language configurations use schemas of VS Code', async t => {
   assert.ok((await suggest(edit('night-color-theme.json', theme, '"editor.back')))
     .some(item => item.label === 'editor.background'));
   const language = edit('language-configuration.json', '{ "brackets": 5 }');
-  assert.equal((await problems(language, 'Incorrect type'))[0].source, 'json');
+  assert.equal((await problems(language, 'Incorrect type'))[0].source, 'jsonc');
   await h.stop();
 });
 

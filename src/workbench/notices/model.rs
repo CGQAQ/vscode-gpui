@@ -67,6 +67,8 @@ pub enum Act {
     Tool(&'static str),
     /// What to do with a repository that does not open by itself.
     Repository(&'static str),
+    /// What to do with updates that wait for a restart.
+    Updates(&'static str),
     /// Helps with a save that failed.
     Save(Fix),
 }
@@ -87,6 +89,7 @@ pub enum Owner {
     Recommendations,
     Tools,
     Repositories,
+    Updates,
     /// The save of an editor failed.
     Save(u64),
 }

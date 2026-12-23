@@ -29,13 +29,16 @@ struct Candidate {
     pre_release: bool,
     deprecated: Option<bool>,
     downloadable: Option<bool>,
+    timestamp: Option<String>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Choice {
     pub version: Version,
     pub target: &'static str,
     pub pre_release: bool,
+    /// When it was published, in seconds since 1970.
+    pub published: Option<i64>,
 }
 
 impl Choice {
@@ -62,64 +65,72 @@ impl Choice {
     }
 }
 
-// Update All follows stable releases. A pre-release build or an older
-// compatible version can still be chosen explicitly in the version picker.
+impl Choice {
+    pub fn is_preview(&self) -> bool {
+        self.pre_release || !self.version.pre.is_empty()
+    }
+
+    /// The same for an extension of which only the ID is known.
+    pub fn fetch(&self, id: &str, dir: &Path) -> Result<(installed::Staged, String)> {
+        let item = Listing {
+            id: id.to_owned(),
+            version: self.version.to_string(),
+            ..Default::default()
+        };
+        self.download(&item, dir)
+    }
+}
+
+// Updates follow stable releases, unless the user switched an extension to
+// its pre-releases. Any compatible version can be chosen in the picker.
 pub fn update(
     id: &str,
     current: &Version,
+    previews: bool,
     dir: &Path,
 ) -> Result<Option<(installed::Staged, String)>> {
-    let Some(choice) = find_update(id, current, |url| http::bytes(url, METADATA_LIMIT))? else {
-        return Ok(None);
-    };
-    let item = Listing {
-        id: id.to_owned(),
-        version: choice.version.to_string(),
-        display_name: String::new(),
-        description: String::new(),
-        downloads: 0,
-        ..Default::default()
-    };
-    choice.download(&item, dir).map(Some)
+    let fetch = |url: &str| http::bytes(url, METADATA_LIMIT);
+    let found = look(id, current, previews, fetch)?.0;
+    found.map(|choice| choice.fetch(id, dir)).transpose()
+}
+
+/// The newest version for this editor, whatever is installed.
+pub fn latest(id: &str, previews: bool) -> Result<Option<Choice>> {
+    let fetch = |url: &str| http::bytes(url, METADATA_LIMIT);
+    // Every other version is newer than the lowest one.
+    let lowest = Version::parse("0.0.0-0")?;
+    Ok(look(id, &lowest, previews, fetch)?.0)
 }
 
 /// What the registry says about an extension that is installed.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct News {
     /// The version that an update would install.
-    pub version: Option<Version>,
+    pub update: Option<Choice>,
     pub deprecated: bool,
+    /// Whether there is a pre-release among the newest versions.
+    pub previews: bool,
 }
 
 /// Look for a newer version without downloading it.
-pub fn newest(id: &str, current: &Version) -> Result<News> {
-    let (found, deprecated) = look(id, current, |url| http::bytes(url, METADATA_LIMIT))?;
-    Ok(News {
-        version: found.map(|choice| choice.version),
-        deprecated,
-    })
+pub fn newest(id: &str, current: &Version, previews: bool) -> Result<News> {
+    let fetch = |url: &str| http::bytes(url, METADATA_LIMIT);
+    let (update, news) = look(id, current, previews, fetch)?;
+    Ok(News { update, ..news })
 }
 
-fn find_update(
-    id: &str,
-    current: &Version,
-    fetch: impl FnMut(&str) -> Result<Option<Vec<u8>>>,
-) -> Result<Option<Choice>> {
-    look(id, current, fetch).map(|(found, _)| found)
-}
-
-/// The newest stable release after this version, and whether the registry
-/// calls the extension deprecated.
+/// The newest release after this version, and what else the registry says.
 fn look(
     id: &str,
     current: &Version,
+    previews: bool,
     mut fetch: impl FnMut(&str) -> Result<Option<Vec<u8>>>,
-) -> Result<(Option<Choice>, bool)> {
+) -> Result<(Option<Choice>, News)> {
     // The registry lists the most recent releases first. Search each
     // platform independently so a run of native previews cannot hide
     // a newer stable native build behind an old universal package.
     let mut best: Option<Choice> = None;
-    let mut deprecated = false;
+    let mut news = News::default();
     for (target, offset) in Catalog::new().next {
         let mut releases = Catalog {
             items: Vec::new(),
@@ -128,12 +139,10 @@ fn look(
         };
         for page in 0..16 {
             releases.load_with(id, &mut fetch)?;
-            deprecated |= releases.deprecated;
-            if let Some(choice) = releases
-                .items
-                .iter()
-                .find(|choice| !choice.pre_release && choice.version.pre.is_empty())
-            {
+            news.deprecated |= releases.deprecated;
+            news.previews |= releases.items.iter().any(Choice::is_preview);
+            let mut fits = releases.items.iter();
+            if let Some(choice) = fits.find(|choice| previews || !choice.is_preview()) {
                 if choice.version.cmp_precedence(current).is_gt()
                     && best
                         .as_ref()
@@ -153,7 +162,7 @@ fn look(
             releases.items.clear();
         }
     }
-    Ok((best, deprecated))
+    Ok((best, news))
 }
 
 pub struct Catalog {
@@ -231,10 +240,15 @@ impl Catalog {
                 };
                 // Prefer the native release whenever the same version exists
                 // on both endpoints, even across different result pages.
+                let published = entry.timestamp.as_deref().and_then(|text| {
+                    let date = text.parse::<jiff::Timestamp>().ok()?;
+                    Some(date.as_second())
+                });
                 items.entry(version.clone()).or_insert(Choice {
                     version,
                     target,
                     pre_release: entry.pre_release,
+                    published,
                 });
             }
         }
@@ -322,6 +336,14 @@ mod tests {
     use super::*;
     use serde_json::{Value, json};
 
+    fn find_update(
+        id: &str,
+        current: &Version,
+        fetch: impl FnMut(&str) -> Result<Option<Vec<u8>>>,
+    ) -> Result<Option<Choice>> {
+        look(id, current, false, fetch).map(|found| found.0)
+    }
+
     fn entry(version: &str, platform: &str) -> Value {
         json!({
             "namespace": "Pub", "name": "Tool", "version": version,
@@ -356,14 +378,26 @@ mod tests {
         }
         let old = Version::parse("1.0.0")?;
         assert!(find_update("pub.tool", &old, |_| Ok(None))?.is_none());
-        let (update, deprecated) = look("pub.tool", &old, |url| {
+        let (update, news) = look("pub.tool", &old, false, |url| {
             let native = !url.contains("targetPlatform=universal");
             let mut entry = entry("2.0.0", if native { platform() } else { "universal" });
             entry["deprecated"] = json!(true);
             let batch = json!({"offset":0,"totalSize":1,"extensions":[entry]});
             Ok(Some(serde_json::to_vec(&batch)?))
         })?;
-        assert!(update.is_none() && deprecated);
+        assert!(update.is_none() && news.deprecated && !news.previews);
+        // Somebody who wants pre-releases gets the newest one that fits.
+        let (update, news) = look("pub.tool", &old, true, fetch)?;
+        assert_eq!(update.unwrap().version.to_string(), "6.0.0");
+        assert!(news.previews && !news.deprecated);
+        let dated = look("pub.tool", &old, false, |url| {
+            let mut entry = entry("2.0.0", "universal");
+            entry["timestamp"] = json!("2026-01-02T03:04:05.678Z");
+            let found = url.contains("targetPlatform=universal");
+            let batch = json!({"offset":0,"totalSize":1,"extensions":[entry]});
+            Ok(found.then(|| serde_json::to_vec(&batch).unwrap()))
+        })?;
+        assert_eq!(dated.0.unwrap().published, Some(1_767_323_045));
         assert!(find_update("pub.tool", &old, |_| anyhow::bail!("connection lost")).is_err());
         Ok(())
     }
@@ -523,6 +557,7 @@ mod tests {
             version: Version::parse("1.9.0")?,
             target: "universal",
             pre_release: false,
+            published: None,
         };
         let release = entry("1.9.0", "universal");
         let item = serde_json::from_value::<Entry>(release.clone())?

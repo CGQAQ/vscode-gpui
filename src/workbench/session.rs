@@ -1186,6 +1186,7 @@ impl Workbench {
         };
         let quitting = attached.clone();
         cx.on_app_quit(move |this, _| {
+            this.drop_ready_updates();
             if quitting(this)
                 && let Err(e) = this.finish_session(false)
             {

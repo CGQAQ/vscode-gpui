@@ -126,11 +126,41 @@ The Command Palette can add the extension whose page is open to the recommendati
 
 ## Check for updates
 
-**Extensions: Check for Extension Updates** sends the IDs of your installed extensions to Open VSX. It downloads nothing. If there are newer stable versions that fit this editor, the view lists them and its icon shows how many. It also marks deprecated extensions, which nobody maintains any more. The result stays until you close the window.
+**Extensions: Check for Extension Updates** sends the IDs of your installed extensions to Open VSX. It downloads nothing. If there are newer versions that fit this editor, the view lists them and its icon shows how many. It also marks deprecated extensions, which nobody maintains any more. The result stays until you close the window.
 
 To have this done for you, turn on `extensions.autoCheckUpdates` in your user settings. Code GPUI then sends the IDs when a window opens and every 12 hours. Only the number on the icon and the **Update** buttons tell you about the result. If a check fails, the reason is in Output. The setting is off at first, and a workspace can't turn it on.
 
-Click **Update** next to an extension to download the new version. You see its details and confirm before it replaces the old one. Updates are never installed on their own, because that closes terminals and panels of extensions. **Extensions: Update All Extensions** checks and updates all of them in one step.
+Click **Update** next to an extension to download the new version. You see its details and confirm before it replaces the old one. **Extensions: Update All Extensions** checks and updates all of them in one step.
+
+### Extensions that update themselves
+
+No extension updates itself until you say so. Right-click an installed extension, or use the gear in its row, and choose **Auto Update**. **Auto Update All (From Publisher)** does the same for all extensions of a publisher, also for those that you install later. To have it for all enabled extensions, run **Extensions: Enable Auto Update for Extensions**. You can then turn it off for single ones.
+
+These updates follow a check: the one you start, or the one of `extensions.autoCheckUpdates`. Code GPUI downloads them, and a message tells you when they are ready. Nothing changes until you click **Restart Extensions**, because that closes terminals and panels of extensions. If you don't, the packages are deleted when you quit. Search for `@restartRequired` to see what waits.
+
+Some updates still need your click on **Update**, and Output says why:
+
+- The new version has code and the installed one has none.
+- It needs another extension that isn't installed.
+- Open VSX has no signature for it.
+- It is a deprecated extension.
+
+A new version has to be on Open VSX for 12 hours first. The card under the pointer says how long it still takes.
+
+| Setting | What it does |
+| --- | --- |
+| `extensions.autoUpdate` | `on` lets all enabled extensions update themselves. It is `off` at first |
+| `extensions.autoUpdateDelay` | How many hours a version has to be on Open VSX. The default is 12 |
+
+Only your user settings count for both.
+
+## Choose a version
+
+- **Switch to Pre-Release Version** in the menu of an extension installs the newest pre-release, and later updates include them. The entry is there when a check has found a pre-release. **Switch to Release Version** goes back to the newest release, even if it is older.
+- **Install Specific Version…** lists the versions that fit this editor. An extension stays on the version that you chose here, on a restored one or on a VSIX file: it doesn't update itself until you update it or turn on **Auto Update** again.
+- **Download VSIX…**, **Download Pre-Release VSIX…** and **Download Specific Version VSIX…** save the package into a folder that you choose. It is checked like an installation, and an existing file stays as it is. You get the package for your platform.
+
+The Command Palette has the same commands for the extension whose page is open.
 
 ## Close pages with the view
 

@@ -101,7 +101,7 @@ In a trusted workspace, open the extension’s details and choose **Install Anot
 
 To roll back through Open VSX, select an older release and confirm **Downgrade for Workspace**. If the release has disappeared from Open VSX, check [cached versions](#restore-an-extension-offline). Code GPUI checks the selected version and verifies the package before replacing the installed copy. A failed download or registration leaves the existing copy in place. Disabled extensions stay disabled.
 
-This action does not pin a version. The regular update command and local VSIX replacement still require a newer version.
+An extension stays on a version that you chose here: it doesn't [update itself](docs/extensions.md#extensions-that-update-themselves). The regular update command still offers newer versions, and local VSIX replacement still requires one.
 
 ### Restore an extension offline
 
@@ -113,7 +113,7 @@ Each installation keeps up to three earlier versions per extension, with a total
 
 ### Update all extensions
 
-In a trusted workspace, run **Extensions: Update All Extensions** or choose **Update All…** in the **…** menu above the view. Review the installed IDs before sending them to Open VSX. The check skips session overrides and selects newer compatible stable releases. Approve any missing dependencies separately, then review the versions, package verification and disabled status together. Cancel before the final approval to keep every installed version.
+In a trusted workspace, run **Extensions: Update All Extensions** or choose **Update All…** in the **…** menu above the view. Review the installed IDs before sending them to Open VSX. The check skips session overrides and selects newer compatible versions, with pre-releases only for extensions that you [switched to them](docs/extensions.md#choose-a-version). Approve any missing dependencies separately, then review the versions, package verification and disabled status together. Cancel before the final approval to keep every installed version.
 
 Code GPUI stages up to 12 packages and 1 GiB per transaction. It checks up to 16 pages per platform for a compatible release. If the scan cannot finish within these limits, update extensions individually. Multiple replacements require hard links on the profile filesystem.
 

@@ -310,11 +310,16 @@ impl Workbench {
             None => "Install VSIX for Workspace…",
         };
         let advice = self.recommended_extensions("").is_empty();
+        let (command, update) = match self.auto_update_hidden(auto::ENABLE) {
+            true => (auto::DISABLE, "Disable Auto Update…"),
+            false => (auto::ENABLE, "Enable Auto Update…"),
+        };
         NativeMenu::new()
             .submenu("Views", self.shelf_choices(NativeMenu::new()))
             .separator()
             .menu_with_disabled("Check for Updates", none || checking, run(updates::CHECK))
             .menu_with_disabled("Update All…", none || busy, run(installs::UPDATE_ALL))
+            .menu(update, run(command))
             .separator()
             .menu_with_disabled("Enable All…", none || busy, run(manage::ENABLE_ALL))
             .menu_with_disabled("Disable All…", none || busy, run(manage::DISABLE_ALL))

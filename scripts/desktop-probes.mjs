@@ -520,6 +520,8 @@ export const probes = [
     'Verified the question about recommended extensions, their lists in folders and the workspace file, ignored ones and one reviewed installation.'],
   ['extensions', 'EXTENSION_VIEWS', 'smoke/extension_views.rs',
     'Verified the views of Extensions: closed, moved, hidden, sized and used with the keyboard, with cards, popular and deprecated extensions.'],
+  ['extensions', 'EXTENSION_UPDATES', 'smoke/extension_updates.rs',
+    'Verified extensions that update themselves after a check, with a delay and a restart that the user decides, pre-releases, certain versions and downloaded packages.'],
   ['extensions', 'EXTENSION_CHECKS', 'smoke/extension_checks.rs',
     'Verified a quiet check for extension updates that only the user can turn on, and extension pages that close with their view.'],
   ['extensions', 'DEVELOPER', 'smoke/developer.rs',

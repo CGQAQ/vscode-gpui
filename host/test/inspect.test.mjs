@@ -26,7 +26,7 @@ test('the token inspector names scopes, the rule of the theme and the shown colo
   const p = project(t);
   const h = await launch(t, p, resolve('test/grammar-fixture'), resolve('test/scope-theme-fixture'));
   const at = inspector(h, open(h, p, 'quartz', text));
-  assert.deepEqual(await at(0, 1), { color: 'keyword',
+  assert.deepEqual(await at(0, 1), { color: '@tm/0/#C586C0',
     grammar: { scopes: ['source.quartz', 'keyword.control.quartz'], start: 0, end: 3, kind: 0 } });
   const { items: [theme] } = await h.next('themes');
   h.send({ type: 'colorTheme', id: theme.id, kind: theme.kind });

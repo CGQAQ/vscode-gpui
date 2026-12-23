@@ -870,8 +870,20 @@ const SETTINGS: &[Setting] = &[
     Setting {
         key: "extensions.autoCheckUpdates",
         title: "Extensions · Auto Check Updates",
-        help: "Send the IDs of installed extensions to Open VSX when a window opens and every 12 hours, and mark those that have an update. Nothing is downloaded or installed.",
+        help: "Send the IDs of installed extensions to Open VSX when a window opens and every 12 hours, and mark those that have an update. Nothing is downloaded, unless you also turn on Auto Update.",
         values: &["false", "true"],
+    },
+    Setting {
+        key: "extensions.autoUpdate",
+        title: "Extensions · Auto Update",
+        help: "After a check for updates, download the signed updates of enabled extensions from Open VSX. They run after you restart the extensions. While this is off, only the extensions that you choose update themselves.",
+        values: &["off", "on"],
+    },
+    Setting {
+        key: "extensions.autoUpdateDelay",
+        title: "Extensions · Auto Update Delay",
+        help: "Hours that a new version has to be on Open VSX before an extension updates itself.",
+        values: &["12", "0", "24", "72", "168"],
     },
     Setting {
         key: "extensions.closeExtensionDetailsOnViewChange",
@@ -3366,7 +3378,7 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
                     || setting.key.starts_with("files.simpleDialog.")
                 {
                     "window"
-                } else if setting.key == crate::workbench::gallery::updates::AUTO {
+                } else if setting.key.starts_with("extensions.auto") {
                     "application"
                 } else if setting.key.starts_with("editor.") {
                     "language-overridable"
@@ -3413,7 +3425,9 @@ fn native_settings_keep_exclusion_maps_and_editor_choices_in_their_scopes() {
     let rows: Vec<_> = native().collect();
     let get = |key: &str| rows.iter().find(|item| item.key == key).unwrap();
     // A workspace can't make the editor send the installed IDs.
-    assert_eq!(get("extensions.autoCheckUpdates").scope, "application");
+    for key in ["autoCheckUpdates", "autoUpdate", "autoUpdateDelay"] {
+        assert_eq!(get(&format!("extensions.{key}")).scope, "application");
+    }
     for key in ["files.exclude", "search.exclude"] {
         assert_eq!(get(key).kind, "object");
         assert_eq!(

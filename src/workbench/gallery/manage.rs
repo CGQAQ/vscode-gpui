@@ -28,6 +28,8 @@ pub(in crate::workbench) enum Step {
     Versions,
     Uninstall,
     Copy(&'static str),
+    /// A command about versions and updates.
+    Version(&'static str),
     Recommend(&'static str),
     /// These are about a shelf of the view.
     ToggleView,
@@ -48,12 +50,21 @@ impl ExtensionAction {
 pub(in crate::workbench) fn handles(id: &str) -> bool {
     matches!(
         id,
-        ENABLE_ALL | ENABLE_HERE | DISABLE_ALL | DISABLE_HERE | VERSION | FOLDER | RESTART | FILES
-    )
+        ENABLE_ALL
+            | ENABLE_HERE
+            | DISABLE_ALL
+            | DISABLE_HERE
+            | VERSION
+            | FOLDER
+            | RESTART
+            | FILES
+            | auto::ENABLE
+            | auto::DISABLE
+    ) || releases::handles(id)
 }
 
 pub(in crate::workbench) fn takes_argument(id: &str) -> bool {
-    matches!(id, FILES | COPY | COPY_ID | COPY_LINK)
+    matches!(id, FILES | COPY | COPY_ID | COPY_LINK) || releases::handles(id)
 }
 
 /// IDs below a question, without letting a long list hide its buttons.
@@ -97,12 +108,19 @@ impl Workbench {
             DISABLE_ALL | DISABLE_HERE => self.request_all(false, w, cx),
             VERSION => self.choose_installed(w, cx),
             FOLDER => self.show_extensions_folder(cx),
+            RESTART if self.gallery.auto.is_ready() => self.apply_updates(w, cx),
             RESTART => {
                 self.start_host(w, cx);
             }
+            auto::ENABLE | auto::DISABLE => self.set_auto_updates(id == auto::ENABLE, w, cx),
             FILES => {
                 let chosen = self.explorer.selection.targets(&self.workspace, false);
                 self.install_files(chosen.into_iter().filter(|p| is_vsix(p)).collect(), w, cx);
+            }
+            id if releases::handles(id) => {
+                if let Some(extension) = self.current_extension() {
+                    self.release_command(id, &extension, w, cx);
+                }
             }
             _ => {}
         }
@@ -127,6 +145,9 @@ impl Workbench {
         let Some(extension) = arg.as_str().filter(|id| registry::split(id).is_some()) else {
             return false;
         };
+        if releases::handles(id) {
+            return self.release_command(id, extension, w, cx);
+        }
         self.copy_extension(id, extension, cx)
     }
 
@@ -291,8 +312,25 @@ impl Workbench {
                 true => "Enable",
                 false => "Disable",
             };
+            for (command, title, checked, usable) in self.update_choices(id) {
+                let action = action(Step::Version(command));
+                menu = match usable {
+                    true => menu.menu_with_check(title, checked, action),
+                    false => menu.menu_with_disabled(title, true, action),
+                };
+            }
             menu = menu
-                .menu_with_disabled(toggle, busy, action(Step::Toggle))
+                .separator()
+                .menu_with_disabled(toggle, busy, action(Step::Toggle));
+            for (command, title) in [
+                (releases::TO_PREVIEW, "Switch to Pre-Release Version"),
+                (releases::TO_RELEASE, "Switch to Release Version"),
+            ] {
+                if self.release_available(command, id) {
+                    menu = menu.menu_with_disabled(title, busy, action(Step::Version(command)));
+                }
+            }
+            menu = menu
                 .menu_with_disabled("Install Specific Version…", busy, action(Step::Versions))
                 .menu_with_disabled("Uninstall", busy, action(Step::Uninstall))
                 .separator();
@@ -309,6 +347,18 @@ impl Workbench {
                 .menu_with_disabled("Install", busy, action(Step::Install))
                 .menu_with_disabled("Install Specific Version…", busy, action(Step::Versions))
                 .separator();
+        }
+        for (command, title) in [
+            (releases::DOWNLOAD, "Download VSIX…"),
+            (releases::DOWNLOAD_PREVIEW, "Download Pre-Release VSIX…"),
+            (releases::DOWNLOAD_OTHER, "Download Specific Version VSIX…"),
+        ] {
+            if self.release_available(command, id) {
+                menu = menu.menu(title, action(Step::Version(command)));
+            }
+        }
+        if self.release_available(releases::DOWNLOAD, id) {
+            menu = menu.separator();
         }
         if listed || self.local_info(id).is_some() {
             menu = menu.menu("Copy", action(Step::Copy(COPY)));
@@ -348,6 +398,9 @@ impl Workbench {
             }
             Step::Copy(what) => {
                 self.copy_extension(what, id, cx);
+            }
+            Step::Version(command) => {
+                self.release_command(command, id, w, cx);
             }
             Step::Recommend(command) => {
                 self.recommend_request(command, id, w, cx);

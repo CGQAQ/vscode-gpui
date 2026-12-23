@@ -44,10 +44,16 @@ impl RollbackMenu {
             );
             return;
         }
+        let own = self.id.clone();
         app.prepare_install(
             self.id,
-            None,
-            move |dir, paths, session| catalog.plan(index, dir, paths, session).map(Some),
+            Question::default(),
+            move |dir, paths, session| {
+                let mut plan = catalog.plan(index, dir, paths, session)?;
+                // The user chose this version, so no update replaces it.
+                plan.wish = Wish::Exactly(installed::channels::read(dir)?.previews(&own));
+                Ok(Some(plan))
+            },
             w,
             cx,
         );

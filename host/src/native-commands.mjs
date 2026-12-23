@@ -245,6 +245,10 @@ export const nativeCommands = new Set([
   'workbench.extensions.action.enableAll', 'workbench.extensions.action.enableAllWorkspace',
   'workbench.extensions.action.disableAll', 'workbench.extensions.action.disableAllWorkspace',
   'workbench.extensions.action.install.specificVersion', 'workbench.extensions.action.installVSIX',
+  // The others about versions could download something without a question.
+  'workbench.extensions.action.install.anotherVersion', 'workbench.extensions.action.download',
+  'workbench.extensions.action.downloadPreRelease', 'workbench.extensions.action.downloadSpecificVersion',
+  'workbench.extensions.action.enableAutoUpdate', 'workbench.extensions.action.disableAutoUpdate',
   'workbench.extensions.command.installFromVSIX', 'workbench.extensions.action.installExtensionFromLocation',
   'workbench.extensions.action.openExtensionsFolder', 'workbench.action.restartExtensionHost',
   'editor.action.inspectTMScopes', 'workbench.action.inspectContextKeys', 'workbench.action.toggleKeybindingsLog',

@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.471.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.472.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -36,7 +36,7 @@ The protocol totals above say what an extension can call. They don't cover every
 <!-- parity:start -->
 | Code OSS 1.150.0 | Known by name | Missing |
 | --- | ---: | ---: |
-| Commands | 1195/1587 (75.3%) | 392 |
+| Commands | 1206/1587 (76.0%) | 381 |
 | Settings | 690/905 (76.2%) | 215 |
 <!-- parity:end -->
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.472** · [Extensions that update themselves](docs/extensions.md), if you want that, and pre-releases of them.
 - [x] **0.471** · [Files open at the place where you left them](docs/tabs.md), and a tab that is dragged out of the window gets its own.
 - [x] **0.470** · [The outline of a notebook](docs/notebooks.md), its breadcrumbs, and headings that stay in view.
 - [x] **0.469** · [Signs beside commands](docs/terminal.md) in the terminal, with sticky scroll and fixes for commands that failed.

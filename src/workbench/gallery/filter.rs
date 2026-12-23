@@ -17,7 +17,7 @@ impl Workbench {
             Filter::Outdated => self.newer_version(id).is_some(),
             Filter::RecentlyUpdated => self.recently_updated(id),
             Filter::Deprecated => self.is_installed(id) && self.is_deprecated(id),
-            Filter::Restart => false,
+            Filter::Restart => self.ready_version(id).is_some(),
             Filter::Updates => self.newer_version(id).is_some() || self.recently_updated(id),
             Filter::Disabled => self.disabled_reason(id).is_some(),
             Filter::Enabled => {

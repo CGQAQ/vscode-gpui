@@ -461,6 +461,8 @@ export async function setup(workspace, roots, report) {
   defaults['workbench.commandPalette.preserveInput'] = false;
   // VS Code checks by default. Here IDs only leave the computer when someone asks for it.
   defaults['extensions.autoCheckUpdates'] = false;
+  defaults['extensions.autoUpdate'] = 'off';
+  defaults['extensions.autoUpdateDelay'] = 12;
   defaults['extensions.closeExtensionDetailsOnViewChange'] = false;
   defaults['extensions.ignoreRecommendations'] = false;
   defaults['extensions.showRecommendationsOnlyOnDemand'] = false;

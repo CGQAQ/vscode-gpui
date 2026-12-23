@@ -1,16 +1,20 @@
+pub(super) mod auto;
 pub(super) mod commands;
 mod filter;
 pub(super) mod icons;
+mod kept;
 pub(super) mod manage;
 pub(super) mod query;
 pub(super) mod recommend;
 mod recommendations;
+pub(super) mod releases;
 pub(super) mod shelves;
 pub(super) mod suggest;
 pub(super) mod updates;
 
 use super::*;
 use crate::registry::{self, Listing};
+use anyhow::Context as _;
 use query::{Query, Source};
 
 pub(super) struct Gallery {
@@ -21,6 +25,8 @@ pub(super) struct Gallery {
     /// Extensions that belong to the editor.
     pub builtins: Vec<host::Extension>,
     pub updates: updates::Updates,
+    pub auto: auto::Auto,
+    pub channels: crate::installed::channels::Channels,
     pub suggest: Option<suggest::Suggest>,
     pub query: Entity<InputState>,
     /// Whether the search field has no text.
@@ -75,6 +81,8 @@ impl Gallery {
             inactive: vec![],
             builtins: vec![],
             updates: Default::default(),
+            auto: auto::Auto::new(),
+            channels: Default::default(),
             suggest: None,
             query,
             blank: true,

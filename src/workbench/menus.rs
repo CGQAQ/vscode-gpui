@@ -1255,6 +1255,11 @@ impl Workbench {
                     && let Some(arg) = &arg
                     && self.run_terminal_command(&id, arg, window, cx)
                 {
+                } else if custom
+                    && let Some(arg) = &arg
+                    && gallery::releases::handles(&id)
+                {
+                    self.gallery_request(&id, arg, window, cx);
                 } else if custom && let Some(&(native, _, _)) = COMMANDS.iter().find(|e| e.0 == id)
                 {
                     self.command(&Cmd(native), window, cx);

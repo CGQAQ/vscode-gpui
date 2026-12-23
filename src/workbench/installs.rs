@@ -4,6 +4,7 @@ use crate::{
     registry,
 };
 use anyhow::{Context as _, Result, ensure};
+use installed::channels::Wish;
 use std::collections::BTreeSet;
 mod profiles;
 mod rollback;
@@ -14,13 +15,16 @@ pub(super) use versions::VersionMenu;
 
 pub(super) const UPDATE_ALL: &str = "workbench.extensions.action.updateAllExtensions";
 
-/// Asked before IDs go to the registry.
-struct Question {
-    title: &'static str,
-    detail: String,
-    /// The answer when the registry has nothing.
-    nothing: &'static str,
+#[derive(Default)]
+pub(super) struct Question {
+    /// Asked before IDs go to the registry: a title and the details.
+    pub ask: Option<(&'static str, String)>,
+    /// What to say when there is nothing to install.
+    pub nothing: String,
 }
+
+/// A version that the user chose, which may be older than the installed one.
+type Selection = Option<(installed::plan::VersionTarget, String)>;
 
 pub(super) struct PendingInstall {
     plan: Plan,
@@ -43,7 +47,7 @@ impl Workbench {
         };
         self.prepare_install(
             label,
-            None,
+            Question::default(),
             move |dir, installed, session| {
                 let packages = paths.iter().map(|path| {
                     let source = format!("Local VSIX file {:?}.", name(path));
@@ -52,7 +56,11 @@ impl Workbench {
                     Ok((package, source))
                 });
                 let packages = packages.collect::<Result<_>>()?;
-                Plan::files(dir, installed, session, packages).map(Some)
+                let mut plan = Plan::files(dir, installed, session, packages)?;
+                // As in VS Code, a file stays until the user updates it.
+                let previews = plan.root().version.contains('-');
+                plan.wish = Wish::Exactly(previews);
+                Ok(Some(plan))
             },
             window,
             cx,
@@ -68,9 +76,14 @@ impl Workbench {
         if (self.is_installed(&item.id) || self.is_loaded(&item.id)) && !self.can_update(&item) {
             return;
         }
+        let wish = match item.pre_release {
+            true => Wish::PreReleases,
+            false => Wish::Next,
+        };
         self.install_package(
             item.id.clone(),
             None,
+            wish,
             move |dir| crate::registry::download(&item, dir),
             window,
             cx,
@@ -122,17 +135,41 @@ impl Workbench {
     pub(super) fn install_package(
         &mut self,
         label: String,
-        selection: Option<(installed::plan::VersionTarget, String)>,
+        selection: Selection,
+        wish: Wish,
         stage: impl FnOnce(&Path) -> anyhow::Result<(installed::Staged, String)> + Send + 'static,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let question = Question::default();
+        self.install_as(label, question, wish, window, cx, move |dir| {
+            let (package, source) = stage(dir)?;
+            Ok(Some((package, source, selection)))
+        });
+    }
+
+    /// Install what this finds, and remember which later versions to use.
+    pub(super) fn install_as(
+        &mut self,
+        label: String,
+        question: Question,
+        wish: Wish,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        stage: impl FnOnce(&Path) -> Result<Option<(installed::Staged, String, Selection)>>
+        + Send
+        + 'static,
+    ) {
         self.prepare_install(
             label,
-            None,
+            question,
             move |dir, paths, session| {
-                let (package, source) = stage(dir)?;
-                Plan::new(dir, paths, session, package, source, selection).map(Some)
+                let Some((package, source, selection)) = stage(dir)? else {
+                    return Ok(None);
+                };
+                let mut plan = Plan::new(dir, paths, session, package, source, selection)?;
+                plan.wish = wish;
+                Ok(Some(plan))
             },
             window,
             cx,
@@ -178,18 +215,19 @@ impl Workbench {
             return;
         }
         let scope = self.gallery.profile.scope();
+        let detail = format!(
+            "Code GPUI will send these extension IDs from {scope} to Open VSX and download \
+             newer compatible versions for review: stable ones, and pre-releases only of \
+             extensions that you switched to them. Disabled extensions stay disabled. \
+             Nothing is installed until you approve the complete list.\n\n{ids}"
+        );
         let question = Question {
-            title: "Check for extension updates?",
-            detail: format!(
-                "Code GPUI will send these extension IDs from {scope} to Open VSX and download \
-                 newer compatible stable versions for review. Disabled extensions stay disabled. \
-                 Nothing is installed until you approve the complete list.\n\n{ids}"
-            ),
-            nothing: "No newer compatible stable releases found on Open VSX.",
+            ask: Some(("Check for extension updates?", detail)),
+            nothing: "No newer compatible versions found on Open VSX.".to_owned(),
         };
         self.prepare_install(
             format!("extensions for {scope}"),
-            Some(question),
+            question,
             move |dir, paths, session| Plan::updates(dir, paths, session, &disabled),
             window,
             cx,
@@ -213,19 +251,39 @@ impl Workbench {
         } else {
             String::new()
         };
+        self.look_up(
+            "Look up the recommended extensions?",
+            "recommended extensions",
+            ids,
+            &rest,
+            window,
+            cx,
+        );
+    }
+
+    /// Install the newest versions of these extensions, after a question.
+    pub(super) fn look_up(
+        &mut self,
+        title: &'static str,
+        label: &str,
+        ids: Vec<String>,
+        rest: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let detail = format!(
+            "Code GPUI will send these extension IDs to Open VSX and download the newest \
+             stable versions for review. Nothing is installed until you approve the complete \
+             list.\n\n{rest}{}",
+            ids.join("\n")
+        );
         let question = Question {
-            title: "Look up the recommended extensions?",
-            detail: format!(
-                "Code GPUI will send these extension IDs to Open VSX and download the newest \
-                 stable versions for review. Nothing is installed until you approve the complete \
-                 list.\n\n{rest}{}",
-                ids.join("\n")
-            ),
-            nothing: "Open VSX has no version of these extensions for this editor.",
+            ask: Some((title, detail)),
+            nothing: "Open VSX has no version of these extensions for this editor.".to_owned(),
         };
         self.prepare_install(
-            "recommended extensions".to_owned(),
-            Some(question),
+            label.to_owned(),
+            question,
             move |dir, installed, session| Plan::chosen(dir, installed, session, &ids),
             window,
             cx,
@@ -235,7 +293,7 @@ impl Workbench {
     fn prepare_install(
         &mut self,
         label: String,
-        question: Option<Question>,
+        question: Question,
         prepare: impl FnOnce(&Path, &[PathBuf], BTreeSet<String>) -> Result<Option<Plan>>
         + Send
         + 'static,
@@ -269,20 +327,14 @@ impl Workbench {
         let scope = profile.scope();
         let workspace = project.description();
         let paths = self.installed.clone();
-        let session = self
-            .extensions
-            .iter()
-            .chain(&self.gallery.inactive)
-            .filter(|ext| ext.root < self.extension_paths.len())
-            .map(|ext| ext.id.to_ascii_lowercase())
-            .collect();
+        let session = self.session_ids();
         let session_paths = self.extension_paths.clone();
-        let nothing = question.as_ref().map_or("", |question| question.nothing);
-        let prompt = question.map(|question| {
+        let Question { ask, nothing } = question;
+        let prompt = ask.map(|(title, detail)| {
             window.prompt(
                 PromptLevel::Warning,
-                question.title,
-                Some(&question.detail),
+                title,
+                Some(&detail),
                 &["Cancel", "Check and Download for Review"],
                 cx,
             )
@@ -302,6 +354,7 @@ impl Workbench {
                 });
                 let Some((mut plan, mut missing)) = scan.await? else {
                     let _ = this.update(cx, |app, cx| {
+                        app.read_channels();
                         app.message("info", nothing, cx);
                     });
                     return Ok(None);
@@ -422,6 +475,15 @@ impl Workbench {
         .detach();
     }
 
+    /// Extensions that are only loaded for this session.
+    pub(super) fn session_ids(&self) -> BTreeSet<String> {
+        let loaded = self.extensions.iter().chain(&self.gallery.inactive);
+        loaded
+            .filter(|ext| ext.root < self.extension_paths.len())
+            .map(|ext| ext.id.to_ascii_lowercase())
+            .collect()
+    }
+
     pub(super) fn test_install(
         &mut self,
         mut plan: Plan,
@@ -476,6 +538,8 @@ impl Workbench {
         };
         self.gallery.installing = None;
         let updates = pending.plan.update_count();
+        let (changes, wish) = (pending.plan.changes(), pending.plan.wish);
+        let roots: Vec<_> = pending.plan.root_ids().map(str::to_owned).collect();
         let fallback = pending.plan.offline_prior().cloned();
         let refresh = match self.tabs.get(self.active) {
             Some(Tab::Extension(page)) => pending
@@ -514,6 +578,8 @@ impl Workbench {
             Ok(paths) => {
                 self.installed = paths;
                 self.gallery.profile = pending.next;
+                self.keep_wish(&roots, wish, cx);
+                let quiet = self.updated_itself(changes, true);
                 if let Some((id, local)) = refresh {
                     if local {
                         self.reload_preview(w, cx);
@@ -531,10 +597,13 @@ impl Workbench {
                         cx,
                     );
                 }
-                self.show_side(Sidebar::Extensions, w, cx);
+                if !quiet {
+                    self.show_side(Sidebar::Extensions, w, cx);
+                }
                 false
             }
             Err(error) => {
+                self.updated_itself(changes, false);
                 // An invalidated offline restore must never restart the host
                 // against an unreviewed replacement in a workspace-only set.
                 let restarted = self.start_verified_host(fallback.as_ref(), w, cx);
@@ -778,6 +847,11 @@ impl Workbench {
                 app.installed.retain(|p| p != &path);
                 if let Some(id) = path.file_stem().and_then(|s| s.to_str()) {
                     app.forget_source(id, cx);
+                    app.gallery.channels.forget(id);
+                    let forget = |all: &mut installed::channels::Channels| all.forget(id);
+                    if let Err(error) = installed::channels::change_locked(dir, forget) {
+                        app.log(format!("Cannot forget the versions of {id}. {error:#}"));
+                    }
                     if let Err(error) = installed::plan::offline::forget(dir, id) {
                         app.message(
                             "warn",

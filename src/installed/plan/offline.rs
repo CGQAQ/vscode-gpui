@@ -16,6 +16,10 @@ pub(crate) enum Origin {
 }
 
 impl Origin {
+    pub fn is_signed(&self) -> bool {
+        matches!(self, Self::OpenVsx(Some(_)))
+    }
+
     fn description(&self) -> &'static str {
         match self {
             Self::Local => "Local VSIX · No verified signature",

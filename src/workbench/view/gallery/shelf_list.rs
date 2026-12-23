@@ -374,10 +374,9 @@ impl Workbench {
                     empty("Open VSX calls none of the installed extensions deprecated.")
                 }
             }
-            Shelf::Restart => {
-                let text = "Nothing waits for a restart. Every change restarts the extension host.";
-                vec![note(text.to_owned())]
-            }
+            Shelf::Restart => empty(
+                "Nothing waits for a restart. Extensions that update themselves show up here.",
+            ),
             Shelf::Unsupported if count > 0 => {
                 let text = "Extensions don't run while a workspace isn't trusted.";
                 vec![note(text.to_owned())]

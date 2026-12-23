@@ -166,6 +166,10 @@ impl Workbench {
                 gallery::manage::ENABLE_HERE | gallery::manage::DISABLE_HERE
             ) && self.gallery.profile.name().is_some())
             || !self.recommend_available(id)
+            || self.auto_update_hidden(id)
+            || (gallery::releases::handles(id)
+                && !(self.current_extension())
+                    .is_some_and(|extension| self.release_available(id, &extension)))
             || id == new_file::CREATE
             || self.window_command_hidden(id)
             || id == view::tab_strip::KEEP

@@ -58,7 +58,7 @@ impl Workbench {
             card.name.clone_from(&ext.name);
             card.version.clone_from(&ext.version);
             card.about.clone_from(&ext.description);
-            card.pre_release = ext.version.contains('-');
+            card.pre_release = ext.version.contains('-') || self.gallery.channels.previews(id);
         }
         if let Some(item) = listing {
             card.name.clone_from(&item.display_name);
@@ -102,6 +102,9 @@ impl Workbench {
                 let text = plural(runtime.errors, "uncaught error");
                 card.notes.push((ERROR, text));
             }
+        }
+        if let Some(text) = self.update_time(id) {
+            card.notes.push((INFO, text));
         }
         if self.is_deprecated(id) {
             let text = "Open VSX says that nobody maintains it any more.";

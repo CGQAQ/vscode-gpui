@@ -364,6 +364,7 @@ impl Workbench {
                 self.notices.closed = self.developer.card().map(|(text, _)| text);
             }
             Owner::Repositories => self.repositories.finding.note = None,
+            Owner::Updates => self.gallery.auto.closed = true,
             Owner::Save(editor) => self.forget_failed_save(editor),
             Owner::Progress(_) | Owner::Nobody => {}
         }
@@ -425,6 +426,11 @@ impl Workbench {
                 self.answer_tool_card(answer, w, cx);
             }
             (Act::Repository(answer), _) => self.answer_repository_note(answer, w, cx),
+            (Act::Updates("restart"), _) => self.apply_updates(w, cx),
+            (Act::Updates(_), _) => {
+                self.gallery.auto.closed = true;
+                self.search_for_extensions("@restartRequired ", w, cx);
+            }
             (Act::Recommend(answer), _) => self.answer_recommendations(answer, w, cx),
             (Act::Save(fix), Owner::Save(editor)) => self.fix_save(editor, fix, w, cx),
             (Act::Answer(_) | Act::Save(_), _) => {}
@@ -1074,11 +1080,37 @@ impl Workbench {
         self.replace_notice(notice, Owner::Repositories, cx);
     }
 
+    /// Updates of extensions that wait for a restart.
+    fn sync_ready_updates(&mut self, cx: &mut Context<Self>) {
+        let old = self.notices.list.owned(Owner::Updates);
+        let Some(text) = self.ready_notice() else {
+            if old.is_some() {
+                self.drop_owned(Owner::Updates, cx);
+            }
+            return;
+        };
+        let old = old.and_then(|id| self.notices.list.get(id));
+        if old.is_some_and(|notice| notice.text.raw == text) {
+            return;
+        }
+        let button = |label: &str, answer| Button {
+            label: label.into(),
+            act: Act::Updates(answer),
+        };
+        let mut notice = Notice::new(Level::Info, Text::plain(text)).with_buttons(vec![
+            button("Restart Extensions", "restart"),
+            button("Show", "show"),
+        ]);
+        notice.sticky = true;
+        self.replace_notice(notice, Owner::Updates, cx);
+    }
+
     /// Call this before the window draws its messages.
     pub(super) fn sync_notices(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.sync_recommendations(cx);
         self.sync_tools(cx);
         self.sync_repository_note(cx);
+        self.sync_ready_updates(cx);
         self.sync_failed_saves(cx);
         #[cfg(feature = "smoke")]
         self.sync_told();

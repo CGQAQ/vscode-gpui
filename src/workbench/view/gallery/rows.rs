@@ -109,10 +109,13 @@ impl Workbench {
             })
         };
         let update = self.newer_version(id).is_some() && self.gallery.installing.is_none();
+        let ready = self.ready_version(id).is_some();
         let action = update.then(|| {
             let id = id.to_owned();
-            self.row_button("Update", cx, move |app, w, cx| {
-                app.update_extension(&id, w, cx)
+            let title = if ready { "Restart" } else { "Update" };
+            self.row_button(title, cx, move |app, w, cx| match ready {
+                true => app.apply_updates(w, cx),
+                false => app.update_extension(&id, w, cx),
             })
         });
         let row = Row {

@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.472.0
+
+Extensions can now update themselves, if you want that. Choose **Auto Update** in the menu of an extension, **Auto Update All (From Publisher)**, or run **Extensions: Enable Auto Update for Extensions** for all of them. Nothing is on at first.
+
+These updates follow a check for updates, and only signed packages come this way. A message tells you when they are ready. They start to work when you click **Restart Extensions**, so that no terminal or panel closes by surprise.
+
+A new version has to be on Open VSX for 12 hours before an extension updates itself to it. `extensions.autoUpdateDelay` changes that.
+
+**Switch to Pre-Release Version** and **Switch to Release Version** choose what updates look for. An extension stays on a version that you picked with **Install Specific Version…**.
+
+Save the package of an extension as a file with **Download VSIX…**, also for a pre-release or for a certain version.
+
+`@restartRequired` lists the updates that wait for a restart.
+
 ## 0.471.0
 
 A file that you open again shows the **place where you left it**: the cursor, the scroll position and what was folded. `workbench.editor.restoreViewState` turns this off, also for one language. With `workbench.editor.sharedViewState`, a place from another group counts too.

@@ -11,6 +11,8 @@ pub(in crate::workbench) struct VersionMenu {
     pub(in crate::workbench) prompt: String,
     listing: Listing,
     local: bool,
+    /// The package goes into a file instead.
+    saves: bool,
     versions: Option<Versions>,
     // Closing or replacing this picker drops delivery of outstanding pages.
     _load: Task<()>,
@@ -36,16 +38,16 @@ impl VersionMenu {
                 Some(_) => "Update",
                 None => "Install",
             };
-            let channel = if choice.pre_release || !choice.version.pre.is_empty() {
-                "Pre-release"
-            } else {
-                "Release"
+            let channel = match choice.is_preview() {
+                true => "Pre-release",
+                false => "Release",
             };
-            add(
-                i,
-                &version,
-                &format!("{action} · {channel} · {}", choice.target),
-            );
+            let action = match self.saves {
+                true => String::new(),
+                false => format!("{action} · "),
+            };
+            let detail = format!("{action}{channel} · {}", choice.target);
+            add(i, &version, &detail);
         }
     }
 
@@ -61,23 +63,29 @@ impl VersionMenu {
             return;
         };
         let mut item = self.listing;
-        if !app.previewing(&item.id, self.local)
-            || app.disable_extensions
-            || app.gallery.installing.is_some()
+        if !self.saves
+            && (!app.previewing(&item.id, self.local)
+                || app.disable_extensions
+                || app.gallery.installing.is_some())
         {
             return;
         }
         if index == usize::MAX && versions.catalog.more() {
-            app.load_versions(item, self.local, Some(versions), &query, w, cx);
+            let what = (self.local, self.saves);
+            app.load_versions(item, what, Some(versions), &query, w, cx);
             return;
         }
         let Some(choice) = versions.catalog.items.get(index).cloned() else {
             return;
         };
+        if self.saves {
+            return app.save_package(&item.id, move || Ok(choice), w, cx);
+        }
         item.version = choice.version.to_string();
         app.install_package(
             item.id.clone(),
             Some((versions.target, item.version.clone())),
+            Wish::Exactly(choice.is_preview()),
             move |dir| choice.download(&item, dir),
             w,
             cx,
@@ -100,13 +108,27 @@ impl Workbench {
         {
             return;
         }
-        self.load_versions(listing, local, None, "", w, cx);
+        self.load_versions(listing, (local, false), None, "", w, cx);
+    }
+
+    /// Choose a version of which the package goes into a file.
+    pub(in crate::workbench) fn versions_to_save(
+        &mut self,
+        id: &str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let listing = Listing {
+            id: id.to_owned(),
+            ..Default::default()
+        };
+        self.load_versions(listing, (false, true), None, "", w, cx);
     }
 
     fn load_versions(
         &mut self,
         listing: Listing,
-        local: bool,
+        (local, saves): (bool, bool),
         previous: Option<Versions>,
         query: &str,
         w: &mut Window,
@@ -117,7 +139,10 @@ impl Workbench {
         let profile = self.gallery.profile.clone();
         let installed = self.installed_package(&id).cloned();
         let current = self.local_info(&id).map(|e| e.version.clone());
-        let prefix = format!("Install Another Version of {id}");
+        let prefix = match saves {
+            true => format!("Download a Version of {id}"),
+            false => format!("Install Another Version of {id}"),
+        };
         let prompt = current.as_ref().map_or_else(
             || prefix.clone(),
             |version| format!("{prefix} · Installed {version}"),
@@ -141,7 +166,7 @@ impl Workbench {
                 "Installed extension changed. Reopen this workspace."
             );
             versions.catalog.load(&id)?;
-            if let Some(old) = versions.target.current() {
+            if let Some(old) = versions.target.current().filter(|_| !saves) {
                 versions.catalog.items.retain(|choice| {
                     let version = choice.version.to_string();
                     newer(old, &version) || newer(&version, old)
@@ -176,6 +201,7 @@ impl Workbench {
                 prompt,
                 listing,
                 local,
+                saves,
                 versions: None,
                 _load: load,
             })),

@@ -451,6 +451,7 @@ impl Review {
                             serde_json::to_vec(&expected.disabled)?,
                         )?;
                     }
+                    channels::copy(&dir, stage.path())?;
                     ensure!(
                         Snapshot::capture(stage.path())? == expected,
                         "Source extensions changed. Try again."

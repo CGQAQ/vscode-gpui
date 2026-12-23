@@ -1,6 +1,7 @@
 //! Only explicitly installed VSIX copies in Code GPUI's own profile persist.
 //! A project cannot opt itself in by supplying a .vscode directory.
 pub mod changelog;
+pub mod channels;
 pub mod details;
 pub mod enablement;
 pub mod plan;
@@ -23,6 +24,8 @@ pub struct Staged {
     pub version: String,
     dependencies: Vec<String>,
     members: serde_json::Value,
+    /// Whether it has code of its own.
+    runs: bool,
     pub(crate) origin: plan::offline::Origin,
 }
 
@@ -36,6 +39,16 @@ struct Manifest {
     dependencies: Vec<String>,
     #[serde(default, rename = "extensionPack")]
     members: serde_json::Value,
+    #[serde(default)]
+    main: serde_json::Value,
+    #[serde(default)]
+    browser: serde_json::Value,
+}
+
+impl Manifest {
+    fn runs(&self) -> bool {
+        self.main.is_string() || self.browser.is_string()
+    }
 }
 
 #[derive(Deserialize)]
@@ -154,6 +167,7 @@ pub(super) fn inspect(file: NamedTempFile) -> Result<Staged> {
         origin: plan::offline::Origin::Local,
         file,
         id,
+        runs: manifest.runs(),
         version: manifest.version,
         dependencies: manifest.dependencies,
         members: manifest.members,
@@ -161,6 +175,14 @@ pub(super) fn inspect(file: NamedTempFile) -> Result<Staged> {
 }
 
 impl Staged {
+    /// Keep the package as a file that somebody asked for.
+    pub fn save(self, path: &Path) -> Result<()> {
+        self.file
+            .persist_noclobber(path)
+            .with_context(|| format!("Cannot save {}", path.display()))?;
+        Ok(())
+    }
+
     pub fn install(self) -> Result<PathBuf> {
         let path = self.file.path().with_file_name(format!("{}.vsix", self.id));
         self.file

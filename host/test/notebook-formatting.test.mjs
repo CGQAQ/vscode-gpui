@@ -75,7 +75,7 @@ test('a notebook is formatted, and a question offers to choose between formatter
   send('format');
   const question = await h.next('modalMessage');
   assert.equal(question.text, 'Configure Default Formatter');
-  assert.match(question.detail, /multiple formatters for 'julia' files/);
+  assert.match(question.detail, /multiple formatters for 'Julia' files/);
   h.result(question, 0);
   const pick = await h.next('pick');
   assert.deepEqual([pick.placeholder, pick.items.length], ["Select a default formatter for 'julia' files", 2]);
@@ -107,7 +107,7 @@ test('a save trims, runs code actions, formats and fixes the last lines', async 
   assert.deepEqual(await book.write(), [[2, 'here=good']]);
   assert.deepEqual(await book.write(), [[2, 'there=good']]);
   // Nobody is asked for the formatter of the last cell.
-  assert.match((await book.h.next('message')).text, /multiple formatters for 'julia' files/);
+  assert.match((await book.h.next('message')).text, /multiple formatters for 'Julia' files/);
   assert.deepEqual(await book.write(), [[0, 'new = good  '], [2, 'there = good']]);
   assert.equal(await book.tidy(), 'ending');
   assert.deepEqual(await book.saved(), ['new = good  ', 'new bad  ', 'there = good', 'z']);
