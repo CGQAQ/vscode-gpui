@@ -12,7 +12,7 @@ pub(super) mod results;
 // GPUI single-line inputs strip tabs and line breaks. Expose a reversible
 // escaped form only when the file contains these characters. Normal searches
 // (especially regexes) keep their existing backslash semantics.
-fn display_query(term: &str) -> String {
+pub(super) fn display_query(term: &str) -> String {
     term.replace('\\', "\\\\")
         .replace('\n', "\\n")
         .replace('\t', "\\t")
@@ -377,6 +377,7 @@ impl Workbench {
                         page.search.truncated = found.truncated;
                         page.index_results(found.lines);
                     }
+                    this.search_editor_finished(id, cx);
                 }
                 cx.notify();
             });

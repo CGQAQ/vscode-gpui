@@ -136,6 +136,8 @@ pub(super) async fn exercise(
         );
     });
 
+    // Selected text would become the new search.
+    key(cx, "right");
     command(cx, editor::OPEN);
     draw(cx, "search-editor");
     let (x, y) = view.read_with(cx, |app, _| {
@@ -162,6 +164,8 @@ pub(super) async fn exercise(
         );
     });
 
+    // Selected text would become the new search.
+    key(cx, "right");
     command(cx, editor::OPEN);
     key(cx, "cmd-shift-r");
     assert!(view.read_with(cx, |app, _| active(app).search.searching));

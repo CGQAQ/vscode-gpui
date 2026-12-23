@@ -560,11 +560,11 @@ Choose a match to open the file at the selected range. Choosing a suggested keyw
 
 ## Open a Search Editor
 
-Choose **Search: New Search Editor** to start with the current single-line selection or **Search: Open Search Editor** to return to an existing search. From Search in the sidebar, run **Search: Open Results in Editor** or press Cmd+Enter on macOS or Alt+Enter on Windows. The new tab copies your query and filters without applying replacements. To compare searches, use **Search: Open New Search Editor to the Side**.
+Choose **Search: New Search Editor** to start with the selected text or **Search: Open Search Editor** to return to the last search. Text that is selected then becomes the new query. From Search in the sidebar, run **Search: Open Results in Editor** or press Cmd+Enter on macOS or Alt+Enter on Windows. The new tab copies your query and filters without applying replacements. To compare searches, use **Search: Open New Search Editor to the Side**.
 
 Each tab can search all local workspace folders, including unsaved edits in open files. Change the query, match options or include and exclude patterns to search again. Press Cmd+Shift+R on macOS or Ctrl+Shift+R on Windows to rerun, or Escape to cancel. Use Up and Down to select matches. F4 and Shift+F4 wrap at the ends. Press Enter or double-click to open the source. Cmd+click or Ctrl+click opens it beside the results.
 
-Use **Search Editor: Toggle Context Lines** (Cmd+Alt+L on macOS, Alt+L on Windows) to show surrounding lines. Alt+= and Alt+- adjust the count. New searches use `search.searchEditor.defaultNumberOfContextLines`, which defaults to one. Results copied from the sidebar start with zero. The filter controls can limit the search to open editors or include ignored files.
+Use **Search Editor: Toggle Context Lines** (Cmd+Alt+L on macOS, Alt+L on Windows) to show surrounding lines. Alt+= and Alt+- adjust the count. New searches show one line. Results from the sidebar do too, unless one of their files has unsaved changes. The [settings of Search Editors](docs/search.md#set-up-search-editors) change this, what a double-click does and what a new search starts with. The filter controls can limit the search to open editors or include ignored files.
 
 Choose **Save** to store the query, filters and read-only results in a `.code-search` file. The snapshot can contain text from unsaved files. Review it before sharing. Results are limited to 5,000 matches. If the snapshot exceeds 100,000 source lines or 16 MiB, narrow your search before saving.
 

@@ -285,6 +285,9 @@ fn glob_line(
     glob: &str,
 ) -> Option<String> {
     const EVERYTHING: &str = "/**";
+    if glob == "." {
+        return Some(EVERYTHING.to_owned());
+    }
     if let Some(inside) = glob.strip_prefix("./") {
         if !project.multi() {
             return Some(format!("/{inside}"));
@@ -1357,6 +1360,7 @@ mod tests {
         // Without a root of that name, it is a folder in each root.
         assert_eq!(files(&both, "./src", ""), "ac");
         assert_eq!(files(&one, "./app", ""), "d");
+        assert_eq!(files(&one, ".", ""), files(&one, "", ""));
         let path = |name: &str| base.join(name).to_string_lossy().into_owned();
         assert_eq!(files(&both, &path("web/src"), ""), "c");
         assert_eq!(files(&both, &path(""), ""), "baedc");

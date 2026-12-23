@@ -62,6 +62,8 @@ pub(in crate::workbench) struct Memory {
     history: History,
     #[serde(skip_serializing_if = "Option::is_none")]
     tree: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    editor: Option<search_editor::Prior>,
 }
 
 impl Memory {
@@ -367,12 +369,8 @@ impl Workbench {
         let term = self.selected_term(true, cx);
         let open = self.recent_search_editor().filter(|_| reuse);
         let Some(ix) = open else {
-            let query = Query {
-                term: term.unwrap_or_default(),
-                include: include.unwrap_or_default().into(),
-                ..Default::default()
-            };
-            self.open_search_editor(query, false, w, cx);
+            let folders = json!({ "filesToInclude": include });
+            self.open_search_with(search_editor::NEW, &folders, w, cx);
             return true;
         };
         self.activate(ix, w, cx);
@@ -630,12 +628,14 @@ impl Workbench {
         Memory {
             history: self.found.history.clone(),
             tree: self.found.tree,
+            editor: self.found.prior.clone(),
         }
     }
 
     pub(in crate::workbench) fn recall_search(&mut self, memory: Memory) {
         self.found.history = memory.history.checked();
         self.found.tree = memory.tree;
+        self.found.prior = memory.editor.and_then(search_editor::Prior::checked);
     }
 
     fn focus_field_of_view(&self, w: &mut Window, cx: &mut Context<Self>) {
@@ -723,9 +723,8 @@ impl Workbench {
                 }
             }
             FROM_VIEW => {
-                let mut query = self.search.settings(cx);
-                query.replace = None;
-                self.open_search_editor(query, false, w, cx);
+                let lines = self.context_lines().unwrap_or(0);
+                self.open_search_editor(self.search.settings(cx), lines, w, cx);
             }
             NEXT_INPUT | PREVIOUS_INPUT => self.move_between_fields(id == PREVIOUS_INPUT, w, cx),
             FROM_RESULTS => {

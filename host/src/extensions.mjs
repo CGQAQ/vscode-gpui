@@ -393,6 +393,8 @@ export async function setup(workspace, roots, report) {
     'decorations.colors': true, 'decorations.badges': true, 'seedWithNearestWord': false, 'seedOnFocus': false,
     'quickOpen.includeHistory': true, 'quickOpen.includeSymbols': false,
     'quickOpen.history.filterSortOrder': 'default', 'quickAccess.preserveInput': false,
+    'searchEditor.doubleClickBehaviour': 'goToLocation', 'searchEditor.focusResultsOnSearch': false,
+    'searchEditor.reusePriorSearchConfiguration': false, 'searchEditor.defaultNumberOfContextLines': 1,
     'ripgrep.maxThreads': 0, ...(mac ? { 'globalFindClipboard': false } : {}),
   };
   for (const [key, value] of Object.entries(search)) defaults['search.' + key] = value;

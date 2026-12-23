@@ -7,6 +7,11 @@ fn native(id: &str) -> Option<&'static str> {
     menus::native_id(id).or_else(|| COMMANDS.iter().find(|entry| entry.0 == id).map(|e| e.0))
 }
 
+/// Commands that fill in a search with what a shortcut names.
+pub(super) fn takes_fields(id: &str) -> bool {
+    search_editor::opens(id) || id == "workbench.action.findInFiles"
+}
+
 impl Workbench {
     pub(super) fn native_command(
         &mut self,
@@ -42,6 +47,10 @@ impl Workbench {
             id if self.run_terminal_command(id, arg, w, cx) => return true,
             id if settings::commands::handles(id) => {
                 self.settings_command(id, arg, w, cx);
+                return true;
+            }
+            id if search_editor::opens(id) => {
+                self.open_search_with(id, arg, w, cx);
                 return true;
             }
             id if file_commands::handles(id) => {
@@ -97,18 +106,26 @@ impl Workbench {
     /// Extensions fill in the search fields. Fields they leave out stay as
     /// the user had them, except the search text itself.
     pub(super) fn find_in_files(&mut self, arg: &Value, w: &mut Window, cx: &mut Context<Self>) {
-        let search = &mut self.search;
+        let place = self.text_place(cx);
+        let mut fields = vec![];
         for (key, input) in [
-            ("query", &search.query),
-            ("replace", &search.replacement),
-            ("filesToInclude", &search.include),
-            ("filesToExclude", &search.exclude),
+            ("query", self.search.query.clone()),
+            ("replace", self.search.replacement.clone()),
+            ("filesToInclude", self.search.include.clone()),
+            ("filesToExclude", self.search.exclude.clone()),
         ] {
-            if let Some(value) = arg[key].as_str() {
-                let value = value.to_owned();
-                input.update(cx, |input, cx| input.set_value(value, w, cx));
+            let Some(value) = arg[key].as_str() else {
+                continue;
+            };
+            match place.resolve(value, key.starts_with("files")) {
+                Ok(value) => fields.push((input, value)),
+                Err(why) => return self.message("error", why, cx),
             }
         }
+        for (input, value) in fields {
+            input.update(cx, |input, cx| input.set_value(value, w, cx));
+        }
+        let search = &mut self.search;
         for (key, option) in [
             ("isRegex", &mut search.regex),
             ("isCaseSensitive", &mut search.case),

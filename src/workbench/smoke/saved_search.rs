@@ -131,6 +131,8 @@ pub(super) async fn exercise(
             "Lens_2"
         );
     });
+    // Selected text would become the new search.
+    key(cx, "right");
     command(cx, editor::OPEN);
     // A delayed external replacement must survive Save and Save As attempts.
     fs::write(&path, ORIGINAL).unwrap();

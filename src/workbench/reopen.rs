@@ -310,7 +310,7 @@ impl Workbench {
                 }
                 self.set_selection(self.active, anchor, caret, cx);
             }
-            Editor::Search(query) => self.open_search_editor(query, false, w, cx),
+            Editor::Search(query) => self.reopen_search_editor(query, w, cx),
             Editor::SavedSearch { path } => {
                 let Ok(ix) = self.add_search_file(&path, w, cx) else {
                     return false;

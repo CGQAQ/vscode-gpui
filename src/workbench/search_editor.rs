@@ -1,10 +1,14 @@
 //! A Search Editor owns a query and a read-only result list. The only text
 //! edits happen in the source documents, never in a synthetic text buffer.
 use super::*;
+mod arguments;
 mod format;
+mod opening;
 mod saved;
 use crate::workspace::search::{EditorOptions, Match, Query, SourceLine};
 use search::Search;
+
+pub(super) use opening::{Prior, opens};
 
 pub(super) const NEW: &str = "search.action.openNewEditor";
 pub(super) const OPEN: &str = "search.action.openEditor";
@@ -126,12 +130,17 @@ pub(super) struct Editor {
     pub selected: Option<usize>,
     pub scroll: UniformListScrollHandle,
     pub cancelled: bool,
+    /// The fields are filled in, but nobody searched yet.
+    pub waiting: bool,
     pub dirty: bool,
     pub snapshot: bool,
     pub lines: Vec<SourceLine>,
     pub overflow: bool,
     saved: Option<document::FileContents>,
     prior_context: usize,
+    /// The current search ends in the results.
+    to_results: bool,
+    window: gpui::AnyWindowHandle,
     #[cfg(feature = "smoke")]
     pub bounds: Vec<gpui::Bounds<gpui::Pixels>>,
 }
@@ -155,11 +164,14 @@ impl Editor {
             selected: None,
             scroll: UniformListScrollHandle::new(),
             cancelled: false,
+            waiting: false,
             dirty: false,
             snapshot: false,
             lines: Vec::new(),
             saved: None,
             prior_context: 1,
+            to_results: false,
+            window: w.window_handle(),
             overflow: false,
             #[cfg(feature = "smoke")]
             bounds: vec![],
@@ -255,14 +267,8 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if cmd == OPEN
-            && let Some(ix) = self.recent_search_editor()
-        {
-            self.activate(ix, w, cx);
-            if let Tab::Search(page) = &mut self.tabs[ix] {
-                page.focus_input(FOCUS, w, cx);
-            }
-            return;
+        if opens(cmd) {
+            return self.open_search_with(cmd, &Value::Null, w, cx);
         }
         if in_editor(cmd) {
             let Some(Tab::Search(page)) = self.tabs.get_mut(self.active) else {
@@ -280,6 +286,7 @@ impl Workbench {
                 CANCEL if page.search.searching => {
                     page.search.cancel();
                     page.cancelled = true;
+                    page.to_results = false;
                 }
                 CASE | WORD | REGEX | RERUN | CONTEXT | MORE | LESS | ONLY_OPEN | IGNORE => {
                     match cmd {
@@ -289,7 +296,7 @@ impl Workbench {
                         CONTEXT | MORE | LESS | ONLY_OPEN | IGNORE => page.change_context(cmd),
                         _ => {}
                     }
-                    self.rerun_search_editor(id, cx);
+                    self.search_again(id, false, None, cx);
                 }
                 _ => return,
             }
@@ -297,38 +304,47 @@ impl Workbench {
             return;
         }
 
-        let mut query = Query::default();
-        if cmd == HANDOFF {
-            query = self.search.settings(cx);
-            query.replace = None;
-            // The sidebar result handoff initially has no surrounding lines.
-            query.editor = Some(Default::default());
-        } else if let Some(editor) = self.tabs.get(self.active).and_then(Tab::editor) {
-            let selection = editor.read(cx).selected_text();
-            if selection.len() <= 4096 && !selection.chars().any(|ch| matches!(ch, '\n' | '\r')) {
-                query.term = selection.to_string();
-            }
-        }
-        self.open_search_editor(query, cmd == SIDE, w, cx);
+        self.open_search_editor(self.search.settings(cx), self.copied_lines(), w, cx);
     }
 
+    /// Continue a search of the sidebar.
     pub(super) fn open_search_editor(
         &mut self,
-        query: Query,
-        beside: bool,
+        mut query: Query,
+        context: usize,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let mut query = query;
-        query.editor.get_or_insert_with(|| EditorOptions {
-            context: self
-                .settings
-                .get("search.searchEditor.defaultNumberOfContextLines", "")
-                .as_u64()
-                .unwrap_or(1) as usize,
-            ..Default::default()
+        query.replace = None;
+        query.editor = Some(EditorOptions {
+            context,
+            path: None,
         });
-        let page = Editor::new(query, w, cx);
+        let id = self.add_search_editor(query, false, false, w, cx);
+        self.search_again(id, false, None, cx);
+    }
+
+    pub(super) fn reopen_search_editor(
+        &mut self,
+        query: Query,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let id = self.add_search_editor(query, false, false, w, cx);
+        self.rerun_search_editor(id, cx);
+    }
+
+    /// Add a tab for a search that did not start yet.
+    pub(super) fn add_search_editor(
+        &mut self,
+        query: Query,
+        details: bool,
+        beside: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> u64 {
+        let mut page = Editor::new(query, w, cx);
+        page.search.filters |= details;
         let id = page.id();
         self.tabs.push(Tab::Search(Box::new(page)));
         self.place_tab(
@@ -341,7 +357,7 @@ impl Workbench {
             w,
             cx,
         );
-        self.rerun_search_editor(id, cx);
+        id
     }
 
     pub(super) fn search_editor_changed(
@@ -351,6 +367,11 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.name_search_editor(id, w, cx);
+        self.search_again(id, typed, None, cx);
+    }
+
+    fn name_search_editor(&mut self, id: u64, w: &mut Window, cx: &mut Context<Self>) {
         let Some(page) = self.search_editor_mut(id) else {
             return;
         };
@@ -359,7 +380,6 @@ impl Workbench {
             page.title = label;
             self.title(w);
         }
-        self.restart_search_editor(id, typed, cx);
     }
 
     fn rerun_search_editor(&mut self, id: u64, cx: &mut Context<Self>) {
@@ -377,6 +397,7 @@ impl Workbench {
         page.selected = None;
         page.rows.clear();
         page.cancelled = false;
+        page.waiting = false;
         page.scroll = UniformListScrollHandle::new();
         let saved = page.dirty;
         if saved {
@@ -396,7 +417,9 @@ impl Workbench {
             .tabs
             .iter()
             .filter_map(|tab| match tab {
-                Tab::Search(page) if !page.cancelled && !page.snapshot => Some(page.id()),
+                Tab::Search(page) if !page.cancelled && !page.waiting && !page.snapshot => {
+                    Some(page.id())
+                }
                 _ => None,
             })
             .collect::<Vec<_>>();

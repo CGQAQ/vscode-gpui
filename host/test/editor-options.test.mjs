@@ -354,6 +354,31 @@ test('settings of the Extensions view are quiet by default', async t => {
     await v.window.showInformationMessage(JSON.stringify(names.map(name => config.inspect(name).defaultValue)));
   });
   assert.deepEqual(await h.message(), [false, false, false, false]);
+});
+
+test('Search Editors have the settings and commands of VS Code', async t => {
+  const expected = { doubleClickBehaviour: 'goToLocation', focusResultsOnSearch: false,
+    reusePriorSearchConfiguration: false, defaultNumberOfContextLines: 1 };
+  const p = project(t);
+  mkdirSync(join(p.root, '.vscode'));
+  writeFileSync(join(p.root, '.vscode', 'settings.json'), JSON.stringify({ 'search.searchEditor.defaultNumberOfContextLines': null }));
+  writeFileSync(join(p.dir, 'names.json'), JSON.stringify(Object.keys(expected)));
+  const h = await run(t, p, async context => {
+    const names = require(context.asAbsolutePath('names.json'));
+    const config = v.workspace.getConfiguration('search.searchEditor');
+    const defaults = Object.fromEntries(names.map(name => [name, config.inspect(name).defaultValue]));
+    const ids = ['search.action.openNewEditor', 'search.action.openEditor', 'search.action.openNewEditorToSide',
+      'search.action.openInEditor', 'rerunSearchEditorSearch', 'toggleSearchEditorContextLines'];
+    const commands = new Set(await v.commands.getCommands());
+    await v.commands.executeCommand('search.action.openNewEditor', { query: 'a', filesToInclude: '${relativeFileDirname}' });
+    await v.window.showInformationMessage(JSON.stringify({ defaults, lines: config.get('defaultNumberOfContextLines'),
+      missing: ids.filter(id => !commands.has(id)) }));
+  });
+  const request = await h.next('nativeCommand');
+  assert.equal(request.id, 'search.action.openNewEditor');
+  assert.deepEqual(request.arg, { query: 'a', filesToInclude: '${relativeFileDirname}' });
+  h.result(request);
+  assert.deepEqual(await h.message(), { defaults: expected, lines: null, missing: [] });
   await h.stop();
 });
 

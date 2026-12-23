@@ -1171,6 +1171,10 @@ impl Workbench {
                         window,
                         cx,
                     );
+                } else if native_commands::takes_fields(&id)
+                    && let Some(fields) = arg.as_ref().filter(|arg| arg.is_object())
+                {
+                    self.native_command(&id, fields, window, cx);
                 } else if custom
                     && let Some(arg) = &arg
                     && self.run_terminal_command(&id, arg, window, cx)

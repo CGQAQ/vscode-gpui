@@ -133,6 +133,8 @@ impl Workbench {
             format!("{count} results · Narrow the search to save or show context")
         } else if state.searching {
             "Searching…".to_owned()
+        } else if page.waiting && !state.query.read(cx).value().is_empty() {
+            "Press Enter to search".to_owned()
         } else if page.cancelled {
             "Search cancelled".to_owned()
         } else if let Some(error) = &state.error {
@@ -151,7 +153,10 @@ impl Workbench {
                 .child(div().min_w_0().flex_1().line_clamp(3).child(status))
                 .gap(px(3.))
                 .when(count != 0 && width >= 690., |s| {
-                    s.child("Double-click or press Enter to open")
+                    s.child(match self.double_click() {
+                        editor::Select::Highlight => "Press Enter to open",
+                        _ => "Double-click or press Enter to open",
+                    })
                 })
                 .child(
                     tool_button(editor::CONTEXT, "Toggle Context Lines", cx)
@@ -353,7 +358,7 @@ impl Workbench {
                             let action = if event.modifiers().secondary(cx) {
                                 editor::Select::Beside
                             } else if event.click_count() > 1 {
-                                editor::Select::Open
+                                app.double_click()
                             } else {
                                 editor::Select::Highlight
                             };

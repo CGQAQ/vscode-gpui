@@ -543,6 +543,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = coverage_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_SEARCH_EDITOR_OPTIONS_PROBE").is_some() {
+        let launch = search_editor_options_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_SEARCH_EDITOR_PROBE").is_some() {
         let launch = search_editor_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
@@ -1568,6 +1572,8 @@ mod saved_search_probe;
 mod saving_probe;
 #[path = "smoke/scrolling.rs"]
 mod scrolling_probe;
+#[path = "smoke/search_editor_options.rs"]
+mod search_editor_options_probe;
 #[path = "smoke/search_editor.rs"]
 mod search_editor_probe;
 #[path = "smoke/search_view.rs"]
@@ -2341,6 +2347,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_TEST_COVERAGE_PROBE").is_some() {
         coverage_probe::exercise(&view, &file, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_SEARCH_EDITOR_OPTIONS_PROBE").is_some() {
+        search_editor_options_probe::exercise(&view, cx, &root, draw, key, click_count).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_SEARCH_EDITOR_PROBE").is_some() {

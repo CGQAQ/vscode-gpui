@@ -21,6 +21,8 @@ pub(in crate::workbench) struct List {
     pub history: History,
     /// The view that a button chose instead of the one in the settings.
     pub tree: Option<bool>,
+    /// How the last search in a Search Editor was set up.
+    pub prior: Option<search_editor::Prior>,
     /// What the matches answer.
     pub asked: Option<Query>,
     /// Matches that the user removed, with their lines.
@@ -131,6 +133,7 @@ impl List {
             scroll: UniformListScrollHandle::new(),
             history: Default::default(),
             tree: None,
+            prior: None,
             asked: None,
             dismissed: Default::default(),
             changed: Default::default(),

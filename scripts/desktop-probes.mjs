@@ -148,6 +148,8 @@ export const probes = [
     'Verified multi-root layout, nested dividers, tab drag, pins and closing saved editors.', 'stderr'],
   ['explorer', 'SAVED_SEARCH', 'smoke/saved_search.rs',
     'Verified Code - OSS saved search, multi-root context, keyboard navigation, stale results, atomic saves, external conflicts, reopening and session restoration.'],
+  ['explorer', 'SEARCH_EDITOR_OPTIONS', 'smoke/search_editor_options.rs',
+    'Verified Search Editor settings for double clicks, focus, lines and the previous search, and fields of commands and shortcuts.'],
   ['explorer', 'SEARCH_EDITOR', 'smoke/search_editor.rs',
     'Verified independent Search Editors, keyboard and mouse navigation, focus, cancellation, changing roots, reopening and refresh after replacement.'],
   ['explorer', 'SEMANTIC_SEARCH', 'smoke.rs',

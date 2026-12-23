@@ -99,13 +99,6 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
             json!(0),
             Some((-8., 8.)),
         ),
-        (
-            "search.searchEditor.defaultNumberOfContextLines",
-            "Search · Context Lines",
-            "How many lines a new search editor shows around each result.",
-            json!(1),
-            Some((0., 1000.)),
-        ),
     ]);
     choices.into_iter().chain(typed)
 }

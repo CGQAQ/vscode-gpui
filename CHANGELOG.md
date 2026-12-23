@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.401.0
+
+Search Editors have more settings. A double-click on a result can open it, open it to the side or only select it. With `search.searchEditor.focusResultsOnSearch` a search ends at the first result, so Enter opens it right away. With `search.searchEditor.reusePriorSearchConfiguration` a new Search Editor starts with the files, options and flags of the last one, also after a restart.
+
+**Search: Open Search Editor** now searches for the selected text when it returns to the last search. Results that you open from the sidebar show the lines around them, unless one of the files has unsaved changes.
+
+Your own shortcuts can open a search that is already filled in, for example for the selected text in the folder of the open file. Extensions can do the same. The [guide to Search](docs/search.md#set-up-search-editors) has an example.
+
 ## 0.400.0
 
 The panel has a new view, **Test Results**. It shows the output of a run with its colours and lists the tests beside it, failed ones first. Before, output and messages were one short text below the tests.

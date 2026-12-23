@@ -54,6 +54,29 @@ Press **Ctrl+Z** in each open file, then save it. In a trusted workspace, [Local
 
 If a file changes on disk before the replacement starts, nothing is replaced. If it happens later, the message says how many files are done. One replacement can cover 64 MiB of text.
 
+## Set up Search Editors
+
+A [Search Editor](../README.md#open-a-search-editor) shows results in a tab. Its settings begin with `search.searchEditor`.
+
+| Setting | Effect |
+| --- | --- |
+| `doubleClickBehaviour` | Open a result, open it to the side with `openLocationToSide`, or only select it with `selectWord` |
+| `focusResultsOnSearch` | Go to the first result after a search. Without results, you stay in the field |
+| `reusePriorSearchConfiguration` | Start a new Search Editor with the files, options and flags of the last search in one |
+| `defaultNumberOfContextLines` | Lines around each result in a new Search Editor. With `null` it is the number of the last search if the setting above is on, otherwise zero |
+
+Extensions and your own shortcuts can fill in the fields of `search.action.openNewEditor`, `search.action.openNewEditorToSide` and `search.action.openEditor`. This one searches for the selected text next to the open file:
+
+```json
+{
+  "key": "ctrl+alt+f",
+  "command": "search.action.openNewEditor",
+  "args": { "query": "${selectedText}", "filesToInclude": "${relativeFileDirname}" }
+}
+```
+
+The fields are `query`, `filesToInclude`, `filesToExclude`, `contextLines`, `isRegexp`, `isCaseSensitive`, `matchWholeWord`, `onlyOpenEditors`, `useExcludeSettingsAndIgnoreFiles`, `showIncludesExcludes`, `triggerSearch` and `focusResults`. Texts can use the variables of VS Code for the open file, its folder, the workspace folder, the selection and the line. If nothing is open that a variable needs, a message says so. The same variables work with `workbench.action.findInFiles`.
+
 ## Settings
 
 | Setting | Effect |

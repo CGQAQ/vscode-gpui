@@ -583,6 +583,30 @@ const SETTINGS: &[Setting] = &[
         values: &["false", "true"],
     },
     Setting {
+        key: "search.searchEditor.doubleClickBehaviour",
+        title: "Search · Search Editor: Double Click Behaviour",
+        help: "A double-click on a result opens it, opens it to the side or only selects it.",
+        values: &["goToLocation", "openLocationToSide", "selectWord"],
+    },
+    Setting {
+        key: "search.searchEditor.focusResultsOnSearch",
+        title: "Search · Search Editor: Focus Results on Search",
+        help: "Go to the first result when a search in a Search Editor ends.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "search.searchEditor.reusePriorSearchConfiguration",
+        title: "Search · Search Editor: Reuse Prior Search Configuration",
+        help: "Start a new Search Editor with the files, options and flags of the last search in one.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "search.searchEditor.defaultNumberOfContextLines",
+        title: "Search · Search Editor: Default Number of Context Lines",
+        help: "Lines around each result in a new Search Editor. Null in the settings file repeats the last number together with the setting above.",
+        values: &["1", "0", "2", "5"],
+    },
+    Setting {
         key: "search.ripgrep.maxThreads",
         title: "Search · Maximum Threads",
         help: "How many threads search files. Zero chooses a number for this computer.",
