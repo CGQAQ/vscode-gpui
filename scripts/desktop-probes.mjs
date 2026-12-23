@@ -356,6 +356,8 @@ export const probes = [
     'Verified workspace enablement, restart safety, suspended dependencies, disabled VSIX update and reactivation.'],
   ['extensions', 'ENTERPRISE_AUTH', 'smoke.rs',
     'Verified enterprise device sign-in, signed assertion, public resource client approval and MCP inspection.'],
+  ['extensions', 'EXTENSION_FILTERS', 'smoke/extension_filters.rs',
+    'Verified filters of the Extensions view, their suggestions and commands, built-in extensions, sorted searches and a check for updates.'],
   ['extensions', 'EXTENSION_RUNTIME', 'smoke.rs',
     'Verified extension activation, the running extensions picker and host startup timings.'],
   ['extensions', 'EXTENSION_VERSIONS', 'smoke/versions.rs',

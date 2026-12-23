@@ -1045,6 +1045,7 @@ impl Workbench {
             || self.open_editors_key(event, window, cx)
             || self.outline_key(event, window, cx)
             || self.search_key(event, window, cx)
+            || self.filter_key(event, window, cx)
         {
             // Focused sidebar controls own tree navigation and inline editing.
         } else if self.picker.is_some() {

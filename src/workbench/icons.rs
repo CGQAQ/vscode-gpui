@@ -107,6 +107,11 @@ pub fn expand_all() -> &'static [u8] {
         std::sync::LazyLock::new(|| codicon('\u{eb95}').unwrap());
     &EXPAND
 }
+pub fn filter() -> &'static [u8] {
+    static FILTER: std::sync::LazyLock<Vec<u8>> =
+        std::sync::LazyLock::new(|| codicon('\u{eaf1}').unwrap());
+    &FILTER
+}
 pub fn list_filter() -> &'static [u8] {
     static FILTER: std::sync::LazyLock<Vec<u8>> =
         std::sync::LazyLock::new(|| codicon('\u{eb83}').unwrap());

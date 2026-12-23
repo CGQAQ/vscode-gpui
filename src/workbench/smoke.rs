@@ -569,6 +569,10 @@ pub(crate) fn run(cx: &mut App) {
         modal::install(cx);
         versions_probe::registry(&root);
     }
+    if std::env::var_os("CODE_GPUI_EXTENSION_FILTERS_PROBE").is_some() {
+        answers::install(cx);
+        extension_filters_probe::launch(&root, &mut launch);
+    }
     if std::env::var_os("CODE_GPUI_BULK_UPDATES_PROBE").is_some() {
         launch.extensions.clear();
         modal::install(cx);
@@ -1364,6 +1368,8 @@ mod explorer_selection;
 mod explorer_undo;
 #[path = "smoke/explorer_views.rs"]
 mod explorer_views;
+#[path = "smoke/extension_filters.rs"]
+mod extension_filters_probe;
 #[path = "smoke/extension_profiles.rs"]
 mod extension_profiles;
 #[path = "smoke/find.rs"]
@@ -1835,6 +1841,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_EXTENSION_VERSIONS_PROBE").is_some() {
         versions_probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_EXTENSION_FILTERS_PROBE").is_some() {
+        extension_filters_probe::exercise(&view, cx, draw, key, click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_BULK_UPDATES_PROBE").is_some() {
@@ -3473,19 +3483,13 @@ async fn exercise(
                 assert_eq!(app.host.as_ref().unwrap().extension_roots.len(), 1);
                 assert_eq!(app.local_info(id).unwrap().version, "0.1.0");
                 assert!(app.disabled_reason(dependent).unwrap().contains(id));
-                use gallery::ExtensionFilter;
-                assert_eq!(
-                    app.filtered_extensions(ExtensionFilter::Disabled, ""),
-                    [id, dependent]
-                );
-                assert_eq!(
-                    app.filtered_extensions(ExtensionFilter::Enabled, ""),
-                    ["code-gpui.paper-theme"]
-                );
-                assert_eq!(
-                    app.filtered_extensions(ExtensionFilter::Installed, "inspector"),
-                    [id]
-                );
+                let list = |term: &str| {
+                    let query = gallery::query::Query::parse(term);
+                    app.filtered_extensions(&query)
+                };
+                assert_eq!(list("@disabled"), [dependent, id]);
+                assert_eq!(list("@enabled"), ["code-gpui.paper-theme"]);
+                assert_eq!(list("@installed inspector"), [id]);
                 app.gallery.disabled.clear();
                 assert!(app.start_host(w, cx));
                 app.preview_local(id, w, cx);
@@ -3691,7 +3695,7 @@ async fn exercise(
         filter(cx, "@recommended CHAN");
         view.read_with(cx, |app, _| {
             assert_eq!(
-                app.filtered_extensions(gallery::ExtensionFilter::Recommended, "CHAN"),
+                app.filtered_extensions(&gallery::query::Query::parse("@recommended CHAN")),
                 ["local.changed"]
             );
         });

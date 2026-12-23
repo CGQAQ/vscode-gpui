@@ -8,7 +8,7 @@ const expand = 'editor.emmet.action.expandAbbreviation';
 const output = 'dist/emmet';
 
 export async function buildEmmet(root, license) {
-  const { name, displayName, version, publisher, engines, activationEvents, contributes } =
+  const { name, displayName, description, version, publisher, engines, activationEvents, contributes } =
     JSON.parse(readFileSync(root + '/package.json', 'utf8'));
   // In Code - OSS the editor registers the public command and the Tab
   // binding. The extension also exposes its own emmet.expandAbbreviation.
@@ -19,7 +19,7 @@ export async function buildEmmet(root, license) {
   }];
   mkdirSync(output, { recursive: true });
   writeFileSync(output + '/package.json', JSON.stringify({
-    name, displayName, version, publisher, engines, activationEvents, contributes, main: './extension.cjs',
+    name, displayName, description, version, publisher, engines, activationEvents, contributes, main: './extension.cjs',
   }));
   copyFileSync(root + '/package.nls.json', output + '/package.nls.json');
   await build({

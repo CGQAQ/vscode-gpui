@@ -51,6 +51,9 @@ impl Workbench {
                 self.walk_editors(id, arg, w, cx);
                 return true;
             }
+            id if gallery::commands::takes_argument(id) => {
+                return self.gallery_request(id, arg, w, cx);
+            }
             _ => {}
         }
         let Some(id) = native(id) else {
@@ -147,6 +150,9 @@ mod tests {
             if *id == code_actions::ANY {
                 // This one names a kind of action with an argument.
                 assert!(code_actions::handles(id));
+                continue;
+            }
+            if gallery::commands::takes_argument(id) {
                 continue;
             }
             if file_commands::handles(id) {

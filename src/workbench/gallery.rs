@@ -1,19 +1,31 @@
+pub(super) mod commands;
 mod filter;
+pub(super) mod query;
 mod recommendations;
+pub(super) mod suggest;
+pub(super) mod updates;
 
 use super::*;
 use crate::registry::{self, Listing};
-pub(super) use filter::ExtensionFilter;
+use query::{Query, Source};
 
 pub(super) struct Gallery {
     pub profile: crate::installed::profiles::Selection,
     pub review_profile: bool,
     pub disabled: crate::installed::enablement::Disabled,
     pub inactive: Vec<host::Extension>,
+    /// Extensions that belong to the editor.
+    pub builtins: Vec<host::Extension>,
+    pub updates: updates::Updates,
+    pub suggest: Option<suggest::Suggest>,
     pub query: Entity<InputState>,
+    /// Whether the search field has no text.
+    pub blank: bool,
     pub results: Vec<Listing>,
     pub searching: bool,
     pub error: Option<String>,
+    /// IDs of the search that the registry doesn't have.
+    pub missing: Vec<String>,
     pub installing: Option<String>,
     pub pending_install: Option<installs::PendingInstall>,
     pub next: Option<usize>,
@@ -24,14 +36,22 @@ pub(super) struct Gallery {
 
 impl Gallery {
     pub fn new(window: &mut Window, cx: &mut Context<Workbench>) -> Self {
-        let query =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Search by name, ID or link"));
+        let query = cx.new(|cx| {
+            InputState::new(window, cx).placeholder("Search by name, ID, link or @filter")
+        });
         cx.subscribe_in(
             &query,
             window,
             |app, _, event: &InputEvent, w, cx| match event {
-                InputEvent::Change => app.search_extensions(cx),
-                InputEvent::PressEnter { .. } => app.preview_first_extension(w, cx),
+                InputEvent::Change => {
+                    app.suggest_filters(false, cx);
+                    app.search_extensions(cx);
+                }
+                InputEvent::PressEnter { .. } => app.enter_extension_query(w, cx),
+                InputEvent::Blur => {
+                    app.gallery.suggest = None;
+                    cx.notify();
+                }
                 _ => {}
             },
         )
@@ -41,10 +61,15 @@ impl Gallery {
             review_profile: false,
             disabled: Default::default(),
             inactive: vec![],
+            builtins: vec![],
+            updates: Default::default(),
+            suggest: None,
             query,
+            blank: true,
             results: vec![],
             searching: false,
             error: None,
+            missing: vec![],
             installing: None,
             pending_install: None,
             next: None,
@@ -79,6 +104,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.gallery.suggest = None;
         self.gallery
             .query
             .update(cx, |input, cx| input.set_value(value, window, cx));
@@ -90,6 +116,7 @@ impl Workbench {
         // Dropping the old task cancels its debounce and ignores any in-flight response.
         self.gallery.task = None;
         self.gallery.results.clear();
+        self.gallery.missing.clear();
         self.gallery.next = None;
         self.fetch_page(0, cx);
     }
@@ -105,8 +132,10 @@ impl Workbench {
     fn fetch_page(&mut self, offset: usize, cx: &mut Context<Self>) {
         let term = self.gallery.term(cx);
         self.gallery.error = None;
+        self.gallery.blank = term.is_empty();
+        let query = Query::parse(&term);
         self.gallery.searching =
-            !self.disable_extensions && !term.is_empty() && ExtensionFilter::parse(&term).is_none();
+            !self.disable_extensions && !term.is_empty() && query.source() == Source::Registry;
         cx.notify();
         if !self.gallery.searching {
             return;
@@ -117,9 +146,9 @@ impl Workbench {
                     .timer(Duration::from_millis(350))
                     .await;
             }
-            let query = term.clone();
+            let search = query.search();
             let result = cx
-                .background_spawn(async move { registry::search(&query, offset) })
+                .background_spawn(async move { registry::search::find(&search, offset) })
                 .await;
             let _ = this.update(cx, |app, cx| {
                 let gallery = &mut app.gallery;
@@ -128,9 +157,10 @@ impl Workbench {
                 }
                 gallery.searching = false;
                 match result {
-                    Ok(page) => {
-                        gallery.next = page.next;
-                        for item in page.items {
+                    Ok(found) => {
+                        gallery.next = found.page.next;
+                        gallery.missing.extend(found.missing);
+                        for item in found.page.items {
                             if !gallery
                                 .results
                                 .iter()
@@ -184,7 +214,13 @@ impl Workbench {
         self.extensions
             .iter()
             .chain(&self.gallery.inactive)
+            .chain(&self.gallery.builtins)
             .find(|ext| ext.id.eq_ignore_ascii_case(id))
+    }
+
+    pub(super) fn is_builtin(&self, id: &str) -> bool {
+        let mut own = self.gallery.builtins.iter();
+        own.any(|ext| ext.id.eq_ignore_ascii_case(id))
     }
 
     pub(super) fn can_update(&self, listing: &Listing) -> bool {

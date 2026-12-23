@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 
 mod history;
 pub(super) use history::History;
-pub(crate) use history::forget;
 use history::{Index, Record};
+pub(crate) use history::{forget, replaced};
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum Origin {

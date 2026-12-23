@@ -575,12 +575,20 @@ pub struct PreferenceCollection {
 
 #[derive(Debug, Deserialize)]
 pub struct Extension {
+    #[serde(default)]
     pub root: usize,
     #[serde(rename = "blockedBy")]
     pub blocked_by: Option<String>,
     pub id: String,
     pub name: String,
     pub version: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub categories: Vec<String>,
+    /// Where an extension that belongs to the editor is.
+    #[serde(default)]
+    pub path: Option<PathBuf>,
     pub commands: Vec<Contribution>,
 }
 #[derive(Debug, Clone, Deserialize)]
@@ -1276,6 +1284,8 @@ pub enum Event {
         #[serde(default)]
         icons: Vec<ContributedIcon>,
         extensions: Vec<Extension>,
+        #[serde(default)]
+        builtins: Vec<Extension>,
         #[serde(default)]
         builtin_commands: Vec<Contribution>,
         #[serde(default)]

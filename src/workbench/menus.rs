@@ -222,6 +222,7 @@ impl Contributions {
                     || wb.inline_key(&event.keystroke, window, cx)
                     || wb.completion_key(&event.keystroke, window, cx)
                     || wb.signature_key(&event.keystroke, window, cx)
+                    || wb.filter_tab(&event.keystroke, window, cx)
                     || wb.snippet_key(&event.keystroke, window, cx)
                     || wb.tab_focus_key(&event.keystroke, window, cx)
                     || wb.extension_key(&event.keystroke, window, cx)

@@ -3,6 +3,7 @@
 pub mod changelog;
 pub mod details;
 mod http;
+pub mod search;
 mod signature;
 pub(crate) use signature::Proof;
 pub mod versions;
@@ -169,6 +170,20 @@ fn exact_id(term: &str) -> Result<Option<String>> {
     Ok(None)
 }
 
+fn latest(
+    id: &str,
+    mut fetch: impl FnMut(&str) -> Result<Option<Vec<u8>>>,
+) -> Result<Option<Listing>> {
+    let (publisher, name) = split(id).context("Invalid extension ID")?;
+    let url = format!("{API}/{publisher}/{name}/latest");
+    let entry = fetch(&url)?
+        .map(|bytes| serde_json::from_slice::<Entry>(&bytes))
+        .transpose()?;
+    Ok(entry
+        .and_then(Entry::listing)
+        .filter(|item| item.id.eq_ignore_ascii_case(id)))
+}
+
 pub fn search(term: &str, offset: usize) -> Result<Page> {
     let term = term.trim();
     ensure!(
@@ -177,18 +192,9 @@ pub fn search(term: &str, offset: usize) -> Result<Page> {
     );
     // The fuzzy endpoint can rank lookalike IDs ahead of the exact match.
     if let Some(id) = exact_id(term)? {
-        let (publisher, name) = split(&id).context("Invalid extension ID")?;
-        let url = format!("{API}/{publisher}/{name}/latest");
-        let item = http::bytes(&url, METADATA_LIMIT)?
-            .map(|bytes| serde_json::from_slice::<Entry>(&bytes))
-            .transpose()?
-            .and_then(Entry::listing)
-            .filter(|item| item.id.eq_ignore_ascii_case(&id))
-            .with_context(|| {
-                format!(
-                    "{id} is unavailable on Open VSX. The Microsoft Marketplace catalog differs."
-                )
-            })?;
+        let item = latest(&id, |url| http::bytes(url, METADATA_LIMIT))?.with_context(|| {
+            format!("{id} is unavailable on Open VSX. The Microsoft Marketplace catalog differs.")
+        })?;
         return Ok(Page {
             items: vec![item],
             next: None,

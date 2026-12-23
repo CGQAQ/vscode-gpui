@@ -154,6 +154,8 @@ impl Workbench {
         if self.is_loaded(&listing.id) || page.local {
             let label = if self.is_loaded(&listing.id) {
                 "Loaded for this session"
+            } else if self.is_builtin(&listing.id) {
+                "Built-in"
             } else {
                 "Uninstalled"
             };

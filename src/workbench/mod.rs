@@ -2476,6 +2476,88 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     ("vsix", "Extensions: Load from VSIX…", ""),
     (
+        gallery::updates::CHECK,
+        "Extensions: Check for Extension Updates",
+        "",
+    ),
+    (
+        gallery::commands::FOCUS,
+        "Extensions: Focus on Extensions View",
+        "",
+    ),
+    (
+        gallery::commands::CLEAR,
+        "Extensions: Clear Extensions Search Results",
+        "",
+    ),
+    (gallery::commands::REFRESH, "Extensions: Refresh", ""),
+    (
+        gallery::commands::POPULAR,
+        "Extensions: Show Popular Extensions",
+        "",
+    ),
+    (
+        gallery::commands::RECOMMENDED,
+        "Extensions: Show Recommended Extensions",
+        "",
+    ),
+    (
+        gallery::commands::PUBLISHED,
+        "Extensions: Show Recently Published Extensions",
+        "",
+    ),
+    (
+        gallery::commands::INSTALLED,
+        "Extensions: Show Installed Extensions",
+        "",
+    ),
+    (
+        gallery::commands::UPDATES,
+        "Extensions: Show Extension Updates",
+        "",
+    ),
+    (
+        gallery::commands::BUILTIN,
+        "Extensions: Show Built-in Extensions",
+        "",
+    ),
+    (
+        gallery::commands::ENABLED,
+        "Extensions: Show Enabled Extensions",
+        "",
+    ),
+    (
+        gallery::commands::DISABLED,
+        "Extensions: Show Disabled Extensions",
+        "",
+    ),
+    (
+        gallery::commands::UNSUPPORTED,
+        "Extensions: Show Extensions Unsupported By Workspace",
+        "",
+    ),
+    (
+        gallery::commands::SORT[0].0,
+        "Extensions: Sort by Install Count",
+        "",
+    ),
+    (
+        gallery::commands::SORT[1].0,
+        "Extensions: Sort by Rating",
+        "",
+    ),
+    (gallery::commands::SORT[2].0, "Extensions: Sort by Name", ""),
+    (
+        gallery::commands::SORT[3].0,
+        "Extensions: Sort by Published Date",
+        "",
+    ),
+    (
+        gallery::commands::SORT[4].0,
+        "Extensions: Sort by Updated Date",
+        "",
+    ),
+    (
         "workbench.action.showRuntimeExtensions",
         "Developer: Show Running Extensions",
         "",
@@ -3518,6 +3600,10 @@ impl Workbench {
             self.request_rename_suggestions(session, false, cx);
             return;
         }
+        if cmd.0 == "complete" && self.gallery.query.focus_handle(cx).is_focused(window) {
+            self.suggest_filters(true, cx);
+            return;
+        }
         if self.editor_switch_command(cmd.0, window, cx) || self.quick_command(cmd.0, window, cx) {
             return;
         }
@@ -3620,6 +3706,7 @@ impl Workbench {
             | "vsix" | "install" => self.prompt(cmd.0, window, cx),
             installs::UPDATE_ALL => self.update_all_extensions(window, cx),
             installs::PROFILES => self.choose_extension_profile(window, cx),
+            id if gallery::commands::handles(id) => self.gallery_command(id, window, cx),
             "openWith" => self.choose_editor(cx),
             "save" | "saveAs" => self.save_active(cmd.0 == "saveAs", window, cx),
             "languageMode" => self.choose_mode(window, cx),

@@ -162,12 +162,14 @@ impl Workbench {
 
     /// What a built-in container and the views of extensions in it count.
     pub(in crate::workbench) fn side_badge(&self, side: Sidebar) -> Option<u64> {
-        let guests = self.view_locations.guests(side.builtin()?);
         let own = match side {
             Sidebar::Git => self.scm_count(),
+            Sidebar::Extensions => self.outdated_count() as u64,
             _ => 0,
         };
-        Some(own.saturating_add(self.stack_badge(&guests))).filter(|count| *count > 0)
+        let guests = side.builtin().map(|kind| self.view_locations.guests(kind));
+        let guests = guests.map_or(0, |guests| self.stack_badge(&guests));
+        Some(own.saturating_add(guests)).filter(|count| *count > 0)
     }
 
     fn activity(

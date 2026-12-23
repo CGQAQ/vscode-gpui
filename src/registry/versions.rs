@@ -82,6 +82,12 @@ pub fn update(
     choice.download(&item, dir).map(Some)
 }
 
+/// The version that an update would install, without downloading it.
+pub fn newest(id: &str, current: &Version) -> Result<Option<Version>> {
+    let found = find_update(id, current, |url| http::bytes(url, METADATA_LIMIT))?;
+    Ok(found.map(|choice| choice.version))
+}
+
 fn find_update(
     id: &str,
     current: &Version,

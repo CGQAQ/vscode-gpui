@@ -225,6 +225,12 @@ impl History {
     }
 }
 
+/// The extensions that took the place of another version.
+pub(crate) fn replaced(dir: &Path) -> Result<BTreeSet<String>> {
+    let previous = Index::read(dir)?.previous;
+    Ok(previous.into_iter().map(|record| record.id).collect())
+}
+
 // Called after explicit uninstall, while the installation lock is held.
 pub(crate) fn forget(dir: &Path, id: &str) -> Result<()> {
     let id = identity(id)?;

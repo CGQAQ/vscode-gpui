@@ -1,7 +1,8 @@
 //! Native Extensions sidebar. Searching never fetches publisher-hosted artwork.
 use super::*;
 use crate::registry::Listing;
-use crate::workbench::gallery::ExtensionFilter;
+use crate::workbench::gallery::{query, suggest, updates};
+use query::{Filter, Query, Source};
 
 pub(super) const DOWNLOAD: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="black" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1v9m-4-4 4 4 4-4M2 10v4h12v-4"/></svg>"#;
 
@@ -26,6 +27,16 @@ fn section(title: &'static str, count: usize, colors: theme::Palette) -> Div {
                 .text_color(rgb(colors.dim))
                 .child(count.to_string()),
         )
+}
+
+/// A line below a title or instead of rows.
+fn hint(text: impl Into<SharedString>, colors: theme::Palette) -> Div {
+    div()
+        .px(px(12.))
+        .pb(px(4.))
+        .text_size(px(11.))
+        .text_color(rgb(colors.dim))
+        .child(text.into())
 }
 
 impl Workbench {
@@ -57,11 +68,31 @@ impl Workbench {
 
         let term = self.gallery.term(cx);
         view = view.child(
-            div().mx(px(12.)).mb(px(5.)).flex_shrink_0().child(
-                Input::new(&self.gallery.query)
-                    .prefix(icon(icons::SEARCH, 14., colors.dim))
-                    .cleanable(true),
-            ),
+            row()
+                .relative()
+                .mx(px(12.))
+                .mb(px(5.))
+                .gap(px(4.))
+                .flex_shrink_0()
+                .child(
+                    div().flex_1().min_w_0().child(
+                        Input::new(&self.gallery.query)
+                            .prefix(icon(icons::SEARCH, 14., colors.dim))
+                            .cleanable(true),
+                    ),
+                )
+                .child(
+                    tool_button("filter-extensions", "Filter Extensions…", cx)
+                        .child(icon(
+                            self.product_icons.get("filter", icons::filter()),
+                            16.,
+                            colors.sidebar_text,
+                        ))
+                        .on_click(cx.listener(|app, event: &gpui::ClickEvent, w, cx| {
+                            app.filter_menu(event.position(), w, cx)
+                        })),
+                )
+                .children(self.filter_suggestions(cx)),
         );
         if let Some(id) = &self.gallery.installing {
             view = view.child(
@@ -88,8 +119,13 @@ impl Workbench {
                 .child(self.local_extensions(cx));
         }
 
-        if let Some((filter, query)) = ExtensionFilter::parse(&term) {
-            return view.child(self.filtered_extension_list(filter, query, cx));
+        let query = Query::parse(&term);
+        match query.source() {
+            Source::Help => return view.child(self.filter_help(cx)),
+            Source::Local | Source::Recommended => {
+                return view.child(self.filtered_extension_list(&query, cx));
+            }
+            Source::Registry => {}
         }
         let count = self.gallery.results.len();
         let busy = self.gallery.searching;
@@ -119,6 +155,11 @@ impl Workbench {
                     )
                 }),
         );
+        let absent = (!self.gallery.missing.is_empty())
+            .then(|| format!("Not on Open VSX: {}.", self.gallery.missing.join(", ")));
+        for note in query.limits().map(String::from).into_iter().chain(absent) {
+            view = view.child(hint(note, colors));
+        }
         if let Some(error) = &self.gallery.error {
             view = view.child(
                 row()
@@ -329,6 +370,27 @@ impl Workbench {
             .text_size(px(11.))
             .text_color(rgb(colors.dim))
             .child(div().flex_1().min_w_0().truncate().child(label));
+        if let Some(version) = self.newer_version(id).map(String::from)
+            && self.gallery.installing.is_none()
+        {
+            let id = id.to_owned();
+            details = details.child(
+                div()
+                    .id("update-extension")
+                    .flex_shrink_0()
+                    .cursor_pointer()
+                    .text_color(rgb(colors.link))
+                    .hover(|s| s.underline())
+                    .child("Update")
+                    .tooltip(move |w, cx| {
+                        Tooltip::new(format!("Update to v{version}")).build(w, cx)
+                    })
+                    .on_click(cx.listener(move |app, _, w, cx| {
+                        cx.stop_propagation();
+                        app.update_extension(&id, w, cx)
+                    })),
+            );
+        }
         if let Some(package) = package.cloned() {
             let id = id.to_owned();
             let label = if self.explicitly_disabled(&id) {
@@ -417,67 +479,156 @@ impl Workbench {
             }))
     }
 
-    fn filtered_extension_list(
-        &self,
-        filter: ExtensionFilter,
-        query: &str,
-        cx: &mut Context<Self>,
-    ) -> Div {
+    /// The filters that fit the word at the cursor.
+    fn filter_suggestions(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        const ROW: f32 = 22.;
         let colors = theme::palette(cx);
-        if filter == ExtensionFilter::Help {
-            let mut choices = col().px(px(12.)).gap(px(4.)).child(label(filter.label()));
-            for (_, name) in ExtensionFilter::CHOICES {
-                choices = choices.child(
-                    row()
-                        .id(name)
-                        .h(px(26.))
-                        .cursor_pointer()
-                        .hover(|s| s.bg(rgb(colors.hover)))
-                        .child(name)
-                        .on_click(cx.listener(move |app, _, w, cx| {
-                            app.set_extension_query(format!("{name} "), w, cx);
-                        })),
-                );
+        let suggest = self.gallery.suggest.as_ref()?;
+        let count = suggest.items.len();
+        let list = uniform_list(
+            "extension-filters",
+            count,
+            cx.processor(move |app, range: std::ops::Range<usize>, _, cx| {
+                let Some(suggest) = &app.gallery.suggest else {
+                    return vec![];
+                };
+                range
+                    .filter_map(|ix| {
+                        let name = suggest.items.get(ix)?.trim_end().to_owned();
+                        let press = cx.listener(move |app, _, w: &mut Window, cx| {
+                            // The search field keeps the focus.
+                            w.prevent_default();
+                            cx.stop_propagation();
+                            app.accept_filter(Some(ix), w, cx);
+                        });
+                        Some(
+                            row()
+                                .id(ix)
+                                .h(px(ROW))
+                                .px(px(8.))
+                                .w_full()
+                                .cursor_pointer()
+                                .hover(|s| s.bg(rgb(colors.hover)))
+                                .when(ix == suggest.selected, |s| s.bg(rgb(colors.selected)))
+                                .child(div().truncate().child(name))
+                                .on_mouse_down(MouseButton::Left, press),
+                        )
+                    })
+                    .collect()
+            }),
+        )
+        .track_scroll(&suggest.scroll)
+        .size_full();
+        let list = div()
+            .absolute()
+            .top(px(30.))
+            .left_0()
+            .right_0()
+            .h(px(count.min(suggest::ROWS) as f32 * ROW + 2.))
+            .occlude()
+            .bg(rgb(colors.picker))
+            .border_1()
+            .border_color(rgb(colors.border))
+            .shadow_md()
+            .child(list);
+        Some(gpui::deferred(list).with_priority(1))
+    }
+
+    /// Every filter, while the text names none of them yet.
+    fn filter_help(&self, cx: &mut Context<Self>) -> Div {
+        let colors = theme::palette(cx);
+        let mut choices = col().px(px(12.)).gap(px(1.)).child(label("FILTERS"));
+        for (name, title) in [
+            ("@installed", "In this workspace or profile"),
+            ("@updates", "With a newer version, or updated lately"),
+            ("@enabled", "Loaded now"),
+            ("@disabled", "Disabled or blocked"),
+            ("@builtin", "Part of the editor"),
+            ("@recommended", "Suggested by this workspace"),
+            ("@popular", "Most downloads on Open VSX"),
+            ("@recentlyPublished", "Newest on Open VSX"),
+        ] {
+            choices = choices.child(
+                row()
+                    .id(name)
+                    .h(px(24.))
+                    .gap(px(8.))
+                    .cursor_pointer()
+                    .hover(|s| s.bg(rgb(colors.hover)))
+                    .child(div().flex_shrink_0().child(name))
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(px(11.))
+                            .text_color(rgb(colors.dim))
+                            .child(title),
+                    )
+                    .on_click(cx.listener(move |app, _, w, cx| {
+                        app.set_extension_query(format!("{name} "), w, cx);
+                    })),
+            );
+        }
+        choices.child(
+            div()
+                .pt(px(6.))
+                .text_size(px(11.))
+                .text_color(rgb(colors.dim))
+                .child("Press Ctrl+Space for all filters. Nothing is sent before a filter is complete."),
+        )
+    }
+
+    fn update_check(&self, cx: &mut Context<Self>) -> Div {
+        let colors = theme::palette(cx);
+        let updates = &self.gallery.updates;
+        if updates.checking {
+            return hint("Checking for updates…", colors);
+        }
+        let link = div()
+            .id("check-extension-updates")
+            .px(px(12.))
+            .pb(px(6.))
+            .cursor_pointer()
+            .text_color(rgb(colors.link))
+            .hover(|s| s.underline())
+            .child("Check for Updates")
+            .tooltip(|w, cx| {
+                Tooltip::new("Send the IDs of installed extensions to Open VSX").build(w, cx)
+            })
+            .on_click(cx.listener(|app, _, w, cx| app.command(&Cmd(updates::CHECK), w, cx)));
+        col()
+            .when(!updates.checked, |s| {
+                s.child(hint("Not checked since the window opened.", colors))
+            })
+            .child(link)
+    }
+
+    fn filtered_extension_list(&self, query: &Query, cx: &mut Context<Self>) -> Div {
+        let colors = theme::palette(cx);
+        let recommended = query.source() == Source::Recommended;
+        let mut list = col();
+        for (title, ids) in self.extension_sections(query) {
+            list = list.child(section(title, ids.len(), colors));
+            if recommended && !self.trust.trusted {
+                return list.child(self.restricted_panel("Workspace recommendations", cx));
             }
-            return choices.child(
-                div()
-                    .text_color(rgb(colors.dim))
-                    .child("Use @id:publisher.name to search Open VSX."),
-            );
-        }
-        let ids = self.filtered_extensions(filter, query);
-        let mut list = col().child(section(filter.label(), ids.len(), colors));
-        if filter == ExtensionFilter::Recommended && !self.trust.trusted {
-            return list.child(self.restricted_panel("Workspace recommendations", cx));
-        }
-        if ids.is_empty() {
-            return list.child(
-                div()
-                    .px(px(12.))
-                    .text_color(rgb(colors.dim))
-                    .child("No matching extensions."),
-            );
-        }
-        if filter == ExtensionFilter::Recommended {
-            list = list.child(
-                div()
-                    .px(px(12.))
-                    .pb(px(4.))
-                    .text_size(px(11.))
-                    .text_color(rgb(colors.dim))
-                    .child("Select an ID or press Enter to look it up on Open VSX."),
-            );
-            for id in ids {
-                list = list.child(self.recommendation_row(id, cx));
+            if title == "AVAILABLE UPDATES" {
+                list = list.child(self.update_check(cx));
+            } else if ids.is_empty() {
+                list = list.child(hint("No matching extensions.", colors));
+            } else if recommended {
+                let text = "Select an ID or press Enter to look it up on Open VSX.";
+                list = list.child(hint(text, colors));
+            } else if query.has(Filter::Unsupported) {
+                let text = "Extensions don't run while a workspace isn't trusted.";
+                list = list.child(hint(text, colors));
             }
-        } else {
             for id in ids {
-                list = list.child(self.local_extension_row(
-                    id,
-                    self.local_info(id),
-                    self.installed_package(id),
-                    cx,
-                ));
+                list = list.child(if recommended {
+                    self.recommendation_row(id, cx)
+                } else {
+                    let package = self.installed_package(id);
+                    self.local_extension_row(id, self.local_info(id), package, cx)
+                });
             }
         }
         col().flex_1().min_h_0().child(

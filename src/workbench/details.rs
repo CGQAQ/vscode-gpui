@@ -216,7 +216,7 @@ impl Workbench {
             id: id.to_owned(),
             display_name: loaded.map_or_else(|| id.to_owned(), |ext| ext.name.clone()),
             version: loaded.map(|ext| ext.version.clone()).unwrap_or_default(),
-            description: String::new(),
+            description: loaded.map_or_else(String::new, |ext| ext.description.clone()),
             downloads: 0,
         };
         self.open_preview(item, true, false, window, cx);
@@ -266,6 +266,12 @@ impl Workbench {
             self.installed
                 .iter()
                 .chain(&self.extension_paths)
+                .chain(
+                    self.gallery
+                        .builtins
+                        .iter()
+                        .filter_map(|ext| ext.path.as_ref()),
+                )
                 .cloned()
                 .collect::<Vec<_>>()
         });

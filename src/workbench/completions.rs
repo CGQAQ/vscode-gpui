@@ -22,7 +22,7 @@ mod memory;
 mod model;
 mod place;
 mod quick;
-mod score;
+pub(super) mod score;
 mod snippets;
 mod store;
 

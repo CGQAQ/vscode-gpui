@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.374.0
+
+The search field of the Extensions view now understands the filters of VS Code. Type `@` to see them, and take one with Enter, Tab or a click. `@installed`, `@enabled`, `@disabled`, `@builtin`, `@outdated` and `@updates` list extensions on your computer. `@popular`, `@recentlyPublished`, `@category:`, `@tag:`, `@ext:`, `@id:` and `@sort:` search Open VSX. You can combine filters and add words. The new [guide to extensions](docs/extensions.md) lists all of them.
+
+A filter button next to the field has the same choices in a menu, and new commands such as **Extensions: Show Popular Extensions** and **Extensions: Sort by Rating** fill them in. Extensions can run these commands too.
+
+**Extensions: Check for Extension Updates** looks for newer versions without downloading anything. The icon in the activity bar then shows how many there are, and each extension in the list has an **Update** link. The review before an update is the same as before.
+
+The list of built-in extensions is new. Select one to see what it does.
+
+Nothing is sent to Open VSX while a filter is incomplete. An unknown category or order shows the list of filters instead of a search.
+
 ## 0.373.0
 
 You can now arrange the window. Run **View: Customize Layout…**, or click its new button in the title bar. The list shows or hides each part and chooses its place, and stays open so that you see each change at once. **Restore Defaults** goes back to the usual places. The [guide to the window](docs/window.md#arrange-the-window) has the details.

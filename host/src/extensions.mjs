@@ -211,7 +211,9 @@ async function loadExtension(root, language) {
     isBuiltin: false, isUserBuiltin: false, isUnderDevelopment: false, targetPlatform: 'undefined',
   };
   const welcome = welcomeContents(many(contributes.viewsWelcome), label, manifest.enabledApiProposals);
-  return { description, label, views, containers, welcome, viewActions, customEditors, events: [...events], info: { id, name: label(manifest.displayName) || name, version, commands } };
+  return { description, label, views, containers, welcome, viewActions, customEditors, events: [...events],
+    info: { id, name: label(manifest.displayName) || name, version, description: label(manifest.description) || '',
+      categories: many(manifest.categories).filter(name => typeof name === 'string'), commands } };
 }
 
 /** The picture of a container or a view: a codicon or a file of the extension. */
@@ -602,6 +604,8 @@ export async function setup(workspace, roots, report) {
     // Only user extensions participate in install validation and the session list.
     inactive,
     info: extensions.filter(entry => !entry.description.isBuiltin).map(entry => entry.info),
+    builtins: extensions.filter(entry => entry.description.isBuiltin)
+      .map(entry => ({ ...entry.info, commands: [], path: entry.description.extensionLocation.fsPath })),
     builtinCommands: extensions.filter(entry => entry.description.isBuiltin).flatMap(entry => entry.info.commands),
     customEditors: extensions.flatMap(entry => entry.customEditors),
     views, containers: [...containers.values()].filter(container => container.location !== 'panel')

@@ -101,7 +101,7 @@ impl Workbench {
         .detach();
     }
 
-    fn install_package(
+    pub(super) fn install_package(
         &mut self,
         label: String,
         selection: Option<(installed::plan::VersionTarget, String)>,

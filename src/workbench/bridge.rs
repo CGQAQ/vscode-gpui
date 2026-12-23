@@ -91,7 +91,8 @@ impl Workbench {
             typescript: enabled("codeGPUI.typescript.enabled", "CODE_GPUI_TYPESCRIPT_PROBE"),
             json: enabled("codeGPUI.json.enabled", "CODE_GPUI_JSON_PROBE"),
             css: enabled("codeGPUI.css.enabled", "CODE_GPUI_CSS_PROBE")
-                || enabled("codeGPUI.css.enabled", "CODE_GPUI_EMMET_PROBE"),
+                || enabled("codeGPUI.css.enabled", "CODE_GPUI_EMMET_PROBE")
+                || enabled("codeGPUI.css.enabled", "CODE_GPUI_EXTENSION_FILTERS_PROBE"),
             emmet: enabled("codeGPUI.emmet.enabled", "CODE_GPUI_EMMET_PROBE"),
             markdown: enabled("codeGPUI.markdown.enabled", "CODE_GPUI_MARKDOWN_PROBE")
                 || enabled(
@@ -337,6 +338,7 @@ impl Workbench {
         self.extension_runtime.clear();
         self.builtin_commands.clear();
         self.gallery.inactive.clear();
+        self.gallery.builtins.clear();
         self.modes.clear();
         self.comment_syntax.clear();
         self.bracket_pairs.clear();
@@ -768,6 +770,7 @@ impl Workbench {
                 rules,
                 icons,
                 extensions,
+                builtins,
                 builtin_commands,
                 preferences,
                 inactive,
@@ -780,6 +783,8 @@ impl Workbench {
                     host.publish_roots(&extensions);
                 }
                 self.gallery.inactive = inactive;
+                self.gallery.builtins = builtins;
+                self.note_updated_extensions();
                 self.refresh_file_icons(cx);
                 self.register_icons(icons, cx);
                 self.modes = languages;
