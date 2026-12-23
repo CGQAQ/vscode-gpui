@@ -36,6 +36,7 @@ test('settings of the Source Control view have the defaults of VS Code', async t
     'repositories.sortOrder': 'discovery time', 'repositories.visible': 10,
     'graph.pageOnScroll': true, 'graph.pageSize': 50, 'graph.badges': 'filter',
     'graph.showIncomingChanges': true, 'graph.showOutgoingChanges': true,
+    'workingSets.enabled': false, 'workingSets.default': 'current',
   };
   const p = project(t);
   writeFileSync(join(p.dir, 'names.json'), JSON.stringify(Object.keys(expected)));

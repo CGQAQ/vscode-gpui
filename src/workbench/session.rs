@@ -11,7 +11,9 @@ use std::{
 };
 
 mod migration;
+mod working_sets;
 pub(super) use migration::SessionMove;
+pub(super) use working_sets::WorkingSets;
 
 const LIMIT: u64 = 256 * 1024 * 1024;
 
@@ -57,6 +59,38 @@ struct Entry {
     pinned: bool,
     #[serde(default)]
     preview: bool,
+}
+
+/// The groups of editors, without anything else of the window.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+struct Editors {
+    panes: Vec<Vec<Entry>>,
+    recent_editors: Vec<Vec<usize>>,
+    recent_groups: Vec<usize>,
+    empty_groups: Vec<usize>,
+    locked_groups: Vec<usize>,
+    maximized: bool,
+    layout: Option<groups::Layout>,
+    focused: usize,
+    split: f32,
+    stacked: bool,
+}
+
+impl Snapshot {
+    fn editors(&self) -> Editors {
+        Editors {
+            panes: self.panes.clone(),
+            recent_editors: self.recent_editors.clone(),
+            recent_groups: self.recent_groups.clone(),
+            empty_groups: self.empty_groups.clone(),
+            locked_groups: self.locked_groups.clone(),
+            maximized: self.maximized,
+            layout: self.layout.clone(),
+            focused: self.focused,
+            split: self.split,
+            stacked: self.stacked,
+        }
+    }
 }
 
 // Store the JSON as text to distinguish setState(null) from no state and
@@ -154,6 +188,8 @@ struct Snapshot {
     output: output::Memory,
     #[serde(default)]
     graph: source_control::graph::Memory,
+    #[serde(default, skip_serializing_if = "WorkingSets::is_empty")]
+    working_sets: WorkingSets,
     sidebar: bool,
     primary_width: f32,
     #[serde(default)]
@@ -592,6 +628,7 @@ impl Workbench {
             repository_order: self.repositories.order,
             output: self.output_memory(),
             graph: self.graph.memory.clone(),
+            working_sets: self.working_sets.clone(),
             sidebar: self.zen.before.map_or(self.sidebar_visible, |s| s.sidebar),
             primary_width: self.sidebar_width,
             centered: centered::Mode {
@@ -676,6 +713,7 @@ impl Workbench {
     }
 
     fn restore_session(&mut self, state: Snapshot, w: &mut Window, cx: &mut Context<Self>) {
+        let editors = state.editors();
         self.pending_webviews = bounded_panels(state.webviews.into_iter());
         self.wrap = state.wrap;
         self.debug.restore_watches(state.watches);
@@ -699,6 +737,7 @@ impl Workbench {
         self.changes.recall(state.changes);
         self.repositories.order = state.repository_order;
         self.graph.memory = state.graph;
+        self.working_sets = state.working_sets;
         self.fill_message(w, cx);
         self.recall_problems(state.problems, w, cx);
         self.recall_output(state.output, w, cx);
@@ -721,6 +760,21 @@ impl Workbench {
             self.bottom_visible =
                 panel != Bottom::Terminal || !matches!(hides, Some("whenEmpty" | "always"));
         }
+        self.restore_editors(editors, vec![], w, cx);
+        self.panel_placement.maximized = maximized;
+        if self.panel_maximized() {
+            self.focus_editor(w, cx);
+        }
+    }
+
+    /// Tabs that stayed open and are in no group yet take their place too.
+    fn restore_editors(
+        &mut self,
+        state: Editors,
+        kept: Vec<usize>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         // Older snapshots stored one divider. Build the full grid first so
         // files reopen in their original columns, including after empty ones.
         let count = state.panes.len();
@@ -736,6 +790,15 @@ impl Workbench {
                 layout
             });
         self.groups.apply_layout(layout, state.stacked);
+        let (mut known, others): (Vec<_>, Vec<_>) = kept.into_iter().partition(|&ix| {
+            let path = self.tabs[ix].path();
+            path.is_some()
+                && state
+                    .panes
+                    .iter()
+                    .flatten()
+                    .any(|e| e.path.as_deref() == path)
+        });
         let mut group_ids = vec![None; count];
         let mut models = BTreeMap::<(usize, usize), usize>::new();
         let mut panes = Vec::with_capacity(count);
@@ -746,7 +809,14 @@ impl Workbench {
             let mut linked = std::collections::HashSet::new();
             let mut selected = None;
             for (slot, entry) in pane.into_iter().enumerate() {
-                let (ix, model) = if entry.search {
+                let here = known.iter().position(|&ix| {
+                    entry.linked.is_none() && self.tabs[ix].path() == entry.path.as_deref()
+                });
+                let (ix, model) = if let Some(here) = here {
+                    let ix = known.remove(here);
+                    models.insert((group, slot), ix);
+                    (ix, ix)
+                } else if entry.search {
                     let Some(path) = entry.path.as_deref() else {
                         continue;
                     };
@@ -822,6 +892,12 @@ impl Workbench {
                     selected = Some(ix);
                 }
             }
+            if group == state.focused.min(count - 1) {
+                for &ix in &others {
+                    self.groups.restore_tab(group, ix);
+                    tabs.push(Some(ix));
+                }
+            }
             let first = tabs.iter().copied().flatten().next();
             if first.is_none() && !state.empty_groups.contains(&group) {
                 continue;
@@ -873,10 +949,6 @@ impl Workbench {
         }
         self.groups
             .set_maximized(state.maximized && self.groups.len() == count);
-        self.panel_placement.maximized = maximized;
-        if self.panel_maximized() {
-            self.focus_editor(w, cx);
-        }
         if self.detached.restoring.is_some() {
             self.restore_detached(w, cx);
         }
@@ -1772,6 +1844,7 @@ mod tests {
             repository_order: None,
             output: Default::default(),
             graph: Default::default(),
+            working_sets: Default::default(),
             sidebar: true,
             primary_width: 280.,
             centered: Default::default(),

@@ -2533,6 +2533,7 @@ impl Render for Workbench {
         self.sync_repositories(window, cx);
         self.sync_changes(cx);
         self.sync_graph(cx);
+        self.sync_working_sets(window, cx);
         self.sync_timeline(cx);
         self.sync_test_filter(cx);
         self.sync_timeline_context(window);

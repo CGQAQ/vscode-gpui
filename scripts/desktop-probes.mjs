@@ -191,6 +191,8 @@ export const probes = [
     'Verified repositories of several folders, their order, number and changes, and the one that follows the editor or stays.'],
   ['git', 'SCM_GRAPH', 'smoke/scm_graph.rs',
     'Verified the graph of commits with its lines, badges, files and keys, the names it starts from, and its pages.'],
+  ['git', 'WORKING_SETS', 'smoke/working_sets.rs',
+    'Verified editors that each branch remembers, new and empty branches, and unsaved editors that stay open.'],
   ['git', 'SCM_HISTORY', 'smoke.rs',
     'Verified SCM history, a virtual diff, artifact commands and provider removal.'],
   ['git', 'TIMELINE', 'smoke.rs',

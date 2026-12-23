@@ -948,6 +948,12 @@ impl Groups {
         self.apply_layout(Layout::Leaf, self.root_stacked());
     }
 
+    /// Take every tab out of its group, to place all of them anew.
+    pub(super) fn clear(&mut self) -> Vec<usize> {
+        self.merge();
+        std::mem::take(&mut self.panes[0]).indices
+    }
+
     pub(super) fn snapshot(&self) -> Value {
         Value::Array(
             (0..self.len())

@@ -186,6 +186,21 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
             "Show a row in the graph for commits that the remote branch lacks.",
             json!(true),
         ),
+        row(
+            "workingSets.enabled",
+            "Working Sets: Enabled",
+            "Remember the open editors of each branch, and open them again when you switch back to it.",
+            json!(false),
+        ),
+        choices(
+            "workingSets.default",
+            "Working Sets: Default",
+            "What is open on a branch that has no editors of its own yet.",
+            &[
+                ("current", "The editors that are open already."),
+                ("empty", "Nothing."),
+            ],
+        ),
         Preference {
             key: "terminal.sourceControlRepositoriesKind".into(),
             title: "Terminal · Source Control Repositories Kind".into(),
@@ -207,7 +222,7 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
 #[test]
 fn rows_accept_their_own_defaults() {
     let rows = preferences().collect::<Vec<_>>();
-    assert_eq!(rows.len(), 19);
+    assert_eq!(rows.len(), 21);
     for row in rows {
         let fits = row.choices.is_empty() || row.choices.contains(&row.default);
         assert!(fits, "{}", row.key);

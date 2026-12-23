@@ -69,7 +69,8 @@ impl Workbench {
             loop {
                 cx.background_executor().timer(Duration::from_secs(4)).await;
                 let result = this.update(cx, |app, cx| {
-                    if app.side_visible(Sidebar::Git)
+                    // A branch that remembers its editors matters elsewhere too.
+                    if (app.side_visible(Sidebar::Git) || app.keeps_working_sets())
                         && app.git_update.is_none()
                         && !app.git_commit.running
                         && app.git_task.is_none()

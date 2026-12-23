@@ -222,6 +222,17 @@ fn blob(mode: &[u8], oid: &[u8]) -> Result<Option<Blob>> {
 }
 
 impl Repository {
+    /// The branch as Git names it, or the commit without one.
+    pub fn checked_out(&self) -> Option<String> {
+        if self.branch.is_empty() {
+            None
+        } else if self.detached {
+            Some(self.head.clone())
+        } else {
+            Some(format!("refs/heads/{}", self.branch))
+        }
+    }
+
     // Never reuse discover()'s parent checkout fallback here. The Git API
     // must not reveal paths outside an explicitly trusted workspace root.
     pub(super) fn extension_snapshot(root: &Path) -> Option<serde_json::Value> {

@@ -1,5 +1,11 @@
 # Milestones
 
+## 0.408.0
+
+Each branch can remember its open editors. Turn on `scm.workingSets.enabled`, and switching to another branch opens what you had there, in the same groups. It works for every switch, also in a terminal.
+
+A branch without editors of its own keeps what is open, or starts empty with `scm.workingSets.default`. Editors with unsaved changes always stay open. The [guide to the editors of a branch](docs/branch-editors.md) tells more.
+
 ## 0.407.0
 
 Source Control shows the commits of a Git repository as a graph below the changes. Colored lines lead from each commit to the ones it comes from, and badges name the current branch, its remote branch and the usual one. Two more rows stand for commits that you haven't pulled or pushed.

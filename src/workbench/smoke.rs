@@ -350,6 +350,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = repositories_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_WORKING_SETS_PROBE").is_some() {
+        let launch = working_sets::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_SCM_GRAPH_PROBE").is_some() {
         let launch = scm_graph::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1656,6 +1660,8 @@ mod views_welcome_probe;
 mod whitespace_probe;
 #[path = "smoke/window_options.rs"]
 mod window_options_probe;
+#[path = "smoke/working_sets.rs"]
+mod working_sets;
 #[path = "smoke/zen.rs"]
 mod zen_probe;
 
@@ -2207,6 +2213,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_REPOSITORIES_PROBE").is_some() {
         repositories_probe::exercise(handle, &view, cx, &root, draw, key, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_WORKING_SETS_PROBE").is_some() {
+        working_sets::exercise(handle, &view, cx, &root, draw).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_SCM_GRAPH_PROBE").is_some() {
