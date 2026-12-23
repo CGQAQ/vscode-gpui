@@ -165,7 +165,7 @@ pub(in crate::workbench) struct Keys {
     navigation: Vec<(&'static str, bool)>,
     diff: bool,
     snippet: bool,
-    suggest: bool,
+    suggest: completions::keys::Context,
     explorer: bool,
     sidebar: bool,
     centered: bool,
@@ -235,7 +235,7 @@ impl Keys {
                 .collect(),
             diff: wb.diff_uri().is_some(),
             snippet: doc.is_some_and(|d| d.snippet.is_some()),
-            suggest: wb.completion.menu().is_some(),
+            suggest: wb.suggest_context(cx),
             explorer: wb.explorer.focus.is_focused(window),
             sidebar: wb.sidebar_visible,
             centered: wb.centered.enabled,
@@ -266,7 +266,7 @@ impl Keys {
         if let Some((_, can)) = self.navigation.iter().find(|(name, _)| *name == key) {
             return Some(if *can { "true" } else { "false" });
         }
-        if let Some(value) = self.quick.get(key) {
+        if let Some(value) = self.quick.get(key).or_else(|| self.suggest.get(key)) {
             return Some(value);
         }
         let yes = match key {
@@ -297,7 +297,6 @@ impl Keys {
             "resourceExtname" => return Some(self.extension.as_deref().unwrap_or("")),
             "resourceScheme" => return Some(self.scheme.as_deref().unwrap_or("")),
             "inSnippetMode" => self.snippet,
-            "suggestWidgetVisible" => self.suggest,
             "explorerViewletFocus" | "filesExplorerFocus" => self.explorer,
             "sideBarVisible" => self.sidebar,
             "isCenteredLayout" => self.centered,
@@ -428,6 +427,22 @@ impl Bindings {
         })
     }
 
+    /// Whether a rule removes a key from this command only.
+    pub(super) fn takes_away(
+        &self,
+        ctx: &Keys,
+        id: &str,
+        matches: impl Fn(&[KeybindingKeystroke]) -> bool,
+    ) -> bool {
+        self.0.iter().any(|r| {
+            r.remove
+                && canonical(&r.shortcut.binding.id) == canonical(id)
+                && r.shortcut.strokes.len() == 1
+                && matches(&r.shortcut.strokes)
+                && r.applies(ctx)
+        })
+    }
+
     pub(super) fn blocked(
         &self,
         ctx: &Keys,
@@ -508,7 +523,6 @@ pub(in crate::workbench) fn alias(id: &str) -> Option<&'static str> {
         "editor.action.triggerSuggest" => "complete",
         "editor.action.inlineSuggest.trigger" => "inline.trigger",
         "editor.action.triggerParameterHints" => "signature",
-        "editor.action.insertSnippet" => "insertSnippet",
         "editor.action.pasteAs" => "pasteAs",
         "editor.action.pasteAsText" => "pasteAsText",
         "editor.action.formatDocument" => "format",

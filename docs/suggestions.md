@@ -1,0 +1,88 @@
+# Suggestions
+
+Shortcuts are for Windows unless noted. On macOS use **⌘** for **Ctrl**, except together with Space. The settings below are also in Settings and can differ for each language.
+
+Suggestions come from language extensions, snippets and the words of open files. Save a new file first. A list opens while you type a word or after a character such as `.`, and it gets shorter as you type on. Press **Ctrl+Space** to open it yourself.
+
+You can leave letters out. `cnl` finds `console`, for example.
+
+## Choose a suggestion
+
+| Key | Action |
+| --- | --- |
+| ↓ and ↑ | Select the next or previous one |
+| Page Down and Page Up | Move by a page |
+| Tab or Enter | Insert it |
+| Shift+Tab or Shift+Enter | Insert it and replace the rest of the word, or keep the rest if replacing is your usual choice |
+| Ctrl+Space | Show or hide details |
+| Ctrl+Alt+Space | Move the keys to the details, and back |
+| Ctrl+/ | Explain why a suggestion is where it is |
+| Escape | Close the list |
+
+Some characters insert the selected suggestion too, such as `(` after a function. The extension chooses them. Turn this off with `editor.acceptSuggestionOnCommitCharacter`.
+
+If Enter should always start a new line, set `editor.acceptSuggestionOnEnter` to `off`. With `smart`, Enter only inserts a suggestion that changes your text.
+
+A suggestion can add an import elsewhere in the file. **Ctrl+Z** takes back both.
+
+## Read the details
+
+The panel next to the list shows the type and the documentation of the selected suggestion. It stays open for the next lists until you close it. You can scroll it, select text in it and copy that with **Ctrl+C**.
+
+Drag an edge of the list or the panel to change its size. The size of the list is kept for all windows. Double-click an edge to reset it, or run **Reset Suggest Widget Size**.
+
+## Complete with Tab
+
+Set `editor.tabCompletion` to `on` to insert the best suggestion with **Tab**, without any list. Press **Tab** again for the next one and **Shift+Tab** for the one before.
+
+With `onlySnippets`, Tab expands the name of a snippet in front of the cursor.
+
+## See suggestions as grey text
+
+Set `editor.quickSuggestions` to `inline` to see only the best suggestion, as grey text at the cursor. **Tab** inserts it and **Ctrl+→** its next word. **Alt+]** and **Alt+[** go through the others.
+
+With `editor.suggest.preview`, the list stays and the selected suggestion is also shown this way.
+
+Grey text needs one cursor at the end of a line that does not wrap. It continues what you typed, so it does not appear if other letters have to change.
+
+## Settings
+
+Choose when suggestions come:
+
+| Setting | Effect |
+| --- | --- |
+| `editor.quickSuggestions` | Show them while you type: `on`, `inline`, `off`, or `offWhenInlineCompletions` if an extension shows grey text. One value for everything, or one each for `other`, `comments` and `strings`. Comments and strings start as `off` |
+| `editor.quickSuggestionsDelay` | Wait this many milliseconds after a key |
+| `editor.suggestOnTriggerCharacters` | Set to `false` to show none after a dot |
+| `editor.wordBasedSuggestions` | Take words from the `currentDocument`, from `matchingDocuments` in the same language, from `allDocuments`, or `off` |
+| `editor.inlineSuggest.suppressSuggestions` | Keep the list closed while an extension shows grey text |
+| `editor.suggest.snippetsPreventQuickSuggestions` | Keep the list closed while you fill in a snippet |
+| `editor.suggest.reopenOnDelete` | Open the list again when you delete the text that closed it |
+
+Choose what is in the list and in which order:
+
+| Setting | Effect |
+| --- | --- |
+| `editor.suggestSelection` | Select the best one first, or the one you used last with `recentlyUsed` or `recentlyUsedByPrefix` |
+| `editor.suggest.shareSuggestSelections` | Remember those for all windows |
+| `editor.suggest.selectionMode` | Select nothing in a list that opened by itself: `never`, `whenTriggerCharacter` or `whenQuickSuggestion` |
+| `editor.snippetSuggestions` | Put snippets at the `top` or `bottom`, or leave them out with `none` |
+| `editor.suggest.localityBonus` | Prefer words close to the cursor |
+| `editor.suggest.filterGraceful`, `editor.suggest.matchOnWordStartOnly` | Accept small typos, and start a match only at the start of a word |
+| `editor.suggest.showWords`, `editor.suggest.showKeywords` and others | Set to `false` to leave out one kind. `editor.suggest.showDeprecated` leaves out what should not be used any more |
+
+Choose how the list looks:
+
+| Setting | Effect |
+| --- | --- |
+| `editor.suggestFontSize`, `editor.suggestLineHeight` | Size of its text and rows. With zero they are those of the editor |
+| `editor.suggest.showStatusBar` | Show a bar with keys below the list |
+| `editor.suggest.showInlineDetails` | Set to `false` to keep types out of the list |
+| `editor.suggest.fitWidthToDetails` | Make the list as wide as its texts need |
+| `editor.suggest.showIcons` | Set to `false` to hide the icons |
+
+`editor.suggest.insertMode` decides whether Tab keeps the rest of the word, `insert`, or takes it away, `replace`.
+
+## Use other keys
+
+Search for `suggest` in Keyboard Shortcuts to give these keys to other commands. In a `when` clause, `suggestWidgetVisible` is true while a list is open. `suggestWidgetHasFocusedSuggestion`, `suggestWidgetDetailsVisible`, `hasOtherSuggestions` and `hasSnippetCompletions` work too.

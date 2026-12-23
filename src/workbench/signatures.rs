@@ -64,6 +64,11 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Without this setting only a command opens the hints.
+        let typed = typed.filter(|_| {
+            self.signature_editor(window, cx)
+                .is_some_and(|doc| self.suggest_flag(doc, "editor.parameterHints.enabled", true))
+        });
         // Keep the opening character across a burst of typing. The next
         // argument may already be present before the first provider runs.
         let hints = &mut self.signatures;
@@ -182,12 +187,20 @@ impl Workbench {
     }
 
     pub(super) fn cycle_signature(&mut self, forward: bool, cx: &mut Context<Self>) -> bool {
+        let around = match self.tabs.get(self.active) {
+            Some(Tab::Doc(doc)) => self.suggest_flag(doc, "editor.parameterHints.cycle", true),
+            _ => true,
+        };
         let Some(hint) = &mut self.signatures.visible else {
             return false;
         };
         let count = hint.help.signatures.len();
         if count < 2 {
             return false;
+        }
+        let last = if forward { count - 1 } else { 0 };
+        if hint.index == last && !around {
+            return self.dismiss_signature(cx);
         }
         hint.index = (hint.index + if forward { 1 } else { count - 1 }) % count;
         cx.notify();

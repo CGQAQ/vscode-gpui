@@ -37,12 +37,12 @@ function validate(template) {
   return markers;
 }
 
-function variables({ path, lineIndex, currentLine, currentWord, cursorIndex = 0, workspace, languageId, comments }) {
+function variables({ path, lineIndex, currentLine, currentWord, cursorIndex = 0, workspace, languageId, comments, clipboard }) {
   const folder = workspace && path && containingFolder(workspace.folders, path);
   const { line: LINE_COMMENT, block = [] } = comments ?? syntax[languageId] ?? {};
   const [BLOCK_COMMENT_START, BLOCK_COMMENT_END] = block;
   return {
-    LINE_COMMENT, BLOCK_COMMENT_START, BLOCK_COMMENT_END,
+    LINE_COMMENT, BLOCK_COMMENT_START, BLOCK_COMMENT_END, CLIPBOARD: clipboard,
     CURSOR_INDEX: String(cursorIndex),
     CURSOR_NUMBER: String(cursorIndex + 1),
     TM_CURRENT_WORD: currentWord,

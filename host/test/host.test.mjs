@@ -69,11 +69,10 @@ test('Language activation, UTF-16, document edits, save, diagnostics, formatting
   h.result(save);
   assert.deepEqual(await h.message(), [doc.text, false]);
   assert.match((await h.next('channelAppend')).text, /saved 3/);
-  h.send({ type: 'complete', version: doc.version, path, position: selection.activePosition });
+  h.send({ type: 'complete', session: 1, version: doc.version, path, position: selection.activePosition });
   const suggestions = await h.next('completions');
   assert.deepEqual(suggestions.items[0], {
-    label: 'example', detail: 'detail', insertText: 'example(arg)',
-    start: { line: 1, character: 0 }, end: { line: 1, character: 1 },
+    id: 1, label: 'example', detail: 'detail', kind: 9, insert: 'example(${1:arg})', snippet: true, start: 0, asked: 1, replace: 4,
   });
   h.send({ type: 'format', path });
   const formatted = await h.next('edit');

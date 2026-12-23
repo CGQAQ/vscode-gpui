@@ -5,6 +5,7 @@
 //   surround  [open, close]  put around a selection
 //   indent    patterns for the lines around a new line
 //   enter     patterns around the caret with the action Enter takes
+//   word      a pattern for one word
 // Native matches the patterns itself so that Enter never waits for the host.
 const actions = ['none', 'indent', 'indentOutdent', 'outdent'];
 const short = (value, limit = 128) => typeof value === 'string' && value.isWellFormed() && value.length <= limit;
@@ -51,6 +52,12 @@ function onEnter(rule) {
   };
 }
 
+// A pattern that matches nothing would find a word everywhere.
+function wordPattern(value) {
+  const word = pattern(value);
+  return word && !new RegExp(...[word].flat()).test('') ? word : undefined;
+}
+
 /** The rules a configuration sets, or undefined when it sets none. */
 export function languageRules(data) {
   const result = {};
@@ -61,5 +68,6 @@ export function languageRules(data) {
   if (short(data?.autoCloseBefore)) result.before = data.autoCloseBefore;
   set('indent', indentation(data?.indentationRules));
   set('enter', list(data?.onEnterRules)?.map(onEnter).filter(Boolean));
+  set('word', wordPattern(data?.wordPattern));
   if (Object.keys(result).length) return result;
 }

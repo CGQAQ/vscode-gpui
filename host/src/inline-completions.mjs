@@ -272,6 +272,9 @@ export function createInlineCompletions({ ext, docs, active, activate, providers
       refresh();
     },
     complete, accept, shown, cancel, refresh,
+    /** Whether suggestions at the cursor can come for a document. */
+    serves: doc => providers(registry, doc).length > 0 &&
+      documentSettings(configuration, { path: doc.path, languageId: doc.languageId }).getValue('editor.inlineSuggest.enabled') !== false,
     dismiss({ session, rejected }) {
       if (current?.event.session === session) cancel(rejected);
     },

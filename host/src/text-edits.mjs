@@ -1,4 +1,3 @@
-import { DEFAULT_WORD_REGEXP, getWordAtText } from 'vs/editor/common/core/wordHelper.js';
 import { PositionOffsetTransformer } from 'vs/editor/common/core/text/positionToOffset.js';
 
 // The upstream transformer clamps invalid coordinates. An extension edit must
@@ -18,8 +17,7 @@ export class EditPositions extends PositionOffsetTransformer {
     const first = active - column + 1;
     const currentLine = this.text.slice(first, first + this.getLineLength(lineNumber));
     return {
-      path, selectedText: this.text.slice(start, end), lineIndex: lineNumber - 1, currentLine,
-      currentWord: getWordAtText(column, DEFAULT_WORD_REGEXP, currentLine, 0)?.word,
+      path, selectedText: this.text.slice(start, end), lineIndex: lineNumber - 1, currentLine, column,
       indent: this.text.slice(start - this.getPosition(start).column + 1, start).match(/^[ \t]*/)[0],
     };
   }

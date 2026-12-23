@@ -299,6 +299,7 @@ impl Workbench {
         }
         self.refresh_file_icons(cx);
         self.cancel_completion(cx);
+        self.completion.forget_host();
         self.refresh_inline(false, window, cx);
         self.signatures = Default::default();
         self.reset_smart_select();
@@ -1028,7 +1029,14 @@ impl Workbench {
                 };
                 self.open_extension_input(picker, initial_value, window, cx);
             }
-            Event::TriggerSuggest => self.complete(window, cx),
+            Event::TriggerSuggest { automatic } => {
+                if automatic {
+                    let id = "editor.action.triggerSuggest";
+                    self.suggest_command(id, &json!({"auto":true}), window, cx);
+                } else {
+                    self.complete(window, cx);
+                }
+            }
             Event::RefreshInlineCompletions { enabled } => self.refresh_inline(enabled, window, cx),
             Event::InlineAction { action } => self.inline_action(action, window, cx),
             Event::InlineCompletions {
@@ -1280,10 +1288,14 @@ impl Workbench {
             Event::SnippetTransformed {session, values, error} => {
                 self.finish_snippet_transform(session, values, error, window, cx);
             }
-            Event::AcceptSuggestion { alternative } => {
-                if let Some(menu) = self.completion.menu().filter(|menu| !menu.snippet_choice) {
-                    self.choose_completion(menu.session, menu.selected, alternative, window, cx);
-                }
+            Event::CompletionsChanged => self.completions_changed(window, cx),
+            Event::CompletionDropped { session } => self.completion_dropped(session, window, cx),
+            Event::CompletionDetails(details) => self.completion_details(details, cx),
+            Event::CompletionCharacters { path, characters } => {
+                self.completion_characters(path, characters);
+            }
+            Event::SnippetPrefixes { path, language_id, prefixes } => {
+                self.snippet_prefixes(path, language_id, prefixes);
             }
             Event::CompletionEdit(edit) => {
                 let id = edit.request_id;

@@ -1,331 +1,341 @@
-import { URI } from 'vs/base/common/uri.js';
+// One suggestion list at a time. The native editor filters it while someone
+// types, asks again with the parts of the list that still hold, and accepts
+// an entry by its number. Extensions keep the data of the entries meanwhile.
+import { setTimeout as delay } from 'node:timers/promises';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
-import { FuzzyScore, fuzzyScore } from 'vs/base/common/filters.js';
-import { compareIgnoreCase } from 'vs/base/common/strings.js';
-import { PositionOffsetTransformer } from 'vs/editor/common/core/text/positionToOffset.js';
-import { absoluteTabstops, expandSnippet } from './snippets.mjs';
+import { fuzzyScore } from 'vs/base/common/filters.js';
+import { CompletionItemInsertTextRule as Rule, CompletionItemKind, CompletionItemTag, CompletionTriggerKind } from 'vs/editor/common/languages.js';
+import { SnippetParser } from 'vs/editor/contrib/snippet/browser/snippetParser.js';
+import { completionEdit } from './completion-edit.mjs';
 import { createCompletionApi } from './completion-api.mjs';
-import { EditPositions } from './text-edits.mjs';
+import { createSuggestionSources, hiddenKinds, inflate, labelOf, lineAt, order, SNIPPETS } from './completion-items.mjs';
 import { documentSettings } from './settings.mjs';
-import { CompletionItemKind, CompletionItemInsertTextRule, CompletionTriggerKind } from 'vs/editor/common/languages.js';
-import { ISuggestDataDtoField as field, ISuggestResultDtoField as list } from 'vs/workbench/api/common/extHost.protocol.js';
+import { suggestionColor } from './suggestion-color.mjs';
 
-const limit = 2000;
+const limit = 10_000;
+// A slower answer about an entry does not hold up its text.
+const patience = 300, slow = Symbol('slow');
 const start = { line: 0, character: 0 };
+const triggerSuggest = 'editor.action.triggerSuggest';
 const equal = (a, b) => a.line === b.line && a.character === b.character;
-const wirePosition = (line, column) => ({ line: line - 1, character: column - 1 });
+const text = (value, length) => typeof value === 'string' && value ? value.slice(0, length).toWellFormed() : undefined;
 
-// Scan only up to the current line. Offsets in the document and the
-// provider's insertion ranges both count UTF-16 code units.
-function leadingText(text, position) {
-  let offset = 0;
-  for (let i = 0; i < position.line; i++) {
-    offset = text.indexOf('\n', offset) + 1;
-    if (!offset) return '';
-  }
-  return text.slice(offset, offset + position.character);
+// The columns of an entry, or nothing if it does not fit its line. Like Code
+// OSS, stop at the end of the line, where some snippets reach further.
+function columns({ item, asked }, line, length) {
+  const { insert = item.range, replace = item.range } = item.range ?? {};
+  if (!labelOf(item) || !insert || !replace) return;
+  const lines = [insert.startLineNumber, insert.endLineNumber, replace.startLineNumber, replace.endLineNumber];
+  if (lines.some(value => value !== line + 1) || insert.startColumn !== replace.startColumn) return;
+  const [first, end, replaceEnd] = [insert.startColumn, insert.endColumn, replace.endColumn].map(column => Math.min(column - 1, length));
+  if (![first, end, replaceEnd].every(Number.isSafeInteger) || first < 0 || first > asked || end < asked || replaceEnd < end) return;
+  return { start: first, end, replace: replaceEnd };
 }
 
-function automaticRequest({ position, triggerCharacter }, text, handles, triggers) {
-  const leading = leadingText(text, position);
-  const invoke = { triggerKind: CompletionTriggerKind.Invoke };
-  if (typeof triggerCharacter !== 'string' || !/^.$/u.test(triggerCharacter) || !leading.endsWith(triggerCharacter)) {
-    return { handles: [], context: invoke };
+function wire(id, entry, { start, end, replace }, canResolve, indent) {
+  const { item, asked, incomplete } = entry, label = labelOf(item);
+  const { detail, description } = typeof item.label === 'object' ? item.label : {};
+  const snippet = !!(item.insertTextRules & Rule.InsertAsSnippet);
+  const insert = String(item.insertText).slice(0, 1024).toWellFormed();
+  // Grey text at the cursor shows what an entry looks like in its line.
+  let plain;
+  if (indent !== undefined) {
+    const { insertText } = item, shown = snippet ? SnippetParser.asInsertText(insertText) : insertText;
+    plain = text(shown.replace(/\r\n|\r|\n/g, '\n' + (item.insertTextRules & Rule.KeepWhitespace ? '' : indent)), 8192);
+    if (plain === insert) plain = undefined;
   }
-  const exact = handles.filter(handle => triggers.get(handle)?.has(triggerCharacter));
-  if (exact.length) {
-    return { handles: exact, context: { triggerKind: CompletionTriggerKind.TriggerCharacter, triggerCharacter } };
-  }
-  // The upstream scorer considers at most 128 UTF-16 units.
-  const word = leading.slice(-128).match(/[$\p{ID_Continue}]+$/u)?.[0];
-  if (!word || !Number.isNaN(Number(word))) return { handles: [], context: invoke };
-  return { handles, context: invoke, leading, word };
+  return {
+    id, label: label.slice(0, 512).toWellFormed(), start, asked, end: end === asked ? undefined : end, replace: replace === end ? undefined : replace,
+    suffix: text(detail, 512), note: text(description, 512), detail: text(item.detail, 1024), kind: item.kind,
+    filter: item.filterText === label ? undefined : text(item.filterText, 1024),
+    insert: item.insertText === label ? undefined : insert, plain,
+    snippet: snippet || undefined, clipboard: snippet && SnippetParser.guessNeedsClipboard(item.insertText) || undefined,
+    color: item.kind === CompletionItemKind.Color ? suggestionColor(label, item) : undefined,
+    commit: item.commitCharacters?.filter(value => [...value].length === 1).join('') || undefined,
+    deprecated: item.tags?.includes(CompletionItemTag.Deprecated) || undefined,
+    preselect: item.preselect === true || undefined, incomplete: incomplete || undefined,
+    edits: !!item.additionalTextEdits || undefined,
+    more: canResolve || !!item.documentation || undefined,
+  };
 }
 
-function matchScore({ range, dto, label }, position, { leading }) {
-  if (range.startLineNumber !== position.line + 1 || range.endLineNumber !== position.line + 1 ||
-      range.startColumn < 1 || range.startColumn > position.character + 1 || range.endColumn < position.character + 1) {
-    return undefined;
-  }
-  // Explicit trigger characters (e.g. the dot in math.) don't form a
-  // word. For quick suggestions, score each provider's own replacement span.
-  if (!leading) return 0;
-  const prefix = leading.slice(range.startColumn - 1).trimStart();
-  // A zero-width insertion can append a suffix to the word already typed.
-  if (!prefix) return FuzzyScore.Default[0];
-  const filter = dto[field.filterText] ?? label;
-  if (typeof filter !== 'string') return undefined;
-  return fuzzyScore(prefix, prefix.toLowerCase(), 0, filter, filter.toLowerCase(), 0)?.[0];
-}
-
-function rank(items) {
-  // Stable ties retain selector priority, registration and provider order.
-  items.sort((a, b) => b.score - a.score || compareIgnoreCase(a.sort, b.sort));
-  if (items.length > limit) items.length = limit;
-}
-
-// Consider whole words, including prefixes like "for-of" that start
-// before the current word. Never replace a suffix of a longer identifier.
-function* snippetSuggestions(snippets, leading, position) {
-  const tail = leading.slice(-256);
-  const word = tail.match(/[$\p{ID_Continue}]+$/u)?.[0] ?? '';
-  if (word.length === tail.length && tail.length < leading.length) return;
-  const starts = [];
-  // Scan code point boundaries once per query. Skip a partial word at
-  // the left edge of the bounded prefix window.
-  for (const { index } of tail.matchAll(/(?<![$\p{ID_Continue}])(?=\S)|(?=[^$\p{ID_Continue}\s])/gu)) {
-    if (index === 0 && leading.length > tail.length) continue;
-    const text = tail.slice(index);
-    if (text.length > word.length) starts.push({ text, lower: text.toLowerCase() });
-  }
-  for (const { name, prefix, description, body, source } of snippets) {
-    if (!prefix) continue;
-    const lower = prefix.toLowerCase();
-    const typed = starts.find(s => lower.startsWith(s.lower))?.text ?? word;
-    const score = typed ? fuzzyScore(typed, typed.toLowerCase(), 0, prefix, lower, 0)?.[0] : 0;
-    if (score === undefined) continue;
-    const column = position.character + 1, line = position.line + 1;
-    yield {
-      contributed: true, label: prefix, detail: (description || name) + ' (' + source + ')', score, sort: prefix,
-      range: { startLineNumber: line, startColumn: column - typed.length, endLineNumber: line, endColumn: column },
-      dto: {
-        [field.kind]: CompletionItemKind.Snippet, [field.insertText]: body,
-        [field.insertTextRules]: CompletionItemInsertTextRule.InsertAsSnippet,
-      },
-    };
-  }
-}
-
-function insertion({ dto, label, range }, positions, path, snippetContext, caret) {
-  const text = dto[field.insertText] ?? label;
-  const rules = dto[field.insertTextRules];
-  if (!(rules & CompletionItemInsertTextRule.InsertAsSnippet)) return { text };
-  if (!positions) return expandSnippet(text);
-  const start = positions.offset(range.startLineNumber, range.startColumn, 'completion');
-  const context = snippetContext(positions, path, start, start, caret);
-  if (rules & CompletionItemInsertTextRule.KeepWhitespace) context.indent = '';
-  return expandSnippet(text, context);
-}
-
-// Validate the whole transaction before handing it to the native editor.
-// Code - OSS's offset transformer ordinarily clamps out-of-bounds positions.
-function transaction(source, { path, position: caret }, item, additional = [], snippetContext) {
-  const positions = new EditPositions(source);
-  const newline = source.includes('\r\n') ? '\r\n' : '\n';
-  const offset = (line, column) => positions.offset(line, column, 'completion');
-  const { range } = item;
-  if (range.startLineNumber !== caret.line + 1 || range.endLineNumber !== caret.line + 1 ||
-      range.startColumn > caret.character + 1 || range.endColumn < caret.character + 1) {
-    throw new Error('Completion range does not contain the cursor');
-  }
-  if (additional.length > limit) throw new Error('Too many completion edits');
-  const primary = { range, ...insertion(item, positions, path, snippetContext, offset(caret.line + 1, caret.character + 1)) };
-  let size = 0;
-  const edits = [primary, ...additional].map(edit => {
-    const { range, text } = edit;
-    if (typeof text !== 'string' || !text.isWellFormed() || text.includes('\0')) {
-      throw new Error('Invalid completion text');
-    }
-    size += text.length;
-    if (size > 16 * 1024 * 1024) throw new Error('Completion edits are too large');
-    return {
-      start: offset(range.startLineNumber, range.startColumn), end: offset(range.endLineNumber, range.endColumn),
-      text: text.replace(/\r\n|\r|\n/g, newline), primary: edit === primary,
-    };
-  }).sort((a, b) => a.start - b.start || a.end - b.end);
-  let text = '', cursor = 0, final, lastInsertion, tabstops;
-  for (const edit of edits) {
-    if (edit.start < cursor || edit.end < edit.start || edit.end === lastInsertion) {
-      throw new Error('Overlapping or invalid completion edits');
-    }
-    text += source.slice(cursor, edit.start);
-    if (edit.primary) tabstops = absoluteTabstops(primary.tabstops, text);
-    text += edit.text;
-    if (edit.primary) final = text.length;
-    if (edit.start === edit.end) lastInsertion = edit.start;
-    cursor = edit.end;
-  }
-  text += source.slice(cursor);
-  if (Buffer.byteLength(text) > 16 * 1024 * 1024) throw new Error('Completion result is too large');
-  const { lineNumber, column } = new PositionOffsetTransformer(text).getPosition(final);
-  return { text, position: wirePosition(lineNumber, column), tabstops };
-}
-
-export function createCompletions({ ext, docs, active, activate, providers, request, send, execute, snippetFiles, snippetContext, configuration }) {
+export function createCompletions({ ext, docs, active, activate, providers, request, send, execute, applyEdits, snippetFiles, snippetContext, configuration, lookup, usesInline }) {
   const features = ext.ExtHostLanguageFeatures;
   const registry = new Map();
   const triggers = new Map();
+  const names = new Map();
   const resolvable = new Set();
-  let current;
+  const settingsOf = doc => {
+    const values = documentSettings(configuration, { path: doc.path, languageId: doc.languageId });
+    return key => values.getValue(key);
+  };
+  const { gather, prefixed } = createSuggestionSources({
+    features, docs, providers, registry, snippetFiles, lookup, usesInline, setting: (doc, key) => settingsOf(doc)(key),
+  });
+  // `current` is the last question. `list` has all entries that can be
+  // accepted, and `kept` those that Tab can still go through afterwards.
+  let current, list, kept, requested, accepting, number = 0;
+  // Which characters were last reported, and for what.
+  let revision = 0, reported = '', planned;
 
-  function fresh(state) {
-    const { path, version, session, position, anchor = position } = state.event;
-    const doc = docs.get(path);
-    return current === state && doc?.version === version && doc.text === state.text &&
-      doc.languageId === state.languageId && (session == null || (path === active() &&
-        equal(position, doc.activePosition ?? doc.anchor ?? start) && equal(anchor, doc.anchor ?? start)));
+  // Typing one of these asks for suggestions. The native editor has to know
+  // them, because a question for every other character would be wasted.
+  function report() {
+    const doc = docs.get(active());
+    if (!doc) return;
+    const key = JSON.stringify([doc.path, doc.languageId, revision]);
+    if (key === reported) return;
+    reported = key;
+    const characters = new Set(providers(registry, doc).flatMap(handle => [...triggers.get(handle) ?? []]));
+    send({ type: 'completionCharacters', path: doc.path, characters: [...characters].filter(value => [...value].length === 1).join('') });
   }
 
-  // The extension host owns both lazy item data and opaque command
-  // arguments for the lifetime of each list, including command execution.
-  function release(state) {
-    if (current === state) current = undefined;
-    state.source.dispose();
-    for (const [handle, id] of state.lists) features.$releaseCompletionItems(handle, id).catch(console.warn);
+  function release(own, lists = own.lists.splice(0)) {
+    if (!lists.length) return;
+    for (const { handle, id } of lists) features.$releaseCompletionItems(handle, id).catch(console.warn);
+  }
+  function discard(own) {
+    if (!own || own.busy) return;
+    own.source.cancel();
+    own.source.dispose();
+    release(own);
   }
 
   function cancel() {
-    const state = current;
-    if (!state) return;
+    current?.source.cancel();
     current = undefined;
-    state.source.cancel();
-    // In-flight operations release in their own finally block.
-    if (state.phase === 'ready') release(state);
+    const old = [list, kept];
+    list = kept = undefined;
+    old.forEach(discard);
+  }
+
+  const newList = (path, languageId) => ({
+    path, languageId, lists: [], entries: new Map(), sources: new Map(), round: 0, source: new CancellationTokenSource(),
+  });
+
+  // Which sources a question goes to and which of the shown entries stay.
+  function question({ trigger, character, reuse, only }, handles, previous) {
+    const context = { triggerKind: CompletionTriggerKind.Invoke };
+    const without = sources => new Map([...previous].filter(([source]) => !sources.has(source)));
+    if (trigger === 'character') {
+      const wanted = new Set(handles.filter(handle => triggers.get(handle)?.has(character)));
+      if (!wanted.size) return;
+      wanted.add(SNIPPETS);
+      if (requested?.size) requested = new Set([...requested, ...wanted]);
+      return { context: { triggerKind: CompletionTriggerKind.TriggerCharacter, triggerCharacter: character }, only: wanted, reuse: without(wanted) };
+    }
+    if (trigger === 'incomplete') {
+      const wanted = new Set([...previous].filter(([, entries]) => entries[0]?.incomplete).map(([source]) => source));
+      return { context: { triggerKind: CompletionTriggerKind.TriggerForIncompleteCompletions }, only: wanted, reuse: without(wanted) };
+    }
+    return { context, only: only === 'requested' ? requested : undefined, reuse: reuse ? previous : new Map() };
+  }
+
+  // Too many suggestions would slow down typing. Keep the best ones for what
+  // was typed so far, and ask again with every further letter.
+  function shorten(entries, line) {
+    if (entries.length <= limit) return entries;
+    const rank = ({ item, asked }) => {
+      const from = (item.range.insert ?? item.range).startColumn - 1;
+      const word = line.slice(from, asked).trimStart(), filter = item.filterText ?? labelOf(item);
+      return word ? fuzzyScore(word, word.toLowerCase(), 0, filter, filter.toLowerCase(), 0)?.[0] ?? -Infinity : 0;
+    };
+    const best = entries.map((entry, index) => [rank(entry), index]).sort(([a, i], [b, j]) => b - a || i - j).slice(0, limit);
+    return best.sort(([, i], [, j]) => i - j).map(([, index]) => Object.assign(entries[index], { incomplete: true }));
   }
 
   async function complete(event) {
-    cancel();
-    const { path, version, position, session } = event;
+    const { path, version, position, session, anchor = position, retrigger = false } = event;
     const doc = docs.get(path);
-    if (!doc || doc.version !== version) return;
-    const state = current = {
-      event, text: doc.text, languageId: doc.languageId, source: new CancellationTokenSource(),
-      phase: 'loading', lists: [], items: [],
-    };
+    const none = () => send({ type: 'completions', session, path, version, none: true, items: [] });
+    if (!doc || doc.version !== version) return none();
+    current?.source.cancel();
+    const own = retrigger && list?.path === path && list.languageId === doc.languageId ? list : newList(path, doc.languageId);
+    if (own !== list) {
+      cancel();
+      list = own;
+    }
+    const state = current = { session, source: new CancellationTokenSource() };
+    const token = state.source.token, line = lineAt(doc.text, position.line);
+    const lists = [];
     try {
-      if (!fresh(state)) return;
-      // Match document opening. Generic providers such as Emmet can still
-      // be registering when a completion is requested on the first line.
+      // Generic providers such as Emmet can still be registering when a
+      // completion is requested on the first line.
       await Promise.all([activate('onLanguage:' + doc.languageId), activate('onLanguage')]);
-      const pos = { lineNumber: position.line + 1, column: position.character + 1 };
-      const items = [];
-      const handles = providers(registry, doc);
-      const query = event.automatic ? automaticRequest(event, doc.text, handles, triggers)
-        : { handles, context: { triggerKind: CompletionTriggerKind.Invoke } };
-      for (const handle of query.handles) {
-        if (!fresh(state)) return;
-        let result;
-        try {
-          result = await features.$provideCompletionItems(handle, URI.file(path), pos, query.context, state.source.token);
-        } catch (error) {
-          if (fresh(state)) console.warn(error);
-          continue;
-        }
-        if (!result) continue;
-        if (typeof result.x === 'number') state.lists.push([handle, result.x]);
-        if (!fresh(state)) return;
-        for (const dto of result[list.completions]) {
-          const label = dto[field.label]?.label ?? dto[field.label];
-          if (typeof label !== 'string') continue;
-          const detail = dto[field.detail] ?? dto[field.label].detail;
-          const ranges = dto[field.range] ?? result[list.defaultRanges];
-          // Both the default word span and explicit inserting/replacing
-          // ranges use the same DTO. Score against the insertion prefix.
-          const { insert, replace } = ranges;
-          if (insert && (!replace || insert.startLineNumber !== pos.lineNumber ||
-              insert.endLineNumber !== pos.lineNumber || replace.startLineNumber !== pos.lineNumber ||
-              replace.endLineNumber !== pos.lineNumber || insert.startColumn !== replace.startColumn ||
-              insert.endColumn < pos.column || replace.endColumn < insert.endColumn)) continue;
-          const item = { handle, dto, label, detail, range: insert ?? ranges, replace };
-          if (event.automatic) {
-            item.score = matchScore(item, position, query);
-            if (item.score === undefined) continue;
-            item.sort = typeof dto[field.sortText] === 'string' ? dto[field.sortText] : label;
-            // Keep strong matches from later providers even on large lists.
-            if (state.items.length === 2 * limit) rank(state.items);
-          }
-          if (session == null) {
-            const { range } = item;
-            items.push({
-              label, detail, insertText: insertion(item).text,
-              start: wirePosition(range.startLineNumber, range.startColumn),
-              end: wirePosition(range.endLineNumber, range.endColumn),
-            });
-          } else state.items.push(item);
-          if (!event.automatic && state.items.length === limit) break;
-        }
-        if (!event.automatic && state.items.length === limit) break;
+      if (current !== state) return;
+      const setting = settingsOf(doc);
+      let entries;
+      if (event.only === 'prefix') {
+        entries = await prefixed(doc, [anchor, position]);
+      } else {
+        const ask = question(event, providers(registry, doc), own.sources);
+        if (!ask) return none();
+        if (!retrigger) requested = ask.only;
+        state.asking = true;
+        entries = await gather(doc, { lineNumber: position.line + 1, column: position.character + 1 }, {
+          ...ask, token, lists, hidden: hiddenKinds(setting), deprecated: setting('editor.suggest.showDeprecated') !== false,
+        });
+        order(entries, setting('editor.snippetSuggestions'));
       }
-      if (!fresh(state)) return;
-      if (session != null && (event.automatic ? query.word : state.items.length < limit)) {
-        const snippets = await snippetFiles(doc.languageId, path);
-        if (!fresh(state)) return;
-        if (snippets.length) {
-          const leading = query.leading ?? leadingText(doc.text, position);
-          for (const item of snippetSuggestions(snippets, leading, position)) {
-            state.items.push(item);
-            if (!event.automatic && state.items.length === limit) break;
-            if (state.items.length === 2 * limit) rank(state.items);
-          }
-        }
+      if (current !== state) return;
+      const round = ++own.round;
+      for (const item of lists.splice(0)) own.lists.push(Object.assign(item, { round }));
+      const items = [], indent = event.plain ? /^[ \t]*/.exec(line)[0].slice(0, position.character) : undefined;
+      own.sources = Map.groupBy(entries, entry => entry.source);
+      for (const entry of shorten(entries.filter(entry => entry.fits ??= columns(entry, position.line, line.length)), line)) {
+        entry.id_ ??= ++number;
+        entry.round = round;
+        own.entries.set(entry.id_, entry);
+        items.push(wire(entry.id_, entry, entry.fits, resolvable.has(entry.source), indent));
       }
-      if (event.automatic) rank(state.items);
-      for (const { label, detail, dto } of state.items) items.push({
-        label: label.slice(0, 512).toWellFormed(),
-        detail: typeof detail === 'string' ? detail.slice(0, 1024).toWellFormed() : undefined,
-        kind: dto[field.kind],
-      });
-      // Match SuggestMemory: preselection breaks ties among the strongest
-      // matches, without moving entries or changing their acceptance indices.
-      const preferred = state.items.findIndex(item =>
-        item.score === state.items[0].score && item.dto[field.preselect] === true);
-      send({ type: 'completions', session, path, version, items, preferred: preferred > 0 ? preferred : undefined });
-      if (state.items.length) state.phase = 'ready';
+      // The previous list can still be on screen for a moment.
+      for (const [id, entry] of own.entries) if (entry.round < round - 1) own.entries.delete(id);
+      const needed = new Set([...own.entries.values()].map(entry => entry.list));
+      const old = own.lists.filter(item => item.round < round - 1 && !needed.has(item));
+      own.lists = own.lists.filter(item => !old.includes(item));
+      release(own, old);
+      own.line = position.line;
+      // What is behind the cursor, to notice text that typing added there.
+      own.suffix = line.length - position.character;
+      send({ type: 'completions', session, path, version, items });
     } finally {
-      if (state.phase !== 'ready') release(state);
+      state.source.dispose();
+      release(own, lists);
     }
   }
 
-  async function accept({ session, index, alternative }) {
-    const state = current;
-    if (!state || session !== state.event.session || state.phase !== 'ready') return;
-    state.phase = 'resolving';
+  function resolve(own, entry) {
+    if (!entry.id || !resolvable.has(entry.source)) return;
+    return entry.resolving ??= features.$resolveCompletionItem(entry.source, entry.id, own.source.token).then(dto => {
+      if (!dto) return;
+      // Only the details can come later. Keep what the resolver leaves out.
+      const { detail, documentation, additionalTextEdits, command } = inflate(dto, entry.item.range);
+      for (const [key, value] of Object.entries({ detail, documentation, additionalTextEdits, command })) {
+        if (value !== undefined) entry.item[key] = value;
+      }
+    }, error => {
+      if (!own.source.token.isCancellationRequested) console.warn(error);
+    });
+  }
+
+  const find = id => [list, kept].find(own => own?.entries.has(id));
+
+  async function details({ session, id }) {
+    const own = find(id), entry = own?.entries.get(id);
+    if (!entry) return;
+    await resolve(own, entry);
+    if (own.source.token.isCancellationRequested) return;
+    const { item, source } = entry, { documentation } = item;
+    send({
+      type: 'completionDetails', session, id, detail: text(item.detail, 64 * 1024), sort: item.sortText, source: names.get(source) ?? source,
+      ...typeof documentation === 'string' ? { text: text(documentation, 1024 * 1024) } : { markdown: text(documentation?.value, 1024 * 1024) },
+    });
+  }
+
+  async function accept({ session, id, version, position, anchor = position, alternative, keep, clipboard }) {
+    const own = find(id), entry = own?.entries.get(id);
+    if (!entry || own.busy) return send({ type: 'completionDropped', session });
+    // The list is closed now. A new question can come before this is done.
+    current?.source.cancel();
+    current = undefined;
+    if (own === list) list = undefined;
+    if (own === kept) kept = undefined;
+    own.busy = true;
+    const turn = own.turn = (own.turn ?? 0) + 1;
+    const { path } = own;
+    const fresh = () => {
+      const doc = docs.get(path);
+      return path === active() && doc?.version === version && doc.languageId === own.languageId &&
+        equal(position, doc.activePosition ?? doc.anchor ?? start) && equal(anchor, doc.anchor ?? start) ? doc : undefined;
+    };
+    const running = accepting = { own, fresh };
+    let later;
     try {
-      if (!fresh(state) || !Number.isInteger(index) || !state.items[index]) return;
-      const item = state.items[index];
-      const { handle, dto } = item;
-      let resolved;
-      if (!item.contributed) {
-        if (!registry.has(handle)) return;
-        if (resolvable.has(handle) && dto.x) {
-          resolved = await features.$resolveCompletionItem(handle, dto.x, state.source.token);
-          if (!fresh(state) || !registry.has(handle)) return;
-        }
-      }
-      const { path, version } = state.event;
-      const edits = resolved?.[field.additionalTextEdits] ?? dto[field.additionalTextEdits];
-      let selected = item;
-      if (item.replace) {
-        const mode = documentSettings(configuration, { path, languageId: state.languageId }).getValue('editor.suggest.insertMode');
-        if ((mode === 'replace') !== (alternative === true)) selected = { ...item, range: item.replace };
-      }
-      const edit = transaction(state.text, state.event, selected, edits, snippetContext);
+      if (!fresh()) return;
+      const resolving = resolve(own, entry);
+      const waits = await Promise.race([resolving, delay(patience, slow, { ref: false })]) === slow;
+      const { item, asked, fits } = entry;
+      const doc = fresh();
+      if (!doc || position.line !== own.line) return;
+      const replace = (settingsOf(doc)('editor.suggest.insertMode') === 'replace') !== (alternative === true);
+      const added = Math.max(0, lineAt(doc.text, position.line).length - position.character - own.suffix);
+      const edit = completionEdit({
+        text: doc.text, path, item, snippetContext, clipboard, asked: { line: position.line, character: asked },
+        selections: [[anchor, position], ...doc.secondary ?? []],
+        before: position.character - fits.start, after: (replace ? fits.replace : fits.end) - asked + added,
+      });
       // The native editor publishes the new text and caret before the ACK.
-      state.phase = 'applying';
-      const reply = await request({ type: 'completionEdit', session, path, version, ...edit }, state.source.token);
-      if (!reply.ok || current !== state) return;
-      current = undefined;
-      const command = resolved?.[field.commandId] ? resolved : dto;
-      const id = command[field.commandId];
-      const ident = command[field.commandIdent];
-      if (id) await execute(id, ident ? [ident] : command[field.commandArguments]);
-    } catch (error) {
-      if (!state.source.token.isCancellationRequested) throw error;
+      running.applying = true;
+      const { command, additionalTextEdits } = item;
+      const { ok } = await request({ type: 'completionEdit', session, path, version, ...edit });
+      if (!ok) return;
+      if (waits && !additionalTextEdits) later = resolving.then(() => own.turn === turn ? addLater(own, item, doc.text) : undefined);
+      if (!command) return;
+      if (command.id === triggerSuggest) send({ type: 'triggerSuggest', automatic: true });
+      else await execute(command.id, command.arguments);
     } finally {
-      release(state);
+      // Keys that were typed meanwhile wait for an answer.
+      if (!running.applying) send({ type: 'completionDropped', session });
+      if (accepting === running) accepting = undefined;
+      own.busy = false;
+      if (keep && !kept) kept = own;
+      else if (later) later.catch(console.warn).finally(() => discard(own));
+      else discard(own);
     }
+  }
+
+  // Imports that a slow extension adds can still go in front of everything
+  // that changed since. Other places may have moved.
+  async function addLater({ path }, { additionalTextEdits: edits }, before) {
+    const doc = docs.get(path);
+    if (!edits?.length || !doc) return;
+    let same = 0;
+    while (same < before.length && before[same] === doc.text[same]) same++;
+    const lines = before.slice(0, same).split('\n');
+    const [last, columns] = [lines.length, lines.at(-1).length + 1];
+    if (edits.some(({ range: { endLineNumber: line, endColumn } }) => line > last || (line === last && endColumn > columns))) return;
+    await applyEdits(path, doc.version, edits);
+  }
+
+  // A provider that comes or goes changes an open list.
+  function changed() {
+    revision++;
+    planned ??= setImmediate(() => {
+      planned = undefined;
+      report();
+    });
+    if (current ? current.asking : list) send({ type: 'completionsChanged' });
   }
 
   return {
-    complete, accept, cancel,
-    execute: createCompletionApi({ features, docs, activate, providers, registry, resolvable, snippetFiles, snippetSuggestions }),
-    dismiss({ session }) { if (current?.event.session === session) cancel(); },
-    invalidate() { if (current && current.phase !== 'applying' && !fresh(current)) cancel(); },
-    register(handle, selector, triggerCharacters, canResolve) {
+    complete, accept, cancel, details,
+    execute: createCompletionApi({ features, docs, activate, gather, resolvable }),
+    dismiss({ session }) { if (!current || current.session <= session) cancel(); },
+    invalidate() {
+      report();
+      // Nobody needs the details for an edit that no longer fits.
+      if (accepting && !accepting.applying && !accepting.fresh()) accepting.own.source.cancel();
+      if (list && (list.path !== active() || docs.get(list.path)?.languageId !== list.languageId)) cancel();
+    },
+    async prefixes({ path }) {
+      const doc = docs.get(path);
+      if (!doc) return;
+      const { languageId } = doc, snippets = await snippetFiles(languageId, path);
+      send({ type: 'snippetPrefixes', path, languageId, prefixes: [...new Set(snippets.map(({ prefix }) => prefix).filter(Boolean))] });
+    },
+    register(handle, selector, triggerCharacters, canResolve, extensionId) {
       registry.set(handle, selector);
       triggers.set(handle, new Set(triggerCharacters));
+      names.set(handle, `${extensionId?.value ?? extensionId}(${triggerCharacters.join('')})`);
       if (canResolve) resolvable.add(handle);
+      changed();
     },
-    unregister(handle) { registry.delete(handle); triggers.delete(handle); resolvable.delete(handle); },
+    unregister(handle) {
+      if (!registry.delete(handle)) return;
+      triggers.delete(handle);
+      names.delete(handle);
+      resolvable.delete(handle);
+      changed();
+    },
   };
 }

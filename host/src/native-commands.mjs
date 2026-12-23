@@ -114,4 +114,9 @@ export const nativeCommands = new Set([
   'workbench.debug.viewlet.action.addFunctionBreakpointAction',
   'workbench.action.debug.pause', 'workbench.action.debug.stepOver', 'workbench.action.debug.stepInto',
   'workbench.action.debug.stepOut',
+  'acceptSelectedSuggestion', 'acceptSelectedSuggestionOnEnter', 'acceptAlternativeSelectedSuggestion', 'hideSuggestWidget',
+  'selectNextSuggestion', 'selectNextPageSuggestion', 'selectLastSuggestion', 'selectPrevSuggestion', 'selectPrevPageSuggestion',
+  'selectFirstSuggestion', 'focusSuggestion', 'focusAndAcceptSuggestion', 'toggleSuggestionDetails', 'toggleExplainMode',
+  'toggleSuggestionFocus', 'suggestWidgetCopy', 'insertBestCompletion', 'insertNextSuggestion', 'insertPrevSuggestion',
+  'insertSnippet', 'editor.action.resetSuggestSize',
 ]);

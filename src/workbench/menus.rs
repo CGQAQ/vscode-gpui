@@ -172,11 +172,23 @@ impl Contributions {
                     && editor.focus_handle(cx).is_focused(window)
                 {
                     wb.selection_input.key(editor.entity_id(), cx);
+                    let held = event.keystroke.modifiers;
+                    wb.completion.erasing = event.keystroke.key == "backspace"
+                        && !(held.control || held.alt || held.platform || held.function);
                 }
                 // Text input (including IME input) breaks an Escape sequence
                 // even though it bypasses command and extension keybindings.
                 if event.keystroke.key != "escape" {
                     wb.zen.escape = None;
+                }
+                // A key that was typed after a suggestion was accepted must
+                // not get in front of its text.
+                if wb.hold_key(&event.keystroke, window, cx)
+                    || wb.commit_key(&event.keystroke, window, cx)
+                {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    return;
                 }
                 if event.input_preference == gpui::InputPreference::CharacterInput {
                     // A chord may deliberately end in a printable key. Only
@@ -747,7 +759,7 @@ impl Workbench {
         }
     }
 
-    fn invoke_binding(
+    pub(super) fn invoke_binding(
         &mut self,
         id: &str,
         arg: Option<Value>,
@@ -883,6 +895,45 @@ impl Workbench {
             self.changed(self.active, window, cx);
         }
         true
+    }
+
+    /// Whether the user gave a key to something else, or took it away from
+    /// this command. Commands that only work in a list ask before they run.
+    pub(super) fn takes_key(&self, id: &str, key: &Keystroke, window: &Window, cx: &App) -> bool {
+        let bindings = &self.contributions.user;
+        if bindings.is_empty() {
+            return false;
+        }
+        let context = user::Keys::new(self, self.binding_focus(window, cx), window, cx);
+        let written = shifted::written(key, cx);
+        let matches = |keys: &[KeybindingKeystroke]| {
+            keys.first().is_some_and(|target| {
+                key.should_match(target)
+                    || written.as_ref().is_some_and(|key| key.should_match(target))
+            })
+        };
+        bindings.matched(&context, matches).is_some() || bindings.takes_away(&context, id, matches)
+    }
+
+    /// How to write the key of a command that only works in a list. The
+    /// user can have chosen another one or none.
+    pub(super) fn list_key(
+        &self,
+        id: &str,
+        mut keys: impl Iterator<Item = &'static str>,
+        window: &Window,
+        cx: &App,
+    ) -> Option<String> {
+        let context = user::Keys::new(self, self.binding_focus(window, cx), window, cx);
+        if let Some(label) = self.contributions.user.label(&context, id) {
+            return Some(label.to_owned());
+        }
+        let os = cx.platform_info().os;
+        let key = keys.find_map(|keys| {
+            let key = Keystroke::parse_with_os(keys, os).ok()?;
+            (!self.takes_key(id, &key, window, cx)).then_some(key)
+        })?;
+        Some(key_label(&[KeybindingKeystroke::from_keystroke(key)], os))
     }
 
     fn extension_key(

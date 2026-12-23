@@ -66,14 +66,16 @@ test('Selection by language, pattern and priority falls through empty groups and
   h.send({ ...doc, text: 'fallback', version: 2, anchor: { line: 0, character: 0 }, activePosition: { line: 0, character: 0 } });
   const empty = await query({ at: [100, 100] });
   assert.deepEqual(empty.invocation, ['Invoke', null, 0, 8]);
+  // Words of the open files are in the group of the providers for all languages.
   assert.deepEqual(labels(empty), ['fallback']);
   assert.equal(empty.incomplete, false);
   h.send({ ...doc, path: resolve(doc.path, '../other.js'), active: false });
   const other = await query({ name: 'other.js' });
   assert.equal(other.invocation, undefined);
-  assert.deepEqual(labels(other), ['fallback']);
+  assert.deepEqual(labels(other), ['fallback', 'fallback', 'foobar', '🐈']);
+  // The word at the cursor is no suggestion, and the other file has another language.
   h.send({ ...doc, version: 3, languageId: 'plaintext' });
-  assert.deepEqual(labels(await query()), ['fallback']);
+  assert.deepEqual(labels(await query()), ['fallback', '🐈']);
   await h.stop();
 });
 
@@ -81,11 +83,12 @@ test('Programmatic queries combine declarative snippets and extension results wi
   const { h, doc, query } = await setup(t, resolve('../examples/javascript-snippets'));
   h.send({ ...doc, text: '🐈 logp', version: 2, anchor: { line: 0, character: 7 }, activePosition: { line: 0, character: 7 } });
   const result = await query();
-  const snippet = result.items.find(item => item.label === 'logpair');
+  const snippet = result.items.find(item => item.label.label === 'logpair');
+  assert.equal(snippet.label.description, 'Log a named value');
   assert.equal(snippet.kind, 'Snippet');
   assert.equal(snippet.snippet, true);
   assert.equal(snippet.text, 'console.log("${1:value}", $1);$0');
-  assert.deepEqual(snippet.range, [0, 3, 0, 7]);
+  assert.deepEqual(snippet.range, [[0, 3, 0, 7], [0, 3, 0, 10]]);
   assert.ok(!labels(await query({ trigger: '.' })).includes('logpair'));
   await h.stop();
 });
@@ -94,10 +97,9 @@ test('Provider queries and delayed cache release leave an existing native sessio
   const { h, doc, query } = await setup(t);
   h.send({ type: 'complete', path: doc.path, version: 1, position, anchor: position, session: 7 });
   const { items } = await h.next('completions');
-  const index = items.findIndex(item => item.label === 'alpha');
-  assert.ok(index >= 0);
+  const { id } = items.find(item => item.label === 'alpha');
   await query({ count: 1, run: true });
-  h.send({ type: 'acceptCompletion', session: 7, index });
+  h.send({ type: 'acceptCompletion', session: 7, id, version: 1, position });
   const edit = await h.next('completionEdit');
   assert.equal(edit.session, 7);
   assert.equal(edit.text, 'lazy// 🐈\r\ncall(x)bar');
@@ -109,16 +111,15 @@ test('an unopened file is requested in the background and preserves the active e
   const { h, doc } = await setup(t);
   h.send({ type: 'complete', path: doc.path, version: 1, position, anchor: position, session: 8 });
   const { items } = await h.next('completions');
-  const index = items.findIndex(item => item.label === 'beta');
-  assert.ok(index >= 0);
+  const { id } = items.find(item => item.label === 'beta');
   h.send({ type: 'command', id: 'test.completionApi', args: [{ name: 'background.js', at: [0, 0] }] });
   const open = await h.next('open');
   assert.equal(open.background, true);
   assert.equal(open.path, resolve(doc.path, '../background.js'));
   h.send({ ...doc, path: open.path, active: false });
   h.result(open);
-  assert.deepEqual(labels(await h.message()), ['fallback']);
-  h.send({ type: 'acceptCompletion', session: 8, index });
+  assert.deepEqual(labels(await h.message()), ['fallback', 'foobar', '🐈']);
+  h.send({ type: 'acceptCompletion', session: 8, id, version: 1, position });
   const edit = await h.next('completionEdit');
   assert.equal(edit.session, 8);
   assert.equal(edit.path, doc.path);

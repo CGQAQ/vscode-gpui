@@ -442,9 +442,20 @@ impl Workbench {
                             *end = editor.read(cx).cursor();
                         }
                         let line_break = this.take_line_break(editor);
+                        let end = typing.take_end().or(line_break.map(|_| '\n'));
                         if ix == this.active && !this.detached_tab(ix) {
                             this.note_place(locations::Cause::Edit, cx);
                             this.refresh_signature(typed.map(|(_, ch)| ch), window, cx);
+                            let cause = match end {
+                                Some(_) => completions::Cause::Typed,
+                                None if this.completion.erasing
+                                    && this.selection_input.source(editor) == "keyboard" =>
+                                {
+                                    completions::Cause::Deleted
+                                }
+                                None => completions::Cause::Edit,
+                            };
+                            this.note_input(cause, end, window, cx);
                             if let Some((end, ch)) = typed {
                                 this.typed(end, ch, window, cx);
                             } else if let Some(end) = line_break {
@@ -506,13 +517,17 @@ impl Workbench {
             {
                 host.send(doc.selection_event(this.selection_input.source(&doc.editor)));
             }
+            let cause = match this.selection_input.source(&doc.editor) {
+                "keyboard" => completions::Cause::Key,
+                _ => completions::Cause::Other,
+            };
             let next = doc.selection;
             if ix == this.active {
                 this.note_place(locations::Cause::Move, cx);
                 this.check_smart_select(next);
                 this.refresh_highlights(false, cx);
                 this.cancel_inline(false, cx);
-                this.cancel_completion(cx);
+                this.note_input(cause, None, window, cx);
                 this.refresh_signature(None, window, cx);
             }
             cx.notify();

@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.352.0
+
+The list of suggestions now works as in VS Code. It gets shorter as you type, finds words when you leave letters out, and puts the best match first. Press Ctrl+Space again to read the documentation of the selected suggestion next to the list. The [suggestions guide](docs/suggestions.md) has all keys and settings.
+
+Set `editor.tabCompletion` to insert the best suggestion with Tab, without a list. Or see it as grey text at the cursor with `"editor.quickSuggestions": "inline"`.
+
+Characters such as `(` insert the selected suggestion if the extension asks for it. Words of open files fill in where no extension has suggestions. Keys that you press while a suggestion is being inserted now arrive in order.
+
+Drag the edges of the list to change its size, and choose which kinds of suggestions it has. More than 50 settings that had no effect before now work, also for a single language.
+
+Snippets from files show up by themselves. The command ID `insertSnippet` now expands the snippet name in front of the cursor, as in VS Code. Use `editor.action.insertSnippet` for a shortcut to the list of snippets.
+
 ## 0.351.0
 
 Press Ctrl+P for the files you opened recently, or Ctrl+Shift+P for the commands you ran before. Both open one list, and the start of the text decides what it shows. Type `?` to see all choices. The [Quick Open guide](docs/quick-open.md) lists them with their keys and settings.

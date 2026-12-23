@@ -68,6 +68,7 @@ import { createCustomEditors } from './custom-editors.mjs';
 import { createNotebooks } from './notebooks.mjs';
 import { createTerminals } from './terminals.mjs';
 import { createLanguageSyntax } from './comments.mjs';
+import { createLanguageLookup } from './language-lookup.mjs';
 import { createReviewComments } from './review-comments.mjs';
 import { createGitExtension } from './git-extension.mjs';
 import { createInputResolver } from './configuration-inputs.mjs';
@@ -144,8 +145,9 @@ const activate = name => ext.ExtHostExtensionService.$activateByEvent(name, 0);
 const runtime = createExtensionRuntime({ extensions: init.extensions.allExtensions, ext, request, send, report });
 const snippetFiles = createSnippetFiles(init.extensions.allExtensions);
 const languageStatus = createLanguageStatus({ send, dispatch, execute });
-const syntax = await createLanguageSyntax(init.extensions.allExtensions, languages, send);
-const docs = createDocuments({ comments: syntax, languageStatus, applyNotebookEdits: edits => notebooks.applyEdits(edits),
+const syntax = await createLanguageSyntax(init.extensions.allExtensions, languages, send, language => lookup.changed(language));
+const lookup = createLanguageLookup(syntax, ext.ExtHostLanguageFeatures);
+const docs = createDocuments({ comments: syntax, lookup, languageStatus, applyNotebookEdits: edits => notebooks.applyEdits(edits),
   labels: createResourceLabels({ extensions: init.extensions.allExtensions, storage, log }),
   cellDocument: uri => notebooks.cellDocument(uri), extensions: init.extensions.allExtensions,
   closeTab: id => tabs.service.$closeTab([id], false),
@@ -260,10 +262,6 @@ const typing = createTyping({
   extensions: init.extensions.allExtensions, commands, activate, execute: (id, args) => execute(id, [args]),
   contributed: (id, args) => ext.ExtHostCommands.$executeContributedCommand(id, args), send,
 });
-const acceptSuggestion = new Map([
-  ['acceptSelectedSuggestion', false], ['acceptSelectedSuggestionOnEnter', false],
-  ['acceptAlternativeSelectedSuggestion', true],
-]);
 const indentationCommands = new Set(['indentUsingTabs', 'indentUsingSpaces', 'changeTabDisplaySize',
   'detectIndentation', 'indentationToTabs', 'indentationToSpaces', 'indentLines', 'outdentLines'].map(id => 'editor.action.' + id));
 const cursorCommands = new Set([
@@ -440,7 +438,6 @@ async function execute(id, args = [], current) {
   }
   if (id === 'scm.openChanges') return scm.action({ op: 'compare' });
   if (testing.commands.has(id)) return testing.action({ op: testing.commands.get(id), args });
-  if (acceptSuggestion.has(id)) return send({ type: 'acceptSuggestion', alternative: acceptSuggestion.get(id) });
   if (inlineActions.has(id)) return send({ type: 'inlineAction', action: inlineActions.get(id) });
   if (identity.commands.some(command => command.id === id)) return identity.run(id);
   if (id === shareCommand) return share.share(false);
@@ -456,7 +453,7 @@ async function execute(id, args = [], current) {
   if (foldingCommands.includes(id)) return send({ type: 'foldingCommand', id });
   if (id === 'editor.action.wordHighlight.trigger') return send({ type: 'triggerHighlight' });
   if (id === 'editor.action.openLink') return send({ type: 'openDocumentLink' });
-  if (id === 'editor.action.triggerSuggest') return send({ type: 'triggerSuggest' });
+  if (id === 'editor.action.triggerSuggest') return send({ type: 'triggerSuggest', automatic: args[0]?.auto === true });
   if (id === 'editor.action.smartSelect.expand' || id === 'editor.action.smartSelect.grow') {
     return send({ type: 'smartSelect', shrink: false });
   }
@@ -640,7 +637,7 @@ const services = {
   MainThreadCommands: {
     $registerCommand(id) { commands.add(id); typing.registered(id); },
     $unregisterCommand(id) { commands.delete(id); typing.registered(id); },
-    $getCommands: () => [...new Set([...commands, ...declared, '_workbench.downloadResource', ...runtime.commands.keys(), ...outputCommands.keys(), ...inlineActions.keys(), ...acceptSuggestion.keys(),
+    $getCommands: () => [...new Set([...commands, ...declared, '_workbench.downloadResource', ...runtime.commands.keys(), ...outputCommands.keys(), ...inlineActions.keys(),
       ...timelineCommands, ...providerCommands, ...reviews.commands.keys(), ...notebooks.commands.keys(), 'workbench.action.selectProductIconTheme', '_workbench.pickWorkspaceFolder',
       ...tasks.commands.keys(), ...testing.commands.keys(), 'scm.openChanges', 'workbench.action.editor.nextChange', 'workbench.action.editor.previousChange',
       ...[...views.values()].map(view => 'workbench.view.extension.' + view.container),
@@ -733,6 +730,7 @@ const shell = process.platform === 'win32' ? process.env.ComSpec || 'cmd.exe' : 
 const profile = { profileName: 'Default', path: shell, isDefault: true };
 await ext.ExtHostTerminalService.$acceptDefaultProfile(profile, profile);
 await ext.ExtHostLanguages.$acceptLanguageIds([...languages]);
+lookup.publish();
 await ext.ExtHostWorkspace.$initializeWorkspace(sharedWorkspace(init.workspace), 1, true);
 workspaceReady.resolve();
 power.start();
@@ -889,6 +887,8 @@ const events = {
   complete(event) { dispatch(docs.completions.complete(event)); },
   acceptCompletion(event) { dispatch(docs.completions.accept(event)); },
   dismissCompletion: docs.completions.dismiss,
+  completionDetails(event) { dispatch(docs.completions.details(event)); },
+  snippetPrefixes(event) { dispatch(docs.completions.prefixes(event)); },
 };
 const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
 for await (const line of input) {

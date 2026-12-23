@@ -307,6 +307,9 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.suggest_command(id, args, w, cx) {
+            return true;
+        }
         let Some(action) = Action::parse(id, args) else {
             return false;
         };

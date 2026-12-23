@@ -146,6 +146,7 @@ impl Workbench {
             || file_commands::hidden(id)
             || tree_find::handles(id)
             || keys::list_only(id)
+            || completions::keys::list_only(id)
             || explorer::compact(id).is_some()
             || !self.partial_available(id)
             || !self.merge_available(id)

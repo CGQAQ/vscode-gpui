@@ -706,11 +706,7 @@ Run **Toggle Automatic Extension Paste** and select **Enable for Session** to le
 
 ## Accept code suggestions
 
-Open a saved file with a matching completion provider or snippet extension. Pause while typing a word or a trigger character such as `.` to see suggestions beside the caret. Press **Control+Space** or run **Trigger Suggest** to request a list manually. Keep typing in the editor to narrow suggestions. Use **↑** and **↓** to select a row, then **Tab** or **Enter** to accept it. Clicking a row also accepts it. **Escape** cancels the request.
-
-Extensions can preselect a suggestion. When completing in the middle of a word, **Tab** and **Enter** normally keep the suffix. Press **Shift+Tab** or **Shift+Enter** to replace it when the provider supplies both ranges. Set `"editor.suggest.insertMode": "replace"` to reverse those defaults. Shift-click also uses the alternate mode.
-
-A suggestion can add an import elsewhere in the file. **⌘Z** undoes the insertion and its additional edits together. The extension can run a command after acceptance, including requesting more suggestions.
+Suggestions open while you type in a saved file, or when you press **Control+Space**. Use **↑** and **↓** to select one and **Tab** or **Enter** to insert it. Press **Control+Space** again to read its documentation. The [suggestions guide](docs/suggestions.md) lists all keys and settings, and shows how to complete with **Tab** or see suggestions as grey text.
 
 To try a snippet pack, choose **Extensions: Load Extension Directory…** and select [examples/javascript-snippets](examples/javascript-snippets). Open a saved JavaScript file, type `logpair`, and press **Tab** when the suggestion appears. Type a variable name to change both the label and its value in `console.log("value", value);`. You can also press **⇧⌘P** and run **Snippets: Insert Snippet** to browse snippets by name, including those without a prefix.
 
@@ -722,7 +718,7 @@ Numbered fields can also transform individual copies when you leave the field. F
 
 ## See function parameters
 
-With a matching language extension loaded, type a trigger such as `(` in a saved file, or press **⇧⌘Space** to run **Trigger Parameter Hints**. The popup highlights the current argument and shows its documentation. Use **↑** and **↓** or the arrow buttons to cycle overloads. The popup updates as you edit arguments and move the caret. If a suggestion list is also open, **Escape** closes it first. Press **Escape** again to close the hint.
+With a matching language extension loaded, type a trigger such as `(` in a saved file, or press **⇧⌘Space** to run **Trigger Parameter Hints**. The popup highlights the current argument and shows its documentation. Use **↑** and **↓** or the arrow buttons to cycle overloads. With `editor.parameterHints.cycle` set to `false`, going past the last overload closes the popup. The popup updates as you edit arguments and move the caret. If a suggestion list is also open, **Escape** closes it first. Press **Escape** again to close the hint. Set `editor.parameterHints.enabled` to `false` to see hints only when you ask for them.
 
 ## Navigate and edit brackets
 
@@ -1125,7 +1121,7 @@ Use **⌘D** to add the next occurrence or **⌘⇧L** to select all occurrences
 
 Click **CodeLens** links above a function or declaration to run commands provided by your extensions. Multiple actions share a row. Set `"editor.codeLens": false` to hide them.
 
-**Inline suggestions** appear as faint text after the caret when a language extension supplies them. Use **⌥]** or **⌥[** to cycle, **Tab** to accept and **Esc** to dismiss. Set `"editor.inlineSuggest.enabled": false` to turn off automatic previews. **Trigger Inline Suggestion** still works from the Command Palette. Press **⌘→** to accept the next word. Hover over a preview for controls to accept one word, one line or the full suggestion. Use `editor.inlineSuggest.showToolbar` with `onHover`, `always` or `never`. Each accepted part has its own undo step. Snippets are accepted as a whole. Previews currently require a single caret at the end of an unwrapped line or before trailing whitespace.
+**Inline suggestions** appear as faint text after the caret when a language extension supplies them. Use **⌥]** or **⌥[** to cycle, **Tab** to accept and **Esc** to dismiss. Set `"editor.inlineSuggest.enabled": false` to turn off automatic previews. **Trigger Inline Suggestion** still works from the Command Palette. Press **⌘→** to accept the next word. Hover over a preview for controls to accept one word, one line or the full suggestion. Use `editor.inlineSuggest.showToolbar` with `onHover`, `always` or `never`. Each accepted part has its own undo step. Snippets are accepted as a whole. Previews currently require a single caret at the end of an unwrapped line or before trailing whitespace. The same text can also show [ordinary suggestions](docs/suggestions.md#see-suggestions-as-grey-text).
 
 Extensions can display **inlay hints** such as parameter names and inferred types directly in a saved document. The labels are read-only and stay out of copied or saved text. Set `"editor.inlayHints.enabled": "off"` in settings to hide them, including per-language overrides.
 

@@ -47,9 +47,7 @@ test('native receives declared rules at startup and later ones by key', async t 
   await change('enter', { ...declared, pairs, enter });
   await change('pairs', { ...declared, enter });
   await change('enter', declared);
-  // A setting without editing rules sends nothing, so the next event is for plain text.
-  h.send({ type: 'command', id: 'test.languageRules', args: ['words'] });
-  assert.equal(await h.message(), 'words');
+  await change('words', { ...declared, word: '\\w+' });
   const indent = { increase: ':$', decrease: '^\\s*stop', next: '^\\s*if', ignore: '^#' };
   await change('indent', { indent }, 'plaintext');
   await change('brackets', { indent, brackets: [['{', '}']] }, 'plaintext');

@@ -4,6 +4,7 @@
 //! steps, so neither a long line nor a costly pattern can stall typing.
 use std::collections::HashMap;
 use std::ops::Range;
+use std::sync::LazyLock;
 
 const STEPS: usize = 1_000_000;
 const CODE: usize = 20_000;
@@ -18,11 +19,32 @@ enum Class {
     Digit,
     Word,
     Space,
-    Letter,
-    Upper,
-    Lower,
-    Number,
+    /// A place in PROPERTIES.
+    Property(usize),
 }
+
+/// The Unicode properties that language configurations name.
+static PROPERTIES: LazyLock<Vec<(&[&str], regex::Regex)>> = LazyLock::new(|| {
+    let names: [&'static [&'static str]; 10] = [
+        &["Alphabetic", "Alpha"],
+        &["L", "Letter"],
+        &["Lu", "Uppercase_Letter"],
+        &["Ll", "Lowercase_Letter"],
+        &["Uppercase"],
+        &["Lowercase"],
+        &["N", "Number"],
+        &["Nd", "Decimal_Number"],
+        &["M", "Mark", "Combining_Mark"],
+        &["Mn", "Nonspacing_Mark"],
+    ];
+    names
+        .into_iter()
+        .map(|names| {
+            let property = regex::Regex::new(&format!("\\p{{{}}}", names[0]));
+            (names, property.expect("a known Unicode property"))
+        })
+        .collect()
+});
 
 impl Class {
     fn has(self, unit: u32) -> bool {
@@ -34,10 +56,9 @@ impl Class {
                 matches!(unit, 9..=13 | 32 | 0xa0 | 0x1680 | 0x2000..=0x200a | 0x2028 | 0x2029
                     | 0x202f | 0x205f | 0x3000 | 0xfeff)
             }
-            Self::Letter => c.is_some_and(char::is_alphabetic),
-            Self::Upper => c.is_some_and(char::is_uppercase),
-            Self::Lower => c.is_some_and(char::is_lowercase),
-            Self::Number => c.is_some_and(char::is_numeric),
+            Self::Property(index) => {
+                c.is_some_and(|c| PROPERTIES[index].1.is_match(c.encode_utf8(&mut [0; 4])))
+            }
         }
     }
 }
@@ -339,14 +360,10 @@ impl Parser<'_> {
                     .filter_map(|&u| char::from_u32(u))
                     .collect::<String>();
                 self.at = end + 1;
-                let class = match name.as_str() {
-                    "L" | "Letter" | "Alphabetic" | "Alpha" => Class::Letter,
-                    "Lu" | "Uppercase_Letter" | "Uppercase" => Class::Upper,
-                    "Ll" | "Lowercase_Letter" | "Lowercase" => Class::Lower,
-                    "N" | "Number" | "Nd" | "Decimal_Number" => Class::Number,
-                    _ => return None,
-                };
-                return Some(Err((class, c == 'P')));
+                let index = PROPERTIES
+                    .iter()
+                    .position(|(names, _)| names.contains(&name.as_str()))?;
+                return Some(Err((Class::Property(index), c == 'P')));
             }
             Some('t') => 9,
             Some('n') => 10,
@@ -637,29 +654,137 @@ impl Pattern {
     }
 
     pub fn test(&self, text: &str) -> bool {
-        let text = units(text, self.flags);
-        let mut run = Run {
-            text: &text,
+        self.find(&mut self.start(&units(text, self.flags)), 0)
+            .is_some()
+    }
+
+    fn start<'a>(&self, text: &'a [u32]) -> Run<'a> {
+        Run {
+            text,
             groups: vec![UNSET; self.groups],
             loops: vec![UNSET; self.loops],
             steps: STEPS,
-        };
+        }
+    }
+
+    /// The first match that starts at or after a position.
+    fn find(&self, run: &mut Run, from: usize) -> Option<Range<usize>> {
         let anchored = matches!(self.code[0], Op::Start) && self.flags & MULTILINE == 0;
-        let last = if anchored { 0 } else { text.len() };
-        (0..=last).any(|at| {
+        let last = if anchored { 0 } else { run.text.len() };
+        (from..=last).find_map(|at| {
             run.groups.fill(UNSET);
-            self.run(&mut run, 0, at, None)
+            Some(at..self.run(run, 0, at, None)?)
         })
     }
 
-    fn run(&self, run: &mut Run, mut pc: usize, mut at: usize, stop: Option<usize>) -> bool {
+    /// Every word of a line, in UTF-16 units.
+    pub fn words(&self, line: &str) -> Vec<Range<usize>> {
+        let units = units(line, self.flags);
+        let columns = self.columns(&units);
+        let mut run = self.start(&units);
+        let mut words = Vec::new();
+        let mut from = 0;
+        while let Some(word) = self.find(&mut run, from) {
+            from = word.end.max(word.start + 1);
+            if !word.is_empty() {
+                words.push(columns(word.start)..columns(word.end));
+            }
+        }
+        words
+    }
+
+    /// The word at a column of a line, both in UTF-16 units. A column right
+    /// before or after a word belongs to it.
+    pub fn word_at(&self, line: &str, column: usize) -> Option<Range<usize>> {
+        // As in Code OSS, look only around the column of a very long line and
+        // search from a growing distance before it. Where a search starts can
+        // decide which of two overlapping words wins.
+        const LONG: usize = 1000;
+        const WINDOW: usize = 15;
+        let all: Vec<u16> = line.encode_utf16().collect();
+        let cut = if all.len() > LONG {
+            column.saturating_sub(LONG / 2)
+        } else {
+            0
+        };
+        let end = if all.len() > LONG {
+            all.len().min(column + LONG / 2)
+        } else {
+            all.len()
+        };
+        let near = String::from_utf16_lossy(all.get(cut..end)?);
+        let units = units(&near, self.flags);
+        let columns = self.columns(&units);
+        let at = (0..units.len())
+            .find(|&at| columns(at) >= column - cut)
+            .unwrap_or(units.len());
+        let mut run = self.start(&units);
+        let mut found = None;
+        let mut searched = None;
+        for round in 1.. {
+            let from = at.saturating_sub(WINDOW * round);
+            let next = self.around(&mut run, from, at, searched);
+            if next.is_none() && found.is_some() {
+                break;
+            }
+            found = next;
+            if from == 0 {
+                break;
+            }
+            searched = Some(from);
+        }
+        let word = found?;
+        Some(columns(word.start) + cut..columns(word.end) + cut)
+    }
+
+    fn around(
+        &self,
+        run: &mut Run,
+        mut from: usize,
+        at: usize,
+        searched: Option<usize>,
+    ) -> Option<Range<usize>> {
+        while let Some(word) = self.find(run, from) {
+            if word.start <= at && word.end >= at {
+                return Some(word);
+            }
+            if word.start > at || searched.is_some_and(|searched| word.start > searched) {
+                return None;
+            }
+            from = word.end.max(word.start + 1);
+        }
+        None
+    }
+
+    /// Where each unit starts, counted in UTF-16 units.
+    fn columns(&self, units: &[u32]) -> impl Fn(usize) -> usize + use<> {
+        let mut starts = Vec::new();
+        if self.flags & UNICODE != 0 && units.iter().any(|&unit| unit > 0xffff) {
+            let mut at = 0;
+            for &unit in units {
+                starts.push(at);
+                at += if unit > 0xffff { 2 } else { 1 };
+            }
+            starts.push(at);
+        }
+        move |at| starts.get(at).copied().unwrap_or(at)
+    }
+
+    /// Where a match that starts here ends.
+    fn run(
+        &self,
+        run: &mut Run,
+        mut pc: usize,
+        mut at: usize,
+        stop: Option<usize>,
+    ) -> Option<usize> {
         let mut undo = Vec::new();
         let ignore_case = self.flags & IGNORE_CASE != 0;
         let multiline = self.flags & MULTILINE != 0;
         let newline = |unit: u32| matches!(unit, 10 | 13 | 0x2028 | 0x2029);
         loop {
             if run.steps == 0 {
-                return false;
+                return None;
             }
             run.steps -= 1;
             let text = run.text;
@@ -723,11 +848,11 @@ impl Pattern {
                 Op::Look { ahead, not, end } => {
                     let groups = run.groups.clone();
                     let found = if *ahead {
-                        self.run(run, pc + 1, at, None)
+                        self.run(run, pc + 1, at, None).is_some()
                     } else {
                         (0..=at)
                             .rev()
-                            .any(|from| self.run(run, pc + 1, from, Some(at)))
+                            .any(|from| self.run(run, pc + 1, from, Some(at)).is_some())
                     };
                     if found && !not {
                         undo.push(Undo::Groups(groups));
@@ -738,7 +863,7 @@ impl Pattern {
                 }
                 Op::Match => {
                     if stop.is_none_or(|stop| stop == at) {
-                        return true;
+                        return Some(at);
                     }
                     None
                 }
@@ -751,7 +876,7 @@ impl Pattern {
                         Some(Undo::Group(slot, value)) => run.groups[slot] = value,
                         Some(Undo::Loop(slot, value)) => run.loops[slot] = value,
                         Some(Undo::Groups(groups)) => run.groups = groups,
-                        None => return false,
+                        None => return None,
                     }
                 },
             };
@@ -796,6 +921,51 @@ mod tests {
             }
         }
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn words_are_those_javascript_finds() {
+        let cases: Value = serde_json::from_str(include_str!("pattern/cases.json")).unwrap();
+        let lines: Vec<String> = serde_json::from_value(cases["lines"].clone()).unwrap();
+        for case in cases["words"].as_array().unwrap() {
+            let (source, flags) = match &case[0] {
+                Value::Array(parts) => (parts[0].as_str().unwrap(), parts[1].as_str().unwrap()),
+                source => (source.as_str().unwrap(), ""),
+            };
+            let pattern = Pattern::new(source, flags).expect(source);
+            for (line, expected) in lines.iter().zip(case[1].as_array().unwrap()) {
+                let found: Vec<_> = pattern
+                    .words(line)
+                    .iter()
+                    .flat_map(|w| [w.start, w.end])
+                    .collect();
+                assert_eq!(
+                    &serde_json::to_value(found).unwrap(),
+                    expected,
+                    "{source} on {line:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_word_includes_the_columns_at_both_of_its_ends() {
+        let word = Pattern::new("(-?\\d*\\.\\d\\w*)|([^\\-.\\s]+)", "").unwrap();
+        let at = |line: &str, column| word.word_at(line, column).map(|w| (w.start, w.end));
+        assert_eq!(at("one two", 0), Some((0, 3)));
+        assert_eq!(at("one two", 3), Some((0, 3)));
+        assert_eq!(at("one two", 4), Some((4, 7)));
+        assert_eq!(at("one  two", 4), None);
+        assert_eq!(at("", 0), None);
+        assert_eq!(at("x -1.5e3.", 6), Some((2, 8)));
+        // A word longer than one search window is found whole.
+        let long = "a".repeat(80);
+        assert_eq!(at(&format!("b {long} c"), 60), Some((2, 82)));
+        let line = format!("{} here {}", "x ".repeat(2000), "y ".repeat(2000));
+        assert_eq!(at(&line, 4003), Some((4001, 4005)));
+        let letters = Pattern::new("\\p{L}+", "u").unwrap();
+        assert_eq!(letters.word_at("😀 é日", 4), Some(3..5));
+        assert_eq!(word.word_at("😀 é日", 1), Some(0..2));
     }
 
     #[test]

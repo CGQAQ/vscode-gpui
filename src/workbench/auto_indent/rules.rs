@@ -54,6 +54,7 @@ pub(in crate::workbench) struct Rules {
     pub pairs: Vec<host::ClosingPair>,
     pub surround: Vec<[String; 2]>,
     pub token: Option<regex::Regex>,
+    word: Option<Pattern>,
     indentation: Option<Indentation>,
     enter: Vec<EnterRule>,
 }
@@ -64,6 +65,9 @@ fn pattern(source: &host::PatternSource) -> Option<Pattern> {
         host::PatternSource::Flags(source, flags) => Pattern::new(source, flags),
     }
 }
+
+/// Numbers, and everything between ordinary separators.
+const WORD: &str = r#"(-?\d*\.\d\w*)|([^`~!@#$%^&*()\-=+\[{\]}\\|;:'",.<>/?\s]+)"#;
 
 fn is_word(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_'
@@ -161,6 +165,8 @@ impl Rules {
                 })
             })
             .collect();
+        let word = layers.find(|r| r.word.as_ref()).and_then(pattern);
+        let word = word.or_else(|| Pattern::new(WORD, ""));
         let mut tokens = brackets.iter().flatten().collect::<Vec<_>>();
         tokens.sort_by_key(|token| std::cmp::Reverse(token.len()));
         let tokens = tokens
@@ -181,9 +187,20 @@ impl Rules {
             brackets,
             pairs,
             surround,
+            word,
             indentation,
             enter,
         }
+    }
+
+    /// The word that a column of a line touches, both in UTF-16 units.
+    pub(in crate::workbench) fn word_at(&self, line: &str, column: usize) -> Option<Range<usize>> {
+        self.word.as_ref()?.word_at(line, column)
+    }
+
+    /// Every word of a line, in UTF-16 units.
+    pub(in crate::workbench) fn words(&self, line: &str) -> Vec<Range<usize>> {
+        self.word.as_ref().map_or(vec![], |word| word.words(line))
     }
 
     /// What goes after a selection when this character is typed over it.

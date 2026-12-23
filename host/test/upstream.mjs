@@ -72,10 +72,10 @@ test('Microsoft extension samples – commands, completions and webview host mes
   assert.equal((await h.next('message')).text, 'Hello World!');
   h.send({ type: 'document', path: p.path, active: true, version: 1, dirty: false,
     languageId: 'plaintext', text: 'console.' });
-  h.send({ type: 'complete', path: p.path, version: 1, position: { line: 0, character: 8 } });
+  h.send({ type: 'complete', session: 1, path: p.path, version: 1, position: { line: 0, character: 8 } });
   const { items } = await h.next('completions');
-  assert.ok(items.some(item => item.insertText === 'Hello World!'));
-  assert.ok(items.some(item => item.insertText === 'log'));
+  assert.ok(items.some(item => item.label === 'Hello World!'));
+  assert.ok(items.some(item => item.label === 'log'));
 
   h.command('calicoColors.colorsView.focus');
   const view = await h.next('panel');

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { fileUri, launch, project } from './helpers.mjs';
+import { fileUri, launch, project, suggestions } from './helpers.mjs';
 
 const pos = (line, character) => ({ line, character });
 
@@ -28,34 +28,30 @@ async function editor(t, settings = {}) {
   async function ask(type, doc, extra) {
     send(type, doc, extra);
     if (type === 'language') return h.next('lookup');
-    return (await h.next(type === 'complete' ? 'completions' : type)).items;
-  }
-  async function accept(index) {
-    h.send({ type: 'acceptCompletion', session, index });
-    return h.next('completionEdit');
+    return (await h.next(type)).items;
   }
   function typed(text, caret = text.length) {
     const doc = edit('page.html', text, pos(0, caret));
     send('language', doc, { feature: 'htmlAutoInsert', character: text[caret - 1] });
     return doc;
   }
-  return { h, edit, send, ask, accept, typed, root: p.root };
+  return { h, edit, send, ask, typed, root: p.root, ...suggestions(h) };
 }
 
 test('HTML tag and attribute completion replace partial identifiers and leave a snippet field', async t => {
-  const { h, edit, ask, accept } = await editor(t, { 'html.completion.attributeDefaultValue': 'singlequotes' });
+  const { h, edit, suggest, accept } = await editor(t, { 'html.completion.attributeDefaultValue': 'singlequotes' });
   const text = '🌏 <arti';
   const doc = edit('page.htm', text, pos(0, text.length));
   assert.equal((await h.next('mode')).languageId, 'html');
-  const items = await ask('complete', doc);
+  const items = await suggest(doc);
   assert.equal(items[0].label, 'article');
-  const tag = await accept(0);
+  const tag = await accept();
   assert.equal(tag.text, '🌏 <article');
   assert.deepEqual(tag.position, pos(0, tag.text.length));
   h.result(tag, null, false);
   const image = edit('page.htm', '<img al>', pos(0, 7));
-  const attrs = await ask('complete', image, { automatic: true, triggerCharacter: 'l' });
-  const alt = await accept(attrs.findIndex(item => item.label === 'alt'));
+  const attrs = await suggest(image);
+  const alt = await accept('alt');
   assert.equal(alt.text, "<img alt=''>");
   assert.deepEqual(alt.tabstops[0], { index: 1, start: 10, end: 10 });
   h.result(alt);
@@ -186,11 +182,11 @@ test('HTML document and range formatting honor indentation, preserve CRLFs and l
 });
 
 test('HTML keeps native edits independent of disabled quote completion and disabled HTML5 data', async t => {
-  const { h, edit, ask, typed } = await editor(t, {
+  const { h, edit, ask, typed, suggest } = await editor(t, {
     'html.autoCreateQuotes': false, 'html.suggest.html5': false, 'html.hover.references': false,
   });
   const doc = edit('page.html', '<arti', pos(0, 5));
-  assert.ok(!(await ask('complete', doc)).some(item => item.label === 'article'));
+  assert.ok(!(await suggest(doc)).some(item => item.label === 'article'));
   await ask('documentSymbols', typed('<div title='));
   const tag = typed('<aside>');
   const editTag = await h.next('edit');
@@ -206,20 +202,20 @@ test('HTML keeps native edits independent of disabled quote completion and disab
 const after = (text, part) => text.indexOf(part) + part.length;
 
 test('embedded CSS completions replace only the property or value in the current region', async t => {
-  const { h, edit, ask, accept } = await editor(t);
+  const { h, edit, ask, suggest, accept } = await editor(t);
   const lines = [
     '<p>🌏</p>', '<STYLE>.card { display: gri; }</STYLE>',
     '<div STYLE="font-family: &#x22;&#127793;&#34;; dis" title="dis"></div>',
   ];
   const text = lines.join('\r\n');
   const doc = edit('index.html', text, pos(1, after(lines[1], 'gri')));
-  assert.equal((await ask('complete', doc))[0].label, 'grid');
-  const grid = await accept(0);
+  assert.equal((await suggest(doc))[0].label, 'grid');
+  const grid = await accept();
   assert.equal(grid.text, text.replace('gri;', 'grid;'));
   h.result(grid);
   const inline = edit('index.html', grid.text, pos(2, after(lines[2], 'dis')));
-  const properties = await ask('complete', inline, { automatic: true, triggerCharacter: 's' });
-  const display = await accept(properties.findIndex(item => item.label === 'display'));
+  const properties = await suggest(inline);
+  const display = await accept('display');
   assert.equal(display.text, grid.text.replace('dis" title', 'display: ;" title'));
   const caret = display.text.replaceAll('\r\n', '\n').indexOf(';" title');
   assert.deepEqual(display.tabstops, [{ index: 0, start: caret, end: caret }]);
@@ -298,7 +294,7 @@ test('JavaScript definitions, references, highlights and rename span classic scr
 });
 
 test('script completions keep module scopes distinct and expose only the bundled DOM and page declarations', async t => {
-  const { h, edit, ask, accept, root } = await editor(t);
+  const { h, edit, ask, root, suggest, accept } = await editor(t);
   writeFileSync(join(root, 'app.js'), 'const imported = { secretMember: true };');
   const lines = [
     '<script src="app.js">const unreachable = 100;</script>',
@@ -312,20 +308,20 @@ test('script completions keep module scopes distinct and expose only the bundled
   for (const [line, prefix, label] of [[1, 'ena', 'enabled'], [2, 'iso', 'isolated'], [3, 'ano', 'another'], [4, 'getEle', 'getElementById']]) {
     const marker = '.' + prefix;
     const doc = edit('page.html', text, pos(line, after(lines[line], marker)));
-    const items = await ask('complete', doc, { automatic: true, triggerCharacter: prefix.at(-1) });
+    const items = await suggest(doc);
     assert.ok(items.some(item => item.label === label));
-    const result = await accept(items.findIndex(i => i.label === label));
+    const result = await accept(label);
     assert.equal(result.text, text.replace(marker, '.' + label));
     h.result(result, null, false);
   }
   const current = edit('page.html', text, pos(1, after(lines[1], 'api.')));
-  const members = (await ask('complete', current, { automatic: true, triggerCharacter: '.' })).map(i => i.label);
+  const members = (await suggest(current, { trigger: 'character', character: '.' })).map(i => i.label);
   assert.ok(members.includes('enabled'));
   assert.ok(!members.includes('another') && !members.includes('isolated'));
   assert.match((await ask('language', current, { feature: 'hover', position: pos(4, 21) })).markdown, /Document/);
   assert.deepEqual((await h.next('diagnostics')).items, []);
   const other = edit('other.html', '<script>imported.</script>', pos(0, 17));
-  assert.ok(!(await ask('complete', other)).some(i => i.label === 'secretMember'));
+  assert.ok(!(await suggest(other)).some(i => i.label === 'secretMember'));
   await h.stop();
 });
 
@@ -353,28 +349,28 @@ test('embedded validators distinguish inline code from data blocks, comments and
 });
 
 test('HTML validation settings leave completions enabled and markup remains outside the embedded ranges', async t => {
-  const { h, edit, ask } = await editor(t, { 'html.validate.styles': false, 'html.validate.scripts': false });
+  const { h, edit, suggest } = await editor(t, { 'html.validate.styles': false, 'html.validate.scripts': false });
   const text = '<p style="colr:red; dis"></p><script>const x = ;</script><arti';
   const doc = edit('page.html', text, pos(0, after(text, 'dis')));
-  assert.equal((await ask('complete', doc))[0].label, 'display');
+  assert.equal((await suggest(doc))[0].label, 'display');
   assert.deepEqual((await h.next('diagnostics')).items, []);
   const tag = edit('page.html', text, pos(0, text.length));
-  assert.equal((await ask('complete', tag))[0].label, 'article');
+  assert.equal((await suggest(tag))[0].label, 'article');
   const empty = edit('page.html', '<p style=""></p>', pos(0, 10));
-  assert.ok((await ask('complete', empty)).some(item => item.label === 'display'));
+  assert.ok((await suggest(empty)).some(item => item.label === 'display'));
   await h.stop();
 });
 
 test('disabling the bundled script and stylesheet services leaves native HTML assistance active', async t => {
-  const { h, edit, ask } = await editor(t, { 'codeGPUI.css.enabled': false, 'codeGPUI.typescript.enabled': false });
+  const { h, edit, suggest } = await editor(t, { 'codeGPUI.css.enabled': false, 'codeGPUI.typescript.enabled': false });
   const source = '<p style="colr:red; dis"></p><script>document.</script><arti';
   const style = edit('page.html', source, pos(0, after(source, 'dis')));
-  assert.deepEqual(await ask('complete', style), []);
+  assert.deepEqual(await suggest(style), []);
   assert.deepEqual((await h.next('diagnostics')).items, []);
   const script = edit('page.html', source, pos(0, after(source, 'document.')));
-  assert.deepEqual(await ask('complete', script), []);
+  assert.deepEqual(await suggest(script), []);
   const tag = edit('page.html', source, pos(0, source.length));
-  assert.equal((await ask('complete', tag))[0].label, 'article');
+  assert.equal((await suggest(tag))[0].label, 'article');
   await h.stop();
 });
 
@@ -482,11 +478,11 @@ for (const [disabled, remaining] of [['styles', 'javascript'], ['scripts', 'css'
 }
 
 test('CSS completion quotes an unquoted attribute without swallowing adjacent markup', async t => {
-  const { h, edit, ask, accept } = await editor(t);
+  const { h, edit, suggest, accept } = await editor(t);
   const text = '<p style=dis title="next">keep</p>';
   const doc = edit('page.html', text, pos(0, after(text, 'dis')));
-  const properties = await ask('complete', doc);
-  const change = await accept(properties.findIndex(item => item.label === 'display'));
+  const properties = await suggest(doc);
+  const change = await accept('display');
   assert.equal(change.text, '<p style="display: ;" title="next">keep</p>');
   assert.equal(change.tabstops[0].start, change.text.indexOf(';'));
   h.result(change);

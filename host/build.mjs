@@ -68,6 +68,11 @@ await build({
     name: 'native-workbench-adapters',
     setup(context) {
       mcpAdapters(context);
+      // The snippet suggestions only name these in types and one constant.
+      // The original file reads snippets through the browser's services.
+      context.onLoad({ filter: /[\\/]snippets[\\/]browser[\\/]snippetsFile\.ts$/ }, () => ({
+        contents: 'export class Snippet {}\nexport const SnippetSource = { User: 1, Workspace: 2, Extension: 3 };', loader: 'js',
+      }));
       // Let the OS choose the loopback listener in one bind. Avoid the
       // upstream free-port probe and the race between probing and binding.
       context.onLoad({ filter: /[\\/]platform[\\/]tunnel[\\/]node[\\/]tunnelProxy\.ts$/ }, ({ path }) => {

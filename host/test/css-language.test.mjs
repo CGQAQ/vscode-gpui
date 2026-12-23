@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
-import { fileUri, launch, project } from './helpers.mjs';
+import { fileUri, launch, project, suggestions } from './helpers.mjs';
 
 const pos = (line, character) => ({ line, character });
 
@@ -28,13 +28,9 @@ async function editor(t, settings = {}) {
   async function ask(type, doc, extra) {
     send(type, doc, extra);
     if (type === 'language') return h.next('lookup');
-    return (await h.next(type === 'complete' ? 'completions' : type)).items;
+    return (await h.next(type)).items;
   }
-  async function accept(index) {
-    h.send({ type: 'acceptCompletion', session, index });
-    return h.next('completionEdit');
-  }
-  return { h, edit, send, ask, accept, root: p.root };
+  return { h, edit, send, ask, root: p.root, ...suggestions(h) };
 }
 
 test('bundled stylesheets coexist with the other built-ins without changing user extension roots', async t => {
@@ -48,13 +44,13 @@ test('bundled stylesheets coexist with the other built-ins without changing user
 });
 
 test('CSS property completion replaces a partial UTF-16 identifier, then triggers value suggestions', async t => {
-  const { h, edit, ask, accept } = await editor(t);
+  const { h, edit, ask, suggest, accept } = await editor(t);
   const prefix = '/* 🌿 */ .card { ';
   const doc = edit('style.css', prefix + 'dis }', pos(0, prefix.length + 3));
   assert.equal((await h.next('mode')).languageId, 'css');
-  const items = await ask('complete', doc, { automatic: true, triggerCharacter: 's' });
+  const items = await suggest(doc);
   assert.ok(items.some(i => i.label === 'display'));
-  const property = await accept(items.findIndex(i => i.label === 'display'));
+  const property = await accept('display');
   assert.equal(property.text, prefix + 'display: ; }');
   // The native editor places the caret at the snippet's $0, before the semicolon.
   const caret = prefix.length + 'display: '.length;
@@ -62,9 +58,9 @@ test('CSS property completion replaces a partial UTF-16 identifier, then trigger
   const updated = edit('style.css', property.text, pos(0, caret));
   h.result(property);
   await h.next('triggerSuggest');
-  const values = await ask('complete', updated);
+  const values = await suggest(updated);
   assert.ok(values.some(i => i.label === 'grid'));
-  const grid = await accept(values.findIndex(i => i.label === 'grid'));
+  const grid = await accept('grid');
   assert.equal(grid.text, prefix + 'display: grid; }');
   h.result(grid, null, false);
   const current = edit('style.css', grid.text, pos(0, prefix.length + 2));
@@ -155,13 +151,13 @@ test('Less formatting uses language settings and preserves CRLF and untouched li
 });
 
 test('SCSS completes the typed value first and formats an unsaved stylesheet', async t => {
-  const { h, edit, ask, accept, send } = await editor(t);
+  const { h, edit, send, suggest, accept } = await editor(t);
   const line = '.card { color: $tone; display: gri; }';
   const source = '$tone: #ff6633;\n' + line;
   const doc = edit('style.scss', source, pos(1, line.indexOf('gri') + 3));
-  const items = await ask('complete', doc);
+  const items = await suggest(doc);
   assert.equal(items[0].label, 'grid');
-  const item = await accept(0);
+  const item = await accept();
   assert.equal(item.text, source.replace('gri', 'grid'));
   const next = edit('style.scss', item.text, item.position);
   h.result(item);
@@ -215,7 +211,7 @@ test('JSON and CSS diagnostics are isolated across corrections, rapid edits and 
 });
 
 test('CSS custom properties navigate locally and completion options are isolated from SCSS', async t => {
-  const { h, edit, ask, accept } = await editor(t, {
+  const { h, edit, ask, suggest, accept } = await editor(t, {
     'css.completion.completePropertyWithSemicolon': false,
     'css.completion.triggerPropertyValueCompletion': false,
   });
@@ -225,9 +221,9 @@ test('CSS custom properties navigate locally and completion options are isolated
   assert.deepEqual(def.targetRange, { start: pos(0, 8), end: pos(0, 14) });
   for (const extension of ['css', 'scss']) {
     const target = edit('style.' + extension, '.card { dis }', pos(0, 11));
-    const choices = await ask('complete', target);
+    const choices = await suggest(target);
     assert.equal(choices[0].label, 'display');
-    const change = await accept(0);
+    const change = await accept();
     assert.equal(change.text, extension === 'css' ? '.card { display:  }' : '.card { display: ; }');
     h.result(change, null, false);
   }

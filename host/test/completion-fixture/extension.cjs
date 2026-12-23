@@ -53,7 +53,7 @@ exports.activate = context => {
           waited = true;
           return waiting('provider', token);
         }
-        if (mode === 'many') return Array.from({ length: 2100 }, (_, i) => new CompletionItem(String(i)));
+        if (mode === 'many') return Array.from({ length: 10_100 }, (_, i) => new CompletionItem(String(i)));
         if (mode === 'suffix') {
           return [
             Object.assign(new CompletionItem('()'), { range: new Range(position, position) }),

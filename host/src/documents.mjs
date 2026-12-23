@@ -241,13 +241,14 @@ function composeEdits(source, edits, endOfLine, path, snippetContext, currentCrl
   return { text, tabstops, crlf };
 }
 
-export function createDocuments({ comments, languageStatus, applyNotebookEdits, cellDocument, closeTab, workspace, ext, request, send, languages, extensions, activate, report, execute, snippetFiles, configuration, saveAsPrompt, openLink, labels }) {
+export function createDocuments({ comments, lookup, languageStatus, applyNotebookEdits, cellDocument, closeTab, workspace, ext, request, send, languages, extensions, activate, report, execute, snippetFiles, configuration, saveAsPrompt, openLink, labels }) {
   const { folders } = workspace;
   const docs = new Map();
   const diffDocuments = createDiffDocuments({ docs, add: addDocument, update: updateDocument });
   const snippetContext = (positions, path, ...offsets) => {
-    const languageId = docs.get(path)?.languageId;
-    return { ...positions.snippetContext(path, ...offsets), workspace, languageId, comments: comments.get(languageId) };
+    const languageId = docs.get(path)?.languageId, context = positions.snippetContext(path, ...offsets);
+    const currentWord = lookup.word(languageId, context.currentLine, context.column)?.word;
+    return { ...context, currentWord, workspace, languageId, comments: comments.get(languageId) };
   };
   const editTransaction = (source, edits, eol, path, currentCrlf) =>
     composeEdits(source, edits, eol, path, snippetContext, currentCrlf);
@@ -287,7 +288,8 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
   const signatures = createSignatures(context);
   const inline = createInlineCompletions({ ...context, snippetContext, configuration, request, execute });
   const completions = createCompletions({
-    ...context, request, execute, snippetFiles, snippetContext, configuration,
+    ...context, request, execute, snippetFiles, snippetContext, configuration, lookup, usesInline: inline.serves,
+    applyEdits: (path, version, edits) => edit(path, version, edits),
   });
   const background = {
     folding, codeLenses,

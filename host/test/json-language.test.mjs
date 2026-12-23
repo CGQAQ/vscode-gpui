@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
-import { launch, project } from './helpers.mjs';
+import { launch, project, suggestions } from './helpers.mjs';
 
 const pos = (line, character) => ({ line, character });
 const enabled = { type: 'boolean', default: true, description: 'Run locally.' };
@@ -27,7 +27,7 @@ async function editor(t, setup = () => {}) {
   async function ask(type, doc, extra = {}) {
     h.send({ type, path: doc.path, version: doc.version, position: doc.activePosition, session: ++session, ...extra });
     if (type === 'language') return (await h.next('lookup')).markdown;
-    return (await h.next(type === 'complete' ? 'completions' : type)).items;
+    return (await h.next(type)).items;
   }
   async function diagnostics(path) {
     for (;;) {
@@ -35,7 +35,7 @@ async function editor(t, setup = () => {}) {
       if (!path || items.some(item => item.path === path)) return items.filter(item => !path || item.path === path);
     }
   }
-  return { h, edit, ask, diagnostics };
+  return { h, edit, ask, diagnostics, ...suggestions(h) };
 }
 
 test('built-in JSON and TypeScript do not displace a user extension or alter its root index', async t => {
@@ -48,7 +48,7 @@ test('built-in JSON and TypeScript do not displace a user extension or alter its
 });
 
 test('local JSON schema drives native snippet completion, hover and diagnostics with unsaved UTF-16 text', async t => {
-  const { h, edit, ask, diagnostics } = await editor(t, write => {
+  const { h, edit, ask, diagnostics, suggest, accept } = await editor(t, write => {
     write('local.json', { type: 'object', properties: { enabled: { $ref: './options.json' } } });
     write('options.json', enabled);
     write('config.json', '{}');
@@ -56,10 +56,9 @@ test('local JSON schema drives native snippet completion, hover and diagnostics 
   const source = '{"$schema":"./local.json", "en"}';
   const doc = edit('config.json', source, pos(0, source.length - 2));
   assert.equal((await h.next('mode')).languageId, 'json');
-  const items = await ask('complete', doc);
+  const items = await suggest(doc);
   assert.equal(items[0].label, 'enabled');
-  h.send({ type: 'acceptCompletion', session: 1, index: 0 });
-  const change = await h.next('completionEdit');
+  const change = await accept();
   assert.equal(change.text, '{"$schema":"./local.json", "enabled": true}');
   assert.ok(change.tabstops.length);
   h.result(change, null, false);

@@ -79,7 +79,7 @@ async function contributions(extensions) {
   return declarations;
 }
 
-export async function createLanguageSyntax(extensions, languages, send) {
+export async function createLanguageSyntax(extensions, languages, send, changed = () => {}) {
   const defaults = await contributions(extensions);
   const current = new Map(defaults);
   const registrations = new Map();
@@ -98,6 +98,8 @@ export async function createLanguageSyntax(extensions, languages, send) {
   }
   return {
     get: language => current.get(language)?.comments,
+    rules: language => current.get(language)?.rules,
+    languages: () => [...current.keys()],
     snapshot(key) {
       const values = [...current].filter(([, data]) => data[key]).map(([id, data]) => [id, data[key]]);
       return values.length ? Object.fromEntries(values) : undefined;
@@ -107,12 +109,14 @@ export async function createLanguageSyntax(extensions, languages, send) {
       if (!data || !token(languageId) || !languages.has(languageId)) return;
       registrations.set(handle, { languageId, syntax: data });
       update(languageId);
+      changed(languageId);
     },
     unregister(handle) {
       const registration = registrations.get(handle);
       if (!registration) return;
       registrations.delete(handle);
       update(registration.languageId);
+      changed(registration.languageId);
     },
   };
 }

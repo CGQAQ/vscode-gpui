@@ -74,6 +74,17 @@ impl Inline {
         }
     }
 
+    /// Whether there is text at the cursor.
+    pub(super) fn shown(&self) -> bool {
+        let shows = |r: &Request| r.accepting.is_none() && !r.items.is_empty();
+        self.current.as_ref().is_some_and(shows)
+    }
+
+    /// Whether text for the cursor can still come.
+    pub(super) fn loading(&self) -> bool {
+        self.timer.is_some() || self.current.as_ref().is_some_and(|r| r.items.is_empty())
+    }
+
     // Called by the provider with EditorState already borrowed.
     pub(super) fn preview(&self, editor: EntityId, offset: usize) -> Option<&str> {
         let r = self.current.as_ref()?;
@@ -88,31 +99,30 @@ impl Workbench {
     fn inline_editor(&self, window: &Window, cx: &App) -> Option<&Document> {
         let doc = self.completion_editor(window, cx)?;
         let state = doc.editor.read(cx);
-        if self.completion.menu().is_some()
-            || doc.snippet.is_some()
-            || !state.selected_range().is_empty()
-        {
-            return None;
-        }
+        (self.completion.menu().is_none()
+            && doc.snippet.is_none()
+            && state.selected_range().is_empty()
+            && Self::ends_line(doc, cx))
+        .then_some(doc)
+    }
+
+    /// Whether there is room for grey text behind the cursor.
+    pub(super) fn ends_line(doc: &Document, cx: &App) -> bool {
+        let state = doc.editor.read(cx);
         // A native preview starts at the caret. Avoid hiding subsequent
         // characters or painting across another visual row.
         let text = state.text();
         let at = state.cursor();
         let line = text.offset_to_point(at).row;
         let tail = at - text.line_start_offset(line);
-        if !text
-            .slice_line(line)
+        text.slice_line(line)
             .slice(tail..)
             .chars()
             .all(char::is_whitespace)
-            || state
+            && state
                 .display_map()
                 .visible_wrap_row_count_for_buffer_line(line)
-                > 1
-        {
-            return None;
-        }
-        Some(doc)
+                <= 1
     }
 
     pub(super) fn cancel_inline(&mut self, rejected: bool, cx: &mut Context<Self>) {
@@ -168,14 +178,17 @@ impl Workbench {
         }
         self.inline.timer = Some(cx.spawn_in(window, async move |owner, cx| {
             cx.background_executor()
-                .timer(Duration::from_millis(300))
+                .timer(Duration::from_millis(50))
                 .await;
             let _ = owner.update_in(cx, |wb, window, cx| {
+                wb.inline.timer = None;
                 if wb
                     .inline_editor(window, cx)
                     .is_some_and(|d| d.version == version && d.editor.read(cx).cursor() == end)
                 {
                     wb.request_inline(true, window, cx);
+                } else {
+                    wb.inline_settled(window, cx);
                 }
             });
         }));
@@ -236,12 +249,17 @@ impl Workbench {
                 .is_some_and(|d| r.matches(d, cx))
         {
             self.cancel_inline(false, cx);
+            self.inline_settled(window, cx);
             return;
+        }
+        if self.completion.is_ghost() {
+            self.cancel_completion(cx);
         }
         let r = self.inline.current.as_mut().unwrap();
         r.items = items;
         r.toolbar = toolbar;
         self.show_inline(window, cx);
+        self.inline_settled(window, cx);
     }
 
     fn show_inline(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -262,6 +280,9 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.ghost_action(&action, window, cx) {
+            return;
+        }
         match action {
             InlineAction::Trigger => return self.request_inline(false, window, cx),
             InlineAction::Hide => return self.cancel_inline(true, cx),
@@ -318,14 +339,20 @@ impl Workbench {
         if self.completion.menu().is_some() {
             return false;
         }
-        let Some(r) = self.inline.current.as_ref() else {
+        let ghost = self.completion.is_ghost();
+        let current = self.inline.current.as_ref();
+        if !ghost && current.is_none() {
             if key.key == "escape" && !key.modifiers.modified() {
                 self.inline.timer = None;
             }
             return false;
-        };
-        let visible = EditorMode::has_inline_completion(r.editor.read(cx));
+        }
+        let shows = |r: &Request| EditorMode::has_inline_completion(r.editor.read(cx));
+        let visible = ghost || current.is_some_and(shows);
         if key.key == "escape" && !key.modifiers.modified() {
+            if ghost {
+                self.cancel_completion(cx);
+            }
             self.cancel_inline(true, cx);
             return visible;
         }

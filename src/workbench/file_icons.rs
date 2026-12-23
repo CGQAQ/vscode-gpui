@@ -231,7 +231,6 @@ impl Workbench {
 }
 
 impl FileIcons {
-    #[cfg(feature = "smoke")]
     pub(super) fn has_file(&self, path: &Path) -> bool {
         self.theme
             .as_ref()

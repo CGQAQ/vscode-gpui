@@ -9,6 +9,7 @@ import { ThemeIcon } from 'vs/base/common/themables.js';
 import { USUAL_WORD_SEPARATORS } from 'vs/editor/common/core/wordHelper.js';
 import { ExtensionIdentifier, UNDEFINED_PUBLISHER } from 'vs/platform/extensions/common/extensions.js';
 import { isEngineValid } from 'vs/platform/extensions/common/extensionValidator.js';
+import { kindSettings } from './completion-items.mjs';
 import { bundleDirectory, hostLanguage, packageMessages } from './localization.mjs';
 import { registerModes } from './modes.mjs';
 import { networkDefaults } from './network.mjs';
@@ -403,6 +404,20 @@ export async function setup(workspace, roots, report) {
   defaults['editor.wordSeparators'] = USUAL_WORD_SEPARATORS;
   defaults['editor.tabSize'] = 4;
   defaults['editor.insertSpaces'] = true;
+  const suggesting = {
+    quickSuggestions: { other: 'offWhenInlineCompletions', comments: 'off', strings: 'off' }, quickSuggestionsDelay: 10,
+    suggestOnTriggerCharacters: true, acceptSuggestionOnEnter: 'on', acceptSuggestionOnCommitCharacter: true,
+    suggestSelection: 'first', suggestFontSize: 0, suggestLineHeight: 0, tabCompletion: 'off', snippetSuggestions: 'inline',
+    wordBasedSuggestions: 'offWithInlineSuggestions', 'parameterHints.enabled': true, 'parameterHints.cycle': true,
+    'inlineSuggest.suppressSuggestions': false,
+    'suggest.insertMode': 'insert', 'suggest.filterGraceful': true, 'suggest.matchOnWordStartOnly': true,
+    'suggest.localityBonus': false, 'suggest.selectionMode': 'always', 'suggest.shareSuggestSelections': false,
+    'suggest.snippetsPreventQuickSuggestions': false, 'suggest.reopenOnDelete': false, 'suggest.preview': false,
+    'suggest.showIcons': true, 'suggest.showStatusBar': false, 'suggest.showInlineDetails': true,
+    'suggest.fitWidthToDetails': false, 'suggest.showDeprecated': true,
+    ...Object.fromEntries(kindSettings.map(name => ['suggest.' + name, true])),
+  };
+  for (const [key, value] of Object.entries(suggesting)) defaults['editor.' + key] = value;
   defaults['debug.inlineValues'] = 'auto';
   defaults['debug.internalConsoleOptions'] = 'openOnFirstSessionStart';
   defaults['debug.openDebug'] = 'openOnDebugBreak';
@@ -413,7 +428,7 @@ export async function setup(workspace, roots, report) {
   const resourceKeys = new Set([
     ...Object.keys(saving), ...Object.keys(outline).filter(key => /^outline\.(show|collapse)/.test(key)),
     ...Object.keys(minimap).map(key => 'editor.minimap.' + key),
-    ...Object.keys({ ...typing, ...cursor }).map(key => 'editor.' + key),
+    ...Object.keys({ ...typing, ...cursor, ...suggesting }).map(key => 'editor.' + key),
     'editor.stickyScroll.enabled', 'editor.stickyScroll.defaultModel',
     'editor.stickyScroll.maxLineCount', 'editor.stickyScroll.scrollWithEditor',
     'editor.fontSize', 'editor.lineHeight', 'editor.lineNumbers', 'editor.renderWhitespace', 'editor.rulers',

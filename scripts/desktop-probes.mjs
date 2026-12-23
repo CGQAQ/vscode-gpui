@@ -262,6 +262,8 @@ export const probes = [
     'Verified live Markdown preview, title actions, editor groups, lock, source reveal and webview scroll state.'],
   ['languages', 'RENAME_SUGGESTIONS', 'smoke.rs',
     'Verified automatic and manual rename suggestions, typed names, Escape, navigation and mouse acceptance.'],
+  ['languages', 'SUGGESTIONS', 'smoke/suggestions.rs',
+    'Verified suggestion details, sizes, places, keys, commit characters, Tab completion, grey text and memory.'],
   ['languages', 'TYPESCRIPT', 'smoke.rs',
     'Verified reviewed import updates in an unsaved editor after Explorer rename.'],
   ['languages', 'TEXTMATE', 'smoke/textmate.rs',

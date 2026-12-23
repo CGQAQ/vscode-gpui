@@ -27,6 +27,11 @@ const samples = [
   '//#region x', '\\begin{a}', '\\end{a}', '\\item a', 'Sub A()', 'End Sub', 'If a Then', 'Next', '@if (a)', '@{', '%{', '#{a}', 'a { |b|', 'a do |b|', 'é ü', '😀 {', 'x'.repeat(200) + ' {',
 ];
 
+const lines = [
+  '', 'one two', 'a-b_c', '$scope.value', '@media (min-width: 10px)', '  color: #ff0-1.5em;', '--main-color: var(--x)', '.a::before { }', '-1.5e3+0.25', '&amp; <my-tag a="b">',
+  "it's l'été", '😀x 日本語', 'foo::<Bar>()', '#include <a.h>', 'a.b?.c!', '%{x} #{y}', 'fn!($a:expr)', '\\section{x}', 'key: "a value"', '~/path/to-file.txt', '|x| y\tz', 'e\u0301te\u0301 का ½ ① __init__',
+];
+
 export function bundled() {
   // A relative path keeps GNU tar from reading a drive letter as a host name.
   const cwd = import.meta.dirname, cache = relative(cwd, mkdtempSync(join(cwd, '.cache/languages-'))).replaceAll('\\', '/');
@@ -60,7 +65,9 @@ export function bundled() {
 export function cases(rules) {
   const patterns = new Map();
   const add = value => { if (value) patterns.set(JSON.stringify(value), value); };
-  for (const { indent, enter } of Object.values(rules)) {
+  const words = new Map();
+  for (const { indent, enter, word } of Object.values(rules)) {
+    if (word) words.set(JSON.stringify(word), word);
     Object.values(indent ?? {}).forEach(add);
     for (const { before, after, previous } of enter ?? []) [before, after, previous].forEach(add);
   }
@@ -74,14 +81,24 @@ export function cases(rules) {
       const regex = Array.isArray(value) ? new RegExp(...value) : new RegExp(value);
       return [value, samples.map(text => regex.test(text) ? '1' : '0').join('')];
     }),
+    // Where each word starts and ends, counted in UTF-16 units.
+    words: [...words.values()].map(value => {
+      const [source, flags = ''] = [value].flat();
+      const regex = new RegExp(source, flags + 'g');
+      return [value, lines.map(text => [...text.matchAll(regex)].flatMap(m => [m.index, m.index + m[0].length]))];
+    }),
   };
 }
 
-const lines = value => '{\n' + Object.entries(value).map(([key, item]) => '  ' + JSON.stringify(key) + ': ' + JSON.stringify(item)).join(',\n') + '\n}\n';
-export const text = rules => ({
-  rules: lines(rules),
-  cases: `{"samples": ${JSON.stringify(samples)},\n"patterns": [\n${cases(rules).patterns.map(item => JSON.stringify(item)).join(',\n')}\n]}\n`,
-});
+const format = value => '{\n' + Object.entries(value).map(([key, item]) => '  ' + JSON.stringify(key) + ': ' + JSON.stringify(item)).join(',\n') + '\n}\n';
+const rows = items => `[\n${items.map(item => JSON.stringify(item)).join(',\n')}\n]`;
+export function text(rules) {
+  const { patterns, words } = cases(rules);
+  return {
+    rules: format(rules),
+    cases: `{"samples": ${JSON.stringify(samples)},\n"patterns": ${rows(patterns)},\n"lines": ${JSON.stringify(lines)},\n"words": ${rows(words)}}\n`,
+  };
+}
 
 if (process.argv[1] === import.meta.filename) {
   const files = text(bundled());

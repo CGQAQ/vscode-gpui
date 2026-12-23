@@ -26,17 +26,14 @@ async function editor(t, settings = {}) {
     h.send(doc);
     return doc;
   }
-  async function complete(doc, automatic = false) {
-    h.send({
-      type: 'complete', path: doc.path, version: doc.version, session: doc.version,
-      position: doc.activePosition, automatic,
-      triggerCharacter: automatic ? doc.text[doc.activePosition.character - 1] : undefined,
-    });
-    return (await h.next('completions')).items;
+  let items;
+  async function complete(doc) {
+    h.send({ type: 'complete', path: doc.path, version: doc.version, session: doc.version, position: doc.activePosition });
+    return items = (await h.next('completions')).items;
   }
   async function accept(doc, index) {
     assert.ok(index >= 0, 'Expected an Emmet suggestion');
-    h.send({ type: 'acceptCompletion', session: doc.version, index });
+    h.send({ type: 'acceptCompletion', session: doc.version, id: items[index].id, version: doc.version, position: doc.activePosition });
     const edit = await h.next('completionEdit');
     h.result(edit);
     return edit;
@@ -76,7 +73,7 @@ test('Emmet expands an HTML abbreviation through the editor command with editabl
 test('Emmet suggests nested markup while typing and expands CSS inside a rule', async t => {
   const { h, open, complete, accept } = await editor(t);
   const html = open('html', 'ul>li.item$*2');
-  const items = await complete(html, true);
+  const items = await complete(html);
   const list = await accept(html, items.findIndex(item => item.label === html.text));
   assert.equal(list.text, '<ul>\n\t<li class="item1"></li>\n\t<li class="item2"></li>\n</ul>');
   assert.deepEqual(list.tabstops, [stop(1, list.text.indexOf('</li>')), stop(0, list.text.lastIndexOf('</li>'))]);
@@ -104,7 +101,8 @@ test('Emmet honors workspace language mappings and exclusions', async t => {
   });
   const mapped = await complete(open('plaintext', 'article.card'));
   assert.ok(mapped.some(item => item.label === 'article.card'));
-  assert.deepEqual(await complete(open('css', '.card { m10 }', 11)), []);
+  // Only the word of the file is left.
+  assert.deepEqual((await complete(open('css', '.card { m10 }', 11))).map(item => [item.label, item.kind]), [['.card', 18]]);
   await h.stop();
 });
 

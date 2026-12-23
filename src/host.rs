@@ -92,6 +92,7 @@ pub struct LanguageRules {
     pub surround: Option<Vec<[String; 2]>>,
     pub indent: Option<IndentSource>,
     pub enter: Option<Vec<EnterSource>>,
+    pub word: Option<PatternSource>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -701,18 +702,74 @@ pub struct InputValidation {
 pub struct CompletionList {
     pub session: u64,
     pub path: PathBuf,
-    pub version: u64,
-    pub items: Vec<Completion>,
+    /// No provider answered, so nothing is there to filter later.
     #[serde(default)]
-    pub preferred: usize,
+    pub none: bool,
+    pub items: Vec<Completion>,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+/// Columns count UTF-16 units of the line that has the cursor.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
 pub struct Completion {
-    pub kind: Option<u32>,
+    pub id: u64,
     pub label: String,
+    pub start: usize,
+    /// Where the cursor was when somebody asked for this.
+    pub asked: usize,
+    /// Set if replacing takes away more than inserting.
+    pub replace: Option<usize>,
+    pub suffix: Option<String>,
+    pub note: Option<String>,
     pub detail: Option<String>,
+    pub kind: Option<u32>,
+    pub filter: Option<String>,
+    pub insert: Option<String>,
+    /// What a snippet or a longer text looks like at the cursor.
+    pub plain: Option<String>,
+    pub snippet: bool,
+    /// The snippet contains what is on the clipboard.
+    pub clipboard: bool,
+    /// What a color looks like.
+    pub color: Option<u32>,
+    /// Typing one of these accepts the suggestion first.
+    pub commit: String,
+    pub deprecated: bool,
+    pub preselect: bool,
+    /// Further letters bring other suggestions.
+    pub incomplete: bool,
+    /// Accepting this also changes other places.
+    pub edits: bool,
+    /// There can be more details.
+    pub more: bool,
+}
+
+impl Completion {
+    /// One of the values that a field of a snippet offers.
+    pub fn choice(id: u64, value: &str) -> Self {
+        Self {
+            id,
+            label: value.to_owned(),
+            kind: Some(13),
+            ..Self::default()
+        }
+    }
+
+    pub fn insert(&self) -> &str {
+        self.insert.as_deref().unwrap_or(&self.label)
+    }
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct CompletionDetails {
+    pub id: u64,
+    pub detail: Option<String>,
+    pub sort: Option<String>,
+    /// Who made the suggestion.
+    pub source: Option<String>,
+    pub text: Option<String>,
+    pub markdown: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -752,6 +809,9 @@ pub struct CompletionEdit {
     pub version: u64,
     pub text: String,
     pub position: Pos,
+    /// Where the further cursors go.
+    #[serde(default)]
+    pub others: Vec<Pos>,
 }
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -1532,7 +1592,10 @@ pub enum Event {
         version: u64,
         items: Vec<TextRange>,
     },
-    TriggerSuggest,
+    TriggerSuggest {
+        #[serde(default)]
+        automatic: bool,
+    },
     QuickOpen {
         query: String,
     },
@@ -1649,13 +1712,27 @@ pub enum Event {
     },
     CompletionEdit(CompletionEdit),
     Completions(CompletionList),
+    /// A provider came or went while a list is open.
+    CompletionsChanged,
+    /// The accepted suggestion does not change anything.
+    CompletionDropped {
+        session: u64,
+    },
+    CompletionDetails(CompletionDetails),
+    /// Typing one of these asks for suggestions.
+    CompletionCharacters {
+        path: PathBuf,
+        characters: String,
+    },
+    SnippetPrefixes {
+        path: PathBuf,
+        language_id: String,
+        prefixes: Vec<String>,
+    },
     SnippetTransformed {
         session: u64,
         values: Option<Vec<String>>,
         error: Option<String>,
-    },
-    AcceptSuggestion {
-        alternative: bool,
     },
     NotebookKernel {
         id: String,

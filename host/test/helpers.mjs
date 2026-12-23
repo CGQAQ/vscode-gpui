@@ -31,6 +31,28 @@ export function project(t) {
   return { dir, root, path, hosts };
 }
 
+// Asks for suggestions and accepts one the way the native editor does. It keeps
+// the entries that start with what was typed, without the words of the files.
+export function suggestions(h) {
+  let doc, shown = [], session = 1000;
+  return {
+    async suggest(target, options) {
+      doc = target;
+      const { path, version, anchor, activePosition: position } = doc;
+      h.send({ type: 'complete', session: ++session, path, version, position, anchor, ...options });
+      const line = doc.text.split(/\r?\n/)[position.line].toLowerCase();
+      shown = (await h.next('completions')).items.filter(({ kind, start, filter, label }) =>
+        kind !== 18 && (filter ?? label).toLowerCase().startsWith(line.slice(start, position.character)));
+      return shown;
+    },
+    async accept(label = shown[0].label) {
+      const { id } = shown.find(item => item.label === label);
+      h.send({ type: 'acceptCompletion', session, id, version: doc.version, position: doc.activePosition, anchor: doc.anchor });
+      return h.next('completionEdit');
+    },
+  };
+}
+
 export async function launch(t, { dir, root, hosts, env, preload }, ...extensions) {
   const observe = process.env.CODE_GPUI_PROTOCOL_TRACE ? ['--import', './protocol/observe.mjs'] : [];
   if (preload) observe.push('--import', preload);

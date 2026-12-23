@@ -1,0 +1,4 @@
+{
+  "Loop": { "prefix": "loop", "body": "for ${1:item} {\n\t$0\n}", "description": "Repeats" },
+  "Paste": { "prefix": "past", "body": "[$CLIPBOARD|$TM_CURRENT_WORD|$CURSOR_NUMBER]$0" }
+}

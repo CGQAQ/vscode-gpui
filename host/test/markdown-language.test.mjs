@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { fileUri, launch, project } from './helpers.mjs';
+import { fileUri, launch, project, suggestions } from './helpers.mjs';
 
 const pos = (line, character) => ({ line, character });
 
@@ -33,9 +33,9 @@ async function editor(t, settings = {}, alias = false) {
   async function ask(type, doc, extra) {
     send(type, doc, extra);
     if (type === 'language') return h.next('lookup');
-    return (await h.next(type === 'complete' ? 'completions' : type)).items;
+    return (await h.next(type)).items;
   }
-  return { h, edit, send, ask, root: p.root, dir: p.dir };
+  return { h, edit, send, ask, root: p.root, dir: p.dir, ...suggestions(h) };
 }
 
 test('Markdown outline, folding and selection ranges follow headings, ignoring fenced examples', async t => {
@@ -53,13 +53,12 @@ test('Markdown outline, folding and selection ranges follow headings, ignoring f
 });
 
 test('local heading completion replaces a partial slug, preserving Unicode and CRLF text', async t => {
-  const { h, edit, ask } = await editor(t);
+  const { h, edit, suggest, accept } = await editor(t);
   const text = '# Installation Guide\r\n\r\n🌏 [See](#ins)';
   const doc = edit('readme.md', text, pos(2, 13));
-  const items = await ask('complete', doc);
+  const items = await suggest(doc);
   assert.equal(items[0].label, '#installation-guide');
-  h.send({ type: 'acceptCompletion', session: 1, index: 0 });
-  const result = await h.next('completionEdit');
+  const result = await accept();
   assert.equal(result.text, text.replace('#ins', '#installation-guide'));
   h.result(result);
   await h.stop();
@@ -129,26 +128,26 @@ test('links cannot open command URIs or files outside workspace roots', async t 
 });
 
 test('path and header suggestions can be turned off per workspace', async t => {
-  const { h, edit, ask } = await editor(t, { 'markdown.suggest.paths.enabled': false });
+  const { h, edit, suggest } = await editor(t, { 'markdown.suggest.paths.enabled': false });
   const doc = edit('note.md', '# Heading\n\n[See](#', pos(2, 7));
-  assert.deepEqual(await ask('complete', doc), []);
+  assert.deepEqual(await suggest(doc), []);
   await h.stop();
 });
 
 test('folder completion and linked heading suggestions use in-memory target headings', async t => {
-  const { h, edit, ask, root } = await editor(t);
+  const { h, edit, root, suggest } = await editor(t);
   writeFileSync(join(root,'notes.md'), '# Saved');
   const doc = edit('notes.md', '[home](', pos(0, 7));
-  assert.ok((await ask('complete', doc)).some(item => item.label === 'notes.md'));
+  assert.ok((await suggest(doc)).some(item => item.label === 'notes.md'));
   edit('notes.md', '# New target', pos(0, 0), false);
   const next = edit('guide.md', '[see](notes.md#', pos(0, 15));
-  const items = await ask('complete', next);
+  const items = await suggest(next);
   assert.deepEqual(items.map(i => i.label), ['#new-target']);
   await h.stop();
 });
 
 test('workspace aliases keep paths consistent while canonical boundaries still apply to links', async t => {
-  const { h, edit, ask, root, dir } = await editor(t, {}, true);
+  const { h, edit, ask, root, dir, suggest } = await editor(t, {}, true);
   const page = join(root, 'page.md');
   writeFileSync(page, '# Topic');
   const outside = join(dir, 'outside');
@@ -156,7 +155,7 @@ test('workspace aliases keep paths consistent while canonical boundaries still a
   writeFileSync(join(outside, 'file.md'), '# Outside');
   symlinkSync(outside, join(root, 'escape'), 'junction');
   const doc = edit('notes.md', '[home](', pos(0, 7));
-  assert.ok((await ask('complete', doc)).some(item => item.label === 'page.md'));
+  assert.ok((await suggest(doc)).some(item => item.label === 'page.md'));
   const next = edit('notes.md', '[local](page.md) [outside](escape/file.md)');
   await h.next('refreshDocumentLinks');
   assert.equal((await ask('documentLinks', next)).length, 1);

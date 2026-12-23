@@ -78,6 +78,7 @@ mod projects;
 mod quick_access;
 mod quick_input;
 mod readonly;
+pub use completions::keys::trigger_keys;
 pub use readonly::Reason as ReadonlyReason;
 mod recent;
 mod reload;
@@ -2181,7 +2182,64 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("complete", "Trigger Suggest", "ctrl-space"),
     ("inline.trigger", "Trigger Inline Suggestion", ""),
     ("signature", "Trigger Parameter Hints", "cmd-shift-space"),
-    ("insertSnippet", "Snippets: Insert Snippet", ""),
+    (
+        "editor.action.resetSuggestSize",
+        "Reset Suggest Widget Size",
+        "",
+    ),
+    ("acceptSelectedSuggestion", "Suggestions: Accept", ""),
+    ("acceptSelectedSuggestionOnEnter", "Suggestions: Accept", ""),
+    (
+        "acceptAlternativeSelectedSuggestion",
+        "Suggestions: Accept in the Other Mode",
+        "",
+    ),
+    ("hideSuggestWidget", "Suggestions: Close", ""),
+    ("selectNextSuggestion", "Suggestions: Select Next", ""),
+    (
+        "selectNextPageSuggestion",
+        "Suggestions: Select Next Page",
+        "",
+    ),
+    ("selectLastSuggestion", "Suggestions: Select Last", ""),
+    ("selectPrevSuggestion", "Suggestions: Select Previous", ""),
+    (
+        "selectPrevPageSuggestion",
+        "Suggestions: Select Previous Page",
+        "",
+    ),
+    ("selectFirstSuggestion", "Suggestions: Select First", ""),
+    ("focusSuggestion", "Suggestions: Focus", ""),
+    (
+        "focusAndAcceptSuggestion",
+        "Suggestions: Focus and Accept",
+        "",
+    ),
+    ("toggleSuggestionDetails", "Suggestions: Toggle Details", ""),
+    ("toggleExplainMode", "Suggestions: Toggle Explanation", ""),
+    (
+        "toggleSuggestionFocus",
+        "Suggestions: Toggle Focus of Details",
+        "",
+    ),
+    ("suggestWidgetCopy", "Suggestions: Copy from Details", ""),
+    ("insertBestCompletion", "Suggestions: Insert Best", ""),
+    (
+        "insertNextSuggestion",
+        "Suggestions: Insert Next Instead",
+        "",
+    ),
+    (
+        "insertPrevSuggestion",
+        "Suggestions: Insert Previous Instead",
+        "",
+    ),
+    ("insertSnippet", "Snippets: Expand Name", ""),
+    (
+        "editor.action.insertSnippet",
+        "Snippets: Insert Snippet",
+        "",
+    ),
     (
         "toggleExtensionPaste",
         "Toggle Automatic Extension Paste",
@@ -2841,7 +2899,7 @@ impl Workbench {
             search: search::Search::new(window, cx),
             found: search::list::List::new(cx),
             query,
-            completion: Default::default(),
+            completion: completions::Completions::load(),
             inline: Default::default(),
             signatures: Default::default(),
             smart_select: Default::default(),
@@ -3483,7 +3541,10 @@ impl Workbench {
             "pasteAs" | "pasteAsText" => {
                 self.paste_action(cmd.0 == "pasteAsText", None, window, cx);
             }
-            "insertSnippet" => {
+            id if completions::keys::handles(id) => {
+                self.suggest_command(id, &Value::Null, window, cx);
+            }
+            "editor.action.insertSnippet" => {
                 if self.active_path().is_some() && self.host.is_some() {
                     self.cancel_completion(cx);
                     self.execute("editor.action.insertSnippet");

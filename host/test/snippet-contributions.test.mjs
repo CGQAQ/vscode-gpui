@@ -25,21 +25,21 @@ async function setup(t, text = '', position = pos(text.length), anchor = positio
     activePosition: position, anchor, dirty: false, active: true };
   h.send(doc);
   const insert = options => h.send({ type: 'command', id: action, args: [options] });
-  const suggest = async triggerCharacter => {
-    h.send({ type: 'complete', path: p.path, session: 1, version: 1, position, anchor,
-      automatic: triggerCharacter !== undefined, triggerCharacter });
+  const suggest = async options => {
+    h.send({ type: 'complete', path: p.path, session: 1, version: 1, position, anchor, ...options });
     return (await h.next('completions')).items;
   };
-  return { h, doc, insert, suggest };
+  const accept = ({ id }) => h.send({ type: 'acceptCompletion', session: 1, id, version: 1, position, anchor });
+  return { h, doc, insert, suggest, accept };
 }
 
 test('a code-free snippet pack participates in automatic completion and replaces the typed word only', async t => {
-  const { h, suggest } = await setup(t, '🐈 logp');
-  const items = await suggest('p');
-  assert.deepEqual(items.map(i => i.label), ['logpair']);
+  const { h, suggest, accept } = await setup(t, '🐈 logp');
+  const items = await suggest();
+  assert.deepEqual(items.map(i => [i.label, i.note]), [['logpair', 'Log a named value'], ['🐈', undefined]]);
   assert.equal(items[0].kind, 28);
   assert.match(items[0].detail, /JavaScript Snippets/);
-  h.send({ type: 'acceptCompletion', session: 1, index: 0 });
+  accept(items[0]);
   const edit = await h.next('completionEdit');
   assert.equal(edit.text, '🐈 ' + expected);
   assert.deepEqual(edit.tabstops, [
@@ -50,10 +50,11 @@ test('a code-free snippet pack participates in automatic completion and replaces
 });
 
 test('manual suggestions skip prefixless entries and replace the entire hyphenated prefix', async t => {
-  const { h, suggest } = await setup(t, '  for-o');
+  const { h, suggest, accept } = await setup(t, '  for-o');
   const items = await suggest();
-  assert.deepEqual(items.map(i => i.label), ['for-of']);
-  h.send({ type: 'acceptCompletion', session: 1, index: 0 });
+  // The editor filters. Only the one that was typed starts before the hyphen.
+  assert.deepEqual(items.map(i => [i.label, i.start]), [['for', 6], ['for-of', 2], ['loglevel', 6], ['logpair', 6], ['loop', 6]]);
+  accept(items[1]);
   const edit = await h.next('completionEdit');
   assert.equal(edit.text, '  for (const item of list) {}');
   h.result(edit);

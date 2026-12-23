@@ -1,19 +1,43 @@
-//! A suggestion belongs to one editor snapshot. Only an explicit choice can
-//! authorize the host to replace text, even if two requests use the same caret.
+//! Suggestions while someone types. A session belongs to one place in one
+//! file: typing on only filters its list, and leaving the place ends it. What
+//! a suggestion inserts is decided by the host, after an explicit choice.
 use super::*;
 use document::snippets::{Snippet, Tabstop};
-use gpui::{App, EntityId, WeakEntity};
-use gpui_kit::component::input::{CompletionProvider, Rope};
+use gpui::{App, Bounds, EntityId, Pixels, WeakEntity};
+use gpui_kit::component::input::{CompletionProvider, Rope, RopeExt};
 use lsp_types::{
     CompletionContext, CompletionResponse, InlineCompletionContext, InlineCompletionItem,
     InlineCompletionResponse,
 };
-use std::{cell::Cell, ops::Range, rc::Rc};
+use std::{cell::Cell, collections::HashMap, ops::Range, rc::Rc};
+
+mod accept;
+mod best;
+mod distance;
+mod follow;
+mod ghost;
+pub(super) mod keys;
+pub(super) mod layout;
+mod memory;
+mod model;
+mod place;
+mod quick;
+mod score;
+mod snippets;
+mod store;
+
+pub(super) use follow::Cause;
+pub(super) use memory::Memory;
+pub(super) use model::{Item, Model, Row};
+use place::Place;
+use snippets::{caret_offset, replacement};
 
 // This hook runs only on text input. Silent edits (paste, undo, host updates)
 // bypass it. Keep the trigger until Change has published the new document.
 pub(super) struct Typing {
     last: Cell<Option<(usize, char)>>,
+    // The end of any typed text, also when it has several characters.
+    end: Cell<Option<char>>,
     // The caret is reported before the text. This is where it came from.
     before: std::cell::RefCell<Option<document::Before>>,
     owner: WeakEntity<Workbench>,
@@ -22,6 +46,9 @@ pub(super) struct Typing {
 
 impl CompletionProvider for Typing {
     fn is_completion_trigger(&self, start: usize, text: &str, _: &mut App) -> bool {
+        if let Some(last) = text.chars().last() {
+            self.end.set(Some(last));
+        }
         self.last.set(
             text.chars()
                 .next()
@@ -49,7 +76,9 @@ impl CompletionProvider for Typing {
         let text = self
             .owner
             .read_with(cx, |wb, _| {
-                wb.inline.preview(self.editor, offset).map(str::to_owned)
+                let suggested = wb.completion.ghost_text(self.editor, offset);
+                let text = suggested.or_else(|| wb.inline.preview(self.editor, offset));
+                text.map(str::to_owned)
             })
             .ok()
             .flatten();
@@ -82,6 +111,7 @@ impl Typing {
     pub(super) fn attach(editor: &Entity<EditorState>, cx: &mut Context<Workbench>) -> Rc<Self> {
         let typing = Rc::new(Self {
             last: Cell::new(None),
+            end: Cell::new(None),
             before: Default::default(),
             owner: cx.weak_entity(),
             editor: editor.entity_id(),
@@ -94,6 +124,10 @@ impl Typing {
 
     pub(super) fn take(&self) -> Option<(usize, char)> {
         self.last.take()
+    }
+
+    pub(super) fn take_end(&self) -> Option<char> {
+        self.end.take()
     }
 
     /// Whether a typed character has not reached the document yet.
@@ -115,70 +149,227 @@ impl Typing {
     }
 }
 
-pub(super) struct Menu {
-    pub session: u64,
-    pub items: Vec<host::Completion>,
-    pub selected: usize,
-    pub scroll: UniformListScrollHandle,
-    pub snippet_choice: bool,
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum State {
+    /// Somebody asked and no answer came yet.
+    Loading,
+    /// Nothing fits.
+    Empty,
+    Open,
+    /// Nothing fits any more. The last list stays because somebody asked.
+    Frozen,
 }
+
+/// What is on screen.
+pub(super) struct Menu {
+    /// Tells one list from the next one.
+    pub number: u64,
+    pub state: State,
+    pub selected: Option<usize>,
+    pub scroll: UniformListScrollHandle,
+    /// The values of a snippet field instead of suggestions.
+    pub choice: bool,
+    pub automatic: bool,
+    /// Set if this is not the list of the current session: values of a
+    /// snippet field, or the last list while a new one loads.
+    model: Option<Model>,
+}
+
+/// The bounds of the list and of the panel, if it is open.
+type Frames = (Bounds<Pixels>, Option<Bounds<Pixels>>);
 
 #[derive(Default)]
 pub(super) struct Completions {
     next: u64,
-    current: Option<Request>,
-    timer: Option<Task<()>>,
+    trigger: Option<Trigger>,
+    menu: Option<Menu>,
+    ghost: Option<ghost::Ghost>,
+    /// A question that waits for a moment without typing.
+    delay: Option<Task<()>>,
+    /// The question that waits for the grey text at the cursor.
+    waiting: Option<Waiting>,
+    /// Where an automatic list closed because nothing fitted any more.
+    closed: Option<(usize, String)>,
+    /// Whether the session had something to show.
+    showed: bool,
+    /// The text and cursor that this session knows.
+    seen: Option<follow::Seen>,
+    cause: Option<Cause>,
+    typed: Option<char>,
+    /// The last key takes away what is in front of the cursor.
+    pub erasing: bool,
+    accepting: Option<accept::Accepting>,
+    tab: best::Tab,
+    /// The file, and the characters that ask for suggestions there.
+    characters: (PathBuf, String),
+    /// More about suggestions, by their number.
+    details: HashMap<u64, Details>,
+    /// What the panel shows until it knows more.
+    last_details: Option<u64>,
+    pub panel: Panel,
+    /// How many rows are on screen.
+    pub page: Cell<usize>,
+    /// Where the list and the panel are.
+    pub frames: Cell<Option<Frames>>,
+    /// An edge that somebody moves.
+    pub drag: Option<layout::Drag>,
+    pub memory: Memory,
+    pub stored: store::Stored,
     transform_timer: Option<(u64, Task<()>)>,
 }
 
-enum Phase {
-    Loading,
-    Choosing(Menu),
-    Resolving,
+pub(super) enum Details {
+    Asked,
+    /// The answer takes so long that the panel says so.
+    Slow,
+    Known(Box<Known>),
+}
+
+pub(super) struct Known {
+    pub details: host::CompletionDetails,
+    pub text: Option<Entity<gpui_kit::component::text::TextViewState>>,
+}
+
+/// The panel with everything about one suggestion.
+#[derive(Default)]
+pub(super) struct Panel {
+    /// Keys go to the panel instead of the list.
+    pub focused: bool,
+    /// Tell why a suggestion is where it is.
+    pub explain: bool,
+    pub scroll: gpui::ScrollHandle,
+    /// Chosen by dragging, until the list closes.
+    pub size: Option<(f32, f32)>,
+}
+
+struct Waiting {
+    seen: follow::Seen,
+    _limit: Task<()>,
+}
+
+/// One question for suggestions and its answer.
+struct Trigger {
+    session: u64,
+    path: PathBuf,
+    /// Where the question was asked.
+    place: Place,
+    /// Asked by typing instead of a command.
+    auto: bool,
+    character: bool,
+    /// Do not show the list.
+    shy: bool,
+    /// Only snippets with a certain name.
+    prefix: bool,
+    /// Show the best one as grey text instead of a list.
+    quiet: bool,
+    chosen: usize,
+    model: Option<Model>,
+    _loading: Option<Task<()>>,
+}
+
+#[derive(Default)]
+struct Ask {
+    auto: bool,
+    shy: bool,
+    character: Option<char>,
+    /// Ask only those that had more.
+    incomplete: bool,
+    /// Keep the open list until the answer comes.
+    again: bool,
+    /// A new word can use what is known already.
+    reuse: bool,
+    /// Ask only those that were asked before.
+    requested: bool,
+    /// Ask only for snippets whose name is in front of the cursor.
+    prefix: bool,
+    /// Answer with grey text.
+    quiet: bool,
 }
 
 impl Completions {
+    pub(super) fn load() -> Self {
+        Self {
+            stored: store::Stored::load(),
+            ..Default::default()
+        }
+    }
+
     fn is_choice(&self) -> bool {
-        self.menu().is_some_and(|menu| menu.snippet_choice)
+        self.menu.as_ref().is_some_and(|menu| menu.choice)
     }
 
     pub(super) fn menu(&self) -> Option<&Menu> {
-        match &self.current.as_ref()?.phase {
-            Phase::Choosing(menu) => Some(menu),
+        self.menu.as_ref()
+    }
+
+    /// The list on screen.
+    pub(super) fn model(&self) -> Option<&Model> {
+        let menu = self.menu.as_ref()?;
+        if matches!(menu.state, State::Loading | State::Empty) {
+            return None;
+        }
+        let current = || self.trigger.as_ref()?.model.as_ref();
+        menu.model.as_ref().or_else(current)
+    }
+
+    pub(super) fn rows(&self) -> usize {
+        self.model().map_or(0, |model| model.rows.len())
+    }
+
+    pub(super) fn focused(&self) -> Option<&Item> {
+        self.model()?.row(self.menu.as_ref()?.selected?)
+    }
+
+    pub(super) fn details(&self, id: u64) -> Option<&Details> {
+        self.details.get(&id)
+    }
+
+    /// The last suggestion with known details.
+    pub(super) fn last_details(&self) -> Option<&Known> {
+        match self.details.get(&self.last_details?)? {
+            Details::Known(known) => Some(known),
             _ => None,
         }
     }
-}
 
-struct Request {
-    session: u64,
-    path: PathBuf,
-    version: u64,
-    selection: (Pos, Pos),
-    automatic: bool,
-    phase: Phase,
-}
+    /// Another host may know other providers and snippets.
+    pub(super) fn forget_host(&mut self) {
+        self.characters = Default::default();
+        self.tab = Default::default();
+        self.accepting = None;
+    }
 
-impl Request {
-    fn matches(&self, doc: &Document, cx: &App) -> bool {
-        doc.version == self.version
-            && doc.path.as_ref() == Some(&self.path)
-            && doc.current_selection(cx) == self.selection
+    fn number(&mut self) -> u64 {
+        self.next += 1;
+        self.next
     }
 }
 
 impl Workbench {
-    pub(super) fn completion_editor(&self, window: &Window, cx: &App) -> Option<&Document> {
+    /// The editor that suggestions can work with now.
+    fn suggestion_editor(&self, window: &Window, cx: &App) -> Option<&Document> {
         let Tab::Doc(doc) = self.tabs.get(self.active)? else {
             return None;
         };
-        let state = doc.editor.read(cx);
         (self.picker.is_none()
             && doc.editor.focus_handle(cx).is_focused(window)
-            && state.is_editable()
-            && !state.is_composing()
-            && (self.completion.is_choice() || state.selections().len() == 1))
-            .then_some(doc)
+            && doc.editor.read(cx).is_editable())
+        .then_some(doc)
+    }
+
+    pub(super) fn completion_editor(&self, window: &Window, cx: &App) -> Option<&Document> {
+        self.suggestion_editor(window, cx).filter(|doc| {
+            let state = doc.editor.read(cx);
+            !state.is_composing() && (self.completion.is_choice() || state.selections().len() == 1)
+        })
+    }
+
+    pub(super) fn suggest_flag(&self, doc: &Document, key: &str, default: bool) -> bool {
+        self.suggest_setting(doc, key).as_bool().unwrap_or(default)
+    }
+
+    pub(super) fn suggest_setting(&self, doc: &Document, key: &str) -> &Value {
+        self.settings.at(doc.path.as_deref(), key, doc.language())
     }
 
     pub(super) fn typed(
@@ -219,141 +410,148 @@ impl Workbench {
             );
         }
         self.schedule_inline(end, version, window, cx);
-        // A new line offers no suggestions until something is typed on it.
-        if ch == '\n' {
-            return;
-        }
-        self.completion.timer = Some(cx.spawn_in(window, async move |this, cx| {
-            cx.background_executor()
-                .timer(Duration::from_millis(100))
-                .await;
-            let _ = this.update_in(cx, |app, window, cx| {
-                if let Some(doc) = app.completion_editor(window, cx)
-                    && doc.version == version
-                    && doc.editor.read(cx).selected_range() == (end..end)
-                {
-                    app.request_completion(Some(ch), window, cx);
-                }
-            });
-        }));
     }
 
     pub(super) fn complete(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.cancel_inline(false, cx);
-        if !self.show_snippet_choices(window, cx) {
-            self.request_completion(None, window, cx);
+        if self.show_snippet_choices(window, cx) {
+            return;
+        }
+        let ready = self
+            .suggestion_editor(window, cx)
+            .is_some_and(|doc| doc.path.is_some());
+        if self.picker.is_none() && !(ready && self.host.is_some()) {
+            let text = "Open a saved document and load a completion provider first.";
+            self.message("info", text, cx);
+            return;
+        }
+        self.ask(Ask::default(), window, cx);
+    }
+
+    fn ask(&mut self, ask: Ask, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let ready = self.suggestion_editor(window, cx).and_then(|doc| {
+            let path = doc.path.clone().filter(|_| self.host.is_some())?;
+            let preview = self.suggest_flag(doc, "editor.suggest.preview", false);
+            let place = self.typing_place(doc, cx);
+            Some((path, place, follow::Seen::new(doc, cx), preview))
+        });
+        let Some((path, place, seen, preview)) = ready else {
+            self.cancel_completion(cx);
+            return false;
+        };
+        self.end_session(ask.again, cx);
+        if !ask.again {
+            self.completion.showed = false;
+        }
+        let session = self.completion.number();
+        let (anchor, position) = seen.selection;
+        let trigger = match ask.character {
+            Some(_) => Some("character"),
+            None => ask.incomplete.then_some("incomplete"),
+        };
+        let only = match (ask.prefix, ask.requested) {
+            (true, _) => Some("prefix"),
+            (_, true) => Some("requested"),
+            _ => None,
+        };
+        let plain = ask.quiet || preview;
+        self.send(
+            json!({"type":"complete","session":session,"path":path,"version":seen.version,
+            "anchor":anchor,"position":position,"trigger":trigger,"character":ask.character,
+            "retrigger":ask.again,"reuse":ask.reuse,"only":only,"plain":plain}),
+        );
+        let loading = (!ask.auto && self.completion.menu.is_none()).then(|| {
+            // A quick answer needs no words about it.
+            let patience = Duration::from_millis(if ask.shy { 250 } else { 50 });
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(patience).await;
+                let _ = this.update(cx, |app, cx| app.show_loading(session, cx));
+            })
+        });
+        self.completion.seen = Some(seen);
+        self.completion.trigger = Some(Trigger {
+            session,
+            path,
+            place,
+            auto: ask.auto,
+            character: ask.character.is_some(),
+            shy: ask.shy,
+            prefix: ask.prefix,
+            quiet: ask.quiet,
+            chosen: 0,
+            model: None,
+            _loading: loading,
+        });
+        true
+    }
+
+    fn show_loading(&mut self, session: u64, cx: &mut Context<Self>) {
+        let waits = |t: &Trigger| t.session == session && t.model.is_none();
+        if self.completion.menu.is_none() && self.completion.trigger.as_ref().is_some_and(waits) {
+            self.completion.menu = Some(self.empty_menu(State::Loading));
+            cx.notify();
         }
     }
 
-    // Choices belong to the current snippet, even when several cursors
-    // are editing the same field. They need no extension provider request.
-    fn show_snippet_choices(&mut self, window: &Window, cx: &mut Context<Self>) -> bool {
-        let Some(Tab::Doc(doc)) = self.tabs.get(self.active) else {
-            return false;
-        };
-        let Some(snippet) = &doc.snippet else {
-            return false;
-        };
-        let (Some(choices), Some(path)) = (snippet.choices(), doc.path.clone()) else {
-            return false;
-        };
-        let state = doc.editor.read(cx);
-        if self.picker.is_some()
-            || !doc.editor.focus_handle(cx).is_focused(window)
-            || !state.is_editable()
-            || state.is_composing()
-            || !snippet.contains(&state.selections())
-        {
-            return false;
-        }
-        let current = snippet.current_text(&doc.text);
-        let selected = choices
-            .iter()
-            .position(|s| Some(s.as_str()) == current)
-            .unwrap_or(0);
-        let items = choices
-            .iter()
-            .map(|value| host::Completion {
-                label: value.clone(),
-                kind: Some(13),
-                detail: None,
-            })
-            .collect();
-        let version = doc.version;
-        let selection = doc.current_selection(cx);
-        self.cancel_completion(cx);
-        self.completion.next += 1;
-        let session = self.completion.next;
-        let scroll = UniformListScrollHandle::default();
-        scroll.scroll_to_item(selected, ScrollStrategy::Nearest);
-        self.completion.current = Some(Request {
-            session,
-            path,
-            version,
-            selection,
+    fn empty_menu(&mut self, state: State) -> Menu {
+        Menu {
+            number: self.completion.number(),
+            state,
+            selected: None,
+            scroll: Default::default(),
+            choice: false,
             automatic: false,
-            phase: Phase::Choosing(Menu {
-                session,
-                items,
-                selected,
-                scroll,
-                snippet_choice: true,
-            }),
-        });
+            model: None,
+        }
+    }
+
+    /// Ends the session. `again` keeps its list on screen for the next one.
+    fn end_session(&mut self, again: bool, cx: &mut Context<Self>) -> bool {
+        self.completion.delay = None;
+        self.completion.waiting = None;
+        self.completion.closed = None;
+        let trigger = self.completion.trigger.take();
+        let active = trigger.is_some();
+        if again {
+            if let Some(menu) = &mut self.completion.menu
+                && menu.model.is_none()
+                && let Some(model) = trigger.and_then(|trigger| trigger.model)
+            {
+                menu.model = Some(model);
+            }
+            return active;
+        }
+        self.clear_ghost(cx);
+        self.hide_suggestions(cx) || active
+    }
+
+    fn hide_suggestions(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(menu) = self.completion.menu.take() else {
+            return false;
+        };
+        self.completion.details.clear();
+        self.completion.last_details = None;
+        self.completion.panel.focused = false;
+        self.completion.panel.size = None;
+        self.completion.drag = None;
+        if !menu.choice {
+            self.keep_menu_size(cx);
+        }
         cx.notify();
         true
     }
 
-    fn request_completion(
-        &mut self,
-        trigger: Option<char>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.picker.is_some() {
-            return;
-        }
-        self.cancel_completion(cx);
-        self.completion.next += 1;
-        let session = self.completion.next;
-        let Some(doc) = self.completion_editor(window, cx) else {
-            return;
-        };
-        let Some(path) = doc.path.as_ref().filter(|_| self.host.is_some()) else {
-            self.message(
-                "info",
-                "Open a saved document and load a completion provider first.",
-                cx,
-            );
-            return;
-        };
-        let (anchor, position) = doc.current_selection(cx);
-        let version = doc.version;
-        self.send(json!({"type":"complete","session":session,"path":path,
-            "version":version,"anchor":anchor,"position":position,
-            "automatic":trigger.is_some(),"triggerCharacter":trigger}));
-        self.completion.current = Some(Request {
-            session,
-            path: path.clone(),
-            version,
-            selection: (anchor, position),
-            automatic: trigger.is_some(),
-            phase: Phase::Loading,
-        });
-    }
-
+    /// Closes the list and forgets every question. Tells whether there was one.
     pub(super) fn cancel_completion(&mut self, cx: &mut Context<Self>) -> bool {
-        let timer = self.completion.timer.take().is_some();
-        let Some(request) = self.completion.current.take() else {
-            return timer;
-        };
-        if !matches!(&request.phase, Phase::Choosing(menu) if menu.snippet_choice) {
-            self.send(json!({"type":"dismissCompletion", "session":request.session}));
+        let waiting = self.completion.delay.is_some() || self.completion.waiting.is_some();
+        let asked = self.completion.trigger.is_some();
+        let active = self.end_session(false, cx);
+        if asked {
+            let session = self.completion.next;
+            self.send(json!({"type":"dismissCompletion","session":session}));
         }
-        if matches!(request.phase, Phase::Choosing(_)) {
-            cx.notify();
-        }
-        true
+        self.completion.tab.fallback = None;
+        active || waiting
     }
 
     pub(super) fn suggestions(
@@ -362,494 +560,59 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let host::CompletionList {
-            session,
-            path,
-            version,
-            items,
-            preferred,
-        } = list;
-        let Some(request) = &self.completion.current else {
-            return;
+        let asked = |t: &&mut Trigger| {
+            t.session == list.session && t.path == list.path && t.model.is_none()
         };
-        if request.session != session || !matches!(request.phase, Phase::Loading) {
+        if self.completion.trigger.as_mut().filter(asked).is_none() {
             return;
         }
-        if request.path != path
-            || request.version != version
-            || !self
-                .completion_editor(window, cx)
-                .is_some_and(|doc| request.matches(doc, cx))
-        {
-            self.cancel_completion(cx);
-        } else if items.is_empty() {
-            let automatic = request.automatic;
-            self.completion.current = None;
-            if !automatic {
-                self.message("info", "No suggestions.", cx);
-            }
-        } else {
-            self.cancel_inline(false, cx);
-            let selected = if preferred < items.len() {
-                preferred
-            } else {
-                0
-            };
-            let scroll = UniformListScrollHandle::default();
-            scroll.scroll_to_item(selected, ScrollStrategy::Nearest);
-            self.completion.current.as_mut().unwrap().phase = Phase::Choosing(Menu {
-                session,
-                items,
-                selected,
-                scroll,
-                snippet_choice: false,
-            });
-            cx.notify();
-        }
-    }
-
-    pub(super) fn completion_key(
-        &mut self,
-        key: &gpui::Keystroke,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        // Shift+Tab still navigates backwards inside a snippet choice.
-        let alternative = key.modifiers == gpui::Modifiers::shift()
-            && matches!(key.key.as_str(), "enter" | "tab")
-            && !self.completion.is_choice();
-        if (key.modifiers.modified() && !alternative)
-            || self.completion_editor(window, cx).is_none()
-        {
-            return false;
-        }
-        if key.key == "escape" {
-            // A hidden completion debounce must not swallow Escape while
-            // parameter hints are the only visible popup.
-            let menu = self.completion.menu().is_some();
-            return self.cancel_completion(cx) && (menu || self.signatures.visible.is_none());
-        }
-        let Some(Request {
-            phase: Phase::Choosing(menu),
-            ..
-        }) = self.completion.current.as_mut()
-        else {
-            return false;
-        };
-        let count = menu.items.len();
-        let ix = menu.selected;
-        match key.key.as_str() {
-            "up" => menu.selected = (ix + count - 1) % count,
-            "down" => menu.selected = (ix + 1) % count,
-            "pageup" => menu.selected = ix.saturating_sub(8),
-            "pagedown" => menu.selected = (ix + 8).min(count - 1),
-            "enter" | "tab" => {
-                let session = menu.session;
-                self.choose_completion(session, ix, alternative, window, cx);
-                return true;
-            }
-            _ => return false,
-        }
-        menu.scroll
-            .scroll_to_item(menu.selected, ScrollStrategy::Nearest);
-        cx.notify();
-        true
-    }
-
-    pub(super) fn choose_completion(
-        &mut self,
-        session: u64,
-        index: usize,
-        alternative: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(request) = &self.completion.current else {
-            return;
-        };
-        if request.session != session
-            || !matches!(&request.phase, Phase::Choosing(menu) if index < menu.items.len())
-        {
-            return;
-        }
-        let Some(doc) = self
-            .completion_editor(window, cx)
-            .filter(|doc| request.matches(doc, cx))
-        else {
+        let Some(doc) = self.suggestion_editor(window, cx).filter(|_| !list.none) else {
+            self.finish_tab(window, cx);
             self.cancel_completion(cx);
             return;
         };
-        if self.completion.is_choice() {
-            let editor = doc.editor.clone();
-            let choice = doc.snippet.as_ref().and_then(|snippet| {
-                if !snippet.contains(&editor.read(cx).selections()) {
-                    return None;
-                }
-                let value = snippet.choices()?.get(index)?;
-                let changed = snippet.needs_replacement(&doc.text, value);
-                Some((snippet.selections(), value.clone(), changed))
-            });
-            self.cancel_completion(cx);
-            let Some((selections, value, changed)) = choice else {
-                return;
-            };
-            if changed {
-                editor.update(cx, |state, cx| {
-                    state.set_selections(selections, cx);
-                    state.replace(value, window, cx);
-                });
-            }
-            // InputEditsEvent rebases the following tab stops before moving.
-            cx.defer_in(window, move |app, window, cx| {
-                if app.editor_index(&editor) == Some(app.active) {
-                    app.advance_snippet(false, window, cx);
-                }
-            });
+        let composing = doc.editor.read(cx).is_composing();
+        let mut model = Model::new(list.items, self.list_rules(doc));
+        self.measure_distances(doc, &mut model, cx);
+        let trigger = self.completion.trigger.as_mut().unwrap();
+        trigger.model = Some(model);
+        trigger._loading = None;
+        // Unfinished input fits nothing. Its end looks at the list again.
+        if !composing {
+            self.follow_suggestions(false, false, window, cx);
+        }
+    }
+
+    fn list_rules(&self, doc: &Document) -> model::Rules {
+        use model::Snippets;
+        model::Rules {
+            snippets: match self
+                .suggest_setting(doc, "editor.snippetSuggestions")
+                .as_str()
+            {
+                Some("top") => Snippets::Top,
+                Some("bottom") => Snippets::Bottom,
+                Some("none") => Snippets::None,
+                _ => Snippets::Inline,
+            },
+            graceful: self.suggest_flag(doc, "editor.suggest.filterGraceful", true),
+            word_start: self.suggest_flag(doc, "editor.suggest.matchOnWordStartOnly", true),
+        }
+    }
+
+    fn measure_distances(&self, doc: &Document, model: &mut Model, cx: &App) {
+        if !self.suggest_flag(doc, "editor.suggest.localityBonus", false) {
             return;
         }
-        self.completion.current.as_mut().unwrap().phase = Phase::Resolving;
-        self.send(json!({"type":"acceptCompletion","session":session,"index":index,"alternative":alternative}));
-        cx.notify();
-    }
-
-    pub(super) fn apply_completion(
-        &mut self,
-        edit: host::CompletionEdit,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let Some(request) = self
-            .completion
-            .current
-            .take_if(|r| r.session == edit.session && matches!(r.phase, Phase::Resolving))
-        else {
-            return false;
-        };
-        let Some(doc) = self.completion_editor(window, cx) else {
-            return false;
-        };
-        if request.path != edit.path || request.version != edit.version || !request.matches(doc, cx)
-        {
-            return false;
-        }
-        self.insert_suggestion(edit.text, Some(edit.position), edit.tabstops, window, cx)
-    }
-
-    pub(super) fn insert_suggestion(
-        &mut self,
-        text: String,
-        position: Option<Pos>,
-        stops: Vec<Tabstop>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        self.insert_suggestion_eol(text, position, stops, None, window, cx)
-    }
-
-    pub(super) fn insert_suggestion_eol(
-        &mut self,
-        text: String,
-        position: Option<Pos>,
-        stops: Vec<Tabstop>,
-        crlf: Option<bool>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        if text.len() > 16 * 1024 * 1024 || text.contains('\0') {
-            return false;
-        }
-        let text = text.replace("\r\n", "\n");
-        let snippet = Snippet::new(&text, stops);
-        self.apply_snippet_text(text, position, snippet, crlf, window, cx)
-    }
-
-    fn apply_snippet_text(
-        &mut self,
-        text: String,
-        position: Option<Pos>,
-        snippet: Option<Snippet>,
-        crlf: Option<bool>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        self.cancel_inline(false, cx);
-        self.cancel_completion(cx);
-        let Some(Tab::Doc(doc)) = self.tabs.get_mut(self.active) else {
-            return false;
-        };
-        let changed = doc.text.as_ref() != text;
-        let selections = if let Some(snippet) = &snippet {
-            snippet.selections()
-        } else if let Some(position) = position {
-            let Some(caret) = caret_offset(&text, position) else {
-                return false;
-            };
-            vec![(caret..caret, false)]
-        } else {
-            // Keep ordinary text insertion available for unsupported layouts.
-            let (range, insert) = replacement(&doc.text, &text);
-            let caret = if changed {
-                range.start + insert.len()
-            } else {
-                doc.editor.read(cx).cursor()
-            };
-            vec![(caret..caret, false)]
-        };
-        doc.snippet = None;
-        doc.editor.update(cx, |state, cx| {
-            if changed {
-                // One atomic replacement keeps additional edits and insertion
-                // together in undo without resetting scroll to the top.
-                let (range, insert) = replacement(&doc.text, &text);
-                state.set_selected_range(range, cx);
-                state.replace(insert.to_owned(), window, cx);
-            }
-            state.set_selections(selections, cx);
-        });
-        // Track only subsequent edits, after GPUI has delivered the insertion.
-        if let Some(snippet) = snippet.filter(|s| !s.is_final()) {
-            let editor = doc.editor.clone();
-            cx.defer_in(window, move |app, window, cx| {
-                if let Some(ix) = app.editor_index(&editor)
-                    && let Some(doc) = app.tabs[ix].doc_mut()
-                    && snippet.contains(&editor.read(cx).selections())
-                {
-                    doc.snippet = Some(snippet);
-                    if ix == app.active {
-                        app.show_snippet_choices(window, cx);
-                    }
-                }
-            });
-        }
-        // Publish both text and selection before acknowledging the edit.
-        if changed {
-            self.changed_with_eol(self.active, crlf, window, cx);
-        } else {
-            doc.capture_selections(cx);
-            let event = doc.selection_event("command");
-            self.send(event);
-        }
-        true
-    }
-
-    pub(super) fn snippet_key(
-        &mut self,
-        key: &gpui::Keystroke,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let mods = key.modifiers;
-        if !matches!(key.key.as_str(), "tab" | "escape")
-            || mods.control
-            || mods.alt
-            || mods.platform
-            || mods.function
-            || self.picker.is_some()
-        {
-            return false;
-        }
-        let Some(Tab::Doc(doc)) = self.tabs.get_mut(self.active) else {
-            return false;
-        };
-        let Some(snippet) = &mut doc.snippet else {
-            return false;
-        };
-        let state = doc.editor.read(cx);
-        if !doc.editor.focus_handle(cx).is_focused(window) || state.is_composing() {
-            return false;
-        }
-        if !snippet.contains(&state.selections()) {
-            doc.snippet = None;
-            return false;
-        }
-        if key.key == "escape" {
-            let range = state.selected_range();
-            doc.snippet = None;
-            doc.editor
-                .update(cx, |state, cx| state.set_selected_range(range, cx));
-        } else {
-            self.advance_snippet(mods.shift, window, cx);
-        }
-        true
-    }
-
-    fn advance_snippet(&mut self, backwards: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let session = self.completion.next + 1;
-        if let Some(host) = &self.host
-            && let Some(Tab::Doc(doc)) = self.tabs.get_mut(self.active)
-            && let Some(snippet) = &mut doc.snippet
-            && let Some(event) = snippet.transform_request(
-                &doc.text,
-                doc.version,
-                doc.editor.read(cx).selections(),
-                session,
-                backwards,
-            )
-        {
-            self.completion.next = session;
-            host.send(event);
-            self.completion.transform_timer = Some((
-                session,
-                cx.spawn_in(window, async move |this, cx| {
-                    cx.background_executor().timer(Duration::from_secs(2)).await;
-                    let _ = this.update_in(cx, |app, window, cx| {
-                        app.finish_snippet_transform(
-                            session,
-                            None,
-                            Some("Snippet transform timed out".into()),
-                            window,
-                            cx,
-                        );
-                    });
-                }),
-            ));
-            return;
-        }
-        self.move_snippet(backwards, window, cx);
-    }
-
-    pub(super) fn finish_snippet_transform(
-        &mut self,
-        session: u64,
-        values: Option<Vec<String>>,
-        error: Option<String>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        // Consume the timer even when the user switched tabs. Its fallback
-        // must not move the caret after that tab is later reactivated.
-        if self
-            .completion
-            .transform_timer
-            .take_if(|(id, _)| *id == session)
-            .is_none()
-        {
-            return;
-        }
-        let Some(Tab::Doc(doc)) = self.tabs.get_mut(self.active) else {
+        let Some(trigger) = &self.completion.trigger else {
             return;
         };
-        let Some(snippet) = &mut doc.snippet else {
-            return;
+        let rules = self.language_rules.get(doc.language());
+        let rope = doc.editor.read(cx).text();
+        let caret = Pos {
+            line: trigger.place.line,
+            character: trigger.place.column,
         };
-        let state = doc.editor.read(cx);
-        let Some(backwards) = snippet.take_transform(session, doc.version, &state.selections())
-        else {
-            return;
-        };
-        if !doc.editor.focus_handle(cx).is_focused(window)
-            || state.is_composing()
-            || !state.is_editable()
-            || state.value() != doc.text
-            || self.picker.is_some()
-        {
-            return;
-        }
-        if error.is_none()
-            && let Some(values) = values
-            && let Some(text) = snippet.transformed(&doc.text, &values)
-        {
-            snippet.advance(backwards);
-            let snippet = doc.snippet.take();
-            // One GPUI replacement and one undo step for all affected mirrors.
-            self.apply_snippet_text(text, None, snippet, None, window, cx);
-        } else {
-            // Keep the user's original text and allow navigation out of a
-            // field even when the extension's expression exceeded its limits.
-            self.move_snippet(backwards, window, cx);
-            self.message(
-                "warn",
-                error.unwrap_or_else(|| "Invalid snippet transform result".into()),
-                cx,
-            );
-        }
-    }
-
-    fn move_snippet(&mut self, backwards: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Tab::Doc(doc)) = self.tabs.get_mut(self.active) else {
-            return;
-        };
-        let Some(snippet) = &mut doc.snippet else {
-            return;
-        };
-        if !snippet.advance(backwards) {
-            return;
-        }
-        let selections = snippet.selections();
-        let show_choices = snippet.choices().is_some();
-        if snippet.is_final() {
-            doc.snippet = None;
-        }
-        let editor = doc.editor.clone();
-        editor.update(cx, |state, cx| state.set_selections(selections, cx));
-        self.cancel_completion(cx);
-        if show_choices {
-            // The selection observer dismisses the previous list.
-            cx.defer_in(window, move |app, window, cx| {
-                if app.editor_index(&editor) == Some(app.active) {
-                    app.show_snippet_choices(window, cx);
-                }
-            });
-        }
-    }
-}
-
-fn caret_offset(text: &str, position: Pos) -> Option<usize> {
-    let mut lines = text.split('\n');
-    let mut offset = 0;
-    for _ in 0..position.line {
-        offset += lines.next()?.len() + 1;
-    }
-    let mut units = position.character;
-    for ch in lines.next()?.chars() {
-        if units == 0 {
-            break;
-        }
-        units = units.checked_sub(ch.len_utf16())?;
-        offset += ch.len_utf8();
-    }
-    (units == 0).then_some(offset)
-}
-
-fn replacement<'a>(before: &str, after: &'a str) -> (Range<usize>, &'a str) {
-    let prefix = before
-        .bytes()
-        .zip(after.bytes())
-        .take_while(|(a, b)| a == b)
-        .count();
-    let start = before.floor_char_boundary(prefix);
-    let suffix = before[start..]
-        .bytes()
-        .rev()
-        .zip(after[start..].bytes().rev())
-        .take_while(|(a, b)| a == b)
-        .count();
-    let end = before.ceil_char_boundary(before.len() - suffix);
-    (
-        start..end,
-        &after[start..after.len() - (before.len() - end)],
-    )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn caret_respects_utf16_columns_and_trailing_newlines() {
-        let offset = |line, character| caret_offset("a\n🐈b\n", Pos { line, character });
-        assert_eq!(offset(1, 2), Some(6));
-        assert_eq!(offset(1, 1), None);
-        assert_eq!(offset(1, 4), None);
-        assert_eq!(offset(2, 0), Some(8));
-        assert_eq!(offset(3, 0), None);
-    }
-
-    #[test]
-    fn replacement_preserves_unchanged_text_and_never_splits_unicode() {
-        assert_eq!(replacement("foo()\n", "foos()\n"), (3..3, "s"));
-        assert_eq!(replacement("a🐈b", "a🐉b"), (1..5, "🐉"));
-        assert_eq!(replacement("aéz", "aĩz"), (1..3, "ĩ"));
-        assert_eq!(replacement("xxx", "x"), (1..3, ""));
+        self.measure(doc, caret.byte(rope), trigger.place.typed(), model, &rules);
     }
 }

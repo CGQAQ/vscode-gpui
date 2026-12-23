@@ -16,14 +16,16 @@ async function setup(t, text = 'consolee', position = pos(3), settings) {
   const doc = { type: 'document', path: resolve(p.root, 'replace.js'), version: 1, text, languageId: 'javascript',
     explicitLanguage: true, active: true, dirty: false, anchor: position, activePosition: position };
   h.send(doc);
-  const complete = async (session, automatic = false) => {
-    h.send({ type: 'complete', path: doc.path, session, version: doc.version, anchor: position,
-      position, automatic, triggerCharacter: automatic ? 'n' : undefined });
+  let items;
+  const complete = async session => {
+    h.send({ type: 'complete', path: doc.path, session, version: doc.version, anchor: position, position });
     const result = await h.next('completions');
     assert.equal(result.session, session);
+    items = result.items;
     return result;
   };
-  const accept = (session, index, alternative) => h.send({ type: 'acceptCompletion', session, index, alternative });
+  const accept = (session, index, alternative, id = items[index].id) =>
+    h.send({ type: 'acceptCompletion', session, id, version: doc.version, position, anchor: position, alternative });
   const edit = async (session, index, alternative) => {
     accept(session, index, alternative);
     const result = await h.next('completionEdit');
@@ -35,12 +37,11 @@ async function setup(t, text = 'consolee', position = pos(3), settings) {
 
 test('default word ranges retain their suffix unless alternative acceptance requests replacement', async t => {
   const { h, complete, edit } = await setup(t);
-  for (const [session, automatic] of [[1, false], [2, true]]) {
-    const { preferred, items } = await complete(session, automatic);
-    assert.deepEqual(items.map(i => i.label), ['contact', 'console']);
-    assert.equal(preferred, 1);
-    const result = await edit(session, preferred, automatic ? true : undefined);
-    assert.equal(result.text, automatic ? 'console' : 'consolesolee');
+  for (const [session, alternative] of [[1, false], [2, true]]) {
+    const { items } = await complete(session);
+    assert.deepEqual(items.map(i => [i.label, i.preselect, i.start, i.replace]), [['contact', undefined, 0, 8], ['console', true, 0, 8]]);
+    const result = await edit(session, 1, alternative ? true : undefined);
+    assert.equal(result.text, alternative ? 'console' : 'consolesolee');
     assert.deepEqual(result.position, pos(7));
     h.result(result, undefined, false);
   }
@@ -74,7 +75,7 @@ test('a single explicit range keeps its original behavior in both acceptance mod
 
 test('explicit paired ranges preserve resolved imports, UTF-16 snippet stops, CRLF and command arguments', async t => {
   const { h, doc, complete, edit } = await setup(t, 'head\r\n🐈 con-old;\r\ntail', pos(6, 1));
-  await complete(1, true);
+  await complete(1);
   const result = await edit(1, 0, true);
   const expected = 'import x;\r\nhead\r\n🐈 console.log(value);\r\ntail';
   assert.equal(result.text, expected);
@@ -89,14 +90,6 @@ test('explicit paired ranges preserve resolved imports, UTF-16 snippet stops, CR
   await h.stop();
 });
 
-test('preselection never promotes a weak match above an exact match', async t => {
-  const { h, complete } = await setup(t, 'conrank');
-  const result = await complete(1, true);
-  assert.deepEqual(result.items.map(i => i.label), ['con', 'console']);
-  assert.equal(result.preferred ?? 0, 0);
-  await h.stop();
-});
-
 test('mismatched paired ranges cannot replace unrelated text', async t => {
   const { h, complete } = await setup(t, 'conbad');
   assert.deepEqual((await complete(1)).items, []);
@@ -105,9 +98,9 @@ test('mismatched paired ranges cannot replace unrelated text', async t => {
 
 test('alternative acceptance ignores obsolete native sessions', async t => {
   const { h, complete, accept, edit } = await setup(t);
-  await complete(1);
+  const { items } = await complete(1);
   await complete(2);
-  accept(1, 1, true);
+  accept(1, 1, true, items[1].id);
   const result = await edit(2, 1, false);
   assert.equal(result.text, 'consolesolee');
   h.result(result, undefined, false);

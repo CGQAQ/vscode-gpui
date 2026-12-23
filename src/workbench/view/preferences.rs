@@ -20,6 +20,18 @@ macro_rules! outline_kind {
     };
 }
 
+/// Whether suggestions of one kind are in the list.
+macro_rules! suggest_kind {
+    ($key:literal, $kind:literal) => {
+        Setting {
+            key: $key,
+            title: concat!("Editor · Suggest: Show ", $kind),
+            help: "Show suggestions of this kind.",
+            values: &["true", "false"],
+        }
+    };
+}
+
 // The first entry is the built-in default.
 const CURSORS: &[&str] = &[
     "line",
@@ -1195,11 +1207,212 @@ const SETTINGS: &[Setting] = &[
         values: &["onHover", "always", "never"],
     },
     Setting {
+        key: "editor.inlineSuggest.suppressSuggestions",
+        title: "Editor · Inline Suggest: Suppress Suggestions",
+        help: "Do not open the suggestion list by itself while an extension shows text at the cursor.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "editor.quickSuggestions",
+        title: "Editor · Quick Suggestions",
+        help: "Show suggestions while you type in code, comments and strings: in a list, as grey text at the cursor, or not at all.",
+        values: &[],
+    },
+    Setting {
+        key: "editor.quickSuggestionsDelay",
+        title: "Editor · Quick Suggestions Delay",
+        help: "Milliseconds to wait after a key before suggestions come.",
+        values: &["10", "0", "100", "250", "500", "1000"],
+    },
+    Setting {
+        key: "editor.suggestOnTriggerCharacters",
+        title: "Editor · Suggest On Trigger Characters",
+        help: "Show suggestions after characters such as a dot.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "editor.acceptSuggestionOnEnter",
+        title: "Editor · Accept Suggestion On Enter",
+        help: "Let Enter accept a suggestion, like Tab does. With smart, only if the suggestion changes the text.",
+        values: &["on", "smart", "off"],
+    },
+    Setting {
+        key: "editor.acceptSuggestionOnCommitCharacter",
+        title: "Editor · Accept Suggestion On Commit Character",
+        help: "Let characters such as a semicolon accept a suggestion before they are typed, if its extension says so.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "editor.suggestSelection",
+        title: "Editor · Suggest Selection",
+        help: "Which suggestion to select first: the best one, the one you used last, or the one you used last after the same letters.",
+        values: &["first", "recentlyUsed", "recentlyUsedByPrefix"],
+    },
+    Setting {
+        key: "editor.tabCompletion",
+        title: "Editor · Tab Completion",
+        help: "Let Tab insert the best suggestion, and the next one if you press it again, or only expand snippets.",
+        values: &["off", "on", "onlySnippets"],
+    },
+    Setting {
+        key: "editor.snippetSuggestions",
+        title: "Editor · Snippet Suggestions",
+        help: "Where snippets are in the list of suggestions.",
+        values: &["inline", "top", "bottom", "none"],
+    },
+    Setting {
+        key: "editor.wordBasedSuggestions",
+        title: "Editor · Word Based Suggestions",
+        help: "Suggest words from open files if no extension has suggestions.",
+        values: &[
+            "offWithInlineSuggestions",
+            "off",
+            "currentDocument",
+            "matchingDocuments",
+            "allDocuments",
+        ],
+    },
+    Setting {
+        key: "editor.suggestFontSize",
+        title: "Editor · Suggest Font Size",
+        help: "Text size in the list of suggestions. With 0 it is that of the editor.",
+        values: &["0", "11", "12", "13", "14", "16", "18", "20"],
+    },
+    Setting {
+        key: "editor.suggestLineHeight",
+        title: "Editor · Suggest Line Height",
+        help: "Height of a row in the list of suggestions. With 0 it is that of the editor.",
+        values: &["0", "18", "20", "22", "24", "28", "32"],
+    },
+    Setting {
+        key: "editor.parameterHints.enabled",
+        title: "Editor · Parameter Hints",
+        help: "Show the parameters of a function while you type its arguments.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "editor.parameterHints.cycle",
+        title: "Editor · Parameter Hints: Cycle",
+        help: "Go from the last variant of a function to the first one instead of closing the hints.",
+        values: &["true", "false"],
+    },
+    Setting {
         key: "editor.suggest.insertMode",
         title: "Editor · Suggest Insert Mode",
         help: "Keep or replace a word’s suffix when accepting a completion.",
         values: &["insert", "replace"],
     },
+    Setting {
+        key: "editor.suggest.filterGraceful",
+        title: "Editor · Suggest: Filter Graceful",
+        help: "Accept small typos when suggestions are filtered.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "editor.suggest.matchOnWordStartOnly",
+        title: "Editor · Suggest: Match On Word Start Only",
+        help: "The first letter has to start a word of the suggestion.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "editor.suggest.localityBonus",
+        title: "Editor · Suggest: Locality Bonus",
+        help: "Prefer words that are close to the cursor.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "editor.suggest.selectionMode",
+        title: "Editor · Suggest: Selection Mode",
+        help: "When a list that opens by itself has a selected suggestion.",
+        values: &[
+            "always",
+            "never",
+            "whenTriggerCharacter",
+            "whenQuickSuggestion",
+        ],
+    },
+    Setting {
+        key: "editor.suggest.shareSuggestSelections",
+        title: "Editor · Suggest: Share Suggest Selections",
+        help: "Remember which suggestions you used in all windows and workspaces. Needs Suggest Selection.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "editor.suggest.snippetsPreventQuickSuggestions",
+        title: "Editor · Suggest: Snippets Prevent Quick Suggestions",
+        help: "Do not show suggestions by themselves while you fill in a snippet.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "editor.suggest.reopenOnDelete",
+        title: "Editor · Suggest: Reopen On Delete",
+        help: "Show the list again when you delete the text that closed it.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "editor.suggest.preview",
+        title: "Editor · Suggest: Preview",
+        help: "Show what the selected suggestion adds as grey text at the cursor.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "editor.suggest.showIcons",
+        title: "Editor · Suggest: Show Icons",
+        help: "Show an icon for each kind of suggestion.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "editor.suggest.showStatusBar",
+        title: "Editor · Suggest: Show Status Bar",
+        help: "Show the keys for the selected suggestion under the list.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "editor.suggest.showInlineDetails",
+        title: "Editor · Suggest: Show Inline Details",
+        help: "Show details such as types in the list instead of only in the panel next to it.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "editor.suggest.fitWidthToDetails",
+        title: "Editor · Suggest: Fit Width To Details",
+        help: "Make the list wide enough for the details of its suggestions.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "editor.suggest.showDeprecated",
+        title: "Editor · Suggest: Show Deprecated",
+        help: "Also suggest what should not be used any more.",
+        values: &["true", "false"],
+    },
+    suggest_kind!("editor.suggest.showMethods", "Methods"),
+    suggest_kind!("editor.suggest.showFunctions", "Functions"),
+    suggest_kind!("editor.suggest.showConstructors", "Constructors"),
+    suggest_kind!("editor.suggest.showFields", "Fields"),
+    suggest_kind!("editor.suggest.showVariables", "Variables"),
+    suggest_kind!("editor.suggest.showClasses", "Classes"),
+    suggest_kind!("editor.suggest.showStructs", "Structs"),
+    suggest_kind!("editor.suggest.showInterfaces", "Interfaces"),
+    suggest_kind!("editor.suggest.showModules", "Modules"),
+    suggest_kind!("editor.suggest.showProperties", "Properties"),
+    suggest_kind!("editor.suggest.showEvents", "Events"),
+    suggest_kind!("editor.suggest.showOperators", "Operators"),
+    suggest_kind!("editor.suggest.showUnits", "Units"),
+    suggest_kind!("editor.suggest.showValues", "Values"),
+    suggest_kind!("editor.suggest.showConstants", "Constants"),
+    suggest_kind!("editor.suggest.showEnums", "Enums"),
+    suggest_kind!("editor.suggest.showEnumMembers", "Enum Members"),
+    suggest_kind!("editor.suggest.showKeywords", "Keywords"),
+    suggest_kind!("editor.suggest.showWords", "Words"),
+    suggest_kind!("editor.suggest.showColors", "Colors"),
+    suggest_kind!("editor.suggest.showCustomcolors", "Custom Colors"),
+    suggest_kind!("editor.suggest.showFiles", "Files"),
+    suggest_kind!("editor.suggest.showFolders", "Folders"),
+    suggest_kind!("editor.suggest.showReferences", "References"),
+    suggest_kind!("editor.suggest.showTypeParameters", "Type Parameters"),
+    suggest_kind!("editor.suggest.showSnippets", "Snippets"),
+    suggest_kind!("editor.suggest.showUsers", "Users"),
+    suggest_kind!("editor.suggest.showIssues", "Issues"),
     Setting {
         key: "editor.links",
         title: "Editor · Links",
@@ -1300,6 +1513,9 @@ const SETTINGS: &[Setting] = &[
 use host::Preference;
 use settings::{Action, Page, Scope};
 
+/// Its value has one choice for each kind of text.
+const QUICK: &str = "editor.quickSuggestions";
+
 pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
     SETTINGS
         .iter()
@@ -1326,6 +1542,9 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
                         "explorer.fileNesting.patterns" => {
                             workspace::tree::Nesting::defaults().into()
                         }
+                        QUICK => {
+                            json!({"other": "offWhenInlineCompletions", "comments": "off", "strings": "off"})
+                        }
                         _ => json!({}),
                     }),
                 kind: if choices.is_empty() {
@@ -1335,10 +1554,13 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
                 }
                 .into(),
                 collection: choices.is_empty().then(|| {
-                    if setting.key == "explorer.fileNesting.patterns" {
-                        settings::collection::text_schema()
-                    } else {
-                        settings::collection::exclude_schema()
+                    match setting.key {
+                        "explorer.fileNesting.patterns" => settings::collection::text_schema(),
+                        QUICK => settings::collection::choice_schema(
+                            &["other", "comments", "strings"],
+                            &["on", "inline", "off", "offWhenInlineCompletions"],
+                        ),
+                        _ => settings::collection::exclude_schema(),
                     }
                 }),
                 choices,

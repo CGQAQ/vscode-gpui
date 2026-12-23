@@ -1,0 +1,15 @@
+{
+  "name": "suggestion-test",
+  "publisher": "gpui",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.90.0" },
+  "main": "./extension.cjs",
+  "activationEvents": ["onLanguage:plaintext", "onLanguage:patient", "onLanguage:colors"],
+  "contributes": {
+    "languages": [{ "id": "lonely", "extensions": [".lonely"] }],
+    "snippets": [
+      { "language": "plaintext", "path": "./plaintext.json" },
+      { "language": "lonely", "path": "./plaintext.json" }
+    ]
+  }
+}

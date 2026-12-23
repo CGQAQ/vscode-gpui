@@ -19,7 +19,7 @@ async function setup(t, text = '', position = pos(0, 0), anchor = position, name
       h.send({ type: 'complete', path, version: 1, anchor, position, session: 1 });
       const { items } = await h.next('completions');
       assert.deepEqual(items.map(item => item.label), [label]);
-      h.send({ type: 'acceptCompletion', session: 1, index: 0 });
+      h.send({ type: 'acceptCompletion', session: 1, id: items[0].id, version: 1, position, anchor });
       return h.next('completionEdit');
     },
     async insert(template, positions) {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
-import { fileUri, project, launch } from './helpers.mjs';
+import { fileUri, project, launch, suggestions } from './helpers.mjs';
 
 const builtin = resolve('builtin/typescript');
 const pos = (line, character) => ({ line, character });
@@ -26,13 +26,7 @@ async function editor(t, setup = () => {}) {
     h.send({ type: 'language', feature, path: active.path, version: active.version, position });
     return h.next('lookup');
   }
-  async function complete(triggerCharacter) {
-    h.send({
-      type: 'complete', session: ++session, path: active.path, version: active.version,
-      position: active.activePosition, automatic: true, triggerCharacter,
-    });
-    return (await h.next('completions')).items;
-  }
+  const { suggest, accept } = suggestions(h);
   async function signature() {
     h.send({
       type: 'signature', session: ++session, path: active.path, version: active.version,
@@ -40,7 +34,7 @@ async function editor(t, setup = () => {}) {
     });
     return h.next('signatures');
   }
-  return { ...p, h, edit, ask, complete, signature, write };
+  return { ...p, h, edit, ask, suggest, accept, signature, write };
 }
 
 test('built-in TypeScript sees disk imports, unsaved changes, CRLF and UTF-16 positions', async t => {
@@ -71,17 +65,13 @@ test('built-in TypeScript sees disk imports, unsaved changes, CRLF and UTF-16 po
 });
 
 test('built-in JavaScript member completions include standard libraries and accept a partial identifier', async t => {
-  const { h, edit, complete } = await editor(t);
+  const { h, edit, suggest, accept } = await editor(t);
   const source = "const api = { enabled: true, name: 'local' }; api.";
-  edit('test.js', source, pos(0, source.length));
-  assert.deepEqual((await complete('.')).map(item => item.label).sort(), ['enabled', 'name']);
+  const doc = edit('test.js', source, pos(0, source.length));
+  assert.deepEqual((await suggest(doc, { trigger: 'character', character: '.' })).map(item => item.label).sort(), ['enabled', 'name']);
   const line = source + 'name.toU';
-  edit('test.js', line, pos(0, line.length));
-  const items = await complete('U');
-  const index = items.findIndex(item => item.label === 'toUpperCase');
-  assert.ok(index >= 0);
-  h.send({ type: 'acceptCompletion', session: 2, index });
-  const request = await h.next('completionEdit');
+  await suggest(edit('test.js', line, pos(0, line.length)));
+  const request = await accept('toUpperCase');
   assert.equal(request.text, source + 'name.toUpperCase');
   h.result(request, undefined, false);
   await h.stop();
@@ -145,17 +135,13 @@ test('TSX project discovers unopened importers with root tsconfig paths and excl
 });
 
 test('TypeScript auto-import completion adds a sibling export in the same native edit', async t => {
-  const { h, edit, complete } = await editor(t, write => {
+  const { h, edit, suggest, accept } = await editor(t, write => {
     write('tsconfig.json', '{}');
     write('lib.ts', 'export const someExport = 42;');
   });
   const line = 'export const result = someExp';
-  edit('app.ts', line, pos(0, line.length));
-  const items = await complete('p');
-  const index = items.findIndex(item => item.label === 'someExport');
-  assert.ok(index >= 0);
-  h.send({ type: 'acceptCompletion', session: 1, index });
-  const request = await h.next('completionEdit');
+  await suggest(edit('app.ts', line, pos(0, line.length)));
+  const request = await accept('someExport');
   assert.match(request.text, /import \{ someExport \} from ["']\.\/lib["'];/);
   assert.ok(request.text.endsWith('export const result = someExport'));
   h.result(request, null, false);

@@ -183,6 +183,9 @@ impl Workbench {
         let Some(id) = command(key, mac) else {
             return false;
         };
+        if self.takes_key(id, key, w, cx) {
+            return false;
+        }
         let held = key.modifiers;
         // Typed text and other lists still need this key.
         if id == "quickInput.acceptInBackground" && !(self.at_text_end(cx) && self.stays_open()) {

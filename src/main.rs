@@ -159,6 +159,9 @@ fn main() -> Result<()> {
                 }
             }
             let os = cx.platform_info().os;
+            for (id, key) in workbench::trigger_keys(os) {
+                bind(key, id, Some("CodeTextEditor > Input"), cx);
+            }
             for (id, key) in workbench::editor_commands::keys(os) {
                 let key = if os == gpui::OperatingSystem::Mac {
                     key.to_owned()

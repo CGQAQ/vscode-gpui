@@ -129,6 +129,9 @@ struct Snapshot {
     /// Files that Quick Open lists first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     recent_files: Vec<PathBuf>,
+    /// The suggestions that were accepted here.
+    #[serde(default, skip_serializing_if = "completions::Memory::is_empty")]
+    suggestions: completions::Memory,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     explorer: Option<workspace::tree::Memory>,
     #[serde(default)]
@@ -554,6 +557,7 @@ impl Workbench {
             stacked: self.groups.root_stacked(),
             closed_editors: self.closed_editors.snapshot(),
             recent_files: self.quick.opened.files(),
+            suggestions: self.completion.memory.clone(),
             function_breakpoints: self.debug.functions.clone(),
             data_breakpoints: self.debug.persisted_data(),
             exception_settings: self.debug.exception_settings.clone(),
@@ -657,6 +661,7 @@ impl Workbench {
         self.debug.exception_settings = state.exception_settings;
         self.closed_editors = state.closed_editors;
         self.quick.opened.recall(state.recent_files);
+        self.completion.memory = state.suggestions;
         if let Some(memory) = state.explorer {
             let key = "explorer.expandSingleFolderWorkspaces";
             let open_only = self.settings.get(key, "") != false;
@@ -1703,6 +1708,7 @@ mod tests {
             exception_settings: vec![],
             closed_editors: Default::default(),
             recent_files: vec![],
+            suggestions: Default::default(),
             explorer: None,
             sections: Default::default(),
             search: Default::default(),

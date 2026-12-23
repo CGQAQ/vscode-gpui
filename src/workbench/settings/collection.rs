@@ -72,6 +72,23 @@ pub(in crate::workbench) fn exclude_schema() -> Box<PreferenceCollection> {
     })
 }
 
+/// A map with fixed names and one of several choices for each.
+pub(in crate::workbench) fn choice_schema(
+    names: &[&str],
+    choices: &[&str],
+) -> Box<PreferenceCollection> {
+    let field = |name: &&str| Preference {
+        key: (*name).into(),
+        kind: "string".into(),
+        choices: choices.iter().map(|choice| json!(choice)).collect(),
+        ..Default::default()
+    };
+    Box::new(PreferenceCollection {
+        fields: names.iter().map(field).collect(),
+        ..Default::default()
+    })
+}
+
 /// A map of texts.
 pub(in crate::workbench) fn text_schema() -> Box<PreferenceCollection> {
     Box::new(PreferenceCollection {

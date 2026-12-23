@@ -102,9 +102,16 @@ pub(in crate::workbench::menus::user) fn extra_keys(
     .chain(crate::workbench::explorer::keys(os))
     .chain(windows::keys(os))
     .chain(editor_commands::keys(os))
-    .chain(crate::workbench::quick_access::keys::keys(os))
+    .chain(crate::workbench::completions::keys::trigger_keys(os))
     .chain((!mac).then_some(("quick", "ctrl-e")))
     .chain([(editor_commands::CANCEL_ANCHOR, "escape")])
+}
+
+/// Keys that work in a list only. Elsewhere they mean something else, so
+/// removing one of them must not take that away.
+fn list_keys(os: OperatingSystem) -> impl Iterator<Item = (&'static str, &'static str)> {
+    use crate::workbench::{completions, quick_access};
+    quick_access::keys::keys(os).chain(completions::keys::keys(os))
 }
 
 pub(super) fn key_text(strokes: &[KeybindingKeystroke], os: OperatingSystem) -> String {
@@ -317,6 +324,7 @@ pub(super) fn catalog(app: &Workbench, profile: Option<&Profile>, os: OperatingS
         .map(|&(id, _, keys)| (id, keys))
         .chain([("commands", "f1")])
         .chain(extra_keys(os))
+        .chain(list_keys(os))
     {
         let Some(strokes) = parse_strokes(&native_keys(keys, os), os) else {
             continue;

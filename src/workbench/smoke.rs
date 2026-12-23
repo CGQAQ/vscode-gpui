@@ -286,6 +286,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = quick_access_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_SUGGESTIONS_PROBE").is_some() {
+        let launch = suggestions_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_SEARCH_VIEW_PROBE").is_some() {
         let launch = search_view::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1311,6 +1315,8 @@ mod search_editor_probe;
 mod search_view;
 #[path = "smoke/sticky.rs"]
 mod sticky_probe;
+#[path = "smoke/suggestions.rs"]
+mod suggestions_probe;
 #[path = "smoke/tabs.rs"]
 mod tabs_probe;
 #[path = "smoke/textmate.rs"]
@@ -1408,6 +1414,15 @@ async fn exercise_renderer(
 
 // A native popup blocks the event loop on macOS. Build the menu in the normal
 // reply handler, then dispatch the same GPUI action as selecting its submenu.
+/// The names in the list of suggestions, best first.
+fn suggested(app: &Workbench) -> Vec<&str> {
+    let model = app.completion.model();
+    let rows = model
+        .iter()
+        .flat_map(|model| (0..model.rows.len()).filter_map(|ix| model.row(ix)));
+    rows.map(|item| item.data.label.as_str()).collect()
+}
+
 pub(super) fn select_tab_command(
     items: &[host::MenuEntry],
     tab_id: &str,
@@ -1775,6 +1790,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_QUICK_ACCESS_PROBE").is_some() {
         quick_access_probe::exercise(&view, handle, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_SUGGESTIONS_PROBE").is_some() {
+        suggestions_probe::exercise(&view, cx, draw, key, drag, click_count).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_SEARCH_VIEW_PROBE").is_some() {
@@ -7183,8 +7202,7 @@ async fn exercise(
                 "args":["${1|foo-bar,side-pane|} / ${1/(.*)/${1:/pascalcase}/} / ${1/(.*)/${1:/upcase}/} / ${2:note}$0"]
             }));
         }).unwrap();
-        let choices =
-            |app: &Workbench, _: &App| app.completion.menu().is_some_and(|m| m.snippet_choice);
+        let choices = |app: &Workbench, _: &App| app.completion.menu().is_some_and(|m| m.choice);
         wait_for!(choices);
         key(cx, "down");
         key(cx, "enter");
@@ -7206,7 +7224,7 @@ async fn exercise(
         view.read_with(cx, |app, cx| {
             let doc = app.tabs[app.active].doc().unwrap();
             assert_eq!(doc.editor.read(cx).selections().len(), 3);
-            assert_eq!(app.completion.menu().unwrap().selected, 1);
+            assert_eq!(app.completion.menu().unwrap().selected, Some(1));
         });
         key(cx, "escape");
         key(cx, "q");
@@ -8672,10 +8690,7 @@ async fn exercise(
             )
         );
         key(cx, "ctrl-space");
-        wait_for!(|app: &Workbench, _: &App| app
-            .completion
-            .menu()
-            .is_some_and(|m| m.items.first().is_some_and(|item| item.label == "grid")));
+        wait_for!(|app: &Workbench, _: &App| suggested(app).first() == Some(&"grid"));
         draw(cx, "html-style-value");
         key(cx, "enter");
         wait_for!(|app: &Workbench, _: &App| app.tabs[app.active]
@@ -8691,10 +8706,7 @@ async fn exercise(
             })
             .unwrap();
         key(cx, "ctrl-space");
-        wait_for!(|app: &Workbench, _: &App| app
-            .completion
-            .menu()
-            .is_some_and(|m| m.items.first().is_some_and(|item| item.label == "enabled")));
+        wait_for!(|app: &Workbench, _: &App| suggested(app).first() == Some(&"enabled"));
         draw(cx, "html-script-member");
         key(cx, "enter");
         let expected = source.replace("gri;", "grid;").replace("ena;", "enabled;");
@@ -8823,12 +8835,7 @@ async fn exercise(
             .iter()
             .any(|line| line.contains("Extension host started")));
         key(cx, "ctrl-space");
-        wait_for!(
-            |app: &Workbench, _: &App| app.completion.menu().is_some_and(|m| m
-                .items
-                .first()
-                .is_some_and(|item| item.label == "#setup-guide"))
-        );
+        wait_for!(|app: &Workbench, _: &App| suggested(app).first() == Some(&"#setup-guide"));
         draw(cx, "markdown-completion");
         key(cx, "enter");
         wait_for!(|app: &Workbench, _: &App| app.tabs[app.active]
@@ -8913,12 +8920,7 @@ async fn exercise(
         key(cx, "down");
         key(cx, if cfg!(windows) { "end" } else { "cmd-right" });
         key(cx, "ctrl-space");
-        wait_for!(
-            |a: &Workbench, _: &App| a.completion.menu().is_some_and(|m| m
-                .items
-                .first()
-                .is_some_and(|item| item.label == "ul>li.item$*2"))
-        );
+        wait_for!(|a: &Workbench, _: &App| suggested(a).first() == Some(&"ul>li.item$*2"));
         draw(cx, "emmet-completion");
         key(cx, "enter");
         wait_for!(
@@ -8953,10 +8955,7 @@ async fn exercise(
             .iter()
             .any(|line| line.contains("Extension host started")));
         key(cx, "ctrl-space");
-        wait_for!(|app: &Workbench, _: &App| app
-            .completion
-            .menu()
-            .is_some_and(|m| m.items.first().is_some_and(|item| item.label == "article")));
+        wait_for!(|app: &Workbench, _: &App| suggested(app).first() == Some(&"article"));
         draw(cx, "html-completion");
         key(cx, "enter");
         wait_for!(|app: &Workbench, _: &App| app.tabs[app.active]
@@ -9026,10 +9025,7 @@ async fn exercise(
             .iter()
             .any(|line| line.contains("Extension host started")));
         key(cx, "ctrl-space");
-        wait_for!(|app: &Workbench, _: &App| app
-            .completion
-            .menu()
-            .is_some_and(|m| m.items.first().is_some_and(|item| item.label == "grid")));
+        wait_for!(|app: &Workbench, _: &App| suggested(app).first() == Some(&"grid"));
         draw(cx, "scss-completion");
         key(cx, "enter");
         wait_for!(|app: &Workbench, _: &App| app.tabs[app.active]
@@ -9083,10 +9079,7 @@ async fn exercise(
             .iter()
             .any(|line| line.contains("Extension host started")));
         key(cx, "ctrl-space");
-        wait_for!(|app: &Workbench, _: &App| app
-            .completion
-            .menu()
-            .is_some_and(|m| m.items.first().is_some_and(|item| item.label == "enabled")));
+        wait_for!(|app: &Workbench, _: &App| suggested(app).first() == Some(&"enabled"));
         draw(cx, "json-completion");
         key(cx, "enter");
         wait_for!(|app: &Workbench, _: &App| app.tabs[app.active]
@@ -9138,10 +9131,7 @@ async fn exercise(
             .iter()
             .any(|line| line.contains("Extension host started")));
         key(cx, "ctrl-space");
-        wait_for!(|a: &Workbench, _: &App| a
-            .completion
-            .menu()
-            .is_some_and(|m| m.items.iter().any(|item| item.label == "enabled")));
+        wait_for!(|a: &Workbench, _: &App| suggested(a).contains(&"enabled"));
         draw(cx, "typescript");
         key(cx, "enter");
         wait_for!(|a: &Workbench, _: &App| a.tabs[a.active]
@@ -9628,8 +9618,10 @@ async fn exercise(
     wait_for!(|a: &Workbench, _: &App| a.completion.menu().is_some());
     key(cx, "down");
     view.read_with(cx, |a, _| {
-        assert_eq!(a.completion.menu().unwrap().selected, 1)
+        assert_eq!(a.completion.menu().unwrap().selected, Some(1))
     });
+    // The first row is the next one after the last, and the other way round.
+    key(cx, "up");
     key(cx, "up");
     key(cx, "enter");
     wait_for!(|a: &Workbench, _: &App| a.tabs[0].doc().unwrap().text.ends_with("TODO: "));
@@ -9805,11 +9797,7 @@ async fn exercise(
         assert_eq!(doc.current_selection(cx), (start, start));
         assert_eq!(doc.selection, (start, start));
     });
-    let suggestions = |a: &Workbench, _: &App| {
-        a.completion
-            .menu()
-            .is_some_and(|menu| menu.items.iter().any(|choice| choice.label == "answer"))
-    };
+    let suggestions = |a: &Workbench, _: &App| suggested(a).contains(&"answer");
     view.read_with(cx, |a, _| a.execute("test.triggerCompletion"));
     wait_for!(suggestions);
     key(cx, "escape");
@@ -9835,7 +9823,7 @@ async fn exercise(
     key(cx, "n");
     key(cx, "s");
     wait_for!(|a: &Workbench, cx: &App| suggestions(a, cx)
-        && a.completion.menu().unwrap().items.len() == 1
+        && suggested(a).len() == 1
         && a.tabs[a.active].doc().unwrap().text.as_ref() == source
         && a.picker.is_none());
     draw(cx, "completion");
@@ -9878,11 +9866,8 @@ async fn exercise(
         })
         .unwrap();
     key(cx, ".");
-    wait_for!(|a: &Workbench, _: &App| a
-        .completion
-        .menu()
-        .is_some_and(|menu| menu.items.len() == 1
-            && menu.items[0].detail.as_deref() == Some("Member of math")));
+    wait_for!(|a: &Workbench, _: &App| suggested(a).len() == 1
+        && a.completion.focused().unwrap().data.detail.as_deref() == Some("Member of math"));
     draw(cx, "completion-member");
     let caret = view.read_with(cx, |app, cx| {
         let state = app.tabs[app.active].doc().unwrap().editor.read(cx);
@@ -9966,10 +9951,7 @@ async fn exercise(
     for ch in ["p", "a", "i", "r"] {
         key(cx, ch);
     }
-    wait_for!(|a: &Workbench, _: &App| a
-        .completion
-        .menu()
-        .is_some_and(|menu| menu.items[0].label == "pair"));
+    wait_for!(|a: &Workbench, _: &App| suggested(a).first() == Some(&"pair"));
     key(cx, "enter");
     wait_for!(|a: &Workbench, _: &App| a.tabs[a.active].doc().unwrap().snippet.is_some());
     assert_eq!(
@@ -10001,10 +9983,7 @@ async fn exercise(
     for ch in ["l", "o", "g", "p", "a", "i", "r"] {
         key(cx, ch);
     }
-    wait_for!(|a: &Workbench, _: &App| a
-        .completion
-        .menu()
-        .is_some_and(|m| m.items[0].label == "logpair"));
+    wait_for!(|a: &Workbench, _: &App| suggested(a).first() == Some(&"logpair"));
     key(cx, "tab");
     wait_for!(|a: &Workbench, _: &App| a.tabs[a.active].doc().unwrap().snippet.is_some());
     let expected = (
@@ -10048,7 +10027,7 @@ async fn exercise(
     let choices = |a: &Workbench, _: &App| {
         a.completion
             .menu()
-            .is_some_and(|m| m.snippet_choice && m.items.len() == 3)
+            .is_some_and(|m| m.choice && suggested(a).len() == 3)
     };
     wait_for!(choices);
     draw(cx, "snippet-choices");
@@ -10063,7 +10042,7 @@ async fn exercise(
     wait_for!(choices);
     assert_eq!(
         view.read_with(cx, |a, _| a.completion.menu().unwrap().selected),
-        1
+        Some(1)
     );
     key(cx, "escape");
     assert!(snippet_state(cx).2);
@@ -10800,11 +10779,13 @@ async fn exercise(
             app.set_selection(app.active, column(3), column(3), cx)
         });
         key(cx, "ctrl-space");
-        wait_for!(
-            |a: &Workbench, _: &App| a.completion.menu().is_some_and(|menu| {
-                menu.selected > 0 && menu.items[menu.selected].label == "console"
-            })
-        );
+        wait_for!(|a: &Workbench, _: &App| a
+            .completion
+            .menu()
+            .is_some_and(|menu| menu.selected > Some(0))
+            && a.completion
+                .focused()
+                .is_some_and(|item| item.data.label == "console"));
         if stroke.is_empty() {
             view.read_with(cx, |app, _| {
                 app.execute("acceptAlternativeSelectedSuggestion")
