@@ -103,7 +103,9 @@ impl Workbench {
                 })
             },
         };
-        let content = pointer::keys(&self.pointer, state, div())
+        let content = pointer::keys(&self.pointer, state, div());
+        let content = self
+            .typing_keys(content, state, cx)
             .capture_action(cx.listener(move |app, action: &input::Enter, window, cx| {
                 if action.secondary
                     || !app.extension_enter(&typed, window, cx)
@@ -114,8 +116,6 @@ impl Workbench {
                     cx.stop_propagation();
                 }
             }))
-            .capture_action(self.editor_key_handler::<input::IndentInline>(state, Self::tab, cx))
-            .capture_action(self.editor_key_handler::<input::Backspace>(state, Self::backspace, cx))
             .capture_any_mouse_down(cx.listener(move |app, _, _, _| {
                 app.selection_input.mouse(target);
                 // Clicking the same caret also clears the sticky column.

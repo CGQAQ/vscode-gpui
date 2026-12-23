@@ -290,6 +290,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = selecting_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_WHITESPACE_PROBE").is_some() {
+        let launch = pairs_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_PAIRS_PROBE").is_some() {
         let launch = pairs_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1375,6 +1379,8 @@ mod typing_probe;
 mod typography_probe;
 #[path = "smoke/versions.rs"]
 mod versions_probe;
+#[path = "smoke/whitespace.rs"]
+mod whitespace_probe;
 #[path = "smoke/zen.rs"]
 mod zen_probe;
 
@@ -1842,6 +1848,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_SELECTING_PROBE").is_some() {
         selecting_probe::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_WHITESPACE_PROBE").is_some() {
+        whitespace_probe::exercise(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_PAIRS_PROBE").is_some() {

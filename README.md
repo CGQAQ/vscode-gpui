@@ -742,7 +742,7 @@ Search the Command Palette for **Delete Word**, **Move Selected Text Left** and 
 
 ## Indent while typing
 
-New lines, closing brackets and moved lines take the indentation of the block they are in, following the [language's own rules](docs/line-commands.md#indentation-and-brackets). Press **Enter** inside `{}` to open the block, or inside a `/** */` comment to continue it. **Tab** on a blank line goes straight to the block's indentation, and **Backspace** in front of a line's text removes one step.
+New lines, closing brackets and moved lines take the indentation of the block they are in, following the [language's own rules](docs/line-commands.md#indentation-and-brackets). Press **Enter** inside `{}` to open the block, or inside a `/** */` comment to continue it. **Tab** on a blank line goes straight to the block's indentation, and **Backspace** in front of a line's text removes one step. If you type nothing on a new line, your next edit elsewhere removes its indentation.
 
 An opening bracket or quote also gets its [other half](docs/line-commands.md#indentation-and-brackets) at every cursor. Select some text and type one to surround it. To indent existing lines again, run **Reindent Lines** or **Reindent Selected Lines** from the Command Palette.
 

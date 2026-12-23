@@ -117,10 +117,16 @@ impl Workbench {
             return false;
         }
         let selections = state.selections();
-        let result = if let Some(below) = inserts_line(id) {
-            self.insert_line_change(&editor, &text, &selections, below)
-                .map(|change| change.apply(&text))
-        } else if let Some(op) = Op::parse(id) {
+        if let Some(below) = inserts_line(id) {
+            let Some(change) = self.insert_line_change(&editor, &text, &selections, below) else {
+                return false;
+            };
+            self.indent(&editor, change, w, cx);
+            w.focus(&editor.focus_handle(cx), cx);
+            self.publish_command(true, w, cx);
+            return true;
+        }
+        let result = if let Some(op) = Op::parse(id) {
             let moved = transform(&text, &selections, op, options.auto_save);
             match (moved, op) {
                 (Some((next, ranges)), Up | Down) if next != text.as_ref() => {
@@ -137,6 +143,10 @@ impl Workbench {
             return false;
         };
         let changed = next != text.as_ref();
+        let (next, ranges) = match changed {
+            true => auto_indent::blank::join_text(&editor, &text, next, ranges, cx),
+            false => (next, ranges),
+        };
         if changed {
             let edits = document::Tracked::between(&text, &next);
             let keep = tracked::Keep::Reveal;

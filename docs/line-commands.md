@@ -46,6 +46,10 @@ Enter, typed closing brackets, moved lines and **Reindent Lines** use the rules 
 
 Many languages, Python among them, only have Enter rules. **Reindent Lines** changes nothing where a language has no indentation patterns.
 
+**Tab** adds space up to the next tab stop. On a blank line it goes to the indentation of the block first. With several lines selected it indents them, except blank ones. **Shift+Tab** moves the lines back to the previous tab stop, wherever the cursor is.
+
+Enter, Tab and **Insert Line Below** can leave a line with nothing but indentation. The next edit elsewhere empties that line. One Undo takes back both.
+
 Type an opening bracket, a quote or the start of a comment to add its other half at every cursor. Type the closing character to move over it, or press Backspace between the two to delete both. The editor remembers which ones it added until your cursor leaves them.
 
 | Setting | Values | Effect |
@@ -54,7 +58,9 @@ Type an opening bracket, a quote or the start of a comment to add its other half
 | `editor.autoClosingOvertype` | `auto`, `always`, `never` | Whether a typed closing character moves over the same one. `auto` does so for those the editor added |
 | `editor.autoClosingDelete` | `auto`, `always`, `never` | Whether Backspace and **Delete Word Left** delete both halves |
 | `editor.autoSurround` | `languageDefined`, `quotes`, `brackets`, `never` | Which characters go around a selection |
-| `editor.useTabStops` | `true`, `false` | Whether Backspace removes a whole step of indentation |
+| `editor.useTabStops` | `true`, `false` | Whether Backspace, Shift+Tab and Tab on selected lines go to the next tab stop. With `false`, lines move by a whole step and Backspace removes one character |
+| `editor.trimAutoWhitespace` | `true`, `false` | Whether a line loses the indentation the editor added if you type nothing there |
+| `editor.trimWhitespaceOnDelete` | `false`, `true` | Whether Delete at the end of a line also removes the indentation of the next line |
 
 All cursors get the other half, or none of them does. In front of a word or in a string, you see only what you type. These rules also cover untitled files, separate windows and notebook cells.
 

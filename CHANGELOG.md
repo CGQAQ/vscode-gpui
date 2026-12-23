@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.361.0
+
+Lines no longer keep indentation that nobody typed. Press Enter twice, or leave a new line without typing there, and your next edit empties it. One Undo takes back both. Set `editor.trimAutoWhitespace` to `false` to keep the spaces.
+
+Tab, Shift+Tab, **Indent Line** and **Outdent Line** now go to the next tab stop, so uneven lines line up. Before, Tab always added a whole step, and Shift+Tab did nothing if less than a step was left. Tab also skips blank lines in a selection. Turn off `editor.useTabStops` to move lines by a whole step.
+
+Set `editor.trimWhitespaceOnDelete` to `true` to remove the next line's indentation when Delete joins it to a line.
+
+This works in files, untitled files, separate windows and notebook cells. The [guide to line commands](docs/line-commands.md#indentation-and-brackets) lists all settings.
+
+A setting that you change twice in a row no longer jumps back to the first value for a moment.
+
 ## 0.360.0
 
 Brackets, quotes and comments now get their other half at every cursor. Before, this only worked with one. Type the closing character to move over it, or press Backspace between the two to delete both. The [guide to line commands](docs/line-commands.md#indentation-and-brackets) lists all settings.

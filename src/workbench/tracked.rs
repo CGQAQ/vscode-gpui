@@ -1,6 +1,9 @@
 //! Edit text without losing what belongs to it: every cursor, the folds, what
 //! extensions have decorated and the place in the file.
-use super::{auto_indent::pairs, *};
+use super::{
+    auto_indent::{blank, pairs},
+    *,
+};
 use document::{Ranges, Tracked};
 use gpui::{App, EntityId, Global, Pixels, WeakEntity};
 use gpui_kit::component::input::{FoldRange, InputEditsEvent, Rope, RopeExt};
@@ -64,7 +67,10 @@ struct Before {
 }
 
 #[derive(Default)]
-struct Step(Option<Before>);
+struct Step {
+    before: Option<Before>,
+    number: usize,
+}
 impl Global for Step {}
 
 /// The cursors around the latest steps that the editor made in one piece. It
@@ -133,7 +139,7 @@ pub(super) fn remember(
 /// something else, and whether that was the last one.
 fn collect(editor: &Entity<EditorState>, event: &InputEditsEvent, cx: &mut App) -> Option<bool> {
     let text = editor.read(cx).text().clone();
-    let step = cx.default_global::<Step>().0.as_mut();
+    let step = cx.default_global::<Step>().before.as_mut();
     let step = step.filter(|step| step.editor == editor.entity_id())?;
     let edits = event.edits().iter().map(|(edit, _)| {
         let old = edit.start_byte..edit.old_end_byte;
@@ -148,7 +154,7 @@ fn collect(editor: &Entity<EditorState>, event: &InputEditsEvent, cx: &mut App) 
 /// marks.
 fn settle(editor: &Entity<EditorState>, cx: &mut App) -> Option<(Tracked, decorations::Marks)> {
     const MOST_EDITS: usize = 4000;
-    let before = cx.default_global::<Step>().0.take()?;
+    let before = cx.default_global::<Step>().before.take()?;
     let (old, new) = (before.text.to_string(), editor.read(cx).value());
     if old == *new {
         return None;
@@ -379,7 +385,13 @@ pub(super) fn apply(
 
 impl Workbench {
     /// Call this before the editor undoes or redoes a step.
-    pub(super) fn before_replay(&self, editor: &Entity<EditorState>, cx: &mut App) {
+    pub(super) fn before_replay(
+        &self,
+        editor: &Entity<EditorState>,
+        undo: bool,
+        w: &mut Window,
+        cx: &mut App,
+    ) {
         let state = editor.read(cx);
         let before = Before {
             editor: editor.entity_id(),
@@ -388,19 +400,40 @@ impl Workbench {
             folds: Folds::capture(state),
             marks: self.decorations.marks(editor, cx),
         };
-        cx.set_global(Step(Some(before)));
+        let step = cx.default_global::<Step>();
+        let number = step.number + 1;
+        *step = Step {
+            before: Some(before),
+            number,
+        };
         // There can be nothing to undo. Events of the editor come first.
-        cx.defer(|cx| cx.defer(|cx| cx.set_global(Step::default())));
+        cx.defer(move |cx| {
+            cx.defer(move |cx| {
+                let step = cx.default_global::<Step>();
+                step.before.take_if(|_| step.number == number);
+            });
+        });
+        blank::replay(editor, undo, w, cx);
     }
 
     /// The same as a key handler, which leaves the key to the editor.
-    pub(super) fn replays(
+    pub(super) fn undoes(
         &mut self,
         editor: &Entity<EditorState>,
-        _: &mut Window,
+        w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        self.before_replay(editor, cx);
+        self.before_replay(editor, true, w, cx);
+        false
+    }
+
+    pub(super) fn redoes(
+        &mut self,
+        editor: &Entity<EditorState>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.before_replay(editor, false, w, cx);
         false
     }
 

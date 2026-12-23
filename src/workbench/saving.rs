@@ -17,6 +17,8 @@ pub(super) struct Saves {
     /// Files that Auto Save skipped because of an error in them.
     waiting: BTreeMap<PathBuf, Reason>,
     applying: bool,
+    /// Counts how often the settings were applied.
+    settings: usize,
     /// Choices that the user made for files in this session.
     pub(super) readonly: BTreeMap<PathBuf, bool>,
     /// Files that Replace in Files opened only to change and save them.
@@ -139,23 +141,28 @@ impl Workbench {
                 cx.background_executor()
                     .timer(Duration::from_millis(500))
                     .await;
-                let Ok(Some(trusted)) = this.read_with(cx, |app, _| {
-                    (revision == app.folder_changes.revision).then_some(app.trust.trusted)
+                let Ok(Some((trusted, applied))) = this.read_with(cx, |app, _| {
+                    (revision == app.folder_changes.revision)
+                        .then_some((app.trust.trusted, app.saves.settings))
                 }) else {
                     break;
                 };
                 let paths = files.clone();
                 let folder = project.clone();
+                let old = stamps.clone();
                 let (next, updated) = cx
                     .background_spawn(async move {
                         let next = stamps_of(&paths);
-                        let updated = (next != stamps).then(|| Settings::load(&folder, trusted));
+                        let updated = (next != old).then(|| Settings::load(&folder, trusted));
                         (next, updated)
                     })
                     .await;
-                stamps = next;
-                if this
-                    .update(cx, |app, cx| match updated {
+                let Ok(is_current) = this.update(cx, |app, cx| {
+                    // Somebody changed a setting while the files were read.
+                    if applied != app.saves.settings {
+                        return false;
+                    }
+                    match updated {
                         _ if revision != app.folder_changes.revision => {}
                         Some(Ok(settings)) if app.trust.trusted == trusted => {
                             app.settings = settings;
@@ -165,10 +172,13 @@ impl Workbench {
                             app.message("warn", format!("Settings unchanged. {e:#}"), cx)
                         }
                         Some(Ok(_)) | None => {}
-                    })
-                    .is_err()
-                {
+                    }
+                    true
+                }) else {
                     break;
+                };
+                if is_current {
+                    stamps = next;
                 }
             }
         })
@@ -176,6 +186,7 @@ impl Workbench {
     }
 
     pub(super) fn apply_settings(&mut self, cx: &mut Context<Self>) {
+        self.saves.settings += 1;
         self.refresh_preferences(cx);
         self.brackets.forget_rules();
         self.refresh_blinking(cx);

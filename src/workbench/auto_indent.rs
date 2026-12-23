@@ -1,10 +1,12 @@
 //! Indentation and brackets while typing. Enter, a typed closing bracket, a
 //! moved line and the reindent commands all follow the document's language
 //! rules, the way Code OSS's "editor.autoIndent" strategies do.
+pub(super) mod blank;
 mod follow;
 mod model;
 pub(super) mod pairs;
 mod rules;
+mod shift;
 
 use super::{
     editor_commands::{Change, apply, edits},
@@ -18,6 +20,7 @@ use std::{cell::OnceCell, ops::Range};
 
 pub(super) use follow::Follower;
 pub(super) use rules::{Languages, Rules, brackets as builtin_brackets};
+pub(super) use shift::Shift;
 
 type Ranges = Vec<(Range<usize>, bool)>;
 
@@ -424,8 +427,9 @@ impl Workbench {
         let Some(change) = self.line_break_change(editor, &text, spans, false) else {
             return false;
         };
+        let change = blank::join(editor, change, cx);
         self.line_break = Some((editor.entity_id(), change.ranges[0].0.end));
-        apply(editor, change, w, cx);
+        self.indent(editor, change, w, cx);
         true
     }
 
@@ -439,16 +443,6 @@ impl Workbench {
         editor.focus_handle(cx).is_focused(w) && self.enter(editor, w, cx)
     }
 
-    /// Tab on blank lines. False leaves it to the editor.
-    pub(super) fn tab(
-        &mut self,
-        editor: &Entity<EditorState>,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        self.at_carets(editor, w, cx, |_, _| true, blank_tab)
-    }
-
     /// Backspace between two brackets and in the indentation of lines. False
     /// leaves it to the editor.
     pub(super) fn backspace(
@@ -457,6 +451,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        blank::clear(editor, blank::Reach::Before, w, cx);
         let carets = editor.read(cx).selections();
         if let Some(pairs) = self.pairs_to_delete(editor, &carets, cx) {
             apply(editor, edits::delete(pairs), w, cx);
@@ -470,8 +465,49 @@ impl Workbench {
             ) != false
         };
         self.at_carets(editor, w, cx, enabled, |model, _, ranges| {
-            outdent(model, ranges)
+            back(model, ranges)
         })
+    }
+
+    /// Delete at the end of a line, if the next one gives up its indentation
+    /// then. False leaves it to the editor.
+    pub(super) fn delete(
+        &mut self,
+        editor: &Entity<EditorState>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        blank::clear(editor, blank::Reach::After, w, cx);
+        let state = editor.read(cx);
+        if !state.is_editable() || state.is_composing() {
+            return false;
+        }
+        let trims = self.typing_target(editor).is_some_and(|target| {
+            let path = target.path.as_deref();
+            let key = "editor.trimWhitespaceOnDelete";
+            self.settings.at(path, key, &target.language) == true
+        });
+        if !trims {
+            return false;
+        }
+        let (text, carets) = (state.value(), state.selections());
+        let joined = carets.iter().map(|(range, _)| joined_line(&text, range));
+        let joined = joined.collect::<Vec<_>>();
+        if joined.iter().all(Option::is_none) {
+            return false;
+        }
+        let deleted = carets.iter().zip(joined).map(|((range, _), joined)| {
+            let one = || blank::Reach::After.around(&text, range.start);
+            joined.unwrap_or_else(|| {
+                if range.is_empty() {
+                    one()
+                } else {
+                    range.clone()
+                }
+            })
+        });
+        apply(editor, edits::delete(deleted.collect()), w, cx);
+        true
     }
 
     fn at_carets(
@@ -549,6 +585,15 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        // Lines can have been emptied right before this character.
+        let cleared = blank::before_typing(editor, cx).filter(|before| {
+            let carets = editor.read(cx).selections();
+            let added = pairs::added_after(editor, &carets, cx).unwrap_or(0);
+            let ranges = before.ranges();
+            let fits = |added| replaced(&before.text, &ranges, typed, new, &carets, added);
+            fits(0) || fits(added)
+        });
+        let old = cleared.as_ref().unwrap_or(old);
         let state = editor.read(cx);
         let carets = state.selections();
         if !state.is_editable()
@@ -764,7 +809,7 @@ impl Workbench {
 }
 
 /// Backspace at carets that are all in the indentation of their line.
-fn outdent(model: &Model, ranges: &Ranges) -> Option<Change> {
+fn back(model: &Model, ranges: &Ranges) -> Option<Change> {
     let breaks = ranges
         .iter()
         .map(|(range, _)| {
@@ -778,28 +823,15 @@ fn outdent(model: &Model, ranges: &Ranges) -> Option<Change> {
     Some(join(breaks, false))
 }
 
-/// Tab at carets that are all on blank lines without the indentation of
-/// their block. None leaves it to the editor's next tab stop.
-fn blank_tab(model: &Model, strategy: Strategy, ranges: &Ranges) -> Option<Change> {
-    let mut edits = Vec::new();
-    for (range, _) in ranges {
-        if !range.is_empty() {
-            return None;
-        }
-        let row = model.row(range.start);
-        if !edits.iter().any(|&(other, _)| other == row) {
-            edits.push((row, model.blank(strategy, row)?));
-        }
-    }
-    let breaks = edits
-        .into_iter()
-        .map(|(row, indent)| Break {
-            range: model.span(row),
-            caret: indent.len(),
-            text: indent,
-        })
-        .collect();
-    Some(join(breaks, false))
+/// What Delete removes at the end of a line: the line break and the indentation
+/// of the next line, if there is text on both lines.
+fn joined_line(text: &str, range: &Range<usize>) -> Option<Range<usize>> {
+    let at = range.start;
+    let next = text[at..].strip_prefix('\n').filter(|_| range.is_empty())?;
+    let next = next.split('\n').next()?;
+    let has_text = |line: &str| leading(line).len() < line.len();
+    (has_text(&text[line_start(text, at)..at]) && has_text(next))
+        .then(|| at..at + 1 + leading(next).len())
 }
 
 /// The indentation every caret's line should have, if all of them change.

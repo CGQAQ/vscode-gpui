@@ -264,6 +264,8 @@ export const probes = [
     'Verified automatic and manual rename suggestions, typed names, Escape, navigation and mouse acceptance.'],
   ['editor', 'SELECTING', 'smoke/selecting.rs',
     'Verified how selections, repeated text and found text look, dragging text, line numbers, double and middle clicks, column selection, cursor keys and limits.'],
+  ['editor', 'WHITESPACE', 'smoke/whitespace.rs',
+    'Verified that lines lose indentation nobody typed, one Undo for both, tab stops for Tab, Shift+Tab and the indent commands, Delete at the end of a line, separate windows and notebook cells.'],
   ['editor', 'PAIRS', 'smoke/pairs.rs',
     'Verified brackets, quotes and comments that close at every cursor, typing over them, deleting them, their settings, input methods, separate windows and notebook cells.'],
   ['editor', 'TRACKING', 'smoke/tracking.rs',

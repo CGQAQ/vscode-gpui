@@ -272,26 +272,17 @@ impl Notebook {
                             }
                         }
                     })
-                    .capture_action(app.editor_key_handler::<input::IndentInline>(
-                        &cell.editor,
-                        Workbench::tab,
-                        cx,
-                    ))
-                    .capture_action(app.editor_key_handler::<input::Backspace>(
-                        &cell.editor,
-                        Workbench::backspace,
-                        cx,
-                    ))
                     .capture_action(app.editor_key_handler::<input::Undo>(
                         &cell.editor,
-                        Workbench::replays,
+                        Workbench::undoes,
                         cx,
                     ))
                     .capture_action(app.editor_key_handler::<input::Redo>(
                         &cell.editor,
-                        Workbench::replays,
+                        Workbench::redoes,
                         cx,
                     ));
+                let keys = app.typing_keys(keys, &cell.editor, cx);
                 div()
                     .id(("cell", cell.handle))
                     .mb(px(14.))

@@ -45,15 +45,6 @@ type Take = fn(&mut Workbench, &Entity<EditorState>, &mut Window, &mut Context<W
 impl EditorWindow {
     /// This window owns the input. The typing rules are the owner's.
     /// The editor is about to undo or redo a step.
-    fn replay(&self, cx: &mut Context<Self>) {
-        cx.propagate();
-        if let Some(input) = &self.input {
-            let _ = self
-                .owner
-                .update(cx, |app, cx| app.before_replay(input, cx));
-        }
-    }
-
     fn take_key(&self, take: Take, w: &mut Window, cx: &mut Context<Self>) {
         let taken = self.input.as_ref().is_some_and(|input| {
             self.owner
@@ -463,8 +454,24 @@ impl Render for EditorWindow {
                 .capture_action(cx.listener(|view, _: &input::IndentInline, w, cx| {
                     view.take_key(Workbench::tab, w, cx);
                 }))
-                .capture_action(cx.listener(|view, _: &input::Undo, _, cx| view.replay(cx)))
-                .capture_action(cx.listener(|view, _: &input::Redo, _, cx| view.replay(cx)))
+                .capture_action(cx.listener(|view, _: &input::OutdentInline, w, cx| {
+                    view.take_key(Workbench::outdent, w, cx);
+                }))
+                .capture_action(cx.listener(|view, _: &input::Indent, w, cx| {
+                    view.take_key(Workbench::indent_lines, w, cx);
+                }))
+                .capture_action(cx.listener(|view, _: &input::Outdent, w, cx| {
+                    view.take_key(Workbench::outdent, w, cx);
+                }))
+                .capture_action(cx.listener(|view, _: &input::Undo, w, cx| {
+                    view.take_key(Workbench::undoes, w, cx);
+                }))
+                .capture_action(cx.listener(|view, _: &input::Redo, w, cx| {
+                    view.take_key(Workbench::redoes, w, cx);
+                }))
+                .capture_action(cx.listener(|view, _: &input::Delete, w, cx| {
+                    view.take_key(Workbench::delete, w, cx);
+                }))
                 .capture_action(cx.listener(|view, _: &input::Backspace, w, cx| {
                     view.take_key(Workbench::backspace, w, cx);
                 }))

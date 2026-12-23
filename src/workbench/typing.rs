@@ -1,6 +1,7 @@
 //! Typed text on its way to an editor. An extension can take it over, as Vim
 //! emulation does, and overtype mode replaces the text in front of the caret.
 use super::*;
+use auto_indent::blank;
 use editor_commands::edits;
 use gpui::{
     App, Bounds, ClipboardItem, ElementInputHandler, EntityInputHandler, InputHandler, Pixels,
@@ -171,6 +172,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        blank::clear(editor, blank::Reach::Typed, w, cx);
         self.type_pair(editor, typed, w, cx) || self.overtype(editor, typed, w, cx)
     }
 
@@ -230,6 +232,33 @@ impl Workbench {
         true
     }
 
+    /// Keys that the workbench takes before the editor does.
+    pub(super) fn typing_keys<T: gpui::InteractiveElement>(
+        &self,
+        area: T,
+        editor: &Entity<EditorState>,
+        cx: &Context<Self>,
+    ) -> T {
+        area.capture_action(self.editor_key_handler::<input::IndentInline>(editor, Self::tab, cx))
+            .capture_action(self.editor_key_handler::<input::OutdentInline>(
+                editor,
+                Self::outdent,
+                cx,
+            ))
+            .capture_action(self.editor_key_handler::<input::Indent>(
+                editor,
+                Self::indent_lines,
+                cx,
+            ))
+            .capture_action(self.editor_key_handler::<input::Outdent>(editor, Self::outdent, cx))
+            .capture_action(self.editor_key_handler::<input::Backspace>(
+                editor,
+                Self::backspace,
+                cx,
+            ))
+            .capture_action(self.editor_key_handler::<input::Delete>(editor, Self::delete, cx))
+    }
+
     pub(super) fn toggle_overtype(&mut self, cx: &mut Context<Self>) {
         self.typing.overtype = !self.typing.overtype;
         cx.notify();
@@ -285,7 +314,9 @@ impl Interceptor {
     fn is_special(&self, text: &str, cx: &App) -> bool {
         self.owner
             .read_with(cx, |app, cx| {
-                app.overtypes(&self.editor, cx) || app.is_half_of_pair(&self.editor, text)
+                app.overtypes(&self.editor, cx)
+                    || app.is_half_of_pair(&self.editor, text)
+                    || blank::is_pending(&self.editor, cx)
             })
             .unwrap_or(false)
     }

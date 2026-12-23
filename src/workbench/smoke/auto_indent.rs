@@ -206,15 +206,16 @@ pub(super) async fn run(
     };
     wait_until!(view, cx, set("keep"));
     place(cx, (0, 8), (0, 8));
+    // This also empties the line that was added before.
     key(cx, "enter");
     expect!(
         editor,
-        "if (a) {\n|\n    b();\n    if (c) {\n        d();\n        \n    }\n}\n"
+        "if (a) {\n|\n    b();\n    if (c) {\n        d();\n\n    }\n}\n"
     );
     keys(cx, &["("]);
     expect!(
         editor,
-        "if (a) {\n(|\n    b();\n    if (c) {\n        d();\n        \n    }\n}\n"
+        "if (a) {\n(|\n    b();\n    if (c) {\n        d();\n\n    }\n}\n"
     );
     keys(cx, &["cmd-z", "cmd-z"]);
     fs::write(&settings, "{}").unwrap();

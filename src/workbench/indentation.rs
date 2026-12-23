@@ -156,80 +156,45 @@ fn width(prefix: &str, size: usize) -> usize {
     })
 }
 
-fn rewrite(text: &str, cmd: &str, style: Indent, selections: &mut [(Pos, Pos)]) -> Option<String> {
+/// Convert the indentation of every line, and keep the selections on their text.
+fn rewrite(text: &str, style: Indent, selections: &mut [(Pos, Pos)]) -> Option<String> {
     const LIMIT: usize = 16 * 1024 * 1024;
-    let all = matches!(cmd, TO_SPACES | TO_TABS);
-    let mut lines = selections
-        .iter()
-        .map(|&(a, b)| {
-            let (start, end) = (a.min(b), a.max(b));
-            start.line..=end.line - usize::from(end.line > start.line && end.character == 0)
-        })
-        .collect::<Vec<_>>();
-    lines.sort_unstable_by_key(|range| *range.start());
     let mut points = selections
         .iter_mut()
         .flat_map(|(a, b)| [a, b])
         .collect::<Vec<_>>();
     points.sort_unstable_by_key(|p| p.line);
     let mut points = points.into_iter().peekable();
-    let mut spans = lines.into_iter().peekable();
     let mut result = String::with_capacity(text.len());
     for (i, row) in text.split('\n').enumerate() {
         if i != 0 {
             result.push('\n');
         }
-        while spans.peek().is_some_and(|s| *s.end() < i) {
-            spans.next();
-        }
-        if all || spans.peek().is_some_and(|s| s.contains(&i)) {
-            let prefix = leading(row);
-            let old = width(prefix, style.tab_size);
-            let new = match cmd {
-                INDENT => old + style.step() - old % style.step(),
-                OUTDENT => old.saturating_sub(1) / style.step() * style.step(),
-                _ => old,
-            };
-            let tabs = if style.insert_spaces {
-                0
-            } else {
-                new / style.tab_size
-            };
-            let spaces = new - tabs * style.tab_size;
-            if result.len() + tabs + spaces > LIMIT {
-                return None;
-            }
-            result.extend(std::iter::repeat_n('\t', tabs));
-            result.extend(std::iter::repeat_n(' ', spaces));
-            result.push_str(&row[prefix.len()..]);
-            let mut offset = 0;
-            let mut col = 0;
-            while points.peek().is_some_and(|p| p.line == i) {
-                let p = points.next().unwrap();
-                if p.character >= prefix.len() {
-                    p.character = tabs + spaces + p.character - prefix.len();
-                } else {
-                    for &b in &prefix.as_bytes()[offset..p.character] {
-                        col += if b == b'\t' {
-                            style.tab_size - col % style.tab_size
-                        } else {
-                            1
-                        };
-                    }
-                    offset = p.character;
-                    let column = (col + new).saturating_sub(old);
-                    p.character = if column >= tabs * style.tab_size {
-                        tabs + column - tabs * style.tab_size
-                    } else {
-                        column.div_ceil(style.tab_size)
-                    };
-                }
-            }
+        let prefix = leading(row);
+        let columns = width(prefix, style.tab_size);
+        let tabs = if style.insert_spaces {
+            0
         } else {
-            result.push_str(row);
-            while points.peek().is_some_and(|p| p.line == i) {
-                points.next();
-            }
+            columns / style.tab_size
+        };
+        let spaces = columns - tabs * style.tab_size;
+        if result.len() + tabs + spaces > LIMIT {
+            return None;
+        }
+        result.extend(std::iter::repeat_n('\t', tabs));
+        result.extend(std::iter::repeat_n(' ', spaces));
+        result.push_str(&row[prefix.len()..]);
+        while let Some(p) = points.next_if(|p| p.line == i) {
+            p.character = if p.character >= prefix.len() {
+                tabs + spaces + p.character - prefix.len()
+            } else {
+                let column = width(&prefix[..p.character], style.tab_size);
+                if column >= tabs * style.tab_size {
+                    tabs + column - tabs * style.tab_size
+                } else {
+                    column.div_ceil(style.tab_size)
+                }
+            };
         }
         if result.len() > LIMIT {
             return None;
@@ -245,6 +210,20 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if matches!(cmd, INDENT | OUTDENT) {
+            let Some(editor) = self.tabs.get(self.active).and_then(Tab::editor).cloned() else {
+                return false;
+            };
+            let shift = match cmd {
+                INDENT => auto_indent::Shift::Indent,
+                _ => auto_indent::Shift::Outdent,
+            };
+            let done = self.shift(&editor, shift, w, cx);
+            if done {
+                self.publish_command(true, w, cx);
+            }
+            return done;
+        }
         let Some(Tab::Doc(doc)) = self.tabs.get_mut(self.active) else {
             return false;
         };
@@ -259,16 +238,14 @@ impl Workbench {
                 self.host.as_ref(),
                 cx,
             ),
-            TO_SPACES | TO_TABS | INDENT | OUTDENT => {
+            TO_SPACES | TO_TABS => {
                 if !state.is_editable() {
                     return false;
                 }
-                if matches!(cmd, TO_SPACES | TO_TABS) {
-                    style.insert_spaces = cmd == TO_SPACES;
-                }
+                style.insert_spaces = cmd == TO_SPACES;
                 let (first, rest) = document::selections(state);
                 let mut ranges = std::iter::once(first).chain(rest).collect::<Vec<_>>();
-                let Some(text) = rewrite(&doc.text, cmd, style, &mut ranges) else {
+                let Some(text) = rewrite(&doc.text, style, &mut ranges) else {
                     self.message(
                         "warn",
                         "Indentation would exceed the 16 MiB editor limit.",
@@ -359,7 +336,7 @@ mod tests {
     fn conversions_preserve_tab_stops_utf16_coordinates_and_selection_direction() {
         let mut points = [(p(1, 5), p(0, 6)), (p(0, 2), p(0, 2))];
         let original = "    😀\tend\n \tλxy\n      z";
-        let converted = rewrite(original, TO_TABS, STYLE, &mut points).unwrap();
+        let converted = rewrite(original, STYLE, &mut points).unwrap();
         assert_eq!(converted, "\t😀\tend\n\tλxy\n\t  z");
         assert_eq!(points, [(p(1, 4), p(0, 3)), (p(0, 1), p(0, 1))]);
         let spaces = Indent {
@@ -367,26 +344,9 @@ mod tests {
             ..STYLE
         };
         assert_eq!(
-            rewrite(&converted, TO_SPACES, spaces, &mut points).unwrap(),
+            rewrite(&converted, spaces, &mut points).unwrap(),
             "    😀\tend\n    λxy\n      z"
         );
         assert_eq!(points[0], (p(1, 7), p(0, 6)));
-    }
-
-    #[test]
-    fn block_commands_deduplicate_lines_and_exclude_the_next_line_start() {
-        let mut points = [(p(2, 0), p(0, 1)), (p(1, 2), p(1, 2)), (p(3, 0), p(3, 0))];
-        let s = Indent {
-            insert_spaces: true,
-            indent_size: Some(2),
-            ..STYLE
-        };
-        let text = rewrite("a\n  b\nc\n", INDENT, s, &mut points).unwrap();
-        assert_eq!(text, "  a\n    b\nc\n  ");
-        assert_eq!(points[0], (p(2, 0), p(0, 3)));
-        assert_eq!(
-            rewrite(&text, OUTDENT, s, &mut points).unwrap(),
-            "a\n  b\nc\n"
-        );
     }
 }

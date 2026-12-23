@@ -53,11 +53,11 @@ exports.activate = context => {
     }
 }
 
-fn editor(app: &Workbench) -> &Entity<EditorState> {
+pub(super) fn editor(app: &Workbench) -> &Entity<EditorState> {
     app.tabs[app.active].editor().unwrap()
 }
 
-fn shown(state: &EditorState) -> String {
+pub(super) fn shown(state: &EditorState) -> String {
     let mut text = state.text().to_string();
     let mut ranges = state.selections();
     ranges.sort_by_key(|(range, _)| range.start);
@@ -65,23 +65,48 @@ fn shown(state: &EditorState) -> String {
         if range.is_empty() {
             text.insert(range.start, '|');
         } else {
-            text.insert(range.end, ']');
-            text.insert(range.start, '[');
+            text.insert(range.end, '›');
+            text.insert(range.start, '‹');
         }
     }
     text
 }
 
-/// Text with carets only, since brackets are what this is about.
-fn parse(marked: &str) -> (String, Ranges) {
+/// Text with cursors as `|` and selections as `‹…›`.
+pub(super) fn parse(marked: &str) -> (String, Ranges) {
     let (mut text, mut ranges) = (String::new(), vec![]);
     for c in marked.chars() {
         match c {
-            '|' => ranges.push((text.len()..text.len(), false)),
+            '|' | '‹' => ranges.push((text.len()..text.len(), false)),
+            '›' => ranges.last_mut().unwrap().0.end = text.len(),
             c => text.push(c),
         }
     }
     (text, ranges)
+}
+
+/// Let an input method show some text and end with another one.
+pub(super) fn compose(
+    view: &Entity<Workbench>,
+    cx: &mut AsyncApp,
+    draw: &impl Fn(&mut AsyncApp, &str),
+    preview: &'static str,
+    end: Option<&'static str>,
+) {
+    for step in 0..2 {
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                let editor = editor(app).clone();
+                let mut input = typing::interceptor(&editor, cx.weak_entity(), Default::default());
+                w.defer(cx, move |w, cx| match (step, end) {
+                    (0, _) => input.replace_and_mark_text_in_range(None, preview, None, w, cx),
+                    (_, Some(end)) => input.replace_text_in_range(None, end, w, cx),
+                    (_, None) => input.unmark_text(w, cx),
+                });
+            })
+            .unwrap();
+        draw(cx, "");
+    }
 }
 
 pub(super) async fn exercise(
@@ -221,29 +246,12 @@ pub(super) async fn exercise(
     run(cx, typing::OVERTYPE);
 
     // What an input method ends with counts as typed.
-    let compose = |cx: &mut AsyncApp, preview: &'static str, end: Option<&'static str>| {
-        for step in 0..2 {
-            view.downgrade()
-                .update_in(cx, |app, w, cx| {
-                    let editor = editor(app).clone();
-                    let mut input =
-                        typing::interceptor(&editor, cx.weak_entity(), Default::default());
-                    w.defer(cx, move |w, cx| match (step, end) {
-                        (0, _) => input.replace_and_mark_text_in_range(None, preview, None, w, cx),
-                        (_, Some(end)) => input.replace_text_in_range(None, end, w, cx),
-                        (_, None) => input.unmark_text(w, cx),
-                    });
-                })
-                .unwrap();
-            draw(cx, "");
-        }
-    };
     write(cx, "a |");
-    compose(cx, "´", Some("'"));
+    compose(view, cx, &draw, "´", Some("'"));
     assert_eq!(look(cx), "a '|'");
-    compose(cx, "'", None);
+    compose(view, cx, &draw, "'", None);
     assert_eq!(look(cx), "a ''|");
-    compose(cx, "´", Some("é"));
+    compose(view, cx, &draw, "´", Some("é"));
     assert_eq!(look(cx), "a ''é|");
 
     // The settings, also for one language.

@@ -4,7 +4,10 @@ use super::{
     Strategy,
     rules::{Kind, Rules},
 };
-use crate::document::indentation::{Indent, leading};
+use crate::{
+    document::indentation::{Indent, leading},
+    workbench::cursor_motion::columns,
+};
 use std::{borrow::Cow, ops::Range};
 
 /// Columns and conversions of whitespace at the start of a line.
@@ -37,11 +40,29 @@ impl Style {
         if self.spaces { self.step } else { self.tab }
     }
 
-    fn stops(self, count: usize) -> String {
+    pub(super) fn stops(self, count: usize) -> String {
         if self.spaces {
             " ".repeat(self.step * count)
         } else {
             "\t".repeat(count)
+        }
+    }
+
+    pub(super) fn step(self) -> usize {
+        self.step
+    }
+
+    pub(super) fn is_aligned(self, indent: &str) -> bool {
+        self.columns(indent, self.tab).is_multiple_of(self.step)
+    }
+
+    /// The space from the end of a text to the next tab stop.
+    pub(super) fn to_stop(self, before: &str) -> String {
+        if self.spaces {
+            let column = columns::visible(before, self.tab);
+            " ".repeat(self.step - column % self.step)
+        } else {
+            self.stops(1)
         }
     }
 
@@ -442,6 +463,24 @@ impl<'a> Model<'a> {
             column = next;
         }
         None
+    }
+
+    /// What Enter at the end of a line would put in front of the next one, and
+    /// how much of the indentation it would take away.
+    pub(super) fn continued(&self, strategy: Strategy, row: usize) -> Option<(String, usize)> {
+        let previous = match row {
+            0 => Cow::Borrowed(""),
+            row => self.processed(row - 1),
+        };
+        let action = self
+            .rules
+            .enter(strategy, &previous, &self.processed(row), "")?;
+        let append = match action.kind {
+            Kind::Indent => format!("\t{}", action.append),
+            Kind::Split if action.append.is_empty() => "\t".to_owned(),
+            _ => action.append,
+        };
+        Some((append, action.remove))
     }
 
     /// The indentation that Tab gives to a blank line.

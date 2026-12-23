@@ -137,7 +137,7 @@ impl Workbench {
         {
             return;
         }
-        self.before_replay(&editor, cx);
+        self.before_replay(&editor, undo, w, cx);
         let Some((current, history)) = self.tabs[ix].eol_state() else {
             return;
         };

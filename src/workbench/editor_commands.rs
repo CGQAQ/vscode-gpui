@@ -264,6 +264,7 @@ pub(super) fn apply(
     w: &mut Window,
     cx: &mut gpui::App,
 ) {
+    let change = auto_indent::blank::join(editor, change, cx);
     let lengths = change
         .edits
         .iter()
@@ -652,7 +653,13 @@ impl Workbench {
             Key::Delete => Box::new(input::Delete),
             Key::Outdent => Box::new(input::OutdentInline),
         };
-        if key != Key::Backspace || !self.backspace(editor, w, cx) {
+        let taken = match key {
+            Key::Backspace => self.backspace(editor, w, cx),
+            Key::Delete => self.delete(editor, w, cx),
+            Key::Outdent => self.outdent(editor, w, cx),
+            _ => false,
+        };
+        if !taken {
             self.send_key(&focus, action.as_ref(), w, cx);
         }
         if key == Key::SelectAll {

@@ -194,6 +194,10 @@ impl Tracked {
         spans.collect()
     }
 
+    pub fn iter(&self) -> std::slice::Iter<'_, Edit> {
+        self.0.iter()
+    }
+
     /// How much longer the text is now.
     pub fn growth(&self) -> isize {
         let growth = |edit: &Edit| edit.new.len() as isize - edit.old.len() as isize;

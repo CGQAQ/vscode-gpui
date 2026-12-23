@@ -1,7 +1,7 @@
 //! Most cases come from Code OSS's indentation, cursor and moved line tests.
 use super::*;
 
-const PLAIN: &str = "a-language-without-rules";
+pub(super) const PLAIN: &str = "a-language-without-rules";
 const RULES: &str = "a-language-with-rules";
 const ELECTRIC: &str = "a-language-with-brackets";
 
@@ -19,7 +19,7 @@ fn languages() -> Languages {
     languages
 }
 
-fn indent(insert_spaces: bool, tab_size: usize) -> Indent {
+pub(super) fn indent(insert_spaces: bool, tab_size: usize) -> Indent {
     Indent {
         tab_size,
         insert_spaces,
@@ -61,7 +61,7 @@ pub(super) fn mark(text: &str, ranges: &Ranges) -> String {
     text
 }
 
-fn with<T>(
+pub(super) fn with<T>(
     language: &str,
     indent: Indent,
     text: &str,
@@ -454,9 +454,12 @@ fn tab_on_a_blank_line_goes_to_the_indentation_of_its_block() {
     let tab = |language, strategy, before: &str| {
         let (text, ranges) = parse(before);
         with(language, indent(false, 4), &text, |model, _, _| {
-            blank_tab(model, strategy, &ranges)
-        })
-        .map(|change| {
+            let shifting = shift::Shifting {
+                model,
+                strategy,
+                stops: true,
+            };
+            let change = shifting.change(&ranges, Shift::Tab);
             let (text, ranges) = change.apply(&text);
             mark(&text, &ranges)
         })
@@ -466,28 +469,24 @@ fn tab_on_a_blank_line_goes_to_the_indentation_of_its_block() {
         format!("\tfunction baz() {{\n\t\tfunction hello() {{ // here\n\t\t\n{line}\n\t\t}}\n\t}}")
     };
     for before in ["\t|", "|    ", "|"] {
-        assert_eq!(full(&inside(before)), Some(inside("\t\t\t|")));
+        assert_eq!(full(&inside(before)), inside("\t\t\t|"));
     }
-    // The editor's own Tab goes on from there.
-    assert_eq!(full(&inside("\t\t|\t")), None);
-    assert_eq!(full(&inside("|a")), None);
-    assert_eq!(full(&inside("‹\t›")), None);
-    assert_eq!(full("|\n").as_deref(), Some("\t|\n"));
-    assert_eq!(
-        full("a = {\n|\n|\n}").as_deref(),
-        Some("a = {\n\t|\n\t|\n}")
-    );
+    // From there it goes on to the next stop.
+    assert_eq!(full(&inside("\t\t|\t")), inside("\t\t\t|\t"));
+    assert_eq!(full(&inside("|a")), inside("\t|a"));
+    assert_eq!(full("|\n"), "\t|\n");
+    assert_eq!(full("a = {\n|\n|\n}"), "a = {\n\t|\n\t|\n}");
     let advanced = tab(ELECTRIC, Strategy::Advanced, "a {\n\n  |\n}");
-    assert_eq!(advanced.as_deref(), Some("a {\n\n\t|\n}"));
+    assert_eq!(advanced, "a {\n\n\t|\n}");
     let keep = tab(ELECTRIC, Strategy::Keep, "\t\ta {\n|\n}");
-    assert_eq!(keep.as_deref(), Some("\t\ta {\n\t|\n}"));
+    assert_eq!(keep, "\t\ta {\n\t|\n}");
 }
 
 #[test]
 fn backspace_goes_back_one_indentation_stop() {
     let run = |indent: Indent, before: &str| {
         let (text, ranges) = parse(before);
-        with(PLAIN, indent, &text, |model, _, _| outdent(model, &ranges)).map(|change| {
+        with(PLAIN, indent, &text, |model, _, _| back(model, &ranges)).map(|change| {
             let (text, ranges) = change.apply(&text);
             mark(&text, &ranges)
         })

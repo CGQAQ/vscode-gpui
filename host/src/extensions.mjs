@@ -370,7 +370,8 @@ export async function setup(workspace, roots, report) {
   defaults['editor.comments.ignoreEmptyLines'] = true;
   defaults['editor.detectIndentation'] = true;
   const typing = { autoIndent: 'full', autoClosingBrackets: 'languageDefined', autoClosingQuotes: 'languageDefined',
-    autoClosingComments: 'languageDefined', autoClosingOvertype: 'auto', autoClosingDelete: 'auto', autoSurround: 'languageDefined', useTabStops: true };
+    autoClosingComments: 'languageDefined', autoClosingOvertype: 'auto', autoClosingDelete: 'auto', autoSurround: 'languageDefined',
+    useTabStops: true, trimAutoWhitespace: true, trimWhitespaceOnDelete: false };
   const cursor = { cursorStyle: 'line', cursorWidth: 0, cursorBlinking: 'blink', overtypeCursorStyle: 'block', overtypeOnPaste: true };
   for (const [key, value] of Object.entries({ ...typing, ...cursor })) defaults['editor.' + key] = value;
   defaults['editor.fontSize'] = 13;

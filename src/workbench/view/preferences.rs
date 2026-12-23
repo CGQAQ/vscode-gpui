@@ -1028,7 +1028,19 @@ const SETTINGS: &[Setting] = &[
     Setting {
         key: "editor.useTabStops",
         title: "Editor · Use Tab Stops",
-        help: "Remove a whole indentation step with Backspace in front of a line’s text.",
+        help: "Go to the next tab stop with Tab, Shift+Tab and Backspace in front of a line’s text.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "editor.trimAutoWhitespace",
+        title: "Editor · Trim Auto Whitespace",
+        help: "Remove the indentation the editor added to a line if you type nothing there.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "editor.trimWhitespaceOnDelete",
+        title: "Editor · Trim Whitespace On Delete",
+        help: "Remove the next line’s indentation as well when Delete joins it to a line.",
         values: &["true", "false"],
     },
     Setting {
