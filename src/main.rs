@@ -185,7 +185,7 @@ fn main() -> Result<()> {
                 bind(&key, id, Some("Explorer"), cx);
             }
             for key in ["f3", "secondary-alt-f"] {
-                bind(key, "list.find", Some("Outline"), cx);
+                bind(key, "list.find", Some("Outline || Explorer"), cx);
             }
             bind(
                 "escape",

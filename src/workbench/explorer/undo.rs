@@ -1,0 +1,545 @@
+//! Undo and redo for what Explorer did to files. Each step back is an ordinary
+//! operation, so extensions hear of it, open editors follow and the same
+//! checks apply.
+use super::*;
+use std::sync::Arc;
+use workspace::kept::Kept;
+
+/// What takes the last operation back.
+#[derive(Clone)]
+pub(super) enum Change {
+    Restore(Arc<Vec<Kept>>),
+    Remove(Vec<PathBuf>),
+    Move(Vec<(PathBuf, PathBuf)>),
+    /// Says why there is no way back.
+    Lost(String),
+}
+
+/// When `explorer.confirmUndo` asks before an undo.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) enum Care {
+    /// A new file may have been filled since.
+    Always,
+    Usual,
+    Verbose,
+}
+
+impl Care {
+    fn asks(self, level: &str) -> bool {
+        match self {
+            Self::Always => true,
+            Self::Usual => level != "light",
+            Self::Verbose => level == "verbose",
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct Entry {
+    title: String,
+    care: Care,
+    change: Change,
+}
+
+/// Who asked for an operation.
+#[derive(Default)]
+pub(super) enum Origin {
+    #[default]
+    User,
+    Undo(Entry),
+    Redo(Entry),
+}
+
+impl Origin {
+    fn new(entry: Entry, redo: bool) -> Self {
+        if redo {
+            Self::Redo(entry)
+        } else {
+            Self::Undo(entry)
+        }
+    }
+
+    /// A failure must not lose contents that exist nowhere else.
+    pub fn retry(&self) -> Self {
+        let restores = |entry: &Entry| matches!(entry.change, Change::Restore(_));
+        match self {
+            Self::Undo(entry) if restores(entry) => Self::Undo(entry.clone()),
+            Self::Redo(entry) if restores(entry) => Self::Redo(entry.clone()),
+            _ => Self::User,
+        }
+    }
+
+    /// Goes in front of an error.
+    pub fn failure(&self) -> Option<String> {
+        match self {
+            Self::User => None,
+            Self::Undo(entry) => Some(format!("Could not undo “{}”", entry.title)),
+            Self::Redo(entry) => Some(format!("Could not redo “{}”", entry.title)),
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct History {
+    undo: Vec<Entry>,
+    redo: Vec<Entry>,
+}
+
+const STEPS: usize = 100;
+/// Contents of deleted files stay in memory.
+const BYTES: u64 = 2 * workspace::kept::TOTAL;
+
+impl History {
+    fn list(&mut self, redo: bool) -> &mut Vec<Entry> {
+        if redo { &mut self.redo } else { &mut self.undo }
+    }
+
+    /// The operation did not happen after all.
+    pub fn put_back(&mut self, origin: Origin) {
+        match origin {
+            Origin::User => {}
+            Origin::Undo(entry) => self.undo.push(entry),
+            Origin::Redo(entry) => self.redo.push(entry),
+        }
+    }
+
+    fn done(&mut self, origin: Origin, title: String, care: Care, change: Change) {
+        match origin {
+            Origin::User => {
+                self.redo.clear();
+                self.undo.push(Entry {
+                    title,
+                    care,
+                    change,
+                });
+            }
+            Origin::Undo(entry) => self.redo.push(Entry { change, ..entry }),
+            Origin::Redo(entry) => self.undo.push(Entry { change, ..entry }),
+        }
+        let excess = self.undo.len().saturating_sub(STEPS);
+        self.undo.drain(..excess);
+        let mut bytes = 0;
+        for entry in self.redo.iter_mut().chain(self.undo.iter_mut().rev()) {
+            if let Change::Restore(kept) = &entry.change {
+                bytes += kept.iter().map(Kept::bytes).sum::<u64>();
+                if bytes > BYTES {
+                    entry.change = Change::Lost("Later deletions took its place.".into());
+                }
+            }
+        }
+    }
+
+    #[cfg(feature = "smoke")]
+    pub fn titles(&self) -> [Vec<&str>; 2] {
+        [&self.undo, &self.redo].map(|list| list.iter().map(|entry| entry.title.as_str()).collect())
+    }
+}
+
+/// “a.txt” or “3 files”.
+fn what<'a>(mut paths: impl ExactSizeIterator<Item = &'a Path>) -> String {
+    match paths.len() {
+        1 => name(paths.next().unwrap()),
+        count => format!("{count} files"),
+    }
+}
+
+pub(super) fn created(path: &Path) -> (String, Care, Change) {
+    let title = format!("Create {}", name(path));
+    (title, Care::Always, Change::Remove(vec![path.to_owned()]))
+}
+
+pub(super) fn copied(paths: Vec<PathBuf>) -> (String, Care, Change) {
+    let title = format!("Copy {}", what(paths.iter().map(PathBuf::as_path)));
+    (title, Care::Usual, Change::Remove(paths))
+}
+
+/// Takes the old and the new path of each item.
+pub(super) fn moved(pairs: &[(&Path, &Path)]) -> (String, Care, Change) {
+    let title = match pairs {
+        [(from, to)] if from.parent() == to.parent() => {
+            format!("Rename {} to {}", name(from), name(to))
+        }
+        _ => format!("Move {}", what(pairs.iter().map(|(from, _)| *from))),
+    };
+    let back = |(from, to): &(&Path, &Path)| (to.to_path_buf(), from.to_path_buf());
+    let change = Change::Move(pairs.iter().map(back).collect());
+    (title, Care::Verbose, change)
+}
+
+/// Takes what could be kept of each item, in the same order.
+pub(super) fn deleted(
+    paths: &[&Path],
+    kept: Vec<Result<Kept>>,
+    trash: bool,
+) -> (String, Care, Change) {
+    let title = format!("Delete {}", what(paths.iter().copied()));
+    let lost = |(path, kept): (&&Path, Result<Kept>)| {
+        kept.map_err(|error| {
+            let hint = if trash {
+                format!(" Look for it in the {BIN}.")
+            } else {
+                String::new()
+            };
+            format!("“{}” was not kept. {error:#}{hint}", name(path))
+        })
+    };
+    let kept = paths.iter().zip(kept).map(lost).collect::<Result<_, _>>();
+    let change = match kept {
+        Ok(kept) => Change::Restore(Arc::new(kept)),
+        Err(why) => Change::Lost(why),
+    };
+    (title, Care::Verbose, change)
+}
+
+impl Workbench {
+    pub(super) fn undoes_files(&self) -> bool {
+        self.settings.get("explorer.enableUndo", "") != false
+    }
+
+    /// An operation is complete.
+    pub(super) fn did(
+        &mut self,
+        origin: Origin,
+        (title, care, change): (String, Care, Change),
+        cx: &mut Context<Self>,
+    ) {
+        self.search_names_again(cx);
+        if self.undoes_files() {
+            self.explorer.history.done(origin, title, care, change);
+        } else {
+            self.explorer.history = Default::default();
+        }
+    }
+
+    /// Undo and redo belong to the files while Explorer has the keyboard.
+    pub(in crate::workbench) fn undo_with_focus(
+        &mut self,
+        id: &str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let files = matches!(id, "undo" | "redo") && self.explorer.focus.is_focused(w);
+        if files {
+            self.undo_files(id == "redo", w, cx);
+        }
+        files
+    }
+
+    pub(in crate::workbench) fn undo_files(
+        &mut self,
+        redo: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.undoes_files() {
+            return;
+        }
+        if self.explorer.busy() {
+            return self.message("info", "Finish the pending file operation first.", cx);
+        }
+        let Some(entry) = self.explorer.history.list(redo).pop() else {
+            return;
+        };
+        let level = self.settings.get("explorer.confirmUndo", "");
+        let level = level.as_str().unwrap_or("default");
+        if redo || matches!(entry.change, Change::Lost(_)) || !entry.care.asks(level) {
+            return self.go_back(Origin::new(entry, redo), w, cx);
+        }
+        let prompt = w.prompt(
+            PromptLevel::Info,
+            &format!("Would you like to undo “{}”?", entry.title),
+            None,
+            &["Yes", "No"],
+            cx,
+        );
+        cx.spawn_in(w, async move |this, cx| {
+            let yes = matches!(prompt.await, Ok(0));
+            let _ = this.update_in(cx, |app, w, cx| {
+                let origin = Origin::Undo(entry);
+                if yes {
+                    app.go_back(origin, w, cx);
+                } else {
+                    app.explorer.history.put_back(origin);
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn go_back(&mut self, origin: Origin, w: &mut Window, cx: &mut Context<Self>) {
+        let (Origin::Undo(entry) | Origin::Redo(entry)) = &origin else {
+            return;
+        };
+        let (failure, retry) = (origin.failure().unwrap(), origin.retry());
+        if let Err(error) = self.run_change(entry.change.clone(), origin, w, cx) {
+            self.explorer.history.put_back(retry);
+            self.message("warn", format!("{failure}. {error:#}"), cx);
+        }
+    }
+
+    fn run_change(
+        &mut self,
+        change: Change,
+        origin: Origin,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        let operation = match change {
+            Change::Lost(why) => anyhow::bail!("{why}"),
+            Change::Remove(paths) => {
+                let trash = self.settings.get("files.enableTrash", "") != false;
+                let plan = self.plan_deletion(paths, trash, cx)?;
+                return match self.loss_question(&plan) {
+                    Some(question) => {
+                        self.confirm_deletion(plan, question, origin, w, cx);
+                        Ok(())
+                    }
+                    None => self.start_deletion(plan, origin, w, cx),
+                };
+            }
+            Change::Restore(kept) => Operation {
+                path: kept[0].path().to_owned(),
+                folder: kept[0].folder(),
+                kind: Kind::Restore(kept),
+                origin,
+            },
+            Change::Move(pairs) => match &pairs[..] {
+                [(from, to)] if from.parent() == to.parent() => {
+                    let stamp = document::Stamp::read(from)
+                        .with_context(|| format!("{} no longer exists", name(from)))?;
+                    Operation {
+                        path: from.clone(),
+                        folder: from.is_dir(),
+                        kind: Kind::Rename {
+                            to: to.clone(),
+                            stamp,
+                        },
+                        origin,
+                    }
+                }
+                _ => {
+                    let plan = transfer::Plan::moves(&self.workspace.project, &pairs)?;
+                    Operation {
+                        path: plan.folder().to_owned(),
+                        folder: true,
+                        kind: Kind::Transfer(Box::new(plan), false),
+                        origin,
+                    }
+                }
+            },
+        };
+        self.begin_file_operation(operation, w, cx)
+    }
+
+    pub(super) fn validate_restore(&self, kept: &[Kept]) -> Result<()> {
+        for item in kept {
+            let path = item.path();
+            ensure!(
+                self.workspace.project.folder(path).is_some()
+                    && !self.workspace.project.is_root(path),
+                "{} is outside the workspace",
+                path.display()
+            );
+            ensure!(
+                matches!(path.symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound),
+                "“{}” already exists.",
+                name(path)
+            );
+        }
+        Ok(())
+    }
+
+    /// Writes off the UI thread. Text edits by extensions follow at the end.
+    pub(super) fn run_restore(
+        &mut self,
+        kept: Arc<Vec<Kept>>,
+        edits: Vec<host::Change>,
+        origin: Origin,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.explorer.trashing = Some(kept[0].path().to_owned());
+        cx.spawn_in(w, async move |this, cx| {
+            let (kept, done, error) = cx
+                .background_spawn(async move {
+                    for (done, item) in kept.iter().enumerate() {
+                        if let Err(error) = item.restore() {
+                            return (kept, done, Some(error));
+                        }
+                    }
+                    let done = kept.len();
+                    (kept, done, None)
+                })
+                .await;
+            let _ = this.update_in(cx, |app, w, cx| {
+                app.explorer.trashing = None;
+                let failure = origin.failure();
+                let mut retry = origin.retry();
+                app.restored(&kept[..done], edits, origin, w, cx);
+                if let (Some(error), Some(failure)) = (error, failure) {
+                    if let Origin::Undo(entry) | Origin::Redo(entry) = &mut retry {
+                        entry.change = Change::Restore(Arc::new(kept[done..].to_vec()));
+                    }
+                    app.explorer.history.put_back(retry);
+                    app.message("warn", format!("{failure}. {error:#}"), cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn restored(
+        &mut self,
+        kept: &[Kept],
+        edits: Vec<host::Change>,
+        origin: Origin,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.workspace.refresh();
+        self.refresh_git(cx);
+        if kept.is_empty() {
+            return cx.notify();
+        }
+        let paths: Vec<_> = kept.iter().map(|item| item.path().to_owned()).collect();
+        self.send(restored_event(kept));
+        if self.trust.trusted && !self.workspace_edit(edits, w, cx) {
+            self.message(
+                "warn",
+                "Files changed in the meantime. Additional edits were skipped.",
+                cx,
+            );
+        }
+        self.expanded = true;
+        for path in &paths {
+            self.workspace.reveal(path);
+        }
+        self.explorer.selection.these(&paths);
+        if let Some(ix) = self.workspace.position(&paths[0]) {
+            self.tree_scroll.scroll_to_item(ix, ScrollStrategy::Nearest);
+        }
+        self.did(
+            origin,
+            (String::new(), Care::Verbose, Change::Remove(paths)),
+            cx,
+        );
+        self.quick_files.clear();
+        self.refresh_timeline(false, cx);
+        cx.notify();
+    }
+}
+
+pub(super) fn restored_event(kept: &[Kept]) -> Value {
+    let operations: Vec<_> = kept
+        .iter()
+        .map(|item| json!({"operation":"create","path":item.path(),"folder":item.folder()}))
+        .collect();
+    json!({"type":"fileOperation","operations":operations})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn titles(history: &History) -> [Vec<String>; 2] {
+        [&history.undo, &history.redo]
+            .map(|list| list.iter().map(|entry| entry.title.clone()).collect())
+    }
+
+    fn remove(path: &str) -> Change {
+        Change::Remove(vec![path.into()])
+    }
+
+    #[test]
+    fn steps_go_back_and_forth_until_something_new_happens() {
+        let mut history = History::default();
+        for name in ["one", "two"] {
+            let (title, care, change) = created(Path::new(name));
+            history.done(Origin::User, title, care, change);
+        }
+        let last = history.undo.pop().unwrap();
+        history.done(Origin::Undo(last), String::new(), Care::Usual, remove("x"));
+        assert_eq!(titles(&history), [["Create one"], ["Create two"]]);
+        // The question for a step stays the same in both directions.
+        assert_eq!(history.redo[0].care, Care::Always);
+        let last = history.redo.pop().unwrap();
+        history.put_back(Origin::Redo(last));
+        let last = history.redo.pop().unwrap();
+        history.done(Origin::Redo(last), String::new(), Care::Usual, remove("x"));
+        assert_eq!(titles(&history)[0], ["Create one", "Create two"]);
+        let last = history.undo.pop().unwrap();
+        history.done(Origin::Undo(last), String::new(), Care::Usual, remove("x"));
+        let (title, care, change) = copied(vec!["a".into(), "b".into()]);
+        history.done(Origin::User, title, care, change);
+        assert_eq!(titles(&history)[0], ["Create one", "Copy 2 files"]);
+        assert!(history.redo.is_empty());
+        for _ in 0..STEPS {
+            history.done(Origin::User, "more".into(), Care::Usual, remove("x"));
+        }
+        assert_eq!(history.undo.len(), STEPS);
+    }
+
+    #[test]
+    fn only_kept_contents_are_worth_another_try() {
+        let entry = |change| Entry {
+            title: "x".into(),
+            care: Care::Usual,
+            change,
+        };
+        let mut history = History::default();
+        history.put_back(Origin::Undo(entry(remove("x"))).retry());
+        assert_eq!(titles(&history), [[""; 0], [""; 0]]);
+        let kept = Change::Restore(Arc::new(vec![]));
+        history.put_back(Origin::Undo(entry(kept.clone())).retry());
+        history.put_back(Origin::Redo(entry(kept)).retry());
+        assert_eq!(titles(&history), [["x"], ["x"]]);
+    }
+
+    #[test]
+    fn titles_say_what_happened() {
+        let paths = ["a/one", "a/two", "b/one"].map(Path::new);
+        let [one, two, other] = paths;
+        assert_eq!(moved(&[(one, two)]).0, "Rename one to two");
+        assert_eq!(moved(&[(one, other)]).0, "Move one");
+        let (title, _, change) = moved(&[(one, other), (two, other)]);
+        assert_eq!(title, "Move 2 files");
+        assert!(matches!(change, Change::Move(pairs) if pairs[0] == (other.into(), one.into())));
+        let (title, _, change) = deleted(&[one], vec![Err(anyhow!("It was too large."))], true);
+        assert_eq!(title, "Delete one");
+        let Change::Lost(why) = change else {
+            panic!("Kept nothing")
+        };
+        assert!(why.starts_with("“one” was not kept. It was too large. Look for it"));
+    }
+
+    #[test]
+    fn the_setting_decides_when_to_ask() {
+        let asks = |care: Care| ["light", "default", "verbose"].map(|level| care.asks(level));
+        assert_eq!(asks(Care::Always), [true, true, true]);
+        assert_eq!(asks(Care::Usual), [false, true, true]);
+        assert_eq!(asks(Care::Verbose), [false, false, true]);
+    }
+
+    #[test]
+    fn old_contents_make_room_for_new_ones() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = workspace::canonicalize(dir.path())?;
+        std::fs::create_dir(root.join("big"))?;
+        for n in 0..10 {
+            std::fs::File::create(root.join(format!("big/{n}")))?.set_len(5 << 20)?;
+        }
+        let mut history = History::default();
+        for _ in 0..3 {
+            let path = root.join("big");
+            let kept = Kept::read(&root, &path, workspace::kept::TOTAL);
+            let (title, care, change) = deleted(&[&path], vec![kept], false);
+            history.done(Origin::User, title, care, change);
+        }
+        let lost = history
+            .undo
+            .iter()
+            .map(|e| matches!(e.change, Change::Lost(_)));
+        assert_eq!(lost.collect::<Vec<_>>(), [true, false, false]);
+        Ok(())
+    }
+}

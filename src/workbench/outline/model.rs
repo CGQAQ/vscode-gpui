@@ -1,6 +1,10 @@
 //! The tree behind the Outline view. It decides which symbols are shown, in
 //! which order, with which problems, and which one the cursor is in.
-use crate::{document::Pos, host::Symbol, workspace::tree::name_key};
+use crate::{
+    document::Pos,
+    host::Symbol,
+    workspace::{names::letters, tree::name_key},
+};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -142,7 +146,7 @@ impl Tree {
         let before = rows.len();
         for index in symbols {
             let item = &self.items[index];
-            let hits = hits(&item.symbol.name, view.query, view.fuzzy);
+            let hits = letters(&item.symbol.name, view.query, view.fuzzy);
             let at = rows.len();
             rows.push(Row {
                 item: index,
@@ -221,31 +225,6 @@ impl Tree {
             });
         }
     }
-}
-
-/// Where the letters of the query are in the name. Letters next to each other
-/// win over ones that are spread out.
-fn hits(name: &str, query: &str, fuzzy: bool) -> Option<Vec<usize>> {
-    let fold = |text: &str| -> Vec<char> {
-        text.chars()
-            .map(|c| c.to_lowercase().next().unwrap_or(c))
-            .collect()
-    };
-    let (name, query) = (fold(name), fold(query));
-    if query.is_empty() {
-        return None;
-    }
-    if let Some(start) = name.windows(query.len()).position(|part| part == query) {
-        return Some((start..start + query.len()).collect());
-    }
-    if !fuzzy {
-        return None;
-    }
-    let mut letters = name.iter().enumerate();
-    query
-        .iter()
-        .map(|wanted| letters.find(|(_, c)| *c == wanted).map(|(ix, _)| ix))
-        .collect()
 }
 
 #[cfg(test)]
@@ -389,16 +368,6 @@ mod tests {
         assert_eq!(rows.len(), 3);
         assert_eq!(rows[2].hits, [2, 3]);
         assert_eq!(rows[1].hits, [0; 0]);
-    }
-
-    #[test]
-    fn letters_may_be_spread_out() {
-        assert_eq!(hits("readFileSync", "file", true), Some(vec![4, 5, 6, 7]));
-        assert_eq!(hits("readFileSync", "rfs", true), Some(vec![0, 4, 8]));
-        assert_eq!(hits("readFileSync", "rfs", false), None);
-        assert_eq!(hits("readFileSync", "sf", true), None);
-        assert_eq!(hits("ÉTAT", "état", false), Some(vec![0, 1, 2, 3]));
-        assert_eq!(hits("a", "", true), None);
     }
 
     #[test]

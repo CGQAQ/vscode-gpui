@@ -40,9 +40,7 @@ pub(in crate::workbench) fn note(edit: &Edit, value: &str) -> Option<(bool, Stri
     };
     let to = base.join(names.iter().collect::<PathBuf>());
     // On a disk that ignores case, a rename may change only the case.
-    let same = edit.rename
-        && to.parent() == edit.path.parent()
-        && name(&to).to_lowercase() == name(&edit.path).to_lowercase();
+    let same = edit.rename && (to == edit.path || operations::only_case(&edit.path, &to));
     if !same && to.symlink_metadata().is_ok() {
         return Some((
             true,
@@ -111,7 +109,8 @@ impl Workbench {
             .collect();
         let cursor = self.explorer.selection.cursor.as_ref();
         let current = cursor.and_then(|path| self.workspace.position(path));
-        let Some(found) = self.explorer.typed.go(event, &names, current) else {
+        let freely = self.types_freely();
+        let Some(found) = self.explorer.typed.go(event, &names, current, freely) else {
             return false;
         };
         if let Some(ix) = found {

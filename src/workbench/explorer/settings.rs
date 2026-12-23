@@ -60,10 +60,18 @@ impl Workbench {
             return;
         }
         let scroll = *mode != "focusNoScroll";
-        self.show_in_tree(path, scroll);
+        self.select_in_tree(path, scroll);
     }
 
+    /// The user wants to see it, also when a search hides it.
     pub(in crate::workbench) fn show_in_tree(&mut self, path: &Path, scroll: bool) {
+        self.select_in_tree(path, scroll);
+        if self.workspace.filtered() && self.workspace.position(path).is_none() {
+            self.close_file_search();
+        }
+    }
+
+    fn select_in_tree(&mut self, path: &Path, scroll: bool) {
         self.explorer.selection.single(Some(path.to_owned()));
         self.workspace.reveal(path);
         if scroll && let Some(row) = self.workspace.position(path) {

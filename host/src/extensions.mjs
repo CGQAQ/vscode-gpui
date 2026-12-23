@@ -337,6 +337,9 @@ export async function setup(workspace, roots, report) {
   defaults['workbench.layoutControl.enabled'] = true;
   defaults['workbench.navigationControl.enabled'] = true;
   defaults['workbench.view.alwaysShowHeaderActions'] = false;
+  defaults['workbench.list.defaultFindMode'] = 'highlight';
+  defaults['workbench.list.defaultFindMatchType'] = 'fuzzy';
+  defaults['workbench.list.typeNavigationMode'] = 'automatic';
   defaults['terminal.integrated.allowMnemonics'] = false;
   defaults['workbench.panel.defaultLocation'] = 'bottom';
   defaults['workbench.editor.openPositioning'] = 'right';

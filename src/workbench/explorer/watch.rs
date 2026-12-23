@@ -26,6 +26,7 @@ impl Workbench {
                 let refreshed = this.update(cx, |app, cx| {
                     if app.tree_shown() {
                         app.workspace.refresh();
+                        app.search_names_again(cx);
                         cx.notify();
                     }
                 });

@@ -6,7 +6,11 @@ use std::time::{Duration, Instant};
 const TOGETHER: Duration = Duration::from_millis(800);
 
 #[derive(Default)]
-pub(super) struct TypeAhead(Option<(String, Instant)>);
+pub(super) struct TypeAhead {
+    typed: Option<(String, Instant)>,
+    /// The next letter counts even if letters usually do not.
+    armed: bool,
+}
 
 fn find(names: &[String], current: Option<usize>, letters: &str) -> Option<usize> {
     let letters = letters.to_lowercase();
@@ -23,8 +27,13 @@ fn find(names: &[String], current: Option<usize>, letters: &str) -> Option<usize
 
 impl TypeAhead {
     fn recent(&self) -> Option<&str> {
-        let (typed, at) = self.0.as_ref()?;
+        let (typed, at) = self.typed.as_ref()?;
         (at.elapsed() < TOGETHER).then_some(typed)
+    }
+
+    pub fn arm(&mut self) {
+        self.armed = true;
+        self.typed = None;
     }
 
     /// A space belongs to a name only after another letter.
@@ -32,21 +41,27 @@ impl TypeAhead {
         self.recent().is_some()
     }
 
-    /// The row to go to, or `None` for a key that is not a letter.
+    /// The row to go to, or `None` for a key that is not a letter. Without
+    /// `freely`, letters wait for a command.
     pub fn go(
         &mut self,
         event: &KeyDownEvent,
         names: &[String],
         current: Option<usize>,
+        freely: bool,
     ) -> Option<Option<usize>> {
         let mods = event.keystroke.modifiers;
         let letters = event.keystroke.key_char.as_deref()?;
         if letters.chars().any(char::is_control) || mods.control || mods.platform || mods.alt {
             return None;
         }
+        if !freely && !self.armed && !self.started() {
+            return None;
+        }
+        self.armed = false;
         let typed = format!("{}{letters}", self.recent().unwrap_or_default());
         let row = find(names, current, &typed);
-        self.0 = Some((typed, Instant::now()));
+        self.typed = Some((typed, Instant::now()));
         Some(row)
     }
 }
@@ -82,13 +97,20 @@ mod tests {
         };
         let mut typed = TypeAhead::default();
         assert!(!typed.started());
-        assert_eq!(typed.go(&press("m"), &names, None), Some(Some(0)));
-        assert_eq!(typed.go(&press("a"), &names, Some(0)), Some(Some(0)));
-        assert_eq!(typed.go(&press("p"), &names, Some(0)), Some(Some(1)));
-        assert!(typed.started());
-        assert_eq!(typed.go(&press("\n"), &names, Some(0)), None);
+        let mut go = |event, at, freely| typed.go(&event, &names, at, freely);
+        assert_eq!(go(press("m"), None, true), Some(Some(0)));
+        assert_eq!(go(press("a"), Some(0), true), Some(Some(0)));
+        assert_eq!(go(press("p"), Some(0), true), Some(Some(1)));
+        assert_eq!(go(press("\n"), Some(0), true), None);
         let mut copy = press("c");
         copy.keystroke.modifiers.control = true;
-        assert_eq!(typed.go(&copy, &names, Some(0)), None);
+        assert_eq!(go(copy, Some(0), true), None);
+        assert!(typed.started());
+        // Letters wait for the command, and then belong together again.
+        let mut typed = TypeAhead::default();
+        assert_eq!(typed.go(&press("m"), &names, None, false), None);
+        typed.arm();
+        assert_eq!(typed.go(&press("m"), &names, None, false), Some(Some(0)));
+        assert_eq!(typed.go(&press("y"), &names, None, false), Some(Some(2)));
     }
 }

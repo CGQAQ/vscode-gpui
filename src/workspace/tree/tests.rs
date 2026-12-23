@@ -97,6 +97,43 @@ fn expansion_survives_rename_and_drops_only_the_removed_subtree() {
 }
 
 #[test]
+fn a_filter_has_open_folders_of_its_own() {
+    let project = tempfile::tempdir().unwrap();
+    let root = super::super::canonicalize(project.path()).unwrap();
+    for file in ["src/a/one.rs", "src/a/two.rs", "docs/x/y/one.md", "top"] {
+        write(&root, file, "");
+    }
+    let mut ws = Workspace::new(root.clone());
+    ws.expand(&root.join("docs"));
+    let before = show(&ws);
+    assert_eq!(before, ["-docs/x/y", "   one.md", "+src", " top"]);
+    let find = |ws: &Workspace, query| {
+        let found = super::super::names::find(&ws.project, &ws.excludes, query, false, || false);
+        Some(found.unwrap().shown())
+    };
+    ws.filter(find(&ws, "one"));
+    let all = ["-docs/x/y", "   one.md", "-src/a", "   one.rs"];
+    assert_eq!(show(&ws), all);
+    ws.toggle(&root.join("docs/x/y"));
+    ws.collapse_all();
+    assert_eq!(show(&ws), ["+docs", "+src"]);
+    // Closed folders stay closed for the next letter, and open in one go.
+    ws.filter(find(&ws, "one."));
+    assert_eq!(show(&ws), ["+docs", "+src"]);
+    ws.toggle(&root.join("docs"));
+    ws.toggle(&root.join("src"));
+    assert_eq!(show(&ws), all);
+    // A folder that matches has nothing to open.
+    ws.filter(find(&ws, "docs"));
+    assert_eq!(show(&ws), ["+docs"]);
+    fs::remove_file(root.join("src/a/one.rs")).unwrap();
+    ws.filter(find(&ws, "o"));
+    ws.filter(None);
+    assert_eq!(show(&ws), before);
+    assert!(!ws.filtered());
+}
+
+#[test]
 fn folders_with_one_folder_inside_share_a_row() {
     let project = tempfile::tempdir().unwrap();
     let root = project.path();

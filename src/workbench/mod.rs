@@ -112,6 +112,7 @@ mod tabs;
 mod tasks;
 mod terminals;
 mod timeline;
+mod tree_find;
 mod trust;
 mod type_ahead;
 mod typing;
@@ -965,10 +966,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (outline::BY_POSITION, "Outline: Sort By Position", ""),
     (outline::BY_NAME, "Outline: Sort By Name", ""),
     (outline::BY_CATEGORY, "Outline: Sort By Category", ""),
-    (outline::FIND, "List: Find", ""),
-    (outline::CLOSE_FIND, "List: Close Find", ""),
-    (outline::FIND_MODE, "List: Toggle Find Mode", ""),
-    (outline::FIND_MATCH, "List: Toggle Find Match Type", ""),
+    (tree_find::FIND, "List: Find", ""),
+    (tree_find::CLOSE, "List: Close Find", ""),
+    (tree_find::MODE, "List: Toggle Find Mode", ""),
+    (tree_find::MATCH, "List: Toggle Find Match Type", ""),
+    (tree_find::TYPE, "List: Trigger Type Navigation", ""),
     ("files.openTimeline", "Timeline: Show Active File", ""),
     (
         "timeline.showWorkspaceTimeline",
@@ -3000,6 +3002,7 @@ impl Workbench {
             id if frame::handles(id) => self.frame_command(id, window, cx),
             id if file_commands::handles(id) => self.file_command(id, None, window, cx),
             id if outline::handles(id) => self.outline_command(id, window, cx),
+            id if tree_find::handles(id) => self.find_command(id, window, cx),
             open_editors::FOCUS => self.focus_open_editors(window, cx),
             id if explorer::sections::toggled(id).is_some() => {
                 self.toggle_section(explorer::sections::toggled(id).unwrap(), window, cx)

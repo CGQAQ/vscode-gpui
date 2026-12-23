@@ -34,7 +34,7 @@ pub(super) struct OpenEditors {
     pub selected: Option<Key>,
     /// The editor and group that had the last word on the selection.
     active: Option<Key>,
-    typed: type_ahead::TypeAhead,
+    pub typed: type_ahead::TypeAhead,
     #[cfg(feature = "smoke")]
     pub bounds: Vec<gpui::Bounds<gpui::Pixels>>,
 }
@@ -363,7 +363,8 @@ impl Workbench {
                     Row::Editor { ix, .. } => self.tab_name(*ix),
                 };
                 let names: Vec<_> = rows.iter().map(name).collect();
-                match self.open_editors.typed.go(event, &names, current) {
+                let freely = self.types_freely();
+                match self.open_editors.typed.go(event, &names, current, freely) {
                     Some(Some(row)) => row,
                     Some(None) => return true,
                     None => return false,

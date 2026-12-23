@@ -38,7 +38,19 @@ Set `explorer.fileNesting.enabled` to `true` to show related files under one fil
 
 Explorer selects the file you are editing. Set `explorer.autoReveal` to `false` to stop that, or to `focusNoScroll` to select the file without scrolling. Files that match `explorer.autoRevealExclude` stay unselected. **File: Reveal Active File in Explorer View** selects one anyway.
 
-With the keyboard in the tree, type the first letters of a name to go to it.
+With the keyboard in the tree, type the first letters of a name to go to it. Set `workbench.list.typeNavigationMode` to `trigger` to do that only after **List: Trigger Type Navigation**.
+
+### Search for a name
+
+Press **F3** or **Ctrl+Alt+F** in the tree and type part of a file or folder name. A search covers closed folders too. The number next to a closed folder counts the matches inside.
+
+| Key | Action |
+| --- | --- |
+| Enter or ↓ | Go to the matches in the tree |
+| ↑ and ↓ in the tree | Go to the previous or next match |
+| Escape | Close the search and show all files |
+
+The first button next to the field hides everything that does not match. The second one also finds names that contain the letters with others between them, such as `rme` in `readme.txt`. Set `workbench.list.defaultFindMode` to `filter` or `workbench.list.defaultFindMatchType` to `contiguous` to start the other way. Each root shows up to 512 matches. Files that Explorer hides are left out.
 
 Files that other programs add, rename or remove show up within about a second. Folders you opened are open again when you return to a workspace.
 
@@ -100,9 +112,20 @@ Press **F2** to rename. The name without its extension is selected. Press F2 aga
 | Move to the Recycle Bin or Trash | Delete | ⌘⌫ | Delete |
 | Delete permanently | Shift+Delete | ⌥⌘⌫ | Shift+Delete |
 
-Deleting permanently cannot be undone and always asks first. If a file cannot go to the Recycle Bin, Code GPUI offers to delete it permanently instead. Files with unsaved changes get a separate question.
+Deleting permanently skips the Recycle Bin and always asks first. If a file cannot go to the Recycle Bin, Code GPUI offers to delete it permanently instead. Files with unsaved changes get a separate question.
 
 Set `explorer.confirmDelete` to `false` to skip the question for the Recycle Bin. With `files.enableTrash` set to `false`, Delete is permanent.
+
+## Undo changes to files
+
+Press **Ctrl+Z** in Explorer to take back the last file you created, renamed, moved, copied or deleted. Press **Ctrl+Y** or **Ctrl+Shift+Z** to do it again. On macOS, use ⌘Z and ⇧⌘Z. The menu commands **Undo** and **Redo** do the same while Explorer has the keyboard.
+
+- A deleted item returns with its contents, even after you deleted it permanently. Code GPUI keeps up to 5 MB per file and 50 MB per deletion in memory. If something was larger, look in the Recycle Bin.
+- If another file has taken the name of a deleted one, move that file away and undo again.
+- Undoing a move or copy does not bring back a file it replaced. That file is in the Recycle Bin.
+- Closing the window or opening another folder in it forgets these steps.
+
+Code GPUI asks before it removes a file you created or copied. Set `explorer.confirmUndo` to `light` to ask only about created files, or to `verbose` to ask every time. Set `explorer.enableUndo` to `false` to turn off undo in Explorer.
 
 ## Copy, move and drop
 
@@ -135,4 +158,4 @@ Commands that extensions add stand in the same groups and order as in VS Code. E
 
 ## Not available yet
 
-Undo for file operations and a search field among the files are missing. Two untitled files cannot be compared. **Outline** does not show notebooks or comparisons, and symbols cannot be dragged out of it.
+Extension views, Source Control and other trees have no search field for names. Two untitled files cannot be compared. **Outline** does not show notebooks or comparisons, and symbols cannot be dragged out of it.

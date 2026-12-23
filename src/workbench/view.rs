@@ -6,6 +6,7 @@ pub(super) mod drop_area;
 mod explorer_row;
 mod extension;
 mod file_drop;
+mod find_row;
 mod gallery;
 mod guide_layer;
 mod hierarchy_view;
@@ -45,7 +46,7 @@ use gpui::{
     div, px, relative, rgb, uniform_list,
 };
 use gpui_kit::component::{
-    input::{Editor, GutterStyle, Input},
+    input::{Editor, GutterStyle, Input, Redo, Undo},
     tooltip::Tooltip,
 };
 
@@ -1099,6 +1100,8 @@ impl Workbench {
                     })
                     .track_focus(&self.explorer.focus)
                     .key_context("Explorer")
+                    .on_action(cx.listener(|app, _: &Undo, w, cx| app.undo_files(false, w, cx)))
+                    .on_action(cx.listener(|app, _: &Redo, w, cx| app.undo_files(true, w, cx)))
                     .h(px(22.))
                     .flex_shrink_0()
                     .pl(px(3.))
@@ -1163,7 +1166,7 @@ impl Workbench {
                 )
             })
             .when(self.expanded, |s| {
-                s.child(
+                s.children(self.file_find(cx)).child(
                     self.explorer_space(
                         col().flex_1().min_h_0().child(
                             uniform_list(

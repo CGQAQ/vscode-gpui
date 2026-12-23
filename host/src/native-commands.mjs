@@ -55,7 +55,7 @@ export const nativeCommands = new Set([
   'workbench.files.action.focusOpenEditorsView', 'workbench.explorer.openEditorsView.toggleVisibility',
   'outline.focus', 'outline.toggleVisibility', 'outline.collapse', 'outline.expand', 'outline.followCursor',
   'outline.filterOnType', 'outline.sortByPosition', 'outline.sortByName', 'outline.sortByKind', 'timeline.toggleVisibility',
-  'list.find', 'list.closeFind', 'list.toggleFindMode', 'list.toggleFindMatchType',
+  'list.find', 'list.closeFind', 'list.toggleFindMode', 'list.toggleFindMatchType', 'list.triggerTypeNavigation',
   'workbench.files.action.focusFilesExplorer', 'workbench.explorer.fileView.focus', 'selectForCompare', 'compareFiles',
   'compareSelected', 'workbench.files.action.compareFileWith', 'openInIntegratedTerminal', 'openInTerminal',
   'workbench.action.terminal.openNativeConsole', 'filesExplorer.findInFolder',

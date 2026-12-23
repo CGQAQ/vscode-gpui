@@ -15,6 +15,9 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.undo_with_focus(id, w, cx) {
+            return true;
+        }
         if self.editor_command(id, arg, true, w, cx) {
             return true;
         }

@@ -1,6 +1,6 @@
 //! One line of the Explorer tree. A row can join a chain of folders, and a
 //! file can hold other files.
-use super::*;
+use super::{find_row::marked, *};
 
 /// How a click changes what is selected.
 fn picks(event: &gpui::ClickEvent, cx: &gpui::App) -> (bool, bool) {
@@ -191,17 +191,23 @@ impl Workbench {
                 }
             })
             .child(if entry.above.is_empty() {
-                div()
-                    .truncate()
-                    .flex_1()
-                    .child(if entry.depth == 0 && project.multi() {
-                        project.relative(&path).to_string_lossy().into_owned()
+                let text = if entry.depth == 0 && project.multi() {
+                    project.relative(&path).to_string_lossy().into_owned()
+                } else {
+                    name(&path)
+                };
+                let hits = self.found_letters(&path);
+                div().truncate().flex_1().map(|s| {
+                    if hits.is_empty() {
+                        s.child(text)
                     } else {
-                        name(&path)
-                    })
+                        s.child(marked(&text, &hits, colors.link))
+                    }
+                })
             } else {
                 self.joined_folders(entry, cx)
             })
+            .when(entry.is_dir, |s| s.children(self.found_badge(&path, cx)))
             .map(|s| self.decorate_file_row(s, &path, false, cx))
             .when_some(status, |s, text| {
                 s.child(label(text.to_string()).text_color(rgb(color)))
@@ -232,7 +238,7 @@ impl Workbench {
                 .flex_shrink_0()
                 .hover(|s| s.underline())
                 .when(cursor == Some(part), |s| s.underline())
-                .child(name(part))
+                .child(marked(&name(part), &self.found_letters(part), colors.link))
                 .map(|s| file_drop::folder_target(s, path.clone(), cx))
                 .when(self.drags_files(), |s| {
                     file_drop::source(s, path.clone(), cx)

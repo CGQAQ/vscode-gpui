@@ -224,6 +224,18 @@ const SETTINGS: &[Setting] = &[
         values: &["true", "false"],
     },
     Setting {
+        key: "explorer.enableUndo",
+        title: "Explorer · Enable Undo",
+        help: "Undo and redo changes to files and folders while Explorer has the keyboard.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "explorer.confirmUndo",
+        title: "Explorer · Confirm Undo",
+        help: "Ask before an undo that deletes files, before every undo, or only before a new file goes.",
+        values: &["default", "verbose", "light"],
+    },
+    Setting {
         key: "explorer.confirmPasteNative",
         title: "Explorer · Confirm Paste Native",
         help: "Ask before files that were copied in another program are pasted.",
@@ -650,6 +662,24 @@ const SETTINGS: &[Setting] = &[
         title: "Window · Command Center",
         help: "Show the command box in the title bar. The window title takes its place.",
         values: &["true", "false"],
+    },
+    Setting {
+        key: "workbench.list.defaultFindMode",
+        title: "Workbench · List: Default Find Mode",
+        help: "Mark matches between the other files of Explorer, or show nothing else.",
+        values: &["highlight", "filter"],
+    },
+    Setting {
+        key: "workbench.list.defaultFindMatchType",
+        title: "Workbench · List: Default Find Match Type",
+        help: "Let the letters of a search be spread out over a name, or keep them together.",
+        values: &["fuzzy", "contiguous"],
+    },
+    Setting {
+        key: "workbench.list.typeNavigationMode",
+        title: "Workbench · List: Type Navigation Mode",
+        help: "Go to a row by typing its name, always or only after the command List: Trigger Type Navigation.",
+        values: &["automatic", "trigger"],
     },
     Setting {
         key: "workbench.view.alwaysShowHeaderActions",

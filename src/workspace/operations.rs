@@ -318,8 +318,29 @@ pub fn create_path(root: &Path, path: &Path, folder: bool) -> Result<PathBuf> {
     })
 }
 
+/// Whether both names stand for one file, and differ only in upper and lower
+/// case. That depends on the file system.
+pub fn only_case(path: &Path, to: &Path) -> bool {
+    let folded = |path: &Path| Some(path.file_name()?.to_str()?.to_lowercase());
+    path != to
+        && path.parent() == to.parent()
+        && folded(path) == folded(to)
+        && super::canonicalize(to).is_ok_and(|real| real == path)
+}
+
 /// The new name can also lead into another folder.
 pub fn rename_path(root: &Path, path: &Path, to: &Path) -> Result<PathBuf> {
+    // The new name is taken by the file itself, so go there on a detour.
+    if cfg!(unix) && only_case(path, to) {
+        validate_name(leaf(to)?)?;
+        let aside = super::resource::sibling(path)?;
+        move_file(root, path, &aside)?;
+        if let Err(error) = move_file(root, &aside, to) {
+            move_file(root, &aside, path)?;
+            return Err(error);
+        }
+        return Ok(to.to_owned());
+    }
     if to.parent() == path.parent() {
         return rename(root, path, leaf(to)?);
     }
@@ -378,6 +399,27 @@ mod tests {
         assert!(rename_path(&root, &moved, &root.join("q/.git")).is_err());
         assert!(!root.join("q").exists());
         assert!(create_path(&root, &root.join("../out/file"), false).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn a_name_can_change_only_its_case() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = super::super::canonicalize(dir.path())?;
+        let (lower, upper) = (root.join("name.txt"), root.join("NAME.txt"));
+        fs::write(&lower, "x")?;
+        if !upper.exists() {
+            // Case makes a different file here.
+            assert!(!only_case(&lower, &upper));
+            return Ok(());
+        }
+        assert!(only_case(&lower, &upper));
+        assert!(!only_case(&lower, &lower));
+        rename_path(&root, &lower, &upper)?;
+        let names: Vec<_> = root.read_dir()?.map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(names, ["NAME.txt"]);
+        fs::write(root.join("other"), "x")?;
+        assert!(rename_path(&root, &upper, &root.join("OTHER")).is_err());
         Ok(())
     }
 

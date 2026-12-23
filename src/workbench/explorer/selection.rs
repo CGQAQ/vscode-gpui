@@ -88,6 +88,7 @@ impl Selection {
         }
     }
 
+    #[cfg(any(test, feature = "smoke"))]
     pub fn visible(&self, ws: &Workspace) -> Vec<PathBuf> {
         ws.rows()
             .iter()
@@ -145,10 +146,9 @@ impl Selection {
         Some(parts[to].clone())
     }
 
-    pub(super) fn transferred(&mut self, plan: &workspace::transfer::Plan) {
-        self.single(plan.entries.first().map(|item| item.to.clone()));
-        self.entries
-            .extend(plan.entries.iter().map(|item| item.to.clone()));
+    pub(super) fn these(&mut self, paths: &[PathBuf]) {
+        self.single(paths.first().cloned());
+        self.entries.extend(paths.iter().cloned());
     }
 }
 

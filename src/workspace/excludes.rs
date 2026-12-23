@@ -199,8 +199,12 @@ impl Folder {
         }
     }
 
-    pub fn configure_walk(&self, walker: &mut ignore::WalkBuilder, bypass: bool) {
-        let filtered = self.config.search_ignore && !bypass;
+    pub fn configure_walk(&self, walker: &mut ignore::WalkBuilder, visit: super::Visit) {
+        let filtered = match visit {
+            super::Visit::Search => self.config.search_ignore,
+            super::Visit::Names => self.config.explorer_ignore,
+            super::Visit::Everything => false,
+        };
         walker
             .standard_filters(filtered)
             .hidden(false)

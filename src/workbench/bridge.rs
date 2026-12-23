@@ -888,7 +888,8 @@ impl Workbench {
                     _ => false,
                 };
                 let matched = tab_id.is_none_or(|id| self.tabs.get(self.active).is_some_and(|tab| tab.tab_id() == id));
-                let ok = current && matched && if cursor_motion::handles(&command) {
+                let ok = self.undo_with_focus(&command, window, cx)
+                    || current && matched && if cursor_motion::handles(&command) {
                     self.move_cursor(&command, &args, true, window, cx)
                 } else if command == "tab" {
                     self.editor_tab(window, cx)

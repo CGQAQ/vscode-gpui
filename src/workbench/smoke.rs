@@ -282,6 +282,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = explorer_views::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_EXPLORER_UNDO_PROBE").is_some() {
+        let launch = explorer_undo::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_EXPLORER_FILES_PROBE").is_some() {
         let launch = explorer_files::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1247,6 +1251,8 @@ mod excludes_probe;
 mod explorer_files;
 #[path = "smoke/explorer_selection.rs"]
 mod explorer_selection;
+#[path = "smoke/explorer_undo.rs"]
+mod explorer_undo;
 #[path = "smoke/explorer_views.rs"]
 mod explorer_views;
 #[path = "smoke/extension_profiles.rs"]
@@ -1753,6 +1759,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_EXPLORER_VIEWS_PROBE").is_some() {
         explorer_views::exercise(&view, cx, &root, draw, key, modified_click, drag).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_EXPLORER_UNDO_PROBE").is_some() {
+        explorer_undo::exercise(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_EXPLORER_FILES_PROBE").is_some() {

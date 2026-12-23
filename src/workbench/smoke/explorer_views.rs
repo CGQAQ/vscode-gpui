@@ -292,10 +292,10 @@ pub(super) async fn exercise(
         assert_eq!(selected(app).unwrap(), "open");
     });
     draw(cx, "explorer-views-find");
-    command(cx, outline::FIND_MATCH);
+    command(cx, tree_find::MATCH);
     view.read_with(cx, |app, _| assert!(app.outline.rows.is_empty()));
-    command(cx, outline::FIND_MATCH);
-    command(cx, outline::FIND_MODE);
+    command(cx, tree_find::MATCH);
+    command(cx, tree_find::MODE);
     view.read_with(cx, |app, _| assert_eq!(app.outline.rows.len(), 6));
     // Enter goes back to the tree, where the arrows stop at matches only.
     for (pressed, expected) in [

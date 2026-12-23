@@ -521,8 +521,10 @@ The [guide to files in Explorer](docs/explorer.md) lists the commands, shortcuts
 
 - [Sort files, join folders and nest related files](docs/explorer.md#arrange-files).
 - [Find the active file](docs/explorer.md#find-a-file-in-the-tree) in the tree or type to go to a name.
+- [Search for names](docs/explorer.md#search-for-a-name) in the tree and hide everything else.
 - [List open editors, or the symbols of the active one](docs/explorer.md#show-other-views), next to the files.
 - [Delete permanently](docs/explorer.md#delete) or skip the question before a file goes to the Recycle Bin.
+- [Undo](docs/explorer.md#undo-changes-to-files) what you created, renamed, moved, copied or deleted.
 - [Paste or drop files](docs/explorer.md#copy-move-and-drop) from other programs.
 - [Copy paths, compare two files or open a terminal](docs/explorer.md#commands-for-a-file) in a folder.
 

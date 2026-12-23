@@ -6,6 +6,7 @@ mod title;
 mod tree;
 mod user;
 use super::*;
+#[cfg(feature = "smoke")]
 pub(super) use explorer::ExplorerAction;
 use gpui::{App, FocusHandle, KeybindingKeystroke, Keystroke, OperatingSystem, Subscription};
 use gpui_kit::component::{input, native_menu::NativeMenu};

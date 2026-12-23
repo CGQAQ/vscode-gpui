@@ -1,5 +1,6 @@
 //! Delete the selected files and folders, to the system Trash or for good.
 use super::*;
+use workspace::kept::Kept;
 
 pub(super) struct Doomed {
     pub path: PathBuf,
@@ -12,14 +13,6 @@ pub(super) struct Deletion {
     pub trash: bool,
     /// Unsaved text that the user agreed to lose, with the path of its file.
     lost: Vec<(PathBuf, gpui::SharedString)>,
-}
-
-#[derive(Clone, Copy, PartialEq)]
-pub(super) enum Ask {
-    /// As the settings and the state of the files require.
-    Usual,
-    /// The user has just answered a question about the same files.
-    Answered,
 }
 
 const NAMES: usize = 10;
@@ -55,7 +48,7 @@ fn outermost(mut paths: Vec<PathBuf>) -> Vec<PathBuf> {
     paths
 }
 
-struct Question {
+pub(super) struct Question {
     title: String,
     detail: String,
     /// Offers to stop asking.
@@ -65,23 +58,23 @@ struct Question {
 impl Workbench {
     pub(super) fn delete_selected(&mut self, trash: bool, w: &mut Window, cx: &mut Context<Self>) {
         let paths = self.explorer.selection.targets(&self.workspace, true);
-        self.ask_delete(paths, trash, Ask::Usual, w, cx);
+        self.ask_delete(paths, trash, w, cx);
     }
 
+    #[cfg(feature = "smoke")]
     pub(in crate::workbench) fn ask_trash(
         &mut self,
         path: PathBuf,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.ask_delete(vec![path], true, Ask::Usual, w, cx);
+        self.ask_delete(vec![path], true, w, cx);
     }
 
     fn ask_delete(
         &mut self,
         mut paths: Vec<PathBuf>,
         trash: bool,
-        ask: Ask,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -97,13 +90,27 @@ impl Workbench {
             Ok(plan) => plan,
             Err(error) => return self.message("warn", format!("{error:#}"), cx),
         };
-        let Some(question) = (ask == Ask::Usual)
-            .then(|| self.deletion_question(&plan))
-            .flatten()
-        else {
-            return self.start_deletion(plan, w, cx);
+        let Some(question) = self.deletion_question(&plan) else {
+            return self.delete_now(plan, w, cx);
         };
-        let confirm = if trash {
+        self.confirm_deletion(plan, question, Origin::User, w, cx);
+    }
+
+    fn delete_now(&mut self, plan: Deletion, w: &mut Window, cx: &mut Context<Self>) {
+        if let Err(error) = self.start_deletion(plan, Origin::User, w, cx) {
+            self.message("warn", format!("{error:#}"), cx);
+        }
+    }
+
+    pub(super) fn confirm_deletion(
+        &mut self,
+        plan: Deletion,
+        question: Question,
+        origin: Origin,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let confirm = if plan.trash {
             MOVE_TO_TRASH
         } else {
             "Delete Permanently"
@@ -121,16 +128,20 @@ impl Workbench {
             cx,
         );
         cx.spawn_in(w, async move |this, cx| {
-            let Ok(answer) = prompt.await else { return };
-            let again = question.optional && answer == 1;
-            if answer != 0 && !again {
-                return;
-            }
+            let answer = prompt.await;
+            let again = question.optional && matches!(answer, Ok(1));
             let _ = this.update_in(cx, |app, w, cx| {
+                if !again && !matches!(answer, Ok(0)) {
+                    return app.explorer.history.put_back(origin);
+                }
                 if again {
                     app.remember_answer("explorer.confirmDelete", cx);
                 }
-                app.start_deletion(plan, w, cx);
+                let failure = origin.failure();
+                if let Err(error) = app.start_deletion(plan, origin, w, cx) {
+                    let failure = failure.map_or(String::new(), |failure| failure + ". ");
+                    app.message("warn", format!("{failure}{error:#}"), cx);
+                }
             });
         })
         .detach();
@@ -143,7 +154,12 @@ impl Workbench {
         }
     }
 
-    fn plan_deletion(&self, paths: Vec<PathBuf>, trash: bool, cx: &gpui::App) -> Result<Deletion> {
+    pub(super) fn plan_deletion(
+        &self,
+        paths: Vec<PathBuf>,
+        trash: bool,
+        cx: &gpui::App,
+    ) -> Result<Deletion> {
         let mut lost = vec![];
         let items = paths
             .into_iter()
@@ -176,7 +192,9 @@ impl Workbench {
             .collect()
     }
 
-    fn deletion_question(&self, plan: &Deletion) -> Option<Question> {
+    /// Asked whatever the settings say, because unsaved text would be lost or
+    /// a file is protected.
+    pub(super) fn loss_question(&self, plan: &Deletion) -> Option<Question> {
         let items = &plan.items;
         let what = described(items);
         let single_file = matches!(&items[..], [item] if !item.folder);
@@ -206,6 +224,15 @@ impl Workbench {
                 optional: false,
             });
         }
+        None
+    }
+
+    fn deletion_question(&self, plan: &Deletion) -> Option<Question> {
+        let items = &plan.items;
+        let what = described(items);
+        if let Some(question) = self.loss_question(plan) {
+            return Some(question);
+        }
         if plan.trash && self.settings.get("explorer.confirmDelete", "") == false {
             return None;
         }
@@ -218,7 +245,7 @@ impl Workbench {
             detail.push("This includes all files and folders inside.".to_owned());
         }
         detail.push(if !plan.trash {
-            "This cannot be undone.".to_owned()
+            format!("This skips the {BIN}.")
         } else if items.len() == 1 {
             format!("You can restore it from the {BIN}.")
         } else {
@@ -235,16 +262,21 @@ impl Workbench {
         })
     }
 
-    fn start_deletion(&mut self, plan: Deletion, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn start_deletion(
+        &mut self,
+        plan: Deletion,
+        origin: Origin,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
         let first = &plan.items[0];
         let operation = Operation {
             path: first.path.clone(),
             folder: first.folder,
             kind: Kind::Delete(plan),
+            origin,
         };
-        if let Err(error) = self.begin_file_operation(operation, w, cx) {
-            self.message("warn", format!("{error:#}"), cx);
-        }
+        self.begin_file_operation(operation, w, cx)
     }
 
     pub(super) fn validate_deletion(&self, plan: &Deletion) -> Result<()> {
@@ -281,6 +313,7 @@ impl Workbench {
         &mut self,
         plan: Deletion,
         edits: Vec<host::Change>,
+        origin: Origin,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
@@ -303,12 +336,19 @@ impl Workbench {
             })
             .collect::<Result<Vec<_>>>()?;
         self.explorer.trashing = Some(items[0].path.clone());
+        let keeps = self.undoes_files();
         cx.spawn_in(w, async move |this, cx| {
-            let (items, done, error) = cx
+            let (items, kept, error) = cx
                 .background_spawn(async move {
                     let mut error = None;
-                    let mut done = 0;
+                    let mut left = workspace::kept::TOTAL;
+                    let mut kept = Vec::new();
                     for (item, root) in items.iter().zip(&roots) {
+                        let copy = if keeps {
+                            Kept::read(root, &item.path, left)
+                        } else {
+                            Err(anyhow!("Undo was off."))
+                        };
                         let result = (|| {
                             ensure!(
                                 document::Stamp::read(&item.path) == Some(item.stamp),
@@ -325,19 +365,26 @@ impl Workbench {
                             error = Some(cause);
                             break;
                         }
-                        done += 1;
+                        left -= copy.as_ref().map_or(0, Kept::bytes);
+                        kept.push(copy);
                     }
-                    (items, done, error)
+                    (items, kept, error)
                 })
                 .await;
             let _ = this.update_in(cx, |app, w, cx| {
                 app.explorer.trashing = None;
                 let mut items = items;
-                let left = items.split_off(done);
+                let left = items.split_off(kept.len());
                 for (item, snapshot) in items.iter().zip(snapshots) {
                     app.history_deleted(&item.path, snapshot);
                 }
                 app.forget_deleted(&items, lost, w, cx);
+                let mut origin = origin;
+                if !items.is_empty() {
+                    let paths: Vec<_> = items.iter().map(|item| item.path.as_path()).collect();
+                    let step = undo::deleted(&paths, kept, trash);
+                    app.did(std::mem::take(&mut origin), step, cx);
+                }
                 // Never overwrite typing that landed in the meantime.
                 if !items.is_empty() && app.trust.trusted && !app.workspace_edit(edits, w, cx) {
                     app.message(
@@ -347,7 +394,7 @@ impl Workbench {
                     );
                 }
                 if let Some(error) = error {
-                    app.deletion_failed(left, trash, error, w, cx);
+                    app.deletion_failed(left, trash, error, origin, w, cx);
                 }
             });
         })
@@ -365,6 +412,7 @@ impl Workbench {
         if items.is_empty() {
             return;
         }
+        let focused = self.explorer.focus.is_focused(w);
         for (path, text) in lost {
             if items.iter().any(|item| path.starts_with(&item.path))
                 && let Some(ix) = self.index(&path)
@@ -381,6 +429,10 @@ impl Workbench {
         }
         self.workspace.refresh();
         self.finish_remap(w, cx);
+        // Closing an editor hands the keyboard to the next one.
+        if focused {
+            w.focus(&self.explorer.focus, cx);
+        }
         self.send(deleted_event(items));
         self.explorer.selection.single(None);
         self.explorer.selection.cursor = next;
@@ -407,6 +459,7 @@ impl Workbench {
         left: Vec<Doomed>,
         trash: bool,
         error: anyhow::Error,
+        origin: Origin,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -420,19 +473,24 @@ impl Workbench {
                 "{} could not go to the {BIN}. Delete permanently instead?",
                 described(&left)
             ),
-            Some(&format!(
-                "{error:#}\nDeleting permanently cannot be undone."
-            )),
+            Some(&format!("{error:#}\nThis skips the {BIN}.")),
             &["Delete Permanently", "Cancel"],
             cx,
         );
         cx.spawn_in(w, async move |this, cx| {
-            if matches!(prompt.await, Ok(0)) {
+            let yes = matches!(prompt.await, Ok(0));
+            let _ = this.update_in(cx, |app, w, cx| {
+                if !yes {
+                    return app.explorer.history.put_back(origin);
+                }
                 let paths = left.into_iter().map(|item| item.path).collect();
-                let _ = this.update_in(cx, |app, w, cx| {
-                    app.ask_delete(paths, false, Ask::Answered, w, cx)
-                });
-            }
+                let result = app
+                    .plan_deletion(paths, false, cx)
+                    .and_then(|plan| app.start_deletion(plan, origin, w, cx));
+                if let Err(error) = result {
+                    app.message("warn", format!("{error:#}"), cx);
+                }
+            });
         })
         .detach();
     }

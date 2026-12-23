@@ -42,7 +42,7 @@ pub struct Selection {
 
 // Validate before inspecting a source or descending into a directory. Writes,
 // copy reads and renames also re-open the ancestors without following links.
-fn inspect(root: &Path, path: &Path) -> Result<fs::Metadata> {
+pub(super) fn inspect(root: &Path, path: &Path) -> Result<fs::Metadata> {
     for part in path.strip_prefix(root)?.iter() {
         operations::validate_name(part.to_str().context("Invalid file name")?)?;
     }
@@ -165,9 +165,7 @@ impl Selection {
     }
 
     pub fn plan(&self, project: &Project, folder: &Path, naming: Naming) -> Result<Plan> {
-        let target_root = root_for(project, folder)?.to_owned();
-        let parent = inspect(&target_root, folder)?;
-        ensure!(parent.is_dir(), "Choose a destination folder");
+        let target = Target::read(project, folder)?;
         let mut reserved = HashSet::new();
         let mut entries = Vec::new();
         for source in &self.sources {
@@ -196,6 +194,7 @@ impl Selection {
                 conflict: place.replaces.is_some() || place.renamed,
                 replaces: place.replaces,
                 to: place.to,
+                target: 0,
                 skip: false,
             });
         }
@@ -205,9 +204,7 @@ impl Selection {
         );
         Ok(Plan {
             action: self.action,
-            folder: folder.to_owned(),
-            target_root,
-            identity: Identity::read(&parent)?,
+            targets: vec![target],
             entries,
         })
     }
@@ -285,6 +282,8 @@ fn reserve(
 pub struct Item {
     source: Source,
     pub to: PathBuf,
+    /// The folder of `to` in the list of the plan.
+    target: usize,
     pub conflict: bool,
     /// The file or folder that has this name now, if it has to go.
     replaces: Option<Stamp>,
@@ -329,28 +328,103 @@ impl Replaced {
     }
 }
 
+/// A folder that receives files.
+#[derive(Clone)]
+struct Target {
+    folder: PathBuf,
+    root: PathBuf,
+    identity: Identity,
+}
+
+impl Target {
+    fn read(project: &Project, folder: &Path) -> Result<Self> {
+        let root = root_for(project, folder)?.to_owned();
+        let meta = inspect(&root, folder)?;
+        ensure!(meta.is_dir(), "Choose a destination folder");
+        Ok(Self {
+            folder: folder.to_owned(),
+            root,
+            identity: Identity::read(&meta)?,
+        })
+    }
+
+    fn check(&self, project: &Project) -> Result<()> {
+        ensure!(
+            root_for(project, &self.folder)? == self.root
+                && Identity::read(&inspect(&self.root, &self.folder)?)? == self.identity,
+            "Destination folder changed during review"
+        );
+        Ok(())
+    }
+}
+
 #[derive(Clone)]
 pub struct Plan {
     pub action: Action,
-    pub folder: PathBuf,
-    target_root: PathBuf,
-    identity: Identity,
+    /// Copies have one.
+    targets: Vec<Target>,
     pub entries: Vec<Item>,
 }
 
 impl Plan {
+    /// Move each item to a place of its own, such as where it was before.
+    pub fn moves(project: &Project, pairs: &[(PathBuf, PathBuf)]) -> Result<Self> {
+        let mut targets: Vec<Target> = Vec::new();
+        let mut entries = Vec::new();
+        for (from, to) in pairs {
+            let source = Source::read(root_for(project, from)?, from, false)
+                .with_context(|| format!("Cannot move {}", from.display()))?;
+            source.check(project)?;
+            let folder = to.parent().context("Missing parent folder")?;
+            let known = targets.iter().position(|target| target.folder == folder);
+            let target = match known {
+                Some(known) => known,
+                None => {
+                    let target = Target::read(project, folder)
+                        .with_context(|| format!("Cannot use the folder {}", folder.display()))?;
+                    targets.push(target);
+                    targets.len() - 1
+                }
+            };
+            ensure!(available(to)?, "{} already exists.", to.display());
+            entries.push(Item {
+                source,
+                to: to.clone(),
+                target,
+                conflict: false,
+                replaces: None,
+                skip: false,
+            });
+        }
+        Ok(Self {
+            action: Action::Move,
+            targets,
+            entries,
+        })
+    }
+
+    pub fn folder(&self) -> &Path {
+        &self.targets[0].folder
+    }
+
+    pub fn folders(&self) -> impl Iterator<Item = &Path> {
+        self.targets.iter().map(|target| target.folder.as_path())
+    }
+
+    fn root(&self, item: &Item) -> &Path {
+        &self.targets[item.target].root
+    }
+
     pub fn validate(&self, project: &Project) -> Result<()> {
-        ensure!(
-            root_for(project, &self.folder)? == self.target_root
-                && Identity::read(&inspect(&self.target_root, &self.folder)?)? == self.identity,
-            "Destination folder changed during review"
-        );
         ensure!(!self.entries.is_empty(), "Select at least one item");
+        for target in &self.targets {
+            target.check(project)?;
+        }
         for item in &self.entries {
             item.source.check(project)?;
             ensure!(
-                item.to.parent() == Some(&self.folder)
-                    && root_for(project, &item.to)? == self.target_root
+                item.to.parent() == Some(&self.targets[item.target].folder)
+                    && root_for(project, &item.to)? == self.root(item)
                     && !project
                         .file
                         .as_ref()
@@ -383,13 +457,14 @@ impl Plan {
                 == (self.action == Action::Copy).then_some(self.entries.len()),
             "Invalid staging state"
         );
-        let mut completed: Vec<(&Path, &Path, &Path, Stamp)> = Vec::new();
+        let mut completed: Vec<(&Path, &Path, &Item, Stamp)> = Vec::new();
         let mut replaced: Vec<Replaced> = Vec::new();
         for (index, item) in self.entries.iter().enumerate() {
-            let (root, from, stamp) = match &copies {
+            let target = self.root(item);
+            let (root, from, stamp): (&Path, &Path, _) = match &copies {
                 Some(staged) => {
                     let (path, stamp) = &staged.top[index];
-                    (&self.target_root, path, *stamp)
+                    (target, path, *stamp)
                 }
                 None => (&item.source.root, &item.source.path, item.source.stamp),
             };
@@ -397,37 +472,36 @@ impl Plan {
                 check_stamp(root, from, stamp)?;
                 if let Some(stamp) = item.replaces {
                     let path = super::resource::sibling(&item.to)?;
-                    check_stamp(&self.target_root, &item.to, stamp)?;
-                    operations::move_file(&self.target_root, &item.to, &path)?;
+                    check_stamp(target, &item.to, stamp)?;
+                    operations::move_file(target, &item.to, &path)?;
                     replaced.push(Replaced {
-                        root: self.target_root.clone(),
+                        root: target.to_owned(),
                         path,
                         to: item.to.clone(),
                         stamp,
                     });
                 }
-                operations::move_between(root, from, &self.target_root, &item.to).with_context(
-                    || {
-                        let hint = if self.action == Action::Move {
-                            " For a different drive, use Copy."
-                        } else {
-                            ""
-                        };
-                        format!(
-                            "Cannot transfer {} to {}.{hint}",
-                            item.from().display(),
-                            item.to.display()
-                        )
-                    },
-                )?;
-                completed.push((root, from, &item.to, stamp));
-                check_stamp(&self.target_root, &item.to, stamp)
+                operations::move_between(root, from, target, &item.to).with_context(|| {
+                    let hint = if self.action == Action::Move {
+                        " For a different drive, use Copy."
+                    } else {
+                        ""
+                    };
+                    format!(
+                        "Cannot transfer {} to {}.{hint}",
+                        item.from().display(),
+                        item.to.display()
+                    )
+                })?;
+                completed.push((root, from, item, stamp));
+                check_stamp(target, &item.to, stamp)
             })();
             if let Err(error) = result {
                 let mut failures = Vec::new();
-                for (root, from, to, stamp) in completed.into_iter().rev() {
-                    if check_stamp(&self.target_root, to, stamp)
-                        .and_then(|()| operations::move_between(&self.target_root, to, root, from))
+                for (root, from, item, stamp) in completed.into_iter().rev() {
+                    let (target, to) = (self.root(item), &item.to);
+                    if check_stamp(target, to, stamp)
+                        .and_then(|()| operations::move_between(target, to, root, from))
                         .is_err()
                     {
                         failures.push(to.display().to_string());

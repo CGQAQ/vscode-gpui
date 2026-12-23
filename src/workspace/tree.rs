@@ -5,7 +5,7 @@ mod order;
 pub use nesting::Nesting;
 pub use order::{Letters, Order, name_key};
 
-use super::{Excludes, Project};
+use super::{Excludes, Project, names::Shown};
 use serde::{Deserialize, Serialize};
 use std::{
     cell::RefCell,
@@ -112,6 +112,14 @@ pub struct Workspace {
     apart: Option<PathBuf>,
     rows: Vec<Entry>,
     stamps: RefCell<Stamps>,
+    filter: Option<Filter>,
+}
+
+/// The matches of a search, instead of everything there is.
+struct Filter {
+    shown: Shown,
+    /// Folders start open here, whatever they are otherwise.
+    closed: HashSet<PathBuf>,
 }
 
 impl Workspace {
@@ -135,6 +143,7 @@ impl Workspace {
             apart: None,
             rows: Vec::new(),
             stamps: Default::default(),
+            filter: None,
         };
         workspace.refresh();
         workspace
@@ -176,6 +185,30 @@ impl Workspace {
             self.expanded.insert(only.path.clone());
         }
         self.refresh();
+    }
+
+    /// Show only these files, or everything again as it was before.
+    pub fn filter(&mut self, shown: Option<Shown>) {
+        if shown.is_none() && self.filter.is_none() {
+            return;
+        }
+        let closed = self.filter.take().map(|filter| filter.closed);
+        self.filter = shown.map(|shown| Filter {
+            shown,
+            closed: closed.unwrap_or_default(),
+        });
+        self.refresh();
+    }
+
+    pub fn filtered(&self) -> bool {
+        self.filter.is_some()
+    }
+
+    fn is_open(&self, folder: &Path) -> bool {
+        match &self.filter {
+            Some(filter) => filter.shown.contains_key(folder) && !filter.closed.contains(folder),
+            None => self.expanded.contains(folder),
+        }
     }
 
     /// Returns whether the rows need to be read again.
@@ -226,7 +259,7 @@ impl Workspace {
     }
 
     fn push_root(&self, root: &Path, rows: &mut Vec<Entry>) {
-        let expanded = self.expanded.contains(root);
+        let expanded = self.is_open(root);
         rows.push(Entry {
             path: root.to_owned(),
             depth: 0,
@@ -259,7 +292,7 @@ impl Workspace {
         } = item;
         let mut above = vec![];
         let mut children = None;
-        while is_dir && self.expanded.contains(&path) {
+        while is_dir && self.is_open(&path) {
             let mut inner = self.list(root, &path);
             if !self.joins(&path, &inner) {
                 children = Some(inner);
@@ -290,6 +323,20 @@ impl Workspace {
         // Take the time before reading. A later change then shows up as one.
         let mut stamps = self.stamps.borrow_mut();
         stamps.0.insert(folder.to_owned(), modified(folder));
+        if let Some(filter) = &self.filter {
+            let shown = filter.shown.get(folder).into_iter().flatten();
+            let mut items: Vec<_> = shown
+                .filter(|(path, _)| path.symlink_metadata().is_ok())
+                .map(|(path, is_dir)| Listed {
+                    path: path.clone(),
+                    is_dir: *is_dir,
+                    modified: modified(path),
+                    nested: vec![],
+                })
+                .collect();
+            self.sort(&mut items);
+            return items;
+        }
         let Ok(dir) = fs::read_dir(folder) else {
             return vec![];
         };
@@ -344,7 +391,15 @@ impl Workspace {
     /// Close folders inside the workspace folders first, then those too.
     pub fn collapse_all(&mut self) {
         let roots = |path: &PathBuf| self.project.is_root(path);
-        if self.expanded.iter().all(roots) {
+        if let Some(filter) = &mut self.filter {
+            let folders = || filter.shown.keys().filter(|path| !roots(path));
+            let all = folders().all(|path| filter.closed.contains(path));
+            filter.closed = if all {
+                filter.shown.keys().cloned().collect()
+            } else {
+                folders().cloned().collect()
+            };
+        } else if self.expanded.iter().all(roots) {
             self.expanded.clear();
         } else {
             self.expanded.retain(roots);
@@ -384,6 +439,22 @@ impl Workspace {
         let Some(index) = self.position(path).filter(|ix| self.rows[*ix].branch()) else {
             return;
         };
+        if let Some(filter) = &mut self.filter {
+            let row = &self.rows[index];
+            let mut folder = row.path.clone();
+            if row.expanded {
+                filter.closed.insert(folder);
+                return self.refresh();
+            }
+            // Open a chain of single folders in one go.
+            loop {
+                filter.closed.remove(&folder);
+                folder = match filter.shown.get(&folder).map(Vec::as_slice) {
+                    Some([(only, true)]) if self.options.compact => only.clone(),
+                    _ => return self.refresh(),
+                };
+            }
+        }
         let mut row = self.rows[index].clone();
         let end = self.rows[index + 1..]
             .iter()

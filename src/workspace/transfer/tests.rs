@@ -1,5 +1,42 @@
 use super::*;
 
+#[test]
+fn moves_go_back_to_different_folders_together() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let base = canonicalize(dir.path())?;
+    let roots = ["one", "two"].map(|name| base.join(name));
+    for folder in ["one/a", "one/b", "two"] {
+        fs::create_dir_all(base.join(folder))?;
+    }
+    for file in ["one/b/x", "one/b/y", "one/b/z"] {
+        fs::write(base.join(file), file)?;
+    }
+    let project = Project::open(roots.to_vec())?;
+    let pair = |from: &str, to: &str| (base.join(from), base.join(to));
+    let pairs = [
+        pair("one/b/x", "one/a/x"),
+        pair("one/b/y", "two/y"),
+        pair("one/b/z", "one/a/z"),
+    ];
+    let plan = Plan::moves(&project, &pairs)?;
+    assert_eq!(plan.folders().count(), 2);
+    assert_eq!(plan.folder(), base.join("one/a"));
+    // A name that is taken by now stops everything.
+    fs::write(base.join("one/a/z"), "other")?;
+    assert!(plan.commit(&project, None).is_err());
+    assert!(base.join("one/b/x").exists() && !base.join("two/y").exists());
+    assert!(Plan::moves(&project, &pairs).is_err());
+    fs::remove_file(base.join("one/a/z"))?;
+    plan.commit(&project, None)?;
+    assert_eq!(fs::read_to_string(base.join("two/y"))?, "one/b/y");
+    assert_eq!(base.join("one/b").read_dir()?.count(), 0);
+    // The folder that it came from is gone.
+    fs::remove_dir(base.join("one/b"))?;
+    let back = [pair("two/y", "one/b/y")];
+    assert!(Plan::moves(&project, &back).is_err());
+    Ok(())
+}
+
 struct Fixture {
     _scratch: tempfile::TempDir,
     first: PathBuf,

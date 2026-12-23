@@ -65,13 +65,14 @@ impl Staged {
             .fill(&mut id)
             .map_err(|_| anyhow::anyhow!("Cannot create a temporary name"))?;
         let name = format!(".gpui-copy-{:032x}", u128::from_ne_bytes(id));
-        let folder = operations::private_folder(&plan.target_root, &plan.folder, &name)?;
+        let root = &plan.targets[0].root;
+        let folder = operations::private_folder(root, plan.folder(), &name)?;
         let mut staged = Self {
-            root: plan.target_root.clone(),
+            root: root.clone(),
             created: vec![],
             top: Vec::new(),
         };
-        staged.track(folder.clone(), &inspect(&plan.target_root, &folder)?)?;
+        staged.track(folder.clone(), &inspect(root, &folder)?)?;
         for (index, item) in plan.entries.iter().enumerate() {
             let target = folder.join(index.to_string());
             job.copy(&item.source.root, item.from(), &mut staged, &target, 0)?;

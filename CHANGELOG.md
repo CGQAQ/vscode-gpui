@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.349.0
+
+Take back the last changes to files with Ctrl+Z in Explorer. This works for files and folders you created, renamed, moved, copied or deleted, even permanently. Ctrl+Y does them again. The [Explorer guide](docs/explorer.md#undo-changes-to-files) explains the limits.
+
+Press F3 in the file tree to search for a name, also in closed folders. Matches are marked, and closed folders show how many they contain. Hide everything else with one button, or [choose that as the default](docs/explorer.md#search-for-a-name).
+
+You can now rename a file to change only upper and lower case, such as `readme.md` to `README.md`. After a deletion, the keyboard stays in Explorer.
+
+Set `workbench.list.typeNavigationMode` to `trigger` if typing letters should not move through the tree.
+
 ## 0.348.0
 
 See the symbols of the active editor in the new **Outline** view of Explorer. Click a symbol to go to it, sort by position, name or category, and let the view follow the cursor. Search in it with F3. Symbols with errors or warnings are marked.

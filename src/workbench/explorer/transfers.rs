@@ -59,7 +59,7 @@ impl Review {
             add(
                 0,
                 &format!("{verb} {}{suffix}", plural(count, "item", "items")),
-                &plan.folder.display().to_string(),
+                &plan.folder().display().to_string(),
             );
         }
         add(1, "Cancel", "Leave all files unchanged");
@@ -229,9 +229,10 @@ impl Workbench {
     fn run_transfer(&mut self, mut plan: Plan, open: bool, w: &mut Window, cx: &mut Context<Self>) {
         plan.entries.retain(|entry| !entry.skip);
         let op = Operation {
-            path: plan.folder.clone(),
+            path: plan.folder().to_owned(),
             folder: true,
             kind: Kind::Transfer(Box::new(plan), open),
+            origin: Origin::User,
         };
         if let Err(error) = self.begin_file_operation(op, w, cx) {
             self.message("warn", format!("{error:#}"), cx);
@@ -303,11 +304,12 @@ impl Workbench {
         plan: Box<Plan>,
         open: bool,
         changes: Vec<host::Change>,
+        origin: Origin,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
         if plan.action == Action::Move {
-            self.publish_transfer(&plan, None, changes, w, cx)?;
+            self.publish_transfer(&plan, None, changes, origin, w, cx)?;
             self.open_transferred(&plan, open, w, cx);
             return Ok(());
         }
@@ -327,9 +329,9 @@ impl Workbench {
                     return;
                 }
                 app.explorer.copying = None;
-                match staged
-                    .and_then(|staged| app.publish_transfer(&plan, Some(staged), changes, w, cx))
-                {
+                match staged.and_then(|staged| {
+                    app.publish_transfer(&plan, Some(staged), changes, origin, w, cx)
+                }) {
                     Ok(()) => app.open_transferred(&plan, open, w, cx),
                     Err(error) => app.message("warn", format!("Copy canceled. {error:#}"), cx),
                 }
@@ -398,6 +400,7 @@ impl Workbench {
         plan: &Plan,
         copies: Option<Staged>,
         changes: Vec<host::Change>,
+        origin: Origin,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
@@ -451,8 +454,19 @@ impl Workbench {
         self.apply_changes(edits, w, cx);
         self.send(event(plan));
         self.expanded = true;
-        self.workspace.expand(&plan.folder);
-        self.explorer.selection.transferred(plan);
+        for folder in plan.folders() {
+            self.workspace.expand(folder);
+        }
+        let paths: Vec<_> = plan.entries.iter().map(|item| item.to.clone()).collect();
+        self.explorer.selection.these(&paths);
+        let step = match plan.action {
+            Action::Copy => undo::copied(paths),
+            Action::Move => {
+                let pairs = plan.entries.iter().map(|item| (item.from(), &*item.to));
+                undo::moved(&pairs.collect::<Vec<_>>())
+            }
+        };
+        self.did(origin, step, cx);
         if let Some(ix) = self
             .workspace
             .rows()

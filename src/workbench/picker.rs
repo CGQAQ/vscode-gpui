@@ -536,7 +536,7 @@ impl Workbench {
                         continue;
                     }
                     if file_commands::hidden(id)
-                        || outline::finds(id)
+                        || tree_find::handles(id)
                         || explorer::compact(id).is_some()
                     {
                         continue;

@@ -15,31 +15,11 @@ pub(super) const FILTER: &str = "outline.filterOnType";
 pub(super) const BY_POSITION: &str = "outline.sortByPosition";
 pub(super) const BY_NAME: &str = "outline.sortByName";
 pub(super) const BY_CATEGORY: &str = "outline.sortByKind";
-pub(super) const FIND: &str = "list.find";
-pub(super) const CLOSE_FIND: &str = "list.closeFind";
-pub(super) const FIND_MODE: &str = "list.toggleFindMode";
-pub(super) const FIND_MATCH: &str = "list.toggleFindMatchType";
-
-/// Commands for keys and buttons, which the command palette leaves out.
-pub(super) fn finds(id: &str) -> bool {
-    matches!(id, FIND | CLOSE_FIND | FIND_MODE | FIND_MATCH)
-}
 
 pub(super) fn handles(id: &str) -> bool {
     matches!(
         id,
-        FOCUS
-            | COLLAPSE
-            | EXPAND
-            | FOLLOW
-            | FILTER
-            | BY_POSITION
-            | BY_NAME
-            | BY_CATEGORY
-            | FIND
-            | CLOSE_FIND
-            | FIND_MODE
-            | FIND_MATCH
+        FOCUS | COLLAPSE | EXPAND | FOLLOW | FILTER | BY_POSITION | BY_NAME | BY_CATEGORY
     )
 }
 
@@ -149,7 +129,8 @@ struct State {
 pub(super) struct Find {
     pub input: Entity<InputState>,
     pub open: bool,
-    pub fuzzy: bool,
+    /// As the setting says, until a button changes it.
+    pub fuzzy: Option<bool>,
 }
 
 pub(super) struct Outline {
@@ -169,7 +150,7 @@ pub(super) struct Outline {
     state: State,
     states: Vec<(PathBuf, State)>,
     followed: Option<(Pos, u64)>,
-    typed: type_ahead::TypeAhead,
+    pub typed: type_ahead::TypeAhead,
     searched: String,
     pub find: Find,
     pub focus: FocusHandle,
@@ -213,7 +194,7 @@ impl Outline {
             find: Find {
                 input,
                 open: false,
-                fuzzy: true,
+                fuzzy: None,
             },
             focus: cx.focus_handle(),
             scroll: UniformListScrollHandle::new(),
@@ -304,11 +285,11 @@ impl Outline {
         self.stale = true;
     }
 
-    fn rebuild(&mut self, options: &Options, query: &str) {
+    fn rebuild(&mut self, options: &Options, query: &str, fuzzy: bool) {
         self.rows = self.tree.rows(&View {
             sort: self.memory.sort,
             query,
-            fuzzy: self.find.fuzzy,
+            fuzzy,
             filter: self.memory.filter_on_type,
             hidden: &|kind| options.hides(kind),
             turned: &self.state.turned,
@@ -336,30 +317,9 @@ impl Outline {
     /// The row for the key, counted from the one that has the keyboard. While
     /// a search finds more than one symbol, only those count.
     fn step(&self, key: &str) -> Option<usize> {
-        const PAGE: usize = 10;
-        let matches: Vec<_> = (0..self.rows.len())
-            .filter(|row| !self.rows[*row].hits.is_empty())
-            .collect();
-        let rows = match matches.len() {
-            0 | 1 => (0..self.rows.len()).collect(),
-            _ => matches,
-        };
-        let (first, last) = (*rows.first()?, *rows.last()?);
-        let Some(at) = self.selected() else {
-            return Some(if key == "end" { last } else { first });
-        };
-        let below = rows.partition_point(|row| *row <= at);
-        let above = rows.partition_point(|row| *row < at);
-        let up = |count: usize| above.checked_sub(count).map_or(first, |ix| rows[ix]);
-        let down = |count: usize| rows.get(below + count - 1).copied().unwrap_or(last);
-        Some(match key {
-            "up" => up(1),
-            "down" => down(1),
-            "pageup" => up(PAGE),
-            "pagedown" => down(PAGE),
-            "home" => first,
-            _ => last,
-        })
+        let is_match = |row: &usize| !self.rows[*row].hits.is_empty();
+        let matches = (0..self.rows.len()).filter(is_match).collect();
+        tree_find::step(matches, self.rows.len(), self.selected(), key)
     }
 }
 
@@ -383,6 +343,7 @@ impl Workbench {
             .then(|| self.outline_target())
             .flatten();
         let host = self.host.is_some();
+        let fuzzy = self.finds_fuzzy(self.outline.find.fuzzy);
         let view = &mut self.outline;
         if view.target != target || view.host != host {
             let same = view.host == host
@@ -431,7 +392,7 @@ impl Workbench {
                     })
                     .collect(),
             );
-            view.rebuild(&options, query.trim());
+            view.rebuild(&options, query.trim(), fuzzy);
         }
         self.follow_cursor(cx);
     }
@@ -521,7 +482,7 @@ impl Workbench {
     }
 
     pub(super) fn outline_command(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
-        let open = self.section_open(Section::Outline);
+        let fuzzy = self.finds_fuzzy(self.outline.find.fuzzy);
         let view = &mut self.outline;
         let sort = match id {
             BY_POSITION => Some(Sort::Position),
@@ -539,15 +500,15 @@ impl Workbench {
             }
             COLLAPSE | EXPAND => view.turn_all(id == EXPAND),
             FOLLOW => view.memory.follow_cursor = !view.memory.follow_cursor,
-            FILTER | FIND_MODE => view.memory.filter_on_type = !view.memory.filter_on_type,
-            FIND_MATCH => view.find.fuzzy = !view.find.fuzzy,
-            FIND if open => {
+            FILTER | tree_find::MODE => view.memory.filter_on_type = !view.memory.filter_on_type,
+            tree_find::MATCH => view.find.fuzzy = Some(!fuzzy),
+            tree_find::FIND => {
                 view.find.open = true;
                 let input = view.find.input.clone();
                 input.update(cx, |input, cx| input.select_all(w, cx));
                 w.focus(&input.focus_handle(cx), cx);
             }
-            CLOSE_FIND => {
+            tree_find::CLOSE => {
                 view.find.open = false;
                 if view.find.input.focus_handle(cx).is_focused(w) {
                     w.focus(&view.focus, cx);
@@ -640,7 +601,7 @@ impl Workbench {
         let mods = event.keystroke.modifiers;
         if self.outline.find.input.focus_handle(cx).is_focused(w) {
             match key {
-                "escape" => self.outline_command(CLOSE_FIND, w, cx),
+                "escape" => self.outline_command(tree_find::CLOSE, w, cx),
                 "down" => w.focus(&self.outline.focus, cx),
                 _ => return false,
             }
@@ -649,11 +610,10 @@ impl Workbench {
         if !self.outline.focus.is_focused(w) {
             return false;
         }
+        let freely = self.types_freely();
         let view = &mut self.outline;
         let current = view.selected();
         match key {
-            "f3" => self.outline_command(FIND, w, cx),
-            "f" if mods.secondary(cx) && mods.alt => self.outline_command(FIND, w, cx),
             "enter" if !mods.shift && !mods.alt => {
                 if let Some(row) = current {
                     let side = mods.control || mods.platform;
@@ -662,7 +622,7 @@ impl Workbench {
                     self.focus_editor(w, cx);
                 }
             }
-            "escape" if view.find.open => self.outline_command(CLOSE_FIND, w, cx),
+            "escape" if view.find.open => self.outline_command(tree_find::CLOSE, w, cx),
             "escape" => self.focus_editor(w, cx),
             _ if mods.modified() => return false,
             "up" | "down" | "pageup" | "pagedown" | "home" | "end" => {
@@ -698,7 +658,7 @@ impl Workbench {
             _ => {
                 let name = |row: &Row| view.tree.item(row.item).symbol.name.clone();
                 let names: Vec<_> = view.rows.iter().map(name).collect();
-                let Some(found) = view.typed.go(event, &names, current) else {
+                let Some(found) = view.typed.go(event, &names, current, freely) else {
                     return false;
                 };
                 if let Some(row) = found {

@@ -1,7 +1,8 @@
-use super::*;
+use super::{find_row::marked, *};
 use crate::workbench::{
     explorer::sections::{ROW, Section},
     outline::{self, Status},
+    tree_find::Place,
 };
 
 impl host::Symbol {
@@ -72,7 +73,11 @@ impl Workbench {
         let section = self
             .section_box(section, cx)
             .child(header)
-            .when(open && state.find.open, |s| s.child(self.outline_find(cx)))
+            .when(open && state.find.open, |s| {
+                let filter = state.memory.filter_on_type;
+                let fuzzy = self.finds_fuzzy(state.find.fuzzy);
+                s.child(self.find_row(Place::Outline, &state.find.input, filter, fuzzy, cx))
+            })
             .children(body.map(|body| {
                 body.min_h_0()
                     .map(|s| if fill { s.flex_1() } else { s.h(px(rows)) })
@@ -129,41 +134,6 @@ impl Workbench {
             .size_full()
             .track_scroll(&state.scroll),
         )
-    }
-
-    fn outline_find(&self, cx: &mut Context<Self>) -> Div {
-        let colors = theme::palette(cx);
-        let find = &self.outline.find;
-        let toggle = |id, glyph, tip, on: bool, cx: &mut Context<Self>| {
-            tool(id, glyph, tip, cx).when(on, |s| s.bg(rgb(colors.selected)))
-        };
-        row()
-            .flex_shrink_0()
-            .px(px(8.))
-            .pb(px(3.))
-            .gap(px(2.))
-            .child(div().flex_1().min_w_0().child(Input::new(&find.input)))
-            .child(toggle(
-                outline::FIND_MODE,
-                self.product_icons.get("list-filter", icons::list_filter()),
-                "Filter",
-                self.outline.memory.filter_on_type,
-                cx,
-            ))
-            .child(toggle(
-                outline::FIND_MATCH,
-                self.product_icons
-                    .get("search-fuzzy", icons::search_fuzzy()),
-                "Fuzzy Match",
-                find.fuzzy,
-                cx,
-            ))
-            .child(tool(
-                outline::CLOSE_FIND,
-                self.product_icons.get("close", icons::CLOSE),
-                "Close",
-                cx,
-            ))
     }
 
     fn outline_row(&self, index: usize, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
@@ -258,20 +228,4 @@ impl Workbench {
                 })),
         )
     }
-}
-
-/// The text with the characters at these places set apart.
-fn marked(text: &str, hits: &[usize], color: u32) -> gpui::StyledText {
-    let style = gpui::HighlightStyle {
-        color: Some(rgb(color).into()),
-        font_weight: Some(FontWeight::SEMIBOLD),
-        ..Default::default()
-    };
-    let runs: Vec<_> = text
-        .char_indices()
-        .enumerate()
-        .filter(|(index, _)| hits.contains(index))
-        .map(|(_, (at, c))| (at..at + c.len_utf8(), style))
-        .collect();
-    gpui::StyledText::new(SharedString::from(text.to_owned())).with_highlights(runs)
 }

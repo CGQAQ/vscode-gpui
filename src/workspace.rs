@@ -2,6 +2,8 @@
 //! full workspace in background tasks with their own ignore rules.
 
 mod excludes;
+pub mod kept;
+pub mod names;
 pub use excludes::{Excludes, PathGlobs};
 pub mod operations;
 mod project;
@@ -44,14 +46,25 @@ fn excluded(name: &OsStr) -> bool {
     matches!(name.to_str(), Some(".git" | ".svn" | ".hg" | ".DS_Store"))
 }
 
-fn search_files(
+#[derive(Clone, Copy, PartialEq)]
+enum Visit {
+    /// Search leaves out what ignore files name, as its settings say.
+    Search,
+    /// The names of files and folders, with the ignore rules of Explorer.
+    Names,
+    Everything,
+}
+
+/// Every file and folder below the root, in no other folder of the workspace.
+fn walk(
     project: &Project,
     excludes: &Excludes,
     root: &Path,
     limit: Option<u64>,
-    bypass: bool,
+    visit: Visit,
     cancelled: impl Fn() -> bool,
-) -> impl Iterator<Item = PathBuf> {
+) -> impl Iterator<Item = ignore::DirEntry> {
+    let bypass = visit == Visit::Everything;
     let nested: HashSet<_> = project
         .folders
         .iter()
@@ -68,7 +81,8 @@ fn search_files(
         let nested = nested.clone();
         let folder = folder.clone();
         let mut walker = WalkBuilder::new(&root);
-        folder.configure_walk(&mut walker, exceptions || bypass);
+        let visit = if exceptions { Visit::Everything } else { visit };
+        folder.configure_walk(&mut walker, visit);
         walker
             .max_filesize(limit)
             .sort_by_file_name(OsStr::cmp)
@@ -104,6 +118,22 @@ fn search_files(
     walk(false)
         .chain(exceptions.into_iter().flatten())
         .take_while(move |_| !cancelled())
+}
+
+fn search_files(
+    project: &Project,
+    excludes: &Excludes,
+    root: &Path,
+    limit: Option<u64>,
+    bypass: bool,
+    cancelled: impl Fn() -> bool,
+) -> impl Iterator<Item = PathBuf> {
+    let visit = if bypass {
+        Visit::Everything
+    } else {
+        Visit::Search
+    };
+    walk(project, excludes, root, limit, visit, cancelled)
         .filter(|entry| entry.file_type().is_some_and(|t| t.is_file()))
         .map(|entry| entry.into_path())
 }

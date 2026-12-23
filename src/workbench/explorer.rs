@@ -4,14 +4,17 @@ use super::*;
 use anyhow::{Context as _, Result, anyhow, ensure};
 use workspace::{operations, transfer};
 mod deletion;
+mod find;
 pub(super) mod naming;
 mod outside;
 pub(super) mod sections;
 mod selection;
 mod settings;
 mod transfers;
+mod undo;
 mod watch;
 pub(super) use transfers::Review;
+use undo::Origin;
 
 const BIN: &str = if cfg!(windows) {
     "Recycle Bin"
@@ -34,7 +37,7 @@ pub(super) struct Explorer {
     copying: Option<transfers::CopyWork>,
     pub edit: Option<Edit>,
     trashing: Option<PathBuf>,
-    typed: type_ahead::TypeAhead,
+    pub typed: type_ahead::TypeAhead,
     /// The name was accepted because the keyboard went elsewhere. Stay there.
     left: bool,
     /// The file that others are compared with.
@@ -44,6 +47,8 @@ pub(super) struct Explorer {
     pub shown: Vec<PathBuf>,
     sequence: u64,
     pending: Option<Pending>,
+    history: undo::History,
+    pub find: find::Find,
 }
 
 struct Pending {
@@ -58,6 +63,7 @@ struct Operation {
     path: PathBuf,
     folder: bool,
     kind: Kind,
+    origin: Origin,
 }
 
 enum Kind {
@@ -69,6 +75,8 @@ enum Kind {
     Delete(deletion::Deletion),
     /// The flag opens a file that was copied on its own.
     Transfer(Box<transfer::Plan>, bool),
+    /// Deleted items come back.
+    Restore(std::sync::Arc<Vec<workspace::kept::Kept>>),
 }
 
 impl Operation {
@@ -77,6 +85,7 @@ impl Operation {
         event["operation"] = match &self.kind {
             Kind::Transfer(plan, _) => return transfers::event(plan),
             Kind::Delete(plan) => return deletion::deleted_event(&plan.items),
+            Kind::Restore(kept) => return undo::restored_event(kept),
             Kind::Create => json!("create"),
             Kind::Rename { to, .. } => {
                 event["newPath"] = json!(to);
@@ -101,8 +110,15 @@ impl Explorer {
     }
 
     pub(super) fn cancel_pending(&mut self) {
-        self.pending = None;
+        if let Some(pending) = self.pending.take() {
+            self.history.put_back(pending.operation.origin);
+        }
         self.copying = None;
+    }
+
+    #[cfg(feature = "smoke")]
+    pub(super) fn steps(&self) -> [Vec<&str>; 2] {
+        self.history.titles()
     }
 
     pub(super) fn copying(&self) -> bool {
@@ -194,6 +210,8 @@ impl Explorer {
             shown: vec![],
             sequence: 0,
             pending: None,
+            history: Default::default(),
+            find: find::Find::new(window, cx),
         }
     }
 }
@@ -322,9 +340,13 @@ impl Workbench {
             return self.message("info", "Finish the pending file operation first.", cx);
         }
         if self.explorer.trashing.is_some() {
-            return self.message("info", "Wait until the selected files are deleted.", cx);
+            return self.message("info", "Finish the pending file operation first.", cx);
         }
         self.expanded = true;
+        // The new row has no place between matches.
+        if !rename && self.workspace.filtered() {
+            self.close_file_search();
+        }
         // A joined folder gets a row of its own for its name or first child.
         self.workspace.keep_apart(folder_of(&path, folder, rename));
         if rename {
@@ -392,11 +414,28 @@ impl Workbench {
             }
             return true;
         }
+        if self.explorer.find.input.focus_handle(cx).is_focused(w) {
+            match key {
+                "escape" => self.find_in_files_tree(tree_find::CLOSE, w, cx),
+                "down" => w.focus(&self.explorer.focus, cx),
+                _ => return false,
+            }
+            return true;
+        }
         if !self.explorer.focus.is_focused(w) {
             return false;
         }
         let mods = event.keystroke.modifiers;
         let toggle = mods.secondary(cx);
+        let redo = match key {
+            "z" => Some(mods.shift),
+            "y" if !mods.shift => Some(true),
+            _ => None,
+        };
+        if let Some(redo) = redo.filter(|_| toggle && !mods.alt) {
+            self.undo_files(redo, w, cx);
+            return true;
+        }
         if toggle && !mods.shift && !mods.alt {
             let command = match key {
                 "x" => Some("explorer.cut"),
@@ -441,6 +480,9 @@ impl Workbench {
                 self.explorer.cancel_pending();
                 self.message("info", "File operation canceled.", cx);
             }
+            "escape" if self.explorer.find.open => {
+                self.find_in_files_tree(tree_find::CLOSE, w, cx);
+            }
             "escape" if self.explorer.clipboard.take().is_some() => {}
             "escape" if self.explorer.selection.multiple() => {
                 self.explorer
@@ -455,7 +497,8 @@ impl Workbench {
                         .select(&self.workspace, ix, true, mods.shift);
                 }
             }
-            "up" | "down" | "right" | "left" | "enter" | "space" | "home" | "end" => {
+            "up" | "down" | "right" | "left" | "enter" | "space" | "home" | "end" | "pageup"
+            | "pagedown" => {
                 let mut next = current;
                 if !self.expanded {
                     if matches!(key, "right" | "enter" | "down") {
@@ -463,18 +506,12 @@ impl Workbench {
                     }
                     return true;
                 }
-                if key == "home" || key == "end" {
-                    next = if key == "home" {
-                        Some(0)
-                    } else {
-                        rows.len().checked_sub(1)
-                    };
+                if !matches!(key, "right" | "left" | "enter" | "space") {
+                    next = tree_find::step(self.found_rows(), rows.len(), current, key);
                 } else if let Some(i) = current {
                     let row = &rows[i];
                     let path = row.path.clone();
                     match key {
-                        "up" => next = Some(i.saturating_sub(1)),
-                        "down" if i + 1 < rows.len() => next = Some(i + 1),
                         "right" | "left" if row.branch() && (key == "right") != row.expanded => {
                             self.workspace.toggle(&path)
                         }
@@ -551,12 +588,14 @@ impl Workbench {
                 path: edit.path,
                 folder: edit.folder,
                 kind: Kind::Rename { to, stamp },
+                origin: Origin::User,
             }
         } else {
             Operation {
                 path: edit.path.join(relative),
                 folder,
                 kind: Kind::Create,
+                origin: Origin::User,
             }
         };
         self.begin_file_operation(operation, w, cx)
@@ -592,6 +631,7 @@ impl Workbench {
         let destination = match &op.kind {
             Kind::Transfer(plan, _) => return self.validate_transfer(plan),
             Kind::Delete(plan) => return self.validate_deletion(plan),
+            Kind::Restore(kept) => return self.validate_restore(kept),
             Kind::Create => path,
             Kind::Rename { to, stamp } => {
                 self.check_entry(path, false)?;
@@ -609,8 +649,10 @@ impl Workbench {
         );
         self.check_move_destination(destination)?;
         ensure!(
-            matches!(destination.symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound),
-            "Destination is unavailable or already exists"
+            operations::only_case(path, destination)
+                || matches!(destination.symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound),
+            "“{}” is unavailable or already exists",
+            name(destination)
         );
         Ok(())
     }
@@ -683,15 +725,26 @@ impl Workbench {
         {
             return Ok(());
         }
-        let pending = self.explorer.pending.take().unwrap();
-        if let Some(error) = error {
-            anyhow::bail!("{error}");
+        let operation = self.explorer.pending.take().unwrap().operation;
+        let (failure, retry) = (operation.origin.failure(), operation.origin.retry());
+        let result = match (error, changes) {
+            (Some(error), _) => Err(anyhow!("{error}")),
+            (None, Some(changes)) => self
+                .validate_operation(&operation)
+                .and_then(|()| self.commit_file_operation(operation, changes, w, cx)),
+            // The user looked at the edits of an extension and said no.
+            (None, None) => {
+                self.explorer.history.put_back(operation.origin);
+                Ok(())
+            }
+        };
+        if result.is_err() {
+            self.explorer.history.put_back(retry);
         }
-        if let Some(changes) = changes {
-            self.validate_operation(&pending.operation)?;
-            self.commit_file_operation(pending.operation, changes, w, cx)?;
+        match failure {
+            Some(failure) => result.context(failure),
+            None => result,
         }
-        Ok(())
     }
 
     fn commit_file_operation(
@@ -702,7 +755,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Result<()> {
         if let Kind::Transfer(plan, open) = op.kind {
-            return self.start_transfer(plan, open, changes, w, cx);
+            return self.start_transfer(plan, open, changes, op.origin, w, cx);
         }
         let path = &op.path;
         let root = &self
@@ -720,12 +773,17 @@ impl Workbench {
         let mut staged = self
             .stage_changes(changes, None, cx)
             .map_err(|error| anyhow!("{error}. File operation canceled."))?;
-        if let Kind::Delete(plan) = op.kind {
+        if let Kind::Delete(_) | Kind::Restore(_) = &op.kind {
             let edits = staged.into_iter().map(|(change, _)| change).collect();
-            return self.run_deletion(plan, edits, w, cx);
+            match op.kind {
+                Kind::Delete(plan) => self.run_deletion(plan, edits, op.origin, w, cx)?,
+                Kind::Restore(kept) => self.run_restore(kept, edits, op.origin, w, cx),
+                _ => unreachable!(),
+            }
+            return Ok(());
         }
         let new = match &op.kind {
-            Kind::Transfer(..) | Kind::Delete(_) => unreachable!(),
+            Kind::Transfer(..) | Kind::Delete(_) | Kind::Restore(_) => unreachable!(),
             Kind::Create => {
                 operations::create_path(root, path, op.folder)?;
                 self.workspace.refresh();
@@ -751,6 +809,11 @@ impl Workbench {
         };
         self.apply_changes(staged, w, cx);
         self.send(op.event());
+        let step = match &op.kind {
+            Kind::Rename { .. } => undo::moved(&[(path, &new)]),
+            _ => undo::created(&new),
+        };
+        self.did(op.origin, step, cx);
         self.end_edit();
         let left = std::mem::take(&mut self.explorer.left);
         self.explorer.selection.single(Some(new.clone()));
