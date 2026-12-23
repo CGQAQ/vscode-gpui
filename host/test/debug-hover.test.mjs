@@ -56,7 +56,7 @@ test('hover uses the provider’s expression and UTF-16 range, selected frame an
   const { h, action, until, controls, lookup, context, doc } = await fixture(t);
   const result = await lookup('alias');
   assert.equal(result.debugContext, context);
-  assert.deepEqual(result.range, { start: { line: 0, character: 3 }, end: { line: 0, character: 8 } });
+  assert.deepEqual(result.hovers[0].range, { start: { line: 0, character: 3 }, end: { line: 0, character: 8 } });
   assert.match(result.markdown, /owner: string = Main/);
   assert.equal(result.markdown.includes('Language docs'), false);
   const [first] = await controls();
@@ -131,7 +131,7 @@ test('keyboard hover at end of line and malformed UTF-16 offsets', async t => {
   assert.equal((await ask(9)).markdown, '');
   const result = await ask(8);
   assert.match(result.markdown, /owner: string = Main/);
-  assert.equal(result.range.start.character, 3);
+  assert.equal(result.hovers[0].range.start.character, 3);
   assert.deepEqual((await controls()).map(r => r.column), [4]);
   await h.stop();
 });

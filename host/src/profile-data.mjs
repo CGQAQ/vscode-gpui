@@ -56,6 +56,8 @@ const toggles = new Set([
   'editor.suggest.matchOnWordStartOnly', 'editor.suggest.localityBonus', 'editor.suggest.shareSuggestSelections',
   'editor.suggest.snippetsPreventQuickSuggestions', 'editor.suggest.reopenOnDelete', 'editor.suggest.preview',
   'editor.suggest.showIcons', 'editor.suggest.showStatusBar', 'editor.suggest.showInlineDetails',
+  'editor.hover.sticky', 'editor.hover.above', 'editor.hover.showLongLineWarning', 'editor.inlayHints.padding',
+  'editor.codeActionWidget.showHeaders', 'editor.codeActionWidget.includeNearbyQuickFixes',
   'editor.suggest.fitWidthToDetails', 'editor.suggest.showDeprecated',
   'editor.suggest.showMethods', 'editor.suggest.showFunctions', 'editor.suggest.showConstructors', 'editor.suggest.showFields',
   'editor.suggest.showVariables', 'editor.suggest.showClasses', 'editor.suggest.showStructs', 'editor.suggest.showInterfaces',
@@ -100,6 +102,8 @@ const ranges = new Map([
   ['diffEditor.maxFileSize', [0, 2147483647]],
   ...['contextLineCount', 'minimumLineCount', 'revealLineCount'].map(name =>
     ['diffEditor.hideUnchangedRegions.' + name, [1, 2147483647]]),
+  ['editor.hover.delay', [0, 10000]], ['editor.hover.hidingDelay', [0, 600000]],
+  ['editor.inlayHints.maximumLength', [0, 2147483647]],
 ]);
 const weights = ['normal', 'bold', ...[1, 2, 3, 4, 5, 6, 7, 8, 9].flatMap(n => [n * 100, String(n * 100)])];
 const closing = ['always', 'languageDefined', 'beforeWhitespace', 'never'];
@@ -129,6 +133,7 @@ const variants = new Map([
   ['editor.snippetSuggestions', ['top', 'bottom', 'inline', 'none']],
   ['editor.wordBasedSuggestions', ['off', 'offWithInlineSuggestions', 'currentDocument', 'matchingDocuments', 'allDocuments']],
   ['editor.suggest.insertMode', ['insert', 'replace']],
+  ['editor.hover.enabled', ['on', 'off', 'onKeyboardModifier']], ['editor.lightbulb.enabled', ['off', 'onCode', 'on']],
   ['editor.suggest.selectionMode', ['always', 'never', 'whenTriggerCharacter', 'whenQuickSuggestion']],
   ['editor.occurrencesHighlight', ['off', 'singleFile', 'multiFile']],
   ['workbench.editor.openSideBySideDirection', ['right', 'down']],

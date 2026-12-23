@@ -921,11 +921,14 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     return (await request({ type: 'workspaceEdit', changes })).ok;
   }
 
-  const { language, cancelLookup, invalidateLookup, services, unregister, hierarchies, renameSuggestions, linkedEditing, api, runApi, actionProviders, apiQueries } = createLanguage({
-    ...context, request, execute, open, virtual, applyEdits, background, workspaceSymbols, formatting, edit, selections, sameSelections,
+  const {
+    language, cancelLookup, invalidateLookup, services, unregister, hierarchies, renameSuggestions, linkedEditing, api, runApi,
+    actionProviders, apiQueries, hovers, codeActions, editorFeatures,
+  } = createLanguage({
+    ...context, request, execute, open, virtual, applyEdits, background, workspaceSymbols, formatting, edit, selections, sameSelections, lookup, fromDisk,
   });
   const transfers = createTransferEdits({ folders, ...context, request, applyEdits, selections, sameSelections, endpoints, versionsOfDocuments });
-  queries.push(apiQueries, transfers, renameSuggestions);
+  queries.push(apiQueries, transfers, renameSuggestions, codeActions, editorFeatures);
   const saves = createSavePipeline({ ...context, actionProviders, applyEdits, execute, formatting, request, report });
 
   return {
@@ -960,7 +963,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     documentColors,
     semanticTokens,
     folding, codeLenses,
-    selectionRanges, inlayHints, documentHighlights, documentLinks, insertSnippet, language, cancelLookup, hierarchies, renameSuggestions, linkedEditing, api, runApi,
+    selectionRanges, inlayHints, documentHighlights, documentLinks, insertSnippet, language, cancelLookup, hovers, codeActions, hierarchies, renameSuggestions, linkedEditing, api, runApi,
     cancelQueries() {
       cancelLookup();
       saves.shutdown();

@@ -704,6 +704,10 @@ Right-click a saved text document and choose **Paste As...** or use the Command 
 
 Run **Toggle Automatic Extension Paste** and select **Enable for Session** to let matching extensions handle ordinary paste in trusted, saved documents. Matching providers can also prepare data for selected text you copy or cut. The system clipboard contains the text and a random reference. Prepared items stay in the current extension host and expire on the next prepared copy. If another app strips the reference, only the text remains. The permission resets when the extension host restarts. Run the command again to disable it. Plain text up to 1 MiB is eligible. Larger pastes stay native. Use `"editor.pasteAs.preferences": ["text.plain"]` to prefer literal text, or set `editor.pasteAs.enabled` to false for a workspace or language to skip automatic handling.
 
+## Read hovers and fix problems
+
+Rest the mouse on a word to read about it, or press **Cmd+K Cmd+I** on macOS or **Ctrl+K Ctrl+I** elsewhere. A lightbulb shows where a fix or another change is waiting. The [guide to hovers and quick fixes](docs/hovers.md) lists all keys and settings.
+
 ## Accept code suggestions
 
 Suggestions open while you type in a saved file, or when you press **Control+Space**. Use **↑** and **↓** to select one and **Tab** or **Enter** to insert it. Press **Control+Space** again to read its documentation. The [suggestions guide](docs/suggestions.md) lists all keys and settings, and shows how to complete with **Tab** or see suggestions as grey text.
@@ -1128,7 +1132,7 @@ On Windows, use **Ctrl** for **⌘**, **Shift** for **⇧**, **Alt** for **⌥**
 | Problems / Output | ⇧⌘M / ⇧⌘U |
 | Format Document / Format Selection | ⇧⌥F / ⌘K then ⌘F |
 | Trigger Suggest | ⌃Space |
-| Show Hover | ⌘K then ⌘I, or rest the pointer on a symbol |
+| Show or focus a hover | ⌘K then ⌘I, or rest the pointer on a symbol |
 | Go to Definition / Implementations | F12 or ⌘-click / ⌘F12 |
 | Go to References | ⇧F12 |
 | Rename Symbol / Quick Fix | F2 / ⌘. |

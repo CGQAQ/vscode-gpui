@@ -358,6 +358,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = brackets_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_HOVERS_PROBE").is_some() {
+        let launch = hovers_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_SUGGESTIONS_PROBE").is_some() {
         let launch = suggestions_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1366,6 +1370,8 @@ mod git_partial_probe;
 mod guides_probe;
 #[path = "smoke/history.rs"]
 mod history_probe;
+#[path = "smoke/hovers.rs"]
+mod hovers_probe;
 #[path = "smoke/insets.rs"]
 mod inset_probe;
 #[path = "smoke/layout.rs"]
@@ -1979,6 +1985,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_BRACKET_COLORS_PROBE").is_some() {
         brackets_probe::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_HOVERS_PROBE").is_some() {
+        hovers_probe::exercise(handle, &view, cx, draw, key, click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_SUGGESTIONS_PROBE").is_some() {
@@ -3962,7 +3972,7 @@ async fn exercise(
         });
         key(cx, "cmd-k");
         key(cx, "cmd-i");
-        wait_for!(|_: &Workbench, cx: &App| editor.read(cx).hover_popover().is_some());
+        wait_for!(|app: &Workbench, _: &App| app.hovers.card.is_some());
         draw(cx, "document-links");
         key(cx, "escape");
         handle
@@ -5326,7 +5336,6 @@ async fn exercise(
         || std::env::var_os("CODE_GPUI_DEBUG_PARALLEL_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_DEBUG_CONSOLES_PROBE").is_some()
     {
-        use lsp_types::{HoverContents, MarkedString};
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
         let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/counter-debug");
         let program = root.join("demo.counter");
@@ -5655,30 +5664,26 @@ async fn exercise(
             );
             return;
         }
-        let value = |cx: &App, expected: &str| {
-            editor.read(cx).hover_popover().is_some_and(|popup|
-                matches!(&popup.hover.contents, HoverContents::Scalar(MarkedString::String(s)) if s.contains(expected)))
-        };
+        let value =
+            |app: &Workbench, expected: &str| hovers_probe::says(app).concat().contains(expected);
         wait_for!(|app: &Workbench, _: &App| app.debug.context.is_some());
         key(cx, "cmd-k");
         key(cx, "cmd-i");
-        wait_for!(|_: &Workbench, cx: &App| value(cx, "count = 0"));
+        wait_for!(|app: &Workbench, _: &App| value(app, "count = 0"));
         draw(cx, "debug-hover");
         key(cx, "f10");
-        wait_for!(|app: &Workbench, cx: &App| app
-            .debug
-            .frames
-            .first()
-            .is_some_and(|f| f.line == 2)
-            && editor.read(cx).hover_popover().is_none());
+        wait_for!(
+            |app: &Workbench, _: &App| app.debug.frames.first().is_some_and(|f| f.line == 2)
+                && app.hovers.card.is_none()
+        );
         view.downgrade()
             .update_in(cx, |app, w, cx| app.command(&Cmd("debug.showHover"), w, cx))
             .unwrap();
-        wait_for!(|_: &Workbench, cx: &App| value(cx, "count = 2"));
+        wait_for!(|app: &Workbench, _: &App| value(app, "count = 2"));
         key(cx, "shift-f5");
         wait_for!(
-            |app: &Workbench, cx: &App| app.debug.status == host::debug::Status::Idle
-                && editor.read(cx).hover_popover().is_none()
+            |app: &Workbench, _: &App| app.debug.status == host::debug::Status::Idle
+                && app.hovers.card.is_none()
         );
         println!("Verified debugger hover at the caret and invalidation on step and stop.");
         return;
@@ -11765,13 +11770,7 @@ async fn exercise(
         .unwrap();
     key(cx, "cmd-k");
     key(cx, "cmd-i");
-    wait_for!(|a: &Workbench, cx: &App| a.tabs[0]
-        .doc()
-        .unwrap()
-        .editor
-        .read(cx)
-        .hover_popover()
-        .is_some());
+    wait_for!(|a: &Workbench, _: &App| a.hovers.card.is_some());
     draw(cx, "hover");
     key(cx, "escape");
     key(cx, "f12");

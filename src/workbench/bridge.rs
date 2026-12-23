@@ -323,7 +323,8 @@ impl Workbench {
         self.gutters.clear(cx);
         self.decorations.clear(cx);
         self.file_decorations = Default::default();
-        self.clear_debug_hover(cx);
+        self.hide_hover(cx);
+        self.code_actions = Default::default();
         self.language = Default::default();
         self.disconnect_notebooks();
         self.tasks.disconnected();
@@ -923,6 +924,10 @@ impl Workbench {
             Event::TidySave { request_id, path, session } => self.tidy_save(request_id, &path, session, window, cx),
             Event::GitOriginal { request_id, path } => self.git_original(request_id, path, cx),
             Event::Lookup(result) => self.lookup_result(result, window, cx),
+            Event::HoverParts { id, hovers } => self.hover_answer(id, hovers, false, cx),
+            Event::HoverChanged { key, hover } => self.hover_changed(key, hover, cx),
+            Event::CodeActions(found) => self.code_actions_found(found, cx),
+            Event::EditorFeatures { contexts } => self.set_editor_features(contexts, cx),
             Event::FileOperationReview {session} => self.explorer.review(session),
             Event::FileOperationReady {session,changes,error} => {
                 self.finish_file_operation(session, changes, error, window, cx)?;

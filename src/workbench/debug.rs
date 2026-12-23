@@ -680,7 +680,7 @@ impl Workbench {
             "view" => self.show_side(Sidebar::Debug, window, cx),
             "showHover" => {
                 if self.debug.context.is_some() {
-                    self.language_command("hover", window, cx);
+                    self.show_hover(&Value::Null, false, cx);
                 } else {
                     self.message(
                         "info",

@@ -312,7 +312,10 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.suggest_command(id, args, w, cx) {
+        if self.suggest_command(id, args, w, cx)
+            || self.hover_command(id, args, w, cx)
+            || self.code_action(id, args, cx)
+        {
             return true;
         }
         let Some(action) = Action::parse(id, args) else {

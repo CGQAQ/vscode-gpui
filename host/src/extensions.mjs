@@ -513,6 +513,13 @@ export async function setup(workspace, roots, report) {
     ...Object.fromEntries(kindSettings.map(name => ['suggest.' + name, true])),
   };
   for (const [key, value] of Object.entries(suggesting)) defaults['editor.' + key] = value;
+  const hovering = {
+    'hover.enabled': 'on', 'hover.delay': 300, 'hover.hidingDelay': 300, 'hover.sticky': true, 'hover.above': true,
+    'hover.showLongLineWarning': true, 'lightbulb.enabled': 'onCode',
+    'codeActionWidget.showHeaders': true, 'codeActionWidget.includeNearbyQuickFixes': true,
+    'inlayHints.maximumLength': 43, 'inlayHints.padding': false,
+  };
+  for (const [key, value] of Object.entries(hovering)) defaults['editor.' + key] = value;
   defaults['debug.inlineValues'] = 'auto';
   defaults['debug.internalConsoleOptions'] = 'openOnFirstSessionStart';
   defaults['debug.openDebug'] = 'openOnDebugBreak';
@@ -523,7 +530,7 @@ export async function setup(workspace, roots, report) {
   const resourceKeys = new Set([
     ...Object.keys(saving), ...Object.keys(outline).filter(key => /^outline\.(show|collapse)/.test(key)),
     ...Object.keys(minimap).map(key => 'editor.minimap.' + key),
-    ...Object.keys({ ...typing, ...cursor, ...suggesting, ...brackets, ...fonts, ...scrolling, ...lines, ...selecting, ...copying }).map(key => 'editor.' + key),
+    ...Object.keys({ ...typing, ...cursor, ...suggesting, ...hovering, ...brackets, ...fonts, ...scrolling, ...lines, ...selecting, ...copying }).map(key => 'editor.' + key),
     ...Object.keys(comparing).map(key => 'diffEditor.' + key),
     'editor.stickyScroll.enabled', 'editor.stickyScroll.defaultModel',
     'editor.stickyScroll.maxLineCount', 'editor.stickyScroll.scrollWithEditor',

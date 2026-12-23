@@ -1,0 +1,71 @@
+# Hovers and quick fixes
+
+Rest the mouse on a word to read what extensions know about it, and what is wrong with it. A lightbulb shows where a fix or another change is waiting.
+
+## Read a hover
+
+The hover stays while the mouse is over it, so you can scroll, select text and click links. It hides when the mouse leaves, when you press a key in the editor, and when the text scrolls or changes.
+
+Some extensions can say more. Click **+** or **-** at the left edge of the hover for more or less.
+
+To use the keyboard, press **⌘K** then **⌘I** on macOS or **Ctrl+K** then **Ctrl+I** elsewhere. The hover opens at the cursor. Press the keys again to move into it:
+
+| Key in the hover | Action |
+| --- | --- |
+| **↑**, **↓**, **←**, **→** | Scroll |
+| **Page Up**, **Page Down**, or **Alt** with **↑**, **↓** | Scroll one page |
+| **Home**, **End**, or **⌘** or **Ctrl** with **↑**, **↓** | Go to the top or the bottom |
+| **Esc** | Close it and go back to the text |
+
+**Show Definition Preview Hover** in the Command Palette opens a hover that also shows the lines where the symbol is defined.
+
+## Fix a problem
+
+A hover over an underlined word starts with its problems. Click the code of a problem to read about it on the web, or a file name to go to a related place.
+
+**View Problem** selects the problem in the Problems panel. **Quick Fix...** lists what extensions can do about it.
+
+## Use the lightbulb
+
+The lightbulb appears close to the cursor a moment after the cursor stops. It takes an empty place, or the gutter if there is none. Click it, or press **⌘.** or **Ctrl+.**, and choose an action. It is blue and has a small mark if one of the fixes is the right one for sure.
+
+| Command | Shortcut | Action |
+| --- | --- | --- |
+| Quick Fix… | **⌘.** or **Ctrl+.** | List fixes and other actions at the cursor |
+| Auto Fix… | **⌥⌘.** or **Alt+Shift+.** | Apply the right fix without a list |
+| Refactor… | **⌃⇧R** or **Ctrl+Shift+R** | List refactorings |
+| Organize Imports | **⌥⇧O** or **Alt+Shift+O** | Clean up imports |
+| Source Action… | | List actions for the whole file |
+| Fix All | | Fix everything that can be fixed without questions |
+
+These commands need an extension that offers such actions for the file.
+
+## Settings
+
+| Setting | Effect |
+| --- | --- |
+| `editor.hover.enabled` | `on`, `off`, or `onKeyboardModifier` to show hovers only while **⌘** or **Ctrl** is down. The key is **Alt** if `editor.multiCursorModifier` is `ctrlCmd`. The keyboard shortcut always works |
+| `editor.hover.delay` | Milliseconds until a hover shows |
+| `editor.hover.sticky` | Set to `false` to hide a hover as soon as the mouse leaves the word |
+| `editor.hover.hidingDelay` | Milliseconds until a hover hides after the mouse left it |
+| `editor.hover.above` | Set to `false` to show hovers below the line first |
+| `editor.hover.showLongLineWarning` | Set to `false` to hide the note that a very long line has no colors |
+| `editor.lightbulb.enabled` | `onCode` shows it only beside code, `on` everywhere, `off` never |
+| `editor.inlayHints.maximumLength` | Letters of all inlay hints on one line before the rest is cut off. `0` never cuts |
+| `editor.inlayHints.padding` | Leave a little space around inlay hints |
+
+## Use other keys
+
+Search for `hover` in Keyboard Shortcuts to give these commands other keys. In a `when` clause, `editorHoverVisible` is true while a hover is open and `editorHoverFocused` while it has the keyboard. `editorHasHoverProvider` and `editorHasCodeActionsProvider` tell whether an extension has something for the file.
+
+You can give one kind of action its own key:
+
+```json
+{
+  "key": "ctrl+alt+e",
+  "command": "editor.action.codeAction",
+  "args": { "kind": "refactor.extract", "apply": "first" }
+}
+```
+
+With `apply`, `first` takes the first action, `ifSingle` only one that is alone, and `never` always shows the list.

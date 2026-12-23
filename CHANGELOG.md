@@ -1,5 +1,21 @@
 # Milestones
 
+## 0.371.0
+
+Hovers now behave as in VS Code. They wait a moment, stay while the mouse is over them, and hide a moment after it leaves. Choose the times with `editor.hover.delay` and `editor.hover.hidingDelay`, or turn hovers off with `editor.hover.enabled`. The value `onKeyboardModifier` shows them only while Ctrl or ⌘ is down.
+
+Press Ctrl+K Ctrl+I to open a hover at the cursor, and again to move into it. The arrow keys, Page Up, Page Down, Home and End scroll there, and Escape goes back to the text. **Show Definition Preview Hover** also shows the lines where a symbol is defined.
+
+A hover over a problem now says who found it, links to its explanation and to related places, and offers **View Problem** and **Quick Fix**. Extensions that can say more get buttons for more and less.
+
+A lightbulb appears close to the cursor when a fix or another change is waiting. It takes a place without code. Set `editor.lightbulb.enabled` to `on`, `onCode` or `off`.
+
+**Refactor**, **Source Action**, **Organize Imports**, **Auto Fix** and **Fix All** are new commands. Your own keys can apply one kind of action with `editor.action.codeAction`.
+
+Long inlay hints are now cut off after 43 letters on a line. Change this with `editor.inlayHints.maximumLength`, and add space around hints with `editor.inlayHints.padding`.
+
+The [guide to hovers](docs/hovers.md) lists all keys and settings.
+
 ## 0.370.0
 
 Comparisons now find changes the way VS Code does. They mark the words that differ, keep related lines together, and leave out changes in spaces at the start and end of lines. Click **¶** in the header, or set `diffEditor.ignoreTrimWhitespace` to `false`, to see those too.

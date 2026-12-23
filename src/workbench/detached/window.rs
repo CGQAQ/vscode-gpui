@@ -441,7 +441,13 @@ impl Render for EditorWindow {
                     self.cursor.is_some_and(|cursor| !cursor.is_native()),
                 ))
                 .children(self.selecting.map(|(_, style)| {
-                    view::selection_layer::layer(input, letters.clone(), style, &self.echoes, &[])
+                    view::selection_layer::layer(
+                        input,
+                        letters.clone(),
+                        style,
+                        &self.echoes,
+                        Default::default(),
+                    )
                 }))
                 .children(
                     self.selecting

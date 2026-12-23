@@ -74,7 +74,7 @@ test('Counter hovers and native inline labels show the current count on each ste
       position: { line, character: 0 }, debugContext: context });
     const result = await h.next('lookup');
     assert.equal(result.debugContext, context);
-    assert.equal(result.range.end.character, 3);
+    assert.equal(result.hovers[0].range.end.character, 3);
     assert.ok(result.markdown.includes('count = ' + expected));
     while (!(await h.next('refreshInlayHints')).enabled) { /* wait for this stop */ }
     h.send({ type: 'inlayHints', session: line + 1, path, version: 1,

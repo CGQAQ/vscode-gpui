@@ -300,8 +300,34 @@ impl Workbench {
         }
         self.set_selection(ix, start, end, cx);
         if command == FIX && ix == self.active {
-            self.language_command("codeAction", w, cx);
+            self.code_action(code_actions::FIX, &Value::Null, cx);
         }
+    }
+
+    /// Selects a problem in the list, and opens its file there.
+    pub(super) fn show_problem(
+        &mut self,
+        problem: &Problem,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.show_bottom(Bottom::Problems, w, cx);
+        let (panel, all) = (&mut self.problem_view, &self.problems);
+        let find = |panel: &Panel, file: bool| {
+            panel.tree.rows.iter().position(|row| match *row {
+                Row::Marker { index, .. } => !file && all[index] == *problem,
+                Row::File {
+                    first, expanded, ..
+                } => file && !expanded && all[first].path == problem.path,
+            })
+        };
+        if let Some(row) = find(panel, true) {
+            panel.toggle(row, all);
+        }
+        if let Some(row) = find(panel, false) {
+            panel.select(row, all);
+        }
+        cx.notify();
     }
 
     pub(super) fn problem_key(

@@ -170,6 +170,9 @@ pub(in crate::workbench) struct Keys {
     diff: bool,
     snippet: bool,
     suggest: completions::keys::Context,
+    hover: hovers::keys::Context,
+    // What the extensions offer for the active editor.
+    offers: [(&'static str, String); 3],
     explorer: bool,
     sidebar: bool,
     centered: bool,
@@ -250,6 +253,8 @@ impl Keys {
             diff: wb.diff_uri().is_some(),
             snippet: doc.is_some_and(|d| d.snippet.is_some()),
             suggest: wb.suggest_context(cx),
+            hover: wb.hover_context(window, cx),
+            offers: wb.code_actions.context(),
             explorer: wb.explorer.focus.is_focused(window),
             sidebar: wb.sidebar_visible,
             centered: wb.centered.enabled,
@@ -280,7 +285,13 @@ impl Keys {
         if let Some((_, can)) = self.navigation.iter().find(|(name, _)| *name == key) {
             return Some(if *can { "true" } else { "false" });
         }
-        if let Some(value) = self.quick.get(key).or_else(|| self.suggest.get(key)) {
+        if let Some(value) = (self.quick.get(key))
+            .or_else(|| self.suggest.get(key))
+            .or_else(|| self.hover.get(key))
+        {
+            return Some(value);
+        }
+        if let Some((_, value)) = self.offers.iter().find(|(name, _)| *name == key) {
             return Some(value);
         }
         let yes = match key {

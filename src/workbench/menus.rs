@@ -145,6 +145,11 @@ impl Contributions {
         !self.user.is_empty()
     }
 
+    /// Whether the next key ends a chord.
+    pub(super) fn has_pending(&self) -> bool {
+        self.pending.is_some()
+    }
+
     pub(super) fn new(window: &Window, cx: &mut Context<Workbench>) -> Self {
         // A per-window interceptor lets us unload bindings on a host restart
         // without leaving app-wide shortcuts in other windows' keymaps.
@@ -186,6 +191,11 @@ impl Contributions {
                 if wb.hold_key(&event.keystroke, window, cx)
                     || wb.commit_key(&event.keystroke, window, cx)
                 {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    return;
+                }
+                if wb.hover_key(&event.keystroke, window, cx) {
                     window.prevent_default();
                     cx.stop_propagation();
                     return;

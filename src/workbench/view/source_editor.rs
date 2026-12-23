@@ -142,8 +142,12 @@ impl Workbench {
                 letters.clone(),
                 self.settings.selection_style(path, language),
                 &self.echoes,
-                self.linked_names(state),
+                selection_layer::Marked {
+                    hovered: self.hovers.marked(state),
+                    names: self.linked_names(state).to_vec(),
+                },
             ))
+            .child(hover_card::listen(state, cx.weak_entity()))
             .child(pointer::before(&self.pointer, state, mouse))
             .child(
                 div()
@@ -167,6 +171,7 @@ impl Workbench {
                     .map(|_| typing::layer(state, cx.weak_entity())),
             )
             .children(review)
+            .children(self.lightbulb_layer(state, cx))
             .children(self.comment_layer(state, cx))
             .children(self.inset_layer(state, cx))
             .child(guide_layer::layer(

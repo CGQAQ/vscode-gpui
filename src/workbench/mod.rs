@@ -6,6 +6,7 @@ mod browsers;
 mod centered;
 mod clipboard;
 mod closing;
+pub(crate) mod code_actions;
 mod completions;
 mod coverage;
 mod cursor_motion;
@@ -49,6 +50,7 @@ mod groups;
 mod guides;
 mod hierarchy;
 mod highlights;
+mod hovers;
 mod icons;
 mod indentation;
 mod inline;
@@ -2521,7 +2523,31 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("editor.foldLevel5", "Fold Level 5", "cmd-k cmd-5"),
     ("editor.foldLevel6", "Fold Level 6", "cmd-k cmd-6"),
     ("editor.foldLevel7", "Fold Level 7", "cmd-k cmd-7"),
-    ("hover", "Show Hover", "cmd-k cmd-i"),
+    ("hover", "Show or Focus Hover", "cmd-k cmd-i"),
+    (
+        "editor.action.showDefinitionPreviewHover",
+        "Show Definition Preview Hover",
+        "",
+    ),
+    ("editor.action.hideHover", "Hide Hover", ""),
+    ("editor.action.scrollUpHover", "Scroll Up Hover", ""),
+    ("editor.action.scrollDownHover", "Scroll Down Hover", ""),
+    ("editor.action.scrollLeftHover", "Scroll Left Hover", ""),
+    ("editor.action.scrollRightHover", "Scroll Right Hover", ""),
+    ("editor.action.pageUpHover", "Page Up Hover", ""),
+    ("editor.action.pageDownHover", "Page Down Hover", ""),
+    ("editor.action.goToTopHover", "Go To Top Hover", ""),
+    ("editor.action.goToBottomHover", "Go To Bottom Hover", ""),
+    (
+        "editor.action.increaseHoverVerbosityLevel",
+        "Increase Hover Verbosity Level",
+        "",
+    ),
+    (
+        "editor.action.decreaseHoverVerbosityLevel",
+        "Decrease Hover Verbosity Level",
+        "",
+    ),
     (
         "editor.showCallHierarchy",
         "Show Call Hierarchy",
@@ -2554,7 +2580,12 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("implementation", "Go to Implementations", "cmd-f12"),
     ("references", "Go to References", "shift-f12"),
     ("renameSymbol", "Rename Symbol", "f2"),
-    ("codeAction", "Quick Fix…", "cmd-."),
+    ("codeAction", "Quick Fix…", code_actions::FIX_KEY),
+    (code_actions::REFACTOR, "Refactor…", "ctrl-shift-r"),
+    (code_actions::SOURCE, "Source Action…", ""),
+    (code_actions::IMPORTS, "Organize Imports", "alt-shift-o"),
+    (code_actions::AUTO, "Auto Fix…", code_actions::AUTO_KEY),
+    (code_actions::ALL, "Fix All", ""),
     ("format", "Format Document", "alt-shift-f"),
     ("formatSelection", "Format Selection", "cmd-k cmd-f"),
     ("formatChanges", "Format Modified Lines", ""),
@@ -2927,6 +2958,8 @@ pub struct Workbench {
     found: search::list::List,
     query: Entity<InputState>,
     completion: completions::Completions,
+    hovers: hovers::Hovers,
+    code_actions: code_actions::CodeActions,
     inline: inline::Inline,
     signatures: signatures::Signatures,
     smart_select: smart_select::SmartSelect,
@@ -3129,6 +3162,8 @@ impl Workbench {
             found: search::list::List::new(cx),
             query,
             completion: completions::Completions::load(),
+            hovers: hovers::Hovers::new(cx),
+            code_actions: Default::default(),
             inline: Default::default(),
             signatures: Default::default(),
             smart_select: Default::default(),
@@ -3737,9 +3772,17 @@ impl Workbench {
                     editor.update(cx, |s, cx| s.set_soft_wrap(self.wrap, window, cx));
                 }
             }
-            "hover" | "definition" | "declaration" | "typeDefinition" | "implementation"
-            | "references" | "renameSymbol" | "codeAction" => {
-                self.language_command(cmd.0, window, cx)
+            "definition" | "declaration" | "typeDefinition" | "implementation" | "references"
+            | "renameSymbol" => self.language_command(cmd.0, cx),
+            "hover" => self.show_hover(&Value::Null, false, cx),
+            id if hovers::keys::handles(id) => {
+                self.hover_command(id, &Value::Null, window, cx);
+            }
+            "codeAction" => {
+                self.code_action(code_actions::FIX, &Value::Null, cx);
+            }
+            id if code_actions::handles(id) => {
+                self.code_action(id, &Value::Null, cx);
             }
             linked_editing::START => self.link_names(cx),
             linked_editing::CANCEL => self.unlink_names(cx),

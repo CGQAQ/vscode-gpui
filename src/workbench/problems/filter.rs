@@ -195,6 +195,7 @@ mod tests {
             severity: severity.into(),
             source: source.map(String::from),
             message: message.into(),
+            ..Default::default()
         })
         .collect()
     }

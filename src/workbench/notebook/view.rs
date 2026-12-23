@@ -294,7 +294,7 @@ impl Notebook {
                                     letters.clone(),
                                     app.settings.selection_style(path, &cell.language),
                                     &app.echoes,
-                                    &[],
+                                    Default::default(),
                                 ))
                                 .child(pointer::before(&app.pointer, &cell.editor, mouse))
                                 .child(

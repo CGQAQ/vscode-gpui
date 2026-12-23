@@ -298,6 +298,8 @@ export const probes = [
     'Verified fonts, weights, ligatures and sizes in editors, code lenses, terminals, the console and notebooks, and zooming with the wheel.'],
   ['languages', 'BRACKET_COLORS', 'smoke/brackets.rs',
     'Verified bracket colors, wrong brackets, pairs at the cursors, guide lines, embedded languages and closing.'],
+  ['languages', 'HOVERS', 'smoke/hovers.rs',
+    'Verified hovers with the mouse, the keyboard and commands, their settings, problems, fixes and levels, the lightbulb, code action commands and long inlay hints.'],
   ['languages', 'SUGGESTIONS', 'smoke/suggestions.rs',
     'Verified suggestion details, sizes, places, keys, commit characters, Tab completion, grey text and memory.'],
   ['languages', 'TYPESCRIPT', 'smoke.rs',

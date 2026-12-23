@@ -149,6 +149,8 @@ impl Workbench {
             || keys::list_only(id)
             || completions::keys::list_only(id)
             || id == linked_editing::CANCEL
+            || hovers::keys::card_only(id)
+            || (code_actions::handles(id) && !self.code_actions.allows(id))
             || explorer::compact(id).is_some()
             || !self.partial_available(id)
             || !self.merge_available(id)

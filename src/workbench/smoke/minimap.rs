@@ -57,7 +57,7 @@ pub(super) async fn exercise(
             end_character: 4,
             severity: "error".into(),
             message: "Example diagnostic".into(),
-            source: None,
+            ..Default::default()
         });
         cx.notify();
         state

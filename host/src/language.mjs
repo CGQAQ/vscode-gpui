@@ -1,11 +1,15 @@
+import { extname } from 'node:path';
 import { URI } from 'vs/base/common/uri.js';
 import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { Range } from 'vs/editor/common/core/range.js';
+import { Selection } from 'vs/editor/common/core/selection.js';
 import { createRenameSuggestions } from './rename-suggestions.mjs';
 import { createProviderCommands } from './provider-commands.mjs';
 import { debugExpression } from './debug/hover.mjs';
 import { createHierarchies } from './hierarchies.mjs';
 import { createEditorProviders } from './editor-providers.mjs';
+import { createCodeActions } from './code-actions.mjs';
+import { createHovers, definitionHover, hoverPart } from './hovers.mjs';
 
 const none = CancellationToken.None;
 const asPosition = p => ({ lineNumber: p.line + 1, column: p.character + 1 });
@@ -35,7 +39,7 @@ const providerCommands = new Map([
 
 export function createLanguage({
   ext, docs, activate, send, request, execute, open, virtual, applyEdits, providers, background,
-  workspaceSymbols, formatting, active, configuration, edit, selections, sameSelections,
+  workspaceSymbols, formatting, active, configuration, edit, selections, sameSelections, lookup: words, fromDisk,
 }) {
   const api = new Map(providerCommands);
   for (const name of ['Hover', 'Definition', 'Declaration', 'TypeDefinition', 'Implementation', 'Reference']) {
@@ -58,13 +62,21 @@ export function createLanguage({
   const actionKinds = new Map();
   const register = name => {
     const registry = registries[name] = new Map();
-    return (handle, selector) => { registry.set(handle, selector); };
+    return (handle, selector) => {
+      registry.set(handle, selector);
+      if (name === 'hover' || name === 'codeAction') featuresChanged();
+    };
   };
+  const hovers = createHovers({ features, send });
   const rename = register('renameSymbol');
   const renameSuggestions = createRenameSuggestions({
     features, providers, prepareRename, renameEdits, applyEdits, request, send,
   });
   const action = register('codeAction');
+  const codeActions = createCodeActions({
+    features, docs, registry: registries.codeAction, kinds: actionKinds, resolvable: resolveAction,
+    activate, providers, send, request, execute, applyEdits, configuration,
+  });
   const services = {
     ...hierarchies.services,
     ...editorProviders.services,
@@ -90,7 +102,8 @@ export function createLanguage({
   function unregister(handle) {
     hierarchies.unregister(handle);
     editorProviders.unregister(handle);
-    if (preview?.handles?.includes(handle)) preview.source.cancel();
+    hovers.unregister(handle);
+    for (const preview of previews.values()) if (preview.handles?.includes(handle)) preview.source.cancel();
     for (const registry of Object.values(registries)) registry.delete(handle);
     prepareRename.delete(handle);
     resolveAction.delete(handle);
@@ -155,50 +168,55 @@ export function createLanguage({
     return apiQueries.execute(feature, args, id.endsWith('_recursive'));
   }
 
-  async function codeActions(handles, uri, range, current, versions) {
-    const lists = new Map();
-    try {
-      const groups = await Promise.all(handles.map(async handle => {
-        try {
-          const list = await features.$provideCodeActions(handle, uri, range, { trigger: 1 }, none);
-          if (!list) return [];
-          lists.set(handle, list.cacheId);
-          return list.actions.map(action => ({ action, handle }));
-        } catch (err) {
-          console.warn(err);
-          return [];
-        }
-      }));
-      if (!current()) return;
-      const actions = groups.flat().sort((a, b) => +!!b.action.isPreferred - +!!a.action.isPreferred);
-      if (!actions.length) return send({ type: 'message', level: 'info', text: 'No code actions available.' });
-      const items = actions.map(({ action }, handle) => ({
-        handle, label: action.title, description: action.disabled || action.kind,
-      }));
-      const { ok, value } = await request({ type: 'pick', title: 'Quick Fix', placeholder: 'Select a code action', items });
-      if (!ok || !current() || !actions[value]) return;
-      const { action, handle } = actions[value];
-      if (action.disabled) throw new Error(action.disabled);
-      const resolved = !action.edit && action.cacheId && resolveAction.has(handle)
-        ? await features.$resolveCodeAction(handle, action.cacheId, none) : {};
-      if (!current()) return;
-      const edit = resolved.edit ?? action.edit;
-      const command = resolved.command ?? action.command;
-      if (edit && !await applyEdits(edit.edits, versions)) throw new Error('Could not apply this code action. Check for changes or unsupported edits.');
-      if (command) await execute(command.id, command.arguments);
-    } finally {
-      for (const [handle, id] of lists) await features.$releaseCodeActions(handle, id);
-    }
+  // What conditions of menus and key bindings can ask about the active editor.
+  let supported, changes = 0;
+  function publish() {
+    const doc = docs.get(active());
+    const key = doc && [changes, doc.path, doc.languageId].join();
+    if (key === supported?.key) return;
+    const previous = supported?.contexts ?? {};
+    const actions = doc ? providers(registries.codeAction, doc) : [];
+    const contexts = {
+      editorHasHoverProvider: !!doc && providers(registries.hover, doc).length > 0,
+      editorHasCodeActionsProvider: actions.length > 0,
+      supportedCodeAction: actions.flatMap(handle => actionKinds.get(handle) ?? []).join(' '),
+    };
+    supported = { key, contexts };
+    const changed = Object.keys(contexts).filter(name => contexts[name] !== (previous[name] ?? (name === 'supportedCodeAction' ? '' : false)));
+    if (!changed.length) return;
+    send({ type: 'editorFeatures', contexts });
+    for (const name of changed) execute('setContext', [name, contexts[name]]).catch(console.warn);
+  }
+  function featuresChanged() {
+    changes++;
+    setTimeout(publish).unref();
+  }
+  const editorFeatures = { invalidate: publish, cancel() {}, unregister: featuresChanged };
+
+  async function definitionPart(doc, uri, pos, token) {
+    const results = await query('definition', providers(registries.definition, doc), uri, pos, token);
+    const word = words.word(doc.languageId, doc.text.split(/\r\n|\n|\r/)[pos.lineNumber - 1], pos.column);
+    const range = word && new Range(pos.lineNumber, word.startColumn, pos.lineNumber, word.endColumn);
+    return definitionHover(results, range, async target => {
+      const { scheme, fsPath } = URI.revive(target);
+      if (scheme !== 'file') return;
+      const open = docs.get(fsPath);
+      if (open) return { text: open.text, language: open.languageId };
+      const language = extname(fsPath) === extname(doc.path) ? doc.languageId : extname(fsPath).slice(1);
+      return { text: (await fromDisk(fsPath)).text, language };
+    }).catch(console.warn);
   }
 
-  let preview;
+  // A hover does not end when Ctrl asks for the definition under the mouse.
+  const previews = new Map();
   function cancelLookup(id) {
-    if (preview && (id == null || preview.id === id)) preview.source.cancel();
+    for (const preview of previews.values()) if (id == null || preview.id === id) preview.source.cancel();
   }
   function invalidateLookup() {
-    if (preview && !preview.current()) preview.source.cancel();
+    for (const preview of previews.values()) if (!preview.current()) preview.source.cancel();
   }
-  async function language({ feature, id, path, version, position, anchor = position, character, debugContext }, debug) {
+  async function language(event, debug) {
+    const { feature, id, path, version, position, anchor = position, character, debugContext } = event;
     if (feature === 'formatOnType') return editorProviders.typed(path, version, position, character);
     const doc = docs.get(path);
     // Capture the selection before activation. An extension may take time to
@@ -207,7 +225,8 @@ export function createLanguage({
     const before = (feature === 'renameSymbol' || autoInsert) && doc ? selections(doc) : undefined;
     const current = () => {
       const next = docs.get(path);
-      return active() === path && next && doc && next.version === version &&
+      // The mouse can be over an editor that is not the active one.
+      return (active() === path || feature === 'hover' && !debugContext) && next && doc && next.version === version &&
         next.model === doc.model && next.languageId === doc.languageId && next.text === doc.text &&
         (!before || sameSelections(before, selections(next)));
     };
@@ -215,8 +234,8 @@ export function createLanguage({
     const lookup = !autoInsert && feature !== 'renameSymbol' && feature !== 'codeAction';
     const source = id != null ? new CancellationTokenSource() : undefined;
     if (source) {
-      preview?.source.cancel();
-      preview = { id, source, current };
+      previews.get(feature)?.source.cancel();
+      previews.set(feature, { id, source, current });
     }
     const token = source?.token ?? none;
     try {
@@ -242,28 +261,37 @@ export function createLanguage({
       if (!lookup) {
         const versions = new Map([...docs].map(([path, d]) => [path, d.version]));
         if (feature === 'renameSymbol') return renameSuggestions.run(handles, uri, pos, current, versions, doc);
-        return codeActions(handles, uri, Range.fromPositions(asPosition(anchor), pos), current, versions);
+        return codeActions.run(event, handles, uri, Selection.fromPositions(asPosition(anchor), pos), doc, current, versions);
       }
       if (feature === 'hover' && source && debugContext) {
         const expressions = providers(registries.evaluatableExpression, doc);
-        preview.handles = expressions;
+        previews.get(feature).handles = expressions;
         const value = await debug.hover(debugContext, path, token, hoverToken =>
           debugExpression(doc, pos, expressions, handle =>
             features.$provideEvaluatableExpression(handle, uri, pos, hoverToken)));
         if (!current() || token.isCancellationRequested) return;
         if (value) {
           reply.markdown = value.markdown;
-          reply.range = asRange(value.range);
+          reply.hovers = [hoverPart([{ value: value.markdown }], value.range)];
           reply.debugContext = debugContext;
           return;
         }
       }
-      const results = await query(feature, handles, uri, pos, token);
-      if (!current() || token.isCancellationRequested) return;
       if (feature === 'hover') {
         const link = background.documentLinks.hover(path, pos);
-        reply.markdown = [link, ...results.flatMap(hover => hover.contents.map(c => c.value))].filter(Boolean).join('\n\n---\n\n');
+        const first = link ? [hoverPart([{ value: link.text }], link.range)] : [];
+        const partial = parts => { if (current()) send({ type: 'hoverParts', id, hovers: [...first, ...parts] }); };
+        const [definition, parts] = await Promise.all([
+          event.definition && definitionPart(doc, uri, pos, token),
+          hovers.provide(id, handles, uri, pos, token, partial),
+        ]);
+        if (!current() || token.isCancellationRequested) return hovers.release({ id });
+        if (definition) first.push(definition);
+        reply.hovers = [...first, ...parts];
+        reply.markdown = reply.hovers.flatMap(hover => hover.contents.map(text => text.value)).join('\n\n---\n\n');
       } else {
+        const results = await query(feature, handles, uri, pos, token);
+        if (!current() || token.isCancellationRequested) return;
         const unique = new Map();
         for (const { uri, range, targetSelectionRange } of results) {
           if (uri.scheme !== 'file') continue;
@@ -276,11 +304,14 @@ export function createLanguage({
         reply.links = [...unique.values()];
       }
     } finally {
-      if (source === preview?.source) preview = undefined;
+      if (source && source === previews.get(feature)?.source) previews.delete(feature);
       source?.dispose();
       if (lookup && (id != null || current())) send(reply);
     }
   }
   const { linkedEditing } = editorProviders;
-  return { services, unregister, hierarchies, renameSuggestions, linkedEditing, language, cancelLookup, invalidateLookup, api, runApi, actionProviders, apiQueries };
+  return {
+    services, unregister, hierarchies, renameSuggestions, linkedEditing, language, cancelLookup, invalidateLookup, api, runApi,
+    actionProviders, apiQueries, hovers, codeActions, editorFeatures,
+  };
 }

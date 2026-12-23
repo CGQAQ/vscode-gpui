@@ -25,16 +25,23 @@ function nativeLabel(label) {
   return text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').toWellFormed();
 }
 
-function nativeItems(hints, positions) {
+function nativeItems(hints, positions, { longest = 0, padding = false } = {}) {
   const items = [];
+  let line, length;
   for (const hint of hints) {
     if (items.length === maxHints) break;
     const { lineNumber, column } = hint.position;
     try {
       positions.offset(lineNumber, column);
     } catch { continue; } // Never split a UTF-16 surrogate in the native editor.
-    const label = nativeLabel(hint.label);
+    let label = nativeLabel(hint.label);
     if (!label.trim()) continue;
+    if (line !== lineNumber) [line, length] = [lineNumber, 0];
+    // The limit is for all hints of a line together.
+    if (longest && length > longest) continue;
+    length += label.length;
+    if (longest && length > longest) label = label.slice(0, longest - length).toWellFormed() + '…';
+    if (padding) label = '\u200a' + label + '\u200a';
     const item = { position: { line: lineNumber - 1, character: column - 1 }, label };
     if (hint.kind === InlayHintKind.Type || hint.kind === InlayHintKind.Parameter) item.kind = hint.kind;
     if (typeof hint.paddingLeft === 'boolean') item.paddingLeft = hint.paddingLeft;
@@ -123,7 +130,12 @@ export function createInlayHints({ ext, docs, activate, providers, send, configu
         paused ? inlineProvider(doc, range, positions, frame, token) : [],
       ]);
       if (!token.isCancellationRequested) {
-        const items = nativeItems(hints, positions);
+        const settings = documentSettings(configuration, doc);
+        const longest = settings.getValue('editor.inlayHints.maximumLength');
+        const items = nativeItems(hints, positions, {
+          longest: Number.isFinite(longest) ? Math.max(0, Math.trunc(longest)) : 43,
+          padding: settings.getValue('editor.inlayHints.padding') === true,
+        });
         if (inline.length) {
           const values = nativeItems(inline, positions);
           if (items.length + values.length > maxHints) items.length = maxHints - values.length;

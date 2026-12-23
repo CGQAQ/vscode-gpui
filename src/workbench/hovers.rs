@@ -1,0 +1,1047 @@
+//! Hovers of the text editors: what shows them, what keeps them there, and
+//! what they say. The view draws the one that is visible.
+use super::*;
+use completions::layout::Frame;
+use gpui::{App, Modifiers, MouseMoveEvent, Pixels, Point, ScrollHandle};
+use gpui_kit::component::{
+    input::{InputHitArea, Rope, RopeExt},
+    text::TextViewState,
+};
+use host::{Commands, Hover, HoverText, Problem};
+use std::{cell::Cell, ops::Range, rc::Rc};
+
+pub(super) mod keys;
+pub(super) mod rules;
+use rules::Way;
+
+/// The editor does not color longer lines.
+const LONG_LINE: usize = 10_000;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Enabled {
+    On,
+    Off,
+    /// Only while the key is down that does not add cursors.
+    Modifier,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Options {
+    enabled: Enabled,
+    /// Ctrl or Cmd adds cursors, so that Alt shows hovers.
+    swapped: bool,
+    delay: Duration,
+    hiding: Duration,
+    sticky: bool,
+    pub above: bool,
+}
+
+impl Options {
+    fn shows(&self, held: &Modifiers) -> bool {
+        match self.enabled {
+            Enabled::On => true,
+            Enabled::Off => false,
+            Enabled::Modifier if self.swapped => held.alt,
+            Enabled::Modifier => held.control || held.platform,
+        }
+    }
+}
+
+impl settings::Settings {
+    pub(super) fn hovering(&self, path: Option<&Path>, language: &str) -> Options {
+        let get = |key| self.at(path, key, language);
+        let time = |key, most| {
+            let time = get(key).as_f64().unwrap_or(300.).clamp(0., most);
+            Duration::from_millis(time as u64)
+        };
+        Options {
+            enabled: match get("editor.hover.enabled") {
+                Value::Bool(false) => Enabled::Off,
+                Value::String(value) if value == "off" => Enabled::Off,
+                Value::String(value) if value == "onKeyboardModifier" => Enabled::Modifier,
+                _ => Enabled::On,
+            },
+            swapped: self.adds_with_secondary(path, language),
+            delay: time("editor.hover.delay", 10_000.),
+            hiding: time("editor.hover.hidingDelay", 600_000.),
+            sticky: get("editor.hover.sticky") != false,
+            above: get("editor.hover.above") != false,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Source {
+    Mouse(Point<Pixels>),
+    Keyboard,
+}
+
+/// How a hover starts, and what it does then.
+#[derive(Clone, Copy)]
+struct Want {
+    source: Source,
+    focus: bool,
+    /// An empty answer leaves the visible hover as it is.
+    insist: bool,
+    /// Whether to show where the text is defined, too.
+    definition: bool,
+}
+
+impl Want {
+    fn mouse(at: Point<Pixels>, insist: bool) -> Self {
+        Self {
+            source: Source::Mouse(at),
+            focus: false,
+            insist,
+            definition: false,
+        }
+    }
+}
+
+/// Where the mouse is in an editor.
+#[derive(Clone)]
+struct Mouse {
+    editor: Entity<EditorState>,
+    at: Point<Pixels>,
+    held: Modifiers,
+}
+
+/// What to do some time after a question.
+type Step = fn(&mut Workbench, u64, &mut Context<Workbench>);
+
+/// A question to the extensions. It stays after the answer, so that the same
+/// place is not asked about again.
+struct Ask {
+    id: u64,
+    editor: Entity<EditorState>,
+    anchor: Range<usize>,
+    want: Want,
+    debug: bool,
+    version: u64,
+    scroll: Point<Pixels>,
+    /// It is too early to show anything.
+    waits: bool,
+    slow: bool,
+    done: bool,
+    hovers: Vec<Hover>,
+    _timer: Option<Task<()>>,
+}
+
+/// Whether there is a fix for the first problem of a hover.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) enum Fixes {
+    #[default]
+    Asked,
+    /// The answer takes some time.
+    Slow,
+    None,
+    Some,
+}
+
+pub(super) enum Says {
+    Problem(Box<Problem>),
+    Texts {
+        hover: Hover,
+        texts: Vec<(Entity<TextViewState>, Commands)>,
+    },
+    Loading,
+}
+
+pub(super) struct Part {
+    pub range: Range<usize>,
+    pub says: Says,
+}
+
+/// The hover on the screen.
+pub(super) struct Card {
+    id: u64,
+    pub editor: Entity<EditorState>,
+    pub anchor: Range<usize>,
+    pub parts: Vec<Part>,
+    pub fixes: Fixes,
+    keyboard: bool,
+    complete: bool,
+    debug: bool,
+    way: Way,
+    version: u64,
+    place: Point<Pixels>,
+    pub scroll: ScrollHandle,
+    pub frame: Rc<Cell<Option<Frame>>>,
+}
+
+impl Card {
+    /// Where the text starts that the hover is about.
+    pub fn first(&self, line: usize) -> usize {
+        let starts = self.parts.iter().map(|part| part.range.start);
+        starts.fold(self.anchor.start, usize::min).max(line)
+    }
+
+    pub fn problem(&self) -> Option<&Problem> {
+        self.parts.iter().find_map(|part| match &part.says {
+            Says::Problem(problem) => Some(&**problem),
+            _ => None,
+        })
+    }
+
+    /// What the text says that an extension can change, and how to ask.
+    fn adjustable(&self, index: Option<usize>, more: bool) -> Option<u64> {
+        let can = |hover: &Hover| if more { hover.more } else { hover.less };
+        let texts = self.parts.iter().filter_map(|part| match &part.says {
+            Says::Texts { hover, .. } => Some(hover),
+            _ => None,
+        });
+        let mut texts = texts.skip(index.unwrap_or(0));
+        let found = match index {
+            Some(_) => texts.next().filter(|hover| can(hover)),
+            None => texts.find(|hover| can(hover)),
+        };
+        found?.key
+    }
+}
+
+pub(super) struct Hovers {
+    pub card: Option<Card>,
+    pub focus: FocusHandle,
+    asked: Option<Ask>,
+    mouse: Option<Mouse>,
+    /// The mouse left the text of the hover a moment ago.
+    hiding: Option<Task<()>>,
+    /// A button went down outside of the hover.
+    pressed: bool,
+    /// Counts commands that need the hover to stay when their key hides it.
+    kept: u64,
+    /// The next frame gives the hover the keyboard.
+    wants_focus: bool,
+    fixing: u64,
+    fix_timer: Option<Task<()>>,
+}
+
+impl Hovers {
+    pub fn new(cx: &mut App) -> Self {
+        Self {
+            card: None,
+            focus: cx.focus_handle(),
+            asked: None,
+            mouse: None,
+            hiding: None,
+            pressed: false,
+            kept: 0,
+            wants_focus: false,
+            fixing: 0,
+            fix_timer: None,
+        }
+    }
+
+    pub fn has_keyboard(&self, w: &Window, cx: &App) -> bool {
+        self.card.is_some() && self.focus.contains_focused(w, cx)
+    }
+
+    /// The text that the hover is about, to mark it.
+    pub fn marked(&self, editor: &Entity<EditorState>) -> Option<Range<usize>> {
+        let card = self.card.as_ref().filter(|card| card.editor == *editor)?;
+        let ranges = card.parts.iter().map(|part| &part.range);
+        ranges.fold(None, |all: Option<Range<usize>>, range| {
+            Some(all.map_or(range.clone(), |all| {
+                all.start.min(range.start)..all.end.max(range.end)
+            }))
+        })
+    }
+
+    fn covers(&self, at: Point<Pixels>) -> bool {
+        let frame = self.card.as_ref().and_then(|card| card.frame.get());
+        frame.is_some_and(|frame| rules::distance(pair(at), frame) == 0.)
+    }
+}
+
+fn pair(at: Point<Pixels>) -> (f32, f32) {
+    (at.x.into(), at.y.into())
+}
+
+/// The letter under the mouse, or the end of the line close to it.
+fn letter_at(editor: &EditorState, at: Point<Pixels>) -> Option<Range<usize>> {
+    let hit = editor.hit_test(at).filter(|hit| !hit.spacer)?;
+    let InputHitArea::Text { offset, .. } = hit.area else {
+        return None;
+    };
+    // The nearest place for a cursor is at one side of the letter.
+    let text = editor.text();
+    let row = text.offset_to_point(offset).row;
+    let line = text.slice_line(row).to_string();
+    let start = text.line_start_offset(row);
+    let column = (offset - start).min(line.len());
+    let before = line[..column].chars().next_back();
+    let after = line[column..].chars().next();
+    let letters = [
+        before.map(|c| offset - c.len_utf8()..offset),
+        after.map(|c| offset..offset + c.len_utf8()),
+    ];
+    let under = letters.into_iter().flatten().find(|range| {
+        let bounds = editor.range_to_bounds(range);
+        bounds.is_some_and(|bounds| bounds.contains(&at))
+    });
+    if under.is_some() || after.is_some() {
+        return under;
+    }
+    let end = editor.range_to_bounds(&(offset..offset))?;
+    let height = editor.line_height()?;
+    let near = at.x >= end.left() && at.x - end.left() < height / 5.;
+    (near && (end.top()..end.top() + height).contains(&at.y)).then_some(offset..offset)
+}
+
+/// The problems that a place is part of, the worst first.
+fn problems_at<'a>(
+    problems: impl Iterator<Item = &'a Problem>,
+    version: u64,
+    text: &Rope,
+    anchor: &Range<usize>,
+) -> Vec<Part> {
+    let line = text.offset_to_point(anchor.start).row;
+    let mut parts: Vec<_> = problems
+        .filter(|problem| (problem.line..=problem.end_line).contains(&line))
+        .filter_map(|problem| Some((problem, problem.bytes(version, text)?)))
+        .filter(|(_, range)| covers(range, anchor))
+        .map(|(problem, range)| Part {
+            range,
+            says: Says::Problem(Box::new(problem.clone())),
+        })
+        .collect();
+    let weight = |part: &Part| match &part.says {
+        Says::Problem(problem) => match problem.severity.as_str() {
+            "error" => 0,
+            "warn" => 1,
+            "info" => 2,
+            _ => 3,
+        },
+        _ => 4,
+    };
+    parts.sort_by_key(weight);
+    parts
+}
+
+fn covers(range: &Range<usize>, anchor: &Range<usize>) -> bool {
+    range.start <= anchor.start && range.end >= anchor.end
+}
+
+fn bytes(range: &lsp_types::Range, text: &Rope) -> Range<usize> {
+    let at = |p: lsp_types::Position| {
+        let (line, character) = (p.line as usize, p.character as usize);
+        Pos { line, character }.byte(text)
+    };
+    let (start, end) = (at(range.start), at(range.end));
+    start..end.max(start)
+}
+
+fn texts_of(hover: Hover, cx: &mut App) -> Says {
+    let view = |text: &HoverText, cx: &mut App| {
+        let state = cx.new(|cx| TextViewState::markdown(&text.value, cx));
+        (state, text.commands.clone())
+    };
+    let texts = hover.contents.iter().map(|text| view(text, cx)).collect();
+    Says::Texts { hover, texts }
+}
+
+impl Workbench {
+    /// The tab with an editor, and the file that it shows.
+    fn hovered(&self, editor: &Entity<EditorState>) -> Option<(usize, &Document)> {
+        let ix = (self.tabs.iter()).position(|tab| tab.editor() == Some(editor))?;
+        let doc = self.tabs[self.model_index(ix)?].doc()?;
+        doc.path.is_some().then_some((ix, doc))
+    }
+
+    pub(super) fn hover_options(&self, editor: &Entity<EditorState>) -> Option<Options> {
+        let (_, doc) = self.hovered(editor)?;
+        Some(self.settings.hovering(doc.path.as_deref(), doc.language()))
+    }
+
+    /// The mouse moved, over this editor or elsewhere.
+    pub(super) fn hover_mouse(
+        &mut self,
+        editor: &Entity<EditorState>,
+        over: bool,
+        event: &MouseMoveEvent,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let hovers = &self.hovers;
+        let mine = |other: &Entity<EditorState>| other == editor;
+        let on_card = hovers.card.as_ref().is_some_and(|card| mine(&card.editor))
+            && hovers.covers(event.position);
+        let known = hovers.mouse.as_ref().map(|mouse| mouse.editor.clone());
+        if !over && !on_card {
+            if known.as_ref().is_some_and(mine) {
+                self.hovers.mouse = None;
+                self.hide_hover(cx);
+            }
+            return;
+        }
+        if known.is_some_and(|known| known != *editor) {
+            self.hide_hover(cx);
+        }
+        if self.hovers.pressed && event.pressed_button.is_none() {
+            self.hovers.pressed = false;
+        }
+        if self.hovers.pressed && !on_card {
+            // The hover would cover what the mouse selects.
+            self.hovers.mouse = None;
+            return self.hide_hover(cx);
+        }
+        self.hovers.mouse = Some(Mouse {
+            editor: editor.clone(),
+            at: event.position,
+            held: event.modifiers,
+        });
+        let Some(options) = self.hover_options(editor) else {
+            return;
+        };
+        let Some(card) = &self.hovers.card else {
+            return self.follow_mouse(cx);
+        };
+        if self.hovers.has_keyboard(w, cx) || options.sticky && (card.keyboard || on_card) {
+            self.hovers.hiding = None;
+        } else if !options.sticky || options.hiding.is_zero() {
+            self.follow_mouse(cx);
+        } else if self.hovers.hiding.is_none() {
+            self.hovers.hiding = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(options.hiding).await;
+                let _ = this.update(cx, |app, cx| {
+                    app.hovers.hiding = None;
+                    app.follow_mouse(cx);
+                });
+            }));
+        }
+    }
+
+    pub(super) fn hover_pressed(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+        if !self.hovers.covers(at) {
+            self.hovers.pressed = true;
+            self.hide_hover(cx);
+        }
+    }
+
+    pub(super) fn hover_modifiers(&mut self, held: Modifiers, cx: &mut Context<Self>) {
+        let Some(mouse) = &mut self.hovers.mouse else {
+            return;
+        };
+        let more = held != mouse.held;
+        mouse.held = held;
+        let editor = mouse.editor.clone();
+        let options = self.hover_options(&editor);
+        if options.is_some_and(|options| {
+            more && options.enabled == Enabled::Modifier && options.shows(&held)
+        }) && self.hovers.card.is_none()
+        {
+            self.follow_mouse(cx);
+        }
+    }
+
+    /// Shows, keeps or hides a hover for the last place of the mouse.
+    fn follow_mouse(&mut self, cx: &mut Context<Self>) {
+        let Some(mouse) = self.hovers.mouse.clone() else {
+            return;
+        };
+        let Some(options) = self.hover_options(&mouse.editor) else {
+            return self.hide_hover(cx);
+        };
+        if !options.shows(&mouse.held) {
+            return self.hide_hover(cx);
+        }
+        let anchor = match self.hovers.covers(mouse.at) {
+            true => None,
+            false => letter_at(mouse.editor.read(cx), mouse.at),
+        };
+        let want = Want::mouse(mouse.at, false);
+        let Some(card) = &mut self.hovers.card else {
+            match anchor {
+                Some(anchor) => self.ask_hover(mouse.editor, anchor, want, cx),
+                None => self.hide_hover(cx),
+            }
+            return;
+        };
+        let frame = card.frame.get();
+        if options.sticky && frame.is_some_and(|frame| card.way.closer(pair(mouse.at), frame)) {
+            // What is under the mouse can replace the hover, but not hide it.
+            if let Some(anchor) = anchor {
+                self.ask_hover(mouse.editor, anchor, Want::mouse(mouse.at, true), cx);
+            }
+            return;
+        }
+        let Some(anchor) = anchor else {
+            return self.hide_hover(cx);
+        };
+        self.move_hover(mouse.editor, anchor, want, cx);
+    }
+
+    /// Keeps what a visible hover says about another place too.
+    fn move_hover(
+        &mut self,
+        editor: Entity<EditorState>,
+        anchor: Range<usize>,
+        want: Want,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(card) = &mut self.hovers.card {
+            if card.anchor == anchor && card.editor == editor {
+                return;
+            }
+            let text = editor.read(cx).text();
+            let line = |at| text.offset_to_point(at).row;
+            let near = card.editor == editor && line(card.anchor.start) == line(anchor.start);
+            card.parts.retain(|part| {
+                near && !matches!(part.says, Says::Loading) && covers(&part.range, &anchor)
+            });
+            if card.parts.is_empty() {
+                self.close_hover(cx);
+            }
+            cx.notify();
+        }
+        self.ask_hover(editor, anchor, want, cx);
+    }
+
+    fn ask_hover(
+        &mut self,
+        editor: Entity<EditorState>,
+        anchor: Range<usize>,
+        want: Want,
+        cx: &mut Context<Self>,
+    ) {
+        let asked = self.hovers.asked.as_ref();
+        if asked.is_some_and(|ask| ask.anchor == anchor && ask.editor == editor) {
+            return;
+        }
+        self.drop_ask();
+        let Some((_, doc)) = self.hovered(&editor) else {
+            return;
+        };
+        let version = doc.version;
+        let options = self.settings.hovering(doc.path.as_deref(), doc.language());
+        let id = self.language.next_id();
+        let timer = matches!(want.source, Source::Mouse(_)).then(|| {
+            cx.spawn(async move |this, cx| {
+                let half = options.delay / 2;
+                let steps: [(Duration, Step); 3] = [
+                    (half, Self::send_ask),
+                    (options.delay - half, Self::show_answer),
+                    (options.delay * 2, |app, id, cx| {
+                        let ask = app.hovers.asked.as_mut().filter(|ask| ask.id == id);
+                        if let Some(ask) = ask.filter(|ask| !ask.done) {
+                            ask.slow = true;
+                            app.show_answer(id, cx);
+                        }
+                    }),
+                ];
+                for (time, step) in steps {
+                    cx.background_executor().timer(time).await;
+                    if this.update(cx, |app, cx| step(app, id, cx)).is_err() {
+                        break;
+                    }
+                }
+            })
+        });
+        let scroll = editor.read(cx).scroll_offset();
+        let at_once = timer.is_none();
+        self.hovers.asked = Some(Ask {
+            id,
+            editor,
+            anchor,
+            want,
+            debug: false,
+            version,
+            scroll,
+            waits: true,
+            slow: false,
+            done: false,
+            hovers: vec![],
+            _timer: timer,
+        });
+        if at_once {
+            self.send_ask(id, cx);
+            self.show_answer(id, cx);
+        }
+    }
+
+    fn send_ask(&mut self, id: u64, cx: &mut Context<Self>) {
+        let Some(ask) = self.hovers.asked.as_ref().filter(|ask| ask.id == id) else {
+            return;
+        };
+        let found = self.hovered(&ask.editor);
+        let Some((path, version)) =
+            found.and_then(|(_, doc)| Some((doc.path.as_ref()?, doc.version)))
+        else {
+            return self.hide_hover(cx);
+        };
+        let context = match self.active_path() == Some(path.as_path()) {
+            true => self.debug.local_frame_context(path),
+            false => None,
+        };
+        let position = Pos::at(ask.editor.read(cx).text(), ask.anchor.start);
+        self.send(json!({
+            "type":"language", "feature":"hover", "id":id, "path":path, "version":version,
+            "position":position, "debugContext":context, "definition":ask.want.definition,
+        }));
+        let (debug, done) = (context.is_some(), self.host.is_none());
+        if let Some(ask) = &mut self.hovers.asked {
+            (ask.debug, ask.done) = (debug, done);
+        }
+    }
+
+    pub(super) fn hover_answer(
+        &mut self,
+        id: u64,
+        hovers: Vec<Hover>,
+        done: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(ask) = self.hovers.asked.as_mut().filter(|ask| ask.id == id) else {
+            if done && hovers.iter().any(|hover| hover.key.is_some()) {
+                self.send(json!({"type":"releaseHovers","id":id}));
+            }
+            return;
+        };
+        ask.hovers = hovers;
+        ask.done = done;
+        if !ask.waits {
+            self.show_answer(id, cx);
+        }
+    }
+
+    /// Makes a hover of what is known so far.
+    fn show_answer(&mut self, id: u64, cx: &mut Context<Self>) {
+        let Some(ask) = self.hovers.asked.as_mut().filter(|ask| ask.id == id) else {
+            return;
+        };
+        ask.waits = false;
+        let (editor, anchor) = (ask.editor.clone(), ask.anchor.clone());
+        let (version, done, slow) = (ask.version, ask.done, ask.slow);
+        let hovers = ask.hovers.clone();
+        let Some((_, doc)) = self.hovered(&editor).filter(|(_, d)| d.version == version) else {
+            return self.hide_hover(cx);
+        };
+        let text = editor.read(cx).text().clone();
+        let mine = |problem: &&Problem| Some(&problem.path) == doc.path.as_ref();
+        let known = self.problems.iter().chain(&self.quiet_problems);
+        let mut parts = problems_at(known.filter(mine), version, &text, &anchor);
+        if let Some(hover) = self.long_line(doc, &text, &anchor) {
+            parts.push(Part {
+                range: anchor.clone(),
+                says: texts_of(hover, cx),
+            });
+        }
+        for hover in hovers {
+            let range = hover.range.as_ref().map(|range| bytes(range, &text));
+            parts.push(Part {
+                range: range.unwrap_or_else(|| anchor.clone()),
+                says: texts_of(hover, cx),
+            });
+        }
+        if slow && !done {
+            parts.push(Part {
+                range: anchor.clone(),
+                says: Says::Loading,
+            });
+        }
+        let Some(ask) = &self.hovers.asked else {
+            return;
+        };
+        if let Some(card) = &self.hovers.card
+            && card.complete
+            && (!done || parts.is_empty() && ask.want.insist)
+        {
+            return;
+        }
+        if parts.is_empty() {
+            return self.close_hover(cx);
+        }
+        let start = match ask.want.source {
+            Source::Mouse(at) => Some(pair(at)),
+            Source::Keyboard => None,
+        };
+        let focus = ask.want.focus;
+        let mut card = Card {
+            id,
+            editor,
+            anchor,
+            parts,
+            fixes: Fixes::Asked,
+            keyboard: ask.want.source == Source::Keyboard,
+            complete: done,
+            debug: ask.debug,
+            way: Way::from(start),
+            version,
+            place: ask.scroll,
+            scroll: ScrollHandle::new(),
+            frame: Default::default(),
+        };
+        let old = self.hovers.card.take();
+        if let Some(old) = old {
+            if old.problem() == card.problem() {
+                card.fixes = old.fixes;
+            }
+            if old.id == id {
+                (card.way, card.scroll, card.frame) = (old.way, old.scroll, old.frame);
+            } else {
+                self.release_hovers(old.id);
+            }
+        }
+        self.hovers.card = Some(card);
+        self.find_fixes(cx);
+        self.hovers.wants_focus |= focus;
+        cx.notify();
+    }
+
+    /// Tells why a very long line has no colors.
+    fn long_line(&self, doc: &Document, text: &Rope, anchor: &Range<usize>) -> Option<Hover> {
+        let key = "editor.hover.showLongLineWarning";
+        let row = text.offset_to_point(anchor.start).row;
+        let long = text.slice_line(row).len() > LONG_LINE;
+        let wanted = || self.settings.at(doc.path.as_deref(), key, doc.language()) != false;
+        (long && wanted()).then(|| Hover {
+            contents: vec![HoverText {
+                value: format!(
+                    "Tokenization is skipped for long lines for performance reasons. \
+                     [Don't Show Again](command:{})",
+                    keys::NO_WARNING
+                ),
+                commands: Commands::Some(vec![keys::NO_WARNING.into()]),
+            }],
+            ..Default::default()
+        })
+    }
+
+    fn release_hovers(&self, id: u64) {
+        self.send(json!({"type":"releaseHovers","id":id}));
+    }
+
+    fn drop_ask(&mut self) {
+        let Some(ask) = self.hovers.asked.take() else {
+            return;
+        };
+        if !ask.done {
+            self.send(json!({"type":"cancelLookup","id":ask.id}));
+        } else if self
+            .hovers
+            .card
+            .as_ref()
+            .is_none_or(|card| card.id != ask.id)
+        {
+            self.release_hovers(ask.id);
+        }
+    }
+
+    fn close_hover(&mut self, cx: &mut Context<Self>) {
+        if let Some(card) = self.hovers.card.take() {
+            if self
+                .hovers
+                .asked
+                .as_ref()
+                .is_none_or(|ask| ask.id != card.id)
+            {
+                self.release_hovers(card.id);
+            }
+            self.hovers.fix_timer = None;
+            cx.notify();
+        }
+    }
+
+    pub(super) fn hide_hover(&mut self, cx: &mut Context<Self>) {
+        self.hovers.hiding = None;
+        self.close_hover(cx);
+        self.drop_ask();
+    }
+
+    pub(super) fn clear_debug_hover(&mut self, cx: &mut Context<Self>) {
+        let hovers = &self.hovers;
+        if hovers.card.as_ref().is_some_and(|card| card.debug)
+            || hovers.asked.as_ref().is_some_and(|ask| ask.debug)
+        {
+            self.hide_hover(cx);
+        }
+    }
+
+    /// Hides a hover whose text changed or moved, and gives the keyboard back.
+    pub(super) fn sync_hover(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let hovers = &self.hovers;
+        let card = (hovers.card.as_ref()).map(|card| (&card.editor, card.version, card.place));
+        let ask = (hovers.asked.as_ref()).map(|ask| (&ask.editor, ask.version, ask.scroll));
+        let stale = card.into_iter().chain(ask).any(|(editor, version, place)| {
+            self.hovered(editor).is_none_or(|(ix, doc)| {
+                doc.version != version
+                    || !self.groups.visible(ix)
+                    || editor.read(cx).scroll_offset() != place
+            })
+        });
+        if stale {
+            self.hide_hover(cx);
+        }
+        let wanted = std::mem::take(&mut self.hovers.wants_focus);
+        if self.hovers.card.is_some() {
+            if wanted {
+                w.focus(&self.hovers.focus, cx);
+            }
+        } else if self.hovers.focus.contains_focused(w, cx) {
+            self.focus_editor(w, cx);
+        }
+    }
+
+    /// Shows a hover at the cursor, or moves the keyboard to the visible one.
+    pub(super) fn show_hover(&mut self, args: &Value, definition: bool, cx: &mut Context<Self>) {
+        let focus = match &args["focus"] {
+            Value::Bool(true) => "autoFocusImmediately",
+            Value::String(value) => value.as_str(),
+            _ => "focusIfVisible",
+        };
+        self.hovers.kept += 1;
+        if self.hovers.card.is_none() || definition {
+            self.hide_hover(cx);
+        } else if focus != "noAutoFocus" {
+            self.hovers.wants_focus = true;
+            return cx.notify();
+        }
+        let editor = self.tabs.get(self.active).and_then(Tab::editor).cloned();
+        let Some(editor) = editor.filter(|editor| self.hovered(editor).is_some()) else {
+            return self.message("info", "Open a saved document first.", cx);
+        };
+        let cursor = editor.read(cx).cursor();
+        self.hovers.mouse = None;
+        self.hovers.hiding = None;
+        let want = Want {
+            source: Source::Keyboard,
+            focus: definition || focus == "autoFocusImmediately",
+            insist: false,
+            definition,
+        };
+        self.move_hover(editor, cursor..cursor, want, cx);
+    }
+
+    /// Asks an extension for more or less of a text.
+    pub(super) fn adjust_hover(&mut self, key: u64, more: bool) {
+        let delta = if more { 1 } else { -1 };
+        self.send(json!({"type":"hoverVerbosity","key":key,"delta":delta}));
+    }
+
+    pub(super) fn hover_changed(&mut self, key: u64, hover: Option<Hover>, cx: &mut Context<Self>) {
+        let (Some(hover), Some(card)) = (hover, &mut self.hovers.card) else {
+            return;
+        };
+        let part = card.parts.iter_mut().find(|part| match &part.says {
+            Says::Texts { hover, .. } => hover.key == Some(key),
+            _ => false,
+        });
+        if let Some(part) = part {
+            if let Some(range) = &hover.range {
+                part.range = bytes(range, card.editor.read(cx).text());
+            }
+            part.says = texts_of(hover, cx);
+            cx.notify();
+        }
+    }
+
+    /// Whether the user can change the file of a hover.
+    pub(super) fn hover_writable(&self, editor: &Entity<EditorState>) -> bool {
+        let path = self
+            .hovered(editor)
+            .and_then(|(_, doc)| doc.path.as_deref());
+        path.is_some_and(|path| self.readonly_reason(path).is_none())
+    }
+
+    fn find_fixes(&mut self, cx: &mut Context<Self>) {
+        let Some(card) = &self.hovers.card else {
+            return;
+        };
+        if card.fixes != Fixes::Asked || !self.hover_writable(&card.editor) {
+            return;
+        }
+        let Some((_, doc)) = self.hovered(&card.editor) else {
+            return;
+        };
+        let Some(problem) = card.problem() else {
+            return;
+        };
+        let session = self.hovers.fixing + 1;
+        self.send(json!({
+            "type":"codeActions", "purpose":"hover", "session":session, "path":doc.path,
+            "version":doc.version, "start":start(problem), "end":end(problem),
+        }));
+        self.hovers.fixing = session;
+        self.hovers.fix_timer = Some(cx.spawn(async move |this, cx| {
+            let time = Duration::from_millis(200);
+            cx.background_executor().timer(time).await;
+            let _ = this.update(cx, |app, cx| {
+                let card = app.hovers.card.as_mut();
+                if let Some(card) = card.filter(|card| card.fixes == Fixes::Asked) {
+                    card.fixes = Fixes::Slow;
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
+    pub(super) fn fixes_found(&mut self, found: &host::CodeActions, cx: &mut Context<Self>) {
+        if found.session == self.hovers.fixing
+            && let Some(card) = &mut self.hovers.card
+        {
+            card.fixes = match found.count {
+                0 => Fixes::None,
+                _ => Fixes::Some,
+            };
+            self.hovers.fix_timer = None;
+            cx.notify();
+        }
+    }
+
+    /// Lets the user choose a fix for the first problem of the hover.
+    pub(super) fn fix_hovered(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(card) = &self.hovers.card else {
+            return;
+        };
+        let (Some((_, doc)), Some(problem)) = (self.hovered(&card.editor), card.problem()) else {
+            return;
+        };
+        let event = json!({
+            "type":"language", "feature":"codeAction", "command":"hover", "path":doc.path,
+            "version":doc.version, "anchor":start(problem), "position":end(problem),
+        });
+        // The host asks the active editor.
+        let index = self.hovered(&card.editor).map(|(ix, _)| ix);
+        if let Some(ix) = index.filter(|&ix| ix != self.active) {
+            self.activate(ix, w, cx);
+        }
+        self.send(event);
+        self.hide_hover(cx);
+    }
+
+    /// Shows the first problem of the hover in the list of all problems.
+    pub(super) fn view_hovered(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let problem = self.hovers.card.as_ref().and_then(Card::problem).cloned();
+        self.hide_hover(cx);
+        if let Some(problem) = problem {
+            self.show_problem(&problem, w, cx);
+        }
+    }
+
+    /// Follows a link in a hover.
+    pub(super) fn follow_hover(
+        &mut self,
+        link: &str,
+        allowed: &Commands,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some((id, args)) = rules::command(link, allowed) {
+            self.send(json!({"type":"command","id":id,"args":args}));
+        } else if let Some((path, place)) = document_links::local_target(link) {
+            let (start, end) = place.unwrap_or_default();
+            self.go_to_target(&language::Target { path, start, end }, w, cx);
+        } else if let Some(page) = rules::page(link) {
+            cx.open_url(&page);
+        }
+    }
+
+    pub(super) fn show_related(
+        &mut self,
+        path: PathBuf,
+        start: Pos,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.hide_hover(cx);
+        let end = start;
+        self.go_to_target(&language::Target { path, start, end }, w, cx);
+    }
+}
+
+fn start(problem: &Problem) -> Pos {
+    Pos {
+        line: problem.line,
+        character: problem.character,
+    }
+}
+
+fn end(problem: &Problem) -> Pos {
+    Pos {
+        line: problem.end_line,
+        character: problem.end_character,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ranges_after_an_emoji_keep_their_text() {
+        let lookup: host::Lookup = serde_json::from_value(json!({
+            "feature":"hover", "version":1, "path":"/tmp/program", "debugContext":"session:1",
+            "hovers":[{
+                "contents":[{"value":"count = 7","commands":false}, {"value":"b","commands":["c"]}],
+                "range":{"start":{"line":0,"character":3},"end":{"line":0,"character":8}},
+            }],
+        }))
+        .unwrap();
+        assert_eq!(lookup.debug_context.as_deref(), Some("session:1"));
+        let [hover] = lookup.hovers.as_slice() else {
+            panic!("{:?}", lookup.hovers);
+        };
+        assert_eq!(hover.contents[1].commands, Commands::Some(vec!["c".into()]));
+        assert!(!hover.more && !hover.less && hover.key.is_none());
+        let text = Rope::from("😀 count");
+        let range = bytes(hover.range.as_ref().unwrap(), &text);
+        assert_eq!(range, "😀 ".len()..text.len());
+    }
+
+    fn problem(severity: &str, line: usize, from: usize, to: usize) -> Problem {
+        Problem {
+            severity: severity.into(),
+            message: severity.into(),
+            model_version_id: Some(1),
+            line,
+            character: from,
+            end_line: line,
+            end_character: to,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_hover_starts_with_the_worst_problem_under_it() {
+        let text = Rope::from("one two\nthree");
+        let all = [
+            problem("info", 0, 0, 7),
+            problem("error", 0, 4, 7),
+            problem("warn", 0, 0, 3),
+            problem("error", 1, 0, 5),
+        ];
+        let found = |version, anchor: Range<usize>| -> Vec<_> {
+            let parts = problems_at(all.iter(), version, &text, &anchor);
+            let one = |part: Part| match part.says {
+                Says::Problem(problem) => (problem.severity, part.range),
+                _ => unreachable!(),
+            };
+            parts.into_iter().map(one).collect()
+        };
+        let [error, info] = [("error".to_owned(), 4..7), ("info".to_owned(), 0..7)];
+        assert_eq!(found(1, 5..6), [error, info.clone()]);
+        assert_eq!(found(1, 3..4), [info]);
+        assert_eq!(found(1, 9..10), [("error".to_owned(), 8..13)]);
+        // The text has changed since.
+        assert_eq!(found(2, 5..6), []);
+    }
+
+    #[test]
+    fn hovers_can_wait_for_a_key() {
+        let options = |enabled, swapped| Options {
+            enabled,
+            swapped,
+            delay: Duration::ZERO,
+            hiding: Duration::ZERO,
+            sticky: true,
+            above: true,
+        };
+        let none = Modifiers::default();
+        let (alt, control) = (Modifiers::alt(), Modifiers::control());
+        assert!(options(Enabled::On, false).shows(&none));
+        assert!(!options(Enabled::Off, false).shows(&control));
+        let shows = |swapped, held| options(Enabled::Modifier, swapped).shows(held);
+        assert!(!shows(false, &none) && !shows(false, &alt) && shows(false, &control));
+        assert!(!shows(true, &none) && shows(true, &alt) && !shows(true, &control));
+    }
+}

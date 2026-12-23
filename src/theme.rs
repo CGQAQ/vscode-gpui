@@ -308,6 +308,9 @@ impl ColorTheme {
             theme.colors.ring = rgb(p.accent).into();
             theme.colors.border = rgb(p.border).into();
             theme.colors.muted_foreground = rgb(p.dim).into();
+            theme.colors.link = rgb(p.link).into();
+            theme.colors.link_hover = theme.colors.link;
+            theme.colors.link_active = theme.colors.link;
             theme.mono_font_size = px(13.);
             theme.radius = px(2.);
             theme.focus_ring = false;

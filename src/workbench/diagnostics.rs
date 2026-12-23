@@ -21,6 +21,16 @@ impl Problem {
                 .iter()
                 .any(|tag| self.tags.contains(tag))
     }
+
+    /// The underlined text.
+    pub(super) fn bytes(&self, version: u64, text: &Rope) -> Option<std::ops::Range<usize>> {
+        let all = Shown {
+            unused: true,
+            deprecated: true,
+        };
+        let range = diagnostic(self, version, text, all)?.range;
+        Some(text.position_to_offset(&range.start)..text.position_to_offset(&range.end))
+    }
 }
 
 /// The numbers that VS Code uses for tags.

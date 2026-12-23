@@ -630,20 +630,26 @@ impl Echoes {
     }
 }
 
+/// Other text to mark: what a hover belongs to, and names that change together.
+#[derive(Default)]
+pub(in crate::workbench) struct Marked {
+    pub hovered: Option<Range<usize>>,
+    pub names: Vec<Range<usize>>,
+}
+
 /// Place this in front of the editor, so that it is behind the text.
 pub(in crate::workbench) fn layer(
     state: &Entity<EditorState>,
     letters: Letters,
     style: Style,
     echoes: &Echoes,
-    names: &[Range<usize>],
+    marked: Marked,
 ) -> impl IntoElement + use<> {
     let (editor, state) = (state.clone(), state.clone());
     let (update, echoes) = (echoes.clone(), echoes.clone());
-    let names = names.to_vec();
     canvas(
         move |_, _, cx| update.sync(&editor, style.echo, cx),
-        move |_, _, w, cx| paint(&state, &letters, style, &echoes, &names, w, cx),
+        move |_, _, w, cx| paint(&state, &letters, style, &echoes, &marked, w, cx),
     )
     .absolute()
     .inset_0()
@@ -655,14 +661,13 @@ fn paint(
     letters: &Letters,
     style: Style,
     echoes: &Echoes,
-    names: &[Range<usize>],
+    Marked { hovered, names }: &Marked,
     w: &mut Window,
     cx: &App,
 ) {
     let editor = state.read(cx);
     let find = editor.search_session();
     let selections = editor.selections();
-    let hovered = editor.hover_popover().map(|hover| &hover.symbol_range);
     let is_empty = selections.iter().all(|(range, _)| range.is_empty());
     if is_empty && !find.is_active() && hovered.is_none() && names.is_empty() {
         return;
@@ -690,7 +695,7 @@ fn paint(
             };
             rows.paint_all(found.iter(), look, w);
         }
-        rows.paint_all(hovered.into_iter(), |_| Look::Plain(colors.hover), w);
+        rows.paint_all(hovered.iter(), |_| Look::Plain(colors.hover), w);
         let selected = selections.iter().map(|(range, _)| range);
         let look = |_: &Range<usize>| match rounded {
             true => Look::Round(colors.selection),

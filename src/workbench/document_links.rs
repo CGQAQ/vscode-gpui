@@ -329,7 +329,7 @@ fn local_ranges(text: &str) -> Vec<Range<usize>> {
         .collect()
 }
 
-fn local_target(raw: &str) -> Option<(PathBuf, Option<(Pos, Pos)>)> {
+pub(super) fn local_target(raw: &str) -> Option<(PathBuf, Option<(Pos, Pos)>)> {
     // The URL parser can normalize extra slashes before we see the path.
     let (scheme, suffix) = raw.split_once(':')?;
     if !scheme.eq_ignore_ascii_case("file")

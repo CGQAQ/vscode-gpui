@@ -27,7 +27,7 @@ pub(super) enum Move {
 
 enum Anchor {
     File(PathBuf),
-    Marker(Problem),
+    Marker(Box<Problem>),
 }
 
 #[derive(Default)]
@@ -59,7 +59,7 @@ impl Tree {
         self.selected = Some(row);
         self.anchor = Some(match *node {
             Row::File { first, .. } => Anchor::File(items[first].path.clone()),
-            Row::Marker { index, .. } => Anchor::Marker(items[index].clone()),
+            Row::Marker { index, .. } => Anchor::Marker(Box::new(items[index].clone())),
         });
     }
 
@@ -93,7 +93,7 @@ impl Tree {
             let mut fallback = row + 1;
             for child in row + 1..=row + count {
                 let current = &items[self.marker(child)?];
-                if current == marker {
+                if current == marker.as_ref() {
                     return Some(child);
                 }
                 if current.line == marker.line
@@ -257,6 +257,7 @@ mod tests {
             message: message.into(),
             source: Some("test".into()),
             model_version_id: Some(5),
+            ..Default::default()
         })
         .collect()
     }

@@ -166,7 +166,8 @@ export function createDocumentLinks({ ext, docs, activate, providers, configurat
     const label = clean(entry.link.tooltip) || 'Follow link';
     const uri = clean(target(entry.link.url)?.toString(true));
     // Show extension text literally, never as a navigable Markdown command.
-    return (label + ' (' + shortcut + ')' + (uri ? ' · ' + uri : '')).replace(/[\\\x60*_[\]()<>!#|]/g, '\\$&');
+    const text = (label + ' (' + shortcut + ')' + (uri ? ' · ' + uri : '')).replace(/[\\\x60*_[\]()<>!#|]/g, '\\$&');
+    return { text, range: entry.link.range };
   }
 
   async function run({ path, session, index, beside }) {

@@ -150,6 +150,28 @@ test('typing settings have the defaults of VS Code', async t => {
   await h.stop();
 });
 
+test('hover, lightbulb and inlay hint settings have the defaults of VS Code', async t => {
+  const expected = {
+    'hover.enabled': 'on', 'hover.delay': 300, 'hover.hidingDelay': 300, 'hover.sticky': true, 'hover.above': true,
+    'hover.showLongLineWarning': true, 'lightbulb.enabled': 'onCode',
+    'inlayHints.maximumLength': 43, 'inlayHints.padding': false,
+  };
+  const p = project(t);
+  mkdirSync(join(p.root, '.vscode'));
+  writeFileSync(join(p.root, '.vscode', 'settings.json'), JSON.stringify({ '[plaintext]': { 'editor.hover.delay': 50 } }));
+  writeFileSync(join(p.dir, 'names.json'), JSON.stringify(Object.keys(expected)));
+  const h = await run(t, p, async context => {
+    const names = require(context.asAbsolutePath('names.json'));
+    const config = v.workspace.getConfiguration('editor');
+    const defaults = Object.fromEntries(names.map(name => [name, config.inspect(name).defaultValue]));
+    const plain = v.workspace.getConfiguration('editor', { languageId: 'plaintext' });
+    const own = names.filter(name => plain.get(name) !== defaults[name]);
+    await v.window.showInformationMessage(JSON.stringify({ defaults, own }));
+  });
+  assert.deepEqual(await h.message(), { defaults: expected, own: ['hover.delay'] });
+  await h.stop();
+});
+
 test('copy and paste settings have the defaults of VS Code', async t => {
   const expected = {
     emptySelectionClipboard: true, multiCursorPaste: 'spread', autoIndentOnPaste: false, autoIndentOnPasteWithinString: true,

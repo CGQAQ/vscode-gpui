@@ -14,8 +14,10 @@ mod guests;
 pub(super) mod guide_layer;
 mod hierarchy_view;
 mod hints;
+mod hover_card;
 mod inline_toolbar;
 pub(super) mod language_status;
+mod lightbulb;
 pub(super) mod lines;
 pub(super) mod menu_bar;
 mod open_editors_view;
@@ -54,8 +56,8 @@ use super::*;
 use crate::workbench::debug::Toolbar;
 use crate::workbench::empty_view::Item;
 use gpui::{
-    Div, FontWeight, MouseButton, MouseMoveEvent, NavigationDirection, Stateful, WindowControlArea,
-    div, px, relative, rgb, uniform_list,
+    Div, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, NavigationDirection, Stateful,
+    WindowControlArea, div, px, relative, rgb, uniform_list,
 };
 use gpui_kit::component::{
     input::{Editor, GutterStyle, Input, Redo, Undo},
@@ -2519,6 +2521,8 @@ impl Render for Workbench {
         self.sync_outline(cx);
         self.sync_timeline(cx);
         self.sync_timeline_context(window);
+        self.sync_hover(window, cx);
+        self.sync_lightbulb(window, cx);
         let size = window.viewport_size();
         self.sync_file_decorations(f32::from(size.height));
         self.clamp_parts(window);
@@ -2574,7 +2578,8 @@ impl Render for Workbench {
             )
             .on_action(cx.listener(Self::pane_action))
             .on_action(cx.listener(Self::explorer_action))
-            .capture_any_mouse_down(cx.listener(|app, _, _, cx| {
+            .capture_any_mouse_down(cx.listener(|app, event: &MouseDownEvent, _, cx| {
+                app.hover_pressed(event.position, cx);
                 app.menu_alt_used();
                 app.note_activity(cx);
             }))
@@ -2609,6 +2614,7 @@ impl Render for Workbench {
             .on_modifiers_changed(
                 cx.listener(|app, event: &gpui::ModifiersChangedEvent, w, cx| {
                     app.menu_modifiers(event.modifiers, w, cx);
+                    app.hover_modifiers(event.modifiers, cx);
                     if !event.modifiers.control {
                         app.finish_editor_switch(w, cx);
                     }
@@ -2797,6 +2803,7 @@ impl Render for Workbench {
                     })
                 },
             )
+            .children(self.hover_overlay(cx))
             .child(self.motion.finish())
     }
 }

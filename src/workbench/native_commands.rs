@@ -144,6 +144,11 @@ mod tests {
                 assert!(editor_walk::handles(id));
                 continue;
             }
+            if *id == code_actions::ANY {
+                // This one names a kind of action with an argument.
+                assert!(code_actions::handles(id));
+                continue;
+            }
             if file_commands::handles(id) {
                 // These can name a file.
                 assert!(COMMANDS.iter().any(|entry| entry.0 == *id), "{id}");

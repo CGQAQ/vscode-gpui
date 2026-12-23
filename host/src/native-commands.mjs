@@ -139,4 +139,10 @@ export const nativeCommands = new Set([
   'selectFirstSuggestion', 'focusSuggestion', 'focusAndAcceptSuggestion', 'toggleSuggestionDetails', 'toggleExplainMode',
   'toggleSuggestionFocus', 'suggestWidgetCopy', 'editor.action.linkedEditing', 'cancelLinkedEditingInput', 'insertBestCompletion', 'insertNextSuggestion', 'insertPrevSuggestion',
   'insertSnippet', 'editor.action.resetSuggestSize',
+  'editor.action.showDefinitionPreviewHover', 'editor.action.hideHover', 'editor.action.scrollUpHover',
+  'editor.action.scrollDownHover', 'editor.action.scrollLeftHover', 'editor.action.scrollRightHover',
+  'editor.action.pageUpHover', 'editor.action.pageDownHover', 'editor.action.goToTopHover',
+  'editor.action.goToBottomHover', 'editor.action.increaseHoverVerbosityLevel',
+  'editor.action.decreaseHoverVerbosityLevel', 'editor.action.codeAction', 'editor.action.refactor',
+  'editor.action.sourceAction', 'editor.action.organizeImports', 'editor.action.autoFix', 'editor.action.fixAll',
 ]);

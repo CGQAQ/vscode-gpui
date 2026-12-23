@@ -113,8 +113,23 @@ test('language-specific inlay settings can hide labels without disabling extensi
   await h.stop();
 });
 
+test('hints of a line stop at the longest length, and can have room around them', async t => {
+  const long = await setup(t, 'many');
+  long.request(1, long.doc, pos(0, 0), pos(0, 4));
+  assert.deepEqual((await long.result(1)).map(item => item.label), ['x'.repeat(43) + '…']);
+  await long.h.stop();
+  const short = await setup(t, sample, { 'editor.inlayHints.maximumLength': 10 });
+  short.request(1);
+  assert.deepEqual((await short.result(1)).map(item => item.label), [': number', 'va…']);
+  await short.h.stop();
+  const padded = await setup(t, sample, { '[javascript]': { 'editor.inlayHints.padding': true } });
+  padded.request(1);
+  assert.deepEqual((await padded.result(1)).map(item => item.label), ['\u200a: number\u200a', '\u200avalue:\u200a']);
+  await padded.h.stop();
+});
+
 test('native inlay hints bound the list and individual label length', async t => {
-  const { h, doc, request, result } = await setup(t, 'many');
+  const { h, doc, request, result } = await setup(t, 'many', { 'editor.inlayHints.maximumLength': 0 });
   request(1, doc, pos(0, 0), pos(0, 4));
   const items = await result(1);
   assert.equal(items.length, 2000);

@@ -111,12 +111,60 @@ pub struct Lookup {
     pub feature: String,
     pub path: PathBuf,
     pub version: u64,
-    pub markdown: Option<String>,
     #[serde(rename = "debugContext")]
     pub debug_context: Option<String>,
-    pub range: Option<lsp_types::Range>,
+    #[serde(default)]
+    pub hovers: Vec<Hover>,
     #[serde(default)]
     pub links: Vec<lsp_types::LocationLink>,
+}
+
+/// What one extension says about a place.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+pub struct Hover {
+    pub contents: Vec<HoverText>,
+    pub range: Option<lsp_types::Range>,
+    /// The extension can show more or less of it.
+    pub key: Option<u64>,
+    #[serde(default)]
+    pub more: bool,
+    #[serde(default)]
+    pub less: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct HoverText {
+    pub value: String,
+    pub commands: Commands,
+}
+
+/// The commands that links in a text can start.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(untagged)]
+pub enum Commands {
+    All(bool),
+    Some(Vec<String>),
+}
+
+/// What conditions can ask about the active editor.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct EditorFeatures {
+    pub editor_has_hover_provider: bool,
+    pub editor_has_code_actions_provider: bool,
+    /// Kinds of code actions with a space between them.
+    pub supported_code_action: String,
+}
+
+/// How many code actions there are at a place.
+#[derive(Clone, Debug, Deserialize)]
+pub struct CodeActions {
+    pub purpose: String,
+    pub session: u64,
+    pub path: PathBuf,
+    pub version: u64,
+    pub count: usize,
+    pub preferred: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -881,7 +929,7 @@ pub struct CompletionEdit {
     #[serde(default)]
     pub others: Vec<Pos>,
 }
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Problem {
     pub path: PathBuf,
@@ -895,6 +943,23 @@ pub struct Problem {
     pub source: Option<String>,
     #[serde(default)]
     pub tags: Vec<u8>,
+    #[serde(default)]
+    pub code: Option<String>,
+    /// A page about the code.
+    #[serde(default)]
+    pub code_link: Option<String>,
+    #[serde(default)]
+    pub related: Vec<Related>,
+}
+
+/// Another place that has to do with a problem.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct Related {
+    pub path: Option<PathBuf>,
+    pub name: String,
+    pub message: String,
+    pub line: usize,
+    pub character: usize,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1297,6 +1362,18 @@ pub enum Event {
     },
     Status(Box<StatusEntry>),
     Lookup(Lookup),
+    HoverParts {
+        id: u64,
+        hovers: Vec<Hover>,
+    },
+    HoverChanged {
+        key: u64,
+        hover: Option<Hover>,
+    },
+    CodeActions(CodeActions),
+    EditorFeatures {
+        contexts: EditorFeatures,
+    },
     FileOperationReview {
         session: u64,
     },
