@@ -8,6 +8,7 @@ import { RPCProtocol } from 'vs/workbench/services/extensions/common/rpcProtocol
 import { MainContext, ExtHostContext } from 'vs/workbench/api/common/extHost.protocol.js';
 import { Emitter } from 'vs/base/common/event.js';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
+import { isCancellationError } from 'vs/base/common/errors.js';
 import { createBrowserNetwork } from './browser-network.mjs';
 import { createTunnels } from './tunnels.mjs';
 import { createManagedSockets, checkManaged } from './managed-sockets.mjs';
@@ -99,7 +100,7 @@ function report(error) {
   if (error?.stack) log(error.stack);
   send({ type: 'message', level: 'error', text });
 }
-process.on('unhandledRejection', error => log(error?.stack || error));
+process.on('unhandledRejection', error => { if (!isCancellationError(error)) log(error?.stack || error); });
 
 let sequence = 0;
 let disconnected = false;

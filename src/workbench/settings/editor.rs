@@ -143,6 +143,9 @@ fn tagged(item: &Preference, tag: &str) -> bool {
 }
 
 fn matches(item: &Preference, query: &str, modified: bool) -> bool {
+    if item.deprecated && !modified {
+        return false;
+    }
     let haystack =
         format!("{} {} {} {}", item.key, item.owner, item.title, item.help).to_lowercase();
     query.split_whitespace().all(|word| {
@@ -854,6 +857,12 @@ mod tests {
         assert!(matches(&setting, "@id:fixtureui.width", false));
         assert!(!matches(&setting, "@ext:fixture", true));
         assert!(!matches(&setting, "@tag:accessibility", true));
+        let old = Preference {
+            deprecated: true,
+            ..setting.clone()
+        };
+        assert!(matches(&old, "ruler", true));
+        assert!(!matches(&old, "ruler", false));
         let tagged = Preference {
             tags: vec!["accessibility".into()],
             ..setting

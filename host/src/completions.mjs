@@ -213,9 +213,9 @@ export function createCompletions({ ext, docs, active, activate, providers, requ
     if (!entry.id || !resolvable.has(entry.source)) return;
     return entry.resolving ??= features.$resolveCompletionItem(entry.source, entry.id, own.source.token).then(dto => {
       if (!dto) return;
-      // Only the details can come later. Keep what the resolver leaves out.
-      const { detail, documentation, additionalTextEdits, command } = inflate(dto, entry.item.range);
-      for (const [key, value] of Object.entries({ detail, documentation, additionalTextEdits, command })) {
+      // The label and its place stay. Keep what the resolver leaves out.
+      const { detail, documentation, additionalTextEdits, command, insertText, insertTextRules } = inflate(dto, entry.item.range);
+      for (const [key, value] of Object.entries({ detail, documentation, additionalTextEdits, command, insertText, insertTextRules })) {
         if (value !== undefined) entry.item[key] = value;
       }
     }, error => {

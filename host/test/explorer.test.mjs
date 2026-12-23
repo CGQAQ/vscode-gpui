@@ -149,3 +149,34 @@ test('Explorer dispatches one will/did pair for each selected batch and supports
   assert.deepEqual(await h.message(), ['did move', pairs]);
   await h.stop();
 });
+
+test('a folder or file outside the workspace is seen when it appears', async t => {
+  const p = project(t);
+  writeFileSync(join(p.dir, 'package.json'), JSON.stringify({
+    publisher: 'local', name: 'late', version: '1.0.0', engines: { vscode: '^1.90.0' }, main: 'test.cjs', activationEvents: ['*'],
+  }));
+  writeFileSync(join(p.dir, 'test.cjs'), `
+    const { workspace, window, RelativePattern, Uri } = require('vscode');
+    exports.activate = context => {
+      const report = kind => uri => window.showInformationMessage(JSON.stringify([kind, uri.fsPath]));
+      for (const [folder, pattern] of [['late', '**'], ['config.json', '*']]) {
+        const base = Uri.file(require('node:path').join(__dirname, folder));
+        const watcher = workspace.createFileSystemWatcher(new RelativePattern(base, pattern));
+        context.subscriptions.push(watcher, watcher.onDidCreate(report('create')), watcher.onDidDelete(report('delete')));
+      }
+      report('ready')(Uri.file(__dirname));
+    };
+  `);
+  const h = await launch(t, p, p.dir);
+  assert.deepEqual(await h.message(), ['ready', p.dir]);
+  const late = join(p.dir, 'late'), config = join(p.dir, 'config.json');
+  mkdirSync(late);
+  writeFileSync(config, '{}');
+  assert.deepEqual([await h.message(), await h.message()].sort(), [['create', config], ['create', late]]);
+  writeFileSync(join(late, 'one.txt'), '');
+  assert.deepEqual(await h.message(), ['create', join(late, 'one.txt')]);
+  unlinkSync(config);
+  assert.deepEqual(await h.message(), ['delete', config]);
+  // Nothing is reported as an error meanwhile.
+  await h.stop();
+});

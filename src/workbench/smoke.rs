@@ -499,6 +499,11 @@ pub(crate) fn run(cx: &mut App) {
         let launch = debug_lines_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_TYPESCRIPT_SETTINGS_PROBE").is_some() {
+        answers::install_all(cx);
+        let launch = typescript_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_SUGGESTIONS_PROBE").is_some() {
         let launch = suggestions_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -737,6 +742,9 @@ pub(crate) fn run(cx: &mut App) {
         launch.extensions.clear();
         modal::install(cx);
         versions_probe::registry(&root);
+    }
+    if std::env::var_os("CODE_GPUI_TYPESCRIPT_PROBE").is_some() {
+        answers::install_all(cx);
     }
     if std::env::var_os("CODE_GPUI_EXTENSION_COMMANDS_PROBE").is_some() {
         answers::install(cx);
@@ -1708,6 +1716,8 @@ mod textmate_probe;
 mod themes_probe;
 #[path = "smoke/tracking.rs"]
 mod tracking_probe;
+#[path = "smoke/typescript.rs"]
+mod typescript_probe;
 #[path = "smoke/typing.rs"]
 mod typing_probe;
 #[path = "smoke/typography.rs"]
@@ -2427,6 +2437,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_DEBUG_VALUES_PROBE").is_some() {
         debug_values_probe::exercise(handle, &view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_TYPESCRIPT_SETTINGS_PROBE").is_some() {
+        typescript_probe::exercise(&view, &root, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_SUGGESTIONS_PROBE").is_some() {
@@ -9867,27 +9881,20 @@ async fn exercise(
                 app.edit_entry(module.clone(), false, true, w, cx);
             })
             .unwrap();
+        cx.update(|cx| answers::expect(cx, "Update imports for 'numbers.ts'?", "Yes"));
         for ch in ["n", "u", "m", "b", "e", "r", "s", "enter"] {
             key(cx, ch);
         }
-        wait_for!(
-            |app: &Workbench, _: &App| matches!(app.picker, Some(Picker::Extension { .. }))
-                && app
-                    .choices
-                    .iter()
-                    .any(|c| c.title == "Apply Additional Edits")
-        );
-        assert!(module.is_file() && !dest.exists());
-        draw(cx, "typescript-move");
-        key(cx, "enter");
         let after = before.replace("./math", "./numbers");
         wait_for!(|app: &Workbench, _: &App| dest.is_file()
             && app
                 .index(&importer)
                 .and_then(|i| app.tabs[i].doc())
                 .is_some_and(|doc| doc.dirty() && doc.text.as_str() == after));
+        assert!(cx.update(|cx| answers::done(cx)));
         assert!(!module.exists());
         assert_eq!(fs::read_to_string(&importer).unwrap(), before);
+        draw(cx, "typescript-move");
         println!("Verified reviewed import updates in an unsaved editor after Explorer rename.");
         return;
     }

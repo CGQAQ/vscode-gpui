@@ -88,7 +88,11 @@ impl Workbench {
         };
         host::BuiltinLanguages {
             git: enabled("git.enabled", "CODE_GPUI_GIT_PROBE"),
-            typescript: enabled("codeGPUI.typescript.enabled", "CODE_GPUI_TYPESCRIPT_PROBE"),
+            typescript: enabled("codeGPUI.typescript.enabled", "CODE_GPUI_TYPESCRIPT_PROBE")
+                || enabled(
+                    "codeGPUI.typescript.enabled",
+                    "CODE_GPUI_TYPESCRIPT_SETTINGS_PROBE",
+                ),
             json: enabled("codeGPUI.json.enabled", "CODE_GPUI_JSON_PROBE"),
             css: enabled("codeGPUI.css.enabled", "CODE_GPUI_CSS_PROBE")
                 || enabled("codeGPUI.css.enabled", "CODE_GPUI_EMMET_PROBE")

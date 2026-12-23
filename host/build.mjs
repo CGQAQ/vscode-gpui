@@ -3,6 +3,7 @@ import { build } from 'esbuild';
 import { mcpAdapters } from './build-mcp.mjs';
 import { buildEmmet } from './build-emmet.mjs';
 import { buildTextMate } from './build-textmate.mjs';
+import { buildTypeScript } from './build-typescript.mjs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -42,6 +43,7 @@ const diffWorker = await build({
 });
 const license = readFileSync('CODE-OSS-LICENSE.txt', 'utf8');
 await buildEmmet(source + '/extensions/emmet', license);
+await buildTypeScript(utf8, license);
 await build({
   // Isolate the loader for tests with the same Code - OSS JSONC and glob
   // implementations. The app only ships the self-contained host.

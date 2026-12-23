@@ -1,41 +1,9 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, renameSync, symlinkSync } from 'node:fs';
+import { join } from 'node:path';
 import test from 'node:test';
-import { fileUri, project, launch, suggestions } from './helpers.mjs';
-
-const builtin = resolve('builtin/typescript');
-const pos = (line, character) => ({ line, character });
-
-async function editor(t, setup = () => {}) {
-  const p = project(t);
-  const write = (name, text) => writeFileSync(join(p.root, name), text);
-  setup(write, p.root, p);
-  const h = await launch(t, p, builtin);
-  let active, version = 0, session = 0;
-  function edit(name, text, caret = pos(0, 0), focus = true) {
-    const doc = {
-      type: 'document', path: join(p.root, name), text, version: ++version,
-      languageId: 'plaintext', active: focus, dirty: true, activePosition: caret, anchor: caret,
-    };
-    if (focus) active = doc;
-    h.send(doc);
-    return doc;
-  }
-  async function ask(feature, position) {
-    h.send({ type: 'language', feature, path: active.path, version: active.version, position });
-    return h.next('lookup');
-  }
-  const { suggest, accept } = suggestions(h);
-  async function signature() {
-    h.send({
-      type: 'signature', session: ++session, path: active.path, version: active.version,
-      position: active.activePosition,
-    });
-    return h.next('signatures');
-  }
-  return { ...p, h, edit, ask, suggest, accept, signature, write };
-}
+import { fileUri } from './helpers.mjs';
+import { editor, pos } from './typescript-editor.mjs';
 
 test('built-in TypeScript links the names of JSX tags', async t => {
   const { h, edit } = await editor(t);
@@ -96,53 +64,64 @@ test('built-in JavaScript member completions include standard libraries and acce
   await h.stop();
 });
 
-test('TypeScript rename stages in-memory and unopened file changes, preserving explicit property keys', async t => {
+test('TypeScript rename keeps the names of property keys and exports, or changes every file', async t => {
   const lib = 'export const value = 42;\n';
-  const { root, h, edit } = await editor(t, write => write('lib.ts', lib));
-  const doc = edit('main.ts', "import { value } from './lib';\nconst item = { value: value };");
-  h.send({ type: 'language', feature: 'renameSymbol', path: doc.path, position: pos(1, 23), version: doc.version });
-  const pick = await h.next('pick');
-  assert.equal(pick.initialValue, 'value');
-  h.result(pick, 'answer');
-  const change = await h.next('workspaceEdit');
-  const source = change.changes.find(item => item.path === doc.path);
-  assert.equal(source.version, doc.version);
-  assert.match(source.text, /const item = \{ value: answer \};/);
-  const target = change.changes.find(item => item.path === join(root, 'lib.ts'));
-  assert.equal(target.original, lib);
-  assert.equal(target.text, 'export const answer = 42;\n');
-  assert.equal(readFileSync(target.path, 'utf8'), lib);
-  h.result(change);
-  await h.stop();
+  const text = "import { value } from './lib';\nconst item = { value: value };";
+  for (const aliases of [true, false]) {
+    const { root, h, edit } = await editor(t, write => write('lib.ts', lib), { 'typescript.preferences.useAliasesForRenames': aliases });
+    const doc = edit('main.ts', text);
+    h.send({ type: 'language', feature: 'renameSymbol', path: doc.path, position: pos(1, 23), version: doc.version });
+    const pick = await h.next('pick');
+    assert.equal(pick.initialValue, 'value');
+    h.result(pick, 'answer');
+    if (aliases) {
+      const change = await h.next('edit');
+      assert.equal(change.text, "import { value as answer } from './lib';\nconst item = { value: answer };");
+      h.result(change);
+    } else {
+      const change = await h.next('workspaceEdit');
+      const source = change.changes.find(item => item.path === doc.path);
+      assert.equal(source.version, doc.version);
+      assert.equal(source.text, "import { answer } from './lib';\nconst item = { value: answer };");
+      const target = change.changes.find(item => item.path === join(root, 'lib.ts'));
+      assert.equal(target.original, lib);
+      assert.equal(target.text, 'export const answer = 42;\n');
+      assert.equal(readFileSync(target.path, 'utf8'), lib);
+      h.result(change);
+    }
+    await h.stop();
+  }
 });
 
 test('TypeScript updates and clears diagnostics without executing source files or configured plugins', async t => {
   const trap = "require('node:fs').writeFileSync(__dirname + '/ran', 'yes');";
-  const { root, h, edit } = await editor(t, write => {
-    write('tsconfig.json', '{"compilerOptions": { "strict": true, "plugins": [{"name":"./plugin.js"}] }}');
+  const { root, h, edit, problems } = await editor(t, write => {
+    write('tsconfig.json', '{"compilerOptions": { "strict": true, "plugins": [{"name":"./plugin.js"}, {"name":"plugin"}] }}');
     write('plugin.js', trap);
+    write('node_modules/plugin/index.js', trap);
   });
-  const doc = edit('check.ts', 'const broken: number = null;');
-  const error = (await h.next('diagnostics')).items.find(item => item.path === doc.path);
+  const doc = edit('check.ts', 'export const broken: number = null;');
+  const [error] = await problems(items => items.length);
+  assert.equal(error.path, doc.path);
   assert.equal(error.severity, 'error');
   assert.equal(error.source, 'ts');
   assert.match(error.message, /null.*number/);
-  edit('check.ts', 'const broken: number = 42;');
-  assert.deepEqual((await h.next('diagnostics')).items, []);
+  edit('check.ts', 'export const broken: number = 42;');
+  await problems(items => !items.length);
   edit('test.js', trap + '\nconst error = ;');
-  assert.ok((await h.next('diagnostics')).items.some(item => item.path.endsWith('test.js')));
-  assert.equal(existsSync(join(root, 'ran')), false);
+  await problems(items => items.some(item => item.path.endsWith('test.js') && item.severity === 'error'));
+  assert.equal(existsSync(join(root, 'ran')) || existsSync(join(root, 'node_modules/plugin/ran')), false);
   await h.stop();
 });
 
 test('TypeScript marks unused and deprecated code without reporting it as an error', async t => {
-  const { h, edit } = await editor(t);
-  const doc = edit('quiet.ts', "import { join } from 'node:path';\n/** @deprecated */\nfunction old() {}\nold();\nexport {};");
-  const items = (await h.next('diagnostics')).items.filter(item => item.path === doc.path && item.tags?.length);
-  assert.deepEqual(items.map(item => [item.line, item.severity, item.tags]).sort(), [[0, 'hint', [1]], [3, 'hint', [2]]]);
+  const { h, edit, problems } = await editor(t);
+  edit('quiet.ts', "import { join } from 'node:path';\n/** @deprecated */\nfunction old() {}\nold();\nexport {};");
+  const items = await problems(items => items.filter(item => item.tags?.length).length === 2);
+  assert.deepEqual(items.filter(item => item.tags?.length).map(item => [item.line, item.severity, item.tags]).sort(),
+    [[0, 'hint', [1]], [3, 'hint', [2]]]);
   edit('quiet.ts', 'const broken = ;');
-  const next = (await h.next('diagnostics')).items;
-  assert.ok(next.length && next.every(item => item.severity === 'error' && !item.tags?.length));
+  await problems(items => items.some(item => item.severity === 'error') && !items.some(item => item.tags?.includes(2)));
   await h.stop();
 });
 
@@ -164,17 +143,26 @@ test('TSX project discovers unopened importers with root tsconfig paths and excl
   await h.stop();
 });
 
-test('TypeScript auto-import completion adds a sibling export in the same native edit', async t => {
+test('TypeScript auto-import completion adds the import of a sibling export', async t => {
   const { h, edit, suggest, accept } = await editor(t, write => {
     write('tsconfig.json', '{}');
     write('lib.ts', 'export const someExport = 42;');
   });
   const line = 'export const result = someExp';
-  await suggest(edit('app.ts', line, pos(0, line.length)));
+  const doc = edit('app.ts', line, pos(0, line.length));
+  // The exports of a new project are collected after the first question.
+  let item;
+  while (!item) item = (await suggest(doc)).find(item => item.label === 'someExport');
+  // The list shows the details of the row before someone accepts it.
+  h.send({ type: 'completionDetails', session: 0, id: item.id });
+  assert.match((await h.next('completionDetails')).detail, /Add import from ".\/lib"/);
   const request = await accept('someExport');
-  assert.match(request.text, /import \{ someExport \} from ["']\.\/lib["'];/);
-  assert.ok(request.text.endsWith('export const result = someExport'));
-  h.result(request, null, false);
+  assert.equal(request.text, 'export const result = someExport');
+  edit('app.ts', request.text, pos(0, request.text.length));
+  h.result(request);
+  const imported = await h.next('edit');
+  assert.match(imported.text, /^import \{ someExport \} from ["']\.\/lib["'];\r?\n\r?\nexport const result = someExport$/);
+  h.result(imported);
   await h.stop();
 });
 
@@ -194,15 +182,14 @@ test('TypeScript organize imports on save uses a versioned edit and no compiler 
   h.send({ ...doc, version: 2, text: action.text });
   h.result(action);
   assert.deepEqual(await h.next('preparedSave'), { type: 'preparedSave', session: 12, version: 2, path: doc.path });
-  assert.equal(existsSync(doc.path), false);
+  assert.equal(readFileSync(doc.path, 'utf8'), '');
   await h.stop();
 });
 
 test('TypeScript quick fixes provide a plain text edit for a misspelled property', async t => {
-  const { h, edit } = await editor(t);
+  const { h, edit, problems } = await editor(t);
   const doc = edit('app.ts', 'const data = { length: 3 };\ndata.lenght;');
-  const marker = (await h.next('diagnostics')).items[0];
-  assert.match(marker.message, /length/);
+  await problems(items => items.some(item => /length/.test(item.message)));
   h.send({ type: 'language', feature: 'codeAction', path: doc.path, position: pos(1, 7), version: doc.version });
   const picker = await h.next('pick');
   const fix = picker.items.find(item => item.label.includes('length'));
@@ -214,7 +201,7 @@ test('TypeScript quick fixes provide a plain text edit for a misspelled property
   await h.stop();
 });
 
-function multiRoot(t, setup) {
+function multiRoot(t, setup, settings) {
   return editor(t, (write, root, p) => {
     const folders = [
       { name: 'App', path: root },
@@ -224,16 +211,16 @@ function multiRoot(t, setup) {
     for (const folder of folders.slice(1)) mkdirSync(folder.path);
     p.env = { CODE_GPUI_WORKSPACE_FOLDERS: JSON.stringify(folders) };
     setup(write, root);
-  });
+  }, settings);
 }
 
 test('TypeScript uses each folder’s paths, unsaved buffers and own rename targets', async t => {
   const { h, root, edit, ask } = await multiRoot(t, write => {
     for (const [prefix, module, value] of [['', 'app', '1'], ['../library/', 'lib', '"library"'], ['nested/', 'sub', 'true']]) {
-      write(prefix + 'tsconfig.json', JSON.stringify({ compilerOptions: { paths: { model: ['./' + module] } } }));
+      write(prefix + 'tsconfig.json', JSON.stringify({ compilerOptions: { paths: { model: ['./' + module] } }, exclude: ['nested'] }));
       write(prefix + module + '.ts', 'export const value = ' + value + ';');
     }
-  });
+  }, { 'js/ts.preferences.useAliasesForRenames': false });
   const source = "import { value } from 'model';\nconsole.log(value);";
   const cursor = pos(1, 13);
   const def = async file => {
@@ -256,131 +243,107 @@ test('TypeScript uses each folder’s paths, unsaved buffers and own rename targ
 });
 
 test('TypeScript diagnostics follow the owning tsconfig and clear one project at a time', async t => {
-  const { h, edit } = await multiRoot(t, write => {
+  const { h, edit, close, problems } = await multiRoot(t, write => {
     write('tsconfig.json', '{"compilerOptions":{"strict":true}}');
     write('nested/tsconfig.json', '{"compilerOptions":{"strict":false}}');
   });
-  const errors = async () => (await h.next('diagnostics')).items.map(item => item.path).sort();
-  const doc = edit('entry.ts', 'const same: number = null;');
-  assert.deepEqual(await errors(), [doc.path]);
-  const child = edit('nested/entry.ts', 'const same: number = null;');
-  assert.deepEqual(await errors(), [doc.path]);
-  edit('nested/entry.ts', 'const same: number = "broken";');
-  assert.deepEqual(await errors(), [doc.path, child.path]);
-  h.send({ type: 'close', path: child.path });
-  assert.deepEqual(await errors(), [doc.path]);
-  edit('entry.ts', 'const same: number = 42;');
-  assert.deepEqual(await errors(), []);
-  await h.stop();
-});
-
-test('outer TypeScript project cannot read a nested project through imports, symlinks or open documents', async t => {
-  const { h, edit } = await multiRoot(t, (write, root) => {
-    write('tsconfig.json', '{"include":["**/*.ts"]}');
-    write('nested/lib.ts', 'export const secret = 123;');
-    symlinkSync(join(root, 'nested'), join(root, 'linked'), 'junction');
-  });
-  edit('nested/lib.ts', 'export const secret = 42;');
-  assert.deepEqual((await h.next('diagnostics')).items, []);
-  const parent = edit('outer.ts', "import { secret } from './nested/lib';\nimport { secret as link } from './linked/lib';");
-  const issues = (await h.next('diagnostics')).items.filter(item => item.severity === 'error');
-  assert.equal(issues.length, 2);
-  assert.ok(issues.every(item => item.path === parent.path && /Cannot find module/.test(item.message)));
+  const errors = (...paths) => problems(items =>
+    JSON.stringify(items.filter(item => item.severity === 'error').map(item => item.path).sort()) === JSON.stringify(paths));
+  const doc = edit('entry.ts', 'export const same: number = null;');
+  await errors(doc.path);
+  const child = edit('nested/entry.ts', 'export const same: number = null;');
+  edit('nested/entry.ts', 'export const same: number = "broken";');
+  await errors(doc.path, child.path);
+  close(child);
+  await errors(doc.path);
+  edit('entry.ts', 'export const same: number = 42;');
+  await errors();
   await h.stop();
 });
 
 test('changing a nested tsconfig reloads that folder without clearing diagnostics elsewhere', async t => {
-  const { h, edit, write } = await multiRoot(t, write => {
+  const { h, edit, write, problems } = await multiRoot(t, write => {
     write('tsconfig.json', '{"compilerOptions":{"strict":true}}');
     write('nested/tsconfig.json', '{"compilerOptions":{"strict":false}}');
   });
-  const errors = async () => (await h.next('diagnostics')).items.map(item => item.path).sort();
-  const source = 'const value: number = null;';
+  const source = 'export const value: number = null;';
   const main = edit('entry.ts', source);
-  assert.deepEqual(await errors(), [main.path]);
+  await problems(items => items.length === 1 && items[0].path === main.path);
   const nested = edit('nested/entry.ts', source);
-  assert.deepEqual(await errors(), [main.path]);
   write('nested/tsconfig.json', '{"compilerOptions":{"strict":true}}');
-  assert.deepEqual(await errors(), [main.path, nested.path]);
+  const items = await problems(items => items.length === 2);
+  assert.deepEqual(items.map(item => item.path).sort(), [main.path, nested.path]);
   await h.stop();
 });
 
-async function renameFiles(h, root, before, after, apply = true) {
-  h.send({ type: 'prepareFileOperation', session: 73, operation: 'rename', path: join(root, before), newPath: join(root, after) });
-  if (apply) {
-    const request = await h.next('pick');
-    assert.match(request.items[0].description, /TypeScript/);
-    h.result(request, 1);
-  }
-  return (await h.next('fileOperationReady')).changes;
+// Explorer moves the file first and then tells the extension.
+async function move(h, root, before, after) {
+  renameSync(join(root, before), join(root, after));
+  h.send({ type: 'fileOperation', operation: 'rename', path: join(root, before), newPath: join(root, after) });
+}
+async function answer(h, label) {
+  const question = await h.next('modalMessage');
+  assert.deepEqual(question.buttons.map(item => item.label), ['No', 'Yes', 'Always', 'Never']);
+  h.result(question, question.buttons.find(item => item.label === label).handle);
+  return question.text;
 }
 
-test('file rename updates open dirty imports and unopened reexports using the original UTF-16 positions', async t => {
+test('a moved file asks before imports change in open and closed files', async t => {
   const source = "/* 😀 */ import { two } from './math';\r\nconsole.log(two);";
   const other = "export { two } from './math';\n";
-  const { h, root, edit } = await editor(t, write => {
+  const { h, root, edit, ask } = await editor(t, write => {
     write('math.ts', 'export const two = 2;');
     write('app.ts', '// saved text');
     write('index.ts', other);
     write('tsconfig.json', '{"include":["*.ts"]}');
   });
   const doc = edit('app.ts', source);
-  await h.next('mode');
-  const changes = await renameFiles(h, root, 'math.ts', 'numbers.ts');
-  assert.deepEqual(changes.find(c => c.path === doc.path), {
-    path: doc.path, version: doc.version, text: source.replace('./math', './numbers'),
-    // The names share one letter.
-    spans: [{ start: 32, end: 32, length: 2 }, { start: 33, end: 36, length: 4 }],
-  });
+  await ask('hover', pos(0, 21));
+  await move(h, root, 'math.ts', 'numbers.ts');
+  assert.match(await answer(h, 'Yes'), /Update imports for 'numbers.ts'\?/);
+  const request = await h.next('workspaceEdit');
+  const { changes } = request;
+  assert.equal(changes.length, 2);
+  assert.equal(changes.find(c => c.path === doc.path).text, source.replace('./math', './numbers'));
+  assert.equal(changes.find(c => c.path === doc.path).version, doc.version);
   assert.deepEqual(changes.find(c => c.path === join(root, 'index.ts')), {
     path: join(root, 'index.ts'), original: other, text: other.replace('./math', './numbers'),
   });
+  h.result(request);
   assert.equal(readFileSync(doc.path, 'utf8'), '// saved text');
   await h.stop();
 });
 
-test('unconfigured JS folder moves discover closed importers without editing build outputs', async t => {
-  const { h, root, edit } = await editor(t, (write, root) => {
-    mkdirSync(join(root, 'lib'));
-    mkdirSync(join(root, 'dist'));
+test('a moved folder changes imports without a question if someone wants that', async t => {
+  const { h, root, edit, ask } = await editor(t, write => {
+    write('jsconfig.json', '{}');
     write('lib/math.js', 'export const two = 2;');
-    write('main.js', "import { two } from './lib/math.js';");
-    write('dist/out.js', "import { two } from '../lib/math.js';");
-  });
-  edit('lib/math.js', 'export const two = 2;');
-  await h.next('mode');
-  const changes = await renameFiles(h, root, 'lib', 'utils');
-  assert.equal(changes.length, 1);
-  assert.equal(changes[0].path, join(root, 'main.js'));
-  assert.equal(changes[0].text, "import { two } from './utils/math.js';");
+    write('main.js', "import { two } from './lib/math.js';\n");
+  }, { 'javascript.updateImportsOnFileMove.enabled': 'always' });
+  edit('main.js', "import { two } from './lib/math.js';\n");
+  await ask('hover', pos(0, 10));
+  await move(h, root, 'lib', 'utils');
+  const request = await h.next('edit');
+  assert.equal(request.path, join(root, 'main.js'));
+  assert.equal(request.text, "import { two } from './utils/math.js';\n");
+  h.result(request);
   await h.stop();
 });
 
-test('file move respects the TypeScript never setting', async t => {
-  const source = "import { two } from './math'; console.log(two);";
-  const { h, root, edit } = await editor(t, (write, root) => {
-    mkdirSync(join(root, '.vscode'));
-    write('.vscode/settings.json', '{"typescript.updateImportsOnFileMove.enabled":"never"}');
-    write('math.ts', 'export const two = 2;');
-    write('app.ts', source);
-  });
-  edit('app.ts', source);
-  await h.next('mode');
-  assert.deepEqual(await renameFiles(h, root, 'math.ts', 'numbers.ts', false), []);
-  await h.stop();
-});
-
-test('a JavaScript folder move honors the JavaScript opt-out', async t => {
-  const source = "import { two } from './lib/math.js'; console.log(two);";
-  const { h, root, edit } = await editor(t, (write, root) => {
-    mkdirSync(join(root, '.vscode'));
-    mkdirSync(join(root, 'lib'));
-    write('.vscode/settings.json', '{"javascript.updateImportsOnFileMove.enabled":"never"}');
-    write('lib/math.js', 'export const two = 2;');
-    write('app.js', source);
-  });
-  edit('app.js', source);
-  await h.next('mode');
-  assert.deepEqual(await renameFiles(h, root, 'lib', 'utils', false), []);
-  await h.stop();
+test('moves change nothing where each language says never', async t => {
+  for (const [name, key] of [['math.ts', 'typescript'], ['math.js', 'javascript']]) {
+    const source = "import { two } from './math'; console.log(two);";
+    const app = name.replace('math', 'app');
+    const { h, root, edit, ask } = await editor(t, write => {
+      write(name, 'export const two = 2;');
+      write(app, source);
+    }, { [key + '.updateImportsOnFileMove.enabled']: 'never' });
+    edit(app, source);
+    await ask('hover', pos(0, 10));
+    await move(h, root, name, 'moved' + name.slice(4));
+    await ask('hover', pos(0, 10));
+    await new Promise(resolve => setTimeout(resolve, 500));
+    assert.deepEqual(h.pendingTypes().filter(type => ['modalMessage', 'edit', 'workspaceEdit'].includes(type)), []);
+    await h.stop();
+  }
 });

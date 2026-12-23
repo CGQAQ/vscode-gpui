@@ -45,6 +45,12 @@ pub(in crate::workbench) fn install(cx: &mut App) {
     });
 }
 
+/// The same with the questions of extensions. Other checks leave them open.
+pub(in crate::workbench) fn install_all(cx: &mut App) {
+    cx.set_global(super::MessageProbe::default());
+    install(cx);
+}
+
 /// The next question, and the button that answers it.
 pub(in crate::workbench) fn expect(cx: &mut App, question: &str, button: &str) {
     let answers = &mut cx.global_mut::<Answers>().0;

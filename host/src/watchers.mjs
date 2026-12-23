@@ -1,5 +1,5 @@
 import { join, relative, isAbsolute } from 'node:path';
-import { statSync, watch, promises as fs } from 'node:fs';
+import { existsSync, statSync, watch, promises as fs } from 'node:fs';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { raceCancellation } from 'vs/base/common/async.js';
 import { URI } from 'vs/base/common/uri.js';
@@ -199,28 +199,52 @@ export function createWatchers({ folders, ext, log, virtual, configuration }) {
       pending.clear();
       ext.ExtHostFileSystemEventService.$onFileEvent(events).catch(log);
     }
-    const onEvent = (kind, name) => {
-      if (closed || !name) return;
-      const path = join(folder, name);
-      if (!isOwner(path) || excluded(path) || (includes.length && !included(path))) return;
+    const add = (kind, path) => {
+      if (closed || !isOwner(path)) return;
       if (pending.get(path) !== 'rename') pending.set(path, kind);
       timer ??= setTimeout(() => {
         try { flush(); } catch (error) { log(error); }
       }, 40);
     };
+    let single = false;
+    const onEvent = (kind, name) => {
+      if (!name) return;
+      const path = single ? folder : join(folder, name);
+      if (!single && (excluded(path) || (includes.length && !included(path)))) return;
+      add(kind, path);
+    };
     let stop;
-    const fallback = error => {
+    // Like Code - OSS, look every five seconds for a folder that is not there.
+    function wait() {
+      const looking = setInterval(() => {
+        if (!existsSync(folder)) return;
+        stop();
+        add('rename', folder);
+        begin();
+      }, 5007).unref();
+      stop = () => clearInterval(looking);
+    }
+    function fallback(error) {
       if (closed) return;
+      if (!existsSync(folder)) {
+        add('rename', folder);
+        return wait();
+      }
       log('Directory watch unavailable (' + error.code + ') for ' + folder + ', using bounded polling');
       stop = poll(folder, recursive, onEvent, log);
-    };
-    try {
-      const watcher = watch(folder, { persistent: false, recursive }, onEvent);
-      stop = () => watcher.close();
-      watcher.once('error', fallback);
-    } catch (error) {
-      fallback(error);
     }
+    function begin() {
+      try {
+        single = statSync(folder).isFile();
+        const watcher = watch(folder, { persistent: false, recursive }, onEvent);
+        stop = () => watcher.close();
+        watcher.once('error', fallback);
+      } catch (error) {
+        if (existsSync(folder)) fallback(error);
+        else wait();
+      }
+    }
+    begin();
     return () => { closed = true; clearTimeout(timer); stop(); };
   }
   function bindSession(session, entry) {

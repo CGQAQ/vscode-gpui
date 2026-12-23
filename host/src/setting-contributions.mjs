@@ -104,12 +104,16 @@ export function collectSettings(extensions, defaults) {
     for (const group of categories) {
       if (!group?.properties || typeof group.properties !== 'object') continue;
       for (const [key, schema] of Object.entries(group.properties)) {
-        if (hidden(schema) || !safe(key) || excluded.test(key) || !/^[\w-]+(?:\.[\w-]+)*$/.test(key)) continue;
+        if (hidden(schema) || !safe(key) || excluded.test(key) || !/^[\w-]+(?:[./][\w-]+)*$/.test(key)) continue;
         const scope = schema.scope ?? group.scope ?? 'window';
         if (!scopes.has(scope)) continue;
-        const help = localized(schema.markdownDescription || schema.description);
+        const deprecated = localized(schema.markdownDeprecationMessage || schema.deprecationMessage);
+        // A row has one line, and shows names of settings without their marks.
+        const help = [deprecated, localized(schema.markdownDescription || schema.description)].filter(Boolean).join(' ')
+          .replace(/`#([^#`]+)#`/g, '$1');
         const title = heading(group);
         const base = { key, owner: info.id, title, help, scope, kind: 'json', choices: [],
+          deprecated: deprecated ? true : undefined,
           rank: headings.indexOf(title),
           extension: headings.length > 1 ? plain(info.name).slice(0, 128) || info.id : title,
           tags: Array.isArray(schema.tags) ? schema.tags.filter(tag => typeof tag === 'string' && tag.length <= 64).slice(0, 16) : [] };

@@ -579,6 +579,8 @@ pub struct Preference {
     /// The place of the category among those of the extension.
     pub rank: usize,
     pub tags: Vec<String>,
+    /// Only listed where someone has set it.
+    pub deprecated: bool,
     pub help: String,
     pub kind: String,
     pub scope: String,

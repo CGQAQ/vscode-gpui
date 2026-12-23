@@ -110,3 +110,16 @@ test('sensitive, invalid and unsupported settings stay out of ordinary input con
   assert.deepEqual(settings.map(item => [item.key, item.kind]), [['fixture.valid', 'string'], ['fixture.regex', 'json']]);
   assert.equal(settings[0].help.length, 1024);
 });
+
+test('replaced settings say so, and keys can have a slash', () => {
+  const item = fixture();
+  item.description.contributes.configuration = { properties: {
+    'js/ts.demo.enabled': { type: 'boolean', description: 'Turns it on.' },
+    'demo.enable': { type: 'boolean', description: 'Turns it on.', markdownDeprecationMessage: 'Use `#js/ts.demo.enabled#`.' },
+    'demo./bad': { type: 'boolean' },
+  } };
+  const [current, old, ...others] = collectSettings([item], {});
+  assert.deepEqual(others, []);
+  assert.deepEqual([current.key, current.help, current.deprecated], ['js/ts.demo.enabled', 'Turns it on.', undefined]);
+  assert.deepEqual([old.key, old.help, old.deprecated], ['demo.enable', 'Use js/ts.demo.enabled. Turns it on.', true]);
+});

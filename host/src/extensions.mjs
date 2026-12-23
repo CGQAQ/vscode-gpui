@@ -205,6 +205,7 @@ async function loadExtension(root, language) {
   }
   const description = {
     ...manifest,
+    displayName: label(manifest.displayName), description: label(manifest.description),
     l10n: bundleDirectory(manifest.l10n),
     identifier: new ExtensionIdentifier(id),
     extensionLocation: URI.file(root),
@@ -235,7 +236,7 @@ function logLevels(dataDir) {
 export async function setup(workspace, roots, report) {
   const appLanguage = hostLanguage();
   const builtins = [];
-  if (process.env.CODE_GPUI_BUILTIN_TYPESCRIPT === '1') builtins.push(resolve(import.meta.dirname, '../builtin/typescript'));
+  if (process.env.CODE_GPUI_BUILTIN_TYPESCRIPT === '1') builtins.push(resolve(import.meta.dirname, 'typescript'));
   if (process.env.CODE_GPUI_BUILTIN_JSON === '1') builtins.push(resolve(import.meta.dirname, '../builtin/json'));
   if (process.env.CODE_GPUI_BUILTIN_CSS === '1') builtins.push(resolve(import.meta.dirname, '../builtin/css'));
   if (process.env.CODE_GPUI_BUILTIN_HTML === '1') builtins.push(resolve(import.meta.dirname, '../builtin/html'));

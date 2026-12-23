@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.423.0
+
+JavaScript and TypeScript now use VS Code's own extension with TypeScript 5.9.3 and its server. The [guide](docs/typescript.md) lists what you can set.
+Suggestions can insert a whole call with a field for each parameter (`js/ts.suggest.completeFunctionCalls`), and write a comment with all parameters after `/**`.
+Choose the quotes, paths and endings of new imports, sort them, or remove only those that aren't used.
+`js/ts.format.*` decides where spaces, braces and semicolons go.
+Hints show names of parameters and types in the code. Lines above functions and interfaces count references and implementations. Both are off until you choose them.
+Rename or move a file in Explorer and the editor asks whether to update imports, with **Always** and **Never**. The changes stay unsaved.
+Settings with the old names (`javascript.*`, `typescript.*`) still work. **Settings** lists settings that were replaced only where you have set them. That is true for all extensions.
+
 ## 0.422.0
 
 Commit in Git as in VS Code. **Commit** offers to stage everything if nothing is staged, asks about files that are not saved, and has a menu to amend the last commit or to push or sync afterwards. **Git: Undo Last Commit** puts the message back into the field.
