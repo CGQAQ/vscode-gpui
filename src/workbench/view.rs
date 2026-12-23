@@ -2555,6 +2555,7 @@ impl Render for Workbench {
         self.sync_output(window, cx);
         self.sync_gutters(cx);
         self.sync_quick_diff(window, cx);
+        self.sync_commit_box(window, cx);
         self.sync_folding(window, cx);
         self.sync_sticky(cx);
         self.sync_lenses(cx);

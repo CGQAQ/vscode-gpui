@@ -193,6 +193,8 @@ export const probes = [
     'Verified marks beside changed lines and their settings, the comparison below them with its keys, clicks and buttons, staging and undoing one change, edits around it, and two editors of a file.'],
   ['git', 'CHANGES_VIEW', 'smoke/changes_view.rs',
     'Verified changes as list and tree, their order, folders and keys, and commit messages that grow, clear and come back.'],
+  ['git', 'GIT_COMMITS', 'smoke/git_commits.rs',
+    'Verified staging, discarding and committing files and lines, questions before a commit, notes about a message, hooks, a push afterwards and a template.'],
   ['git', 'REPOSITORIES', 'smoke/repositories.rs',
     'Verified repositories of several folders, their order, number and changes, and the one that follows the editor or stays.'],
   ['git', 'SCM_GRAPH', 'smoke/scm_graph.rs',

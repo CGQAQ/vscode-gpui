@@ -3,10 +3,10 @@ use repository::partial::Operation;
 
 fn action(id: &str) -> Option<(Operation, bool)> {
     Some(match id {
-        "git.stageChange" => (Operation::Stage, false),
+        "git.stageChange" | "git.diff.stageHunk" => (Operation::Stage, false),
         "git.unstageChange" => (Operation::Unstage, false),
         "git.revertChange" => (Operation::Revert, false),
-        "git.stageSelectedRanges" => (Operation::Stage, true),
+        "git.stageSelectedRanges" | "git.diff.stageSelection" => (Operation::Stage, true),
         "git.unstageSelectedRanges" => (Operation::Unstage, true),
         "git.revertSelectedRanges" => (Operation::Revert, true),
         _ => return None,

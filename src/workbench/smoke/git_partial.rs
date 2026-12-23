@@ -71,7 +71,7 @@ pub(super) async fn exercise(
             })
             .unwrap();
     }
-    refreshed!("git.stageChange");
+    refreshed!("git.diff.stageHunk");
     assert_eq!(index(), INDEX);
     key(cx, "down");
     refreshed!("git.stageSelectedRanges");

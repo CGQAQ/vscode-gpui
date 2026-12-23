@@ -194,7 +194,7 @@ impl Workbench {
             || !self.debug.offers(id)
             || (repl::handles(id) && !self.console_offers(id))
             || explorer::compact(id).is_some()
-            || !self.partial_available(id)
+            || !self.git_command_listed(id)
             || !self.merge_available(id)
             || !self.comparison_available(id)
             || !self.problem_command_listed(id)

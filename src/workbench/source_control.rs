@@ -1,11 +1,18 @@
-//! Git status, immutable comparisons, single-path index operations and staged commits.
+//! Git status, comparisons, and the commands that change files, the index and
+//! commits.
 mod actions;
 mod branches;
+pub(super) mod calls;
 pub(super) mod changes;
-mod commit;
+pub(super) mod commits;
+mod flow;
 mod folders;
+mod git_settings;
 pub(super) mod graph;
+pub(super) mod groups;
 pub(super) mod merge;
+mod message;
+pub(super) mod message_check;
 #[cfg(feature = "smoke")]
 pub(super) use repository::partial::merge::fixture as merge_fixture;
 mod partial;
@@ -13,15 +20,20 @@ mod preferences;
 pub(super) use repository::partial::PartialReview;
 mod providers;
 mod quick;
+mod ranges;
+mod remote;
 pub(super) mod repositories;
 mod repository;
+pub(super) mod staging;
 use super::*;
-pub(super) use commit::CommitBox;
 pub(super) use folders::GitFolders;
 #[cfg(feature = "smoke")]
 pub(super) use folders::exercise_selection;
+pub(super) use git_settings::preferences as git_preferences;
+pub(super) use message::CommitBox;
 pub(super) use preferences::preferences as change_preferences;
 pub(super) use providers::Providers;
+pub(crate) use ranges::key_context;
 pub(super) use repository::actions::Plan as GitPlan;
 #[cfg(feature = "smoke")]
 pub(super) use repository::actions::fixture as git_fixture;
@@ -126,6 +138,9 @@ impl Workbench {
         if self.workspace.project.is_empty() {
             return self.message("info", "Open a folder first.", cx);
         }
+        if self.lines_available(command) {
+            return self.lines_command(command, w, cx);
+        }
         if partial::handles(command) {
             return self.partial_command(command, None, w, cx);
         }
@@ -138,9 +153,10 @@ impl Workbench {
         if command.starts_with("git.blame.") || command == "git.viewCommit" {
             return self.blame_command(command, w, cx);
         }
-        if self.scm.active.is_some()
-            && matches!(command, "git.selectRepository" | "git.commitStaged")
-        {
+        let is_own = command == "git.selectRepository"
+            || commits::handles(command)
+            || staging::handles(command);
+        if self.scm.active.is_some() && is_own {
             self.select_provider(None, cx);
         }
         if command == "git.selectRepository" {
@@ -149,14 +165,17 @@ impl Workbench {
         if matches!(command, "git.checkout" | "git.branch") {
             return self.pick_branch(command == "git.branch", w, cx);
         }
-        if command == "git.commitStaged" {
-            return self.commit_staged(w, cx);
+        if commits::handles(command) {
+            return self.commit_command(command, w, cx);
+        }
+        if staging::handles(command) {
+            return self.staging_command(command, w, cx);
         }
         let path = match self.tabs.get(self.active) {
             Some(Tab::Diff(editor, _)) => editor.git.as_ref().map(|(path, _)| path.as_path()),
             _ => self.active_path(),
         };
-        let staged = matches!(command, "git.unstage" | "git.openStaged");
+        let staged = command == "git.openStaged";
         let Some(change) = self
             .git
             .changes
@@ -175,10 +194,24 @@ impl Workbench {
             );
             return;
         };
-        if matches!(command, "git.open" | "git.openStaged") {
-            self.compare_change(change, false, w, cx);
-        } else {
-            self.update_index(change, w, cx);
+        self.compare_change(change, false, w, cx);
+    }
+
+    /// Whether a command belongs into the list of all commands now.
+    pub(super) fn git_command_listed(&self, id: &str) -> bool {
+        match id {
+            // Buttons and menus run these for what they stand next to.
+            "git.stageChange"
+            | "git.stageFile"
+            | "git.unstageFile"
+            | "git.restoreCommitTemplate" => false,
+            "git.stageSelectedRanges" | "git.revertSelectedRanges" => {
+                self.partial_available(id) || self.lines_available(id)
+            }
+            id if commits::handles(id) && id.ends_with("NoVerify") => {
+                self.git_setting_on("allowNoVerifyCommit")
+            }
+            _ => self.partial_available(id),
         }
     }
 
@@ -291,62 +324,5 @@ impl Workbench {
                 app.show_diff(editor, placement, w, cx);
             });
         }));
-    }
-
-    pub(super) fn update_index(&mut self, change: Change, w: &mut Window, cx: &mut Context<Self>) {
-        if self.git_update.is_some() || self.git_commit.running {
-            return;
-        }
-        if !self.git.changes.contains(&change) {
-            return;
-        }
-        if change.conflict {
-            self.open_merge(change, w, cx);
-        } else {
-            self.stage_change(change, cx);
-        }
-    }
-
-    fn stage_change(&mut self, change: Change, cx: &mut Context<Self>) {
-        if !self.require_trust(cx) {
-            return;
-        }
-        if self.git_update.is_some() || self.git_commit.running {
-            return;
-        }
-        if !change.staged
-            && self
-                .index(&change.path)
-                .or_else(|| self.notebook_index(&change.path))
-                .is_some_and(|ix| self.tabs[ix].dirty())
-        {
-            return self.message(
-                "warn",
-                format!("Save {} before staging its changes.", name(&change.path)),
-                cx,
-            );
-        }
-        self.git_update = Some(change.path.clone());
-        self.git_task = None;
-        let root = self.git_root().to_owned();
-        let task = cx.background_spawn(async move {
-            let result = change.stage(!change.staged);
-            (result, Repository::load(&root))
-        });
-        cx.spawn(async move |this, cx| {
-            let (result, git) = task.await;
-            let _ = this.update(cx, |app, cx| {
-                app.git_task = None;
-                app.git = git;
-                app.sync_blame(true, cx);
-                app.git_update = None;
-                if let Err(err) = result {
-                    app.message("error", format!("{err:#}"), cx);
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-        cx.notify();
     }
 }

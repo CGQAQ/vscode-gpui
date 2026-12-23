@@ -585,6 +585,15 @@ export async function setup(workspace, roots, report) {
     'scm.graph.pageOnScroll': true, 'scm.graph.pageSize': 50, 'scm.graph.badges': 'filter',
     'scm.graph.showIncomingChanges': true, 'scm.graph.showOutgoingChanges': true,
     'scm.workingSets.enabled': false, 'scm.workingSets.default': 'current',
+    'git.untrackedChanges': 'mixed', 'git.countBadge': 'all', 'git.openDiffOnClick': true, 'git.showInlineOpenFileAction': true,
+    'git.alwaysShowStagedChangesResourceGroup': false, 'git.showCommitInput': true, 'git.closeDiffOnOperation': false,
+    'git.enableSmartCommit': false, 'git.smartCommitChanges': 'all', 'git.suggestSmartCommit': true,
+    'git.promptToSaveFilesBeforeCommit': 'always', 'git.postCommitCommand': 'none', 'git.rememberPostCommitCommand': false,
+    'git.confirmSync': true, 'git.enableCommitSigning': false, 'git.alwaysSignOff': false, 'git.requireGitUserConfig': true,
+    'git.allowNoVerifyCommit': false, 'git.confirmNoVerifyCommit': true, 'git.confirmEmptyCommits': true,
+    'git.diagnosticsCommitHook.enabled': false, 'git.diagnosticsCommitHook.sources': { '*': 'error' },
+    'git.inputValidation': false, 'git.inputValidationLength': 72, 'git.inputValidationSubjectLength': 50,
+    'git.discardUntrackedChangesToTrash': true,
   });
   defaults['editor.guides.indentation'] = true;
   defaults['editor.stickyScroll.enabled'] = true;

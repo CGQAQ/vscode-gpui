@@ -1,7 +1,9 @@
 //! The list of changes in Source Control: its rows, the one that is selected,
 //! the message for the next commit, and the keys and commands for them.
 use super::*;
+use commits::After;
 use gpui_kit::component::{input::TextareaState, native_menu::NativeMenu};
+use groups::{CHANGES, MERGE, STAGED, UNTRACKED, Untracked};
 use messages::Messages;
 pub(in crate::workbench) use rows::{Item, Key, Row};
 pub(super) use rows::{Look, Mode, Sort, parts, rows};
@@ -59,6 +61,9 @@ pub(in crate::workbench) struct Memory {
     mode: Option<Mode>,
     sort: Option<Sort>,
     messages: Vec<(String, PathBuf, Vec<String>)>,
+    /// What to do after a commit in each folder.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    after: Vec<(PathBuf, After)>,
 }
 
 /// What the rows were made of.
@@ -85,7 +90,10 @@ pub(in crate::workbench) struct Changes {
     mode: Option<Mode>,
     sort: Option<Sort>,
     messages: BTreeMap<Place, Messages>,
+    after: BTreeMap<PathBuf, After>,
     look: Look,
+    /// How the settings of Git group its changes.
+    grouped: (Untracked, bool),
     lines: (usize, usize),
     source: Option<Source>,
     /// Closed groups and folders of Git or a provider.
@@ -105,7 +113,9 @@ impl Changes {
             mode: None,
             sort: None,
             messages: BTreeMap::new(),
+            after: BTreeMap::new(),
             look: Look::default(),
+            grouped: Default::default(),
             lines: (1, 10),
             source: None,
             closed: BTreeMap::new(),
@@ -123,6 +133,7 @@ impl Changes {
         for (label, root, all) in memory.messages {
             self.messages.insert((label, root), Messages::new(all));
         }
+        self.after.extend(memory.after);
     }
 
     pub fn memory(&self) -> Memory {
@@ -135,7 +146,19 @@ impl Changes {
             mode: self.mode,
             sort: self.sort,
             messages: messages.collect(),
+            after: self.after.clone().into_iter().collect(),
         }
+    }
+
+    pub(super) fn after_commit(&self, root: &Path) -> Option<After> {
+        self.after.get(root).copied()
+    }
+
+    pub(super) fn remember_after(&mut self, root: PathBuf, after: Option<After>) {
+        match after {
+            Some(after) => self.after.insert(root, after),
+            None => self.after.remove(&root),
+        };
     }
 
     pub fn is_tree(&self) -> bool {
@@ -235,21 +258,19 @@ impl Workbench {
         let look = self.changes.look;
         let Some(handle) = self.scm.active else {
             let changes = &self.git.changes;
-            let groups = [true, false].map(|staged| {
-                let shown = |change: &Change| {
-                    change.staged == staged && (staged || self.git.visible_change(change))
-                };
+            let grouping = self.grouping();
+            let groups = groups::ORDER.map(|group| {
                 let items = changes.iter().enumerate();
-                let items = items.filter(|(_, change)| shown(change));
+                let items = items.filter(|(_, change)| grouping(change) == Some(group));
                 let items = items.map(|(ix, change)| Item {
                     ix,
                     path: &change.path,
                     status: word(change),
                 });
-                (usize::from(!staged), items.collect::<Vec<_>>())
+                (group, items.collect::<Vec<_>>())
             });
             let mut groups = Vec::from(groups);
-            groups.retain(|(_, items)| !items.is_empty());
+            groups.retain(|(group, items)| !items.is_empty() || self.shows_empty(*group));
             return rows::rows(self.git_root(), &groups, look, closed);
         };
         let Some(entry) = self.scm.entries.get(&handle) else {
@@ -302,8 +323,10 @@ impl Workbench {
             let new = self.changes.source.as_ref();
             moved |= !old.is_some_and(|old| new.is_some_and(|new| new.same_place(&old)));
         }
-        if !same || self.changes.look != look {
+        let grouped = (self.untracked(), self.shows_empty(STAGED));
+        if !same || self.changes.look != look || self.changes.grouped != grouped {
             self.changes.look = look;
+            self.changes.grouped = grouped;
             self.changes.rows = self.change_rows();
             // The file can be in the list only now.
             moved |= self.changes.position().is_none();
@@ -388,7 +411,7 @@ impl Workbench {
         }
         let git = self.scm.active.is_none();
         // The staged side of a comparison is no file of its own.
-        let fits = |group: usize| !(git && staged) || group == 0;
+        let fits = |group: usize| !(git && staged) || group == STAGED;
         let list = &mut self.changes;
         if let Some(Key::File(group, selected)) = &list.selected
             && *selected == path
@@ -398,7 +421,8 @@ impl Workbench {
             return;
         }
         let groups: Vec<usize> = match self.scm.active {
-            None => vec![0, 1],
+            // From the last choice to the first.
+            None => vec![STAGED, MERGE, UNTRACKED, CHANGES],
             Some(handle) => self.scm.entries.get(&handle).map_or(vec![], |entry| {
                 entry
                     .model
@@ -433,8 +457,11 @@ impl Workbench {
 
     fn has_change(&self, group: usize, path: &Path) -> bool {
         match self.scm.active.and_then(|id| self.scm.entries.get(&id)) {
-            None => (self.git.changes.iter())
-                .any(|change| usize::from(!change.staged) == group && change.path == path),
+            None => {
+                let grouping = self.grouping();
+                let mut changes = self.git.changes.iter();
+                changes.any(|change| change.path == path && grouping(change) == Some(group))
+            }
             Some(entry) => (entry.model.groups.iter())
                 .filter(|other| other.handle == group)
                 .any(|group| group.resources.iter().any(|item| item.path == path)),
@@ -481,8 +508,13 @@ impl Workbench {
         };
         match self.scm.active {
             None => {
-                if let Some(change) = self.git.changes.get(found.item).cloned() {
+                let Some(change) = self.git.changes.get(found.item).cloned() else {
+                    return;
+                };
+                if self.git_setting_on("openDiffOnClick") || change.status == "D" {
                     self.compare_change(change, keeps_focus, w, cx);
+                } else {
+                    self.open_change(&change, w, cx);
                 }
             }
             Some(handle) => {
@@ -581,16 +613,10 @@ impl Workbench {
     /// Title of a group and how many changes are in it.
     pub(in crate::workbench) fn change_group(&self, group: usize) -> (String, usize) {
         let Some(entry) = self.scm.active.and_then(|id| self.scm.entries.get(&id)) else {
+            let grouping = self.grouping();
             let changes = self.git.changes.iter();
-            let count = changes
-                .filter(|change| usize::from(!change.staged) == group)
-                .filter(|change| change.staged || self.git.visible_change(change));
-            let title = if group == 0 {
-                "Staged Changes"
-            } else {
-                "Changes"
-            };
-            return (title.into(), count.count());
+            let count = changes.filter(|change| grouping(change) == Some(group));
+            return (groups::title(group).into(), count.count());
         };
         let found = entry
             .model
@@ -605,12 +631,17 @@ impl Workbench {
     /// The field of the repository that is shown.
     fn message_input(&self) -> Option<&Entity<TextareaState>> {
         match self.scm.active {
-            None => (!self.git.branch.is_empty()).then_some(&self.git_commit.input),
+            None => self.shows_message().then_some(&self.git_commit.input),
             Some(handle) => {
                 let entry = self.scm.entries.get(&handle)?;
                 entry.model.input.visible.then_some(&entry.input)
             }
         }
+    }
+
+    /// Whether there is a field for the next commit.
+    pub(in crate::workbench) fn shows_message(&self) -> bool {
+        !self.git.branch.is_empty() && self.git_setting_on("showCommitInput")
     }
 
     fn message_place(&self) -> Place {
@@ -647,14 +678,17 @@ impl Workbench {
             ),
             (
                 "scmInputHasValidationMessage",
-                state.is_some() && self.has_message_note(),
+                state.is_some() && self.has_message_note(cx),
             ),
         ]
     }
 
-    fn has_message_note(&self) -> bool {
-        (self.scm.active.and_then(|id| self.scm.entries.get(&id)))
-            .is_some_and(|entry| entry.model.input.validation.is_some())
+    fn has_message_note(&self, cx: &gpui::App) -> bool {
+        match self.scm.active {
+            None => self.message_note(cx).is_some(),
+            Some(handle) => (self.scm.entries.get(&handle))
+                .is_some_and(|entry| entry.model.input.validation.is_some()),
+        }
     }
 
     /// Whether a key means something else in the field right now.
@@ -672,7 +706,7 @@ impl Workbench {
             return true;
         };
         let state = input.read(cx);
-        let note = self.has_message_note();
+        let note = self.has_message_note(cx);
         state.is_composing()
             || match id {
                 PREVIOUS => state.cursor() > 0,
@@ -781,13 +815,17 @@ impl Workbench {
         };
         match id {
             ACCEPT => match self.scm.active {
-                None => self.commit_staged(w, cx),
+                None => self.git_command(commits::COMMIT, w, cx),
                 Some(handle) => self.scm_input(handle, true, cx),
             },
             HIDE_NOTE => {
-                let entry = self.scm.active.and_then(|id| self.scm.entries.get_mut(&id));
-                if let Some(entry) = entry {
-                    entry.model.input.validation = None;
+                match self.scm.active {
+                    None => self.git_commit.hides_note = Some(input.read(cx).value()),
+                    Some(handle) => {
+                        if let Some(entry) = self.scm.entries.get_mut(&handle) {
+                            entry.model.input.validation = None;
+                        }
+                    }
                 }
                 cx.notify();
             }
@@ -856,5 +894,9 @@ mod tests {
         assert_eq!(serde_json::to_string(&memory).unwrap(), text);
         let memory: Memory = serde_json::from_str("{}").unwrap();
         assert!(memory.mode.is_none() && memory.messages.is_empty());
+        let text = r#"{"mode":null,"sort":null,"messages":[],"after":[["/a","push"]]}"#;
+        let memory: Memory = serde_json::from_str(text).unwrap();
+        assert_eq!(memory.after, [("/a".into(), After::Push)]);
+        assert_eq!(serde_json::to_string(&memory).unwrap(), text);
     }
 }

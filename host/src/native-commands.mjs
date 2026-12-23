@@ -354,4 +354,13 @@ export const nativeCommands = new Set([
   'workbench.profiles.actions.manageProfiles', 'workbench.profiles.actions.switchProfile',
   'workbench.profiles.actions.createProfile', 'workbench.profiles.actions.createFromCurrentProfile',
   'workbench.profiles.actions.newWindowWithProfile', 'workbench.profiles.actions.help',
+  'git.stage', 'git.stageFile', 'git.stageAll', 'git.stageAllTracked', 'git.stageAllUntracked', 'git.stageAllMerge',
+  'git.unstage', 'git.unstageFile', 'git.unstageAll', 'git.clean', 'git.cleanAll', 'git.cleanAllTracked',
+  'git.cleanAllUntracked', 'git.commit', 'git.commitAmend', 'git.commitSigned', 'git.commitStaged', 'git.commitEmpty',
+  'git.commitStagedSigned', 'git.commitStagedAmend', 'git.commitAll', 'git.commitAllSigned', 'git.commitAllAmend',
+  'git.commitNoVerify', 'git.commitStagedNoVerify', 'git.commitEmptyNoVerify', 'git.commitStagedSignedNoVerify',
+  'git.commitAmendNoVerify', 'git.commitSignedNoVerify', 'git.commitStagedAmendNoVerify', 'git.commitAllNoVerify',
+  'git.commitAllSignedNoVerify', 'git.commitAllAmendNoVerify', 'git.undoCommit', 'git.restoreCommitTemplate',
+  'git.diff.stageHunk', 'git.diff.stageSelection', 'git.stageChange', 'git.unstageChange', 'git.revertChange',
+  'git.stageSelectedRanges', 'git.unstageSelectedRanges', 'git.revertSelectedRanges',
 ]);

@@ -50,7 +50,53 @@ test('settings of the Source Control view have the defaults of VS Code', async t
   await h.stop();
 });
 
+test('settings of Git have the defaults of its extension', async t => {
+  const expected = {
+    untrackedChanges: 'mixed', countBadge: 'all', openDiffOnClick: true, showInlineOpenFileAction: true,
+    alwaysShowStagedChangesResourceGroup: false, showCommitInput: true, closeDiffOnOperation: false,
+    enableSmartCommit: false, smartCommitChanges: 'all', suggestSmartCommit: true, promptToSaveFilesBeforeCommit: 'always',
+    postCommitCommand: 'none', rememberPostCommitCommand: false, confirmSync: true, enableCommitSigning: false,
+    alwaysSignOff: false, requireGitUserConfig: true, allowNoVerifyCommit: false, confirmNoVerifyCommit: true,
+    confirmEmptyCommits: true, 'diagnosticsCommitHook.enabled': false, 'diagnosticsCommitHook.sources': { '*': 'error' },
+    inputValidation: false, inputValidationLength: 72, inputValidationSubjectLength: 50, discardUntrackedChangesToTrash: true,
+  };
+  const p = project(t);
+  writeFileSync(join(p.dir, 'names.json'), JSON.stringify(Object.keys(expected)));
+  const h = await run(t, p, async () => {
+    const config = v.workspace.getConfiguration('git');
+    const names = require('./names.json');
+    const defaults = Object.fromEntries(names.map(name => [name, config.inspect(name)?.defaultValue]));
+    await v.window.showInformationMessage(JSON.stringify(defaults));
+  });
+  assert.deepEqual(await h.message(), expected);
+  await h.stop();
+});
+
+test('commands of Git learn the file or the repository that they are for', async t => {
+  const h = await run(t, project(t), async () => {
+    const uri = v.Uri.file('/work/a.txt');
+    for (const arg of [uri, [uri], { resourceUri: uri }, { rootUri: uri }]) await v.commands.executeCommand('git.stage', arg);
+    await v.commands.executeCommand('git.commit');
+  });
+  const file = arg => (arg?.resourceUri ?? arg?.rootUri ?? arg?.[0] ?? arg)?.fsPath?.replaceAll('\\', '/');
+  for (let count = 0; count < 4; count++) {
+    const request = await h.next('nativeCommand');
+    assert.deepEqual([request.id, file(request.arg)], ['git.stage', '/work/a.txt']);
+    h.result(request, null);
+  }
+  const request = await h.next('nativeCommand');
+  assert.deepEqual([request.id, request.arg], ['git.commit', undefined]);
+  h.result(request, null);
+  await h.stop();
+});
+
 const commands = {
+  'Git for files and commits': [
+    ...['stage', 'stageAll', 'stageAllTracked', 'stageAllUntracked', 'stageAllMerge', 'stageSelectedRanges', 'unstage',
+      'unstageAll', 'unstageSelectedRanges', 'clean', 'cleanAll', 'cleanAllTracked', 'cleanAllUntracked', 'revertSelectedRanges',
+      'commit', 'commitStaged', 'commitAll', 'commitEmpty', 'commitAmend', 'commitSigned', 'commitStagedAmendNoVerify',
+      'undoCommit', 'restoreCommitTemplate', 'diff.stageHunk', 'diff.stageSelection'].map(id => 'git.' + id),
+  ],
   'the comparison below changed lines': [
     'editor.action.dirtydiff.next', 'editor.action.dirtydiff.previous', 'closeQuickDiff', 'toggleQuickDiffWidgetFocus',
   ],

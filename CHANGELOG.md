@@ -1,5 +1,21 @@
 # Milestones
 
+## 0.422.0
+
+Commit in Git as in VS Code. **Commit** offers to stage everything if nothing is staged, asks about files that are not saved, and has a menu to amend the last commit or to push or sync afterwards. **Git: Undo Last Commit** puts the message back into the field.
+
+Stage, unstage or discard a file, a folder of the tree or a whole group with one button. Discarded untracked files go to the Recycle Bin or the Trash.
+
+Stage, unstage or revert the selected lines of an editor with Ctrl+K Ctrl+Alt+S, Ctrl+K Ctrl+N and Ctrl+K Ctrl+R.
+
+`git.untrackedChanges` shows new files with the others, in a group of their own or not at all. `git.countBadge` decides what counts for the number on the icon.
+
+`git.inputValidation` shows a note below a message with lines that are too long, with a link that breaks them. A commit template of the repository waits in the field.
+
+`git.postCommitCommand` pushes or syncs after each commit. Settings for signing, signing off, skipped hooks and a check for problems are there too, 26 in all. The new [guide to commits](docs/commits.md) lists them.
+
+Extensions can run all these commands with their usual IDs, for a file, a change or a repository.
+
 ## 0.421.0
 
 **Refactor Preview** shows what a rename or another refactoring will change before any file changes. Type the new name and press **Shift+Enter**, or press **Ctrl+Enter** on an entry in the list of refactorings and fixes.

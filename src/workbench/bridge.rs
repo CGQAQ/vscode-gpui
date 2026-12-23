@@ -1256,6 +1256,9 @@ impl Workbench {
             Event::Outline { session, path, version, items, crumbs: true } => self.receive_crumbs(session, &path, version, items, cx),
             Event::Outline { session, path, version, items, .. } => self.receive_outline(session, &path, version, items, cx),
             Event::StickyOutline { session, path, version, ranges } => self.receive_sticky_outline(session, &path, version, ranges, cx),
+            Event::NativeCommand { request_id, id, arg } if source_control::calls::handles(&id) => {
+                self.git_call(request_id, id, &arg, window, cx);
+            }
             Event::NativeCommand { request_id, id, arg } => {
                 let ok = self.native_command(&id, &arg, window, cx);
                 self.finish_command(&id, request_id, ok, window, cx);

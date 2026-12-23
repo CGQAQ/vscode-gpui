@@ -2,11 +2,12 @@
 pub(super) mod actions;
 mod blame;
 mod branches;
-mod commit;
 pub(in crate::workbench) mod graph;
 pub(super) mod partial;
+pub(super) mod progress;
 pub(super) mod renames;
 mod timeline;
+pub(super) mod tool;
 use crate::document::{self, Encoding, TextEncoding};
 use anyhow::{Context, Result, bail, ensure};
 pub(in crate::workbench) use blame::Blame;
@@ -30,6 +31,7 @@ pub struct Repository {
     head: String,
     detached: bool,
     pub changes: Vec<Change>,
+    pub progress: progress::Progress,
     renames: std::collections::BTreeMap<PathBuf, Arc<renames::Rename>>,
     pub error: Option<String>,
 }
@@ -82,6 +84,12 @@ fn process(root: &Path, literal_paths: bool) -> Command {
     if literal_paths {
         git.arg("--literal-pathspecs");
     }
+    only_for_tests(&mut git);
+    git
+}
+
+/// Tests never see the configuration of the person who runs them.
+fn only_for_tests(git: &mut Command) {
     if cfg!(test)
         || (cfg!(feature = "smoke")
             && std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--smoke-test")))
@@ -90,7 +98,6 @@ fn process(root: &Path, literal_paths: bool) -> Command {
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("XDG_CONFIG_HOME", "/dev/null");
     }
-    git
 }
 
 // Reading status and updating the index must never run repository hooks.
@@ -269,6 +276,15 @@ impl Repository {
         }))
     }
 
+    /// Nothing while a commit is checked out instead of a branch.
+    pub fn own_branch(&self) -> Option<&str> {
+        (!self.detached && !self.branch.is_empty()).then_some(&self.branch)
+    }
+
+    pub fn has_commits(&self) -> bool {
+        !matches!(self.head.as_str(), "" | "(initial)")
+    }
+
     pub fn load(root: &Path) -> Self {
         Self::discover(root).unwrap_or_else(|err| Self {
             error: Some(format!("{err:#}")),
@@ -347,6 +363,7 @@ impl Repository {
             relative
         };
         let mut status = Self::status(repo, scope)?;
+        status.progress = progress::Progress::load(&root, repo);
         if repo == root
             && status
                 .changes
@@ -601,41 +618,15 @@ impl Change {
         Ok((indexed, after, encoding))
     }
 
-    pub fn stage(&self, stage: bool) -> Result<()> {
-        ensure!(self.staged != stage, "Invalid staging operation");
-        let path = self.relative()?;
-        // Revalidate the index, branch objects, and ignore rules before writing.
-        ensure!(
-            Repository::status(&self.repo, path)?.changes.contains(self),
-            "Git status changed. Refresh and try again."
-        );
-        let mut cmd = local_git(&self.repo)?;
-        cmd.arg("update-index");
-        if stage {
-            let attrs = output(
-                git(&self.repo)
-                    .args(["check-attr", "-z", "filter", "--"])
-                    .arg(path),
-                64 * 1024,
-            )?;
-            let filter = attrs.split(|&b| b == 0).nth(2);
-            ensure!(
-                matches!(filter, Some(b"unspecified" | b"unset")),
-                "Staging files with Git filters is unsupported"
-            );
-            cmd.args(["--add", "--remove", "--"]).arg(path);
-        } else if let Some(head) = &self.head {
-            // update-index consumes one exact entry, never a recursive pathspec.
-            // Restoring its cache entry does not touch unsaved work or the disk file.
-            let mut entry = OsString::from(format!("{},{},", head.mode, head.oid));
-            entry.push(path);
-            cmd.args(["--add", "--cacheinfo"]).arg(entry);
-        } else {
-            // New files, including the initial commit on an unborn branch.
-            cmd.args(["--force-remove", "--"]).arg(path);
-        }
-        output(&mut cmd, 4096).context("Unable to update the Git index")?;
-        Ok(())
+    #[cfg(test)]
+    fn stage(&self, stage: bool) -> Result<()> {
+        let git = tool::Tool::new(&self.repo).map_err(|error| anyhow::anyhow!(error.text()))?;
+        let paths = [self.path.clone()];
+        let done = match stage {
+            true => git.add(&paths, false),
+            false => git.unstage(Some(&paths)),
+        };
+        done.map_err(|error| anyhow::anyhow!(error.text()))
     }
 }
 
@@ -934,8 +925,6 @@ mod tests {
             repo.commit("initial");
             repo.write("same.txt", "changed");
         }
-        b.run(&["config", "user.name", "Fixture"]);
-        b.run(&["config", "user.email", "fixture@example.invalid"]);
         let project = crate::workspace::Project::open(vec![a.root.clone(), b.root.clone()])?;
         let selected = &project.folders[Repository::candidates(&project)[1]].path;
         let first = a.load();
@@ -943,9 +932,7 @@ mod tests {
         assert!(!first.changes.contains(&change));
         change.stage(true)?;
         assert_eq!(a.load(), first);
-        let plan = Repository::load(selected).prepare_commit("second only".into())?;
-        assert_eq!(plan.root.as_ref(), selected);
-        plan.run()?;
+        b.run(&["commit", "-m", "second only"]);
         Branches::load(selected)?.switch("second-branch", true)?;
         assert_eq!(b.load().branch, "second-branch");
         assert!(b.load().changes.is_empty());
@@ -1003,90 +990,6 @@ mod tests {
     }
 
     #[test]
-    fn commit_creates_initial_commit_using_only_the_index() -> Result<()> {
-        let f = Fixture::new();
-        f.run(&["config", "user.name", "Fixture"]);
-        f.run(&["config", "user.email", "fixture@example.invalid"]);
-        f.write("partial", "staged");
-        f.run(&["add", "partial"]);
-        f.write("partial", "working");
-        f.write("untracked", "extra");
-        assert!(f.load().prepare_commit(" \n".into()).is_err());
-        let message = "-F multiline subject\n\nBody 🌱";
-        let plan = f.load().prepare_commit(message.into())?;
-        assert_eq!(plan.count(), 1);
-        plan.run()?;
-        let log = output(git(&f.root).args(["log", "-1", "--format=%B"]), 1024)?;
-        assert_eq!(String::from_utf8(log)?.trim_end(), message);
-        let committed = output(git(&f.root).args(["show", "HEAD:partial"]), 1024)?;
-        assert_eq!(committed, b"staged");
-        assert_eq!(fs::read_to_string(f.root.join("partial"))?, "working");
-        let repo = f.load();
-        assert_eq!(repo.changes.len(), 2);
-        assert!(repo.changes.iter().all(|c| !c.staged));
-        assert!(repo.prepare_commit("empty".into()).is_err());
-        Ok(())
-    }
-
-    #[test]
-    fn commit_rejects_hidden_or_changed_staging_and_switched_branches() -> Result<()> {
-        let f = Fixture::new();
-        fs::create_dir(f.root.join("inner"))?;
-        f.write("a", "outside");
-        f.commit("base");
-        f.write("inner/a", "one");
-        f.run(&["add", "inner/a"]);
-        let old = f.load().prepare_commit("first".into())?;
-        f.write("inner/a", "two");
-        f.run(&["add", "inner/a"]);
-        assert!(old.run().unwrap_err().to_string().contains("preview"));
-        let ready = f.load().prepare_commit("second".into())?;
-        f.run(&["checkout", "-b", "other"]);
-        assert!(ready.run().unwrap_err().to_string().contains("preview"));
-        f.write("a", "changed");
-        f.run(&["add", "a"]);
-        let inner = Repository::load(&f.root.join("inner"));
-        assert!(
-            inner
-                .prepare_commit("partial".into())?
-                .run()
-                .unwrap_err()
-                .to_string()
-                .contains("preview")
-        );
-        assert_eq!(f.load().changes.iter().filter(|c| c.staged).count(), 2);
-        Ok(())
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn commit_respects_custom_hooks_and_preserves_rejected_index() -> Result<()> {
-        use std::os::unix::fs::PermissionsExt;
-        let f = Fixture::new();
-        f.run(&["config", "user.name", "Fixture"]);
-        f.run(&["config", "user.email", "fixture@example.invalid"]);
-        f.run(&["config", "core.hooksPath", "checks"]);
-        fs::create_dir(f.root.join("checks"))?;
-        f.write(
-            "checks/pre-commit",
-            "#!/bin/sh\necho 'run tests first' >&2\nexit 1\n",
-        );
-        fs::set_permissions(
-            f.root.join("checks/pre-commit"),
-            fs::Permissions::from_mode(0o755),
-        )?;
-        f.write("selected", "new");
-        f.run(&["add", "selected"]);
-        let pending = f.load();
-        let plan = pending.prepare_commit("test".into())?;
-        let error = plan.run().unwrap_err().to_string();
-        assert!(error.contains("run tests first"), "{error}");
-        assert_eq!(plan.message, "test");
-        assert_eq!(f.load(), pending);
-        Ok(())
-    }
-
-    #[test]
     fn nested_workspace_compares_head_index_worktree_and_dirty_buffers() -> Result<()> {
         let f = Fixture::new();
         assert_eq!(f.load().branch, "trunk");
@@ -1116,7 +1019,6 @@ mod tests {
             ("index".into(), "dirty".into())
         );
         staged.stage(false)?;
-        assert!(working.stage(true).is_err()); // stale snapshot
         let latest = Repository::load(&subdir);
         assert_eq!(latest.changes.len(), 1);
         assert_eq!(
@@ -1291,7 +1193,6 @@ mod tests {
             .unwrap();
         assert!(link.compare(None).is_err());
         assert!(link.open_path().is_err());
-        assert!(link.stage(true).is_err());
         assert!(f.load().changes.iter().all(|c| !c.staged));
         Ok(())
     }

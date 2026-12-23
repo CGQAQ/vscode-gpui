@@ -1,0 +1,240 @@
+//! One Git command from its first question to what the window shows in the
+//! end. Git and the questions take a while, so it all runs beside the window.
+use super::*;
+use gpui::{AsyncWindowContext, WeakEntity};
+use repository::tool::{Failure, Tool};
+
+/// Why a command ends early.
+#[derive(Debug)]
+pub(super) enum Stop {
+    /// Somebody chose Cancel, or there is nothing to do.
+    Quiet,
+    Say(&'static str, String),
+    Failed(Failure),
+}
+
+pub(super) type Step<T = ()> = std::result::Result<T, Stop>;
+
+impl Stop {
+    pub fn info<T>(text: impl Into<String>) -> Step<T> {
+        Err(Self::Say("info", text.into()))
+    }
+
+    pub fn warn<T>(text: impl Into<String>) -> Step<T> {
+        Err(Self::Say("warn", text.into()))
+    }
+}
+
+pub(super) struct Flow {
+    app: WeakEntity<Workbench>,
+    cx: AsyncWindowContext,
+    pub root: PathBuf,
+    /// Git has written files in the open folder.
+    pub wrote_files: bool,
+}
+
+/// A question starts with what it asks. The rest explains it.
+fn split(text: &str) -> (&str, &str) {
+    text.split_once("\n\n").unwrap_or((text, ""))
+}
+
+impl Flow {
+    pub fn app<T>(
+        &mut self,
+        run: impl FnOnce(&mut Workbench, &mut Window, &mut Context<Workbench>) -> T,
+    ) -> Step<T> {
+        // Without the window nobody waits for the result.
+        self.app
+            .update_in(&mut self.cx, run)
+            .map_err(|_| Stop::Quiet)
+    }
+
+    /// Whether a setting of Git is on, for this folder.
+    pub fn is_on(&mut self, key: &str) -> Step<bool> {
+        self.app(|app, _, _| app.git_setting_on(key))
+    }
+
+    /// Ask in a dialog. Its last button is always Cancel, which ends all.
+    pub async fn ask(&mut self, text: &str, buttons: &[&str]) -> Step<usize> {
+        let (question, detail) = split(text);
+        let mut all = buttons.to_vec();
+        all.push("Cancel");
+        let answer = self.cx.update(|w, cx| {
+            let detail = (!detail.is_empty()).then_some(detail);
+            w.prompt(PromptLevel::Warning, question, detail, &all, cx)
+        });
+        let answer = answer.map_err(|_| Stop::Quiet)?.await;
+        answer
+            .ok()
+            .filter(|index| *index < buttons.len())
+            .ok_or(Stop::Quiet)
+    }
+
+    /// Ask with a way to never see this question again.
+    pub async fn confirm(&mut self, key: &str, text: &str, buttons: [&str; 2]) -> Step {
+        if self.is_on(key)? && self.ask(text, &buttons).await? == 1 {
+            let key = format!("git.{key}");
+            self.app(|app, _, cx| app.remember_answer(&key, cx))?;
+        }
+        Ok(())
+    }
+
+    /// Ask for a text at the top of the window.
+    pub async fn input(&mut self, prompt: &str, placeholder: String) -> Step<String> {
+        let options = host::PickOptions {
+            prompt: Some(prompt.to_owned()),
+            ignore_focus_out: true,
+            ..Default::default()
+        };
+        let value = self.ask_above(placeholder, None, options).await?;
+        Ok(value.as_str().unwrap_or_default().to_owned())
+    }
+
+    async fn ask_above(
+        &mut self,
+        placeholder: String,
+        items: Option<Vec<host::PickItem>>,
+        options: host::PickOptions,
+    ) -> Step<Value> {
+        let (answer, receiver) = async_channel::bounded(1);
+        let mut state = quick_input::State::new(options);
+        state.answer = Some(answer);
+        let picker = Picker::Extension {
+            request_id: 0,
+            title: None,
+            placeholder: Some(placeholder),
+            items,
+            checked: None,
+            input: Box::new(state),
+        };
+        self.app(|app, w, cx| app.open_extension_input(picker, None, w, cx))?;
+        // Escape closes the channel.
+        receiver.recv().await.map_err(|_| Stop::Quiet)
+    }
+
+    /// Let somebody choose one of these at the top of the window.
+    pub async fn pick(&mut self, placeholder: String, items: &[String]) -> Step<usize> {
+        let items = items
+            .iter()
+            .enumerate()
+            .map(|(handle, label)| host::PickItem {
+                handle,
+                label: label.clone(),
+                ..Default::default()
+            });
+        let items = Some(items.collect());
+        let value = self.ask_above(placeholder, items, Default::default());
+        let index = value.await?.as_u64().ok_or(Stop::Quiet)?;
+        Ok(index as usize)
+    }
+
+    pub async fn pause(&self, time: Duration) {
+        self.cx.background_executor().timer(time).await;
+    }
+
+    /// Let Git do something, unless the folder is not trusted any more.
+    pub async fn git<T: Send + 'static>(
+        &mut self,
+        work: impl FnOnce(&Tool) -> std::result::Result<T, Failure> + Send + 'static,
+    ) -> Step<T> {
+        if !self.app(|app, _, cx| app.require_trust(cx))? {
+            return Err(Stop::Quiet);
+        }
+        let root = self.root.clone();
+        let task = (self.cx).background_spawn(async move { work(&Tool::new(&root)?) });
+        task.await.map_err(Stop::Failed)
+    }
+
+    /// Read what Git says now, so that nobody decides on an old list.
+    pub async fn reload(&mut self) -> Step {
+        let root = self.root.clone();
+        let load = (self.cx).background_spawn(async move { Repository::load(&root) });
+        let git = load.await;
+        let root = self.root.clone();
+        self.app(|app, _, cx| {
+            // The folder can be another one by now.
+            if app.git_root() == root && app.git != git {
+                app.git = git;
+                cx.notify();
+            }
+        })
+    }
+
+    pub fn changes(&mut self) -> Step<Vec<Change>> {
+        self.app(|app, _, _| app.git.changes.clone())
+    }
+
+    async fn finish(mut self, done: Step) {
+        let _ = self.reload().await;
+        let wrote_files = self.wrote_files;
+        let _ = self.app(|app, _, cx| {
+            app.git_update = None;
+            app.git_commit.running = false;
+            app.send(json!({"type":"gitUpdated"}));
+            app.refresh_git_gutters(cx);
+            app.sync_blame(true, cx);
+            app.refresh_timeline(false, cx);
+            if wrote_files {
+                app.workspace.refresh();
+            }
+            match done {
+                Ok(()) | Err(Stop::Quiet) => {}
+                Err(Stop::Say(level, text)) => app.message(level, text, cx),
+                Err(Stop::Failed(error)) => {
+                    for text in [&error.stdout, &error.stderr] {
+                        if !text.trim().is_empty() {
+                            app.log(format!("[git] {}", text.trim_end()));
+                        }
+                    }
+                    app.message(error.level(), error.text(), cx);
+                }
+            }
+            cx.notify();
+        });
+    }
+}
+
+impl Workbench {
+    /// Run a command of the user, if Git does not do something else already.
+    pub(super) fn git_flow(
+        &mut self,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+        run: impl AsyncFnOnce(&mut Flow) -> Step + 'static,
+    ) {
+        if self.git_is_busy(cx) || !self.require_trust(cx) {
+            return;
+        }
+        let root = self.git_root().to_owned();
+        self.git_update = Some(root.clone());
+        self.git_task = None;
+        let caller = self.git_folders.caller.take();
+        cx.spawn_in(w, async move |this, cx| {
+            let mut flow = Flow {
+                app: this,
+                cx: cx.clone(),
+                root,
+                wrote_files: false,
+            };
+            let mut done = flow.reload().await;
+            if done.is_ok() {
+                done = run(&mut flow).await;
+            }
+            flow.finish(done).await;
+            drop(caller);
+        })
+        .detach();
+        cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_question_ends_at_its_first_empty_line() {
+        assert_eq!(split("One?"), ("One?", ""));
+        assert_eq!(split("One?\n\nTwo\n\nThree"), ("One?", "Two\n\nThree"));
+    }
+}

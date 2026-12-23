@@ -327,7 +327,7 @@ impl Workbench {
                 self.clear_masked_input(window, cx);
                 if let Some(live) = input.options.live {
                     self.quick_event(live, "hide", Value::Null);
-                } else if !output::is_pick(request_id) {
+                } else if input.answer.is_none() && !output::is_pick(request_id) {
                     self.reply(request_id, false, Value::Null);
                 }
             }
@@ -1192,7 +1192,15 @@ impl Workbench {
                     true => json!({"preview":value}),
                     false => value,
                 };
-                if input.options.rename_session.is_some() {
+                if let Some(answer) = input.answer {
+                    let answered = match items {
+                        Some(_) => item.map(|item| json!(item)),
+                        None => Some(json!(query.as_ref())),
+                    };
+                    if let Some(value) = answered {
+                        let _ = answer.try_send(value);
+                    }
+                } else if input.options.rename_session.is_some() {
                     let name = self
                         .choices
                         .get(ix)

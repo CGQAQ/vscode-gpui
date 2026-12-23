@@ -615,9 +615,10 @@ async function execute(id, args = [], current) {
       const uri = revive(value);
       return uri ? { scheme: uri.scheme, path: uri.path, fsPath: uri.fsPath } : value;
     };
-    // A path to write to can be a field of the first argument.
-    const inside = value => revive(value?.outputPath) ? { ...value, outputPath: plain(value.outputPath) } : plain(value);
-    const arg = Array.isArray(args[0]) ? args[0].map(plain) : inside(args[0]);
+    // A path to write to can be a field of the first argument, and so can a change of Git or its repository.
+    const field = value => ['outputPath', 'resourceUri', 'rootUri'].find(name => revive(value?.[name]));
+    const inside = value => field(value) ? { ...value, [field(value)]: plain(value[field(value)]) } : plain(value);
+    const arg = Array.isArray(args[0]) ? args[0].map(inside) : inside(args[0]);
     const { ok } = await request({ type: 'nativeCommand', id, arg });
     const uris = [args[0]].flat().map(revive).filter(Boolean);
     if (!ok && uris.length) throw new Error('Cannot run ' + id + ' for ' + uris.map(uri => uri.toString(true)).join(', '));

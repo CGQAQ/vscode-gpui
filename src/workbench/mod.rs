@@ -112,6 +112,7 @@ pub(crate) use crumbs::PICK as PICK_CRUMBS;
 pub(crate) use diff::commands::key_context as diff_key_context;
 pub use notebook::bind as bind_notebook_keys;
 pub use readonly::Reason as ReadonlyReason;
+pub(crate) use source_control::key_context as git_key_context;
 pub(crate) use source_control::merge::key_context as merge_key_context;
 mod recent;
 mod reduced_motion;
@@ -1658,18 +1659,113 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     ("git.openStaged", "Git: Open Staged Changes", ""),
-    ("git.commitStaged", "Git: Commit Staged…", ""),
     ("git.stage", "Git: Stage Changes", ""),
-    ("git.stageChange", "Git: Stage Current Hunk", ""),
-    ("git.unstageChange", "Git: Unstage Current Hunk", ""),
-    ("git.revertChange", "Git: Revert Current Hunk…", ""),
-    ("git.stageSelectedRanges", "Git: Stage Selected Line", ""),
+    ("git.stageFile", "Git: Stage Changes", ""),
+    ("git.stageAll", "Git: Stage All Changes", ""),
+    ("git.stageAllTracked", "Git: Stage All Tracked Changes", ""),
     (
-        "git.unstageSelectedRanges",
-        "Git: Unstage Selected Line",
+        "git.stageAllUntracked",
+        "Git: Stage All Untracked Changes",
         "",
     ),
-    ("git.revertSelectedRanges", "Git: Revert Selected Line…", ""),
+    ("git.stageAllMerge", "Git: Stage All Merge Changes", ""),
+    ("git.unstage", "Git: Unstage Changes", ""),
+    ("git.unstageFile", "Git: Unstage Changes", ""),
+    ("git.unstageAll", "Git: Unstage All Changes", ""),
+    ("git.clean", "Git: Discard Changes", ""),
+    ("git.cleanAll", "Git: Discard All Changes", ""),
+    (
+        "git.cleanAllTracked",
+        "Git: Discard All Tracked Changes",
+        "",
+    ),
+    (
+        "git.cleanAllUntracked",
+        "Git: Discard All Untracked Changes",
+        "",
+    ),
+    ("git.commit", "Git: Commit", ""),
+    ("git.commitAmend", "Git: Commit (Amend)", ""),
+    ("git.commitSigned", "Git: Commit (Signed Off)", ""),
+    ("git.commitStaged", "Git: Commit Staged", ""),
+    ("git.commitEmpty", "Git: Commit Empty", ""),
+    (
+        "git.commitStagedSigned",
+        "Git: Commit Staged (Signed Off)",
+        "",
+    ),
+    ("git.commitStagedAmend", "Git: Commit Staged (Amend)", ""),
+    ("git.commitAll", "Git: Commit All", ""),
+    ("git.commitAllSigned", "Git: Commit All (Signed Off)", ""),
+    ("git.commitAllAmend", "Git: Commit All (Amend)", ""),
+    ("git.commitNoVerify", "Git: Commit (No Verify)", ""),
+    (
+        "git.commitStagedNoVerify",
+        "Git: Commit Staged (No Verify)",
+        "",
+    ),
+    (
+        "git.commitEmptyNoVerify",
+        "Git: Commit Empty (No Verify)",
+        "",
+    ),
+    (
+        "git.commitStagedSignedNoVerify",
+        "Git: Commit Staged (Signed Off, No Verify)",
+        "",
+    ),
+    (
+        "git.commitAmendNoVerify",
+        "Git: Commit (Amend, No Verify)",
+        "",
+    ),
+    (
+        "git.commitSignedNoVerify",
+        "Git: Commit (Signed Off, No Verify)",
+        "",
+    ),
+    (
+        "git.commitStagedAmendNoVerify",
+        "Git: Commit Staged (Amend, No Verify)",
+        "",
+    ),
+    ("git.commitAllNoVerify", "Git: Commit All (No Verify)", ""),
+    (
+        "git.commitAllSignedNoVerify",
+        "Git: Commit All (Signed Off, No Verify)",
+        "",
+    ),
+    (
+        "git.commitAllAmendNoVerify",
+        "Git: Commit All (Amend, No Verify)",
+        "",
+    ),
+    ("git.undoCommit", "Git: Undo Last Commit", ""),
+    (
+        "git.restoreCommitTemplate",
+        "Git: Restore Commit Template",
+        "",
+    ),
+    ("git.diff.stageHunk", "Git: Stage Block", ""),
+    ("git.diff.stageSelection", "Git: Stage Selection", ""),
+    ("git.stageChange", "Git: Stage Change", ""),
+    ("git.unstageChange", "Git: Unstage Change", ""),
+    ("git.revertChange", "Git: Revert Change", ""),
+    (
+        "git.stageSelectedRanges",
+        "Git: Stage Selected Ranges",
+        "cmd-k cmd-alt-s",
+    ),
+    (
+        "git.unstageSelectedRanges",
+        "Git: Unstage Selected Ranges",
+        "cmd-k cmd-n",
+    ),
+    (
+        "git.revertSelectedRanges",
+        "Git: Revert Selected Ranges",
+        "cmd-k cmd-r",
+    ),
     (
         "git.selectNextChangedLine",
         "Git: Select Next Changed Line",
@@ -1680,7 +1776,6 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Git: Select Previous Changed Line",
         "",
     ),
-    ("git.unstage", "Git: Unstage Changes", ""),
     ("extensions", "View: Show Extensions", "cmd-shift-x"),
     (
         "sidebar",
@@ -5547,7 +5642,12 @@ impl Workbench {
             replacement::CANCEL => self.cancel_sidebar_search(cx),
             id if source_control::merge::handles(id) => self.merge_command(id, window, cx),
             id if graph::handles(id) => self.graph_command(id, window, cx),
-            id if id.starts_with("git.") => self.git_command(id, window, cx),
+            id if id.starts_with("codeGPUI.git.") && !source_control::commits::handles(id) => {
+                self.change_row_command(id, window, cx)
+            }
+            id if id.starts_with("git.") || source_control::commits::handles(id) => {
+                self.git_command(id, window, cx)
+            }
             "scm" => self.show_side(Sidebar::Git, window, cx),
             "workbench.action.editor.nextChange" => self.navigate_scm_change(false, cx),
             "workbench.action.editor.previousChange" => self.navigate_scm_change(true, cx),

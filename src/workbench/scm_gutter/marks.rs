@@ -191,7 +191,7 @@ fn trimmed(text: &str) -> String {
 
 /// Compare lines as Code - OSS counts them: a text that ends with a line break
 /// has an empty last line.
-pub(super) fn compare(before: &str, after: &str, trims: bool) -> Vec<[usize; 4]> {
+pub(in crate::workbench) fn compare(before: &str, after: &str, trims: bool) -> Vec<[usize; 4]> {
     let ready = |text: &str| {
         let text = text.replace("\r\n", "\n").replace('\r', "\n");
         let mut text = if trims { trimmed(&text) } else { text };

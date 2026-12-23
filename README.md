@@ -948,7 +948,9 @@ Click the branch in the status bar or run **Git: Checkout to…** to see local b
 
 Press **⌃⇧G** to open Source Control. Click an entry under **Staged Changes** to compare HEAD with the Git index. Under **Changes**, the comparison shows the index against the working file, including unsaved text when the file is open. A partially staged file appears in both sections. Use the open-file icon on a row to edit the file. Click a row again to refresh its comparison. Right-click below the list to show folders as a tree or to sort by name or status. The [guide to the list of changes](docs/changes.md) has the keys and settings. Below the changes, the graph shows the commits of your branch and its remote one. The [guide to the graph](docs/graph.md) tells how to look into them and how to choose other branches. Each branch can also [remember its open editors](docs/branch-editors.md).
 
-Use **+** to stage the saved file and **−** to unstage it without changing its contents on disk. For conflicts, review your resolution before confirming the staging request. Code GPUI skips submodules, treats renames as an addition and a deletion, and rejects staging through symlinks or with Git filters. Enter a message above the staged changes and press **⌘Enter** or click **Commit**. Confirm the repository and branch before proceeding. Git can run configured hooks and signing tools. Only staged content is committed. A failed commit leaves the message available to correct and retry.
+Use **+** to stage a file, **−** to unstage it and the curved arrow to discard its changes. The titles of the groups have the same buttons for all their files. Write a message and press **⌘Enter** (**Ctrl+Enter** on Windows) or click **Commit**. If nothing is staged, a question offers to commit all changes. The arrow beside the button can also amend the last commit, push or sync. Git runs its own hooks and signing tools. A commit that fails keeps your message.
+
+The [guide to commits](docs/commits.md) covers staged lines, undoing a commit, templates, and the settings.
 
 ### Stage part of a file
 

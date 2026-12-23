@@ -648,8 +648,19 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> async_channel::Receiver<()> {
+        self.save_and_tell(ix, Reason::SavedAs { close }, w, cx)
+    }
+
+    /// Save, and close the receiver when that has finished.
+    pub(super) fn save_and_tell(
+        &mut self,
+        ix: usize,
+        reason: Reason,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> async_channel::Receiver<()> {
         let path = self.tabs[ix].doc().and_then(|doc| doc.path.clone());
-        self.request_save(ix, Reason::SavedAs { close }, w, cx);
+        self.request_save(ix, reason, w, cx);
         path.and_then(|path| self.saves.pending.get(&path))
             .map_or_else(
                 // Nothing to wait for. A closed channel answers at once.

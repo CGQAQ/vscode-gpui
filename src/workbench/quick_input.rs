@@ -2,8 +2,14 @@
 //! must never approve an edit or a different extension's next prompt.
 use super::*;
 
+/// What a value of the app itself may be. Nothing if it is fine.
+pub(super) type Check = Box<dyn Fn(&str) -> Option<host::InputValidation>>;
+
 #[derive(Default)]
 pub(super) struct State {
+    /// The app asked, and no extension waits for a reply.
+    pub answer: Option<async_channel::Sender<Value>>,
+    pub check: Option<Check>,
     pub options: host::PickOptions,
     pub validation: Option<host::InputValidation>,
     pub rename_names: Vec<host::RenameName>,
@@ -205,6 +211,10 @@ impl Workbench {
                 }
             }
             return;
+        }
+        if let Some(check) = &input.check {
+            input.validation = check(&self.query.read(cx).value());
+            return cx.notify();
         }
         let Some(id) = input.options.validator else {
             return;

@@ -228,11 +228,11 @@ impl Workbench {
             Some("off") => return 0,
             Some("focused") => {
                 let entry = self.scm.active.and_then(|id| self.scm.entries.get(&id));
-                return entry.map_or(self.git.changes.len() as u64, |entry| entry.model.count);
+                return entry.map_or_else(|| self.own_count(), |entry| entry.model.count);
             }
             _ => {}
         }
-        let own = self.git.changes.len() as u64 + self.other_changes();
+        let own = self.own_count() + self.other_changes();
         self.scm
             .entries
             .values()

@@ -8,6 +8,8 @@ Open the **…** menu above the list, or right-click below it, and choose **View
 
 **View as List** shows all files below each other. Sort them by path, by name or by status. Each window remembers its choice for its folder.
 
+In a Git repository, each row has buttons to stage, unstage and discard. The [guide to commits](commits.md) explains them.
+
 Click a folder or a group to close it. In a tree, right-click a group and choose **Collapse All** to close all its folders. Left and Right also close and open the selected row.
 
 ## The message

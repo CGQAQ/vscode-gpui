@@ -175,7 +175,7 @@ impl Workbench {
         for (ix, folder) in folders.iter().enumerate() {
             let selected = ix == self.git_folders.selected;
             let Some(count) = (if selected {
-                Some(self.git.changes.len() as u64)
+                Some(self.own_count())
             } else {
                 known.get(&folder.path).copied()
             }) else {
@@ -219,7 +219,7 @@ impl Workbench {
 
     /// Find the folders that are in Git, and count their changes.
     pub(super) fn find_repositories(&mut self, cx: &mut Context<Self>) {
-        let known = &mut self.repositories;
+        let known = &self.repositories;
         if self.workspace.project.folders.len() < 2
             || known.task.is_some()
             || known.looked.is_some_and(|at| at.elapsed() < PAUSE)
@@ -228,6 +228,8 @@ impl Workbench {
         }
         let project = self.workspace.project.clone();
         let shown = self.git_root().to_owned();
+        let folders = project.folders.iter();
+        let rules: Vec<_> = folders.map(|folder| self.counting(&folder.path)).collect();
         let load = cx.background_spawn(async move {
             let folders = Repository::candidates(&project).into_iter();
             let count = |ix: usize| {
@@ -236,7 +238,7 @@ impl Workbench {
                 let count = if root == shown {
                     0
                 } else {
-                    Repository::load(&root).changes.len() as u64
+                    rules[ix].count(&Repository::load(&root).changes)
                 };
                 (root, count)
             };
@@ -299,8 +301,9 @@ impl Workbench {
 
     pub(super) fn note_changes(&mut self) {
         let root = self.git_root().to_owned();
+        let own = self.own_count();
         if let Some(count) = self.repositories.found.get_mut(&root) {
-            *count = self.git.changes.len() as u64;
+            *count = own;
         }
     }
 

@@ -63,7 +63,16 @@ impl Workbench {
                 }
                 self.group_line(line, found, target, cx)
             }
-            Key::Folder(_, path) => self.folder_line(line, path, found, cx),
+            Key::Folder(_, path) => {
+                let line = self.folder_line(line, path, found, cx);
+                if self.scm.active.is_none() {
+                    let shown = self.shows_actions(Some(&key));
+                    let line = line.group("change").child(spacer());
+                    self.act_buttons(line, ix, &key, shown, cx)
+                } else {
+                    line
+                }
+            }
             Key::File(..) => match (target.as_mut(), provided) {
                 (Some(target), Some(group)) => {
                     let resource = group.resources.get(found.item)?;
@@ -99,8 +108,10 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        use gpui_kit::component::native_menu::NativeMenu;
-        let mut menu = target.map_or_else(NativeMenu::new, |target| self.scm_menu(target));
+        let mut menu = match target {
+            Some(target) => self.scm_menu(target),
+            None => self.git_row_menu(key),
+        };
         if matches!(key, Key::Group(_)) && self.changes.is_tree() {
             if !menu.is_empty() {
                 menu = menu.separator();
@@ -145,7 +156,7 @@ impl Workbench {
             .child(spacer())
             .map(|s| match target {
                 Some(target) => self.scm_row_actions(s, target, shown, cx),
-                None => s,
+                None => self.group_buttons(s.group("change"), row.key.group(), shown, cx),
             })
             .child(count_badge(count as u64, theme::palette(cx)))
     }

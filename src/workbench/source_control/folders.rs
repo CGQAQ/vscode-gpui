@@ -8,6 +8,8 @@ pub(in crate::workbench) struct GitFolders {
     pub selected: usize,
     // Keep separate input entities so undo and redo cannot leak between drafts.
     drafts: BTreeMap<PathBuf, CommitBox>,
+    /// Closes when the command that an extension runs is done.
+    pub(super) caller: Option<async_channel::Sender<()>>,
 }
 
 impl Workbench {
@@ -179,8 +181,7 @@ pub(in crate::workbench) fn exercise_selection(w: &mut Window, cx: &mut gpui::Ap
         assert!(app.git.changes.is_empty());
         assert!(app.git_commit.input.read(cx).value().is_empty());
         app.git = Repository::load(app.git_root());
-        app.update_index(stale, w, cx);
-        assert!(app.git_update.is_none());
+        assert!(app.changes_below(groups::CHANGES, &stale.path).is_empty());
         app.git_commit
             .input
             .update(cx, |input, cx| input.set_value("Server draft", w, cx));

@@ -808,7 +808,7 @@ pub struct Formatters {
     pub selections: bool,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 pub struct PickItem {
     pub handle: usize,
     #[serde(default)]

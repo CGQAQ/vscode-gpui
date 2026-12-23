@@ -288,7 +288,6 @@ pub(super) async fn exercise(
     assert_eq!(message(cx), "");
     press(cx, "cmd-z");
     assert_eq!(message(cx), "ab");
-    cx.update(|cx| answers::expect(cx, "Commit 1 staged file to main?", "Commit"));
     press(cx, "cmd-enter");
     wait_for!(|app: &Workbench, cx: &App| !app.git_commit.running
         && app.git_commit.input.read(cx).value().is_empty()

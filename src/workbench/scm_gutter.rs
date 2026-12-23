@@ -12,8 +12,8 @@ use std::{ops::Range, rc::Rc, sync::Arc};
 
 mod marks;
 mod preferences;
-pub(super) use marks::{Kind, Look, Mark};
-use marks::{compare, destination};
+use marks::destination;
+pub(super) use marks::{Kind, Look, Mark, compare};
 pub(super) use preferences::preferences;
 
 #[derive(Default)]
