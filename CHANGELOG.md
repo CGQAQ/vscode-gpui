@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.447.0
+
+**Open in Images Preview** in the Explorer shows all images of a folder in one tab: one large, and all others as a row of small ones below.
+
+The menu entry is there for images, folders and several selected files. The arrow keys, the small images and the arrows at the sides go to another image. Zoom and copying work like in the tab of one image, and **Download** saves a copy.
+
+The small images are read only when they come into sight, so large folders open quickly.
+
+The setting `imageCarousel.explorerContextMenu.enabled` removes the menu entry.
+
 ## 0.446.0
 
 **Developer: Show Running Extensions** opens a page with every extension that has started: why it started, how long that took and which errors it did not catch.

@@ -24,6 +24,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// The time for one picture while others are asked for.
+const PAUSE: Duration = Duration::from_millis(300);
 /// The space around a whole picture.
 const MARGIN: f32 = 10.;
 /// How far an arrow key scrolls.
@@ -55,7 +57,7 @@ impl Source {
     }
 
     /// This fails only if there is nothing to read.
-    fn read(&self) -> Result<Found, Trouble> {
+    pub(super) fn read(&self) -> Result<Found, Trouble> {
         let missing = |_| Trouble::Broken;
         let contents = match self {
             Self::File(path) => {
@@ -136,6 +138,8 @@ impl ScrollbarHandle for Hold {
 pub struct Viewer {
     pub focus: FocusHandle,
     source: Source,
+    /// The source is another one than that of the picture.
+    fresh: bool,
     pub hold: Hold,
     picture: Option<Arc<Picture>>,
     /// What is on the screen: the picture, a frame of it, or a drawing.
@@ -152,6 +156,9 @@ pub struct Viewer {
     /// Tells a moving picture that its frame was seen.
     seen: Option<async_channel::Sender<()>>,
     load: Option<Task<()>>,
+    started: Instant,
+    /// Reads the source after the picture that is being read.
+    next: Option<Task<()>>,
     play: Option<Task<()>>,
     draw: Option<Task<()>>,
     /// How finely the drawing that is being made is.
@@ -168,8 +175,8 @@ impl Focusable for Viewer {
 }
 
 /// The picture, or why there is none, and the size of its file.
-struct Found {
-    picture: Result<Picture, Trouble>,
+pub(super) struct Found {
+    pub picture: Result<Picture, Trouble>,
     bytes: Option<u64>,
 }
 
@@ -190,6 +197,7 @@ impl Viewer {
         let mut viewer = Self {
             focus: cx.focus_handle(),
             source,
+            fresh: false,
             hold,
             picture: None,
             levels: None,
@@ -201,6 +209,8 @@ impl Viewer {
             pressed: false,
             seen: None,
             load: None,
+            started: Instant::now(),
+            next: None,
             play: None,
             draw: None,
             drawing: 0.,
@@ -222,6 +232,27 @@ impl Viewer {
     pub fn replace(&mut self, source: Source, cx: &mut Context<Self>) {
         self.source = source;
         self.load(cx);
+    }
+
+    /// Show another picture, whole. The one before stays until it is read.
+    pub fn go_to(&mut self, source: Source, cx: &mut Context<Self>) {
+        self.fresh = true;
+        self.source = source;
+        // While a key is held, only few of the pictures are read.
+        let left = PAUSE.saturating_sub(self.started.elapsed());
+        if self.load.is_none() || left.is_zero() {
+            return self.load(cx);
+        }
+        self.next = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(left).await;
+            let _ = this.update(cx, |viewer, cx| viewer.load(cx));
+        }));
+    }
+
+    /// Whether the picture that was asked for last is not there yet.
+    #[cfg(feature = "smoke")]
+    pub fn waits(&self) -> bool {
+        self.fresh
     }
 
     pub fn scale(&self) -> Scale {
@@ -263,6 +294,7 @@ impl Viewer {
     /// Read the file. What was seen stays until that is done, or if the file is
     /// gone.
     fn load(&mut self, cx: &mut Context<Self>) {
+        (self.next, self.started) = (None, Instant::now());
         self.stamp = match &self.source {
             Source::File(path) => Stamp::read(path),
             Source::Kept(..) => None,
@@ -278,9 +310,14 @@ impl Viewer {
     fn loaded(&mut self, result: Result<Found, Trouble>, cx: &mut Context<Self>) {
         self.load = None;
         cx.notify();
+        let fresh = self.fresh;
+        self.fresh = self.next.is_some();
+        if fresh {
+            self.hold.change(|held| held.view = View::default());
+        }
         let found = match result {
             // Reading a drawing that takes too long says so, too.
-            Err(trouble) if self.picture.is_none() || trouble == Trouble::Slow => {
+            Err(trouble) if fresh || self.picture.is_none() || trouble == Trouble::Slow => {
                 return self.fail(trouble);
             }
             Err(_) => return,

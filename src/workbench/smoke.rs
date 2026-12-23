@@ -396,6 +396,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = image_diffs_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_CAROUSEL_PROBE").is_some() {
+        let launch = carousel_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_IMAGES_PROBE").is_some() {
         let launch = images_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1628,6 +1632,8 @@ mod browser_probe;
 mod builtin_views_probe;
 #[path = "smoke/bulk.rs"]
 mod bulk_probe;
+#[path = "smoke/carousel.rs"]
+mod carousel_probe;
 #[path = "smoke/cell_texts.rs"]
 mod cell_texts_probe;
 #[path = "smoke/changes_view.rs"]
@@ -2475,6 +2481,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_JUPYTER_PROBE").is_some() {
         jupyter_probe::exercise(&view, cx, &root, draw, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_CAROUSEL_PROBE").is_some() {
+        carousel_probe::exercise(&view, cx, &root, draw, key, modified_click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_IMAGE_DIFFS_PROBE").is_some() {

@@ -81,7 +81,8 @@ test('comparisons of pictures bring the contents that only a provider has', asyn
       }, { isReadonly: true }), commands.registerCommand('test.compare', (left, right) =>
         commands.executeCommand('vscode.diff', Uri.parse(left), Uri.parse(right), 'Versions', { viewColumn: 2, preserveFocus: true })
           .then(() => 'shown', error => error.message).then(window.showInformationMessage)));
-      window.showInformationMessage(JSON.stringify(workspace.getConfiguration().inspect('workbench.diffEditorAssociations').defaultValue));
+      const keys = ['workbench.diffEditorAssociations', 'imageCarousel.explorerContextMenu.enabled'];
+      window.showInformationMessage(JSON.stringify(keys.map(key => workspace.getConfiguration().inspect(key).defaultValue)));
     };
   `);
   mkdirSync(join(p.root, '.vscode'), { recursive: true });
@@ -89,7 +90,7 @@ test('comparisons of pictures bring the contents that only a provider has', asyn
     'workbench.diffEditorAssociations': { '*.text.svg': 'default' }, 'workbench.editorAssociations': { '*.svg': 'default', '*.own.svg': 'imagePreview.previewEditor' },
   }));
   const h = await launch(t, p, p.dir);
-  assert.deepEqual(await h.message(), {});
+  assert.deepEqual(await h.message(), [{}, true]);
   const compare = (...args) => h.send({ type: 'command', id: 'test.compare', args });
   const file = fileUri(join(p.root, 'photo.png'));
   compare('old:/photo.png', file);

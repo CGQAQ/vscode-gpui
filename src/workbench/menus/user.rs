@@ -408,6 +408,7 @@ impl Keys {
                 Some(Tab::Web(_) | Tab::Custom(_)) => "WebviewEditor",
                 Some(Tab::Image(_)) => "workbench_dot_editor_dot_imagePreview",
                 Some(Tab::Images(_)) => "workbench_dot_editors_dot_binaryResourceDiffEditor",
+                Some(Tab::Carousel(_)) => "workbench_dot_editor_dot_imageCarousel",
                 _ => "",
             },
             page: tab.and_then(Tab::pane).map(|pane| {

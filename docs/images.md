@@ -28,6 +28,21 @@ The status bar shows the zoom level, the width and height, and the size of the f
 
 <kbd>Ctrl+C</kbd>, or **Copy** in the context menu, copies the image as PNG in its own size. **Save As** makes a copy of the file.
 
+## All images of a folder
+
+Right-click an image in the Explorer and choose **Open in Images Preview**. A tab shows that image large, and all images of its folder as a row of small ones below. This also works for:
+
+- a folder, but without the images in its subfolders
+- several selected images and folders, which show only those
+
+Press <kbd>←</kbd> and <kbd>→</kbd> for the image before and the next one. Or click a small image, or the arrows that show at the sides while the mouse is over the tab. Scroll the row sideways with <kbd>Shift</kbd> and the mouse wheel.
+
+Clicks, the wheel and copying work like in the tab of one image. The next image is shown whole again. The button **Download** saves a copy of the file. A file that is no image has a warning sign.
+
+There is one such tab. It shows other images when you open more, and it is not opened again after a restart. To remove the menu entry, turn off `imageCarousel.explorerContextMenu.enabled`.
+
+The command is `workbench.action.openImagesInCarousel`. It is not in the Command Palette, but can have a key.
+
 ## Compare
 
 Two images are compared side by side, the older one on the left. This works for:
@@ -81,4 +96,5 @@ An image is not shown when its file is larger than 256 MB, when a side is longer
 - Color profiles in images are ignored.
 - A version from Git or from an extension can have 64 MB at most in a comparison.
 - Comparisons can't show one image above the other, and custom editors of extensions don't take part in them.
+- **Open in Images Preview** opens a tab, not a window above the editor. It leaves videos and AVIF images out.
 - The mouse pointer does not change to a magnifying glass.

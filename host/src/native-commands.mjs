@@ -178,6 +178,7 @@ export const nativeCommands = new Set([
   'compareSelected', 'workbench.files.action.compareFileWith', 'openInIntegratedTerminal', 'openInTerminal',
   'workbench.action.terminal.openNativeConsole', 'filesExplorer.findInFolder',
   'workbench.action.files.showOpenedFileInNewWindow', 'explorer.openWith', 'explorer.openToSide',
+  'workbench.action.openImagesInCarousel',
   'explorer.openAndPassFocus', 'filesExplorer.openFilePreserveFocus', 'explorer.newFile', 'explorer.newFolder',
   'workbench.files.action.createFileFromExplorer', 'workbench.files.action.createFolderFromExplorer',
   'workbench.files.action.collapseExplorerFolders', 'workbench.files.action.refreshFilesExplorer',

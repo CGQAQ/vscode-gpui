@@ -61,13 +61,14 @@ const NUMBER: u32 = 0x20_0000;
 const LETTERS: u32 = 0x30_0000;
 
 impl Collation {
-    fn new(text: &str) -> Self {
+    /// Digits next to each other can count as one number.
+    fn new(text: &str, numbers: bool) -> Self {
         let mut key = Self::default();
         let mut chars = icu_normalizer::DecomposingNormalizerBorrowed::new_nfd()
             .normalize_iter(text.chars())
             .peekable();
         while let Some(c) = chars.next() {
-            if let Some(digit) = c.to_digit(10) {
+            if let Some(digit) = c.to_digit(10).filter(|_| numbers) {
                 let mut number = vec![digit];
                 while let Some(digit) = chars.peek().and_then(|c| c.to_digit(10)) {
                     number.push(digit);
@@ -131,6 +132,12 @@ pub fn name_key(name: &str) -> NameKey {
     NameKey(Name::new(name, Letters::Default))
 }
 
+/// The same, but `10` comes before `2`.
+pub fn plain_key(name: &str) -> NameKey {
+    let key = Collation::new(name, false);
+    NameKey(Name::Text(0, key, 0, name.to_owned()))
+}
+
 /// Sorts file types. The case of an extension does not count.
 pub fn type_key(name: &str) -> NameKey {
     name_key(&extension(name).to_lowercase())
@@ -149,7 +156,7 @@ impl Name {
         };
         // `foo1` and `foo01` are the same number. Put the shorter one first.
         let length = text.encode_utf16().count();
-        Self::Text(group, Collation::new(text), length, text.to_owned())
+        Self::Text(group, Collation::new(text, true), length, text.to_owned())
     }
 }
 

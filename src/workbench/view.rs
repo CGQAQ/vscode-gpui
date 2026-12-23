@@ -977,6 +977,12 @@ impl Workbench {
                 colors.link,
             )
             .into_any_element(),
+            Tab::Carousel(_) => icon(
+                (self.product_icons).get("file-media", icons::drawn('\u{eaea}')),
+                16.,
+                colors.link,
+            )
+            .into_any_element(),
             Tab::Search(_) => icon(
                 self.product_icons.get("search", icons::SEARCH),
                 16.,
@@ -1407,6 +1413,7 @@ impl Workbench {
             Tab::Unopened(page) => area.child(self.unopened_view(page, cx)),
             Tab::Image(page) => area.child(page.viewer.clone()),
             Tab::Images(pair) => area.child(pair.sides.clone()),
+            Tab::Carousel(page) => area.child(page.carousel.clone()),
             Tab::Custom(editor) => {
                 let Some(nav) = editor.navigation.as_ref() else {
                     return area.child(editor.view(self.web_page(&editor.pane, cx), cx));

@@ -95,6 +95,7 @@ pub(super) fn hidden(id: &str) -> bool {
             | TO_SIDE
             | OPEN_FOCUS
             | OPEN_KEEP
+            | media::carousel::OPEN
     )
 }
 
@@ -245,6 +246,7 @@ impl Workbench {
                 self.external_shell(folder, cx);
             }
             FIND => self.find_in_folders(&paths, w, cx),
+            media::carousel::OPEN => self.browse_images(paths, w, cx),
             NEW_WINDOW => self.open_in_empty_window(first, cx),
             OPEN_WITH if first.is_file() => self.open_file_with(&first, cx),
             TO_SIDE | OPEN_FOCUS | OPEN_KEEP => {

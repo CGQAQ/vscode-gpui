@@ -192,8 +192,21 @@ impl Workbench {
         items.build().show(request.position, window, cx);
     }
 
+    #[cfg(feature = "smoke")]
+    pub(in crate::workbench) fn explorer_titles(
+        &self,
+        path: &Path,
+        folder: bool,
+        cx: &App,
+    ) -> Vec<String> {
+        let mut items = self.explorer_items(path, folder, cx);
+        items.sort();
+        items.0.into_iter().map(|item| item.title).collect()
+    }
+
     fn explorer_items(&self, path: &Path, folder: bool, cx: &App) -> Items {
         use file_commands as file;
+        use media::carousel;
         let mut items = Items::default();
         let project = &self.workspace.project;
         let root = project.is_root(path);
@@ -224,6 +237,11 @@ impl Workbench {
             }
         }
         items.add("navigation", 20, file::REVEAL_TITLE, Cmd(file::REVEAL));
+        let setting = "imageCarousel.explorerContextMenu.enabled";
+        if self.settings.get(setting, "") != false && (folder || carousel::takes(path)) {
+            let title = "Open in Images Preview";
+            items.add("navigation", 25, title, Cmd(carousel::OPEN));
+        }
         let kind = self.settings.get("terminal.explorerKind", "");
         if kind != "external" {
             let title = "Open in Integrated Terminal";

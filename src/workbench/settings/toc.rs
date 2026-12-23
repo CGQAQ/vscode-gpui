@@ -161,7 +161,7 @@ const GROUPS: &[Group] = &[
             group(
                 "features/explorer",
                 "Explorer",
-                &["explorer.*", "outline.*"],
+                &["explorer.*", "outline.*", "imagecarousel.*"],
                 &[],
             ),
             group("features/search", "Search", &["search.*"], &[]),

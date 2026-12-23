@@ -4,6 +4,7 @@
 use image::{
     AnimationDecoder, DynamicImage, ImageDecoder, ImageFormat, ImageReader, RgbaImage,
     codecs::{gif::GifDecoder, png::PngDecoder, webp::WebPDecoder},
+    imageops,
     metadata::LoopCount,
 };
 use resvg::{
@@ -271,6 +272,45 @@ impl Picture {
             content: Content::Drawing(Arc::new(Drawing { tree, times })),
             bytes,
         })
+    }
+
+    /// The middle of the picture as a small square, in the order of colors that
+    /// GPUI wants.
+    pub fn square(&self, side: u32) -> Loaded<RgbaImage> {
+        let drawn;
+        let levels = match &self.content {
+            Content::Pixels(levels) | Content::Moving(levels) => &**levels,
+            Content::Drawing(drawing) => {
+                let scale = side as f32 / self.size.0.min(self.size.1) as f32;
+                drawn = drawing.draw(self.size, Drawing::density(self.size, scale))?;
+                &drawn
+            }
+        };
+        let least = |map: &RgbaImage| map.width().min(map.height());
+        let enough = levels.maps.iter().rev().find(|map| least(map) >= side);
+        let map = enough.unwrap_or(&levels.maps[0]);
+        let part = least(map);
+        let (x, y) = ((map.width() - part) / 2, (map.height() - part) / 2);
+        let mut part = imageops::crop_imm(map, x, y, part, part).to_image();
+        let times = |channel: u8, by: u8| (u32::from(channel) * u32::from(by) / 255) as u8;
+        // Transparent pixels must not color their neighbors.
+        for pixel in part.pixels_mut().filter(|pixel| pixel[3] < 255) {
+            let [red, green, blue, alpha] = pixel.0;
+            pixel.0 = [
+                times(red, alpha),
+                times(green, alpha),
+                times(blue, alpha),
+                alpha,
+            ];
+        }
+        let mut small = imageops::resize(&part, side, side, imageops::FilterType::Triangle);
+        for pixel in small.pixels_mut() {
+            let [red, green, blue, alpha] = pixel.0.map(u32::from);
+            let back =
+                |channel: u32| (channel * 255).checked_div(alpha).unwrap_or(0).min(255) as u8;
+            pixel.0 = [back(blue), back(green), back(red), alpha as u8];
+        }
+        Ok(small)
     }
 
     /// The picture as a PNG file, the way it looks now.
@@ -576,6 +616,30 @@ mod tests {
             Picture::read("a.svg", b"<svg".to_vec()).err(),
             Some(Trouble::Broken)
         );
+    }
+
+    #[test]
+    fn small_squares_show_the_middle() {
+        let image = RgbaImage::from_fn(300, 100, |x, _| match x {
+            100..150 => Rgba([200, 100, 0, 255]),
+            150..200 => Rgba([0, 0, 0, 0]),
+            _ => Rgba([1, 2, 3, 255]),
+        });
+        let picture = Picture::read("a.png", encoded(&image, ImageFormat::Png)).unwrap();
+        let small = picture.square(20).unwrap();
+        assert_eq!(small.dimensions(), (20, 20));
+        assert_eq!(small.get_pixel(2, 10).0, [0, 100, 200, 255]);
+        assert_eq!(small.get_pixel(17, 10).0[3], 0);
+        // Colors stay the same where the picture gets transparent.
+        let edge = small.pixels().find(|pixel| (1..255).contains(&pixel[3]));
+        assert!(edge.is_none_or(|pixel| pixel[2].abs_diff(200) < 9 && pixel[0] == 0));
+
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="4"><rect width="8" height="4" fill="#ff0000"/></svg>"##;
+        let small = Picture::read("a.svg", svg.as_bytes())
+            .unwrap()
+            .square(96)
+            .unwrap();
+        assert_eq!(small.get_pixel(50, 50).0, [0, 0, 255, 255]);
     }
 
     #[test]

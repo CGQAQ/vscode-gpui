@@ -164,6 +164,7 @@ Right-click a file, a folder or a tab, or use these shortcuts. Outside of Explor
 | Open New External Terminal | Ctrl+Shift+C | ⇧⌘C or Ctrl+Shift+C |
 
 - **File: Open Active Editor in New Empty Workspace** opens the file in a window without a folder. To keep this workspace, [open it in an editor window](editor-windows.md) instead.
+- **Open in Images Preview** shows [all images of a folder](images.md#all-images-of-a-folder).
 - **Select for Compare**, then **Compare with Selected** on another file opens a comparison. With two files selected, choose **Compare Selected**. **File: Compare Active File With…** asks for the other file. Documents without a file have these commands in their menu under **Open Editors**.
 - **Open in Integrated Terminal** starts a terminal in the folder. Set `terminal.explorerKind` to `external` or `both` to offer the system’s terminal. Name another program with `terminal.external.windowsExec`, `terminal.external.osxExec` or `terminal.external.linuxExec`.
 - `explorer.copyPathSeparator` and `explorer.copyRelativePathSeparator` choose between `/` and `\` in copied paths.

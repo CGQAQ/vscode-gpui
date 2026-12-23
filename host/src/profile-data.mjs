@@ -77,6 +77,7 @@ const toggles = new Set([
   'explorer.confirmDragAndDrop', 'explorer.confirmDelete', 'explorer.confirmPasteNative', 'explorer.autoOpenDroppedFile',
   'explorer.enableUndo', 'explorer.decorations.colors', 'explorer.decorations.badges', 'files.restoreUndoStack',
   'scm.graph.pageOnScroll', 'scm.graph.showIncomingChanges', 'scm.graph.showOutgoingChanges', 'scm.workingSets.enabled',
+  'imageCarousel.explorerContextMenu.enabled',
   'scm.compactFolders', 'scm.autoReveal', 'scm.alwaysShowActions', 'scm.alwaysShowRepositories', 'scm.showActionButton',
   'files.simpleDialog.enable',
   'git.openDiffOnClick', 'git.showInlineOpenFileAction', 'git.alwaysShowStagedChangesResourceGroup', 'git.showCommitInput',

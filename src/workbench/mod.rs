@@ -2076,6 +2076,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     (file_commands::OPEN_WITH, "File: Open With…", ""),
     (file_commands::TO_SIDE, "File: Open to the Side", ""),
+    (media::carousel::OPEN, "File: Open in Images Preview", ""),
     (file_commands::OPEN_FOCUS, "File: Open and Focus Editor", ""),
     (
         file_commands::OPEN_KEEP,
@@ -4916,6 +4917,8 @@ enum Tab {
     Image(Box<media::Page>),
     /// Two pictures side by side.
     Images(Box<media::pair::Pair>),
+    /// The pictures of a folder.
+    Carousel(Box<media::browse::Page>),
 }
 impl Tab {
     fn editor(&self) -> Option<&Entity<EditorState>> {
@@ -4945,6 +4948,7 @@ impl Tab {
             | Self::Profiles(_)
             | Self::Image(_)
             | Self::Images(_)
+            | Self::Carousel(_)
             | Self::Settings(_) => None,
         }
     }
@@ -4968,6 +4972,7 @@ impl Tab {
             Self::Unopened(page) => &page.title,
             Self::Image(page) => &page.title,
             Self::Images(pair) => &pair.title,
+            Self::Carousel(_) => media::carousel::TITLE,
         }
     }
     fn dirty(&self) -> bool {

@@ -6,6 +6,8 @@ use pair::Pair;
 use viewer::{Source, Viewer};
 use zoom::{Scale, View};
 
+pub(super) mod browse;
+pub(super) mod carousel;
 pub(super) mod compare;
 pub(super) mod decode;
 pub(super) mod pair;
@@ -388,7 +390,13 @@ impl Workbench {
             }
             _ => {}
         }
-        let Some(viewer) = self.active_viewer(cx).cloned() else {
+        let viewer = match self.tabs.get(self.active) {
+            // The palette and the status bar leave this tab out, but the
+            // commands work.
+            Some(Tab::Carousel(page)) => Some(page.carousel.read(cx).viewer()),
+            _ => self.active_viewer(cx),
+        };
+        let Some(viewer) = viewer.cloned() else {
             return;
         };
         match id {

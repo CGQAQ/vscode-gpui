@@ -47,6 +47,7 @@ impl Tab {
             Self::Unopened(page) => format!("unopened:{}", page.id),
             Self::Image(page) => format!("image:{}", page.id),
             Self::Images(pair) => format!("images:{}", pair.id),
+            Self::Carousel(page) => format!("carousel:{}", page.id),
         }
     }
 
@@ -81,6 +82,7 @@ impl Tab {
             Self::Images(pair) => {
                 json!({"kind":"images","original":pair.original,"modified":pair.modified})
             }
+            Self::Carousel(_) => json!({"kind":"carousel"}),
         };
         item["id"] = self.tab_id().into();
         // Expose the Code OSS input kind without disclosing private profile
@@ -446,6 +448,9 @@ impl Workbench {
                     }
                     if let Tab::Image(page) = tab {
                         return page.viewer.focus_handle(cx).is_focused(w);
+                    }
+                    if let Tab::Carousel(page) = tab {
+                        return page.focus(cx).is_focused(w);
                     }
                     if let Tab::Images(pair) = tab {
                         let viewer = pair.sides.read(cx).viewer();

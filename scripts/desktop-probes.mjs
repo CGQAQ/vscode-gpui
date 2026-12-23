@@ -346,6 +346,8 @@ export const probes = [
     'Verified pictures of each format, their zoom, scrolling, squares, copies and changes on disk, drawings as text, and other editors for them.'],
   ['editor', 'IMAGE_DIFFS', 'smoke/image_diffs.rs',
     'Verified pictures side by side: changes in Git, commits, two files and versions of an extension, the side for commands, the line between them, and the setting for texts.'],
+  ['editor', 'CAROUSEL', 'smoke/carousel.rs',
+    'Verified the pictures of a folder one at a time: their order, keys, arrows and small pictures, broken files, a copy, text, the menu and its setting.'],
   ['editor', 'UNOPENED', 'smoke/unopened.rs',
     'Verified pages for missing, large and binary files, folders and other encodings, their buttons and settings, and undo steps of a file that was closed.'],
   ['editor', 'FILE_DIALOGS', 'smoke/file_dialogs.rs',

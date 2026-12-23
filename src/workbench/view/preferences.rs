@@ -213,6 +213,12 @@ const SETTINGS: &[Setting] = &[
         values: &[],
     },
     Setting {
+        key: "imageCarousel.explorerContextMenu.enabled",
+        title: "Images Preview · Explorer Context Menu",
+        help: "Show “Open in Images Preview” in the menus of images and folders in Explorer.",
+        values: &["true", "false"],
+    },
+    Setting {
         key: "workbench.editor.defaultBinaryEditor",
         title: "Workbench · Editor: Default Binary Editor",
         help: "The editor for files that are not text, by its ID. Use default for the text editor. Leave it empty to choose each time.",

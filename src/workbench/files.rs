@@ -64,6 +64,11 @@ impl Workbench {
             window.focus(&page.browser.focus_handle(cx), cx);
             return;
         }
+        if let Some(Tab::Carousel(page)) = self.tabs.get(self.active) {
+            let focus = page.focus(cx);
+            window.focus(&focus, cx);
+            return;
+        }
         if let Some(viewer) = self.active_viewer(cx) {
             let focus = viewer.focus_handle(cx);
             window.focus(&focus, cx);
