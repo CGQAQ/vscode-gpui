@@ -145,6 +145,9 @@ async function browserRuntime(load, { root, href, name, module, entryBlob }, api
   ]) globals[key] = globalThis[key];
   globals.self = globals;
   if (!api) {
+    // Worker scopes declare these. Strict code, including every module, cannot
+    // assign a handler that the global object does not already have.
+    globals.onmessage = globals.onmessageerror = globals.onerror = null;
     globals.postMessage = (data, transfer) => post(parentPort, data, transfer);
     globals.close = () => {
       dispose();

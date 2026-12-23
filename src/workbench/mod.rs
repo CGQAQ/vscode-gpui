@@ -78,6 +78,7 @@ mod selection_input;
 mod services;
 mod session;
 mod settings;
+pub(crate) mod shifted;
 mod signatures;
 mod smart_select;
 #[cfg(feature = "smoke")]

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import test from 'node:test';
-import { fileUri, launch, project } from './helpers.mjs';
+import { fileUri, fsPath, launch, project } from './helpers.mjs';
 
 async function fixture(t) {
   const p = project(t);
@@ -26,7 +26,7 @@ test('editor inset routes HTML, local assets and replies to the exact pane of a 
   const open = await next();
   assert.deepEqual([open.op, open.handle, open.tabId, open.path, open.line, open.height], ['open', 0, 'right', p.path, 0, 3]);
   assert.equal(open.enableScripts, true);
-  assert.deepEqual(open.roots, [p.root, resolve('test/inset-fixture')]);
+  assert.deepEqual(open.roots, [p.root, fsPath(resolve('test/inset-fixture'))]);
   assert.match(open.html, /Editor inset on line 1/);
   assert.ok(open.html.includes(process.platform === 'win32' ? 'https://vscode-resource.local/' : 'vscode-resource://local/'));
   event(open, 'message', 'ready');

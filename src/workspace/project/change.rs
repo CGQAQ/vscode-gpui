@@ -43,7 +43,7 @@ impl Identity {
         #[cfg(windows)]
         let id = {
             let info = winapi_util::file::information(winapi_util::Handle::from_path_any(_path)?)?;
-            (u64::from(info.volume_serial_number()), info.file_index())
+            (info.volume_serial_number(), info.file_index())
         };
         Ok(Self {
             #[cfg(any(unix, windows))]

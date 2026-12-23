@@ -431,7 +431,18 @@ fn shortcut(key: VIRTUAL_KEY, modifiers: Modifiers, history: bool) -> Option<Key
         (true, false, true, VK_X) => "x",
         (true, false, true, VK_E) => "e",
         (true, false, true, VK_F) => "f",
-        (true, false, _, VK_OEM_3) => "`",
+        (true, false, false, VK_OEM_3) => "`",
+        // GPUI reports a shifted symbol without Shift.
+        (true, false, true, VK_OEM_3) => {
+            return Some(Keystroke {
+                key: "~".into(),
+                modifiers: Modifiers {
+                    shift: false,
+                    ..modifiers
+                },
+                key_char: None,
+            });
+        }
         _ => return None,
     };
     Some(Keystroke {

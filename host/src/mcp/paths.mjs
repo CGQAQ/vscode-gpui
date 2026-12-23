@@ -18,6 +18,13 @@ export function resolveLocal(base, value, paths = path) {
   return candidate;
 }
 
+// Windows paths ignore case, and URI.fsPath lowercases a drive that a policy
+// probably spells in upper case. A denial has to match every spelling.
+export function sameCommand(a, b, paths = path) {
+  const fold = value => paths.sep === '\\' ? value.toLowerCase().replaceAll('/', '\\') : value;
+  return a.length === b.length && a.every((value, i) => fold(value) === fold(b[i]));
+}
+
 export function executables(command, search, paths = path) {
   const file = paths.sep === '\\' && !command.toLowerCase().endsWith('.exe') ? command + '.exe' : command;
   if (paths.isAbsolute(file)) return localPath(file, paths) ? [file] : [];

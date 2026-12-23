@@ -134,9 +134,15 @@ export function createProfiles({ ext, activate, extensions, ui, request, send, s
         }
       }
       const plan = profilePlan({ settings, profileStorage }, content);
-      if (!plan.choices.length) return notify('No eligible profile preferences to ' + verb.toLowerCase() + '.');
+      if (plan.shortcuts.length) {
+        const reply = await request({ type: 'reviewShortcuts', rules: plan.shortcuts }, token);
+        if (token.isCancellationRequested) return;
+        plan.addShortcuts(reply.ok ? reply.value : undefined);
+      }
+      const note = plan.note && ' ' + plan.note;
+      if (!plan.choices.length) return notify('No eligible profile preferences to ' + verb.toLowerCase() + '.' + note);
       const selection = await pick({
-        placeholder: 'Select individual preferences to ' + verb.toLowerCase(),
+        placeholder: 'Select individual preferences to ' + verb.toLowerCase() + (note && '.' + note),
         canPickMany: true, options: { matchDescription: true },
         items: plan.choices.map(({ label, description }, handle) => ({ handle, label, description })),
       });
@@ -149,7 +155,8 @@ export function createProfiles({ ext, activate, extensions, ui, request, send, s
       if (importing) {
         const updates = plan.import(rows);
         // No extension observes a partially committed import.
-        const notices = await Promise.allSettled(updates.map(async ({ id, text }) => {
+        const notices = await Promise.allSettled(updates.map(async ({ id, shortcut, text }) => {
+          if (shortcut) return; // The workbench watches keybindings.json.
           if (!id) return settings.refreshUser();
           if (profileStorage.watched.has(id)) return ext.ExtHostStorage.$acceptValue(true, id, text);
         }));
@@ -172,7 +179,7 @@ export function createProfiles({ ext, activate, extensions, ui, request, send, s
     } catch (error) {
       // JSON errors and provider failures can quote confidential input.
       if (error instanceof IncompleteRollback) {
-        return notify('Profile import stopped. Some files could not be restored. Check settings and extension data before retrying.', 'error');
+        return notify('Profile import stopped. Some files could not be restored. Check settings, shortcuts and extension data before retrying.', 'error');
       }
       if (!token.isCancellationRequested) notify('Could not ' + verb.toLowerCase() +
         ' profile. Check the source, destination and current preferences before retrying.', 'error');

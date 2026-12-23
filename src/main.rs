@@ -53,6 +53,28 @@ fn open_startup(
     .detach_and_log_err(cx);
 }
 
+// Menus show the first binding, so keep the one that names the physical key.
+fn bind(keys: &str, id: &'static str, context: Option<&str>, cx: &mut gpui::App) {
+    let load = |keys: &str, cx: &gpui::App| {
+        KeyBinding::load(
+            keys,
+            Box::new(Cmd(id)),
+            context.map(|key| gpui::KeyBindingContextPredicate::parse(key).unwrap().into()),
+            false,
+            None,
+            cx,
+        )
+        .expect("valid binding")
+    };
+    let binding = load(keys, cx);
+    cx.bind_keys([binding]);
+    #[cfg(not(windows))]
+    if let Some(typed) = workbench::shifted::typed(keys, cx.platform_info().os) {
+        let binding = load(&typed, cx);
+        cx.bind_keys([binding]);
+    }
+}
+
 fn main() -> Result<()> {
     let mut args: Vec<_> = env::args_os().skip(1).collect();
     let worker = args.first().is_some_and(|arg| arg == cli::wait::WORKER);
@@ -155,24 +177,15 @@ fn main() -> Result<()> {
                     } else {
                         None
                     };
-                    cx.bind_keys([KeyBinding::load(
-                        &key,
-                        Box::new(Cmd(id)),
-                        context.map(|key| {
-                            gpui::KeyBindingContextPredicate::parse(key).unwrap().into()
-                        }),
-                        false,
-                        None,
-                        cx,
-                    )
-                    .expect("valid binding")]);
+                    bind(&key, id, context, cx);
                 }
             }
-            cx.bind_keys([KeyBinding::new(
+            bind(
                 "ctrl-shift-5",
-                Cmd("workbench.action.terminal.split"),
+                "workbench.action.terminal.split",
                 Some("Terminal"),
-            )]);
+                cx,
+            );
             #[cfg(target_os = "macos")]
             cx.bind_keys([KeyBinding::new(
                 "cmd-\\",

@@ -251,7 +251,7 @@ impl Profile {
     }
 }
 
-fn supported(expr: &Predicate) -> bool {
+pub(super) fn supported(expr: &Predicate) -> bool {
     use Predicate::*;
     match expr {
         Identifier(k) | Equal(k, _) | NotEqual(k, _) => Keys::default().get(k).is_some(),

@@ -1,14 +1,14 @@
 # Code GPUI roadmap
 
-**Current release** [0.337.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.338.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
-**Next up** · Include keyboard shortcuts in reviewed imports and exports.
+**Next up** · Inspect DOM nodes in the selected browser tab.
 
 ## Where we stand
 
-**Protocol** · 469/469 registered and called, 0 review flags. **[Desktop](#native-workbench-checklist)** · 185/185 macOS workflow checks passed at 0.337.0. [Windows verification](#windows-verification) is deferred to the project owner.
+**Protocol** · 469/469 registered and called, 0 review flags. **[Desktop](#native-workbench-checklist)** · 185/185 macOS workflow checks passed at 0.337.0. 183 of 185 passed on Windows at 0.338.0, and the other two need Unix. The [remaining Windows checks](#windows-verification) cover packaging and manual input.
 
 <!-- protocol:start -->
 | Code OSS 1.150.0 | Registered | Missing | Flagged for review |
@@ -38,23 +38,24 @@ The [direct client](host/test/protocol-client.test.mjs) uses the bundled extensi
 - **Accounts · 1** — The host signs out through a shared service and a reverse call to the provider. [Account tests](host/test/accounts.test.mjs) check both.
 - **Ports · 5** — [Port tests](host/test/ports.test.mjs) check provider availability, remote service setup and candidate handling. The direct client sends synthetic candidates through RPC and checks the picker. A live remote workspace remains unverified.
 
-**Finish line** · Every in-scope workbench method has an implementation and a test that checks its effect. Resolve each review flag, check cancellation and disposal where applicable, and verify the corresponding user workflows on macOS. The project owner will run the Windows checks separately. Keep untested behavior open even when registration reaches 100%.
+**Finish line** · Every in-scope workbench method has an implementation and a test that checks its effect. Resolve each review flag, check cancellation and disposal where applicable, and verify the corresponding user workflows on macOS and Windows. Keep untested behavior open even when registration reaches 100%.
 
 ## Next milestones
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Profile transfers** — Include keyboard shortcuts in reviewed imports and exports.
-2. **Browser debugging** — Inspect DOM nodes in the selected tab through the browser debugging API.
-3. **Local history** — Follow unambiguous external renames without restoring old contents over a replacement.
+1. **Browser debugging** — Inspect DOM nodes in the selected tab through the browser debugging API.
+2. **Local history** — Follow unambiguous external renames without restoring old contents over a replacement.
+3. **Windows package** — Stage the portable package on Windows, then run the desktop checks against it with no other Node.js on PATH.
 
 ## Recent milestones
 
+- [x] **0.338** · [Transfer keyboard shortcuts](README.md#transfer-keyboard-shortcuts) with a profile after reviewing key conflicts. Fix paths, shortcuts and stack use found by the [first native Windows run](#windows-verification).
 - [x] **0.337** · [Check every native workflow](README.md#run-desktop-checks) and see results by area. The test inventory checks every desktop flag in the source tree. A selection or a run with skipped checks cannot report complete coverage.
 - [x] **0.336** · [Show inline webviews in comparisons](README.md#inline-extension-webviews). Follow the modified line while scrolling or switching layouts and discard old replies after a refresh.
 - [x] **0.335** · [Use a dedicated worker in a native webview](README.md#webview-workers). Keep it through tab switches and reject replies from a replaced document or a closed panel.
 - [x] **0.334** · [Find previous file versions](README.md#find-a-file-by-a-previous-name) after an extension moves a folder, renames a file or exchanges two names. Preserve existing drafts and recover eligible deleted or replaced text.
-- [x] **0.333** · [Reuse a window from the Windows command line](README.md#choose-a-window-from-the-shell) with local named pipes. Keep each waiting caller tied to its own editors. [Windows desktop verification](#windows-verification) remains pending.
+- [x] **0.333** · [Reuse a window from the Windows command line](README.md#choose-a-window-from-the-shell) with local named pipes. Keep each waiting caller tied to its own editors.
 - [x] **0.332** · [Style nested language scopes](README.md#use-a-language-grammar) with TextMate rules from a theme or Settings. Update open documents on a theme change and preserve semantic highlighting.
 - [x] **0.331** · [Restore a separate editor window](README.md#move-a-file-into-another-window) on the saved display. Preserve the selected split, cursor and unsaved changes. Return the editor to stop it reopening separately.
 - [x] **0.330** · [Move a split into a separate window](README.md#move-a-file-into-another-window) and keep editing from both windows. Preserve independent cursors and one recovery draft.
@@ -66,7 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 - [x] **0.324** · [Move built-in views](README.md#move-a-built-in-view) to either side bar. Keep the current search text, keyboard focus, view state and saved layout alongside extension views.
 - [x] **0.323** · [Route local text files to an existing window](README.md#choose-a-window-from-the-shell) on macOS and Linux. Keep independent wait targets and reject stale workspace trust or profile selections.
 - [x] **0.322** · [Exercise the remaining workbench methods over RPC](host/test/protocol-client.test.mjs). Check blocker state, account removal, individual test updates and the candidate port picker. Report the direct client and ordinary integration suite separately.
-- [x] **0.321** · [Stage a portable Windows build](scripts/README.md#windows) with its own Node runtime and verify its files before replacing an existing bundle. Native Windows testing remains open.
+- [x] **0.321** · [Stage a portable Windows build](scripts/README.md#windows) with its own Node runtime and verify its files before replacing an existing bundle. Building the package on Windows remains [open](#windows-verification).
 - [x] **0.320** · [Move an editor into its own window](README.md#move-a-file-into-another-window) with unsaved changes. Keep one recovery draft and preserve both versions if edits conflict.
 - [x] **0.319** · [Follow file history](README.md#restore-local-file-history) across Explorer renames and moves, search by previous names and restore earlier versions at the new location.
 - [x] **0.318** · [Restore a cached extension version](README.md#restore-an-extension-offline) without a registry request. Check installed dependencies, signature evidence, checksums and the active profile before switching.
@@ -151,7 +152,7 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 | [Speech](README.md#use-a-speech-extension) | Ask a provider to read a selection, review dictation, listen for a keyword or check live voice availability. | Tests use simulated providers. Real audio capture and playback remain unverified. |
 | [Integrated browser](README.md#open-an-integrated-browser) | Browse HTTP and HTTPS in separate native tabs. Move between groups, reload, duplicate and navigate back and forward. | The debugging interface supports a subset of CDP. Downloads and pop-up windows are disabled. |
 | [Extension views](README.md#open-the-secondary-side-bar) | A Node extension host, native webviews, both side bars, tree views, custom editors and [inline webviews](README.md#inline-extension-webviews) | Claude Code startup reached sign-in. Authenticated conversations and full browser-worker compatibility remain unverified. |
-| [Profiles](README.md#transfer-profile-preferences) | Review selected settings and extension preferences before importing or exporting through a local file or provider. | Transfers cover a subset of preferences. Installing extensions for separate profiles remains open. |
+| [Profiles](README.md#transfer-profile-preferences) | Review selected settings, extension preferences and [keyboard shortcuts](README.md#transfer-keyboard-shortcuts) before importing or exporting through a local file or provider. | Transfers cover a subset of preferences. Installing extensions for separate profiles remains open. |
 | [MCP servers](README.md#inspect-an-mcp-server) | Review and inspect an extension server in a trusted folder. Approve an existing provider account or a [device grant](README.md#authorize-an-mcp-inspection) for HTTPS. | Discovery only. [Enterprise device sign-in](README.md#use-enterprise-device-sign-in) uses a configured issuer. Workspace server files remain open. |
 | [Managed connections](README.md#check-a-managed-connection) | Verify a transport once, with approval, through a resolver extension. | Tested with an in-memory transport. Opening and authenticating a remote workspace remain open. |
 | [Ports](README.md#forward-a-local-port) | Forward, list, copy and stop temporary local ports. Review provider recommendations and [verify the HTTP status](README.md#verify-a-browser-connection). | Local loopback only. Automatic discovery and remote sessions remain open. |
@@ -168,41 +169,49 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 
 - [ ] **Documents and UI** — Broaden browser debugging beyond the current tab and navigation commands. Expose the original side of a comparison as a text editor for extensions.
 - [ ] **Workspace and profiles** — Broaden profile transfers beyond the current subset of preferences.
+- [ ] **Keyboard layouts** — Try shortcuts that combine Shift with a symbol on a physical macOS or Linux keyboard and on layouts other than US. The translation there assumes a US layout.
 - [ ] **Network and remote development** — Automatic proxy discovery, remote forwarding, authenticated remote workspaces, full remote browser sessions, remote hosts and live Kerberos proxy interoperability. The current proxy broker is limited to macOS and a subset of HTTPS requests.
 - [ ] **Third-party providers** — Check enterprise sign-in with real providers and device session renewal beyond one inspection.
-- [ ] **Behavior checks** — Exercise cancellation, disposal and user-visible effects across provider combinations. Track Windows results separately. Direct service tests are separate from the recorded RPC calls.
+- [ ] **Behavior checks** — Exercise cancellation, disposal and user-visible effects across provider combinations. Direct service tests are separate from the recorded RPC calls.
 
 ## Native workbench checklist
 
-**185/185 macOS workflows passed across 10 areas at 0.337.0.** Counts show the [workflows tested](scripts/desktop-probes.mjs) on the packaged macOS smoke build. Each area can have other gaps even when every listed test passes.
+**185/185 macOS workflows passed across 10 areas at 0.337.0. 183/185 passed on Windows at 0.338.0 and two were skipped.** Counts show the [workflows tested](scripts/desktop-probes.mjs) on the packaged macOS smoke build and an unpackaged Windows smoke build. Each area can have other gaps even when every listed test passes.
 
-| Area | macOS checks | Open work or limitation | How to verify |
-| --- | ---: | --- | --- |
-| [Layout and windows](src/workbench/view.rs) | 20/20 | One separate text view per workbench. Additional detached windows remain open work. | Move a dirty split and an extension view. Check focus, terminal state and restored positions. |
-| [Editor and navigation](src/workbench) | 27/27 | Windows verification deferred. | Edit folded and wrapped code. Jump to a match and apply a fix for the selected diagnostic. |
-| [Explorer and search](src/workbench/explorer.rs) | 13/13 | Windows verification deferred. | Resolve name collisions across roots. Cancel a search and replace only the reviewed matches. |
-| [Git](src/workbench/source_control.rs) | 13/13 | Verify SSH and HTTPS transfers. Ambiguous renames and edited rename pairs still require manual review. | Use two local clones. Resolve or abort a merge without losing unrelated edits. |
-| [Debugging and testing](host/src/debug) | 22/22 | Windows verification deferred. | Check process exit and cancellation, pause in generated code and clear stale line coverage after a rerun. |
-| [Settings](src/workbench/settings.rs) | 9/9 | Nested objects and unsupported constraints still use JSON. | Show which scope supplied a value. Reset it and resolve a conflicting chord. |
-| [Languages](src/workbench/syntax_tokens.rs) | 13/13 | Add per-token backgrounds and language-specific semantic color rules. | Install a grammar-only extension and check embedded scopes, theme changes and removal. |
-| [Tasks and terminals](docs/tasks.md) | 13/13 | Terminal sessions end on application exit. | Verify the selected folder, environment and shell. A declined task must never start. |
-| [Extensions and webviews](src/webview.rs) | 46/46 | Verify module workers and nested imports. | Test two profiles, a failed dependency update, webview focus, IME, restored state and disposal. |
-| [Launch and recovery](src/main.rs) | 9/9 | Track history across external renames. Undo for a workspace edit currently applies to text only. | Check exit timing and [local history](README.md#restore-local-file-history) across workspace changes. |
+| Area | macOS 0.337.0 | Windows 0.338.0 | Open work or limitation | How to verify |
+| --- | ---: | ---: | --- | --- |
+| [Layout and windows](src/workbench/view.rs) | 20/20 | 20/20 | One separate text view per workbench. Additional detached windows remain open work. | Move a dirty split and an extension view. Check focus, terminal state and restored positions. |
+| [Editor and navigation](src/workbench) | 27/27 | 27/27 | Check IME input by hand on Windows. | Edit folded and wrapped code. Jump to a match and apply a fix for the selected diagnostic. |
+| [Explorer and search](src/workbench/explorer.rs) | 13/13 | 13/13 | External renames do not carry local history. | Resolve name collisions across roots. Cancel a search and replace only the reviewed matches. |
+| [Git](src/workbench/source_control.rs) | 13/13 | 13/13 | Verify SSH and HTTPS transfers. Ambiguous renames and edited rename pairs still require manual review. | Use two local clones. Resolve or abort a merge without losing unrelated edits. |
+| [Debugging and testing](host/src/debug) | 22/22 | 22/22 | Windows checks terminal state but not whether the debugged process exited. | Check process exit and cancellation, pause in generated code and clear stale line coverage after a rerun. |
+| [Settings](src/workbench/settings.rs) | 9/9 | 9/9 | Nested objects and unsupported constraints still use JSON. | Show which scope supplied a value. Reset it and resolve a conflicting chord. |
+| [Languages](src/workbench/syntax_tokens.rs) | 13/13 | 13/13 | Add per-token backgrounds and language-specific semantic color rules. | Install a grammar-only extension and check embedded scopes, theme changes and removal. |
+| [Tasks and terminals](docs/tasks.md) | 13/13 | 11/13 | Terminal sessions end on application exit. Two Bash checks require Unix. | Verify the selected folder, environment and shell. A declined task must never start. |
+| [Extensions and webviews](src/webview.rs) | 46/46 | 46/46 | Verify module workers and nested imports. | Test two profiles, a failed dependency update, webview focus, IME, restored state and disposal. |
+| [Launch and recovery](src/main.rs) | 9/9 | 9/9 | Track history across external renames. Undo for a workspace edit currently applies to text only. | Check exit timing and [local history](README.md#restore-local-file-history) across workspace changes. |
 
 Run the [desktop verifier](README.md#run-desktop-checks) to repeat the checks in a fresh profile. Check keyboard-only operation and accessible labels separately.
 
 ### Windows verification
 
-**Deferred to the project owner for a later run on Windows.** No native Windows pass is recorded. This handoff covers all ten areas. Use the [Windows smoke build and test commands](scripts/README.md#windows-desktop-checks) for the desktop run.
+**All 183 workflows compiled for Windows passed at 0.338.0 on Windows 11 x64.** The run used an unpackaged debug build with synthetic input. Use the [Windows smoke build and test commands](scripts/README.md#windows-desktop-checks) to repeat it.
 
 - [ ] Build and launch the [portable Windows package](scripts/README.md#windows). Verify the bundled host and WebView2 with no external Node installation on PATH.
-- [ ] Run the [desktop verifier](README.md#run-desktop-checks) in a Windows desktop session and keep the JSON report with the tested release. Check skipped workflows separately.
-- [ ] Check focus, IME, split editors, restored windows, webview messages and the task process tree after cancellation. Run the Windows host tests for WebView2 and task termination.
+- [x] Run the [desktop verifier](README.md#run-desktop-checks) in a Windows desktop session. The host suite, including its Windows WebView2 and task termination tests, also passed.
+- [ ] Check focus, IME, split editors and restored windows by hand with a physical keyboard. Check that a stopped debug session or task leaves no process behind.
 - [ ] Test `--reuse-window --goto` with two simultaneous `--wait` calls in the same workspace. Close the second file first and check that only its caller exits. Check that mismatched extension modes fail and unsaved edits survive.
 
-The verifier includes window routing on Windows. Two Bash checks for shell integration and terminal fixes require Unix. Terminal process, thermal state and some mouse checks have narrower assertions on Windows. Keep the skipped checks separate when recording a Windows result.
+The verifier includes window routing on Windows. Two Bash checks for shell integration and terminal fixes require Unix. Terminal process, thermal state and some mouse checks have narrower assertions on Windows. Keep the skipped checks separate when recording a Windows result. The protocol check names five methods that Windows does not reach because their tests need a Unix shell.
 
 ### Latest verification
+
+**0.338.0 on Windows 11 x64**
+
+- An unpackaged debug smoke build passed 183/185 desktop checks at 150% display scaling, with no failures or unrun checks. The two Bash workflows were skipped. The verifier matched the executable hash before and after the run.
+- All 703 Rust tests passed, including three live registry checks and the Recycle Bin check. Clippy passed with warnings denied.
+- The host passed 1,341 of 1,351 tests with no failures. Nine skipped tests need a Unix shell and one needs permission to create symlinks. The protocol check reached 464/469 methods and named the five that need a Unix shell.
+- This release was not run on macOS or Linux. The [protocol totals](#where-we-stand) and macOS counts are from 0.337.0.
 
 **0.337.0 on macOS arm64**
 
@@ -210,7 +219,7 @@ The verifier includes window routing on Windows. Two Bash checks for shell integ
 - The ad hoc signed release passed signature verification, 18 command-line checks and [bundled runtime checks](scripts/smoke-package.mjs) with an empty PATH.
 - The integrated workbench run passed 55 checks, including the live Open VSX search and clangd README preview. It overlaps the individual desktop checks.
 - All 726 Rust tests passed, including three live registry checks. Clippy passed with warnings denied. The host passed 1,343 tests in both the recording run and the independent protocol check. The Windows WebView2 and task termination tests were skipped.
-- The standalone native webview, upstream extension samples, ten desktop verifier tests and five Windows packaging tests passed on macOS. The packaging tests use a staged layout with macOS Node. Native Windows execution remains unverified.
+- The standalone native webview, upstream extension samples, ten desktop verifier tests and five Windows packaging tests passed on macOS. The packaging tests use a staged layout with macOS Node. The Windows package was not run natively.
 - The packaged proxy test initially used the checkout’s Node modules. The fixture now resolves the running host’s modules. The offline proxy workflow and 16 focused proxy tests passed after that change.
 
 **0.331.0 on macOS arm64** passed the [separate window restart check](src/workbench/detached/probe.rs) along with window moves, panel placement, webview restoration and command-line wait checks. The restart check recovers a dirty split, joins groups and verifies the returned editor stays in the main window. That brought the desktop verifier to 36 workflows.
@@ -219,7 +228,7 @@ The verifier includes window routing on Windows. Two Bash checks for shell integ
 
 - The packaged smoke build passed all 35 workflows, including [folded search and Quick Fixes](src/workbench/smoke/editor_navigation.rs), [structured settings](src/workbench/settings/probe.rs) and [rename conflicts](src/workbench/smoke/git_merge.rs). A separate integrated run passed 55 desktop checks. These suites overlap.
 - All 708 Rust tests passed, including three live Open VSX checks for an extension pack, a theme and a previous clangd release. The host passed 1,335 tests. The Windows WebView2 and task termination tests were skipped. The standalone native webview and pinned extension samples also passed.
-- The ad hoc signed macOS release passed signature verification, 18 command-line checks and [bundled runtime checks](scripts/smoke-package.mjs) with an empty PATH. The nine verifier tests and five [Windows packaging tests](scripts/package-windows.test.mjs) passed on macOS. The staged Windows layout used macOS Node. Windows binaries and desktop behavior remain unverified.
+- The ad hoc signed macOS release passed signature verification, 18 command-line checks and [bundled runtime checks](scripts/smoke-package.mjs) with an empty PATH. The nine verifier tests and five [Windows packaging tests](scripts/package-windows.test.mjs) passed on macOS. The staged Windows layout used macOS Node. Windows binaries and desktop behavior were unverified at that release.
 
 Git tests used local repositories. Browser and port tests used local services. Sign-in and Kerberos checks used simulated providers or challenges. Speech checks used no audio devices. Live accounts, remote workspaces and SSH and HTTPS Git transfers remain unverified.
 

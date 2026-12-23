@@ -257,7 +257,7 @@ pub(super) struct Rules {
 }
 
 fn pattern(raw: &str) -> Option<Glob> {
-    if raw.is_empty() || raw.len() > 4096 || Path::new(raw).is_absolute() {
+    if raw.is_empty() || raw.len() > 4096 || Path::new(raw).has_root() {
         return None;
     }
     GlobBuilder::new(raw)

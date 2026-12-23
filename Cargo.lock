@@ -1115,11 +1115,12 @@ dependencies = [
 
 [[package]]
 name = "code-gpui"
-version = "0.337.0"
+version = "0.338.0"
 dependencies = [
  "anyhow",
  "async-channel",
  "base64 0.23.1",
+ "block2 0.6.2",
  "dunce",
  "encoding_rs",
  "futures-util",
@@ -1139,6 +1140,7 @@ dependencies = [
  "miniz_oxide 0.9.1",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
+ "objc2-web-kit",
  "percent-encoding",
  "portable-pty",
  "regex",

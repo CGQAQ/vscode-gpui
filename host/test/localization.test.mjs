@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { cpSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
-import { fileUri, launch, project } from './helpers.mjs';
+import { fileUri, fsPath, launch, project } from './helpers.mjs';
 
-const fixture = resolve('test/localization-fixture');
+const fixture = fsPath(resolve('test/localization-fixture'));
 const read = path => JSON.parse(readFileSync(path, 'utf8'));
 const write = (path, value) => writeFileSync(path, JSON.stringify(value));
 const french = read(join(fixture, 'i18n/bundle.l10n.fr.json'));

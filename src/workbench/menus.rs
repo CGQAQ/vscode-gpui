@@ -90,7 +90,8 @@ fn parse_strokes(key: &str, os: OperatingSystem) -> Option<Vec<KeybindingKeystro
 }
 
 struct Pending {
-    strokes: Vec<Keystroke>,
+    // Each key as reported, and as a shortcut file spells it if that differs.
+    strokes: Vec<(Keystroke, Option<Keystroke>)>,
     focus: Option<FocusHandle>,
     started: Instant,
 }
@@ -121,7 +122,9 @@ impl Contributions {
             let _ = owner.update(cx, |wb, cx| {
                 // A recorder must consume the chord before text input, user
                 // rules, extension commands or the global keymap can see it.
-                if wb.shortcuts_key(&event.keystroke, window, cx)
+                let written = shifted::written(&event.keystroke, cx);
+                let recorded = written.as_ref().unwrap_or(&event.keystroke);
+                if wb.shortcuts_key(recorded, window, cx)
                     || wb.preferences_key(&event.keystroke, window, cx)
                 {
                     wb.contributions.pending = None;
@@ -1020,13 +1023,13 @@ impl Workbench {
         if !pressed.is_empty() && key.key == "escape" {
             return true;
         }
-        pressed.push(key.clone());
+        pressed.push((key.clone(), shifted::written(key, cx)));
         let matches = |keys: &[KeybindingKeystroke]| {
             keys.len() >= pressed.len()
-                && pressed
-                    .iter()
-                    .zip(keys)
-                    .all(|(key, target)| key.should_match(target))
+                && pressed.iter().zip(keys).all(|((key, written), target)| {
+                    key.should_match(target)
+                        || written.as_ref().is_some_and(|key| key.should_match(target))
+                })
         };
         let custom = bindings.matched(&ctx, matches);
         if let Some(shortcut) = custom.or_else(|| {
@@ -1109,7 +1112,10 @@ impl Workbench {
             self.message("info", "No command is bound to this key combination.", cx);
             return true;
         }
+        // Ctrl+Right moves by word on Windows and Linux, but can also finish a
+        // native chord such as Ctrl+K Ctrl+Right that GPUI is still tracking.
         if kind == 0
+            && !window.has_pending_keystrokes()
             && let Some(id) = word
         {
             return self.move_cursor(id, &Value::Null, false, window, cx);

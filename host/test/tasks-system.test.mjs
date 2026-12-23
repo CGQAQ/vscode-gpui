@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import test from 'node:test';
-import { launch, project } from './helpers.mjs';
+import { displayPath, launch, project } from './helpers.mjs';
 
 function setup(t, desktop = false) {
   const p = project(t);
@@ -108,7 +108,7 @@ test('review resolves task variables through the active editor and folder, then 
   h.send({ type: 'blur' });
   h.result(prompt, '${selectedText}');
   const review = await h.next('taskConfirm');
-  assert.deepEqual(review.command, [process.execPath, 'hello', '2:7', '🌕', p.root, '${selectedText}']);
+  assert.deepEqual(review.command, [process.execPath, 'hello', '2:7', '🌕', displayPath(p.root), '${selectedText}']);
   h.result(review, false);
   await h.stop();
 });

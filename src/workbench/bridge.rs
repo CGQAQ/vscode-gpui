@@ -1157,6 +1157,7 @@ impl Workbench {
             Event::EditorPicker { id } => {
                 self.editor_switch_command(&id, window, cx);
             }
+            Event::ReviewShortcuts { request_id, rules } => self.review_shortcuts(request_id, &rules, cx),
             Event::RevealRelated { setting, key } => {
                 // A provider can suggest a filter, never invoke an action.
                 if key.is_empty() || key.len() > 256 || key.chars().any(char::is_control) {
@@ -1373,6 +1374,7 @@ impl Workbench {
                 serializer,
                 restored_from,
                 placement,
+                #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
                 secondary,
                 custom,
                 id,

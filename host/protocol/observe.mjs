@@ -1,6 +1,7 @@
 // Preloaded only in a disposable test host. Observe the actual receivers,
 // including classes, object spreads and services installed after startup.
 // Do not log any arguments, results, document text or user identifiers.
+import { randomUUID } from 'node:crypto';
 import { registerHooks } from 'node:module';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -45,7 +46,8 @@ globalThis.observeProtocol = (prototype, contexts) => {
       if (typeof this._locals[id]?.[method] === 'function') calls.add(names.get(id) + '.' + method);
       return _doInvokeHandler.call(this, id, method, args);
     };
-    process.once('exit', () => writeFileSync(join(trace, prefix + process.pid + '.json'), JSON.stringify([...calls])));
+    // Windows reuses process IDs within one test run.
+    process.once('exit', () => writeFileSync(join(trace, prefix + randomUUID() + '.json'), JSON.stringify([...calls])));
   }
 };
 

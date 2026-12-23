@@ -206,7 +206,7 @@ export const probes = [
   ['settings', 'PRODUCT_ICONS', 'smoke.rs',
     'Verified product icon picker, native activity bar glyphs, persistence and reset.'],
   ['settings', 'PROFILE', 'smoke.rs',
-    'Verified profile provider activation, preference selection, review and export.'],
+    'Verified profile preference and shortcut export, provider import with an overlap review, and immediate dispatch.'],
   ['settings', 'SETI', 'smoke.rs',
     'Verified the localized Seti theme picker and rendered JavaScript and Rust WOFF glyph colors.'],
   ['settings', 'TYPOGRAPHY', 'smoke/typography.rs',
@@ -271,7 +271,7 @@ export const probes = [
     'Verified extension shell integration with native PTY, command output, working directory and exit status.'],
   // extensions
   ['extensions', 'BROWSER', 'smoke/browsers.rs',
-    'Verified browser isolation, approvals, editor placement, navigation, URL changes, session events and disposal.'],
+    'Verified browser isolation, approvals, editor placement, navigation, URL changes, DOM inspection, session events and disposal.'],
   ['extensions', 'CHANGELOG', 'smoke.rs',
     'Verified lazy VSIX changelog, local image, cached sections and empty changelog after switching to a directory.'],
   ['extensions', 'CUSTOM_NAVIGATION', 'smoke/custom_navigation.rs',

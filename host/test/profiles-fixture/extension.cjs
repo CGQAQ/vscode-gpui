@@ -5,6 +5,14 @@ const wait = token => new Promise(resolve => {
   token.onCancellationRequested(() => { message('canceled'); resolve(null); });
 });
 
+const shortcuts = JSON.stringify({ name: 'Shortcuts', keybindings: JSON.stringify({
+  platform: { darwin: 1, linux: 2, win32: 3 }[process.platform],
+  keybindings: JSON.stringify([
+    { key: 'ctrl+k ctrl+g', command: 'editor.action.toggleWordWrap', when: 'editorTextFocus' },
+    { key: 'ctrl+k ctrl+q', command: 'demo.unavailable', when: 'demo.unknownContext' },
+  ]),
+}) });
+
 exports.activate = async ({ globalState, workspaceState, subscriptions }) => {
   if (!globalState.keys().length) {
     globalState.setKeysForSync(['theme', 'count', 'theme', 'secret', 'accessToken', 'blob', 'note', 'flag']);
@@ -25,6 +33,7 @@ exports.activate = async ({ globalState, workspaceState, subscriptions }) => {
     async readProfile(ref, token) {
       if (ref === 'wait') return wait(token);
       if (ref === 'missing') return null;
+      if (ref === 'shortcuts') return shortcuts;
       if (ref === 'malformed') return '{"name":"sensitive-data';
       message({ ref: ref.toString(), uri: ref instanceof Uri });
       return JSON.stringify({

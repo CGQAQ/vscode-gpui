@@ -138,7 +138,7 @@ pub(crate) fn window(args: &[OsString], reply: Reply, cx: &mut App) {
                 handle
                     .update(cx, |_, w, cx| {
                         w.draw(cx).clear(cx);
-                        w.dispatch_keystroke(keystroke(k), cx);
+                        w.dispatch_keystroke(keystroke(k, cx), cx);
                     })
                     .unwrap();
             };

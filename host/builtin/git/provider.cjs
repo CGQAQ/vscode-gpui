@@ -7,6 +7,8 @@ const conflicts = new Map([['AU', 12], ['UA', 13], ['DU', 14], ['UD', 15], ['AA'
 const index = new Map([['M', 0], ['A', 1], ['D', 2], ['T', 11]]);
 const working = new Map([['M', 5], ['D', 6], ['U', 7], ['A', 9], ['T', 11]]);
 const empty = Object.freeze([]);
+// Git reports forward slashes on every system. A backslash separates only on Windows.
+const separator = sep === '/' ? '/' : /[\\/]/;
 let snapshot, apply, refresh;
 
 exports.bind = callback => { refresh = callback; };
@@ -23,7 +25,7 @@ function state(row, Uri) {
   const result = { HEAD, mergeChanges: [], indexChanges: [], workingTreeChanges: [], untrackedChanges: [] };
   for (const change of row.changes) {
     const { path, staged, status } = change;
-    if (!path || isAbsolute(path) || path.split(sep).some(part => !part || ['.', '..', '.git'].includes(part.toLowerCase()))) continue;
+    if (!path || isAbsolute(path) || path.split(separator).some(part => !part || ['.', '..', '.git'].includes(part.toLowerCase()))) continue;
     const full = resolve(row.root, path);
     if (!inside(row.root, full)) continue;
     const uri = Uri.file(full);

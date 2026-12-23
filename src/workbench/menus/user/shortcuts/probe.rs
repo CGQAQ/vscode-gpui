@@ -91,6 +91,28 @@ pub(in crate::workbench) fn exercise(
             .unwrap()
             .contains("// external edit")
     );
+
+    // A keyboard reports this as a quote without Shift. Save the physical key.
+    key(cx, "enter");
+    key(cx, "cmd-shift-'");
+    key(cx, "enter");
+    key(cx, "cmd-enter");
+    let quote = if cfg!(target_os = "macos") {
+        "cmd+shift+'"
+    } else {
+        "ctrl+shift+'"
+    };
+    let profile = Profile::read(path.clone()).unwrap();
+    assert_eq!(profile.entries.last().unwrap()["key"], quote);
+    key(cx, "cmd-w");
+    for toggled in [original, !original] {
+        key(cx, "cmd-shift-'");
+        view.read_with(cx, |app, _| assert_eq!(app.wrap, toggled));
+    }
+    open(cx);
+    key(cx, "shift-delete");
+    key(cx, "cmd-enter");
+    assert!(Profile::read(path.clone()).unwrap().entries.is_empty());
     key(cx, "cmd-w");
     key(cx, "alt-z");
     view.read_with(cx, |app, _| assert_eq!(app.wrap, original));

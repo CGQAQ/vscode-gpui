@@ -11,8 +11,14 @@ process.chdir(join(import.meta.dirname, '..'));
 const runTests = process.argv.includes('--test');
 const snapshot = 'protocol/coverage.md';
 const json = file => JSON.parse(readFileSync(file, 'utf8'));
-const temp = mkdtempSync(join(tmpdir(), 'gpui-protocol-'));
+// The host only accepts folders spelled like URI.fsPath, with a lower case drive.
+const temp = mkdtempSync(join(tmpdir(), 'gpui-protocol-')).replace(/^[A-Z]:/, drive => drive.toLowerCase());
 const actors = contract();
+// Only the Bash and Zsh integration tests reach these. They skip on Windows, so
+// a Windows run names them instead of claiming or failing their coverage.
+const unixShell = process.platform === 'win32' ? new Set(['MainThreadTerminalService.$registerQuickFixProvider',
+  'MainThreadTerminalService.$startSendingCommandEvents', 'MainThreadTerminalService.$stopSendingCommandEvents',
+  'MainThreadTerminalService.$unregisterQuickFixProvider', 'MainThreadTerminalShellIntegration.$executeCommand']) : new Set();
 const node = (args, options) => execFileSync(process.execPath, args, options);
 
 function inventory() {
@@ -171,8 +177,10 @@ try {
   syncRoadmap(entries, write);
   const results = runTests ? compare(receivers, tests()) : entries;
   if (runTests) {
-    const gaps = results.filter(m => m.side === 'MainContext' && !m.excluded && !m.reached);
-    assert.deepEqual(gaps.map(m => m.actor + '.' + m.method), [], 'Missing workbench RPC coverage');
+    const gaps = results.filter(m => m.side === 'MainContext' && !m.excluded && !m.reached).map(m => m.actor + '.' + m.method);
+    assert.deepEqual(gaps.filter(name => !unixShell.has(name)), [], 'Missing workbench RPC coverage');
+    assert.ok(!write || !gaps.length, 'Record traces on macOS or Linux, where every shell test runs.');
+    if (gaps.length) console.log('Not checked on Windows (Unix shell tests):', gaps.join(', '));
   }
   if (runTests && write) recordTrace(results);
   writeFileSync('.cache/protocol-report.json', JSON.stringify({ version, methods: results }, null, 2) + '\n');

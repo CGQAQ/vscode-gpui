@@ -2,7 +2,10 @@ use super::{Path, PathBuf, Result, ensure, validate_name};
 use anyhow::Context;
 use std::{
     fs::{self, File},
-    os::windows::fs::{MetadataExt, OpenOptionsExt},
+    os::windows::{
+        ffi::OsStrExt,
+        fs::{MetadataExt, OpenOptionsExt},
+    },
     path::{Component, Prefix},
 };
 use windows::{
@@ -103,14 +106,29 @@ fn directory(root: &Path, parent: &Path) -> Result<Vec<File>> {
     Ok(handles)
 }
 
+// Path equality ignores trailing separators and dots. Compare the spelling,
+// but treat both separators alike: `root.join(".vscode/tasks.json")` is valid.
+fn same_spelling(a: &Path, b: &Path) -> bool {
+    let units = |path: &Path| -> Vec<u16> {
+        path.as_os_str()
+            .encode_wide()
+            .map(|c| {
+                if c == u16::from(b'/') {
+                    u16::from(b'\\')
+                } else {
+                    c
+                }
+            })
+            .collect()
+    };
+    units(a) == units(b)
+}
+
 fn entry(root: &Path, path: &Path) -> Result<Vec<File>> {
     ensure!(root != path, "Cannot modify the workspace root");
     let parent = path.parent().context("Expected a workspace item")?;
     let name = path.file_name().context("Expected a file or folder name")?;
-    ensure!(
-        parent.join(name).as_os_str() == path.as_os_str(),
-        "Invalid item path"
-    );
+    ensure!(same_spelling(&parent.join(name), path), "Invalid item path");
     validate_name(name.to_str().context("Invalid item name")?)?;
     let handles = directory(root, parent)?;
     let meta = path.symlink_metadata()?;
@@ -211,7 +229,14 @@ pub(in crate::workspace) fn remove_staged(root: &Path, path: &Path, folder: bool
 }
 
 fn recycle(root: &Path, path: &Path) -> Result<()> {
-    let path = dunce::simplified(path);
+    // The Shell only parses backslashes. Rebuilding would also hide a trailing
+    // separator or dot, so check the original spelling first.
+    let native: PathBuf = dunce::simplified(path).components().collect();
+    ensure!(
+        same_spelling(&native, dunce::simplified(path)),
+        "Invalid item path"
+    );
+    let path = native.as_path();
     ensure!(
         matches!(path.components().next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_))),
         "Recycle Bin requires a local drive path"
@@ -288,6 +313,17 @@ mod tests {
             assert!(entry(root, path).is_err());
         }
         assert!(file.is_file());
+        // Callers join fixed names such as ".vscode/tasks.json".
+        assert!(entry(root, &root.join("Parent/Nested/file")).is_ok());
+        assert!(open_config(root, &root.join("Parent/Nested/file")).is_ok());
+        for path in [
+            "Parent/Nested/",
+            "Parent/Nested/.",
+            "Parent//Nested",
+            "Parent/../Parent",
+        ] {
+            assert!(entry(root, &root.join(path)).is_err(), "{path}");
+        }
         Ok(())
     }
 

@@ -17,6 +17,17 @@ const destinations = new Set([
 ]);
 const units = new Set(['character', 'line', 'wrappedLine', 'halfLine', 'foldedLine']);
 
+// The complete argument set for a transferred shortcut, in a stable order.
+export function cursorMoveArgs(options) {
+  if (!options || typeof options !== 'object' || Array.isArray(options)) return;
+  const { to, by, value, select, noHistory, ...rest } = options;
+  const flag = item => item === undefined || typeof item === 'boolean';
+  if (Object.keys(rest).length || !destinations.has(to) || (by !== undefined && !units.has(by)) ||
+      (value !== undefined && !(Number.isInteger(value) && value >= 0 && value <= 0x7fffffff)) ||
+      !flag(select) || !flag(noHistory)) return;
+  return Object.fromEntries(Object.entries({ to, by, value, select, noHistory }).filter(([, item]) => item !== undefined));
+}
+
 // Unknown destinations are no-ops. Unknown units and zero distances use the
 // editor's defaults. Only copy recognized primitive fields across the bridge.
 export async function moveCursor(id, options, doc, request) {

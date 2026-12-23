@@ -78,6 +78,8 @@ undici.ProxyAgent = class extends undici.Dispatcher {
     const redirect = fixture.mode === 'redirect' && fixture.calls.length === 0;
     const controller = { abort() {}, pause() {}, resume() {} };
     const reply = (status, headers = {}) => {
+      // Fetch reads these instead of the parsed headers since Node 26.
+      controller.rawHeaders = Object.entries(headers).flat().map(value => Buffer.from(value));
       handler.onRequestStart(controller);
       handler.onResponseStart(controller, status, headers, 'Synthetic');
       handler.onResponseEnd(controller, {});

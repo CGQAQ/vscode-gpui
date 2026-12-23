@@ -3,7 +3,7 @@
 import { constants } from 'node:fs';
 import { access, realpath, stat } from 'node:fs/promises';
 import { basename, delimiter, dirname } from 'node:path';
-import { executables, localPath, resolveLocal } from './paths.mjs';
+import { executables, localPath, resolveLocal, sameCommand } from './paths.mjs';
 import { URI } from 'vs/base/common/uri.js';
 import { checkMcpServerAllowed, getMcpServerMatchers, McpServerAllowResult } from 'vs/platform/mcp/common/allowedMcpServers.js';
 import { hasEnvVarReferences } from 'vs/platform/mcp/common/envVarResolution.js';
@@ -49,6 +49,9 @@ async function policy(api, configuration, identity) {
     check(!values.length || layer !== configuration.workspace);
     const policyValues = values.length ? await api.$resolveMcpPolicyVariables(values) : undefined;
     check(checkMcpServerAllowed(allow, deny, { ...identity, policyValues }) === McpServerAllowResult.Allowed);
+    // The pinned matcher compares commands exactly. Allow entries keep that.
+    check(!identity.command || !deny?.some(({ serverCommand }) => serverCommand &&
+      sameCommand(serverCommand.map(value => policyValues?.[value] ?? value), identity.command)));
   }
 }
 

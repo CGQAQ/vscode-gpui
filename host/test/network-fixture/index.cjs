@@ -1,3 +1,4 @@
+const { createRequire } = require('node:module');
 const v = require('vscode');
 
 exports.activate = () => v.commands.registerCommand('test.network', async (op, arg) => {
@@ -8,7 +9,9 @@ exports.activate = () => v.commands.registerCommand('test.network', async (op, a
   } else if (op === 'agent') {
     // The pinned host installs this resolver for extensions. Never return
     // its authenticated URL; only the public PAC result and its source.
-    const agent = require('@vscode/proxy-agent');
+    // Resolve it like the launched host. Node caches modules by exact path,
+    // which spells a Windows drive differently for an extension.
+    const agent = createRequire(process.argv[1])('@vscode/proxy-agent');
     result = await Promise.all(arg.map(async url => {
       const { result, source } = await agent.resolveProxyByURL(url);
       return { result, source };

@@ -367,12 +367,13 @@ impl Panel {
     }
 
     #[cfg(windows)]
+    #[allow(dead_code)] // Used by the workbench, not the standalone example.
     pub fn inset_element(&self) -> AnyElement {
         self.native.element(true)
     }
 
     #[cfg(windows)]
-    #[allow(dead_code)] // Used by the workbench, not the standalone example.
+    #[allow(dead_code)]
     pub fn reserve_history(&self) {
         self.native.reserve_history();
     }

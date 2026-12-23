@@ -91,7 +91,8 @@ pub(super) async fn run(
     assert_eq!(single, multiple);
     command(cx, zen::HIDE);
     let none = bounds(cx, "zen-hidden");
-    assert_eq!(single.top() - none.top(), px(35.));
+    // Layout snaps to device pixels at a fractional display scale.
+    assert!((single.top() - none.top() - px(35.)).abs() < px(1.));
     pref(cx, "zenMode.centerLayout", json!(false));
     pref(cx, "zenMode.hideActivityBar", json!(false));
     pref(cx, "zenMode.hideStatusBar", json!(false));

@@ -9,6 +9,7 @@ use rows::{Row, catalog, key_text, recorded};
 pub(in crate::workbench) mod probe;
 mod profile;
 mod rows;
+mod transfer;
 mod view;
 pub(super) use rows::extra_keys;
 

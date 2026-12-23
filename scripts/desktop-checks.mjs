@@ -57,7 +57,11 @@ async function setiFixture(dir, env) {
   for await (const block of createReadStream(bundle)) hash.update(block);
   if (hash.digest('hex') !== sha256) throw new Error('Invalid Code OSS archive for Seti.');
   const path = sourceRoot + '/extensions/theme-seti';
-  const extraction = spawnSync('tar', ['xzf', bundle, '-C', dir, path], {
+  // Git's GNU tar can come first on PATH. It reads a drive letter as a host.
+  // The system one decodes UTF-8 archive names with the system code page.
+  const [tar, ...utf8] = windows
+    ? [join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe'), '--options', 'hdrcharset=UTF-8'] : ['tar'];
+  const extraction = spawnSync(tar, ['xzf', bundle, ...utf8, '-C', dir, path], {
     env, cwd: dir, timeout: 30000, windowsHide: true,
   });
   if (extraction.status !== 0) throw new Error('Could not extract the pinned Seti theme.');

@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.338.0
+
+Review keyboard shortcuts alongside other preferences when importing or exporting a profile. Name the commands that already use the same keys, append selected shortcuts without touching existing entries or comments, and apply them right away. Conditions this editor cannot evaluate, private arguments and shortcuts from another operating system stay out and are counted.
+
+Fix problems found by the first native Windows run. Configure Tasks, folder-open tasks, workspace recommendations and local README images accept paths with forward slashes. Extension downloads and the built-in Git API no longer fail when a drive letter differs in case. The Git API hides `.git` paths, and an MCP denial matches a command in any case. Reserve 8 MiB for the main thread, which previously ran out of stack while opening a window. Module workers can assign `onmessage` directly.
+
+Match custom and extension shortcuts that combine Shift with a digit or symbol, such as Ctrl+Shift+[. The keyboard reports the shifted character, so they never ran. Recording one now saves the physical key. Built-in shortcuts get the same treatment on macOS and Linux, based on how GPUI reports keys there. On Windows, let Ctrl+K Ctrl+Right focus the next editor group when an extension is loaded instead of moving the cursor by a word.
+
+Record the first Windows desktop result. All 183 workflows compiled for Windows passed. The two Bash workflows are skipped there. The runner finds the system `tar` and accepts fractional display scaling.
+
 ## 0.337.0
 
 Expand the desktop checklist from 36 to all 185 native workflows. Verify each check against its own completion message, present results by area and distinguish a selection from complete coverage. Check the Seti theme from the pinned Code OSS archive and drive extension previews by their rendered controls. Exercise the packaged host’s own proxy dependencies in the offline test.

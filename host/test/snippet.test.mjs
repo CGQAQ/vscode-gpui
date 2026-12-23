@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
-import { launch, project } from './helpers.mjs';
+import { displayPath, launch, project } from './helpers.mjs';
 
 const pos = (line, character) => ({ line, character });
 const stop = (index, start, end = start) => ({ index, start, end });
@@ -206,7 +206,7 @@ test('workspace, comment, time and random variables share the document context a
   const { h, root, insert } = await setup(t);
   const edit = await insert('$WORKSPACE_NAME $WORKSPACE_FOLDER $RELATIVE_FILEPATH $LINE_COMMENT $BLOCK_COMMENT_START ' +
     '$BLOCK_COMMENT_END $CURRENT_YEAR-$CURRENT_MONTH-$CURRENT_DATE $RANDOM $RANDOM_HEX ${1:$UUID} $1$0');
-  const prefix = 'project ' + root + ' snippets.js // /* */ ';
+  const prefix = 'project ' + displayPath(root) + ' snippets.js // /* */ ';
   assert.ok(edit.text.startsWith(prefix), edit.text);
   assert.match(edit.text.slice(prefix.length), /^\d{4}-\d\d-\d\d \d{6} [a-f0-9]{6} ([a-f0-9-]{36}) \1$/);
   h.result(edit);

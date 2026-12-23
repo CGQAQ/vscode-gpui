@@ -133,7 +133,7 @@ pub(super) async fn exercise(
         handle
             .update(cx, |_, w, cx| {
                 w.draw(cx).clear(cx);
-                w.dispatch_keystroke(keystroke(key), cx)
+                w.dispatch_keystroke(keystroke(key, cx), cx)
             })
             .unwrap();
     };

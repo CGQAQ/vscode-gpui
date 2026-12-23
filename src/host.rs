@@ -1415,6 +1415,10 @@ pub enum Event {
     QuickOpen {
         query: String,
     },
+    ReviewShortcuts {
+        request_id: u64,
+        rules: Vec<Value>,
+    },
     RevealRelated {
         setting: bool,
         key: String,

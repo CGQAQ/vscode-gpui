@@ -1,7 +1,9 @@
+import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { parse } from 'vs/base/common/json.js';
 import { applyEdits, setProperty } from 'vs/base/common/jsonEdit.js';
 import { checkFiles, commitProfileFiles, profileFile, profileLimit } from './profile-files.mjs';
+import { appendShortcuts, decodeShortcuts, encodeShortcuts, shortcutRows } from './profile-shortcuts.mjs';
 
 // Deliberately limit both directions to preferences with a known shape.
 // No free-form strings, environment, paths, executable settings or workspaces.
@@ -75,20 +77,23 @@ function decode(content) {
   if (typeof template.name !== 'string' || !template.name.trim()) throw new Error('Invalid profile name');
   const settings = template.settings === undefined ? null : json(template.settings).settings;
   const storage = template.globalState === undefined ? {} : object(json(template.globalState).storage);
-  return { settings: settings === null ? {} : settingsObject(settings), storage };
+  const shortcuts = template.keybindings === undefined ? undefined : decodeShortcuts(json(template.keybindings));
+  return { settings: settings === null ? {} : settingsObject(settings), storage, shortcuts };
 }
 
 function encode(selected) {
   const profile = { name: 'Default' };
-  const settings = {}, storage = new Map();
-  for (const { id, key, value } of selected) {
-    if (!id) settings[key] = value;
+  const settings = {}, storage = new Map(), shortcuts = [];
+  for (const { id, key, value, shortcut } of selected) {
+    if (shortcut) shortcuts.push(value);
+    else if (!id) settings[key] = value;
     else {
       if (!storage.has(id)) storage.set(id, {});
       storage.get(id)[key] = value;
     }
   }
   if (Object.keys(settings).length) profile.settings = JSON.stringify({ settings: JSON.stringify(settings) });
+  if (shortcuts.length) profile.keybindings = encodeShortcuts(shortcuts);
   if (storage.size) profile.globalState = JSON.stringify({
     storage: Object.fromEntries([...storage].map(([id, values]) => [id, JSON.stringify(values)])),
   });
@@ -112,6 +117,7 @@ function edit(file, values, settings) {
 export function profilePlan({ settings, profileStorage }, content) {
   const incoming = content === undefined ? undefined : decode(content);
   const choices = [];
+  let shortcuts = [], omitted = 0, note = '';
   function collect(file, source, selection) {
     const { id, keys } = selection ?? {};
     const local = file.text === undefined ? {} : (id ? json : settingsObject)(file.text);
@@ -132,6 +138,16 @@ export function profilePlan({ settings, profileStorage }, content) {
     collect(profileFile(selection.path), incoming ? json(incoming.storage[selection.id]) : undefined, selection);
   }
 
+  // A linked or malformed keybindings.json must not block other preferences.
+  if (incoming?.shortcuts?.compatible === false) {
+    if (incoming.shortcuts.rules.length) note = 'Shortcuts from another operating system are left out.';
+  } else if (!incoming || incoming.shortcuts) {
+    try {
+      const file = profileFile(join(dirname(settings.userFile), 'keybindings.json'));
+      ({ rows: shortcuts, omitted } = shortcutRows(file, incoming?.shortcuts));
+    } catch { note = 'Shortcuts are left out. Check keybindings.json.'; }
+  }
+
   function registrations(rows) {
     const checks = new Set();
     for (const { selection } of rows) {
@@ -144,6 +160,22 @@ export function profilePlan({ settings, profileStorage }, content) {
 
   return {
     choices,
+    shortcuts: shortcuts.map(row => row.value),
+    get note() {
+      return note || (omitted ? omitted + (omitted === 1 ? ' shortcut is' : ' shortcuts are') + ' left out.' : '');
+    },
+    // The workbench knows which conditions it can evaluate and what else uses
+    // the same keys. A null reply marks a shortcut that would never run here.
+    addShortcuts(replies) {
+      if (!Array.isArray(replies) || replies.length !== shortcuts.length ||
+          replies.some(reply => reply !== null && typeof reply !== 'string')) throw new Error('Invalid shortcut review');
+      for (const [index, row] of shortcuts.entries()) {
+        const overlap = replies[index]?.replace(/[\p{C}\p{Zl}\p{Zp}]/gu, '').slice(0, 240);
+        if (overlap === undefined) omitted++;
+        else choices.push({ ...row, description: row.description + (incoming && overlap ? '. ' + overlap : '') });
+      }
+      shortcuts = [];
+    },
     export(rows) {
       checkFiles(new Set(rows.map(row => row.file)));
       checkFiles(registrations(rows));
@@ -151,12 +183,14 @@ export function profilePlan({ settings, profileStorage }, content) {
     },
     import(rows) {
       const changes = new Map();
-      for (const { id, file, key, value } of rows) {
-        if (!changes.has(file)) changes.set(file, { file, id, values: new Map() });
-        changes.get(file).values.set(key, value);
+      for (const { id, file, key, value, shortcut } of rows) {
+        if (!changes.has(file)) changes.set(file, { file, id, shortcut, values: new Map() });
+        const { values } = changes.get(file);
+        values.set(shortcut ? values.size : key, value);
       }
-      const updates = [...changes.values()].map(({ file, id, values }) =>
-        ({ file, id, text: edit(file, values, !id) }));
+      const updates = [...changes.values()].map(({ file, id, shortcut, values }) => ({
+        file, id, shortcut, text: shortcut ? appendShortcuts(file, [...values.values()]) : edit(file, values, !id),
+      }));
       commitProfileFiles(updates, registrations(rows));
       return updates;
     },

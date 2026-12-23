@@ -208,3 +208,44 @@ fn hidden_rules_are_never_silently_deleted_by_reset() -> Result<()> {
     assert_eq!(updated.entries[..2], file.entries);
     Ok(())
 }
+
+#[test]
+fn transferred_shortcuts_report_overlaps_and_reject_rules_that_cannot_run() {
+    let mut theme = row("theme", "cmd-k cmd-t");
+    theme.title = "Color Theme".into();
+    let mut prefix = row("demo.prefix", "cmd-k");
+    prefix.title = "Prefix".into();
+    let mut disabled = row("demo.disabled", "cmd-k cmd-t");
+    disabled.removed = true;
+    let rows = [prefix, theme, disabled];
+    let check = |value: Value| transfer::inspect(&value, &rows, MAC);
+    assert_eq!(
+        check(json!({"key":"cmd+k cmd+t","command":"demo.run"})).as_deref(),
+        Some("Overlaps Color Theme (cmd+k cmd+t), Prefix (cmd+k)")
+    );
+    // An alias of the same command and a removal claim nothing new.
+    assert_eq!(
+        check(json!({"key":"cmd+k cmd+t","command":"workbench.action.selectTheme"})).as_deref(),
+        Some("Overlaps Prefix (cmd+k)")
+    );
+    for clear in [
+        json!({"key":"cmd+k cmd+t","command":"-workbench.action.selectTheme"}),
+        json!({"key":"alt+j","command":"cursorMove","args":{"to":"down"},"when":"editorTextFocus"}),
+    ] {
+        assert_eq!(check(clear).as_deref(), Some(""));
+    }
+    for unusable in [
+        json!({"key":"cmd+j","command":"demo.run","when":"vim.active"}),
+        json!({"key":"cmd+j","command":"demo.run","when":"!vim.active && editorTextFocus"}),
+        json!({"key":"cmd+j","command":"demo.run","when":"resourcePath =~ /x/"}),
+        json!({"key":"cmd+[KeyJ]","command":"demo.run"}),
+        json!({"key":"cmd+j"}),
+    ] {
+        assert_eq!(check(unusable.clone()), None, "{unusable}");
+    }
+    let crowded = ["a", "b", "c", "d", "e"].map(|id| row(id, "cmd-j"));
+    assert_eq!(
+        transfer::inspect(&json!({"key":"cmd+j","command":"demo.run"}), &crowded, MAC).as_deref(),
+        Some("Overlaps Example (cmd+j), Example (cmd+j), Example (cmd+j) and 2 more")
+    );
+}

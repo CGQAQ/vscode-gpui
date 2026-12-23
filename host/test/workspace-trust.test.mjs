@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { launch, project } from './helpers.mjs';
+import { displayPath, launch, project } from './helpers.mjs';
 
 async function session(t, p) {
   writeFileSync(join(p.dir, 'package.json'), JSON.stringify({
@@ -74,7 +74,7 @@ test('resource trust prompts distinguish cancellation and denial and expire on r
     assert.equal(prompt.level, 'warn');
     assert.equal(prompt.buttons[0].label, 'Do Not Trust');
     assert.match(prompt.text, /folder/);
-    assert.ok(prompt.detail.includes(other));
+    assert.ok(prompt.detail.includes(displayPath(other)));
     assert.ok(prompt.detail.includes('Open repository'));
     h.result(prompt, button, button !== undefined);
     assert.deepEqual(await h.message(), [expected, expected ? 1 : 0]);

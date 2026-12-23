@@ -8,7 +8,10 @@ import { URI } from 'vs/base/common/uri.js';
 export function createGitExtension({ workspace, extensions, ext, trust, request, send, log }) {
   const provider = extensions.find(e => e.identifier.value.toLowerCase() === 'vscode.git');
   const api = ext.ExtHostGitExtension;
-  const local = provider?.isBuiltin ? createRequire(import.meta.url)('../builtin/git/provider.cjs') : undefined;
+  // Resolve from the extension's own location. Node caches CommonJS modules by
+  // exact path, and URI.fsPath spells a Windows drive differently from this file.
+  const local = provider?.isBuiltin
+    ? createRequire(join(provider.extensionLocation.fsPath, 'extension.cjs'))('./provider.cjs') : undefined;
   const handles = new Map();
   let generation = 0, pending, again, timer, closed = false;
   const allowed = () => trust.service.$requestWorkspaceTrust();

@@ -75,7 +75,9 @@ export function createDownloads({ ui, trusted }) {
   const directory = URI.file(tmpdir()).fsPath;
   let root, rootInfo;
   try {
-    root = realpathSync(directory);
+    // Unlike the native variant, realpathSync keeps a Windows drive's case and
+    // would never match the asynchronous checks below.
+    root = realpathSync.native(directory);
     rootInfo = lstatSync(root, bigint);
   } catch { /* Missing temporary storage only disables downloads. */ }
 

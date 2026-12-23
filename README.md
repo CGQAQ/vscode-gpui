@@ -40,7 +40,7 @@ Use `code-gpui --new-window .` (`-n`) to request a separate workbench. On macOS,
 
 Reuse accepts 1–16 existing local text files of up to 16 MiB each and 32 MiB together. The receiving window must belong to the same user and data profile, with matching extension mode. Changes to trust or the selected profile can prevent reuse. Detached editors, custom editors, merge inputs, `--diff`, `--merge` and `--extension` are unsupported for reuse.
 
-On Windows the launcher uses a local named pipe. The logon session and integrity level must match. Network shares, mapped network drives, device paths, alternate data streams and reparse points are excluded. With no matching window, Windows checks for UTF-8 or a supported byte order mark before starting a new one. [Windows verification is pending](ROADMAP.md#windows-verification).
+On Windows the launcher uses a local named pipe. The logon session and integrity level must match. Network shares, mapped network drives, device paths, alternate data streams and reparse points are excluded. With no matching window, Windows checks for UTF-8 or a supported byte order mark before starting a new one.
 
 If no matching window exists, Code GPUI starts a new one. If a recipient rejects an operation or the connection fails after sending it, the command reports an error without repeating the request.
 
@@ -167,9 +167,9 @@ In a trusted workspace, extensions with the browser API can see tab titles and U
 
 ## Webview workers
 
-Extensions can run a dedicated worker inside a scripted webview on macOS. Fetch a bundled script through `asWebviewUri` from an allowed resource root. Start the worker from a Blob URL and revoke the URL after startup. The page policy must allow the resource fetch in `connect-src` and the Blob in `worker-src`. Use `retainContextWhenHidden` to keep the same worker when switching tabs.
+Extensions can run a dedicated worker inside a scripted webview. Fetch a bundled script through `asWebviewUri` from an allowed resource root. Start the worker from a Blob URL and revoke the URL after startup. The page policy must allow the resource fetch in `connect-src` and the Blob in `worker-src`. Use `retainContextWhenHidden` to keep the same worker when switching tabs.
 
-The [test extension](host/test/serializer-fixture/worker-panel.cjs) transfers typed arrays, terminates the worker and replaces its page. Messages from an old page are discarded. Module workers, nested imports and Windows behavior still need verification.
+The [test extension](host/test/serializer-fixture/worker-panel.cjs) transfers typed arrays, terminates the worker and replaces its page. Messages from an old page are discarded. Module workers and nested imports still need verification.
 
 ## Inline extension webviews
 
@@ -393,7 +393,15 @@ In a trusted window, run **Profiles: Export Profile...** or **Profiles: Import P
 
 Use **Space** to select individual entries and **Enter** to review them. Nothing starts selected. Check the destination and each value before confirming. A provider may send the selected data to its own service. Imports merge the selected values into the current profile and preserve unrelated settings and comments.
 
-This covers a subset of user settings and small preferences an extension has marked for sync. Workspace data, secrets, free-form strings, tasks, keybindings and extension packages stay out of the transfer. A profile file can be up to 2 MiB.
+This covers a subset of user settings, small preferences an extension has marked for sync and keyboard shortcuts from `keybindings.json`. Workspace data, secrets, free-form strings, tasks and extension packages stay out of the transfer. A profile file can be up to 2 MiB.
+
+### Transfer keyboard shortcuts
+
+Each shortcut appears as its own entry with its keys, command and condition. An import also names commands that already use the same keys, including chords that start the same way. Two overlapping shortcuts may apply in different contexts, so check the conditions before selecting one.
+
+Selected shortcuts go at the end of `keybindings.json`, where they take precedence over earlier entries. Existing entries and comments stay as they are, and saved shortcuts work without a restart. Shortcuts already in effect are not listed again.
+
+The picker counts the shortcuts it leaves out. These include conditions this editor cannot evaluate, scan codes and any command with arguments except `cursorMove`, since arguments can contain private data. Shortcuts do not transfer between macOS and other systems because their modifier keys differ. If `keybindings.json` is linked or malformed, the other preferences still transfer.
 
 ## Find settings and commands with an extension
 

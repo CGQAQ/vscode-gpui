@@ -18,8 +18,9 @@ use zip::{ZipWriter, write::SimpleFileOptions};
 pub(crate) static FAILED: AtomicBool = AtomicBool::new(false);
 
 // Drive the same commands on both platforms, including GPUI's editor defaults.
-pub(super) fn keystroke(key: &'static str) -> Keystroke {
-    if cfg!(windows) {
+// Send the event a keyboard would, with Shift folded into a symbol.
+pub(super) fn keystroke(key: &'static str, cx: &App) -> Keystroke {
+    let key = if cfg!(windows) {
         let key = match key {
             "cmd-shift-z" => "ctrl-y",
             "ctrl-cmd-shift-right" => "alt-shift-right",
@@ -29,7 +30,8 @@ pub(super) fn keystroke(key: &'static str) -> Keystroke {
         Keystroke::parse_with_os(key, gpui::OperatingSystem::Windows).unwrap()
     } else {
         Keystroke::parse(key).unwrap()
-    }
+    };
+    shifted::event(key, cx)
 }
 
 pub(super) fn sample_archive(path: &Path) {
@@ -947,6 +949,20 @@ pub(crate) fn run(cx: &mut App) {
     if std::env::var_os("CODE_GPUI_PROFILE_PROBE").is_some() {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/profiles-fixture")];
+        // Never seed shortcuts in the default profile of the person running this.
+        assert!(std::env::var_os("CODE_GPUI_DATA_DIR").is_some());
+        let profile = settings::profile().unwrap();
+        fs::create_dir_all(&profile).unwrap();
+        fs::File::create_new(profile.join("keybindings.json"))
+            .unwrap()
+            .write_all(
+                br#"[
+    // Kept through an import
+    { "key": "ctrl+k ctrl+g", "command": "workbench.action.toggleSidebarVisibility" },
+    { "key": "ctrl+k ctrl+q", "command": "demo.send", "args": { "text": "private" } }
+]"#,
+            )
+            .unwrap();
         modal::install(cx);
     }
     if std::env::var_os("CODE_GPUI_MODAL_PROBE").is_some() {
@@ -1558,7 +1574,7 @@ async fn exercise(
         draw(cx, "");
         handle
             .update(cx, |_, window, cx| {
-                window.dispatch_keystroke(keystroke(key), cx)
+                window.dispatch_keystroke(keystroke(key, cx), cx)
             })
             .unwrap();
     };
@@ -3619,7 +3635,7 @@ async fn exercise(
                     .range_to_bounds(&(offset..offset + 1))
                     .unwrap()
                     .center();
-                let modifiers = keystroke("cmd-k").modifiers;
+                let modifiers = keystroke("cmd-k", cx).modifiers;
                 w.dispatch_event(
                     PlatformInput::MouseDown(MouseDownEvent {
                         button: gpui::MouseButton::Left,
@@ -8164,10 +8180,14 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_PROFILE_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| app.is_loaded("test.profiles"));
+        let type_keys = |cx: &mut gpui::AsyncApp, keys: &[&'static str]| {
+            for ch in keys {
+                key(cx, ch);
+            }
+        };
+        let word = ["s", "h", "o", "r", "t", "c", "u", "t"];
         key(cx, "cmd-shift-p");
-        for ch in ["e", "x", "p", "o", "r", "t", "p", "r", "o", "f"] {
-            key(cx, ch);
-        }
+        type_keys(cx, &["e", "x", "p", "o", "r", "t", "p", "r", "o", "f"]);
         wait_for!(|app: &Workbench, _: &App| app.choices.len() == 1
             && app.choices[0].title == "Profiles: Export Profile...");
         key(cx, "enter");
@@ -8188,22 +8208,71 @@ async fn exercise(
                 .collect();
             assert_eq!(offered, ["test.profiles / theme", "test.profiles / count"]);
         });
-        for ch in ["c", "o", "u", "n", "t"] {
-            key(cx, ch);
-        }
+        type_keys(cx, &["c", "o", "u", "n", "t"]);
         wait_for!(|app: &Workbench, _: &App| app.choices.len() == 1
             && app.choices[0].title == "test.profiles / count");
         key(cx, "space");
+        type_keys(cx, &["backspace"; 5]);
+        type_keys(cx, &word);
+        wait_for!(|app: &Workbench, _: &App| app.choices.len() == 1
+            && app.choices[0].title == "Shortcut ctrl+k ctrl+g");
+        view.read_with(cx, |app, _| {
+            assert!(app.picker.as_ref().is_some_and(|picker| {
+                picker.prompt().ends_with("export. 1 shortcut is left out.")
+            }));
+        });
+        key(cx, "space");
+        draw(cx, "profile-shortcuts");
         key(cx, "enter");
         wait_for!(|app: &Workbench, _: &App| app
             .output
             .iter()
             .any(|line| line.contains("Profile exported. ID exported")));
+        key(cx, "cmd-shift-p");
+        type_keys(cx, &["i", "m", "p", "o", "r", "t", "p", "r", "o", "f"]);
+        wait_for!(|app: &Workbench, _: &App| app.choices.len() == 1
+            && app.choices[0].title == "Profiles: Import Profile...");
+        key(cx, "enter");
+        wait_for!(|app: &Workbench, _: &App| app.choices.len() == 2
+            && app.choices[1].title == "Test Profiles");
+        key(cx, "down");
+        key(cx, "enter");
+        wait_for!(|app: &Workbench, _: &App| app
+            .picker
+            .as_ref()
+            .is_some_and(|picker| picker.prompt().starts_with("Profile ID or URI")));
+        type_keys(cx, &word);
+        type_keys(cx, &["s", "enter"]);
+        wait_for!(|app: &Workbench, _: &App| app.choices.len() == 1
+            && app.choices[0].title == "Shortcut ctrl+k ctrl+g");
+        view.read_with(cx, |app, _| {
+            assert!(app.choices[0].detail.contains("Overlaps"));
+        });
+        key(cx, "space");
+        key(cx, "enter");
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|line| line.contains("Profile preferences imported.")));
+        let saved =
+            fs::read_to_string(settings::profile().unwrap().join("keybindings.json")).unwrap();
+        assert!(saved.contains("// Kept through an import") && saved.contains("demo.send"));
+        assert_eq!(saved.matches("ctrl+k ctrl+g").count(), 2);
+        // The imported rule takes effect without a restart and wins the overlap.
+        let (wrap, side) = view.read_with(cx, |app, _| (app.wrap, app.sidebar_visible));
+        wait_for!(|app: &Workbench, cx: &App| app
+            .palette_shortcut("wrap", "alt-z", cx)
+            .contains(' '));
+        type_keys(cx, &["ctrl-k", "ctrl-g"]);
         view.read_with(cx, |app, cx| {
             assert!(app.picker.is_none());
+            assert_ne!(app.wrap, wrap);
+            assert_eq!(app.sidebar_visible, side);
             modal::verify_profile(cx);
         });
-        println!("Verified profile provider activation, preference selection, review and export.");
+        println!(
+            "Verified profile preference and shortcut export, provider import with an overlap review, and immediate dispatch."
+        );
         return;
     }
     if std::env::var_os("CODE_GPUI_LIVE_ROOTS_PROBE").is_some() {
@@ -11573,7 +11642,7 @@ async fn exercise_custom_editors(
         handle
             .update(cx, |_, w, cx| {
                 w.draw(cx).clear(cx);
-                w.dispatch_keystroke(keystroke(shortcut), cx);
+                w.dispatch_keystroke(keystroke(shortcut, cx), cx);
             })
             .unwrap();
     };
@@ -11669,7 +11738,7 @@ async fn exercise_hierarchies(
         handle
             .update(cx, |_, w, cx| {
                 w.draw(cx).clear(cx);
-                w.dispatch_keystroke(keystroke(key), cx);
+                w.dispatch_keystroke(keystroke(key, cx), cx);
             })
             .unwrap();
     };
@@ -11928,7 +11997,7 @@ async fn exercise_saving(
     handle
         .update(cx, |_, w, cx| {
             w.draw(cx).clear(cx);
-            w.dispatch_keystroke(keystroke("cmd-,"), cx);
+            w.dispatch_keystroke(keystroke("cmd-,", cx), cx);
         })
         .unwrap();
     wait_for!(|app: &Workbench, _: &App| matches!(
@@ -11971,7 +12040,7 @@ async fn exercise_saving(
             handle
                 .update(cx, |_, w, cx| {
                     w.draw(cx).clear(cx);
-                    w.dispatch_keystroke(keystroke(key), cx);
+                    w.dispatch_keystroke(keystroke(key, cx), cx);
                 })
                 .unwrap();
         }

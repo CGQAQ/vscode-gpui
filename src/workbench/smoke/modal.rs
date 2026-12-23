@@ -337,8 +337,11 @@ pub(super) fn install_for(cx: &mut App, port: Option<u16>) {
                     && std::env::var_os("CODE_GPUI_MCP_PROBE").is_some() =>
             {
                 let body = detail.expect("MCP approval must include the actual invocation");
-                let server = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                    .join("host/test/mcp-fixture/server.cjs");
+                let server = workspace::canonicalize(
+                    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                        .join("host/test/mcp-fixture/server.cjs"),
+                )
+                .unwrap();
                 let arguments = serde_json::json!([server, "normal"]);
                 assert!(body.starts_with("Extension local.mcp\nServer Fixture MCP\n"));
                 assert!(body.contains(&format!("\nArguments {arguments}\n")));
@@ -490,6 +493,10 @@ pub(super) fn install_for(cx: &mut App, port: Option<u16>) {
                     .position(|b| *b == PromptButton::new("Delete All"))
                     .unwrap()
             }
+            // Approve the export, the provider read and the import in turn.
+            (None, 0..3) if std::env::var_os("CODE_GPUI_PROFILE_PROBE").is_some() => {
+                buttons.iter().position(|b| !b.is_cancel()).unwrap()
+            }
             (_, 0) => 0, // synthetic OK
             (_, 1) => 1, // second of two identically named actions
             (_, 3) if text == "Allow gpui.native-ui-test to use this language model?" => 1,
@@ -524,17 +531,32 @@ pub(super) fn compared(cx: &App) -> bool {
 
 pub(super) fn verify_profile(cx: &App) {
     let prompts = &cx.global::<MessageProbe>().0;
-    assert_eq!(prompts.len(), 1);
-    assert_eq!(prompts[0].level, PromptLevel::Warning);
-    assert!(prompts[0].text.contains("test.profiles (fixture)"));
-    assert_eq!(
-        prompts[0].detail.as_deref().unwrap().trim(),
-        "test.profiles / count = 3"
-    );
-    assert_eq!(
-        prompts[0].buttons,
-        [PromptButton::new("Export"), PromptButton::cancel("Cancel")]
-    );
+    let reviews = [
+        (
+            "Export",
+            "test.profiles / count = 3\n\
+             Shortcut ctrl+k ctrl+g = workbench.action.toggleSidebarVisibility",
+        ),
+        (
+            "Read Profile",
+            "The extension will receive this reference and may contact its provider.\nshortcuts",
+        ),
+        (
+            "Import",
+            "Shortcut ctrl+k ctrl+g = editor.action.toggleWordWrap when editorTextFocus. \
+             Overlaps View: Toggle Primary Side Bar Visibility (ctrl+k ctrl+g)",
+        ),
+    ];
+    assert_eq!(prompts.len(), reviews.len());
+    for (prompt, (action, detail)) in prompts.iter().zip(reviews) {
+        assert_eq!(prompt.level, PromptLevel::Warning);
+        assert!(prompt.text.contains("test.profiles (fixture)"));
+        assert_eq!(prompt.detail.as_deref().unwrap().trim(), detail);
+        assert_eq!(
+            prompt.buttons,
+            [PromptButton::new(action), PromptButton::cancel("Cancel")]
+        );
+    }
 }
 
 pub(super) fn verify(cx: &App) {

@@ -12,10 +12,13 @@ export function fileUri(path) {
   return pathToFileURL(path).href.replace(/^(file:\/\/\/[a-z]):/i, '$1%3A');
 }
 
+// URI.fsPath and the workbench's document keys spell a Windows drive in lower
+// case. Labels, prompts and resolved variables spell it in upper case.
+export const fsPath = path => path.replace(/^[A-Z]:/, drive => drive.toLowerCase());
+export const displayPath = path => path.replace(/^[a-z]:/, drive => drive.toUpperCase());
+
 export function project(t) {
-  // Match URI.fsPath and the workbench's document keys on Windows.
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'code-gpui-test-')))
-    .replace(/^[A-Z]:/, drive => drive.toLowerCase());
+  const dir = fsPath(realpathSync(mkdtempSync(join(tmpdir(), 'code-gpui-test-'))));
   const hosts = [];
   t.after(async () => {
     await Promise.all(hosts.map(stop => stop()));

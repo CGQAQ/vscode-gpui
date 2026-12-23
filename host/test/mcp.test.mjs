@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { basename, join, win32 } from 'node:path';
-import { executables, localPath, resolveLocal } from '../src/mcp/paths.mjs';
+import { basename, join, posix, win32 } from 'node:path';
+import { executables, localPath, resolveLocal, sameCommand } from '../src/mcp/paths.mjs';
 import { trackStops } from '../src/mcp/shutdown.mjs';
 import { test } from 'node:test';
 import { launch, project } from './helpers.mjs';
@@ -241,7 +241,9 @@ test('MCP invalid responses end inspection and close the local transport', async
 });
 
 test('MCP cancellation, provider disposal and trust changes reap an unresponsive local server', async t => {
-  for (const reason of ['progress', 'dispose', 'trust']) await t.test(reason, async t => {
+  // Windows refuses to move the working directory of a running server.
+  const reasons = ['progress', 'dispose', ...(process.platform === 'win32' ? [] : ['trust'])];
+  for (const reason of reasons) await t.test(reason, async t => {
     const { p, h, op, list, confirm, record, stop } = await mode(t, 'stall');
     await list();
     await confirm();
@@ -271,6 +273,16 @@ test('MCP cancellation, provider disposal and trust changes reap an unresponsive
     assert.ok(!h.pendingTypes().includes('pick'));
     await stop();
   });
+});
+
+test('MCP command denials match every Windows spelling and stay exact elsewhere', () => {
+  const denied = ['C:\\Tools\\node.exe', 'D:/servers/Run.js', '--port=1'];
+  const launched = ['c:\\tools\\NODE.exe', 'd:\\servers\\run.js', '--port=1'];
+  assert.ok(sameCommand(denied, launched, win32));
+  assert.ok(!sameCommand(denied, launched.slice(0, 2), win32));
+  assert.ok(!sameCommand(denied, launched.with(2, '--port=2'), win32));
+  assert.ok(sameCommand(['/bin/node', 'a.js'], ['/bin/node', 'a.js'], posix));
+  assert.ok(!sameCommand(['/bin/node', 'a.js'], ['/bin/Node', 'a.js'], posix));
 });
 
 test('Windows MCP paths exclude UNC and device names from executables, PATH and filesystem probes', () => {

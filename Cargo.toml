@@ -1,6 +1,6 @@
 [package]
 name = "code-gpui"
-version = "0.337.0"
+version = "0.338.0"
 edition = "2024"
 publish = false
 
@@ -47,6 +47,8 @@ webpki-roots = "1"
 zeroize = "1"
 objc2 = "0.6.5"
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSFileManager", "NSURL", "NSString", "NSError", "NSNotification", "NSProcessInfo"] }
+objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "WKContentWorld", "WKFrameInfo", "WKWebView"] }
+block2 = "0.6"
 gpui_apple = { package = "gpui-pre-apple", version = "=0.3.16" }
 
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]

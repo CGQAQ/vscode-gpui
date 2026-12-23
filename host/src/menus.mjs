@@ -1,31 +1,15 @@
 import { basename, dirname, extname } from 'node:path';
 import { URI } from 'vs/base/common/uri.js';
 import { ContextKeyExpr } from 'vs/platform/contextkey/common/contextkey.js';
-import { KeybindingParser } from 'vs/base/common/keybindingParser.js';
-import { KeyCodeUtils } from 'vs/base/common/keyCodes.js';
 import { containingFolder } from './workspace.mjs';
 import { tabResource } from './tabs.mjs';
 import { codicon } from './extensions.mjs';
 import { cellArguments, cellDependencies, cellTables, cellTitle } from './notebook-menus.mjs';
 import { reviewActions, reviewProposals, reviewScope } from './review-menus.mjs';
+import { shortcutKeys } from './shortcut-keys.mjs';
 
 const many = value => Array.isArray(value) ? value : value ? [value] : [];
 const platform = { darwin: 'mac', win32: 'win', linux: 'linux' }[process.platform];
-
-// Use the same platform overrides and chord syntax as desktop Code. Physical
-// scan codes require keyboard-layout mapping and are intentionally skipped.
-function shortcut(rule) {
-  const binding = rule[platform] ?? rule.key;
-  if (typeof binding !== 'string' || !binding.trim()) return;
-  const keys = [];
-  for (const chord of KeybindingParser.parseKeybinding(binding).chords) {
-    if (!chord.keyCode || chord.isModifierKey()) return;
-    const key = KeyCodeUtils.toUserSettingsUS(chord.keyCode).toLowerCase();
-    keys.push([chord.metaKey && 'cmd', chord.ctrlKey && 'ctrl', chord.altKey && 'alt',
-      chord.shiftKey && 'shift', key].filter(Boolean).join('-'));
-  }
-  return keys.join(' ');
-}
 
 function compare(a, b) {
   if (a.group !== b.group) {
@@ -104,7 +88,7 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
     }
     for (const entry of many(contributes.keybindings)) {
       if (typeof entry?.command !== 'string' || entry.command.startsWith('-')) continue;
-      const key = shortcut(entry);
+      const key = shortcutKeys(entry[platform] ?? entry.key);
       if (key) bindings.push({ id: entry.command, key, args: entry.args, when: entry.when, owner: extension.identifier?.value });
     }
   }
