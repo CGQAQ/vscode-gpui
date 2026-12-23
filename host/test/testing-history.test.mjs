@@ -1,18 +1,13 @@
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
-import { project, launch } from './helpers.mjs';
+import { project, launch, testStates } from './helpers.mjs';
 
 async function setup(t) {
   const h = await launch(t, project(t), resolve('test/testing-fixture'));
   const send = (op, id) => h.send({ type: 'testing', op, id });
   const find = (s, label) => s.items.find(item => item.label === label);
-  async function until(matches) {
-    for (;;) {
-      const { snapshot } = await h.next('testing');
-      if (matches(snapshot)) return snapshot;
-    }
-  }
+  const until = testStates(h);
   async function observe() {
     h.command('fixture.results');
     return h.message();
@@ -34,8 +29,8 @@ test('completed test snapshots retain tree, output, task messages and exact reru
     [{ state: 4, duration: 9, messages: ['wrong result'] }]);
   h.command('testing.reRunFailedFromLastRun');
   const rerun = await until(s => s.historySize === 2);
-  assert.match(rerun.output, /wrong result/);
-  assert.doesNotMatch(rerun.output, /All good/);
+  assert.match(rerun.log, /wrong result/);
+  assert.doesNotMatch(rerun.log, /All good/);
   send('run', ok);
   await until(s => s.historySize === 3);
   send('refresh');
@@ -48,24 +43,24 @@ test('completed test snapshots retain tree, output, task messages and exact reru
   const past = await until(s => s.historical);
   assert.equal(find(past, 'Suite').state, 'failed');
   assert.equal(find(past, 'Passing').runnable, false);
-  assert.match(past.output, /Expected: 1\nActual: 2/);
+  assert.match(past.log, /Expected: 1\nActual: 2/);
   send('toggle', find(past, 'Suite').id);
   await until(s => s.historical && s.items.length === 2);
   h.command('fixture.detachedTests');
   const still = await until(s => s.historySize === 4);
   assert.equal(still.historical.id, past.historical.id);
-  assert.equal(still.output, past.output);
-  h.command('testing.showMostRecentOutput');
+  assert.equal(still.log, past.log);
+  h.send({ type: 'testing', op: 'live' });
   const current = await until(s => !s.historical);
   assert.ok(find(current, 'Refreshed'));
-  assert.match(current.output, /outside run/);
+  assert.match(current.log, /outside run/);
   send('rerun', past.historical.id);
   const all = await until(s => s.historySize === 5);
-  assert.match(all.output, /All good/);
-  assert.match(all.output, /wrong result/);
+  assert.match(all.log, /All good/);
+  assert.match(all.log, /wrong result/);
   h.command('testing.clearTestResults');
   const cleared = await until(s => !s.historySize);
-  assert.equal(cleared.output, '');
+  assert.equal(cleared.log, '');
   assert.ok(cleared.items.every(i => i.state === 'unset'));
   await h.stop();
 });
@@ -80,7 +75,7 @@ test('multiple tasks keep their own states, transient runs are not published, an
   assert.deepEqual(api.items.find(i => i.label === 'Passing').states,
     [{ state: 4, duration: 14, messages: ['first error'] }, { state: 3, duration: 3, messages: [] }]);
   h.command('fixture.temporaryRun');
-  const temporary = await until(s => s.output.includes('Temporary'));
+  const temporary = await until(s => s.log.includes('Temporary'));
   assert.equal(temporary.historySize, 1);
   assert.equal((await observe()).observed, 1);
   h.command('testing.coverageAll');

@@ -319,7 +319,9 @@ impl Workbench {
                 let silent = match self.bottom {
                     Bottom::Comments | Bottom::Tasks => true,
                     Bottom::Debug => !self.repl.enabled(),
-                    Bottom::Problems | Bottom::Output | Bottom::Terminal => false,
+                    Bottom::Problems | Bottom::Output | Bottom::Terminal | Bottom::TestResults => {
+                        false
+                    }
                 };
                 if silent {
                     w.focus(&self.parts.panel, cx);

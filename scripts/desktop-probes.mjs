@@ -252,6 +252,8 @@ export const probes = [
     'Verified reviewed DAP terminal declines, cancellation, literal args, working directory, environment, process ID, input, exit and stop.'],
   ['debug', 'TEST_COVERAGE', 'smoke/coverage.rs',
     'Verified per-test and per-task UTF-16 coverage, filter cancellation, hit counts, missed-line navigation, rerun and edit invalidation and profile disposal.'],
+  ['debug', 'TEST_RESULTS', 'smoke/test_results.rs',
+    'Verified test output, messages, comparisons, call stacks, older runs, the peek, its settings and the filter for tests.'],
   // settings
   ['settings', 'BINDINGS', 'smoke.rs',
     'Verified live user chord loading and command dispatch.'],

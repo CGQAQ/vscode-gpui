@@ -242,6 +242,7 @@ impl Workbench {
         self.refresh_color_themes(None, cx);
         self.refresh_file_icons(cx);
         self.configure_terminals(cx);
+        self.configure_results(cx);
         for group in 0..self.groups.len() {
             if let Some(ix) = self.groups.preview(group)
                 && self

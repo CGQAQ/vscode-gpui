@@ -140,6 +140,16 @@ fn main() -> Result<()> {
                     } else if id.starts_with("workbench.action.editor.") && id.ends_with("Change") {
                         // A comparison has its own commands with these keys.
                         Some("!Comparison")
+                    } else if matches!(
+                        id,
+                        "editor.action.marker.next" | "editor.action.marker.prev"
+                    ) {
+                        // These keys go through test messages while one is open.
+                        Some("!TestPeek")
+                    } else if id.starts_with("testing.goTo")
+                        || id == "testing.toggleTestingPeekHistory"
+                    {
+                        Some("TestPeek")
                     } else if let Some(context) = workbench::diff_key_context(id) {
                         Some(context)
                     } else if id.starts_with("workbench.action.browser.") {

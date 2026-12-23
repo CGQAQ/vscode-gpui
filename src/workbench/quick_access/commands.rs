@@ -186,6 +186,7 @@ impl Workbench {
             || !self.layout_available(id)
             || (notebook::handles(id) && !matches!(tab, Some(Tab::Notebook(_))))
             || self.hides_settings_command(id)
+            || (test_results::needs_peek(id) && self.results.peek.is_none())
             || (zen::command(id) && id != zen::TOGGLE && !self.zen_active());
         if hidden {
             return None;

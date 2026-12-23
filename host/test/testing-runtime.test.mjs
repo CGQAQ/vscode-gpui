@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { launch, project } from './helpers.mjs';
+import { launch, project, testStates } from './helpers.mjs';
 
 const find = (snapshot, name) => snapshot.items.find(i => i.label === name);
 const configure = 'testing.configureProfile';
@@ -9,12 +9,7 @@ const defaults = 'testing.selectDefaultTestProfiles';
 async function setup(t, p = project(t)) {
   const h = await launch(t, p, 'test/testing-fixture');
   const send = (op, id) => h.send({ type: 'testing', op, id });
-  async function until(match) {
-    for (;;) {
-      const { snapshot } = await h.next('testing');
-      if (match(snapshot)) return snapshot;
-    }
-  }
+  const until = testStates(h);
   send('open');
   const tree = await until(s => find(s, 'Suite'));
   send('toggle', find(tree, 'Suite').id);
@@ -51,8 +46,8 @@ test('extension-run tests flush discovery before resolving exclusions and retire
   const { h, until } = await setup(t);
   h.command('fixture.apiRun');
   const completed = await until(s => !s.running && s.historySize === 1);
-  assert.match(completed.output, /Excluded: Just Added/);
-  assert.match(completed.output, /Failing: API failure/);
+  assert.match(completed.log, /Excluded: Just Added/);
+  assert.match(completed.log, /Failing: API failure/);
   assert.equal(find(completed, 'Passing').duration, 8);
   assert.equal(find(completed, 'Failing').state, 'failed');
   assert.equal(find(completed, 'Just Added').state, 'unset');
@@ -97,7 +92,7 @@ test('choosing a default test profile changes runs and the extension API and per
   h.result(choices, [1]);
   send('run');
   const result = await until(s => !s.running && s.historySize === 1);
-  assert.match(result.output, /Alternate task/);
+  assert.match(result.log, /Alternate task/);
   assert.equal(find(result, 'Passing').duration, 3);
   h.command('fixture.defaultState');
   const state = await h.message();
@@ -120,13 +115,13 @@ test('selecting two default profiles executes both and reruns the original pair'
   h.result(await pickRunProfiles(h), [0, 1]);
   send('run');
   const run = await until(s => !s.running && s.historySize === 1);
-  assert.match(run.output, /Alternate task/);
-  assert.match(run.output, /wrong result/);
+  assert.match(run.log, /Alternate task/);
+  assert.match(run.log, /wrong result/);
   h.result(await pickRunProfiles(h), [0]);
   send('rerun');
   const replay = await until(s => !s.running && s.historySize === 2);
-  assert.match(replay.output, /Alternate task/);
-  assert.match(replay.output, /wrong result/);
+  assert.match(replay.log, /Alternate task/);
+  assert.match(replay.log, /wrong result/);
   await h.stop();
 });
 

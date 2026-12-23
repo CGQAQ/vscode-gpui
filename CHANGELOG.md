@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.400.0
+
+The panel has a new view, **Test Results**. It shows the output of a run with its colours and lists the tests beside it, failed ones first. Before, output and messages were one short text below the tests.
+
+Select a test to see each of its messages. If a test expected another value, you see both compared. A call stack shows the code around each place, opens a file with a click, and can run or debug its test again. Up to 32 earlier runs stay in the list.
+
+Click a failed test, or press **Ctrl+; Ctrl+M**, to see its message below the line in the code. **Alt+F8** and **Shift+Alt+F8** go through the messages of a run, **Alt+H** shows the list of results there, and **Escape** closes it.
+
+Type above the tests to filter them by name, or use words such as `@failed`, `@doc` and `!exclude`. **Run All Tests** then runs only what you see.
+
+Tests have the shortcuts of VS Code, for example **Ctrl+; A** to run all and **Ctrl+; Ctrl+E** to debug those that failed. Debugging the last run or its failed tests is new.
+
+`testing.automaticallyOpenTestResults` decides whether a run opens the results, and `testing.automaticallyOpenPeekView` whether a failed test shows its message in the code by itself. The [testing guide](docs/testing.md) lists keys, settings and filter words.
+
 ## 0.399.0
 
 Settings now has categories to the left of the list, like VS Code. It opens with **Commonly Used**. A search counts its matches in each category, and one of them can limit the results. Set `workbench.settings.settingsSearchTocBehavior` to `hide` to see only the list while you search.

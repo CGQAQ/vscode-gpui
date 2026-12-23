@@ -33,7 +33,7 @@ impl Workbench {
         let historical = self.testing.historical.as_ref();
         if self.testing.items.is_empty()
             && historical.is_none()
-            && self.testing.output.is_empty()
+            && !self.filters_tests()
             && self.coverage.files.is_empty()
         {
             let text = "No tests discovered. Open a project with a testing extension enabled.";
@@ -43,6 +43,10 @@ impl Workbench {
             ];
             return body.children(self.empty_view("workbench.view.testing", &own, cx));
         }
+        let empty = self.testing.items.is_empty() && historical.is_none() && self.filters_tests();
+        let body = body
+            .child(self.test_filter_bar(cx))
+            .when(empty, |body| body.child(self.no_match(cx)));
         body.when_some(historical, |body, past| {
             let id = past.id.clone();
             body.child(
@@ -55,12 +59,13 @@ impl Workbench {
                     .child(
                         row()
                             .gap(px(5.))
-                            .child(tool(
-                                "testing.showMostRecentOutput",
-                                icons::ARROW_LEFT,
-                                "Back to Live Results",
-                                cx,
-                            ))
+                            .child(
+                                tool_button("live-results", "Back to Live Results", cx)
+                                    .child(icon(icons::ARROW_LEFT, 16., colors.text))
+                                    .on_click(cx.listener(|app, _, _, cx| {
+                                        app.test_action("live", None, cx)
+                                    })),
+                            )
                             .child(
                                 div()
                                     .flex_1()
@@ -103,35 +108,64 @@ impl Workbench {
         .when(!self.coverage.files.is_empty(), |body| {
             body.child(self.coverage_view(cx))
         })
-        .when(!self.testing.output.is_empty(), |body| {
-            body.child(
-                col()
-                    .h(relative(0.35))
-                    .border_t_1()
-                    .border_color(rgb(colors.border))
-                    .p(px(10.))
-                    .gap(px(8.))
-                    .child(
-                        row()
-                            .child(label("TEST RESULTS"))
-                            .child(spacer())
-                            .child(tool(
-                                "testing.clearTestResults",
-                                icons::TRASH,
-                                "Clear All Test Results",
-                                cx,
-                            )),
-                    )
-                    .child(
-                        div()
-                            .id("test-output")
-                            .flex_1()
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .child(self.testing.output.clone()),
-                    ),
+    }
+
+    fn test_filter_bar(&self, cx: &mut Context<Self>) -> Div {
+        use crate::workbench::test_filter::{FUZZY, TERMS, Toggle};
+        use gpui_kit::component::native_menu::NativeMenu;
+        let colors = theme::palette(cx);
+        row()
+            .flex_shrink_0()
+            .px(px(10.))
+            .pb(px(5.))
+            .gap(px(4.))
+            .text_size(px(12.))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(Input::new(&self.test_filter.query).cleanable(true)),
             )
-        })
+            .child(
+                tool_button("test-filters", "More Filters...", cx)
+                    .child(icon(FILTER, 16., colors.text))
+                    .on_click(cx.listener(|app, event: &gpui::ClickEvent, w, cx| {
+                        let mut menu = NativeMenu::new();
+                        for (term, label) in TERMS {
+                            let on = app.has_filter_term(term);
+                            menu = menu.menu_with_check(label, on, Box::new(Toggle(term)));
+                        }
+                        menu.separator()
+                            .menu_with_check(
+                                FUZZY,
+                                app.has_filter_term(FUZZY),
+                                Box::new(Toggle(FUZZY)),
+                            )
+                            .show(event.position(), w, cx);
+                    })),
+            )
+    }
+
+    /// Shown when the filter leaves no test.
+    fn no_match(&self, cx: &mut Context<Self>) -> Div {
+        let colors = theme::palette(cx);
+        let file = self.filters_active_file();
+        col()
+            .px(px(14.))
+            .gap(px(8.))
+            .text_color(rgb(colors.dim))
+            .child(if file {
+                "No tests were found in this file."
+            } else {
+                "No tests match the filter."
+            })
+            .when(file, |s| {
+                s.child(
+                    button_base("show-workspace-tests", "Show Workspace Tests", cx).on_click(
+                        cx.listener(|app, _, w, cx| app.toggle_test_filter("@doc", w, cx)),
+                    ),
+                )
+            })
     }
 
     fn coverage_view(&self, cx: &mut Context<Self>) -> Div {
@@ -298,6 +332,7 @@ impl Workbench {
             _ => ("○", colors.dim),
         };
         let id = item.id.clone();
+        let broken = matches!(item.state.as_str(), "failed" | "errored");
         let toggle = item.expandable;
         let path = item.path.clone();
         let pos = Pos {
@@ -323,6 +358,8 @@ impl Workbench {
             .on_click(cx.listener(move |app, _, window, cx| {
                 if toggle {
                     app.test_action("toggle", Some(&id), cx);
+                } else if broken && app.peek_test(&id, window, cx) {
+                    // What went wrong is of more use than the source.
                 } else if let Some(path) = &path {
                     app.open_file(path, Some(pos), window, cx);
                 }

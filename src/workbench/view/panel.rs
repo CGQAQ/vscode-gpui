@@ -9,13 +9,14 @@ use panel_position::{Layout, Position};
 #[action(no_json)]
 pub(super) struct Activate(pub Bottom);
 
-const TABS: [(Bottom, &str); 6] = [
+const TABS: [(Bottom, &str); 7] = [
     (Bottom::Problems, "Problems"),
     (Bottom::Output, "Output"),
     (Bottom::Debug, "Debug Console"),
     (Bottom::Terminal, "Terminal"),
     (Bottom::Comments, "Comments"),
     (Bottom::Tasks, "Tasks"),
+    (Bottom::TestResults, "Test Results"),
 ];
 
 fn glyph(icons: &file_icons::ProductIcons, tab: Bottom) -> &[u8] {
@@ -26,6 +27,7 @@ fn glyph(icons: &file_icons::ProductIcons, tab: Bottom) -> &[u8] {
         Bottom::Terminal => ("terminal-view-icon", "terminal", '\u{ea85}'),
         Bottom::Comments => ("comments-view-icon", "comment-discussion", '\u{eac7}'),
         Bottom::Tasks => ("tasks-view-icon", "checklist", '\u{eab3}'),
+        Bottom::TestResults => ("test-results-icon", "checklist", '\u{eab3}'),
     };
     icons.get(view, icons.get(name, icons::drawn(glyph)))
 }
@@ -63,7 +65,12 @@ impl Workbench {
     }
 
     fn panel_tab_available(&self, tab: Bottom) -> bool {
-        tab != Bottom::Comments || !self.comments.data.controllers.is_empty() || self.bottom == tab
+        match tab {
+            _ if self.bottom == tab => true,
+            Bottom::Comments => !self.comments.data.controllers.is_empty(),
+            Bottom::TestResults => !self.results.runs.is_empty(),
+            _ => true,
+        }
     }
 
     fn panel_tabs(&self, compact: bool, cx: &mut Context<Self>) -> Div {
@@ -174,6 +181,7 @@ impl Workbench {
             Bottom::Output | Bottom::Debug => true,
             Bottom::Terminal => self.active_terminal().is_some(),
             Bottom::Tasks => self.tasks.label().is_some(),
+            Bottom::TestResults => !self.results.runs.is_empty(),
             Bottom::Problems | Bottom::Comments => false,
         };
         let mut bar = row()

@@ -10,7 +10,101 @@ pub struct Snapshot {
     pub watching: bool,
     pub history_size: usize,
     pub historical: Option<HistoricalRun>,
-    pub output: String,
+}
+
+/// What a run wrote and found since the last message about it.
+#[derive(Debug, Default, Deserialize)]
+pub struct RunPatch {
+    pub id: String,
+    pub order: u64,
+    pub name: String,
+    pub running: bool,
+    pub continuous: bool,
+    pub quiet: bool,
+    pub tasks: Vec<Task>,
+    pub tests: Vec<Test>,
+    pub output: Vec<Written>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct Task {
+    pub name: String,
+    pub running: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Written {
+    pub task: usize,
+    pub text: String,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct Place {
+    pub uri: String,
+    pub path: Option<PathBuf>,
+    pub start: crate::document::Pos,
+    pub end: crate::document::Pos,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct Test {
+    pub id: String,
+    pub label: String,
+    /// The nearest one first.
+    pub parents: Vec<String>,
+    pub at: Option<Place>,
+    pub run: bool,
+    pub debug: bool,
+    /// One for each task of the run.
+    pub states: Vec<State>,
+    pub messages: Vec<Message>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum State {
+    #[default]
+    Unset,
+    Queued,
+    Running,
+    Passed,
+    Failed,
+    Skipped,
+    Errored,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+pub enum Message {
+    /// The bytes of the task's output that the test wrote.
+    Output {
+        task: usize,
+        from: usize,
+        to: usize,
+    },
+    Error(Box<Failure>),
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+pub struct Failure {
+    pub task: usize,
+    pub text: String,
+    #[serde(default)]
+    pub markdown: bool,
+    pub expected: Option<String>,
+    pub actual: Option<String>,
+    pub location: Option<Place>,
+    #[serde(default)]
+    pub stack: Vec<Frame>,
+    /// Its first line without colours and Markdown, and how many follow.
+    #[serde(skip)]
+    pub title: (String, usize),
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct Frame {
+    pub label: String,
+    pub at: Option<Place>,
 }
 
 #[derive(Debug, Deserialize)]

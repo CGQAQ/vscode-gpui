@@ -54,6 +54,7 @@ mod suggestions;
 mod tab_drag;
 pub(super) mod tab_strip;
 mod tab_style;
+mod test_results;
 mod testing;
 mod timeline_actions;
 mod timeline_view;
@@ -1995,6 +1996,9 @@ impl Workbench {
                     )
                 })
             })
+            .when(self.bottom == Bottom::TestResults, |s| {
+                self.results_tools(s, cx)
+            })
             .when(self.bottom == Bottom::Terminal, |s| {
                 s.child(self.terminal_tabs(cx))
                     .when(self.panel_has_fixes(), |s| {
@@ -2063,6 +2067,9 @@ impl Workbench {
             Bottom::Comments => self.comments_panel(cx).into_any_element(),
             Bottom::Output => self.output_panel(cx).into_any_element(),
             Bottom::Problems => self.problems_panel(cx).into_any_element(),
+            Bottom::TestResults => self
+                .results_view(crate::workbench::test_results::Spot::Panel, cx)
+                .into_any_element(),
         };
         self.panel_frame(layout, strip, body, cx)
     }
@@ -2543,6 +2550,7 @@ impl Render for Workbench {
         self.sync_repositories(window, cx);
         self.sync_changes(cx);
         self.sync_timeline(cx);
+        self.sync_test_filter(cx);
         self.sync_timeline_context(window);
         self.sync_hover(window, cx);
         self.sync_lightbulb(window, cx);
@@ -2570,6 +2578,9 @@ impl Render for Workbench {
                 let mut context = gpui::KeyContext::parse(debug).unwrap_or_default();
                 if self.visible_comparison().is_some() {
                     context.add("Comparison");
+                }
+                if self.results.peek.is_some() {
+                    context.add("TestPeek");
                 }
                 context
             })
@@ -2599,6 +2610,16 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::run_tree_menu))
             .on_action(
                 cx.listener(|app, tab: &panel::Activate, w, cx| app.show_bottom(tab.0, w, cx)),
+            )
+            .on_action(cx.listener(
+                |app, action: &crate::workbench::test_results::RowAction, w, cx| {
+                    app.act_on_result(action, w, cx)
+                },
+            ))
+            .on_action(
+                cx.listener(|app, term: &crate::workbench::test_filter::Toggle, w, cx| {
+                    app.toggle_test_filter(term.0, w, cx)
+                }),
             )
             .on_action(cx.listener(Self::run_timeline_menu))
             .on_action(cx.listener(Self::run_history_menu))
@@ -2687,6 +2708,15 @@ impl Render for Workbench {
                                 f32::from(e.position.x) - offset_x,
                                 f32::from(e.position.y) - offset_y,
                             ));
+                        }
+                        Resize::Results => {
+                            let area = this.results.area.get();
+                            let left =
+                                this.settings.get("testing.resultsView.layout", "") == "treeLeft";
+                            let at = f32::from(e.position.x - area.left())
+                                / f32::from(area.size.width).max(1.);
+                            let at = if left { 1. - at } else { at };
+                            this.results.memory.split = at.clamp(0.1, 0.9);
                         }
                         Resize::Primary => {
                             this.drag_side_bar(Side::Primary, f32::from(e.position.x), window);

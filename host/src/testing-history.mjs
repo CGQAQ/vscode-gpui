@@ -17,7 +17,7 @@ export function testHistory({ api, dispatch, request, changed }) {
 
   function begin(id, options, source) {
     const result = new LiveTestResult(id, options.persist !== false, options, ++order, NullTelemetryService);
-    return { source, result, output: '', coverage: new Map() };
+    return { source, result, coverage: new Map() };
   }
 
   function drop(entry) {
@@ -25,7 +25,7 @@ export function testHistory({ api, dispatch, request, changed }) {
     if (!entry.request.continuous) dispatch(api.$disposeRun(entry.id));
   }
 
-  function finish({ result, output, coverage }) {
+  function finish({ result, coverage }) {
     result.markComplete();
     const serialized = result.toJSONWithMessages();
     try {
@@ -48,7 +48,7 @@ export function testHistory({ api, dispatch, request, changed }) {
         || serialized.request.targets.flatMap(t => t.testIds).map(id => nodes.get(id)?.item.label).filter(Boolean).join(', ')
         || 'Test Run';
       recent.unshift({ id: result.id, title, summary, time: new Date(result.completedAt).toLocaleString(),
-        nodes, states, expanded, output, request: result.request,
+        nodes, states, expanded, request: result.request,
         coverage: serialized.tasks.map(t => coverage.get(t.id)) });
       if (recent.length > 32) drop(recent.pop());
     } finally {

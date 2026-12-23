@@ -142,6 +142,8 @@ mod tab_names;
 mod tabs;
 mod tasks;
 mod terminals;
+mod test_filter;
+mod test_results;
 mod timeline;
 mod tracked;
 mod tree_find;
@@ -3860,12 +3862,18 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("notebook.fold", "Notebook: Fold Cell", ""),
     ("notebook.unfold", "Notebook: Unfold Cell", ""),
     ("workbench.view.testing", "View: Show Testing", ""),
-    ("testing.runAll", "Test: Run All Tests", ""),
-    ("testing.debugAll", "Test: Debug All Tests", ""),
+    ("workbench.panel.testResults", "View: Show Test Results", ""),
+    (
+        "workbench.panel.testResults.view.focus",
+        "Test Results: Focus on Test Results View",
+        "",
+    ),
+    ("testing.runAll", "Test: Run All Tests", "cmd-; a"),
+    ("testing.debugAll", "Test: Debug All Tests", "cmd-; cmd-a"),
     (
         "testing.coverageAll",
         "Test: Run All Tests with Coverage",
-        "",
+        "cmd-; cmd-shift-a",
     ),
     (coverage::OPEN, "Test: Open Coverage", ""),
     (coverage::FILTER, "Test: Filter Coverage by Test", ""),
@@ -3882,21 +3890,62 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Test: Go to Previous Uncovered Line",
         "",
     ),
-    ("testing.refreshTests", "Test: Refresh Tests", ""),
+    ("testing.refreshTests", "Test: Refresh Tests", "cmd-; cmd-r"),
+    (test_filter::FOCUS, "Test: Filter Tests", ""),
     ("testing.showHistory", "Test: Show Run History", ""),
     (
         "testing.showMostRecentOutput",
-        "Test: Show Most Recent Output",
+        "Test: Show Output",
+        "cmd-; cmd-o",
+    ),
+    ("testing.openOutputPeek", "Test: Peek Output", "cmd-; cmd-m"),
+    (
+        "testing.goToNextMessage",
+        "Test: Go to Next Test Failure",
+        "alt-f8",
+    ),
+    (
+        "testing.goToPreviousMessage",
+        "Test: Go to Previous Test Failure",
+        "shift-alt-f8",
+    ),
+    (
+        "testing.toggleTestingPeekHistory",
+        "Test: Toggle Test History in Peek",
+        "alt-h",
+    ),
+    (
+        "testing.collapsePeekStack",
+        "Test: Collapse Stack Frames",
         "",
     ),
-    ("testing.reRunLastRun", "Test: Rerun Last Run", ""),
+    ("testing.openMessageInEditor", "Test: Open in Editor", ""),
+    ("editor.closeTestPeek", "Test: Close Peek", ""),
+    (
+        "testing.toggleResultsViewLayout",
+        "Test: Toggle Tree Position",
+        "",
+    ),
+    ("testing.callStack.run", "Test: Rerun Test", ""),
+    ("testing.callStack.debug", "Test: Debug Test", ""),
+    ("testing.reRunLastRun", "Test: Rerun Last Run", "cmd-; l"),
     (
         "testing.reRunFailedFromLastRun",
         "Test: Rerun Failed Tests from Last Run",
-        "",
+        "cmd-; e",
+    ),
+    (
+        "testing.debugLastRun",
+        "Test: Debug Last Run",
+        "cmd-; cmd-l",
+    ),
+    (
+        "testing.debugFailedFromLastRun",
+        "Test: Debug Failed Tests from Last Run",
+        "cmd-; cmd-e",
     ),
     ("testing.clearTestResults", "Test: Clear All Results", ""),
-    ("testing.cancelRun", "Test: Cancel Test Run", ""),
+    ("testing.cancelRun", "Test: Cancel Test Run", "cmd-; cmd-x"),
     (
         "testing.startContinuousRun",
         "Test: Start Continuous Run",
@@ -4153,10 +4202,13 @@ enum Bottom {
     Tasks,
     Debug,
     Terminal,
+    TestResults,
 }
 
 #[derive(Clone, Copy)]
 enum Resize {
+    /// Between a test result and the tree beside it.
+    Results,
     /// Between two views of a container. `view_locations` has the rest.
     Pane,
     Minimap(minimap::Drag),
@@ -4444,6 +4496,8 @@ pub struct Workbench {
     /// Unused and outdated code. The editor shows it, but no list does.
     quiet_problems: Vec<host::Problem>,
     problem_view: problems::Panel,
+    results: test_results::Results,
+    test_filter: test_filter::Filter,
     status: Vec<StatusItem>,
     language_status: view::language_status::LanguageStatus,
     output: VecDeque<String>,
@@ -4660,6 +4714,8 @@ impl Workbench {
             problems: vec![],
             quiet_problems: vec![],
             problem_view: problems::Panel::new(window, cx),
+            results: test_results::Results::new(cx),
+            test_filter: test_filter::Filter::new(window, cx),
             status: Default::default(),
             language_status: view::language_status::LanguageStatus::load(),
             output: Default::default(),
@@ -4778,14 +4834,25 @@ impl Workbench {
     }
 
     fn test_action(&mut self, op: &str, id: Option<&str>, cx: &mut Context<Self>) {
+        // The buttons for all tests mean those that the filter shows.
+        let visible =
+            matches!(op, "run" | "debug" | "coverage") && id.is_none() && self.filters_tests();
         if self.host.is_some() && self.require_trust(cx) {
             if matches!(
                 op,
-                "run" | "debug" | "coverage" | "cancel" | "clear" | "rerun" | "failed"
+                "run"
+                    | "debug"
+                    | "coverage"
+                    | "cancel"
+                    | "clear"
+                    | "rerun"
+                    | "failed"
+                    | "debugAgain"
+                    | "debugFailed"
             ) {
                 self.coverage.clear(cx);
             }
-            self.send(json!({"type":"testing","op":op,"id":id}));
+            self.send(json!({"type":"testing","op":op,"id":id,"args":if visible { json!([{"visible":true}]) } else { json!([]) }}));
         }
     }
 
@@ -4843,6 +4910,8 @@ impl Workbench {
             self.terminals.panel_focused = true;
         } else if tab == Bottom::Problems {
             self.focus_problems(window, cx);
+        } else if tab == Bottom::TestResults {
+            window.focus(&self.results.focus, cx);
         } else if tab == Bottom::Debug && self.repl.enabled() {
             window.focus(&self.repl.input.focus_handle(cx), cx);
         } else {
@@ -5063,10 +5132,10 @@ impl Workbench {
             | "testing.coverageAll"
             | "testing.startContinuousRun"
             | "testing.showHistory"
-            | "testing.showMostRecentOutput"
             | "testing.reRunLastRun"
             | "testing.reRunFailedFromLastRun"
-            | "testing.clearTestResults"
+            | "testing.debugLastRun"
+            | "testing.debugFailedFromLastRun"
             | "testing.refreshTests" => {
                 self.show_side(Sidebar::Testing, window, cx);
                 let op = match cmd.0 {
@@ -5075,10 +5144,10 @@ impl Workbench {
                     "testing.coverageAll" => "coverage",
                     "testing.startContinuousRun" => "watch",
                     "testing.showHistory" => "history",
-                    "testing.showMostRecentOutput" => "live",
                     "testing.reRunLastRun" => "rerun",
                     "testing.reRunFailedFromLastRun" => "failed",
-                    "testing.clearTestResults" => "clear",
+                    "testing.debugLastRun" => "debugAgain",
+                    "testing.debugFailedFromLastRun" => "debugFailed",
                     _ => "refresh",
                 };
                 self.test_action(op, None, cx);
@@ -5090,6 +5159,9 @@ impl Workbench {
             | coverage::FILTER
             | coverage::FILTER_EDITOR
             | coverage::CLEAR_FILTER => self.coverage_command(cmd.0, window, cx),
+            id if test_results::handles(id) => self.result_command(id, window, cx),
+            test_filter::FOCUS => self.focus_test_filter(window, cx),
+            "testing.clearTestResults" => self.test_action("clear", None, cx),
             "testing.cancelRun" => self.test_action("cancel", None, cx),
             "testing.stopContinuousRun" => self.test_action("unwatch", None, cx),
             "extensions" => self.show_side(Sidebar::Extensions, window, cx),

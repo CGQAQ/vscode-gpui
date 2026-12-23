@@ -302,6 +302,8 @@ impl Workbench {
         self.host = None;
         self.extension_paste = Default::default();
         self.testing = Default::default();
+        self.clear_results(window, cx);
+        self.forget_test_filter();
         self.empty_views = Default::default();
         self.coverage.clear(cx);
         self.scm = Default::default();
@@ -569,6 +571,7 @@ impl Workbench {
                 }
             }
             Event::Testing { snapshot } => self.testing = snapshot,
+            Event::TestResults { runs, removed } => self.update_results(runs, removed, window, cx),
             Event::TestCoverage { files, tests } => self.coverage_files(files, tests, cx),
             Event::TestCoverageFilter { in_editor } => self.pick_coverage_test(in_editor, window, cx),
             Event::TestCoverageDetails(details) => self.coverage_details(details, cx),

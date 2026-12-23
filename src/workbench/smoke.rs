@@ -534,6 +534,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = textmate_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_TEST_RESULTS_PROBE").is_some() {
+        let launch = test_results_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_TEST_COVERAGE_PROBE").is_some() {
         let file = root.join("test.js");
         let launch = coverage_probe::launch(&root, &file);
@@ -1588,6 +1592,8 @@ mod terminal_commands_probe;
 mod terminal_keys_probe;
 #[path = "smoke/terminal_look.rs"]
 mod terminal_look_probe;
+#[path = "smoke/test_results.rs"]
+mod test_results_probe;
 #[path = "smoke/textmate.rs"]
 mod textmate_probe;
 #[path = "smoke/tracking.rs"]
@@ -2327,6 +2333,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_TEXTMATE_PROBE").is_some() || textmate_probe::builtin() {
         textmate_probe::exercise(handle, &view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_TEST_RESULTS_PROBE").is_some() {
+        test_results_probe::exercise(&view, cx, &root, draw, key, click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_TEST_COVERAGE_PROBE").is_some() {
@@ -5511,8 +5521,8 @@ async fn exercise(
             .update_in(cx, |app, w, cx| app.command(&Cmd("testing.runAll"), w, cx))
             .unwrap();
         wait_for!(|app: &Workbench, _: &App| app.testing.history_size == 1
-            && app.testing.output.contains("Alternate task")
-            && app.testing.output.contains("wrong result"));
+            && app.test_log().contains("Alternate task")
+            && app.test_log().contains("wrong result"));
         println!(
             "Verified multiple default test profiles from the native picker through one shared run."
         );
@@ -5527,10 +5537,10 @@ async fn exercise(
         };
         command(cx, "testing.runAll");
         wait_for!(|a: &Workbench, _: &App| a.testing.history_size == 1
-            && a.testing.output.contains("wrong result"));
+            && a.test_log().contains("wrong result"));
         command(cx, "testing.debugAll");
         wait_for!(|a: &Workbench, _: &App| a.testing.history_size == 2
-            && a.testing.output.contains("Debug task"));
+            && a.test_log().contains("Debug task"));
         command(cx, "testing.showHistory");
         wait_for!(|a: &Workbench, _: &App| a.picker.is_some() && a.choices.len() == 2);
         key(cx, "down");
@@ -5540,15 +5550,13 @@ async fn exercise(
                 .items
                 .iter()
                 .any(|i| i.label == "Failing" && i.state == "failed")
-            && a.testing.output.contains("Expected: 1"));
+            && a.test_log().contains("Expected: 1"));
         draw(cx, "test-run-history");
         command(cx, "testing.showMostRecentOutput");
         wait_for!(|a: &Workbench, _: &App| a.testing.historical.is_none()
-            && a.testing.output.contains("Debug task"));
+            && a.test_log().contains("Debug task"));
         command(cx, "testing.clearTestResults");
-        wait_for!(
-            |a: &Workbench, _: &App| a.testing.history_size == 0 && a.testing.output.is_empty()
-        );
+        wait_for!(|a: &Workbench, _: &App| a.testing.history_size == 0 && a.test_log().is_empty());
         println!("Verified native test run history, selection, live results and clearing.");
         return;
     }
@@ -5561,7 +5569,7 @@ async fn exercise(
             .unwrap();
         wait_for!(|a: &Workbench, _: &App| a.testing.watching
             && !a.testing.running
-            && a.testing.output.contains("Continuous Suite #1")
+            && a.test_log().contains("Continuous Suite #1")
             && a.testing
                 .items
                 .iter()
@@ -5579,13 +5587,13 @@ async fn exercise(
         };
         change(cx, "fail");
         wait_for!(|a: &Workbench, _: &App| a.testing.watching
-            && a.testing.output.contains("Changed input failed")
+            && a.test_log().contains("Changed input failed")
             && a.testing.items.iter().any(|i| i.state == "failed"));
         draw(cx, "continuous-testing");
         change(cx, "hold");
         wait_for!(|a: &Workbench, _: &App| a.testing.watching
             && a.testing.running
-            && a.testing.output.contains("Continuous Suite #3"));
+            && a.test_log().contains("Continuous Suite #3"));
         view.downgrade()
             .update_in(cx, |app, w, cx| {
                 app.command(&Cmd("testing.stopContinuousRun"), w, cx);
@@ -5593,7 +5601,7 @@ async fn exercise(
             .unwrap();
         wait_for!(|a: &Workbench, _: &App| !a.testing.watching
             && !a.testing.running
-            && a.testing.output.contains("Current run cancelled")
+            && a.test_log().contains("Current run cancelled")
             && a.output
                 .iter()
                 .any(|line| line.contains("Stopped watching Suite")));
@@ -12220,7 +12228,7 @@ async fn exercise(
     wait_for!(|a: &Workbench, _: &App| !a.testing.running
         && a.testing.items.iter().any(|i| i.state == "failed")
         && a.testing.items.iter().any(|i| i.state == "passed")
-        && a.testing.output.contains("wrong result"));
+        && a.test_log().contains("wrong result"));
     draw(cx, "testing");
     view.downgrade()
         .update_in(cx, |a, _, cx| {
@@ -12242,7 +12250,7 @@ async fn exercise(
             a.command(&Cmd("testing.cancelRun"), w, cx);
         })
         .unwrap();
-    wait_for!(|a: &Workbench, _: &App| !a.testing.running && a.testing.output.contains("Cancelled"));
+    wait_for!(|a: &Workbench, _: &App| !a.testing.running && a.test_log().contains("Cancelled"));
     view.downgrade()
         .update_in(cx, |a, w, cx| {
             a.command(&Cmd("explorer"), w, cx);

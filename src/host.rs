@@ -1312,6 +1312,10 @@ pub enum Event {
     Testing {
         snapshot: testing::Snapshot,
     },
+    TestResults {
+        runs: Vec<testing::RunPatch>,
+        removed: Vec<String>,
+    },
     TestCoverage {
         files: Vec<testing::CoverageFile>,
         #[serde(default)]

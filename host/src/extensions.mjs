@@ -612,6 +612,10 @@ export async function setup(workspace, roots, report) {
     'inlayHints.maximumLength': 43, 'inlayHints.padding': false,
   };
   for (const [key, value] of Object.entries(hovering)) defaults['editor.' + key] = value;
+  defaults['testing.automaticallyOpenTestResults'] = 'openOnTestStart';
+  defaults['testing.automaticallyOpenPeekView'] = 'never';
+  defaults['testing.automaticallyOpenPeekViewDuringAutoRun'] = false;
+  defaults['testing.resultsView.layout'] = 'treeRight';
   defaults['debug.inlineValues'] = 'auto';
   defaults['debug.internalConsoleOptions'] = 'openOnFirstSessionStart';
   defaults['debug.openDebug'] = 'openOnDebugBreak';

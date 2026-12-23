@@ -78,6 +78,7 @@ impl Workbench {
             ("Terminal", Bottom::Terminal),
             ("Comments", Bottom::Comments),
             ("Tasks", Bottom::Tasks),
+            ("Test Results", Bottom::TestResults),
         ] {
             views.push(view(title, "Panel", Target::Bottom(bottom)));
         }

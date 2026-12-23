@@ -258,7 +258,7 @@ impl Workbench {
         }
     }
 
-    fn configure_terminal(&self, term: &Entity<Terminal>, cx: &mut Context<Self>) {
+    pub(super) fn configure_terminal(&self, term: &Entity<Terminal>, cx: &mut Context<Self>) {
         let enabled = self
             .settings
             .get("terminal.integrated.drawBoldTextInBrightColors", "")

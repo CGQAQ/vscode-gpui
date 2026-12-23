@@ -136,6 +136,8 @@ struct Snapshot {
     explorer: Option<workspace::tree::Memory>,
     #[serde(default)]
     sections: explorer::sections::Memory,
+    #[serde(default)]
+    testing: test_results::Memory,
     #[serde(default, skip_serializing_if = "find_view::Memory::is_empty")]
     search: find_view::Memory,
     #[serde(default)]
@@ -579,6 +581,7 @@ impl Workbench {
                 .collect(),
             explorer: Some(self.workspace.memory()),
             sections: self.sections.memory(),
+            testing: self.results.memory.clone(),
             search: self.search_memory(),
             find: self.saved_find(),
             outline: self.outline.memory,
@@ -605,7 +608,9 @@ impl Workbench {
                 .zen
                 .before
                 .map_or(self.bottom_visible, |before| before.bottom)
-                .then_some(self.bottom),
+                .then_some(self.bottom)
+                // Runs aren't kept, so that it would be empty.
+                .filter(|panel| *panel != Bottom::TestResults),
             wrap: self.wrap,
         }
     }
@@ -683,6 +688,8 @@ impl Workbench {
             self.workspace.recall(memory, open_only);
         }
         self.sections.recall(state.sections);
+        self.results.memory = state.testing;
+        self.set_test_filter(&self.results.memory.filter.clone(), w, cx);
         self.recall_search(state.search);
         self.finders.restore(state.find);
         self.outline.memory = state.outline;
@@ -1742,6 +1749,7 @@ mod tests {
             suggestions: Default::default(),
             explorer: None,
             sections: Default::default(),
+            testing: Default::default(),
             search: Default::default(),
             find: Default::default(),
             outline: Default::default(),

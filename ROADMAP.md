@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.399.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.400.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -36,7 +36,7 @@ The protocol totals above say what an extension can call. They don't cover every
 <!-- parity:start -->
 | Code OSS 1.150.0 | Known by name | Missing |
 | --- | ---: | ---: |
-| Commands | 961/1587 (60.6%) | 626 |
+| Commands | 970/1587 (61.1%) | 617 |
 | Settings | 531/905 (58.7%) | 374 |
 <!-- parity:end -->
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.400** · [Read test results](docs/testing.md#read-the-results) in a view of their own or below the line of a test, with expected and actual values side by side.
 - [x] **0.399** · [Go through settings by category](docs/settings.md), and open the default settings and shortcuts as documents.
 - [x] **0.398** · [Resolve conflicts in a merge editor](docs/merging.md) that shows both sides, the base and the result with the same lines at the same height.
 - [x] **0.397** · [Filter Output](docs/output.md), read several logs as one, and open logs as files.

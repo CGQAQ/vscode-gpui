@@ -53,6 +53,38 @@ export function suggestions(h) {
   };
 }
 
+// Waits for a state of the Testing view. Its `log` is what the newest run,
+// or the one that is shown, wrote with its messages.
+export function testStates(h) {
+  const runs = new Map();
+  return async function until(matches) {
+    for (;;) {
+      const { snapshot } = await h.next('testing');
+      while (h.pendingTypes().includes('testResults')) {
+        const { runs: changed, removed } = await h.next('testResults');
+        for (const run of changed) {
+          const log = [...run.output.map(o => o.text), ...run.tests.flatMap(test => test.messages.filter(m => m.text !== undefined)
+            .map(m => `${test.label}: ${m.text}\n` + (m.expected === undefined ? '' : `Expected: ${m.expected}\nActual: ${m.actual}\n`)))];
+          // Only changes arrive, so what came before them is kept.
+          const past = runs.get(run.id);
+          const tests = new Map(past?.tests.map(test => [test.id, test]));
+          for (const test of run.tests) {
+            tests.set(test.id, { ...test, messages: [...tests.get(test.id)?.messages ?? [], ...test.messages] });
+          }
+          runs.set(run.id, { ...run, tests: [...tests.values()], output: [...past?.output ?? [], ...run.output],
+            wrote: (past?.wrote ?? '') + log.join('') });
+        }
+        for (const id of removed) runs.delete(id);
+      }
+      const newest = [...runs.values()].reduce((a, b) => a?.order > b.order ? a : b, undefined);
+      const run = snapshot.historical ? runs.get(snapshot.historical.id) : newest;
+      snapshot.log = run ? run.tasks.map(t => t.name + '\n').join('') + run.wrote : '';
+      snapshot.run = run;
+      if (matches(snapshot)) return snapshot;
+    }
+  };
+}
+
 export async function launch(t, { dir, root, hosts, env, preload }, ...extensions) {
   const observe = process.env.CODE_GPUI_PROTOCOL_TRACE ? ['--import', './protocol/observe.mjs'] : [];
   if (preload) observe.push('--import', preload);

@@ -2358,6 +2358,35 @@ const SETTINGS: &[Setting] = &[
         values: &["onCode", "on", "off"],
     },
     Setting {
+        key: "testing.automaticallyOpenTestResults",
+        title: "Testing · Automatically Open Test Results",
+        help: "Show the results in the panel when a run starts or when a test fails, or show Testing when a run starts.",
+        values: &[
+            "openOnTestStart",
+            "openOnTestFailure",
+            "openExplorerOnTestStart",
+            "neverOpen",
+        ],
+    },
+    Setting {
+        key: "testing.automaticallyOpenPeekView",
+        title: "Testing · Automatically Open Peek View",
+        help: "Show the message of a test that fails below its line in the editor.",
+        values: &["never", "failureInVisibleDocument", "failureAnywhere"],
+    },
+    Setting {
+        key: "testing.automaticallyOpenPeekViewDuringAutoRun",
+        title: "Testing · Automatically Open Peek View During Auto Run",
+        help: "Also show messages below their line during a continuous run.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "testing.resultsView.layout",
+        title: "Testing · Results View Layout",
+        help: "Choose the side for the tree in Test Results.",
+        values: &["treeRight", "treeLeft"],
+    },
+    Setting {
         key: "debug.openDebug",
         title: "Debug · Open Debug",
         help: "Choose when the Run and Debug view opens automatically.",

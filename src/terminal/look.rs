@@ -48,6 +48,11 @@ impl Look {
             cursor: Style::read(get),
         }
     }
+
+    /// A terminal with this many rows, with the space around them.
+    pub fn height(&self, rows: usize) -> f32 {
+        f32::from(self.cell.height) * rows as f32 + 10.
+    }
 }
 
 fn spacing(value: &Value) -> Pixels {

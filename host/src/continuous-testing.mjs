@@ -6,7 +6,7 @@ import { TestRunProfileBitset as Group } from 'vs/workbench/contrib/testing/comm
 
 const under = (root, id) => root === id || TestId.isChild(root, id);
 
-export function continuousTesting({ api, controllers, nodes, request, changed, append, dispatch }) {
+export function continuousTesting({ api, controllers, nodes, request, changed, tell, dispatch }) {
   const subscriptions = new Set();
   const pending = new Set();
   const activeRuns = new Map();
@@ -75,7 +75,7 @@ export function continuousTesting({ api, controllers, nodes, request, changed, a
     const target = { controllerId: profile.controllerId, profileId: profile.profileId,
       testIds: [id], excludeExtIds: [] };
     dispatch(api.$startContinuousRun([target], source.token).then(([reply]) => {
-      if (reply?.error && !source.token.isCancellationRequested) append(profile.label + ': ' + reply.error + '\n');
+      if (reply?.error && !source.token.isCancellationRequested) tell(profile.label + ': ' + reply.error);
     }).finally(() => {
       subscriptions.delete(sub);
       source.dispose();
@@ -103,7 +103,7 @@ export function continuousTesting({ api, controllers, nodes, request, changed, a
       await discovery;
       if (source.token.isCancellationRequested || (id && !nodes.has(id))) return;
       const choices = profiles(id);
-      if (!choices.length) return append('No continuous test profiles available.\n');
+      if (!choices.length) return tell('No continuous test profiles available.');
       if (id && !explicit) {
         const runs = choices.filter(p => p.group === Group.Run);
         const preferred = runs.filter(p => p.isDefault);

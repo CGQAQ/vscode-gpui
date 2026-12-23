@@ -208,6 +208,13 @@ impl Workbench {
                 blocks.push((line, height));
             }
         }
+        // The peek of a test comes below the comments of its line.
+        if let Some((line, rows)) = self.test_peek_rows(editor, cx) {
+            match blocks.binary_search_by_key(&line, |block| block.0) {
+                Ok(ix) => blocks[ix].1 += rows,
+                Err(ix) => blocks.insert(ix, (line, rows)),
+            }
+        }
         blocks
     }
 

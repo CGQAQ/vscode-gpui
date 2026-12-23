@@ -315,4 +315,9 @@ export const nativeCommands = new Set([
   'workbench.action.openDefaultKeybindingsFile', 'workbench.action.configureLanguageBasedSettings',
   'workbench.action.editListItem', 'workbench.action.removeListItem', 'workbench.action.resetListItem',
   'editor.action.defineKeybinding',
+  'workbench.panel.testResults', 'workbench.panel.testResults.view.focus', 'testing.openOutputPeek',
+  'testing.showMostRecentOutput', 'testing.goToNextMessage', 'testing.goToPreviousMessage',
+  'testing.collapsePeekStack', 'testing.openMessageInEditor', 'testing.toggleTestingPeekHistory',
+  'testing.toggleResultsViewLayout', 'testing.callStack.run', 'testing.callStack.debug',
+  'editor.closeTestPeek', 'testing.explorer.filter',
 ]);

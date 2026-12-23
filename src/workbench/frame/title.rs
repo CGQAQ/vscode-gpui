@@ -140,6 +140,7 @@ impl Workbench {
                 Bottom::Tasks => "Tasks",
                 Bottom::Debug => "Debug Console",
                 Bottom::Terminal => "Terminal",
+                Bottom::TestResults => "Test Results",
             }
             .into();
         }

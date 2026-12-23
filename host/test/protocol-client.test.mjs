@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { launch, project } from './helpers.mjs';
+import { launch, project, testStates } from './helpers.mjs';
 
 async function session(t) {
   const p = project(t);
@@ -37,16 +37,11 @@ test('unbatched RPC updates produce a complete test tree, failure, message and o
   const { h, invoke } = await session(t);
   invoke('run');
   assert.equal(await h.message(), 'finished');
-  for (;;) {
-    const { snapshot } = await h.next('testing');
-    if (snapshot.running || !snapshot.items.length) continue;
-    const { items, output } = snapshot;
-    assert.deepEqual(items.map(i => [i.label, i.depth, i.state]), [['Suite', 0, 'failed'], ['Sample', 1, 'failed']]);
-    assert.equal(items[1].duration, 42);
-    assert.match(output, /Output from test/);
-    assert.match(output, /Sample: Mismatch\nExpected: abc\nActual: def/);
-    break;
-  }
+  const { items, log } = await testStates(h)(s => !s.running && s.items.length);
+  assert.deepEqual(items.map(i => [i.label, i.depth, i.state]), [['Suite', 0, 'failed'], ['Sample', 1, 'failed']]);
+  assert.equal(items[1].duration, 42);
+  assert.match(log, /Output from test/);
+  assert.match(log, /Sample: Mismatch\nExpected: abc\nActual: def/);
   await h.stop();
 });
 
