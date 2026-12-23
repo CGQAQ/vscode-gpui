@@ -22,6 +22,18 @@ pub use dom::{DomQuery, dom_reply, page_origin};
 pub struct WebTheme(pub Value);
 impl gpui::Global for WebTheme {}
 
+/// What a page asks of the workbench, apart from the messages for its extension.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+#[allow(dead_code)] // The standalone example has no links to follow.
+pub enum PageEvent {
+    /// A click on a link that leads away from the page.
+    Link { href: String },
+    /// Whether the page has the text that was looked for.
+    #[serde(skip)]
+    Found(bool),
+}
+
 #[cfg(any(target_os = "macos", windows))]
 #[path = "webview/panel.rs"]
 mod panel;
@@ -33,7 +45,16 @@ mod windows;
 pub use windows::{cleanup_profiles, display_scale, handle, zoom};
 
 #[cfg(any(target_os = "macos", windows))]
-pub use panel::Panel;
+#[allow(unused_imports)]
+pub use panel::{Panel, Search};
+
+#[cfg(not(any(target_os = "macos", windows)))]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Search {
+    Text,
+    Next,
+    Previous,
+}
 
 #[cfg(not(any(target_os = "macos", windows)))]
 pub enum Panel {}
@@ -42,6 +63,18 @@ pub enum Panel {}
 #[allow(dead_code)]
 impl Panel {
     pub fn set_activity_sender(&self, _: async_channel::Sender<()>) {
+        match *self {}
+    }
+
+    pub fn set_event_sender(&self, _: async_channel::Sender<PageEvent>) {
+        match *self {}
+    }
+
+    pub fn search(&self, _: &str, _: Search) -> Result<()> {
+        match *self {}
+    }
+
+    pub fn end_search(&self, _: bool) -> Result<()> {
         match *self {}
     }
 

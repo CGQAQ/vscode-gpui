@@ -693,9 +693,9 @@ Use `emmet.includeLanguages` to map other file types and `emmet.excludeLanguages
 
 ## Markdown
 
-Open a Markdown file in a trusted workspace. Press **Cmd+K V** on macOS or **Ctrl+K V** on Windows to preview it beside the editor. Use **Cmd+Shift+V** or **Ctrl+Shift+V** for the current group. The preview follows unsaved changes and the cursor. Double-click a block to return to its source line.
+Open a Markdown file in a trusted workspace. Press **Cmd+K V** on macOS or **Ctrl+K V** on Windows to preview it beside the editor. **Cmd+Shift+V** or **Ctrl+Shift+V** turns the editor into its preview and back. The preview follows unsaved changes, and both sides scroll together.
 
-Use the lock icon to keep a preview on one file when you switch Markdown editors. **Show Source** returns to the editor and **Refresh Preview** reloads the page. Workspace previews remember their source, lock and position across sessions. The preview displays tables, task lists, fenced code and local raster images. It treats embedded HTML as text and skips remote images. Opening an HTTPS link asks for confirmation.
+A preview shows tables, task lists, images and code with colors. Links open other Markdown files in place, and **Cmd+F** or **Ctrl+F** searches the page. Scripts and insecure content stay blocked until you choose another security level. The [Markdown guide](docs/markdown.md) lists the commands, the levels and all settings.
 
 Use **Control+Space** for path and heading suggestions, **F12** to follow a link, or **F2** on a heading to rename it and update matching links. Set `markdown.validate.enabled` to check references and broken links. To disable the bundled service, set `"codeGPUI.markdown.enabled": false` and reopen the workspace.
 

@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.424.0
+
+The Markdown preview is now the one of VS Code. The editor and the preview scroll together in both directions, code blocks have colors, and links to headings and other files work. The [Markdown guide](docs/markdown.md) lists the commands and settings.
+
+Ctrl+Shift+V (Cmd+Shift+V on macOS) turns an editor into its preview and back. **Open Locked Preview to the Side** keeps a preview on one file, and you can have several.
+
+A preview runs no scripts and loads only secure content. If something was blocked, the page says so, and **Change Preview Security Settings** offers other levels.
+
+Use your own style sheets with `markdown.styles`, and choose the font, its size and the line height. Extensions can add styles, scripts and Markdown syntax to the preview.
+
+Press Ctrl+F (Cmd+F on macOS) to find text in a preview. The same widget works in the pages of extensions that ask for it.
+
+Links in the pages of extensions now open. A link to a web site asks before it leaves the app.
+
 ## 0.423.0
 
 JavaScript and TypeScript now use VS Code's own extension with TypeScript 5.9.3 and its server. The [guide](docs/typescript.md) lists what you can set.

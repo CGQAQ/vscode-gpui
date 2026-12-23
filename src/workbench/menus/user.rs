@@ -223,6 +223,10 @@ pub(in crate::workbench) struct Keys {
     terminal_editor_focus: bool,
     quick: quick_access::keys::Context,
     notebook: Option<notebook::State>,
+    /// What the editor is made of: its kind, and the type of a page.
+    editor: &'static str,
+    page: Option<(bool, String)>,
+    page_find: [bool; 3],
 }
 
 impl Keys {
@@ -377,6 +381,18 @@ impl Keys {
             terminal_editor: matches!(tab, Some(Tab::Terminal(_))),
             terminal_editor_focus: matches!(tab,Some(Tab::Terminal(page)) if wb.editor_terminal(page).is_some_and(|t| t.focus_handle(cx).is_focused(window))),
             notebook,
+            editor: match tab {
+                Some(Tab::Doc(_)) => "workbench_dot_editors_dot_files_dot_textFileEditor",
+                Some(Tab::Virtual(_)) => "workbench_dot_editors_dot_textResourceEditor",
+                Some(Tab::Diff(..)) => "workbench_dot_editors_dot_textDiffEditor",
+                Some(Tab::Web(_) | Tab::Custom(_)) => "WebviewEditor",
+                _ => "",
+            },
+            page: tab.and_then(Tab::pane).map(|pane| {
+                let kind = pane.view_type.as_deref().unwrap_or("");
+                (matches!(tab, Some(Tab::Custom(_))), normalized(kind))
+            }),
+            page_find: wb.page_find_state(window, cx),
         }
     }
 
@@ -417,6 +433,15 @@ impl Keys {
             "activeEditor" if self.notebook.is_some() => {
                 return Some("workbench_dot_editor_dot_notebook");
             }
+            "activeEditor" if !self.editor.is_empty() => return Some(self.editor),
+            "activeWebviewPanelId" | "activeCustomEditorId" => {
+                let page = (self.page.as_ref())
+                    .filter(|(custom, _)| *custom == (key == "activeCustomEditorId"));
+                return Some(page.map_or("", |(_, kind)| kind));
+            }
+            "webviewFindWidgetEnabled" => self.page_find[0],
+            "webviewFindWidgetVisible" => self.page_find[1],
+            "webviewFindWidgetFocused" => self.page_find[2],
             "editorFocus" | "editorTextFocus" => self.focus == 0,
             "inputFocus" | "textInputFocus" => {
                 self.focus <= 1 || self.debug_console || self.quick.open()

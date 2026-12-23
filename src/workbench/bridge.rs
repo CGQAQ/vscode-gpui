@@ -114,7 +114,7 @@ impl Workbench {
         let builtins = self.builtin_languages();
         if builtins.markdown
             && self.pending_webviews.iter().any(|draft| {
-                draft.owner == "gpui.markdown-language-features"
+                draft.owner == "vscode.markdown-language-features"
                     && draft.view_type == "markdown.preview"
             })
         {
@@ -649,8 +649,16 @@ impl Workbench {
                     .detach();
                 }
             }
-            Event::OpenExternal { request_id, url } => {
-                let Some(url) = crate::registry::details::https_link(&url) else {
+            Event::OpenExternal {
+                request_id,
+                url,
+                clicked,
+            } => {
+                let link = match clicked {
+                    true => hovers::rules::page(&url),
+                    false => crate::registry::details::https_link(&url),
+                };
+                let Some(url) = link else {
                     self.reply(request_id, false, json!(false));
                     return Ok(());
                 };
@@ -668,7 +676,10 @@ impl Workbench {
                 let sender = host.sender.clone();
                 let prompt = window.prompt(
                     PromptLevel::Warning,
-                    "Allow an extension to open your browser?",
+                    match clicked {
+                        true => "Open this link outside of the app?",
+                        false => "Allow an extension to open your browser?",
+                    },
                     Some(&url),
                     &["Cancel", "Open Link"],
                     cx,
@@ -1473,10 +1484,14 @@ impl Workbench {
             Event::SecondaryBar { visible } => {
                 self.set_secondary(visible.unwrap_or(!self.secondary.visible), window, cx)
             }
-            Event::PanelIcon { id, icon_id, icon, root, light, dark } => {
+            Event::PanelIcon { id, icon_id, icon, root, builtin, light, dark } => {
                 if let Some(ix) = self.panel_index(&id) && let Some(pane) = self.tabs[ix].pane_mut() {
-                    let images=root.and_then(|i|self.host.as_ref()?.extension_roots.get(i))
-                        .zip(light.zip(dark));
+                    let host = self.host.as_ref();
+                    let folder = match root {
+                        Some(root) => host.and_then(|host| host.extension_roots.get(root)),
+                        None => host.map(|host| &host.builtin_root).filter(|_| builtin),
+                    };
+                    let images = folder.zip(light.zip(dark));
                     pane.icon=file_icons::PanelIcon::new(id,icon_id,icon,images,cx);
                     cx.notify();
                 }
@@ -1519,6 +1534,7 @@ impl Workbench {
                 roots,
                 view_id,
                 view_type,
+                find,
             } => {
                 let tab = self.panel_index(&id);
                 let side = self.views.iter().position(|v| v.id == id);
@@ -1552,8 +1568,7 @@ impl Workbench {
                     view.title = title;
                     view.serializer = serializer;
                     if view.html != html {
-                        view.panel.set_html(&html)?;
-                        view.html = html;
+                        view.replace_html(html)?;
                     }
                     self.title(window);
                 } else {
@@ -1573,6 +1588,7 @@ impl Workbench {
                         },
                     )?;
                     Self::watch_panel_activity(&panel, cx);
+                    Self::watch_page(&panel, id.clone(), window, cx);
                     #[cfg(target_os = "macos")]
                     if secondary || view_id.is_some() {
                         panel.native().reserve_action::<Cmd>();
@@ -1624,7 +1640,10 @@ impl Workbench {
                         scripts: enable_scripts,
                         roots,
                         html,
+                        searchable: find,
+                        find: None,
                     };
+                    pane.offer_find();
                     if let Some(ix) = side {
                         self.views[ix] = pane;
                     } else if let Some(ix) = tab {

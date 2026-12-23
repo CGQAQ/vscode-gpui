@@ -1,0 +1,212 @@
+//! What a web page asks of the workbench, and the find widget over an editor
+//! that is a page.
+use super::*;
+use crate::webview::{PageEvent, Panel, Search};
+use gpui::{App, OperatingSystem};
+use gpui_kit::component::input::{InputEvent, InputState};
+
+pub(super) const FIND: &str = "editor.action.webvieweditor.showFind";
+pub(super) const CLOSE: &str = "editor.action.webvieweditor.hideFind";
+pub(super) const NEXT: &str = "editor.action.webvieweditor.findNext";
+pub(super) const PREVIOUS: &str = "editor.action.webvieweditor.findPrevious";
+
+pub(super) fn handles(id: &str) -> bool {
+    matches!(id, FIND | CLOSE | NEXT | PREVIOUS)
+}
+
+/// Keys, and where they apply. The page is an editor, the widget is over it.
+pub(crate) fn keys(os: OperatingSystem) -> [(&'static str, &'static str, &'static str); 5] {
+    let find = match os {
+        OperatingSystem::Mac => "cmd-f",
+        _ => "ctrl-f",
+    };
+    [
+        (FIND, find, "WebviewEditor"),
+        (NEXT, "enter", "WebviewFind > Input"),
+        (PREVIOUS, "shift-enter", "WebviewFind > Input"),
+        (CLOSE, "escape", "WebviewFound"),
+        (CLOSE, "escape", "WebviewFind > Input"),
+    ]
+}
+
+/// The widget of one page. It keeps its text while it is closed.
+pub(super) struct Find {
+    pub query: Entity<InputState>,
+    pub visible: bool,
+    pub found: bool,
+    _changes: gpui::Subscription,
+}
+
+impl Find {
+    fn new(id: String, window: &mut Window, cx: &mut Context<Workbench>) -> Self {
+        let query = cx.new(|cx| InputState::new(window, cx).placeholder("Find"));
+        let _changes = cx.subscribe(&query, move |app, query, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change)
+                && let Some(ix) = app.panel_index(&id)
+                && let Some(pane) = app.tabs[ix].pane_mut()
+            {
+                let text = query.read(cx).value();
+                let result = if text.is_empty() {
+                    pane.end_find(false)
+                } else {
+                    pane.panel.search(&text, Search::Text)
+                };
+                if let Err(error) = result {
+                    app.message("error", format!("Could not search the page. {error}"), cx);
+                }
+                cx.notify();
+            }
+        });
+        Self {
+            query,
+            visible: false,
+            found: false,
+            _changes,
+        }
+    }
+
+    /// Whether the buttons lead anywhere.
+    pub(super) fn moves(&self, cx: &App) -> bool {
+        self.found && !self.query.read(cx).value().is_empty()
+    }
+}
+
+impl WebPane {
+    pub(super) fn shown_find(&self) -> Option<&Find> {
+        self.find.as_ref().filter(|find| find.visible)
+    }
+
+    fn end_find(&mut self, keep: bool) -> anyhow::Result<()> {
+        if let Some(find) = &mut self.find {
+            find.found = false;
+            self.panel.end_search(keep)?;
+        }
+        Ok(())
+    }
+
+    /// Another page has other matches.
+    pub(super) fn replace_html(&mut self, html: String) -> anyhow::Result<()> {
+        self.end_find(true)?;
+        self.panel.set_html(&html)?;
+        self.html = html;
+        Ok(())
+    }
+
+    /// Without this the page keeps the keys of find for itself.
+    pub(super) fn offer_find(&self) {
+        #[cfg(windows)]
+        if self.searchable {
+            self.panel.reserve_find(self.shown_find().is_some());
+        }
+        #[cfg(target_os = "macos")]
+        if self.searchable {
+            self.panel.native().reserve_action::<Cmd>();
+        }
+    }
+}
+
+impl Workbench {
+    pub(super) fn watch_page(panel: &Panel, id: String, window: &Window, cx: &mut Context<Self>) {
+        let (tx, rx) = async_channel::unbounded();
+        panel.set_event_sender(tx);
+        cx.spawn_in(window, async move |this, cx| {
+            while let Ok(event) = rx.recv().await {
+                let done = this.update_in(cx, |app, window, cx| {
+                    app.page_event(&id, event, window, cx);
+                });
+                if done.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn page_event(
+        &mut self,
+        id: &str,
+        event: PageEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            PageEvent::Link { href } => {
+                self.send(json!({"type":"webviewLink", "id":id, "href":href}));
+            }
+            PageEvent::Found(found) => {
+                let Some(ix) = self.panel_index(id) else {
+                    return;
+                };
+                let active = ix == self.active;
+                if let Some(find) = self.tabs[ix].pane_mut().and_then(|pane| pane.find.as_mut())
+                    && find.visible
+                {
+                    find.found = found && !find.query.read(cx).value().is_empty();
+                    let field = find.query.focus_handle(cx);
+                    if active && !field.is_focused(window) && self.picker.is_none() {
+                        window.focus(&field, cx);
+                    }
+                    cx.notify();
+                }
+            }
+        }
+    }
+
+    fn page_with_find(&self) -> Option<&WebPane> {
+        (self.tabs.get(self.active)?.pane()).filter(|pane| pane.searchable)
+    }
+
+    /// The answers for conditions: enabled, visible, focused.
+    pub(super) fn page_find_state(&self, window: &Window, cx: &App) -> [bool; 3] {
+        let Some(pane) = self.page_with_find() else {
+            return [false; 3];
+        };
+        let find = pane.shown_find();
+        [
+            true,
+            find.is_some(),
+            find.is_some_and(|find| find.query.focus_handle(cx).is_focused(window)),
+        ]
+    }
+
+    pub(super) fn page_find(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(key) = self.page_with_find().map(|pane| pane.id.clone()) else {
+            return;
+        };
+        let pane = self.tabs[self.active].pane_mut().unwrap();
+        let result = match id {
+            FIND => {
+                let find = (pane.find).get_or_insert_with(|| Find::new(key, window, cx));
+                find.visible = true;
+                find.query.update(cx, |query, cx| {
+                    query.focus(window, cx);
+                    query.select_all(window, cx);
+                });
+                Ok(())
+            }
+            CLOSE if pane.shown_find().is_some() => {
+                pane.find.as_mut().unwrap().visible = false;
+                let focus = pane.panel.focus_handle(cx);
+                window.focus(&focus, cx);
+                pane.end_find(true)
+            }
+            NEXT | PREVIOUS => {
+                let text = (pane.find.as_ref()).map(|find| find.query.read(cx).value());
+                let how = match id {
+                    NEXT => Search::Next,
+                    _ => Search::Previous,
+                };
+                match text.filter(|text| !text.is_empty()) {
+                    Some(text) => pane.panel.search(&text, how),
+                    None => Ok(()),
+                }
+            }
+            _ => Ok(()),
+        };
+        pane.offer_find();
+        if let Err(error) = result {
+            self.message("error", format!("Could not search the page. {error}"), cx);
+        }
+        cx.notify();
+    }
+}

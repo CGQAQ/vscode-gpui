@@ -1,19 +1,22 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import test from 'node:test';
-import { fileUri, launch, project } from './helpers.mjs';
+import { fileUri, fsPath, launch, project } from './helpers.mjs';
 
-const owner = 'gpui.markdown-language-features';
+const owner = 'vscode.markdown-language-features';
 const viewType = 'markdown.preview';
+const staticType = 'vscode.markdown.preview.editor';
 const pos = line => ({ line, character: 0 });
+const media = fsPath(resolve('dist/markdown'));
 
-async function fixture(t, settings = {}) {
+async function fixture(t, { settings = {}, files = {} } = {}, ...extensions) {
   const p = project(t);
   p.env = { CODE_GPUI_BUILTIN_MARKDOWN: '1' };
   mkdirSync(join(p.root, '.vscode'));
   writeFileSync(join(p.root, '.vscode/settings.json'), JSON.stringify(settings));
-  const h = await launch(t, p);
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(p.root, name), text);
+  const h = await launch(t, p, ...extensions);
   let version = 0;
   function edit(name, text, active = true) {
     const doc = {
@@ -26,27 +29,37 @@ async function fixture(t, settings = {}) {
   return { h, edit, root: p.root, dir: p.dir };
 }
 
-// A title or options change can publish the previous HTML again. Only the
-// first event has placement, only the newly rendered page has a new version.
+const attribute = (html, name) => html.match(new RegExp(`${name}="([^"]*)"`))[1]
+  .replaceAll('&quot;', '"').replaceAll('&#39;', '\'').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
+
+// The place of a panel comes with its first event, before there is a page.
 async function page(h, previous) {
-  const first = await h.next('panel');
-  for (let panel = first; ; panel = await h.next('panel')) {
-    assert.equal(panel.viewType, viewType);
+  let first;
+  for (;;) {
+    const panel = await h.next('panel');
+    first ??= panel;
     assert.equal(panel.id, previous?.id ?? first.id);
-    const config = panel.html.match(/data-preview="([^"]+)"/)?.[1];
-    if (!config) continue;
-    const state = JSON.parse(config.replaceAll('&quot;', '"').replaceAll('&amp;', '&'));
-    if (state.version === previous?.state.version) continue;
-    const send = (type, data = {}) => h.send({
-      type: 'webviewMessage', id: panel.id, message: { type, version: state.version, ...data },
+    if (!panel.html.includes('data-settings=') || panel.html === previous?.html) continue;
+    const settings = JSON.parse(attribute(panel.html, 'data-settings'));
+    const send = (type, data) => h.send({
+      type: 'webviewMessage', id: panel.id, message: { type, source: settings.source, ...data },
     });
-    send('ready');
-    return { ...panel, first, state, send };
+    return {
+      ...panel, first, settings, send, state: JSON.parse(attribute(panel.html, 'data-state')),
+      body: attribute(panel.html, 'data-initial-md-content'), policy: attribute(panel.html, 'Content-Security-Policy" content'),
+    };
+  }
+}
+
+async function posted(h, type) {
+  for (;;) {
+    const { message } = await h.next('postMessage');
+    if (message.type === type) return message;
   }
 }
 
 test('built-in preview commands appear in Markdown menus and open a live side panel', async t => {
-  const { h, edit, root } = await fixture(t, { 'markdown.preview.breaks': true });
+  const { h, edit, root } = await fixture(t, { settings: { 'markdown.preview.breaks': true } });
   assert.deepEqual(h.ready.extensions, []);
   const side = 'markdown.showPreviewToSide';
   assert.ok(h.ready.builtinCommands.some(c => c.id === side && c.title.startsWith('Markdown: ')));
@@ -54,32 +67,35 @@ test('built-in preview commands appear in Markdown menus and open a live side pa
   const doc = edit('intro.md', '# Draft\n\nFirst\nSecond');
   const menus = await h.next('menus');
   assert.ok(menus.palette[side]);
-  assert.ok(menus.title.some(item => item.id === side));
+  assert.deepEqual(menus.title.filter(item => item.group === 'navigation').map(item => item.id), [side, 'markdown.reopenAsPreview']);
   const mod = process.platform === 'darwin' ? 'cmd' : 'ctrl';
   assert.ok(menus.bindings.some(b => b.id === side && b.key === mod + '-k v' && b.enabled));
   h.send({ type: 'editorTitleCommand', command: side, groupId: 1, mask: 1, resource: doc.path });
   const preview = await page(h);
   assert.equal(preview.first.column, -2);
+  assert.equal(preview.viewType, viewType);
   assert.equal(preview.enableScripts, true);
-  assert.deepEqual(preview.roots, [root]);
+  assert.equal(preview.find, true);
+  assert.deepEqual(preview.roots.map(fsPath).sort(), [media, root].sort());
   assert.equal(preview.serializer, owner);
-  assert.equal(preview.state.source, fileUri(doc.path));
+  assert.equal(preview.settings.source, fileUri(doc.path));
   assert.equal(preview.state.locked, false);
-  assert.match(preview.html, /First<br>\s*Second/);
+  assert.match(preview.body, /First<br>\s*Second/);
+  assert.match(preview.policy, /^default-src 'none'; img-src 'self' \S+ https: data:;.* script-src 'nonce-[\w-]+';/);
+  assert.deepEqual(await h.next('panelIcon'), { type: 'panelIcon', id: preview.id, builtin: true,
+    light: 'markdown/media/preview-light.svg', dark: 'markdown/media/preview-dark.svg' });
   h.send({ type: 'panelFocus', id: null, editors: [null, preview.id] });
   h.send({ type: 'selection', path: doc.path, version: doc.version, anchor: pos(2), activePosition: pos(2) });
-  const scroll = await h.next('postMessage');
-  assert.equal(scroll.id, preview.id);
-  assert.deepEqual(scroll.message, { type: 'scroll', line: 2, version: preview.state.version });
+  assert.deepEqual(await posted(h, 'onDidChangeTextEditorSelection'),
+    { type: 'onDidChangeTextEditorSelection', line: 2, source: preview.settings.source });
+  // A visible page keeps its state and takes only the new content.
   edit('intro.md', '# Updated');
-  const updated = await page(h, preview);
-  assert.match(updated.html, /<h1 [^>]*>Updated<\/h1>/);
-  assert.equal(updated.first.column, undefined);
+  assert.match((await posted(h, 'updateContent')).content, /<h1 [^>]*>Updated<\/h1>/);
   h.send({ type: 'dispose', id: preview.id });
   await h.stop();
 });
 
-test('an unlocked preview follows Markdown editors and locking keeps the original buffer live', async t => {
+test('an unlocked preview follows Markdown editors and a locked one keeps its file', async t => {
   const { h, edit } = await fixture(t);
   edit('first.md', '# First');
   h.command('markdown.showPreviewToSide');
@@ -88,27 +104,27 @@ test('an unlocked preview follows Markdown editors and locking keeps the origina
   focus(null);
   const doc = edit('second.md', '# Second');
   const second = await page(h, first);
-  assert.equal(second.state.source, fileUri(doc.path));
+  assert.equal(second.settings.source, fileUri(doc.path));
   assert.match(second.title, /second\.md/);
+  h.send({ type: 'blur' });
   focus(first.id);
   h.command('markdown.preview.toggleLock');
-  const locked = await page(h, second);
-  assert.equal(locked.state.locked, true);
+  let locked;
+  do { locked = await h.next('panel'); } while (!locked.title.startsWith('[Preview]'));
   focus(null);
   edit('third.md', '# Third');
-  edit('second.md', '# Unfocused edit', false);
-  const changed = await page(h, locked);
-  assert.equal(changed.state.source, fileUri(doc.path));
-  assert.match(changed.html, /Unfocused edit/);
+  edit('second.md', '# In the background', false);
+  assert.match((await posted(h, 'updateContent')).content, /In the background/);
+  h.send({ type: 'blur' });
   focus(first.id);
   h.command('markdown.preview.refresh');
-  const refreshed = await page(h, changed);
+  const refreshed = await page(h, second);
   assert.equal(refreshed.state.locked, true);
-  assert.match(refreshed.html, /Unfocused edit/);
+  assert.match(refreshed.body, /In the background/);
   await h.stop();
 });
 
-test('a locked side preview is reused and exposes source commands only while focused', async t => {
+test('a locked side preview is one more preview and has the commands of a page while it is focused', async t => {
   const { h, edit } = await fixture(t);
   const doc = edit('guide.md', '# Title');
   assert.equal((await h.next('menus')).palette['markdown.showSource'], 0);
@@ -118,55 +134,127 @@ test('a locked side preview is reused and exposes source commands only while foc
   h.send({ type: 'panelFocus', id: null, editors: [null, preview.id] });
   h.command('markdown.showLockedPreviewToSide');
   assert.equal((await h.next('reveal')).id, preview.id);
+  h.command('markdown.showPreviewToSide');
+  const other = await page(h);
+  assert.notEqual(other.id, preview.id);
   h.send({ type: 'blur' });
   h.send({ type: 'panelFocus', id: preview.id, editors: [null, preview.id] });
   let menus;
   do { menus = await h.next('menus'); } while (menus.path || !menus.palette['markdown.showSource']);
   assert.ok(menus.palette['markdown.preview.toggleLock']);
   assert.equal(menus.palette['markdown.showPreviewToSide'], 0);
+  assert.equal(menus.palette['markdown.reopenAsSource'], 0);
   assert.equal(menus.panel, preview.id);
+  assert.deepEqual(menus.title.map(item => item.id), ['markdown.showSource',
+    'markdown.showPreviewSecuritySelector', 'markdown.preview.refresh', 'markdown.preview.toggleLock']);
   const click = panel => h.send({
     type: 'editorTitleCommand', command: 'markdown.preview.toggleLock', panel, groupId: 2, mask: 1 << 12,
   });
   click('stale-preview');
   click(preview.id);
-  const unlocked = await page(h, preview);
-  assert.equal(unlocked.state.locked, false);
-  h.command('markdown.togglePreview');
+  let unlocked;
+  do { unlocked = await h.next('panel'); } while (unlocked.id !== preview.id || unlocked.title.startsWith('[Preview]'));
+  h.command('markdown.showSource');
   const request = await h.next('open');
   assert.equal(request.path, doc.path);
-  assert.equal(request.column, 0);
   h.send(doc);
   h.result(request);
   assert.doesNotMatch(await h.stop(), /Canceled: Canceled/);
 });
 
-test('preview image resolution stays inside workspace roots and clicks require a current page and target index', async t => {
-  const { h, edit, root, dir } = await fixture(t);
-  writeFileSync(join(root, 'local one.png'), '');
-  writeFileSync(join(dir, 'outside.png'), '');
-  writeFileSync(join(dir, 'outside.md'), '# Outside');
-  if (process.platform !== 'win32') symlinkSync(join(dir, 'outside.png'), join(root, 'alias.png'));
-  edit('guide.md', '[old](https://example.org/old)');
+test('settings, styles, scripts and plugins shape the page', async t => {
+  const extension = resolve('test/markdown-preview-fixture');
+  const { h, edit, root } = await fixture(t, {
+    files: { 'my.css': 'h1 { color: red }' },
+    settings: {
+      'markdown.styles': ['my.css', 'https://example.org/style.css'], 'markdown.preview.fontSize': 20,
+      'markdown.preview.lineHeight': 2, 'markdown.preview.fontFamily': 'Georgia, "Times New Roman"',
+      'markdown.preview.typographer': true, 'markdown.preview.linkify': false,
+      'markdown.preview.markEditorSelection': false, 'markdown.preview.doubleClickToSwitchToEditor': false,
+      'markdown.preview.scrollEditorWithPreview': false, 'markdown.preview.scrollPreviewWithEditor': false,
+    },
+  }, extension);
+  edit('look.md', '# "Quoted" :shout:\n\nhttps://example.org\n\n```js\nconst a = "x"; // note\n```\n\n[in](#draft) [out](b.md)');
   h.command('markdown.showPreview');
-  const first = await page(h);
-  edit('guide.md', [
-    '![safe](local%20one.png) ![outside](../outside.png) ![alias](alias.png)',
-    '[no](https://example.org/no) [yes](https://example.org/yes)',
-    '[outside](../outside.md) [read](chapter.md#section)',
-  ].join('\n\n'));
-  const current = await page(h, first);
-  assert.equal(current.html.match(/<img /g)?.length, 1);
-  assert.match(current.html, /<img src="(?:vscode-resource:\/\/local|https:\/\/vscode-resource\.local)\/[^"]*\/local%20one\.png"/);
-  first.send('open', { index: 0 });
-  current.send('open', { index: -1, href: 'https://example.org/no' });
-  current.send('open', { index: 1 });
+  const { html, body, settings, roots } = await page(h);
+  assert.match(body, /“Quoted” HEY/);
+  assert.match(body, /<p [^>]*>https:\/\/example\.org<\/p>/);
+  assert.match(body, /<span class="hljs-keyword">const<\/span>.*<span class="hljs-string">/);
+  assert.match(body, /<span class="hljs-comment">\/\/ note/);
+  assert.match(attribute(html, 'html style'), /--markdown-font-family: Georgia, "Times New Roman"; --markdown-font-size: 20px; --markdown-line-height: 2;/);
+  assert.match(html, /class="code-user-style" data-source="my\.css" href="[^"]*\/project\/my\.css"/);
+  assert.match(html, /data-source="https:\/\/example\.org\/style\.css" href="https:\/\/example\.org\/style\.css"/);
+  assert.match(html, /<link rel="stylesheet" type="text\/css" href="[^"]*\/markdown-preview-fixture\/look\.css">/);
+  assert.match(html, /<script async[^>]*\/markdown-preview-fixture\/look\.js"\s+nonce="[\w-]+"/);
+  assert.doesNotMatch(html, /<body class="[^"]*showEditorSelection/);
+  assert.deepEqual([settings.doubleClickToSwitchToEditor, settings.scrollEditorWithPreview, settings.scrollPreviewWithEditor],
+    [false, false, false]);
+  assert.deepEqual(roots.map(fsPath).sort(), [media, root, fsPath(extension)].sort());
+  await h.stop();
+});
+
+test('only the question about security allows scripts, and it is kept for the folder', async t => {
+  const { h, edit } = await fixture(t);
+  edit('risky.md', '# Page\n\n<script>alert(1)</script>\n\n![a](http://example.org/a.png)');
+  h.command('markdown.showPreview');
+  const strict = await page(h);
+  assert.doesNotMatch(strict.policy, /http:|unsafe-eval/);
+  assert.equal(strict.settings.disableSecurityWarnings, false);
+  async function choose(label, previous) {
+    // A button in the page asks in the same way as the command.
+    previous.send('showPreviewSecuritySelector');
+    const pick = await h.next('pick');
+    assert.equal(pick.placeholder, 'Select security settings for Markdown previews in this workspace');
+    assert.equal(pick.items.length, 6);
+    h.result(pick, pick.items.find(item => item.label.endsWith(label)).handle);
+    return page(h, previous);
+  }
+  const local = await choose('Allow insecure local content', strict);
+  assert.match(local.policy, /img-src 'self' \S+ https: data: http:\/\/localhost:\* http:\/\/127\.0\.0\.1:\*;/);
+  const insecure = await choose('Allow insecure content', local);
+  assert.match(insecure.policy, /img-src 'self' \S+ http: https: data:;.* script-src 'nonce-/);
+  assert.equal((await choose('Disable', insecure)).policy, '');
+  await h.stop();
+});
+
+test('links lead to headings, files and pages, but only to addresses a page may name', async t => {
+  const files = { 'chapter.md': '# Title\n\n## Section\n' };
+  const { h, edit } = await fixture(t, { files });
+  const target = edit('chapter.md', files['chapter.md'], false);
+  edit('guide.md', '[read](chapter.md#section)');
+  h.command('markdown.showPreview');
+  const guide = await page(h);
+  const link = href => h.send({ type: 'webviewLink', id: guide.id, href });
+  for (const href of ['file:///etc/passwd', 'command:workbench.action.files.save', 'javascript:alert(1)', 'data:text/html,x']) link(href);
+  link('https://example.org/yes?a=%20b');
   const external = await h.next('openExternal');
-  assert.equal(external.url, 'https://example.org/yes');
+  assert.equal(external.url, 'https://example.org/yes?a=%20b');
+  assert.equal(external.clicked, true);
   h.result(external, false, false);
-  const target = edit('chapter.md', '# Title\n\n## Section\n', false);
-  current.send('open', { index: 2 });
-  current.send('open', { index: 3 });
+  link('http://example.org/plain');
+  const plain = await h.next('openExternal');
+  assert.equal(plain.url, 'http://example.org/plain');
+  h.result(plain, false, false);
+  link('mailto:me@example.org');
+  const mail = await h.next('openExternal');
+  assert.equal(mail.url, 'mailto:me@example.org');
+  h.result(mail, false, false);
+  // A link to another Markdown file shows that file in the same preview.
+  guide.send('openLink', { href: 'chapter.md#section' });
+  const chapter = await page(h, guide);
+  assert.equal(chapter.settings.source, fileUri(target.path));
+  assert.equal(chapter.settings.fragment, 'section');
+  assert.match(chapter.body, /<h2 [^>]*id="section"/);
+  await h.stop();
+});
+
+test('links to Markdown files can open an editor instead', async t => {
+  const files = { 'chapter.md': '# Title\n\n## Section\n' };
+  const { h, edit } = await fixture(t, { files, settings: { 'markdown.preview.openMarkdownLinks': 'inEditor' } });
+  const target = edit('chapter.md', files['chapter.md'], false);
+  edit('guide.md', '[read](chapter.md#section)');
+  h.command('markdown.showPreview');
+  (await page(h)).send('openLink', { href: 'chapter.md#section' });
   const request = await h.next('open');
   assert.equal(request.path, target.path);
   h.send({ ...target, active: true });
@@ -177,49 +265,57 @@ test('preview image resolution stays inside workspace roots and clicks require a
   await h.stop();
 });
 
-test('preview restoration uses current unsaved content and double-click reveals its source line', async t => {
+test('a restored preview shows current unsaved content, and a double click opens the source line', async t => {
   const { h, edit } = await fixture(t);
   const doc = edit('restore.md', '# Draft\n\nLive\n\nText');
   writeFileSync(doc.path, '# Saved');
-  const state = { source: fileUri(doc.path), line: 2, locked: true };
-  const draft = { id: 'old', title: 'Preview restore.md', viewType, owner, column: 1, active: false, state: JSON.stringify(state) };
+  const state = { resource: fileUri(doc.path), line: 2, resourceColumn: 1, locked: true };
+  const draft = { id: 'old', title: 'Preview restore.md', viewType, owner, column: 1, active: false, find: true, state: JSON.stringify(state) };
   h.send({ type: 'restoreWebviews', panels: [draft] });
   const restored = await page(h);
   assert.equal(restored.first.restoredFrom, draft.id);
   assert.equal(restored.first.column, 1);
   assert.equal(restored.first.background, true);
+  assert.equal(restored.find, true);
   assert.equal(restored.state.locked, true);
-  assert.equal(restored.state.line, 2);
-  assert.match(restored.html, />Draft<\/h1>/);
+  assert.equal(restored.settings.line, 2);
+  assert.match(restored.body, />Draft<\/h1>/);
   assert.equal((await h.next('webviewRestored')).id, restored.id);
   h.send({ type: 'blur' });
   h.send({ type: 'panelFocus', id: restored.id, editors: [null, restored.id] });
-  restored.send('reveal', { line: 4 });
-  const request = await h.next('open');
-  assert.equal(request.path, doc.path);
-  h.send(doc);
-  h.result(request);
+  restored.send('didClick', { line: 4 });
+  // Show Source opens the editor, and then its line is revealed.
+  for (let i = 0; i < 2; i++) {
+    const request = await h.next('open');
+    assert.equal(request.path, doc.path);
+    h.send(doc);
+    h.result(request);
+  }
   assert.deepEqual((await h.next('selection')).anchor, pos(4));
   await h.stop();
 });
 
-test('restoring a preview cannot reopen an outside file, even through a workspace link', async t => {
-  const { h, root, dir } = await fixture(t);
-  const path = join(dir, 'outside.md');
-  writeFileSync(path, '# Outside');
-  const sources = [fileUri(path), 'https://example.org/guide.md'];
-  if (process.platform !== 'win32') {
-    const alias = join(root, 'alias.md');
-    symlinkSync(path, alias);
-    sources.push(fileUri(alias));
-  }
-  for (const [index, source] of sources.entries()) {
-    const id = 'outside-' + index;
-    const state = JSON.stringify({ source, line: 0, locked: false });
-    h.send({ type: 'restoreWebviews', panels: [{ id, title: 'Old', viewType, owner, column: 0, active: true, state }] });
-    const result = await h.next('webviewRestored');
-    assert.equal(result.from, id);
-    assert.equal(result.disposed, true);
-  }
+test('an editor can turn into its preview and back', async t => {
+  const { h, edit } = await fixture(t, { files: { 'static.md': '# Static' } });
+  const doc = edit('static.md', '# Static');
+  h.command('markdown.reopenAsPreview');
+  const preview = await page(h);
+  assert.equal(preview.viewType, staticType);
+  assert.equal(preview.first.custom.path, doc.path);
+  h.send({ ...doc, active: false });
+  h.send({ type: 'blur' });
+  h.send({ type: 'panelFocus', id: preview.id, editors: [preview.id] });
+  let menus;
+  do { menus = await h.next('menus'); } while (!menus.palette['markdown.reopenAsSource']);
+  assert.equal(menus.panel, preview.id);
+  assert.equal(menus.path, undefined);
+  assert.equal(menus.palette['markdown.reopenAsPreview'], 0);
+  assert.equal(menus.title[0].id, 'markdown.reopenAsSource');
+  assert.ok(menus.bindings.some(b => b.id === 'markdown.togglePreview' && b.enabled));
+  h.command('markdown.togglePreview');
+  const request = await h.next('open');
+  assert.equal(request.path, doc.path);
+  h.send(doc);
+  h.result(request);
   await h.stop();
 });

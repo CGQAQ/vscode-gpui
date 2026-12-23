@@ -218,7 +218,9 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
     if (current?.model?.dirty()) throw new Error('Save or discard changes before switching editors');
     const uri = URI.file(path);
     if (!viewType || viewType === 'default') {
-      return docs.open(uri, true, { ...opts, position, background: opts?.inactive });
+      const shown = { ...opts, position, background: opts?.inactive };
+      if (opts?.selection && !opts.inactive) return await docs.showTextDocument(uri, shown) ?? path;
+      return docs.open(uri, true, shown);
     }
     if (opening.has(path)) return;
     opening.add(path);
@@ -264,7 +266,7 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
       const title = basename(path);
       panels.create(id, {
         title, viewType, placement: target, options: {}, custom: { path, binary: provider.binary, restored: !!restored, auto: !!auto, reopen },
-        iconOwner: provider.owner.toLowerCase(),
+        iconOwner: provider.owner.toLowerCase(), find: provider.options?.enableFindWidget === true,
         dirty: entry.model?.dirty,
         willDispose() {
           source.dispose(true);

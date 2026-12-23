@@ -73,7 +73,7 @@ export function createUriOpeners({ ext, activate, request, configuration, ui, do
     const link = webLink(resource, original);
     if (!link || parentToken?.isCancellationRequested) return false;
     const { uri, url } = link;
-    const fallback = () => ui.openExternal(uri, url);
+    const fallback = () => ui.openExternal(uri, url, options.clicked);
     const preferred = options.allowContributedOpeners;
     if (!preferred || preferred === 'default') return fallback();
 

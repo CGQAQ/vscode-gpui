@@ -704,6 +704,9 @@ pub(crate) fn run(cx: &mut App) {
     if builtin {
         launch.extensions.clear();
     }
+    if std::env::var_os("CODE_GPUI_MARKDOWN_PREVIEW_PROBE").is_some() {
+        markdown_preview_probe::prepare(&root);
+    }
     if std::env::var_os("CODE_GPUI_EMMET_PROBE").is_some() {
         fs::create_dir_all(root.join(".vscode")).unwrap();
         fs::write(
@@ -1624,6 +1627,8 @@ mod local_history_probe;
 mod lookalikes_probe;
 #[path = "smoke/map_headers.rs"]
 mod map_headers_probe;
+#[path = "smoke/markdown_preview.rs"]
+mod markdown_preview_probe;
 #[path = "smoke/merge_editor.rs"]
 mod merge_editor_probe;
 #[path = "smoke/minimap.rs"]
@@ -9447,94 +9452,9 @@ async fn exercise(
         return;
     }
 
+    #[cfg(any(target_os = "macos", windows))]
     if std::env::var_os("CODE_GPUI_MARKDOWN_PREVIEW_PROBE").is_some() {
-        let path = root.join("guide.md");
-        let source = "# Guide\n\n## Install\n\n- [x] Open folder\n- [ ] Run tests\n";
-        fs::write(&path, source).unwrap();
-        view.downgrade()
-            .update_in(cx, |app, w, cx| {
-                assert!(app.open_file(
-                    &path,
-                    Some(Pos {
-                        line: 0,
-                        character: 7
-                    }),
-                    w,
-                    cx
-                ));
-            })
-            .unwrap();
-        let palette =
-            |a: &Workbench, cx: &App, id: &str| a.palette_entries(cx).any(|(c, _)| c.id == id);
-        wait_for!(
-            |a: &Workbench, cx: &App| palette(a, cx, "markdown.showPreviewToSide")
-                && a.editor_title_actions(600., 0, cx)
-                    .iter()
-                    .any(|b| b.tooltip.contains("Preview"))
-        );
-        key(cx, "cmd-k");
-        key(cx, "v");
-        let loaded = |a: &Workbench, locked: bool, line: usize, text: &str| {
-            a.tabs.iter().filter_map(Tab::pane).any(|pane| {
-                pane.view_type.as_deref() == Some("markdown.preview")
-                    && pane.html.contains(text)
-                    && pane
-                        .panel
-                        .state()
-                        .and_then(|state| serde_json::from_str::<Value>(&state).ok())
-                        .is_some_and(|v| {
-                            v["line"] == line
-                                && v["locked"] == locked
-                                && v["source"]
-                                    .as_str()
-                                    .is_some_and(|s| s.ends_with("/guide.md"))
-                        })
-            })
-        };
-        wait_for!(|a: &Workbench, cx: &App| a.groups.len() == 2
-            && loaded(a, false, 0, ">Guide</h1>")
-            && palette(a, cx, "markdown.showSource"));
-        draw(cx, "markdown-side-preview");
-        view.downgrade()
-            .update_in(cx, |a, w, cx| {
-                assert!(a.extensions.is_empty());
-                let buttons = a.editor_title_actions(600., 3, cx);
-                let lock = buttons
-                    .iter()
-                    .find(|b| b.tooltip.contains("Locking"))
-                    .unwrap();
-                a.run_editor_title(&lock.command, w, cx);
-            })
-            .unwrap();
-        wait_for!(|a: &Workbench, _: &App| loaded(a, true, 0, ">Guide</h1>"));
-        view.downgrade()
-            .update_in(cx, |a, w, cx| {
-                let buttons = a.editor_title_actions(600., 3, cx);
-                let show = buttons
-                    .iter()
-                    .find(|b| b.tooltip.contains("Show Source"))
-                    .unwrap();
-                a.run_editor_title(&show.command, w, cx);
-            })
-            .unwrap();
-        wait_for!(
-            |a: &Workbench, cx: &App| a.active_path() == Some(path.as_path())
-                && palette(a, cx, "markdown.showPreviewToSide")
-        );
-        key(cx, "x");
-        wait_for!(|a: &Workbench, _: &App| loaded(a, true, 0, ">Guidex</h1>"));
-        view.update(cx, |a, cx| {
-            let caret = Pos {
-                line: 4,
-                character: 1,
-            };
-            a.set_selection(a.active, caret, caret, cx);
-        });
-        wait_for!(|a: &Workbench, _: &App| loaded(a, true, 4, ">Guidex</h1>"));
-        assert_eq!(fs::read_to_string(&path).unwrap(), source);
-        println!(
-            "Verified live Markdown preview, title actions, editor groups, lock, source reveal and webview scroll state."
-        );
+        markdown_preview_probe::exercise(&view, cx, &root, draw, key).await;
         return;
     }
 

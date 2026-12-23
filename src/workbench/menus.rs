@@ -379,10 +379,7 @@ impl Contributions {
 
 impl Workbench {
     fn menu_panel(&self) -> Option<&str> {
-        match self.tabs.get(self.active)? {
-            Tab::Web(pane) => Some(&pane.id),
-            _ => None,
-        }
+        (self.tabs.get(self.active)?.pane()).map(|pane| pane.id.as_str())
     }
 
     pub(super) fn menu_uri(&self) -> Option<&str> {

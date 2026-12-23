@@ -3,13 +3,11 @@ const { join } = require('node:path');
 const { createHash } = require('node:crypto');
 const { open } = require('node:fs/promises');
 const { constants } = require('node:fs');
-const registerLanguage = require('../language.cjs');
-const manifest = require('./package.json');
-const extensions = manifest.contributes.languages[0].extensions.map(ext => ext.slice(1));
+const registerLanguage = require('../builtin/language.cjs');
 const config = doc => v.workspace.getConfiguration('markdown', doc);
 const markdown = doc => doc.uri.scheme === 'file' && doc.languageId === 'markdown';
 
-function snapshot(doc, method) {
+function snapshot(extensions, doc, method) {
   const cfg = config(doc);
   const level = (key, fallback) => {
     const value = cfg.get('validate.' + key);
@@ -19,7 +17,7 @@ function snapshot(doc, method) {
   const ignored = cfg.get('validate.ignoredLinks');
   const open = [];
   let budget = 4 * 1024 * 1024, truncated = false;
-  const local = ['symbols', 'selection', 'fold', 'highlights', 'preview'].includes(method);
+  const local = ['symbols', 'selection', 'fold', 'highlights', 'linkTarget'].includes(method);
   for (const other of local ? [] : v.workspace.textDocuments) {
     if (!markdown(other) || other === doc || !v.workspace.getWorkspaceFolder(other.uri)) continue;
     if (!budget || open.length >= 256) { truncated = true; break; }
@@ -34,7 +32,7 @@ function snapshot(doc, method) {
   return {
     roots, open, truncated, extensions, settings: {
       suggest: cfg.get('suggest.paths.enabled', true),
-      extensionStyle: cfg.get('suggest.paths.markdownFileExtensionStyle', 'auto'),
+      extensionStyle: cfg.get('preferredMdPathExtensionStyle', 'auto'),
       headerSuggestions: cfg.get('suggest.paths.includeWorkspaceHeaderCompletions', 'onDoubleHash'),
       validation: {
         validateReferences: level('referenceLinks.enabled', 'warning'),
@@ -63,15 +61,17 @@ async function matchesDisk(uri, change) {
   finally { await handle?.close(); }
 }
 
-exports.activate = context => {
+exports.registerFeatures = context => {
+  const extensions = context.extension.packageJSON.contributes.languages[0].extensions.map(ext => ext.slice(1));
   const { selector, query, range, position, edit } = registerLanguage(v, context, {
-    languages: ['markdown'], triggers: ['#', '(', '/', '['], snapshot,
-    workerPath: join(__dirname, 'service.mjs'), colors: false,
+    languages: ['markdown'], triggers: ['#', '(', '/', '['],
+    snapshot: (doc, method) => snapshot(extensions, doc, method),
+    // This file is part of the bundle in dist/markdown.
+    workerPath: join(__dirname, '../../builtin/markdown/service.mjs'), colors: false,
     validate: doc => config(doc).get('validate.enabled', false),
     watch: { glob: '**/*', matches: () => true },
   });
 
-  require('./panels.cjs')(v, context, query);
   const location = item => new v.Location(v.Uri.parse(item.uri), range(item.range));
   async function locations(method, doc, pos, token, includeDeclaration) {
     const items = await query(doc, method, { position: position(pos), includeDeclaration }, token);
@@ -150,4 +150,5 @@ exports.activate = context => {
       },
     }, { providedCodeActionKinds: [v.CodeActionKind.QuickFix, v.CodeActionKind.Refactor] }),
   );
+  return query;
 };

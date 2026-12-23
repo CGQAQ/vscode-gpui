@@ -70,10 +70,12 @@ export function createGrammars(extensions) {
     return w;
   }
 
-  // Lines of `longest` or more characters stay plain.
-  async function tokenize(language, text, token = CancellationToken.None, longest = usualLine) {
+  // Lines of `longest` or more characters stay plain. With `scopes`, for a
+  // page that has colors of its own, the rows have the scopes of each token
+  // and don't depend on the theme.
+  async function tokenize(language, text, token = CancellationToken.None, longest = usualLine, scopes = false) {
     const active = theme;
-    const grammar = languages.get(language) ?? (active.length && builtins.has(language)
+    const grammar = languages.get(language) ?? ((active.length || scopes) && builtins.has(language)
       ? { scope: builtins.get(language), builtin: true } : undefined);
     if (!grammar || !text || text.length > 2 * 1024 * 1024 ||
         Buffer.byteLength(text) > 2 * 1024 * 1024 || jobs.size > 12) return;
@@ -95,7 +97,7 @@ export function createGrammars(extensions) {
           w.once('message', listener);
           stopped = () => resolve();
           w.once('exit', stopped);
-          w.postMessage({ ...grammar, text, longest: longest > 0 ? longest : usualLine });
+          w.postMessage({ ...grammar, text, scopes, longest: longest > 0 ? longest : usualLine });
         });
       } finally {
         clearTimeout(timer);

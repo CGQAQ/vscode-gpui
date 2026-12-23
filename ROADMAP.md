@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.423.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.424.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -36,7 +36,7 @@ The protocol totals above say what an extension can call. They don't cover every
 <!-- parity:start -->
 | Code OSS 1.150.0 | Known by name | Missing |
 | --- | ---: | ---: |
-| Commands | 1045/1587 (65.8%) | 542 |
+| Commands | 1049/1587 (66.1%) | 538 |
 | Settings | 627/905 (69.3%) | 278 |
 <!-- parity:end -->
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.424** · [The Markdown preview of VS Code](docs/markdown.md), which scrolls together with the editor and can be searched.
 - [x] **0.423** · [JavaScript and TypeScript use VS Code's own extension](docs/typescript.md), with all of its settings.
 - [x] **0.422** · [Commit in Git as in VS Code](docs/commits.md), with staging by folder, group and selected lines.
 - [x] **0.421** · [See what a refactoring will change](docs/refactoring.md) before any file changes.

@@ -168,6 +168,7 @@ impl Workbench {
             || id == new_file::CREATE
             || tree_find::handles(id)
             || finder::is_local(id)
+            || webviews::handles(id)
             || (id == finder::GO_TO && self.active_finder(cx).is_none())
             || lookalikes::handles(id)
             || list_commands::handles(id)

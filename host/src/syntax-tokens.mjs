@@ -97,6 +97,12 @@ export function createSyntaxTokens({ request, languages, extensions = [], model,
   }
 
   return {
+    async scopes(name, source) {
+      if (typeof name === 'string' && name && name.length <= 64 && validSource(source)) {
+        return grammars.tokenize(resolve(name), source, undefined, undefined, true);
+      }
+    },
+
     async $computeFullSyntaxHighlighting(source, languageId) {
       if (typeof source !== 'string') return unstyled(0);
       if (!validSource(source)) return unstyled(source.length);

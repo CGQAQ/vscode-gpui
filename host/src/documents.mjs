@@ -285,6 +285,14 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   const documentColors = createDocumentColors({ ...context, configuration });
   const grammars = createGrammars(extensions);
   const semanticTokens = createSemanticTokens({ ...context, configuration, grammars });
+  const { scopes: syntaxScopes, ...syntaxTokens } = createSyntaxTokens({
+    request, languages, extensions, grammars, configuration,
+    model(uri) {
+      if (uri.scheme !== 'file') return virtual.get(uri.toString()) ?? cellDocument?.(uri);
+      if (uri.query || uri.fragment || URI.file(uri.fsPath).toString() !== uri.toString()) return;
+      return docs.get(uri.fsPath) ?? diffDocuments.get(uri.fsPath);
+    },
+  });
   const folding = createFolding(context);
   const codeLenses = createCodeLenses({ ...context, configuration, execute });
   const inlayHints = createInlayHints({ ...context, configuration });
@@ -970,7 +978,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     save, open, completions, inline, signatures, documentSymbols, workspaceSymbols,
     documentColors,
     semanticTokens,
-    folding, codeLenses,
+    folding, codeLenses, syntaxScopes,
     selectionRanges, inlayHints, documentHighlights, documentLinks, snippetCommands, language, cancelLookup, hovers, codeActions, hierarchies, renameSuggestions, linkedEditing, api, runApi,
     cancelQueries() {
       cancelLookup();
@@ -1024,14 +1032,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
           return setLanguage(filePath(resource), languageId);
         },
         ...languageStatus.service,
-        ...createSyntaxTokens({
-          request, languages, extensions, grammars, configuration,
-          model(uri) {
-            if (uri.scheme !== 'file') return virtual.get(uri.toString()) ?? cellDocument?.(uri);
-            if (uri.query || uri.fragment || URI.file(uri.fsPath).toString() !== uri.toString()) return;
-            return docs.get(uri.fsPath) ?? diffDocuments.get(uri.fsPath);
-          },
-        }),
+        ...syntaxTokens,
       },
       MainThreadDocuments: {
         $tryCreateDocument: options => virtual.createDraft(options),

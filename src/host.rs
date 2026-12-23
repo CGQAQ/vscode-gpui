@@ -1717,6 +1717,9 @@ pub enum Event {
         icon_id: Option<String>,
         icon: Option<char>,
         root: Option<usize>,
+        /// The pictures come with the app.
+        #[serde(default)]
+        builtin: bool,
         light: Option<String>,
         dark: Option<String>,
     },
@@ -1747,6 +1750,8 @@ pub enum Event {
         html: String,
         enable_scripts: bool,
         roots: Vec<PathBuf>,
+        #[serde(default)]
+        find: bool,
     },
     PostMessage {
         id: String,
@@ -1757,6 +1762,9 @@ pub enum Event {
     OpenExternal {
         request_id: u64,
         url: String,
+        /// The user clicked a link to this address.
+        #[serde(default)]
+        clicked: bool,
     },
     Window(WindowRequest),
     Dispose {
@@ -2091,6 +2099,8 @@ pub struct Host {
     pub sender: queue::Sender,
     launch_roots: Vec<PathBuf>,
     pub extension_roots: Vec<PathBuf>,
+    /// Where the extensions are that come with the app.
+    pub builtin_root: PathBuf,
     _archives: Vec<tempfile::TempDir>,
 }
 
@@ -2122,6 +2132,7 @@ impl Host {
             host.is_file(),
             "Build the extension host with npm ci --prefix host && npm run build --prefix host"
         );
+        let builtin_root = host.parent().unwrap().to_owned();
         let bundled_node = dir.join(format!("node{}", env::consts::EXE_SUFFIX));
         let node = if bundled_node.is_file() {
             bundled_node
@@ -2333,6 +2344,7 @@ impl Host {
                 sender,
                 launch_roots: extension_roots,
                 extension_roots: vec![],
+                builtin_root,
                 _archives: archives,
             },
             events,

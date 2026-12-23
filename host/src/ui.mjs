@@ -146,12 +146,15 @@ export function createUI({ ext, request, send, flushOutput, log, logLevel, works
       ext.ExtHostWindow.$onDidChangeWindowActive(active);
     }
   }
-  async function openExternal(resource, original) {
-    if (resource.scheme !== 'https' || !resource.authority) return false;
+  // A link that the user clicked may be of more kinds than one that an
+  // extension opens. The question is the same.
+  async function openExternal(resource, original, clicked) {
+    const schemes = clicked ? ['https', 'http', 'mailto'] : ['https'];
+    if (!schemes.includes(resource.scheme) || !(resource.authority || resource.scheme === 'mailto')) return false;
     const url = original || URI.revive(resource).toString();
     const target = URL.parse(url);
-    if (target?.protocol !== 'https:' || target.username || target.password) return false;
-    return (await request({ type: 'openExternal', url })).ok;
+    if (target?.protocol !== resource.scheme + ':' || target.username || target.password) return false;
+    return (await request({ type: 'openExternal', url, clicked })).ok;
   }
   return {
     panels, openExternal, modalMessage: native.modalMessage, writeClipboard: native.writeClipboard,
@@ -164,7 +167,7 @@ export function createUI({ ext, request, send, flushOutput, log, logLevel, works
       MainThreadWindow: {
         $getInitialState: () => ({ ...state }),
         $asExternalUri: asExternalUri,
-        $openUri: openExternal,
+        $openUri: (resource, original) => openExternal(resource, original),
       },
       MainThreadUrls: {
         $registerUriHandler(handle, extensionId) { handlers.set(handle, extensionId.value.toLowerCase()); },

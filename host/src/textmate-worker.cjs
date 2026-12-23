@@ -99,6 +99,22 @@ function differs(a, b) {
   return a.length !== b.length || a.some((s, i) => s !== b[i]);
 }
 
+async function scopeRows({ scope, text }) {
+  const grammar = await registry.loadGrammar(scope);
+  if (!grammar) return;
+  const rows = [], lines = text.split(/\r\n?|\n/);
+  if (lines.length > 50_000) return;
+  let state = tm.INITIAL, count = 0;
+  for (const line of lines) {
+    if (line.length > 32_768) return;
+    const result = grammar.tokenizeLine(line, state, 200);
+    if (result.stoppedEarly || (count += result.tokens.length) > 50_000) return;
+    state = result.ruleStack;
+    rows.push(result.tokens.map(token => [Math.min(line.length, token.endIndex), token.scopes]));
+  }
+  return rows;
+}
+
 async function tokenize({ scope, text, overlay, builtin, longest }) {
   if (builtin && !palette) return;
   const grammar = await registry.loadGrammar(scope);
@@ -165,6 +181,6 @@ async function tokenize({ scope, text, overlay, builtin, longest }) {
 }
 
 parentPort.on('message', async message => {
-  try { parentPort.postMessage(await tokenize(message)); }
+  try { parentPort.postMessage(await (message.scopes ? scopeRows : tokenize)(message)); }
   catch { parentPort.postMessage(undefined); }
 });

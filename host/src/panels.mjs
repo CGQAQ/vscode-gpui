@@ -45,6 +45,12 @@ export function createPanels({ ext, send, workspace, extensions = [], provided =
   // Match the compact active extension indices used by collectIcons().
   const roots = new Map(extensions.filter(e => !e.isBuiltin).map((e, root) =>
     [e.identifier.value.toLowerCase(), { root, path: e.extensionLocation.fsPath }]));
+  // Extensions that come with the app aren't in that list. Their pictures
+  // are named from the folder that has all of them.
+  const bundled = import.meta.dirname;
+  for (const { isBuiltin, identifier, extensionLocation: { fsPath: path } } of extensions) {
+    if (isBuiltin && isWithin(bundled, path)) roots.set(identifier.value.toLowerCase(), { builtin: relative(bundled, path), path });
+  }
   const providers = new Map();
   const serializers = new Map();
   const waiting = new Map();
@@ -66,7 +72,10 @@ export function createPanels({ ext, send, workspace, extensions = [], provided =
       if (owner) {
         try {
           const [light, dark] = await Promise.all([iconFile(owner.path, value.light), iconFile(owner.path, value.dark)]);
-          if (light && dark) fields = { root: owner.root, light, dark };
+          if (light && dark) {
+            const inside = file => [...owner.builtin.split(sep), file].join('/');
+            fields = owner.builtin ? { builtin: true, light: inside(light), dark: inside(dark) } : { root: owner.root, light, dark };
+          }
         } catch { /* Invalid or missing artwork restores the default icon. */ }
       }
     }
@@ -103,6 +112,7 @@ export function createPanels({ ext, send, workspace, extensions = [], provided =
       ...panel.placement,
       html, enableScripts: options.enableScripts === true,
       roots: (options.localResourceRoots || []).filter(isLocalResource).map(filePath),
+      find: panel.find || undefined,
     });
     panel.placement = undefined;
     panel.published = true;
@@ -151,16 +161,16 @@ export function createPanels({ ext, send, workspace, extensions = [], provided =
     }
   }
 
-  async function deserialize({ id: from, viewType, owner, title, state, column, active }) {
+  async function deserialize({ id: from, viewType, owner, title, state, column, active, find }) {
     const id = randomUUID();
     // Never recover markup, file access or script privileges from disk.
     // The current serializer supplies its own webview.options and HTML.
-    const panel = { owner, viewType, title, restoredFrom: from, options: {},
+    const panel = { owner, viewType, title, restoredFrom: from, options: {}, find: find === true,
       placement: { column, background: !active } };
     panels.set(id, panel);
     try {
       await ext.ExtHostWebviewPanels.$deserializeWebviewPanel(id, viewType, {
-        title, owner, state, active, webviewOptions: {}, panelOptions: {},
+        title, owner, state, active, webviewOptions: {}, panelOptions: { enableFindWidget: find === true },
       }, column + 1);
       if (panels.get(id) !== panel) return;
       if (!panel.published) update(id, {}, true);
@@ -241,11 +251,23 @@ export function createPanels({ ext, send, workspace, extensions = [], provided =
   }
 
   return {
-    showView, create, dispose, reveal, restore, focused: () => focused, registered: viewId => providers.has(viewId),
+    showView, create, dispose, reveal,
+    /** A page may name any address. Only links that a click may follow are returned. */
+    link(id, href) {
+      const { options } = panels.get(id) ?? {};
+      if (!options || typeof href !== 'string') return;
+      const uri = URI.parse(href);
+      const commands = options.enableCommandUris;
+      const allowed = uri.scheme === 'command'
+        ? commands === true || (Array.isArray(commands) && commands.includes(uri.path))
+        : ['http', 'https', 'mailto'].includes(uri.scheme);
+      return allowed ? uri : undefined;
+    },
+    restore, focused: () => focused, registered: viewId => providers.has(viewId),
     isViewFocused: () => !!panels.get(focused)?.viewId,
     activeEditor() {
       const panel = panels.get(focused);
-      if (panel && !panel.viewId && !panel.custom) return { id: focused, viewType: panel.viewType };
+      if (panel && !panel.viewId) return { id: focused, viewType: panel.viewType, path: panel.custom?.path };
     },
     events: {
       panelFocus,
@@ -258,8 +280,9 @@ export function createPanels({ ext, send, workspace, extensions = [], provided =
     },
     services: {
       MainThreadWebviewPanels: {
-        $createWebviewPanel(extension, id, viewType, { title, webviewOptions }, showOptions) {
-          create(id, { owner: extension.id.value.toLowerCase(), title, viewType, options: webviewOptions, placement: placement(showOptions) });
+        $createWebviewPanel(extension, id, viewType, { title, webviewOptions, panelOptions }, showOptions) {
+          create(id, { owner: extension.id.value.toLowerCase(), title, viewType, options: webviewOptions,
+            find: panelOptions?.enableFindWidget === true, placement: placement(showOptions) });
         },
         $disposeWebview(id) {
           // A binary provider owns its model. Keep it available until the

@@ -105,6 +105,8 @@ pub(super) struct WebviewDraft {
     title: String,
     column: usize,
     active: bool,
+    #[serde(default)]
+    find: bool,
     pub state: Option<SharedString>,
 }
 
@@ -492,6 +494,7 @@ impl Workbench {
                 title: view.title.clone(),
                 column: self.groups.group_of(ix).unwrap_or_default(),
                 active: self.active == ix,
+                find: view.searchable,
                 state: view.panel.state(),
             })
         });
@@ -1844,6 +1847,7 @@ mod tests {
                 title: "Panel".into(),
                 column: 1,
                 active: false,
+                find: true,
                 state: Some("null".into()),
             }],
             panes: vec![vec![draft(None)], vec![]],

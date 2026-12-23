@@ -129,6 +129,12 @@ fn list_keys(os: OperatingSystem) -> impl Iterator<Item = (&'static str, &'stati
         .chain(empty_hint::KEYS)
         .chain(crumbs::keys(os))
         .chain(crate::workbench::tasks::KEYS)
+        .chain(
+            crate::workbench::webviews::keys(os)
+                .into_iter()
+                .take(4)
+                .map(|(id, key, _)| (id, key)),
+        )
 }
 
 pub(super) fn key_text(strokes: &[KeybindingKeystroke], os: OperatingSystem) -> String {

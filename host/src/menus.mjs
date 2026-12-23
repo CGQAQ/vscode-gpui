@@ -28,6 +28,7 @@ function parseGroup(value) {
 
 // VS Code scopes the editor title context menu to the clicked tab. In its
 // terminology "not preview" means kept and "pinned" means sticky.
+const fileEditor = 'workbench.editors.files.textFileEditor', textEditor = 'workbench.editors.textResourceEditor';
 function tabKeys(tab, resource) {
   const text = ['text', 'virtual', 'diff'].includes(tab.kind);
   const diff = tab.kind === 'diff';
@@ -45,7 +46,8 @@ function tabKeys(tab, resource) {
     multipleEditorGroups: tab.groupCount > 1, multipleEditorsSelectedInGroup: false,
     editorIsOpen: true, editorHasSelection: tab.hasSelection === true,
     editorHasMultipleSelections: tab.multipleSelections === true, editorLangId: tab.languageId,
-    activeEditor: diff ? 'workbench.editors.textDiffEditor' : text ? 'workbench.editors.textResourceEditor' : tab.viewType,
+    activeEditor: diff ? 'workbench.editors.textDiffEditor' : tab.kind === 'text' ? fileEditor : text ? textEditor
+      : ['webview', 'custom'].includes(tab.kind) ? 'WebviewEditor' : tab.viewType,
     isInDiffEditor: diff, textCompareEditorActive: diff, textCompareEditorVisible: diff,
   };
 }
@@ -110,7 +112,7 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
     const panel = book ? undefined : activePanel();
     const doc = book || panel ? undefined : activeDocument();
     return {
-      panel: panel?.id, webviewId: panel?.viewType,
+      panel: panel?.id, webviewId: panel?.viewType, custom: panel?.path, customLanguage: panel?.languageId,
       file: doc?.path, editorLanguage: doc?.languageId, diffUri: book || panel ? undefined : activeDiff()?.modified,
       virtualUri: doc?.uri?.toString(), writable: doc?.readonly ? false : doc?.writable, notebook: notebookKey(book),
     };
@@ -126,10 +128,10 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
     const diff = diffUri ? URI.parse(diffUri, true) : undefined;
     const provider = book?.uri ?? diff ?? (virtualUri ? URI.parse(virtualUri, true) : undefined);
     const editorPath = book?.uri.fsPath ?? provider?.path ?? file;
-    const activePath = explorer?.path ?? editorPath;
+    const activePath = explorer?.path ?? editorPath ?? state.custom;
     const resource = scope?.resource ?? (tab ? tabResource(tab) : !explorer && provider ? provider : activePath && URI.file(activePath));
     const path = tab || scope?.resource ? resource?.fsPath : activePath;
-    const language = tab ? tab.languageId : explorer ? explorer.languageId : editorLanguage;
+    const language = tab ? tab.languageId : explorer ? explorer.languageId : editorLanguage ?? state.customLanguage;
     const folder = resource?.scheme === 'file' && configuration.folders.length
       ? containingFolder(init.workspace.folders, resource.fsPath) : undefined;
     const folderSettings = folder && configuration.folders[folder.index][1];
@@ -154,7 +156,8 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
         resourceExtname: path && extname(path), resourceDirname: path && dirname(path),
         resource: resource?.toString(), isFileSystemResource: resource?.scheme === 'file',
         webviewId: state.webviewId,
-        activeEditor: state.panel ? 'workbench.editors.webviewInput' : diff ? 'workbench.editors.textDiffEditor' : editorPath && 'workbench.editors.textResourceEditor',
+        activeWebviewPanelId: state.custom ? '' : state.webviewId ?? '', activeCustomEditorId: state.custom ? state.webviewId : '',
+        activeEditor: state.panel ? 'WebviewEditor' : diff ? 'workbench.editors.textDiffEditor' : provider ? textEditor : editorPath && fileEditor,
         activeEditorIsDirty: dirty, activeEditorIsReadonly: readonly, activeEditorIsUntitled: provider?.scheme === 'untitled',
         editorIsOpen: !!(state.panel || diff || editorPath),
         explorerViewletFocus: !!explorer, filesExplorerFocus: !!explorer,
@@ -300,7 +303,7 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
       }
     } else notebook = undefined;
     send({
-      type: 'menus', notebook, panel: state.panel, tab: menus.has('editor/title/context'), openEditors: menus.has('openEditors/context'), explorer: menus.has('explorer/context'), path: provider ? undefined : path, virtualUri,
+      type: 'menus', notebook, panel: state.panel, tab: menus.has('editor/title/context'), openEditors: menus.has('openEditors/context'), explorer: menus.has('explorer/context'), path: provider || state.custom ? undefined : path, virtualUri,
       diffUri, palette, editor: build('editor/context'), title: currentTitle, create: build('file/newFile'),
       bindings: bindings.map(({ id, key, args, when, owner }) => ({
         id, key, args, owner, when: typeof when === 'string' ? when : undefined,
@@ -362,7 +365,7 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
       if (changed(state) || state.panel !== (panel ?? undefined)) return;
       if (state.panel) {
         if (resource || resourceUri || !enabledCommand(currentTitle, command, mask)) return;
-        return [undefined, { groupId }];
+        return [state.custom && URI.file(state.custom), { groupId }];
       }
       const { file, diffUri, virtualUri } = state;
       const uri = diffUri ?? virtualUri;

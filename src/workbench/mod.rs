@@ -169,6 +169,7 @@ mod view;
 mod view_locations;
 mod virtual_editor;
 mod wait;
+pub(crate) mod webviews;
 pub(crate) mod windows;
 mod word_wrap;
 
@@ -2945,6 +2946,10 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (finder::NEXT_SELECTION, "Find Next Selection", ""),
     (finder::PREVIOUS_SELECTION, "Find Previous Selection", ""),
     (finder::CLOSE, "Close Find Widget", ""),
+    (webviews::FIND, "Show Find", ""),
+    (webviews::CLOSE, "Stop Find", ""),
+    (webviews::NEXT, "Find Next in the Page", ""),
+    (webviews::PREVIOUS, "Find Previous in the Page", ""),
     (finder::CASE, "Toggle Find Case Sensitive", ""),
     (finder::WORD, "Toggle Find Whole Word", ""),
     (finder::REGEX, "Toggle Find Regex", ""),
@@ -4655,6 +4660,8 @@ struct WebPane {
     scripts: bool,
     roots: Vec<PathBuf>,
     html: String,
+    searchable: bool,
+    find: Option<webviews::Find>,
 }
 enum Tab {
     Terminal(terminals::editor::Page),
@@ -5439,6 +5446,7 @@ impl Workbench {
                     cx.propagate();
                 }
             }
+            id if webviews::handles(id) => self.page_find(id, window, cx),
             id if editor_commands::handles(id) => {
                 self.editor_command(id, &Value::Null, false, window, cx);
             }

@@ -18,9 +18,15 @@ use wry::{
 #[cfg(target_os = "macos")]
 use {std::ptr::NonNull, wry::WebViewExtMacOS};
 
+#[allow(dead_code)] // The standalone example has no find widget.
+#[path = "find.rs"]
+mod find;
+pub use find::Search;
+
 const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
 const MAX_BUFFER_BYTES: usize = 32 * 1024 * 1024;
 const MAX_BUFFERS: usize = 1024;
+const MAX_EVENT_BYTES: usize = 256 * 1024;
 // WebView2 navigates and reports IPC from the HTTPS URL. Wry translates
 // intercepted requests back to the custom scheme before calling our handler.
 const RESOURCE_ORIGIN: &str = "vscode-resource://local";
@@ -60,6 +66,7 @@ pub struct Panel {
     _profile: async_channel::Sender<()>,
     page: Rc<RefCell<Page>>,
     scripts: bool,
+    finder: find::Finder,
     _theme: gpui::Subscription,
 }
 
@@ -88,6 +95,7 @@ pub(super) fn mount(browser: &Rc<WebView>, window: &mut Window, cx: &mut App) ->
 #[derive(Default)]
 struct Page {
     activity: Option<async_channel::Sender<()>>,
+    events: Option<async_channel::Sender<PageEvent>>,
     state: Option<gpui::SharedString>,
     roots: Arc<[PathBuf]>,
     revision: u64,
@@ -106,6 +114,14 @@ impl Page {
     fn message(&self, body: &str) -> Option<Envelope> {
         let envelope = serde_json::from_str::<Envelope>(body).ok()?;
         (envelope.url == self.url && valid_buffers(&envelope.buffers)).then_some(envelope)
+    }
+
+    // A page can write anything here, so the host checks where a link leads.
+    fn event(&self, payload: &str) -> Option<PageEvent> {
+        let (url, json) = payload.split_once('\n')?;
+        (url == self.url && json.len() <= MAX_EVENT_BYTES)
+            .then(|| serde_json::from_str(json).ok())
+            .flatten()
     }
 
     fn set_state(&mut self, payload: &str) {
@@ -174,6 +190,11 @@ impl Panel {
     #[allow(dead_code)] // Standalone webview example.
     pub fn set_activity_sender(&self, sender: async_channel::Sender<()>) {
         self.page.borrow_mut().activity = Some(sender);
+    }
+
+    #[allow(dead_code)] // Standalone webview example.
+    pub fn set_event_sender(&self, sender: async_channel::Sender<PageEvent>) {
+        self.page.borrow_mut().events = Some(sender);
     }
 
     #[allow(dead_code)] // Only the workbench checkpoints open panels.
@@ -278,6 +299,15 @@ impl Panel {
                             page.borrow_mut().set_state(payload);
                             return;
                         }
+                        if let Some(payload) = request.body().strip_prefix("page:") {
+                            let page = page.borrow();
+                            if let Some(event) = page.event(payload)
+                                && let Some(tx) = &page.events
+                            {
+                                let _ = tx.try_send(event);
+                            }
+                            return;
+                        }
                         // Wry reports the WKWebView's current URL, even if an
                         // earlier navigation just finished. Wait for the actual
                         // document to echo its revision-specific URL at load.
@@ -342,6 +372,7 @@ impl Panel {
             browser,
             page,
             scripts: enable_scripts,
+            finder: Default::default(),
         };
         panel.set_html(html)?;
         Ok(panel)
@@ -378,6 +409,13 @@ impl Panel {
         self.native.reserve_history();
     }
 
+    /// Which keys of find the page gives away.
+    #[cfg(windows)]
+    #[allow(dead_code)]
+    pub fn reserve_find(&self, open: bool) {
+        self.native.reserve_find(open);
+    }
+
     #[cfg(windows)]
     #[allow(dead_code)]
     pub fn exclude_overlay(&self, bounds: gpui::Bounds<gpui::Pixels>) {
@@ -405,6 +443,33 @@ impl Panel {
             f("null".to_owned());
         }
         Ok(())
+    }
+
+    /// Real clicks and pictures for a smoke test. The answer is JSON.
+    #[cfg(all(windows, feature = "smoke"))]
+    #[allow(dead_code)]
+    pub fn devtools(
+        &self,
+        method: &str,
+        params: &Value,
+    ) -> Result<async_channel::Receiver<String>> {
+        use ::windows::core::HSTRING;
+        use webview2_com::CallDevToolsProtocolMethodCompletedHandler;
+        use wry::WebViewExtWindows;
+        let (tx, rx) = async_channel::bounded(1);
+        let done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(
+            move |status, reply: String| {
+                let _ = tx.try_send(status.map_or_else(|error| error.to_string(), |()| reply));
+                Ok(())
+            },
+        ));
+        // SAFETY: the view is live on the UI thread and owns its handler.
+        unsafe {
+            let view = self.browser.controller().CoreWebView2()?;
+            let params = HSTRING::from(params.to_string());
+            view.CallDevToolsProtocolMethod(&HSTRING::from(method), &params, &done)?;
+        }
+        Ok(rx)
     }
 
     pub fn set_html(&mut self, html: &str) -> Result<()> {

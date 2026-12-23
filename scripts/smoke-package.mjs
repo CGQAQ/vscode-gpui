@@ -260,9 +260,9 @@ async function checkBuiltIn(languageId, filename, text, expected, triggerCharact
         completed = true;
         if (languageId === 'markdown') send({ type: 'command', id: 'markdown.showPreviewToSide', args: [] });
         else service.stdin.end();
-      } else if (msg.type === 'panel' && msg.html.includes('data-preview=')) {
+      } else if (msg.type === 'panel' && msg.html.includes('data-settings=')) {
         assert.equal(msg.viewType, 'markdown.preview');
-        assert.equal(msg.serializer, 'gpui.markdown-language-features');
+        assert.equal(msg.serializer, 'vscode.markdown-language-features');
         assert.ok(msg.html.includes('[home]('));
         previewed = true;
         service.stdin.end();

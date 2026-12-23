@@ -363,4 +363,6 @@ export const nativeCommands = new Set([
   'git.commitAllSignedNoVerify', 'git.commitAllAmendNoVerify', 'git.undoCommit', 'git.restoreCommitTemplate',
   'git.diff.stageHunk', 'git.diff.stageSelection', 'git.stageChange', 'git.unstageChange', 'git.revertChange',
   'git.stageSelectedRanges', 'git.unstageSelectedRanges', 'git.revertSelectedRanges',
+  'editor.action.webvieweditor.showFind', 'editor.action.webvieweditor.hideFind',
+  'editor.action.webvieweditor.findNext', 'editor.action.webvieweditor.findPrevious',
 ]);

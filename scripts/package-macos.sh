@@ -73,6 +73,7 @@ codesign --force --sign - --timestamp=none "$app"
 codesign --verify --deep --strict "$app"
 "$macos/node" --check "$host/dist/host.mjs"
 "$macos/node" --check "$host/dist/emmet/extension.cjs"
+"$macos/node" --check "$host/dist/markdown/extension.cjs"
 for source in "$host"/builtin/{language.cjs,worker.mjs,*/*.cjs,*/*.mjs}; do
     "$macos/node" --check "$source"
 done

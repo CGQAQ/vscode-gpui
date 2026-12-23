@@ -14,6 +14,33 @@
         window.addEventListener(name, active, { capture: true, passive: true });
     }
     window.addEventListener("load", () => window.ipc.postMessage(documentURL), { once: true });
+
+    // As in Code - OSS: a link within the page scrolls to its place, and the
+    // workbench decides about all others. The page itself never leaves.
+    const links = event => event.composedPath().filter(node => node.tagName?.toLowerCase() === "a" && node.href);
+    window.addEventListener("click", event => {
+        const [link] = event.isTrusted ? links(event) : [];
+        if (!link) return;
+        const written = link.getAttribute("href");
+        const base = document.querySelector("base");
+        if (written === "#") {
+            window.scrollTo(0, 0);
+        } else if (link.hash && (written === link.hash || (base && link.href === base.href + link.hash))) {
+            const id = link.hash.slice(1);
+            let name = id;
+            try { name = decodeURIComponent(id); } catch { /* It stays as it is written. */ }
+            const place = document.getElementById(id) ?? document.getElementById(name);
+            if (place) place.scrollIntoView();
+            else if (name.toLowerCase() === "top") window.scrollTo(0, 0);
+        } else {
+            const href = link.href.baseVal || link.href;
+            window.ipc.postMessage("page:" + documentURL + "\n" + JSON.stringify({ type: "link", href }));
+        }
+        event.preventDefault();
+    });
+    window.addEventListener("auxclick", event => {
+        if (event.button === 1 && links(event).length) event.preventDefault();
+    });
     const key = "vscode.webview.state";
     let acquired = false;
     let state;

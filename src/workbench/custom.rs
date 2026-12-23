@@ -73,13 +73,13 @@ impl Tab {
 }
 
 impl CustomEditor {
-    pub(super) fn view(&self, cx: &mut Context<Workbench>) -> Div {
+    pub(super) fn view(&self, page: Div, cx: &mut Context<Workbench>) -> Div {
         let surface = div()
             .flex_1()
             .min_h_0()
             .size_full()
             .key_context("CustomEditor")
-            .child(self.pane.panel.element());
+            .child(page);
         if let Some(doc) = &self.document {
             // Keep the editor's GPUI dispatch node mounted. Replaying its actual
             // history preserves a single undo stack across Reopen Editor With.
@@ -180,6 +180,13 @@ impl Workbench {
                     || (custom.binary && self.tabs[i].dirty())
             })
         {
+            if ix.is_some_and(|ix| self.sibling_view(ix).is_some()) {
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                let text = format!(
+                    "{name} is open in more than one group. Close the other editors to change how it opens."
+                );
+                self.message("warn", text, cx);
+            }
             self.send(json!({"type":"dispose","id":pane.id}));
             return;
         }

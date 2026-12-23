@@ -274,6 +274,9 @@ fn main() -> Result<()> {
                     bind(key, id, Some(context), cx);
                 }
             }
+            for (id, key, context) in workbench::webviews::keys(os) {
+                bind(key, id, Some(context), cx);
+            }
             for (id, key) in workbench::quick_diff::KEYS {
                 let key = if os == gpui::OperatingSystem::Mac {
                     key.to_owned()

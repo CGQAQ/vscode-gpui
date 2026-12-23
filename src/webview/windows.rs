@@ -108,6 +108,8 @@ struct Surface {
     focused: Cell<bool>,
     history: Cell<bool>,
     navigation: Cell<bool>,
+    // Whether the page can be searched, and whether its find widget shows.
+    find: Cell<Option<bool>>,
     overlays: RefCell<Option<Vec<Bounds<Pixels>>>>,
     mounted: RefCell<Weak<Mounted>>,
 }
@@ -285,6 +287,7 @@ impl Child {
             focused: Cell::new(false),
             history: Cell::new(false),
             navigation: Cell::new(false),
+            find: Cell::new(None),
             overlays: RefCell::default(),
             mounted: RefCell::default(),
         });
@@ -344,8 +347,9 @@ impl Child {
                             ..Default::default()
                         };
                         let key = VIRTUAL_KEY(key as u16);
-                        if let Some(key) =
-                            shortcut(key, modifiers, target.history.get()).or_else(|| {
+                        if let Some(key) = shortcut(key, modifiers, target.history.get())
+                            .or_else(|| find_shortcut(key, modifiers, target.find.get()))
+                            .or_else(|| {
                                 target
                                     .navigation
                                     .get()
@@ -404,6 +408,10 @@ impl Child {
         self.surface.navigation.set(true);
     }
 
+    pub fn reserve_find(&self, open: bool) {
+        self.surface.find.set(Some(open));
+    }
+
     pub fn exclude_overlay(&self, bounds: Bounds<Pixels>) {
         if let Some(overlays) = self.surface.overlays.borrow_mut().as_mut() {
             overlays.push(bounds);
@@ -438,6 +446,20 @@ fn browser_shortcut(key: VIRTUAL_KEY, modifiers: Modifiers) -> Option<Keystroke>
         (true, false, false, VK_R) => "r",
         (false, true, false, VK_LEFT) => "left",
         (false, true, false, VK_RIGHT) => "right",
+        _ => return None,
+    };
+    Some(Keystroke {
+        key: key.into(),
+        modifiers,
+        key_char: None,
+    })
+}
+
+fn find_shortcut(key: VIRTUAL_KEY, modifiers: Modifiers, open: Option<bool>) -> Option<Keystroke> {
+    let open = open?;
+    let key = match key {
+        VK_F if modifiers == Modifiers::control() => "f",
+        VK_ESCAPE if open && !modifiers.modified() => "escape",
         _ => return None,
     };
     Some(Keystroke {
@@ -523,6 +545,18 @@ mod tests {
         for key in [VK_P, VK_S, VK_TAB, VK_W, VK_DELETE] {
             assert!(shortcut(key, Modifiers::default(), true).is_none());
         }
+    }
+
+    #[test]
+    fn a_page_gives_the_keys_of_find_away_while_they_do_something() {
+        let find = |key, held, open| find_shortcut(key, held, open).map(|key| key.key);
+        let ctrl = Modifiers::control();
+        assert_eq!(find(VK_F, ctrl, None), None);
+        assert_eq!(find(VK_F, ctrl, Some(false)).as_deref(), Some("f"));
+        assert_eq!(find(VK_ESCAPE, Modifiers::default(), Some(false)), None);
+        let open = find(VK_ESCAPE, Modifiers::default(), Some(true));
+        assert_eq!(open.as_deref(), Some("escape"));
+        assert_eq!(find(VK_RETURN, Modifiers::default(), Some(true)), None);
     }
 
     #[test]

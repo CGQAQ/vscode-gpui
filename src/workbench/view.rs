@@ -69,6 +69,7 @@ mod tree_actions;
 mod tree_drag;
 mod unopened_view;
 pub(super) mod viewport;
+mod webview_find;
 #[cfg(feature = "smoke")]
 pub(super) use search::Link as SearchLink;
 
@@ -1449,7 +1450,7 @@ impl Workbench {
             Tab::Unopened(page) => area.child(self.unopened_view(page, cx)),
             Tab::Custom(editor) => {
                 let Some(nav) = editor.navigation.as_ref() else {
-                    return area.child(editor.view(cx));
+                    return area.child(editor.view(self.web_page(&editor.pane, cx), cx));
                 };
                 let panel = editor.pane.id.clone();
                 let mut crumbs = row()
@@ -1489,8 +1490,9 @@ impl Workbench {
                         .children(item.glyph().map(|svg| icon(svg, 14., colors.link)))
                         .child(div().truncate().child(item.name.clone()));
                 }
+                let page = self.web_page(&editor.pane, cx);
                 area.child(crumbs)
-                    .child(div().flex_1().min_h_0().child(editor.view(cx)))
+                    .child(div().flex_1().min_h_0().child(editor.view(page, cx)))
             }
             Tab::Notebook(book) => area.child(book.render(self, width, cx)),
             Tab::Terminal(page) => area
@@ -1536,13 +1538,7 @@ impl Workbench {
                             .child(page.browser.element()),
                     )
             }
-            Tab::Web(view) => area.child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .size_full()
-                    .child(view.panel.element()),
-            ),
+            Tab::Web(view) => area.child(self.web_page(view, cx)),
             Tab::Doc(_) | Tab::Linked(_) => {
                 let ix = self.groups.selected(group).unwrap();
                 if self.detached_tab(ix) {

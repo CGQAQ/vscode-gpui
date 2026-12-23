@@ -6,14 +6,15 @@ import { version as codeOSS } from '../host/code-oss.mjs';
 
 export const hostFiles = [
   'package.json', 'package-lock.json', 'dist/host.mjs',
-  'dist/emmet/extension.cjs', 'dist/emmet/package.json', 'dist/emmet/package.nls.json',
-  'dist/typescript/extension.cjs', 'dist/typescript/package.json', 'dist/typescript/package.nls.json',
+  ...['emmet', 'typescript', 'markdown'].flatMap(name =>
+    ['extension.cjs', 'package.json', 'package.nls.json'].map(file => 'dist/' + name + '/' + file)),
+  ...['index.js', 'pre.js', 'markdown.css', 'highlight.css', 'preview-dark.svg', 'preview-light.svg'].map(file =>
+    'dist/markdown/media/' + file),
   'src/text-encoding.mjs', 'src/file-languages.json', 'src/webview-uri.mjs',
   'builtin/language.cjs', 'builtin/worker.mjs',
-  ...['json', 'css', 'html', 'markdown', 'git'].flatMap(name =>
+  ...['json', 'css', 'html', 'git'].flatMap(name =>
     ['extension.cjs', 'package.json'].map(file => 'builtin/' + name + '/' + file)),
   ...['json', 'css', 'html', 'markdown'].map(name => 'builtin/' + name + '/service.mjs'),
-  'builtin/markdown/preview.mjs', 'builtin/markdown/panels.cjs',
   'builtin/css/settings.cjs', 'builtin/css/worker.mjs',
   'builtin/html/embedded.mjs', 'builtin/html/javascript.mjs', 'builtin/html/regions.mjs',
   'builtin/git/provider.cjs',

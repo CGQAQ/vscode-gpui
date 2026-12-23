@@ -221,7 +221,10 @@ builtinCommands.push(...mcp.commands);
 builtinCommands.push(...testingProfileCommands);
 const contributedCommands = builtinCommands.concat(info.flatMap(extension => extension.commands));
 const menus = createMenus({
-  activeNotebook: notebooks.activeContext, activePanel: ui.panels.activeEditor,
+  activeNotebook: notebooks.activeContext, activePanel() {
+    const panel = ui.panels.activeEditor();
+    return panel?.path ? { ...panel, languageId: docs.editorDocument(panel.path)?.languageId } : panel;
+  },
   contributedCommands, init, configuration, send, activeDocument: docs.activeDocument, activeDiff: diff.active, views, containers, welcome, viewActions,
   scmChanged: () => scm.refreshMenus(), treeChanged: () => trees.refreshMenus(),
   timelineChanged: () => timeline.refreshMenus(), toolsChanged: languageModelTools.refresh,
@@ -559,6 +562,7 @@ async function execute(id, args = [], current) {
   if (id === 'vscode.diff' || id === '_workbench.diff') return diff.show(args, current);
   if (id === '_resolveNotebookContentProvider') return notebooks.contentProviders();
   if (docs.api.has(id)) return docs.runApi(id, args);
+  if (id === '_markdown.syntaxScopes') return docs.syntaxScopes(...args);
   const view = menus.findView(id);
   if (view) return openView(view);
   const operation = menus.findViewCommand(id);
@@ -573,6 +577,10 @@ async function execute(id, args = [], current) {
   if (id === 'vscode.openWith' || id === '_workbench.openWith') {
     if (args[0]?.scheme !== 'file' && args[1] === 'default') return docs.virtual.show(args[0], args[2]);
     return custom.open({ path: filePath(args[0]), viewType: args[1], options: args[2] });
+  }
+  if (id === 'reopenActiveEditorWith') {
+    const path = custom.focused()?.path ?? docs.activeFile();
+    return path && custom.open({ path, viewType: args[0], pick: !args[0] });
   }
   if (id === 'editor.action.formatDocument') return docs.format();
   if (id === 'editor.action.formatSelection') return docs.format(undefined, true);
@@ -850,6 +858,13 @@ const events = {
     await notebooks.syncEditors(event);
   },
   showContributedView(event) { dispatch(showContributedView(event)); },
+  webviewLink({ id, href }) {
+    const uri = ui.panels.link(id, href);
+    if (!uri) return;
+    if (uri.scheme === 'mailto') return dispatch(ui.openExternal(uri, href, true));
+    const open = (link, original) => openers.open(link, original, { allowContributedOpeners: true, clicked: true });
+    dispatch(openWelcomeLink(href, execute, open));
+  },
   welcomeLink({ href }) { dispatch(openWelcomeLink(href, (id, args) => events.command({ id, args }), openers.open)); },
   treeAction(event) { dispatch(trees.act(event)); },
   panelFocus(event) {
