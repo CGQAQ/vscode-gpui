@@ -4,7 +4,10 @@ use document::LineNumbers;
 use gpui::{TextAlign, TextStyle, canvas, point};
 use gpui_kit::{
     base::input::EditorLineNumberRenderer,
-    component::{ActiveTheme, input::RopeExt},
+    component::{
+        ActiveTheme,
+        input::{self, RopeExt},
+    },
 };
 
 pub(super) const GAP: f32 = 10.;
@@ -96,7 +99,17 @@ impl Workbench {
             .gutter_style(built_in);
         let target = state.entity_id();
         let review = self.comment_gutter(state, cx);
+        let typed = state.clone();
         let content = div()
+            .capture_action(cx.listener(move |app, action: &input::Enter, window, cx| {
+                if action.secondary || !app.enter_key(&typed, window, cx) {
+                    cx.propagate();
+                } else {
+                    cx.stop_propagation();
+                }
+            }))
+            .capture_action(self.editor_key_handler::<input::IndentInline>(state, Self::tab, cx))
+            .capture_action(self.editor_key_handler::<input::Backspace>(state, Self::backspace, cx))
             .capture_any_mouse_down(cx.listener(move |app, _, _, _| {
                 app.selection_input.mouse(target);
                 // Clicking the same caret also clears the sticky column.

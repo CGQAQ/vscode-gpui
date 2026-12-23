@@ -1,6 +1,6 @@
 use super::*;
 use gpui::{WeakEntity, div, rgb};
-use gpui_kit::component::input::Editor;
+use gpui_kit::component::input::{self, Editor};
 
 pub(super) struct EditorWindow {
     owner: WeakEntity<Workbench>,
@@ -15,7 +15,23 @@ pub(super) struct EditorWindow {
     path: Option<PathBuf>,
 }
 
+type Take = fn(&mut Workbench, &Entity<EditorState>, &mut Window, &mut Context<Workbench>) -> bool;
+
 impl EditorWindow {
+    /// This window owns the input. The typing rules are the owner's.
+    fn take_key(&self, take: Take, w: &mut Window, cx: &mut Context<Self>) {
+        let taken = self.input.as_ref().is_some_and(|input| {
+            self.owner
+                .update(cx, |app, cx| take(app, input, w, cx))
+                .unwrap_or(false)
+        });
+        if taken {
+            cx.stop_propagation();
+        } else {
+            cx.propagate();
+        }
+    }
+
     pub(super) fn new(
         owner: WeakEntity<Workbench>,
         id: u64,
@@ -283,20 +299,36 @@ impl Render for EditorWindow {
             );
         }
         root.child(bar).child(
-            div().flex_1().min_h_0().child(
-                Editor::new(input)
-                    .appearance(false)
-                    .bordered(false)
-                    .size_full()
-                    .text_color(rgb(colors.editor_text))
-                    .text_size(px(self.metrics.font))
-                    .line_height(px(self.metrics.height))
-                    .gutter_style(
-                        gpui_kit::component::input::GutterStyle::default()
-                            .with_line_number_color(rgb(colors.line_number).into())
-                            .with_active_line_number_color(rgb(colors.text).into()),
-                    ),
-            ),
+            div()
+                .flex_1()
+                .min_h_0()
+                .capture_action(cx.listener(|view, action: &input::Enter, w, cx| {
+                    if action.secondary {
+                        cx.propagate();
+                    } else {
+                        view.take_key(Workbench::enter, w, cx);
+                    }
+                }))
+                .capture_action(cx.listener(|view, _: &input::IndentInline, w, cx| {
+                    view.take_key(Workbench::tab, w, cx);
+                }))
+                .capture_action(cx.listener(|view, _: &input::Backspace, w, cx| {
+                    view.take_key(Workbench::backspace, w, cx);
+                }))
+                .child(
+                    Editor::new(input)
+                        .appearance(false)
+                        .bordered(false)
+                        .size_full()
+                        .text_color(rgb(colors.editor_text))
+                        .text_size(px(self.metrics.font))
+                        .line_height(px(self.metrics.height))
+                        .gutter_style(
+                            gpui_kit::component::input::GutterStyle::default()
+                                .with_line_number_color(rgb(colors.line_number).into())
+                                .with_active_line_number_color(rgb(colors.text).into()),
+                        ),
+                ),
         )
     }
 }

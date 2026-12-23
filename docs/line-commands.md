@@ -16,7 +16,38 @@ Use the Command Palette while editing a file. The **Selection** menu also offers
 
 **Sort Lines Ascending**, **Sort Lines Descending**, **Reverse Lines** and **Delete Duplicate Lines** operate on the whole document for one single-line selection. For a multiline selection, end at column one to leave the last row outside the operation. The final newline is preserved. Sorting uses a stable Unicode lowercase key and can differ from locale-specific sorting. Duplicate detection uses exact text and retains the first occurrence.
 
-Search for **Transform to** to change a selection or the identifier at each empty cursor. The choices are uppercase, lowercase, title, snake, kebab, camel and Pascal case. Identifier detection uses the same letters, numbers, underscore and dollar sign as Add Next Occurrence. New lines inherit the source line's leading whitespace. Moving lines keeps their existing indentation.
+**Insert Line Above** and **Below** indent the new line like Enter does. A moved line takes the indentation of the block it lands in when `editor.autoIndent` is `full`, the default.
+
+Search for **Transform to** to change a selection or the identifier at each empty cursor. The choices are uppercase, lowercase, title, snake, kebab, camel and Pascal case. Identifier detection uses the same letters, numbers, underscore and dollar sign as Add Next Occurrence.
+
+## Indentation and brackets
+
+Enter, typed closing brackets, moved lines and **Reindent Lines** use the rules in each language's configuration. The app includes those of the 65 languages that VS Code ships and of plain text, so they work without an extension host. An extension's `language-configuration.json` or `languages.setLanguageConfiguration` call replaces them key by key.
+
+| `editor.autoIndent` | What decides the indentation |
+| --- | --- |
+| `full` | Indentation patterns, Enter rules and brackets |
+| `advanced` | Enter rules and brackets |
+| `brackets` | Brackets |
+| `keep` | The line above |
+| `none` | Nothing |
+
+Many languages, Python among them, only have Enter rules. **Reindent Lines** changes nothing where a language has no indentation patterns.
+
+| Setting | Values | Effect |
+| --- | --- | --- |
+| `editor.autoClosingBrackets`, `editor.autoClosingQuotes`, `editor.autoClosingComments` | `languageDefined`, `beforeWhitespace`, `always`, `never` | When typing one half of a pair adds the other |
+| `editor.autoSurround` | `languageDefined`, `quotes`, `brackets`, `never` | Which characters go around a selection |
+| `editor.useTabStops` | `true`, `false` | Whether Backspace removes a whole step of indentation |
+
+This differs from VS Code in a few ways.
+
+- When a typed character changes the indentation or surrounds a selection, the first Undo restores the text around it and the second removes the character.
+- If the three auto closing settings differ, the strictest one decides which character may follow a new pair.
+- Languages that share a grammar, such as CSS, SCSS and Less, share their closing pairs.
+- Closing pairs that need certain text before them are left out.
+- Scripts and styles inside HTML follow the HTML rules.
+- Pasted lines keep their indentation.
 
 ## Cursors and selections
 
@@ -57,6 +88,7 @@ The second call preserves trailing whitespace through each active cursor. Trimmi
 Extensions can also send text and scroll. These names have no prefix. The ones that type, paste, cut, undo or redo also accept `default:` in front.
 
 - `type`, `paste`, `replacePreviousChar` and `compositionType` insert text at every cursor. Typing `(` closes the bracket and opens suggestions as a key press does.
+- `editor.action.reindentlines` and `editor.action.reindentselectedlines` indent existing lines again.
 - `undo`, `redo`, `cut`, `deleteLeft`, `deleteRight`, `lineBreakInsert` and the `deleteWord…` family edit the text.
 - `cursorUndo`, `cursorRedo`, `cursorColumnSelect…`, `setSelection` and `expandLineSelection` change the selection.
 - `editorScroll`, `revealLine` and the `scroll…` family move the view. As in VS Code, `lineNumber` starts at zero.
@@ -71,9 +103,10 @@ An extension cannot replace `type` yet, so Vim-style extensions do not work.
 
 ## Verification
 
-Run `cargo test --locked --offline -- line_commands` from the project root. After building the extension host, run `node --test test/multi-cursor.test.mjs` from `host/`. The desktop probe uses a disposable workspace and a test extension.
+Run `cargo test --locked --offline -- line_commands auto_indent` from the project root. After building the extension host, run `node --test test/multi-cursor.test.mjs test/language-rules.test.mjs` from `host/`. The desktop probe uses a disposable workspace and a test extension.
 
 ```sh
 CODE_GPUI_LINE_COMMANDS_PROBE=1 cargo run --features smoke -- --smoke-test
 CODE_GPUI_EDITOR_COMMANDS_PROBE=1 cargo run --features smoke -- --smoke-test
+CODE_GPUI_AUTO_INDENT_PROBE=1 cargo run --features smoke -- --smoke-test
 ```

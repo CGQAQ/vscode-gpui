@@ -130,6 +130,34 @@ pub(in crate::workbench) async fn exercise(
     assert_eq!(std::fs::read_to_string(file).unwrap(), "draft 😀文");
     view.read_with(cx, |app, _| app.assert_recovery_draft(file, None));
 
+    // Typing in this window follows the language's indentation too.
+    owner
+        .update_in(cx, |app, w, cx| {
+            source.update(cx, |state, cx| state.replace_all("  f {", w, cx));
+            app.changed(app.active, w, cx);
+        })
+        .unwrap();
+    child
+        .update(cx, |_, _, cx| {
+            input.update(cx, |state, cx| state.set_selected_range(5..5, cx));
+        })
+        .unwrap();
+    let typed = |text: &str, at: usize, cx: &mut AsyncApp| {
+        view.read_with(cx, |_, cx| {
+            assert_eq!(input.read(cx).value().as_ref(), text);
+            assert_eq!(input.read(cx).selected_range(), at..at);
+            assert_eq!(source.read(cx).value().as_ref(), text);
+        });
+    };
+    press(child, "enter", cx);
+    typed("  f {\n    ", 10, cx);
+    press(child, "}", cx);
+    typed("  f {\n  }", 9, cx);
+    press(child, "enter", cx);
+    press(child, "backspace", cx);
+    press(child, "tab", cx);
+    typed("  f {\n  }\n    ", 14, cx);
+
     // Simulate a formatter or workspace edit arriving in the original model.
     owner
         .update_in(cx, |app, w, cx| {

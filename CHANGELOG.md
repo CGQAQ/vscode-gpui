@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.341.0
+
+Indent new lines the way VS Code does. Enter, typed closing brackets, moved lines and inserted lines follow the rules in each language's configuration, including those an extension declares or registers. Pressing Enter at the start of an indented line no longer adds its indentation twice. Tab on a blank line goes to the block's indentation, and Backspace in front of the text removes one step.
+
+Choose how much of this happens with `editor.autoIndent`. **Reindent Lines** and **Reindent Selected Lines** apply the same rules to existing text. Closing pairs now come from the language, so an apostrophe in a comment stays single. Typing a bracket or quote with text selected surrounds it. `editor.autoClosingBrackets`, `editor.autoClosingQuotes`, `editor.autoClosingComments`, `editor.autoSurround` and `editor.useTabStops` turn each part off.
+
+The rules of the 65 languages in the pinned Code OSS release ship with the app and work without an extension host.
+
 ## 0.340.0
 
 Add editing commands that VS Code has and this editor lacked. Undo a cursor movement, select by line, set a selection anchor, delete by word or word part, transpose letters, move selected text and step through values. Select columns from the keyboard and place cursors on every following line. Word deletion follows the stops in Code OSS’s own tests. The anchor and earlier cursor positions move with later edits.

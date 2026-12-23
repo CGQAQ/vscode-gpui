@@ -39,6 +39,10 @@ struct Write {
 }
 
 impl ProviderTab {
+    fn before(&self) -> document::Before {
+        document::Before::new(&self.text, self.selection, &self.secondary)
+    }
+
     pub(super) fn path_label(&self) -> &str {
         self.resource_label
             .as_deref()
@@ -252,26 +256,45 @@ impl Workbench {
                 state.set_readonly(!writable, cx);
                 state
             });
-            let observer = cx.observe(&editor, |app, editor, cx| {
+            let typing = completions::Typing::attach(&editor, cx);
+            let typed = typing.clone();
+            let observer = cx.observe(&editor, move |app, editor, cx| {
                 if let Some(ix) = app
                     .tabs
                     .iter()
                     .position(|tab| matches!(tab, Tab::Virtual(doc) if doc.editor == editor))
                 {
+                    if let Tab::Virtual(doc) = &app.tabs[ix] {
+                        typed.keep(|| doc.before());
+                    }
                     app.virtual_selection(ix, cx);
                 }
             });
             let changes = cx.subscribe_in(
                 &editor,
                 window,
-                |app, editor, event: &InputEvent, window, cx| {
+                move |app, editor, event: &InputEvent, window, cx| {
                     if let Some(ix) = app
                         .tabs
                         .iter()
                         .position(|t| matches!(t,Tab::Virtual(d) if d.editor == *editor))
                     {
                         match event {
-                            InputEvent::Change => app.virtual_changed(ix, None, window, cx),
+                            InputEvent::Change => {
+                                let Tab::Virtual(doc) = &app.tabs[ix] else {
+                                    return;
+                                };
+                                let old = typing.before().unwrap_or_else(|| doc.before());
+                                app.virtual_changed(ix, None, window, cx);
+                                app.take_line_break(editor);
+                                if let Some((_, ch)) = typing.take()
+                                    && let Tab::Virtual(doc) = &app.tabs[ix]
+                                    && let new = doc.text.clone()
+                                    && app.after_typing(editor, &old, &new, ch, window, cx)
+                                {
+                                    app.virtual_changed(ix, None, window, cx);
+                                }
+                            }
                             InputEvent::Blur => {
                                 app.auto_save_virtual(ix, saving::Reason::Blur, window, cx)
                             }

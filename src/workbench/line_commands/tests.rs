@@ -61,14 +61,6 @@ fn copy_duplicate_and_insert_follow_the_original_active_end() {
         run("ab cde", vec![(3..5, true), (0..2, false)], Duplicate),
         ("abab cdcde".into(), vec![(7..9, true), (2..4, false)])
     );
-    assert_eq!(
-        run(" x\n\tabc", vec![(1..6, true)], Above),
-        (" \n x\n\tabc".into(), vec![caret(1)])
-    );
-    assert_eq!(
-        run(" x\n\tabc", vec![(1..6, false)], Below),
-        (" x\n\tabc\n\t".into(), vec![caret(9)])
-    );
 }
 
 #[test]

@@ -56,8 +56,10 @@ pub struct Document {
     pub _subscriptions: Vec<Subscription>,
 }
 
+mod before;
 mod eol;
 mod marks;
+pub use before::Before;
 pub use eol::EolHistory;
 pub use marks::{Cursors, Marks};
 

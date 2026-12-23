@@ -2,7 +2,9 @@
 // activation. API registrations then override that language until disposed.
 import { join } from 'node:path';
 import { parse } from 'vs/base/common/json.js';
+import { isDeepStrictEqual } from 'node:util';
 import { readContribution } from './contribution-file.mjs';
+import { languageRules } from './language-rules.mjs';
 
 const token = value => typeof value === 'string' && value.trim() && value.isWellFormed()
   && !/[\r\n\0]/.test(value) && Buffer.byteLength(value) <= 128;
@@ -24,15 +26,23 @@ function syntax(data) {
   const result = {};
   const style = comments(data?.comments);
   if (style) result.comments = style;
+  const rules = languageRules(data);
+  if (rules) result.rules = rules;
   const pairs = data?.brackets;
   // Empty lists intentionally disable bracket matching. Do not let one
   // malformed configuration silently disable the previous registration.
   if (Array.isArray(pairs) && pairs.length <= 64 &&
       pairs.every(pair => Array.isArray(pair) && pair.length === 2 && pair.every(token))) {
     result.brackets = pairs;
+    result.rules = { ...rules, brackets: pairs };
   }
-  if (style || result.brackets) return result;
+  if (Object.keys(result).length) return result;
 }
+
+// A later configuration replaces only the editing rules that it sets.
+const merge = (current, next) => ({
+  ...current, ...next, ...next.rules && { rules: { ...current?.rules, ...next.rules } },
+});
 
 async function load(root, parts, budget) {
   const text = await readContribution({ root, parts, path: join(root, ...parts) }, budget);
@@ -63,7 +73,7 @@ async function contributions(extensions) {
         // A missing, invalid or linked file must not disable other languages.
         files.set(key, await load(root, parts, budget).catch(() => undefined));
       }
-      if (files.get(key)) declarations.set(id, { ...declarations.get(id), ...files.get(key) });
+      if (files.get(key)) declarations.set(id, merge(declarations.get(id), files.get(key)));
     }
   }
   return declarations;
@@ -75,15 +85,16 @@ export async function createLanguageSyntax(extensions, languages, send) {
   const registrations = new Map();
 
   function update(languageId) {
-    const next = { ...defaults.get(languageId) };
+    let next = { ...defaults.get(languageId) };
     for (const item of registrations.values()) {
-      if (item.languageId === languageId) Object.assign(next, item.syntax);
+      if (item.languageId === languageId) next = merge(next, item.syntax);
     }
     const old = current.get(languageId);
-    if (next.comments || next.brackets) current.set(languageId, next);
+    if (next.comments || next.rules) current.set(languageId, next);
     else current.delete(languageId);
     if (old?.comments !== next.comments) send({ type: 'languageComments', languageId, comments: next.comments });
     if (old?.brackets !== next.brackets) send({ type: 'languageBrackets', languageId, brackets: next.brackets });
+    if (!isDeepStrictEqual(old?.rules, next.rules)) send({ type: 'languageRules', languageId, rules: next.rules });
   }
   return {
     get: language => current.get(language)?.comments,

@@ -6,7 +6,8 @@ mod scroll;
 mod words;
 
 use super::*;
-use edits::{Change, Edit};
+pub(super) use edits::Change;
+use edits::Edit;
 use gpui::EntityInputHandler;
 use gpui_kit::component::input::{self, RopeExt};
 use scroll::Scroll;
@@ -74,6 +75,11 @@ enum Action {
     },
     Delete(Deletion),
     Edit(Edit),
+    LineBreak,
+    // Every line, or only the selected ones.
+    Reindent {
+        selected: bool,
+    },
     Type(String),
     // UTF-16 lengths around the caret, then how far the caret moves.
     Compose {
@@ -153,6 +159,9 @@ impl Action {
                 },
             },
             "compositionStart" | "compositionEnd" => Self::Nothing,
+            "lineBreakInsert" => Self::LineBreak,
+            "editor.action.reindentlines" => Self::Reindent { selected: false },
+            "editor.action.reindentselectedlines" => Self::Reindent { selected: true },
             "paste" => Self::Paste {
                 text: text()?,
                 each: args["multicursorText"]
@@ -200,6 +209,8 @@ impl Action {
             self,
             Self::Delete(_)
                 | Self::Edit(_)
+                | Self::LineBreak
+                | Self::Reindent { .. }
                 | Self::Type(_)
                 | Self::Compose { .. }
                 | Self::Paste { .. }
@@ -249,7 +260,7 @@ fn keystrokes(text: &str) -> Vec<&str> {
     result
 }
 
-fn apply(
+pub(super) fn apply(
     editor: &Entity<EditorState>,
     change: Change,
     w: &mut Window,
@@ -373,19 +384,18 @@ impl Workbench {
                     return false;
                 }
                 for part in keystrokes(&typed) {
-                    if part == "\n" || part == "\r" {
-                        let enter = input::Enter {
-                            secondary: false,
-                            shift: false,
-                        };
-                        if editor.focus_handle(cx).is_rendered(w) {
-                            editor.focus_handle(cx).dispatch_action(&enter, w, cx);
-                            continue;
-                        }
+                    if matches!(part, "\n" | "\r") && self.enter(&editor, w, cx) {
+                        continue;
                     }
+                    let old = document::Before::editor(editor.read(cx));
                     editor.update(cx, |state, cx| {
                         state.replace_text_in_range(None, part, w, cx);
                     });
+                    let mut chars = part.chars();
+                    if let (Some(typed), None) = (chars.next(), chars.next()) {
+                        let new = editor.read(cx).value();
+                        self.after_typing(&editor, &old, &new, typed, w, cx);
+                    }
                 }
                 self.publish_typing(w, cx);
                 return true;
@@ -414,6 +424,19 @@ impl Workbench {
                 )
             }
             Action::Edit(edit) => edit.apply(&text, &ranges),
+            Action::LineBreak => {
+                let spans = ranges.iter().map(|(range, _)| range.clone());
+                match self.line_break_change(&editor, &text, spans, true) {
+                    Some(change) => change,
+                    None => return false,
+                }
+            }
+            Action::Reindent { selected } => {
+                match self.reindent_change(&editor, &text, &ranges, selected) {
+                    Some(change) => change,
+                    None => return false,
+                }
+            }
             Action::Paste {
                 text: paste,
                 each,
@@ -609,7 +632,9 @@ impl Workbench {
             Key::Delete => Box::new(input::Delete),
             Key::Outdent => Box::new(input::OutdentInline),
         };
-        focus.dispatch_action(action.as_ref(), w, cx);
+        if key != Key::Backspace || !self.backspace(editor, w, cx) {
+            self.send_key(&focus, action.as_ref(), w, cx);
+        }
         if key == Key::SelectAll {
             self.publish_command(false, w, cx);
         } else {

@@ -5,10 +5,20 @@ use std::{ops::Range, sync::LazyLock};
 use unicode_segmentation::GraphemeCursor;
 
 #[derive(Debug, Default, PartialEq)]
-pub(super) struct Change {
+pub(in crate::workbench) struct Change {
     /// Sorted, disjoint replacements in the original text.
     pub edits: Vec<(Range<usize>, String)>,
     pub ranges: Ranges,
+}
+
+impl Change {
+    pub(in crate::workbench) fn apply(self, text: &str) -> (String, Ranges) {
+        let mut next = text.to_owned();
+        for (range, text) in self.edits.iter().rev() {
+            next.replace_range(range.clone(), text);
+        }
+        (next, self.ranges)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -17,7 +27,6 @@ pub(super) enum Edit {
     MoveRight,
     Transpose,
     FinalNewline,
-    LineBreak,
     PreviousValue,
     NextValue,
     // The model edit of a cut. The clipboard belongs to the caller.
@@ -31,7 +40,6 @@ impl Edit {
             "editor.action.moveCarretRightAction" => Self::MoveRight,
             "editor.action.transposeLetters" => Self::Transpose,
             "editor.action.insertFinalNewLine" => Self::FinalNewline,
-            "lineBreakInsert" => Self::LineBreak,
             "editor.action.inPlaceReplace.up" => Self::PreviousValue,
             "editor.action.inPlaceReplace.down" => Self::NextValue,
             "cut" => Self::Cut,
@@ -54,18 +62,6 @@ impl Edit {
                     ranges: ranges.clone(),
                 }
             }
-            Self::LineBreak => insert(
-                ranges
-                    .iter()
-                    .map(|(range, _)| {
-                        let line = line(text, range.start);
-                        let head = &text[line.start..range.start];
-                        let indent = head.len() - head.trim_start_matches([' ', '\t']).len();
-                        (range.clone(), format!("\n{}", &head[..indent]))
-                    })
-                    .collect(),
-                false,
-            ),
             Self::PreviousValue | Self::NextValue => {
                 step_value(text, ranges, self == Self::NextValue)
             }
@@ -493,10 +489,7 @@ mod tests {
     }
 
     #[test]
-    fn line_breaks_keep_the_caret_and_indentation() {
-        check("lineBreakInsert", "  ab|cd", "  ab|\n  cd");
-        check("lineBreakInsert", " |  ab", " |\n   ab");
-        check("lineBreakInsert", "a[b]c d|", "a|\nc d|\n");
+    fn cutting_and_the_final_line_break_keep_the_caret() {
         check("editor.action.insertFinalNewLine", "a|b", "a|b\n");
         check("editor.action.insertFinalNewLine", "ab|", "ab|\n");
         check("editor.action.insertFinalNewLine", "ab\n  |", "ab\n  |");

@@ -953,6 +953,20 @@ impl Workbench {
         }
     }
 
+    /// The key handlers around an editor ask the workbench first. They must
+    /// not when the workbench is what sends the key.
+    pub(super) fn send_key(
+        &self,
+        focus: &gpui::FocusHandle,
+        action: &dyn gpui::Action,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.sends_key.set(true);
+        focus.dispatch_action(action, window, cx);
+        self.sends_key.set(false);
+    }
+
     // Extensions can invoke the built-in "tab" command when expansion fails.
     // Dispatch the input action directly: replaying the key would re-enter the
     // extension binding, and a deferred action could run after the host reply.
@@ -961,7 +975,8 @@ impl Workbench {
             Some(Tab::Doc(doc)) => &doc.editor,
             Some(Tab::Virtual(doc)) if doc.writable => &doc.editor,
             _ => return false,
-        };
+        }
+        .clone();
         let focus = editor.focus_handle(cx);
         let state = editor.read(cx);
         if !focus.is_focused(window)
@@ -973,7 +988,9 @@ impl Workbench {
         }
         // A late inline result should not be accepted by IndentInline.
         self.cancel_inline(false, cx);
-        focus.dispatch_action(&input::IndentInline, window, cx);
+        if !self.tab(&editor, window, cx) {
+            self.send_key(&focus, &input::IndentInline, window, cx);
+        }
         if matches!(self.tabs[self.active], Tab::Virtual(_)) {
             self.virtual_changed(self.active, None, window, cx);
         } else {

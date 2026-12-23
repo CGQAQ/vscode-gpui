@@ -14,6 +14,8 @@ use std::{cell::Cell, ops::Range, rc::Rc};
 // bypass it. Keep the trigger until Change has published the new document.
 pub(super) struct Typing {
     last: Cell<Option<(usize, char)>>,
+    // The caret is reported before the text. This is where it came from.
+    before: std::cell::RefCell<Option<document::Before>>,
     owner: WeakEntity<Workbench>,
     editor: EntityId,
 }
@@ -80,6 +82,7 @@ impl Typing {
     pub(super) fn attach(editor: &Entity<EditorState>, cx: &mut Context<Workbench>) -> Rc<Self> {
         let typing = Rc::new(Self {
             last: Cell::new(None),
+            before: Default::default(),
             owner: cx.weak_entity(),
             editor: editor.entity_id(),
         });
@@ -91,6 +94,24 @@ impl Typing {
 
     pub(super) fn take(&self) -> Option<(usize, char)> {
         self.last.take()
+    }
+
+    /// Whether a typed character has not reached the document yet.
+    pub(super) fn pending(&self) -> bool {
+        self.last.get().is_some()
+    }
+
+    /// Call this before the selections of a document change.
+    pub(super) fn keep(&self, before: impl FnOnce() -> document::Before) {
+        let mut kept = self.before.borrow_mut();
+        if self.pending() && kept.is_none() {
+            *kept = Some(before());
+        }
+    }
+
+    /// The document as it was, if that is not its current state.
+    pub(super) fn before(&self) -> Option<document::Before> {
+        self.before.take()
     }
 }
 
@@ -198,6 +219,10 @@ impl Workbench {
             );
         }
         self.schedule_inline(end, version, window, cx);
+        // A new line offers no suggestions until something is typed on it.
+        if ch == '\n' {
+            return;
+        }
         self.completion.timer = Some(cx.spawn_in(window, async move |this, cx| {
             cx.background_executor()
                 .timer(Duration::from_millis(100))

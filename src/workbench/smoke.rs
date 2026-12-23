@@ -821,6 +821,9 @@ pub(crate) fn run(cx: &mut App) {
         let text = editing.then(editor_commands_probe::text);
         fs::write(&file, text.unwrap_or_else(|| "red 😀\nred".into())).unwrap();
     }
+    if std::env::var_os("CODE_GPUI_AUTO_INDENT_PROBE").is_some() {
+        auto_indent_probe::prepare(&root, &mut launch);
+    }
     if std::env::var_os("CODE_GPUI_FOLDING_PROBE").is_some() {
         launch
             .extensions
@@ -1183,6 +1186,8 @@ macro_rules! wait_until {
     }};
 }
 
+#[path = "smoke/auto_indent.rs"]
+mod auto_indent_probe;
 #[path = "smoke/folder_tasks.rs"]
 mod automatic_tasks_probe;
 #[path = "smoke/browsers.rs"]
@@ -1901,6 +1906,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_CUSTOM_NAVIGATION_PROBE").is_some() {
         custom_navigation_probe::run(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_AUTO_INDENT_PROBE").is_some() {
+        auto_indent_probe::run(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_EDITOR_COMMANDS_PROBE").is_some() {
@@ -8779,7 +8788,7 @@ async fn exercise(
             .doc()
             .is_some_and(|d| d.text.contains("\n\nul>")));
         key(cx, "down");
-        key(cx, "cmd-right");
+        key(cx, if cfg!(windows) { "end" } else { "cmd-right" });
         key(cx, "ctrl-space");
         wait_for!(
             |a: &Workbench, _: &App| a.completion.menu().is_some_and(|m| m

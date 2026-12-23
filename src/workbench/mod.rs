@@ -1,4 +1,5 @@
 mod activity;
+mod auto_indent;
 mod bridge;
 mod browsers;
 mod centered;
@@ -337,6 +338,12 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     ("editor.action.transposeLetters", "Transpose Letters", ""),
+    ("editor.action.reindentlines", "Reindent Lines", ""),
+    (
+        "editor.action.reindentselectedlines",
+        "Reindent Selected Lines",
+        "",
+    ),
     (
         "editor.action.insertFinalNewLine",
         "Insert Final New Line",
@@ -1895,6 +1902,11 @@ pub struct Workbench {
     modes: Vec<String>,
     comment_syntax: BTreeMap<String, host::CommentSyntax>,
     bracket_pairs: BTreeMap<String, Vec<[String; 2]>>,
+    language_rules: auto_indent::Languages,
+    // The editor and caret of a line break whose change is still to come.
+    line_break: Option<(gpui::EntityId, usize)>,
+    // Set while the workbench itself sends a key to an editor.
+    sends_key: std::rc::Rc<std::cell::Cell<bool>>,
     problems: Vec<host::Problem>,
     problem_view: problems::Panel,
     status: Vec<StatusItem>,
@@ -2068,6 +2080,9 @@ impl Workbench {
             modes: Default::default(),
             comment_syntax: Default::default(),
             bracket_pairs: Default::default(),
+            language_rules: Default::default(),
+            line_break: None,
+            sends_key: Default::default(),
             problems: vec![],
             problem_view: problems::Panel::new(window, cx),
             status: Default::default(),

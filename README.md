@@ -713,6 +713,14 @@ To select a long passage, place the cursor at one end and press **⌘K ⌘B** or
 
 Search the Command Palette for **Delete Word**, **Move Selected Text Left** and the other [selection and cursor commands](docs/line-commands.md#cursors-and-selections).
 
+## Indent while typing
+
+New lines, closing brackets and moved lines take the indentation of the block they are in, following the [language's own rules](docs/line-commands.md#indentation-and-brackets). Press **Enter** inside `{}` to open the block, or inside a `/** */` comment to continue it. **Tab** on a blank line goes straight to the block's indentation, and **Backspace** in front of a line's text removes one step.
+
+Select some text and type a bracket or quote to surround it. To indent existing lines again, run **Reindent Lines** or **Reindent Selected Lines** from the Command Palette.
+
+Search Settings for **Auto Indent**, **Auto Closing** or **Auto Surround** to change this. Set `editor.autoIndent` to `keep` to copy the line above, or to `none` to start every line at the margin.
+
 ## Navigate with the minimap
 
 Text editors show a minimap on the right. Click to center a section, drag the shaded viewport or scroll over the strip. Each split scrolls independently. Run **View: Toggle Minimap** or press **⌘K Shift+M** on macOS or **Ctrl+K Shift+M** on Windows.

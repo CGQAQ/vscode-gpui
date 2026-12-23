@@ -420,6 +420,7 @@ impl Workbench {
             },
         );
         let typing = completions::Typing::attach(&editor, cx);
+        let typed = typing.clone();
         let changes = cx.subscribe_in(
             &editor,
             window,
@@ -429,12 +430,25 @@ impl Workbench {
                 };
                 match event {
                     InputEvent::Change => {
+                        let old = typing
+                            .before()
+                            .or_else(|| this.tabs[ix].doc().map(document::Before::document));
                         this.changed(ix, window, cx);
-                        let typed = typing.take();
+                        let mut typed = typing.take();
+                        let new = this.tabs[ix].doc().map(|doc| doc.text.clone());
+                        if let (Some((end, ch)), Some(old), Some(new)) = (&mut typed, old, new)
+                            && this.after_typing(editor, &old, &new, *ch, window, cx)
+                        {
+                            this.changed(ix, window, cx);
+                            *end = editor.read(cx).cursor();
+                        }
+                        let line_break = this.take_line_break(editor);
                         if ix == this.active && !this.detached_tab(ix) {
                             this.refresh_signature(typed.map(|(_, ch)| ch), window, cx);
                             if let Some((end, ch)) = typed {
                                 this.typed(end, ch, window, cx);
+                            } else if let Some(end) = line_break {
+                                this.typed(end, '\n', window, cx);
                             }
                         }
                     }
@@ -452,7 +466,7 @@ impl Workbench {
                 }
             },
         );
-        let selection = cx.observe_in(&editor, window, |this, editor, window, cx| {
+        let selection = cx.observe_in(&editor, window, move |this, editor, window, cx| {
             let Some(ix) = (0..this.groups.len())
                 .filter_map(|group| this.groups.selected(group))
                 .find(|&ix| {
@@ -467,6 +481,7 @@ impl Workbench {
             let Some(doc) = this.tabs.get_mut(ix).and_then(Tab::doc_mut) else {
                 return;
             };
+            typed.keep(|| document::Before::document(doc));
             if doc.snippet.is_some() {
                 // The selection observer may run before that edit's range
                 // updates. Compare only after the current batch has landed.

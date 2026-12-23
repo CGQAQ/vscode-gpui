@@ -142,16 +142,37 @@ impl Action {
     }
 }
 
+/// Find the bracket that the one at this offset closes.
+pub(in crate::workbench) fn opening(
+    text: &str,
+    language: &str,
+    pairs: &[[String; 2]],
+    comments: Option<&host::CommentSyntax>,
+    tree: Option<&Tree>,
+    close: usize,
+) -> Option<usize> {
+    if !valid(pairs) || pairs.is_empty() {
+        return None;
+    }
+    let tokens = Tokens::new(pairs, comments, tree.is_none() && language != "plaintext")?;
+    let mut cursors = [Cursor {
+        at: close,
+        ..Default::default()
+    }];
+    scan(text, &tokens, tree, &mut cursors)?;
+    let (_, pair) = cursors[0].direct.as_ref()?;
+    (pair.close.start == close).then_some(pair.open.start)
+}
+
 fn defaults(language: &str) -> Vec<[String; 2]> {
-    let pairs: &[_] = match language {
-        "javascript" | "javascriptreact" | "typescript" | "typescriptreact" => {
-            &[["${", "}"], ["{", "}"], ["(", ")"], ["[", "]"]]
-        }
-        "html" => &[["<!--", "-->"], ["{", "}"], ["(", ")"]],
-        "json" | "jsonc" => &[["{", "}"], ["[", "]"]],
-        _ => &[["{", "}"], ["(", ")"], ["[", "]"]],
-    };
-    pairs.iter().map(|pair| pair.map(String::from)).collect()
+    auto_indent::builtin_brackets(language).map_or_else(
+        || {
+            [["{", "}"], ["(", ")"], ["[", "]"]]
+                .map(|pair| pair.map(String::from))
+                .to_vec()
+        },
+        <[_]>::to_vec,
+    )
 }
 
 fn valid(pairs: &[[String; 2]]) -> bool {
@@ -163,7 +184,7 @@ fn valid(pairs: &[[String; 2]]) -> bool {
 
 // Parse only on explicit commands. On a large document, fall back to the
 // language's comment delimiters and quote rules rather than blocking typing.
-fn parse(language: &str, text: &str) -> Option<Tree> {
+pub(in crate::workbench) fn parse(language: &str, text: &str) -> Option<Tree> {
     let config = LanguageRegistry::singleton().language(crate::document::grammar(language))?;
     let mut parser = Parser::new();
     parser.set_language(&config.language?).ok()?;
@@ -182,7 +203,11 @@ fn parse(language: &str, text: &str) -> Option<Tree> {
     )
 }
 
-fn in_literal(tree: &Tree, span: &Range<usize>, literal_comment: bool) -> bool {
+pub(in crate::workbench) fn in_literal(
+    tree: &Tree,
+    span: &Range<usize>,
+    literal_comment: bool,
+) -> bool {
     let mut node = tree
         .root_node()
         .descendant_for_byte_range(span.start, span.end);

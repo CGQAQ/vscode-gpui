@@ -4,6 +4,7 @@
 use super::*;
 use gpui::{AnyWindowHandle, App, Bounds, Subscription, WindowBounds, WindowOptions, px, size};
 use linked::Position;
+use std::rc::Rc;
 
 mod placement;
 #[cfg(feature = "smoke")]
@@ -25,6 +26,14 @@ pub(super) struct State {
     opening: Option<u64>,
     live: Option<Link>,
     pub(super) restoring: Option<(String, Placement)>,
+}
+
+impl State {
+    /// The editor in the main window that shows the same text.
+    pub(super) fn source_of(&self, input: &Entity<EditorState>) -> Option<&Entity<EditorState>> {
+        let link = self.live.as_ref()?;
+        (link.input == *input).then_some(&link.source)
+    }
 }
 
 struct Link {
@@ -294,17 +303,30 @@ impl Workbench {
                 }) else {
                     return false;
                 };
-                let changes = cx.subscribe_in(
-                    &input,
-                    w,
-                    move |app, _, event: &InputEvent, w, cx| match event {
-                        InputEvent::Change => {
-                            app.pull_input(id, w, cx);
+                let typing = completions::Typing::attach(&input, cx);
+                let before = document::Before::editor;
+                let last = Rc::new(std::cell::RefCell::new(before(input.read(cx))));
+                let old = last.clone();
+                let typed = typing.clone();
+                let changes =
+                    cx.subscribe_in(&input, w, move |app, input, event: &InputEvent, w, cx| {
+                        match event {
+                            InputEvent::Change => {
+                                app.take_line_break(input);
+                                let new = before(input.read(cx));
+                                let text = new.text.clone();
+                                let old = old.replace(new);
+                                if let Some((_, ch)) = typing.take() {
+                                    app.after_typing(input, &old, &text, ch, w, cx);
+                                }
+                                app.pull_input(id, w, cx);
+                            }
+                            InputEvent::Blur => {
+                                app.window_auto_save(id, saving::Reason::Blur, w, cx)
+                            }
+                            _ => {}
                         }
-                        InputEvent::Blur => app.window_auto_save(id, saving::Reason::Blur, w, cx),
-                        _ => {}
-                    },
-                );
+                    });
                 // Unmarking or cancelling an IME can finish without an
                 // additional text change. No string allocation on cursor blink.
                 let mut composing = false;
@@ -316,6 +338,10 @@ impl Workbench {
                     }
                     if !current && selections != input.read(cx).selections() {
                         selections = input.read(cx).selections();
+                        // A typed character still needs the state before it.
+                        if !typed.pending() {
+                            last.replace(before(input.read(cx)));
+                        }
                         app.sync_detached_selection(id, cx);
                     }
                 });

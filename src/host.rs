@@ -34,6 +34,65 @@ pub struct CommentSyntax {
     pub no_indent: bool,
 }
 
+/// A JavaScript pattern, with its flags unless it has none.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged)]
+pub enum PatternSource {
+    Plain(String),
+    Flags(String, String),
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct IndentSource {
+    pub increase: PatternSource,
+    pub decrease: PatternSource,
+    pub next: Option<PatternSource>,
+    pub ignore: Option<PatternSource>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct EnterSource {
+    pub before: PatternSource,
+    pub after: Option<PatternSource>,
+    pub previous: Option<PatternSource>,
+    pub action: String,
+    pub append: Option<String>,
+    #[serde(default)]
+    pub remove: usize,
+}
+
+/// Closed automatically outside of the named syntax, such as "string comment".
+#[derive(Debug, Clone, Deserialize)]
+#[serde(from = "Vec<String>")]
+pub struct ClosingPair {
+    pub open: String,
+    pub close: String,
+    pub not_in: String,
+}
+
+impl From<Vec<String>> for ClosingPair {
+    fn from(parts: Vec<String>) -> Self {
+        let mut parts = parts.into_iter();
+        let mut next = || parts.next().unwrap_or_default();
+        Self {
+            open: next(),
+            close: next(),
+            not_in: next(),
+        }
+    }
+}
+
+/// Written by host/src/language-rules.mjs. A missing key was not configured.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct LanguageRules {
+    pub brackets: Option<Vec<[String; 2]>>,
+    pub pairs: Option<Vec<ClosingPair>>,
+    pub before: Option<String>,
+    pub surround: Option<Vec<[String; 2]>>,
+    pub indent: Option<IndentSource>,
+    pub enter: Option<Vec<EnterSource>>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct FileDecoration {
     pub path: PathBuf,
@@ -1001,6 +1060,12 @@ pub enum Event {
         comments: std::collections::BTreeMap<String, CommentSyntax>,
         #[serde(default)]
         brackets: std::collections::BTreeMap<String, Vec<[String; 2]>>,
+        #[serde(default)]
+        rules: std::collections::BTreeMap<String, LanguageRules>,
+    },
+    LanguageRules {
+        language_id: String,
+        rules: Option<Box<LanguageRules>>,
     },
     LanguageBrackets {
         language_id: String,

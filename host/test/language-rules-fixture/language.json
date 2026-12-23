@@ -1,0 +1,19 @@
+{
+  // A comment, as in many real files
+  "brackets": [["begin", "end"], ["<<", ">>"]],
+  "autoClosingPairs": [
+    ["(", ")"],
+    { "open": "<<", "close": ">>", "notIn": ["string", "comment", "regex"] },
+    { "open": "!", "close": "!", "beforeText": "x" },
+  ],
+  "surroundingPairs": [["*", "*"], { "open": "(", "close": ")" }],
+  "autoCloseBefore": ") ",
+  "indentationRules": {
+    "increaseIndentPattern": "^.*\\bopen$",
+    "decreaseIndentPattern": { "pattern": "^\\s*CLOSE\\b", "flags": "i" },
+  },
+  "onEnterRules": [
+    { "beforeText": "^\\s*>> .+$", "action": { "indent": "none", "appendText": ">> " } },
+    { "beforeText": "(", "action": { "indent": "none" } },
+  ],
+}

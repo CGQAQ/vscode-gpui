@@ -197,6 +197,42 @@ const SETTINGS: &[Setting] = &[
         values: &["true", "false"],
     },
     Setting {
+        key: "editor.autoIndent",
+        title: "Editor · Auto Indent",
+        help: "Indent as you type and move lines: by the language’s rules, its Enter rules, its brackets, the line above, or not at all.",
+        values: &["full", "advanced", "brackets", "keep", "none"],
+    },
+    Setting {
+        key: "editor.autoClosingBrackets",
+        title: "Editor · Auto Closing Brackets",
+        help: "Add the closing bracket when you type an opening one.",
+        values: &["languageDefined", "beforeWhitespace", "always", "never"],
+    },
+    Setting {
+        key: "editor.autoClosingQuotes",
+        title: "Editor · Auto Closing Quotes",
+        help: "Add the closing quote when you type an opening one.",
+        values: &["languageDefined", "beforeWhitespace", "always", "never"],
+    },
+    Setting {
+        key: "editor.autoClosingComments",
+        title: "Editor · Auto Closing Comments",
+        help: "Add the end of a block comment when you type its start.",
+        values: &["languageDefined", "beforeWhitespace", "always", "never"],
+    },
+    Setting {
+        key: "editor.autoSurround",
+        title: "Editor · Auto Surround",
+        help: "Put a typed bracket or quote around the selected text instead of replacing it.",
+        values: &["languageDefined", "quotes", "brackets", "never"],
+    },
+    Setting {
+        key: "editor.useTabStops",
+        title: "Editor · Use Tab Stops",
+        help: "Remove a whole indentation step with Backspace in front of a line’s text.",
+        values: &["true", "false"],
+    },
+    Setting {
         key: "editor.guides.indentation",
         title: "Editor · Guides · Indentation",
         help: "Draw a vertical guide at each indentation level.",

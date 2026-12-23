@@ -1,0 +1,12 @@
+{
+  "name": "language-rules-fixture",
+  "publisher": "gpui-test",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "main": "./extension.cjs",
+  "activationEvents": ["*"],
+  "contributes": {
+    "languages": [{ "id": "gpui-rules", "extensions": [".gpuirules"], "configuration": "./language.json" }],
+    "commands": [{ "command": "test.languageRules", "title": "Language Rules" }]
+  }
+}

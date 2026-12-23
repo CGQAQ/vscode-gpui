@@ -11,6 +11,7 @@ export const editorCommands = new Set([
   'deleteInsideWord', 'deleteWordPartLeft', 'deleteWordPartRight',
   'editor.action.moveCarretLeftAction', 'editor.action.moveCarretRightAction',
   'editor.action.transposeLetters', 'editor.action.insertFinalNewLine',
+  'editor.action.reindentlines', 'editor.action.reindentselectedlines',
   'editor.action.inPlaceReplace.up', 'editor.action.inPlaceReplace.down',
   'editorScroll', 'scrollLineUp', 'scrollLineDown', 'scrollPageUp', 'scrollPageDown',
   'scrollEditorTop', 'scrollEditorBottom', 'scrollLeft', 'scrollRight', 'revealLine',

@@ -730,7 +730,8 @@ await ext.ExtHostWorkspace.$initializeWorkspace(init.workspace, 1, true);
 workspaceReady.resolve();
 power.start();
 send({ type: 'ready', extensions: info, inactive, builtinCommands, preferences, icons, languages: [...languages],
-  comments: syntax.snapshot('comments'), brackets: syntax.snapshot('brackets') });
+  comments: syntax.snapshot('comments'), brackets: syntax.snapshot('brackets'),
+  rules: syntax.snapshot('rules') });
 menus.refresh();
 themes.publish();
 

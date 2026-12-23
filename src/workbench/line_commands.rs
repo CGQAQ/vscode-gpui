@@ -14,8 +14,6 @@ enum Op {
     CopyDown,
     Duplicate,
     Delete,
-    Above,
-    Below,
     Join,
     Ascending,
     Descending,
@@ -44,8 +42,6 @@ impl Op {
             "editor.action.copyLinesDownAction" => Self::CopyDown,
             "editor.action.duplicateSelection" => Self::Duplicate,
             "editor.action.deleteLines" => Self::Delete,
-            "editor.action.insertLineBefore" => Self::Above,
-            "editor.action.insertLineAfter" => Self::Below,
             "editor.action.joinLines" => Self::Join,
             "editor.action.sortLinesAscending" => Self::Ascending,
             "editor.action.sortLinesDescending" => Self::Descending,
@@ -66,10 +62,24 @@ impl Op {
         })
     }
 }
+/// A new line follows the language's rules like Enter does. True is below.
+fn inserts_line(id: &str) -> Option<bool> {
+    match id {
+        "editor.action.insertLineBefore" => Some(false),
+        "editor.action.insertLineAfter" => Some(true),
+        _ => None,
+    }
+}
+
 pub(crate) fn is_command(id: &str) -> bool {
     Op::parse(id).is_some()
+        || inserts_line(id).is_some()
         || comments::Action::parse(id).is_some()
         || brackets::Action::parse(id).is_some()
+}
+
+pub(super) fn comment_syntax(language: &str) -> Option<&'static host::CommentSyntax> {
+    comments::BUILTINS.get(language)
 }
 
 #[derive(Default)]
@@ -78,7 +88,7 @@ pub(super) struct Options {
     pub exclude_brackets: bool,
 }
 
-mod brackets;
+pub(super) mod brackets;
 mod case;
 mod comments;
 #[cfg(test)]
@@ -104,8 +114,17 @@ impl Workbench {
             return false;
         }
         let selections = state.selections();
-        let result = if let Some(op) = Op::parse(id) {
-            transform(text, &selections, op, options.auto_save)
+        let result = if let Some(below) = inserts_line(id) {
+            self.insert_line_change(editor, text, &selections, below)
+                .map(|change| change.apply(text))
+        } else if let Some(op) = Op::parse(id) {
+            let moved = transform(text, &selections, op, options.auto_save);
+            match (moved, op) {
+                (Some((next, ranges)), Up | Down) if next != *text => {
+                    self.moved_change(editor, next, ranges, op == Down)
+                }
+                (moved, _) => moved,
+            }
         } else if let Some(action) = bracket {
             action.apply(self, text, &selections, options.exclude_brackets)
         } else {
@@ -191,15 +210,11 @@ impl<'a> Lines<'a> {
         &self.text[self.starts[row]..self.end(row)]
     }
 
-    fn rows(&self, selection: &Range<usize>, reversed: bool, op: Op, single: bool) -> Range<usize> {
+    fn rows(&self, selection: &Range<usize>, op: Op, single: bool) -> Range<usize> {
         let first = self.row(selection.start);
         let last = self.row(selection.end);
         let count = self.starts.len();
         match op {
-            Above | Below => {
-                let active = if reversed { first } else { last };
-                active..active + 1
-            }
             Join if first == last => first..(first + 2).min(count),
             Join => first..last + 1,
             Ascending | Descending | Reverse | Unique if single && first == last => {
@@ -301,11 +316,11 @@ fn transform(text: &str, selections: &Ranges, op: Op, auto_save: bool) -> Option
             | Snake
             | Kebab
     );
-    let spans = selections.iter().map(|(r, rev)| {
+    let spans = selections.iter().map(|(r, _)| {
         if point {
             lines.byte_span(r, op)
         } else {
-            lines.rows(r, *rev, op, selections.len() == 1)
+            lines.rows(r, op, selections.len() == 1)
         }
     });
     let mut output = String::with_capacity(text.len());
@@ -492,19 +507,6 @@ impl Lines<'_> {
                     selections[i] = caret(target);
                 }
                 String::new()
-            }
-            Above | Below => {
-                let indent = &block[..block.len() - block.trim_start_matches([' ', '\t']).len()];
-                let (at, new) = if op == Above {
-                    (span.start, format!("{indent}\n"))
-                } else {
-                    (span.end, format!("\n{indent}"))
-                };
-                span = at..at;
-                for &i in ids {
-                    selections[i] = caret(at + indent.len() + usize::from(op == Below));
-                }
-                new
             }
             Join => self.join_rows(first, last, span.clone(), ids, selections),
             Ascending | Descending | Reverse | Unique => {

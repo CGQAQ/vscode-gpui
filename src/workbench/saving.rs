@@ -137,6 +137,7 @@ impl Workbench {
 
     pub(super) fn apply_settings(&mut self, cx: &mut Context<Self>) {
         self.refresh_preferences(cx);
+        self.refresh_closing_pairs(cx);
         #[cfg(target_os = "macos")]
         self.recheck_proxy_authorization();
         if self.settings.update_excludes(&mut self.workspace) {

@@ -3,6 +3,7 @@ mod document;
 mod host;
 mod installed;
 mod jsonc;
+mod pattern;
 mod profile_lock;
 mod registry;
 mod terminal;
