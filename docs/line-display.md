@@ -23,6 +23,32 @@ If a file ends with a line break, its empty last line has a number. Set `editor.
 
 Set `editor.glyphMargin` to `false` to remove the column for [breakpoints](debugging.md). You can still set them with F9.
 
+## Minimap
+
+The minimap beside the text shows the names of regions, such as `// #region Parser`, and of comments with a mark:
+
+```js
+// MARK: Parser
+// MARK: - Printer
+```
+
+A dash in front of a name draws a line above it.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `editor.minimap.showRegionSectionHeaders` | `true` | Shows the names of regions |
+| `editor.minimap.showMarkSectionHeaders` | `true` | Shows comments with a mark |
+| `editor.minimap.markSectionHeaderRegex` | | What a mark looks like. The group `label` is the name, and `separator` draws a line. |
+| `editor.minimap.sectionHeaderFontSize` | `9` | Size of the names, from 4 to 32 pixels |
+| `editor.minimap.sectionHeaderLetterSpacing` | `1` | Space between their letters, up to 5 pixels |
+| `editor.minimap.autohide` | `none` | `mouseover` hides the minimap until the mouse is there. `scroll` hides it until the text scrolls. |
+
+A hidden minimap keeps its room, so the text does not move.
+
+## New files
+
+An empty new file says how to choose its language. The hint goes when you type or press Escape. Its last link turns it off for good, and so does `workbench.editor.empty.hint` with the value `hidden`.
+
 ## Folded code
 
 Arrows to fold code appear while the mouse is beside the text. Folded code always keeps its arrow. Click the dots at the end of a folded line to open it.
@@ -51,6 +77,12 @@ The cursor does not glide if your system asks for reduced motion.
 Some characters tell a terminal what to do, such as the one before a color in a log. Others change the direction of text. They have no shape, so the editor shows a red label in their place: `␛` for Escape, or `[U+202E]` for the character that turns text around. It also stops these characters from turning the text on the screen.
 
 Set `editor.renderControlCharacters` to `false` to hide the labels, or use **View › Editor Appearance › Render Control Characters**. Only the first 10,000 in a file have a label.
+
+## Unusual line ends
+
+A few characters end a line for some programs but not for others: Line Separator (`U+2028`) and Paragraph Separator (`U+2029`). This editor and most compilers do not start a new line there. If a file has such a character, the editor asks whether to remove it. **Ignore** leaves the file alone until you close it.
+
+Set `editor.unusualLineTerminators` to `auto` to remove them without a question, or to `off` to keep them.
 
 ## Characters that look like others
 

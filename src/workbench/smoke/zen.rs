@@ -109,6 +109,17 @@ pub(super) async fn run(
     view.read_with(cx, |a, _| {
         assert!(a.picker.is_none() && a.zen_active() && a.zen.escape.is_none())
     });
+    // An empty new file closes its hint before Zen Mode counts.
+    let hint = |cx: &mut AsyncApp| {
+        view.read_with(cx, |a, cx| {
+            let editor = a.tabs[a.active].editor().unwrap();
+            assert!(a.zen_active() && a.zen.escape.is_none());
+            a.has_empty_hint(editor, cx)
+        })
+    };
+    assert!(hint(cx));
+    key(cx, "escape");
+    assert!(!hint(cx));
     key(cx, "escape");
     view.read_with(cx, |a, _| assert!(a.zen_active() && a.zen.escape.is_some()));
     key(cx, "left");

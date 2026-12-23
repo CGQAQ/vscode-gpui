@@ -235,6 +235,7 @@ impl Contributions {
                     || wb.console_cycle_key(&event.keystroke, window, cx)
                     || wb.terminal_key(&event.keystroke, window, cx)
                     || wb.terminal_shortcut(&event.keystroke, window, cx)
+                    || wb.empty_hint_key(&event.keystroke, window, cx)
                 {
                     wb.zen.escape = None;
                     window.prevent_default();

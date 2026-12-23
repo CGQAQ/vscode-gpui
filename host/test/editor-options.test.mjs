@@ -126,6 +126,27 @@ test('minimap and sticky scroll expose editor defaults and await native commands
   await h.stop();
 });
 
+test('names in the minimap, unusual line ends and the hint in new files have the defaults of VS Code', async t => {
+  const expected = {
+    'editor.minimap.autohide': 'none', 'editor.minimap.showRegionSectionHeaders': true, 'editor.minimap.showMarkSectionHeaders': true,
+    'editor.minimap.markSectionHeaderRegex': '\\bMARK:\\s*(?<separator>\\-?)\\s*(?<label>.*)$',
+    'editor.minimap.sectionHeaderFontSize': 9, 'editor.minimap.sectionHeaderLetterSpacing': 1,
+    'editor.unusualLineTerminators': 'prompt', 'workbench.editor.empty.hint': 'text',
+  };
+  const p = project(t);
+  writeFileSync(join(p.dir, 'names.json'), JSON.stringify(Object.keys(expected)));
+  const h = await run(t, p, async context => {
+    const config = v.workspace.getConfiguration();
+    const names = require(context.asAbsolutePath('names.json'));
+    const defaults = Object.fromEntries(names.map(name => [name, config.inspect(name).defaultValue]));
+    await v.window.showInformationMessage(JSON.stringify(defaults));
+    v.commands.executeCommand('editor.action.hideEmptyEditorHint');
+  });
+  assert.deepEqual(await h.message(), expected);
+  assert.equal((await h.next('nativeCommand')).id, 'editor.action.hideEmptyEditorHint');
+  await h.stop();
+});
+
 test('typing settings have the defaults of VS Code', async t => {
   const expected = {
     autoIndent: 'full', autoClosingBrackets: 'languageDefined', autoClosingQuotes: 'languageDefined',

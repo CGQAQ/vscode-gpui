@@ -341,6 +341,14 @@ impl Languages {
         (layers.brackets(), colored)
     }
 
+    /// The pattern for the first line of a region.
+    pub(in crate::workbench) fn region(&self, language: &str) -> Option<(String, String)> {
+        match self.layers(language).find(|r| r.region.as_ref())?.clone() {
+            host::PatternSource::Plain(source) => Some((source, String::new())),
+            host::PatternSource::Flags(source, flags) => Some((source, flags)),
+        }
+    }
+
     pub(in crate::workbench) fn get(&self, language: &str) -> Rc<Rules> {
         if let Some(rules) = self.ready.borrow().get(language) {
             return rules.clone();

@@ -7,6 +7,7 @@
 //   indent    patterns for the lines around a new line
 //   enter     patterns around the caret with the action Enter takes
 //   word      a pattern for one word
+//   region    a pattern for the first line of a part that can fold
 // Native matches the patterns itself so that Enter never waits for the host.
 const actions = ['none', 'indent', 'indentOutdent', 'outdent'];
 const short = (value, limit = 128) => typeof value === 'string' && value.isWellFormed() && value.length <= limit;
@@ -71,5 +72,6 @@ export function languageRules(data) {
   set('indent', indentation(data?.indentationRules));
   set('enter', list(data?.onEnterRules)?.map(onEnter).filter(Boolean));
   set('word', wordPattern(data?.wordPattern));
+  set('region', pattern(data?.folding?.markers?.start));
   if (Object.keys(result).length) return result;
 }

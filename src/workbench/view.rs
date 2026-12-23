@@ -6,6 +6,7 @@ pub(super) mod control_layer;
 pub(super) mod cursor_layer;
 mod debug;
 pub(super) mod drop_area;
+mod empty_hint_layer;
 mod empty_view;
 mod explorer_row;
 mod extension;
@@ -2523,6 +2524,7 @@ impl Render for Workbench {
         self.sync_brackets(window, cx);
         self.sync_lookalikes(cx);
         self.sync_control_letters(cx);
+        self.sync_line_ends(window, cx);
         self.sync_search_marks(cx);
         self.sync_walked_problem(cx);
         self.sync_output(window, cx);

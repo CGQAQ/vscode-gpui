@@ -33,6 +33,7 @@ mod editor_layout;
 mod editor_limit;
 mod editor_switch;
 mod editor_walk;
+mod empty_hint;
 pub(crate) mod empty_view;
 mod encoding;
 mod eol;
@@ -65,6 +66,7 @@ mod language;
 mod layers;
 mod lenses;
 pub(crate) mod line_commands;
+mod line_ends;
 mod linked;
 pub mod linked_editing;
 mod list_commands;
@@ -3376,6 +3378,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "cmd-shift-f2",
     ),
     (linked_editing::CANCEL, "Stop Linked Editing", ""),
+    (empty_hint::HIDE, "Hide Empty Editor Hint", ""),
     ("editor.action.openLink", "Open Link", ""),
     ("definition", "Go to Definition", "f12"),
     (
@@ -4241,6 +4244,8 @@ pub struct Workbench {
     bracket_pairs: BTreeMap<String, Vec<[String; 2]>>,
     brackets: brackets::Store,
     control_letters: control_letters::Store,
+    empty_hint: empty_hint::Store,
+    line_ends: line_ends::Store,
     lookalikes: lookalikes::Store,
     language_rules: auto_indent::Languages,
     // The editor and caret of a line break whose change is still to come.
@@ -4458,6 +4463,8 @@ impl Workbench {
             bracket_pairs: Default::default(),
             brackets: Default::default(),
             control_letters: Default::default(),
+            empty_hint: Default::default(),
+            line_ends: Default::default(),
             lookalikes: Default::default(),
             language_rules: Default::default(),
             typing: Default::default(),
@@ -5061,6 +5068,7 @@ impl Workbench {
             linked_editing::CANCEL => self.unlink_names(cx),
             id if goto::handles(id) => self.go_command(id, window, cx),
             id if peek::handles(id) => self.peek_command(id, window, cx),
+            empty_hint::HIDE => self.close_empty_hint(cx),
             "editor.showCallHierarchy" | "editor.showTypeHierarchy" => {
                 if self.active_path().is_some() && self.host.is_some() {
                     self.execute(cmd.0);

@@ -1,4 +1,5 @@
 //! Send the latest editor state without blocking GPUI on the extension host.
+use serde::Serialize;
 use serde_json::Value;
 use std::{
     collections::VecDeque,
@@ -164,12 +165,34 @@ impl Input {
                 // Never hold the queue lock while serializing or writing.
                 let next = self.pending.lock().unwrap().pop();
                 let Some(value) = next else { break };
-                serde_json::to_writer(&mut out, &value)?;
+                value.serialize(&mut serde_json::Serializer::with_formatter(&mut out, Lines))?;
                 out.write_all(b"\n")?;
                 out.flush()?;
             }
         }
         Ok(())
+    }
+}
+
+/// The host also ends a line at these two characters, which JSON allows in a
+/// text as they are.
+const LINE_ENDS: [(char, &str); 2] = [('\u{2028}', "\\u2028"), ('\u{2029}', "\\u2029")];
+
+struct Lines;
+
+impl serde_json::ser::Formatter for Lines {
+    fn write_string_fragment<W: ?Sized + Write>(
+        &mut self,
+        writer: &mut W,
+        text: &str,
+    ) -> io::Result<()> {
+        if !LINE_ENDS.iter().any(|(end, _)| text.contains(*end)) {
+            return writer.write_all(text.as_bytes());
+        }
+        let text = LINE_ENDS.iter().fold(text.to_owned(), |text, (end, name)| {
+            text.replace(*end, name)
+        });
+        writer.write_all(text.as_bytes())
     }
 }
 
@@ -204,6 +227,19 @@ mod tests {
             .lines()
             .map(|line| serde_json::from_str(line).unwrap())
             .collect()
+    }
+
+    #[test]
+    fn no_text_breaks_a_message() {
+        let event = json!({"type":"save","text":"a\u{2028}b\u{2029}\\u2028\"\n"});
+        let (sender, input) = channel(|| panic!("unexpected overflow"));
+        sender.send(event.clone()).unwrap();
+        drop(sender);
+        let mut bytes = Vec::new();
+        input.write_to(&mut bytes).unwrap();
+        let line = String::from_utf8(bytes).unwrap();
+        assert!(line.contains("a\\u2028b\\u2029\\\\u2028"), "{line}");
+        assert_eq!(serde_json::from_str::<Value>(&line).unwrap(), event);
     }
 
     #[test]

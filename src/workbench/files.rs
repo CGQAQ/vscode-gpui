@@ -637,6 +637,7 @@ impl Workbench {
         let old = std::mem::replace(&mut doc.text, text);
         self.publish_change(ix, &spans, window, cx);
         self.names_edited(ix, &old, &edits, is_replayed, window, cx);
+        self.edited_line_ends(ix, is_replayed, window, cx);
     }
 
     // EOL-only changes use the same versioning, save and invalidation path

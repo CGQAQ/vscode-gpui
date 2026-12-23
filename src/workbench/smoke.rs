@@ -358,6 +358,15 @@ pub(crate) fn run(cx: &mut App) {
         let launch = control_letters_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_MAP_HEADERS_PROBE").is_some() {
+        let file = root.join("src/main.rs");
+        let launch = map_headers_probe::launch(&root, &file);
+        return open_probe(project, root, file, launch, cx);
+    }
+    if std::env::var_os("CODE_GPUI_LINE_ENDS_PROBE").is_some() {
+        let launch = line_ends_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_LOOKALIKES_PROBE").is_some() {
         let launch = lookalikes_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1476,6 +1485,8 @@ mod hovers_probe;
 mod inset_probe;
 #[path = "smoke/layout.rs"]
 mod layout_probe;
+#[path = "smoke/line_ends.rs"]
+mod line_ends_probe;
 #[path = "smoke/lines.rs"]
 mod lines_probe;
 #[path = "smoke/linked_editing.rs"]
@@ -1486,6 +1497,8 @@ mod lists_probe;
 mod local_history_probe;
 #[path = "smoke/lookalikes.rs"]
 mod lookalikes_probe;
+#[path = "smoke/map_headers.rs"]
+mod map_headers_probe;
 #[path = "smoke/minimap.rs"]
 mod minimap_probe;
 #[path = "smoke/multi_highlight.rs"]
@@ -2121,6 +2134,14 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_CONTROL_LETTERS_PROBE").is_some() {
         control_letters_probe::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_MAP_HEADERS_PROBE").is_some() {
+        map_headers_probe::exercise(&view, cx, draw, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_LINE_ENDS_PROBE").is_some() {
+        line_ends_probe::exercise(&view, cx, &root, draw, key, click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_LOOKALIKES_PROBE").is_some() {

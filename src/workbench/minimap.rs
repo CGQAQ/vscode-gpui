@@ -10,6 +10,8 @@ use gpui_kit::component::input::RopeExt;
 use std::{cell::Cell, ops::Range, rc::Rc};
 
 mod geometry;
+pub(super) mod headers;
+mod hiding;
 mod tiles;
 
 pub(super) const TOGGLE: &str = "editor.action.toggleMinimap";
@@ -26,6 +28,8 @@ struct Options {
     columns: usize,
     characters: bool,
     tabs: usize,
+    hiding: hiding::Hiding,
+    look: headers::Look,
 }
 
 impl Options {
@@ -56,6 +60,17 @@ impl Options {
                 .unwrap_or(120)
                 .clamp(1, 240) as usize,
             characters: get("editor.minimap.renderCharacters") != false,
+            hiding: hiding::Hiding::read(get("editor.minimap.autohide")),
+            look: {
+                let number = |key, usual, least, most| {
+                    let value = get(key).as_f64().unwrap_or(usual);
+                    value.clamp(least, most) as f32
+                };
+                headers::Look {
+                    size: number(headers::SIZE, 9., 4., 32.),
+                    spacing: number(headers::SPACING, 1., 0., 5.),
+                }
+            },
             tabs: local
                 .map(|d| d.indent.tab_size)
                 .unwrap_or_else(|| get("editor.tabSize").as_u64().unwrap_or(4) as usize)
@@ -108,6 +123,7 @@ struct Pane {
     changes: Vec<(Range<usize>, u32)>,
     issues: Vec<(Range<usize>, u32)>,
     found: Vec<(Range<usize>, u32)>,
+    headers: Option<headers::Rules>,
 }
 
 impl Workbench {
@@ -198,6 +214,7 @@ impl Workbench {
             changes,
             issues,
             found,
+            headers: self.header_rules(path, language),
             dragging: matches!(self.resizing,Some(Resize::Minimap(d)) if d.editor==editor.entity_id()),
         };
         // The editor always lays out before the map, even on the left.
@@ -220,6 +237,15 @@ impl RenderOnce for Pane {
         });
         cache.update(cx, |cache, cx| {
             cache.source(&editor, self.version, &self.language, cx)
+        });
+        let headers = window.use_keyed_state(("minimap-headers", id.as_u64()), cx, |_, _| {
+            headers::Cache::default()
+        });
+        headers.update(cx, |headers, cx| {
+            headers.follow(&editor, self.version, self.headers.clone(), cx)
+        });
+        let motion = window.use_keyed_state(("minimap-motion", id.as_u64()), cx, |_, _| {
+            hiding::Motion::default()
         });
         let hit = Rc::new(Cell::new(None::<(Pixels, View)>));
         let location = hit.clone();
@@ -278,10 +304,27 @@ impl RenderOnce for Pane {
                         ) else {
                             return;
                         };
-                        location.set(Some((bounds.top(), view)));
-                        let cache = cache.read(cx);
+                        let place = (editor.scroll_y_f64(), editor.content_height_f64());
+                        let is_used = self.dragging || bounds.contains(&window.mouse_position());
+                        let is_shown = motion.update(cx, |motion, cx| {
+                            motion.shows(self.options.hiding, place, is_used, cx)
+                        });
+                        location.set(is_shown.then_some((bounds.top(), view)));
+                        if !is_shown {
+                            return;
+                        }
                         window.with_content_mask(Some(ContentMask { bounds }), |window| {
-                            self.paint(editor, cache, bounds, view, window, cx);
+                            let editor = self.editor.read(cx);
+                            let inks = self.paint(editor, cache.read(cx), bounds, view, window, cx);
+                            let map = editor.display_map();
+                            let last = editor.text().len();
+                            let look = self.options.look;
+                            let height = f32::from(bounds.size.height);
+                            let places = headers.read(cx).places(look, height, |at| {
+                                view.y(map.offset_to_display_row(at.min(last), false)) as f32
+                            });
+                            look.paint(places, bounds, inks, window, cx);
+                            self.slider(bounds, view, window, cx);
                         });
                     },
                 )
@@ -299,7 +342,7 @@ impl Pane {
         view: View,
         window: &mut Window,
         cx: &App,
-    ) {
+    ) -> [u32; 2] {
         let palette = theme::palette(cx);
         let background =
             theme::named_color(cx, "minimap.background", palette.editor).unwrap_or(palette.editor);
@@ -374,6 +417,10 @@ impl Pane {
                 window.paint_quad(fill(rect, rgba(*color)));
             }
         }
+        [palette.editor_text, background]
+    }
+
+    fn slider(&self, bounds: Bounds<Pixels>, view: View, window: &mut Window, cx: &App) {
         let hover = bounds.contains(&window.mouse_position());
         if view.maximum > 0. && (self.dragging || hover || self.options.always) {
             let (key, color) = if self.dragging {
@@ -403,15 +450,19 @@ mod tests {
         assert!(!defaults.left && !defaults.always && defaults.characters);
         assert_eq!(defaults.size, Size::Proportional);
         assert_eq!((defaults.columns, defaults.scale), (120, 1));
+        assert_eq!(defaults.hiding, hiding::Hiding::Never);
+        assert_eq!((defaults.look.size, defaults.look.spacing), (9., 1.));
         settings.user = json!({"editor.minimap.enabled":false,"[rust]":{
             "editor.minimap.enabled":true,"editor.minimap.size":"fill","editor.minimap.side":"left"
         }});
         settings.workspace = json!({"editor.minimap.renderCharacters":false,"editor.minimap.scale":99,
-            "editor.minimap.maxColumn":999999,"editor.minimap.showSlider":"always"});
+            "editor.minimap.maxColumn":999999,"editor.minimap.showSlider":"always",
+            "editor.minimap.autohide":"scroll","editor.minimap.sectionHeaderFontSize":1});
         assert!(Options::read(&settings, None, "javascript", None).is_none());
         let rust = Options::read(&settings, None, "rust", None).unwrap();
         assert!(rust.left && rust.always && !rust.characters);
         assert_eq!(rust.size, Size::Fill);
         assert_eq!((rust.columns, rust.scale), (240, 3));
+        assert_eq!((rust.hiding, rust.look.size), (hiding::Hiding::Still, 4.));
     }
 }

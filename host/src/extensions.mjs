@@ -479,7 +479,7 @@ export async function setup(workspace, roots, report) {
     definitionLinkOpensInPeek: false, stablePeek: false, peekWidgetDefaultFocus: 'tree',
   };
   const letters = {
-    renderControlCharacters: true,
+    renderControlCharacters: true, unusualLineTerminators: 'prompt',
     'unicodeHighlight.nonBasicASCII': 'inUntrustedWorkspace', 'unicodeHighlight.invisibleCharacters': true,
     'unicodeHighlight.ambiguousCharacters': true, 'unicodeHighlight.includeComments': 'inUntrustedWorkspace',
     'unicodeHighlight.includeStrings': true, 'unicodeHighlight.allowedCharacters': {},
@@ -552,7 +552,10 @@ export async function setup(workspace, roots, report) {
   defaults['files.participants.timeout'] = 5000;
   defaults['editor.codeActions.triggerOnFocusChange'] = false;
   const minimap = { enabled: true, side: 'right', size: 'proportional', showSlider: 'mouseover',
-    renderCharacters: true, scale: 1, maxColumn: 120 };
+    renderCharacters: true, scale: 1, maxColumn: 120, autohide: 'none', showRegionSectionHeaders: true,
+    showMarkSectionHeaders: true, markSectionHeaderRegex: '\\bMARK:\\s*(?<separator>\\-?)\\s*(?<label>.*)$',
+    sectionHeaderFontSize: 9, sectionHeaderLetterSpacing: 1 };
+  defaults['workbench.editor.empty.hint'] = 'text';
   for (const [key, value] of Object.entries(minimap)) defaults['editor.minimap.' + key] = value;
   const brackets = { matchBrackets: 'always', 'bracketPairColorization.enabled': true,
     'bracketPairColorization.independentColorPoolPerBracketType': false, 'guides.bracketPairs': false,

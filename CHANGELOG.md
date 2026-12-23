@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.394.0
+
+The minimap shows the names of regions, such as `// #region Parser`, and of comments with a mark, such as `// MARK: Parser`. A dash in front of a mark's name draws a line above it. Set `editor.minimap.autohide` to hide the minimap until the mouse is there, or until the text scrolls.
+
+An empty new file says how to choose its language. The hint goes when you type or press Escape. Its last link turns it off for good.
+
+The editor asks about files with unusual line ends, which some programs treat as a new line and others do not, and can remove them. Set `editor.unusualLineTerminators` to `auto` to remove them without a question, or to `off` to keep them.
+
+Extensions work in files with these characters. Before, each change of such a file showed an error about JSON, and extensions did not get the new text.
+
 ## 0.393.0
 
 Source Control lists all repositories of a window with several folders. Each folder that is in Git has a row, and so has each repository that an extension provides. Folders that are not in Git are left out.

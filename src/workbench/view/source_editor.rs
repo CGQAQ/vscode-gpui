@@ -215,7 +215,8 @@ impl Workbench {
             })
         }));
         let sticky = self.sticky_layer(state, &letters, lines, cx);
-        content.children(sticky)
+        let hint = self.empty_hint_layer(state, &letters, px(metrics.height), cx);
+        content.children(sticky).children(hint)
     }
 }
 

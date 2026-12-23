@@ -158,6 +158,7 @@ pub(in crate::workbench) struct Keys {
     multiple: bool,
     anchor: bool,
     linked: bool,
+    empty_hint: bool,
     dirty: bool,
     pinned: bool,
     preview: bool,
@@ -262,6 +263,9 @@ impl Keys {
             linked: tab
                 .and_then(Tab::editor)
                 .is_some_and(|editor| !wb.linked_names(editor).is_empty()),
+            empty_hint: tab
+                .and_then(Tab::editor)
+                .is_some_and(|editor| wb.has_empty_hint(editor, cx)),
             dirty: tab.is_some_and(Tab::dirty),
             pinned: wb.groups.is_pinned(wb.active),
             preview: wb.groups.is_preview(wb.active),
@@ -375,6 +379,7 @@ impl Keys {
             "editorHasMultipleSelections" => self.multiple,
             "selectionAnchorSet" => self.anchor,
             "LinkedEditingInputVisible" => self.linked,
+            "emptyEditorHintVisible" => self.empty_hint,
             "editorIsOpen" => self.scheme.is_some() || self.diff || self.notebook.is_some(),
             "editorReadonly" | "activeEditorIsReadonly" => self.diff || self.readonly,
             "activeEditorCanToggleReadonly" => self.scheme.as_deref() == Some("file"),

@@ -174,6 +174,7 @@ impl Workbench {
             || (diff && quick_diff::handles(id))
             || peek::view_only(id)
             || debug::hidden(id)
+            || id == empty_hint::HIDE
             || explorer::compact(id).is_some()
             || !self.partial_available(id)
             || !self.merge_available(id)

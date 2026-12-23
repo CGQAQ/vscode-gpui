@@ -621,9 +621,17 @@ struct Run<'a> {
 
 const UNSET: usize = usize::MAX;
 
+/// A match, and where some of its groups are, in bytes.
+#[derive(Debug, PartialEq)]
+pub struct Found {
+    pub range: Range<usize>,
+    pub groups: Vec<Option<Range<usize>>>,
+}
+
 #[derive(Debug)]
 pub struct Pattern {
     code: Vec<Op>,
+    names: HashMap<String, usize>,
     groups: usize,
     loops: usize,
     flags: u8,
@@ -667,6 +675,7 @@ impl Pattern {
         compiler.push(Op::Match)?;
         Some(Self {
             code: compiler.code,
+            names: compiler.names,
             groups: compiler.groups * 2,
             loops: compiler.loops,
             flags: bits,
@@ -712,6 +721,51 @@ impl Pattern {
             starts: (text.char_indices().map(|(at, _)| at).chain(ends)).collect(),
             gave_up: Cell::new(false),
         }
+    }
+
+    /// The matches in a text, with the places of the groups that have these
+    /// names.
+    pub fn search<'a>(
+        &'a self,
+        text: &'a str,
+        groups: &'a [&str],
+    ) -> impl Iterator<Item = Found> + 'a {
+        let units = units(text, self.flags);
+        // Where each unit starts, once somebody has to know.
+        let mut starts: Option<Vec<usize>> = None;
+        let mut from = 0;
+        // All matches share the steps that a costly pattern may take.
+        let mut steps = STEPS;
+        std::iter::from_fn(move || {
+            let mut run = self.start(&units);
+            run.steps = steps;
+            let range = self.find(&mut run, from)?;
+            steps = run.steps;
+            from = range.end + usize::from(range.is_empty());
+            let starts = starts.get_or_insert_with(|| self.starts(text));
+            let place = |range: Range<usize>| starts[range.start]..starts[range.end];
+            let groups = groups.iter().map(|name| {
+                let group = self.names.get(*name)? * 2;
+                let (start, end) = (run.groups[group], run.groups[group + 1]);
+                (start != UNSET && end != UNSET).then(|| place(start..end))
+            });
+            Some(Found {
+                groups: groups.collect(),
+                range: place(range),
+            })
+        })
+    }
+
+    /// The byte at which each unit starts.
+    fn starts(&self, text: &str) -> Vec<usize> {
+        let count = |c: char| match self.flags & UNICODE {
+            0 => c.len_utf16(),
+            _ => 1,
+        };
+        text.char_indices()
+            .flat_map(|(at, c)| std::iter::repeat_n(at, count(c)))
+            .chain([text.len()])
+            .collect()
     }
 
     /// Every word of a line, in UTF-16 units.
@@ -1040,6 +1094,22 @@ mod tests {
         let letters = Pattern::new("\\p{L}+", "u").unwrap();
         assert_eq!(letters.word_at("😀 é日", 4), Some(3..5));
         assert_eq!(word.word_at("😀 é日", 1), Some(0..2));
+    }
+
+    #[test]
+    fn matches_tell_where_their_named_groups_are() {
+        let pattern = Pattern::new(r"(?<a>é)?(?<b>\w+)", "").unwrap();
+        let found = |a: Option<Range<usize>>, b: Range<usize>, range| Found {
+            range,
+            groups: vec![Some(b), a, None],
+        };
+        let all: Vec<_> = pattern.search("éx 😀y", &["b", "a", "c"]).collect();
+        assert_eq!(
+            all,
+            [found(Some(0..2), 2..3, 0..3), found(None, 8..9, 8..9)]
+        );
+        let empty = Pattern::new("$", "m").unwrap();
+        assert_eq!(empty.search("a\nb", &[]).count(), 2);
     }
 
     #[test]

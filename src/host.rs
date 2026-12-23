@@ -95,6 +95,7 @@ pub struct LanguageRules {
     pub indent: Option<IndentSource>,
     pub enter: Option<Vec<EnterSource>>,
     pub word: Option<PatternSource>,
+    pub region: Option<PatternSource>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
