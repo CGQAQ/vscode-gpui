@@ -107,7 +107,13 @@ impl Workbench {
                     app.message("error", "Could not open the editor window.", cx);
                     return false;
                 };
+                let on_top = look.placement.on_top;
+                let owner = cx.weak_entity();
                 let Ok((placement, active)) = handle.update(cx, |_, child, cx| {
+                    if on_top {
+                        let done = shell::follow(owner, id);
+                        frame::on_top::set(true, child, cx, done);
+                    }
                     (Placement::capture(child, cx), child.is_window_active())
                 }) else {
                     return false;

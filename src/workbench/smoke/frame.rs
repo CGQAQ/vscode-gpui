@@ -101,7 +101,7 @@ pub(super) async fn run(
     // The bar belongs to systems without a menu bar of their own.
     if !cfg!(target_os = "macos") {
         draw(cx, "frame-closed");
-        click(cx, 24., 17.);
+        click(cx, 59., 17.);
         trail!("File");
         draw(cx, "frame-file");
         // The first Escape closes the menu, the second leaves the bar.
@@ -224,7 +224,7 @@ pub(super) async fn run(
             assert_eq!(app.zoom_label().as_deref(), Some("144%"));
         });
         // Pointer positions follow the scale.
-        click(cx, 24., 17.);
+        click(cx, 59., 17.);
         trail!("File");
         draw(cx, "frame-zoomed-menu");
         key(cx, "escape");

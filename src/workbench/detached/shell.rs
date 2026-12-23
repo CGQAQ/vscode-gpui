@@ -19,6 +19,8 @@ pub(in crate::workbench) struct Shell {
     /// The zoom of the main window.
     pub zoom: f64,
     pub fit: frame::Fit,
+    pub border: frame::border::Border,
+    pub edge: frame::border::Edge,
     /// What the title of the window tells.
     told: Option<(u64, String, bool, Option<PathBuf>)>,
 }
@@ -41,6 +43,22 @@ pub(in crate::workbench) struct File {
     pub folder: SharedString,
 }
 
+/// Tells the main window where this one is now.
+pub(super) fn follow(
+    owner: WeakEntity<Workbench>,
+    id: u64,
+) -> impl Fn(&mut Window, &mut App) + 'static {
+    move |w, cx| {
+        let placement = Placement::capture(w, cx);
+        let _ = owner.update(cx, |app, _| {
+            if let Some(peer) = app.detached.peer_mut(id) {
+                peer.placement = placement;
+            }
+        });
+        w.refresh();
+    }
+}
+
 impl Shell {
     pub(super) fn new(
         owner: WeakEntity<Workbench>,
@@ -52,15 +70,9 @@ impl Shell {
         w.on_window_should_close(cx, move |_, cx| {
             weak.update(cx, |view, cx| view.close(cx)).unwrap_or(true)
         });
-        cx.observe_window_bounds(w, |view, w, cx| {
-            let placement = Placement::capture(w, cx);
-            let _ = view.owner.update(cx, |app, _| {
-                if let Some(peer) = app.detached.peer_mut(view.id) {
-                    peer.placement = placement;
-                }
-            });
-        })
-        .detach();
+        let moved = follow(owner.clone(), id);
+        cx.observe_window_bounds(w, move |_, w, cx| moved(w, cx))
+            .detach();
         cx.observe_window_activation(w, |view, w, cx| {
             let (id, active) = (view.id, w.is_window_active());
             let _ = view.owner.update_in(cx, |app, main, cx| {
@@ -122,6 +134,8 @@ impl Shell {
             focus,
             zoom: 0.,
             fit: Default::default(),
+            border: Default::default(),
+            edge: Default::default(),
             told: None,
         }
     }
@@ -168,11 +182,14 @@ impl Shell {
         } else {
             vec![]
         };
+        let border = app.frame.border;
         if (self.shown, self.compact, self.zoom) != (shown, compact, zoom)
+            || self.border != border
             || self.tabs != tabs
             || self.files != files
         {
             (self.shown, self.compact, self.zoom) = (shown, compact, zoom);
+            self.border = border;
             self.tabs = tabs;
             self.files = files;
             w.refresh();
@@ -262,6 +279,13 @@ impl Shell {
                 }
             }
             frame::FULL_SCREEN => w.toggle_fullscreen(),
+            id if frame::on_top::handles(id) => {
+                let done = follow(self.owner.clone(), self.id);
+                if let Err(error) = frame::on_top::command(id, w, cx, done) {
+                    let text = format!("{error:#}");
+                    let _ = (self.owner).update(cx, |app, cx| app.message("error", text, cx));
+                }
+            }
             id if frame::handles(id) => {
                 let _ = self
                     .owner

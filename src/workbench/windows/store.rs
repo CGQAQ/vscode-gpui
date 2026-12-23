@@ -7,6 +7,8 @@ use std::fs;
 
 const MAX_WINDOWS: usize = 100;
 const MAX_BYTES: usize = 2 * 1024 * 1024;
+/// The ending of a file that asks a process to come to the front.
+pub(super) const WAKE: &str = "wake";
 
 /// One window, as it opens again.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -191,7 +193,26 @@ fn locks(dir: &Path) -> Result<Vec<PathBuf>> {
     Ok(found)
 }
 
+/// The lock of the running process whose window was used last.
+pub(super) fn latest(dir: &Path) -> Option<PathBuf> {
+    let found = locks(dir).ok()?.into_iter().filter_map(|path| {
+        let list = path.with_extension("json");
+        let time = fs::metadata(&list).ok()?.modified().ok()?;
+        let running = ProfileLock::acquire(&path, "In use").is_err();
+        let mut places = read(&list).into_iter().filter_map(|saved| saved.placement);
+        let focused = places.any(|place| place.focused);
+        running.then_some((focused, time, path))
+    });
+    let last = found.max_by_key(|(focused, time, _)| (*focused, *time))?;
+    Some(last.2)
+}
+
 impl Store {
+    /// Whether another start wants the window of this process.
+    pub fn called(&self) -> bool {
+        fs::remove_file(self.path.with_extension(WAKE)).is_ok()
+    }
+
     /// Also returns the lists of ended processes, the latest one last.
     pub fn open(dir: &Path) -> Result<(Self, Vec<Earlier>)> {
         fs::create_dir_all(dir)?;

@@ -1,5 +1,23 @@
 # Milestones
 
+## 0.429.0
+
+**View: Toggle Window Always on Top** keeps a window above those of other apps. Separate editor windows have a pin for it. Both remember it at the next start. Windows only.
+
+Code GPUI asks before a group of folders without a workspace file is lost. **Save** writes the file and takes your tabs and unsaved text along. Turn off `window.confirmSaveUntitledWorkspace` to skip the question.
+
+Set `window.openWithoutArgumentsInNewWindow` to `off`, and starting Code GPUI again brings the window you used last to the front.
+
+`window.border` colors the thin line around the window on Windows 11, or hides it. By default it follows your theme.
+
+The title bar starts with an icon on Windows and Linux. With `window.doubleClickIconToClose`, two clicks on it close the window.
+
+**Shell Command: Install 'code-gpui' command in PATH** makes the command available in every terminal. It shows what it will change and asks first.
+
+**Developer: Reveal User Data Folder** opens the folder with your settings.
+
+The [guide to windows](docs/window.md) has the details.
+
 ## 0.428.0
 
 `.ipynb` files open as notebooks. The app uses the `ipynb` extension of Code - OSS to read and save them, so ids of cells, metadata, attachments and the indentation of a file stay as they are. Set `codeGPUI.notebooks.enabled` to `false` to open them as text.

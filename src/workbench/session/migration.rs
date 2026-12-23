@@ -75,6 +75,7 @@ impl Workbench {
     pub(in crate::workbench) fn prepare_session_move(
         &self,
         project: &workspace::Project,
+        discard: bool,
     ) -> Result<SessionMove> {
         let profile = project.profile()?;
         if self.session.is_none()
@@ -82,8 +83,8 @@ impl Workbench {
         {
             return Ok(SessionMove(None));
         }
-        SessionMove::prepare(self.session.as_ref(), &project.session()?, |discard| {
-            self.snapshot_session(discard)
+        SessionMove::prepare(self.session.as_ref(), &project.session()?, |clean| {
+            self.snapshot_session(clean || discard)
         })
     }
 

@@ -1066,6 +1066,28 @@ const SETTINGS: &[Setting] = &[
         values: &["false", "true"],
     },
     Setting {
+        key: "window.confirmSaveUntitledWorkspace",
+        title: "Window · Confirm Save Untitled Workspace",
+        help: "Ask whether to save a group of folders as a workspace file before its window shows something else or closes. Otherwise the group is forgotten.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "window.openWithoutArgumentsInNewWindow",
+        title: "Window · Open Without Arguments In New Window",
+        help: "Starting the app again without a file or folder opens another empty window. With off, the window you used last comes to the front. User settings only.",
+        values: if cfg!(target_os = "macos") {
+            &["off", "on"]
+        } else {
+            &["on", "off"]
+        },
+    },
+    Setting {
+        key: "window.doubleClickIconToClose",
+        title: "Window · Double Click Icon To Close",
+        help: "Two clicks on the icon in the title bar close the window. You can no longer drag the window by its icon. User settings only. Not on macOS.",
+        values: &["false", "true"],
+    },
+    Setting {
         key: "security.workspace.trust.emptyWindow",
         title: "Workspace Trust · Windows Without A Folder",
         help: "Trust windows without a folder, so extensions and tasks can run there. User settings only.",
@@ -3113,6 +3135,7 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
             }
         })
         .chain(file_settings::preferences())
+        .chain(frame::border::preferences())
         .chain(terminals::profiles::preferences())
         .chain(terminals::preferences::preferences())
         .chain(fonts::preferences())

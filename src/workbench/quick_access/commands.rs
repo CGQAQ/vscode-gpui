@@ -170,6 +170,7 @@ impl Workbench {
             || id == view::tab_strip::KEEP
             || (editor_types::handles(id) && !self.editor_type_available())
             || matches!(id, detached::COMPACT_ON | detached::COMPACT_OFF)
+            || frame::on_top::hidden(id)
             || tree_find::handles(id)
             || finder::is_local(id)
             || webviews::handles(id)

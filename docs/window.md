@@ -39,9 +39,32 @@ These settings go in your user settings:
 | `window.openFoldersInNewWindow` | Set to `on` to open every folder in a new window. |
 | `window.confirmBeforeClose` | Ask before a window closes: `always`, or `keyboardOnly` after a shortcut. |
 | `window.closeWhenEmpty` | Set to `true` to close a window without a folder along with its last editor. |
+| `window.confirmSaveUntitledWorkspace` | Set to `false` to forget groups of folders without a question. |
+| `window.openWithoutArgumentsInNewWindow` | Decides what `code-gpui` without arguments does while the app runs. It opens an empty window (`on`) or brings the window you used last to the front (`off`, the default on macOS). |
+| `window.doubleClickIconToClose` | Set to `true` to close the window with two clicks on the icon at the left end of the title bar. You can then no longer drag the window by its icon. Not on macOS. |
 | `files.hotExit` | Keep unsaved text without asking when the app ends (`onExit`) or whenever a window with a folder closes (`onExitAndWindowClose`). With `off`, Code GPUI always asks. |
 
-Each `code-gpui` command starts a separate copy of the app. **Switch Window…**, **Exit** and the check for a folder that is already open cover the windows of one copy. While another copy runs, `code-gpui` opens one empty window.
+Each `code-gpui` command that opens a window starts a separate copy of the app. **Switch Window…**, **Exit** and the check for a folder that is already open cover the windows of one copy.
+
+### Keep a group of folders
+
+Several folders in one window belong together only until the window shows something else or closes. Code GPUI then asks whether to save them as a workspace file. **Save** lets you choose a place for the file. Tabs and unsaved text go along, and the workspace is in **Open Recent…** from then on. **Don't Save** forgets the group. **Always Discard** does too, and turns off `window.confirmSaveUntitledWorkspace` so the question does not return.
+
+There is no question when the last window closes or you choose **Exit**, because the folders come back at the next start.
+
+### Use the `code-gpui` command in every terminal
+
+Run **Shell Command: Install 'code-gpui' command in PATH** once. Code GPUI first shows what it will change, and does nothing until you choose **Install**. On Windows it writes a small command file to its data folder and adds that folder to the PATH of your account. Open a new terminal afterwards. **Shell Command: Uninstall 'code-gpui' command from PATH** takes both away again.
+
+The command file starts the copy of Code GPUI that installed it. Install it again after you move the app. The terminal stays busy until that copy ends.
+
+**Developer: Reveal User Data Folder** shows the folder with your settings and sessions in the file manager.
+
+## Keep a window on top
+
+On Windows, **View: Toggle Window Always on Top** keeps a window above those of other apps. A pin in the title bar shows that this is on. Click it to turn it off. The window is on top again at the next start, but new windows are not.
+
+[Separate editor windows](editor-windows.md) always have a pin at the right end of their tabs.
 
 ## Go back to where you were
 
@@ -232,6 +255,17 @@ Zoom works on Windows only. On macOS and Linux, **Increase Editor Font Size** ma
 
 Press F11, or ⌃⌘F on macOS. While you debug, F11 steps into a function, so use **View: Toggle Full Screen**. The title bar stays visible. Set `window.customTitleBarVisibility` to `windowed` to hide it in full screen.
 
+## Color the border
+
+On Windows 11, `window.border` sets the color of the thin line around the window:
+
+| Value | Result |
+| --- | --- |
+| `default` | The `window.activeBorder` and `window.inactiveBorder` colors of your theme. Without them, Windows decides. |
+| `system` | Windows decides, whatever the theme says. |
+| `off` | No border. |
+| A color, for example `#ff8800` | That color. |
+
 ## Change the title
 
 `window.title` sets the text that the taskbar and the window list show. Turn off `window.commandCenter` to show it in the title bar too, in place of the command box.
@@ -254,7 +288,8 @@ Turn off `workbench.navigationControl.enabled` or `workbench.layoutControl.enabl
 ## Not available yet
 
 - Zoom on macOS and Linux.
-- `window.titleBarStyle`, `window.controlsStyle`, `window.border` and `window.doubleClickIconToClose`.
+- `window.titleBarStyle` and `window.controlsStyle`.
 - Hiding the editors without a panel in their place, and a maximized secondary side bar.
-- One list of windows for several running copies, and `window.openWithoutArgumentsInNewWindow`.
+- One list of windows for several running copies.
+- Windows that stay on top and `window.border` on macOS and Linux.
 - Windows in one macOS window as tabs.

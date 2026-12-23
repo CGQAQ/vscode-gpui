@@ -292,10 +292,11 @@ pub(super) async fn exercise(
 
     // Compact mode hides the tabs. A second editor ends it.
     let compact = |cx: &mut AsyncApp, at: usize| windows(cx)[at].compact;
-    press(cx, copy.window, -18., 17.);
+    let pin = if cfg!(windows) { 27. } else { 0. };
+    press(cx, copy.window, -18. - pin, 17.);
     assert!(compact(cx, 2));
     picture(cx, copy.window, "editor-windows-compact");
-    press(cx, copy.window, -27., 15.);
+    press(cx, copy.window, -27. - pin, 15.);
     assert!(!compact(cx, 2));
     dispatch(cx, group.window, detached::COMPACT);
     assert!(compact(cx, 0));
@@ -327,7 +328,7 @@ pub(super) async fn exercise(
     picture(cx, empty.window, "editor-windows-empty");
     press(cx, empty.window, 440., 35. + 36. + 25. + 13.);
     assert_eq!(names(cx)[2], "one.rs");
-    press(cx, empty.window, -45., 17.);
+    press(cx, empty.window, -45. - pin, 17.);
     picture(cx, empty.window, "editor-windows-add");
     strike(cx, empty.window, "cmd-n");
     wait_for!(|app: &Workbench, _: &App| app.detached.list(app)[2].names.len() == 2);

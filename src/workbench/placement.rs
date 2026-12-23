@@ -19,6 +19,9 @@ pub(crate) struct Placement {
     pub(super) focused: bool,
     #[serde(default)]
     pub(super) mode: Mode,
+    /// Whether it stays above the windows of other programs.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) on_top: bool,
 }
 
 impl Placement {
@@ -67,6 +70,7 @@ impl Placement {
                 WindowBounds::Maximized(_) => Mode::Maximized,
                 WindowBounds::Fullscreen(_) => Mode::FullScreen,
             },
+            on_top: frame::on_top::now(w),
         }
     }
 
@@ -92,6 +96,7 @@ impl Placement {
             ],
             focused: true,
             mode: Mode::Windowed,
+            on_top: false,
         }
     }
 
@@ -179,6 +184,7 @@ mod tests {
             frame: [-900., 56., 680., 423.],
             focused: true,
             mode: Mode::Windowed,
+            on_top: false,
         };
         let restored = placement.fit(area, true);
         assert_eq!(restored.origin, point(px(-900.), px(56.)));

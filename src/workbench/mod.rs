@@ -136,6 +136,7 @@ mod selection_input;
 mod services;
 mod session;
 mod settings;
+mod shell_command;
 pub(crate) mod shifted;
 mod signatures;
 mod smart_select;
@@ -4616,11 +4617,33 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (frame::ZOOM_IN, "View: Zoom In", "cmd-="),
     (frame::ZOOM_OUT, "View: Zoom Out", "cmd--"),
     (frame::ZOOM_RESET, "View: Reset Zoom", ""),
+    (
+        frame::on_top::TOGGLE,
+        "View: Toggle Window Always on Top",
+        "",
+    ),
+    (frame::on_top::ON, "View: Turn On Always on Top", ""),
+    (frame::on_top::OFF, "View: Turn Off Always on Top", ""),
     (frame::ABOUT, "Help: About", ""),
     (windows::NEW, "File: New Window", "cmd-shift-n"),
     (windows::CLOSE_FOLDER, "File: Close Folder", "cmd-k f"),
     (windows::CLOSE, "File: Close Window", "cmd-shift-w"),
     (windows::CLOSE_OTHERS, "File: Close Other Windows", ""),
+    (
+        shell_command::INSTALL,
+        "Shell Command: Install 'code-gpui' command in PATH",
+        "",
+    ),
+    (
+        shell_command::UNINSTALL,
+        "Shell Command: Uninstall 'code-gpui' command from PATH",
+        "",
+    ),
+    (
+        file_commands::REVEAL_DATA,
+        "Developer: Reveal User Data Folder",
+        "",
+    ),
     (windows::RELOAD, "Developer: Reload Window", ""),
     (
         windows::RELOAD_PLAIN,
@@ -4815,6 +4838,7 @@ pub struct Workbench {
     settings: settings::Settings,
     profiles: profiles::Current,
     session: Option<std::sync::Arc<session::Store>>,
+    saved_as: Option<windows::SavedAs>,
     pending_webviews: Vec<session::WebviewDraft>,
     progress: BTreeMap<u64, host::Progress>,
     views: Vec<WebPane>,
@@ -5094,6 +5118,7 @@ impl Workbench {
             peek: None,
             peek_layout: peek::Layout::load(),
             frame: Default::default(),
+            saved_as: None,
             menu_bar: view::menu_bar::MenuBar::new(cx),
             sidebar: Sidebar::Explorer,
             sidebar_visible: true,
@@ -5638,6 +5663,7 @@ impl Workbench {
             id if frame::handles(id) => self.frame_command(id, window, cx),
             id if parts::handles(id) => self.part_command(id, window, cx),
             id if arrangement::handles(id) => self.layout_command(id, window, cx),
+            id if shell_command::handles(id) => self.shell_command(id, window, cx),
             id if file_commands::handles(id) => self.file_command(id, None, window, cx),
             id if outline::handles(id) => self.outline_command(id, window, cx),
             id if tree_find::handles(id) => self.find_command(id, window, cx),

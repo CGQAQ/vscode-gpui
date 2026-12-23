@@ -1,4 +1,5 @@
 mod activity_bar;
+mod app_icon;
 mod change_marks;
 pub(super) mod comment_gutter;
 mod comment_list;
@@ -334,6 +335,7 @@ impl Workbench {
                 .border_b_1()
                 .border_color(rgb(colors.border))
                 .bg(rgb(colors.title))
+                .children(self.app_icon(window, cx))
                 .child(self.title_content(menus, window, cx))
                 .children(self.window_buttons(window, cx)),
         )
@@ -427,6 +429,11 @@ impl Workbench {
                     s.child(self.editor_tools(tools, true, 400., focus, cx))
                 },
             )
+            .when(frame::on_top::now(window), |s| {
+                let pin = self.product_icons.get("pinned", icons::pinned(false));
+                let pin = tool(frame::on_top::OFF, pin, "Turn Off Always on Top", cx);
+                s.child(pin.mr(px(3.)))
+            })
             .when(self.frame.layout, |s| s.child(self.layout_buttons(cx)))
             .when(self.activity_bar().inside(), |s| {
                 let gear = (self.product_icons).get("settings-gear", icons::SETTINGS_GEAR);

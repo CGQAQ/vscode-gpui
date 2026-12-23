@@ -1,6 +1,7 @@
 //! The tabs and buttons of a separate editor window.
 use super::*;
 use crate::workbench::detached::{COMPACT_OFF, COMPACT_ON, RETURN, shell::Shell};
+use crate::workbench::frame::on_top;
 
 impl Shell {
     fn tab(&self, index: usize, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -78,7 +79,23 @@ impl Shell {
         }
     }
 
-    fn bar(&self, cx: &mut Context<Self>) -> Div {
+    fn pin(&self, w: &Window, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        if !cfg!(windows) {
+            return None;
+        }
+        let on = on_top::now(w);
+        let (id, title, glyph) = if on {
+            (on_top::OFF, "Turn Off Always on Top", icons::pinned(false))
+        } else {
+            (on_top::ON, "Turn On Always on Top", icons::pin())
+        };
+        let button = tool_button(id, title, cx)
+            .child(icon(glyph, 16., theme::palette(cx).text))
+            .on_click(cx.listener(move |view, _, w, cx| view.act(id, w, cx)));
+        Some(button)
+    }
+
+    fn bar(&self, w: &Window, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
         let link = |id: &'static str, label: &'static str, cx: &mut Context<Self>| {
             div()
@@ -135,7 +152,8 @@ impl Shell {
                                     cx.listener(|view, _, w, cx| view.act(COMPACT_ON, w, cx)),
                                 ),
                         )
-                    }),
+                    })
+                    .children(self.pin(w, cx)),
             )
     }
 
@@ -206,10 +224,11 @@ impl Shell {
 impl Render for Shell {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.fit.sync(self.zoom, w, cx, |view| &mut view.fit);
+        self.edge.sync(self.border, w, cx);
         let colors = theme::palette(cx);
         let editor = (self.item().filter(|_| !self.choosing)).map(|item| item.view.clone());
         let compact = self.compact && editor.is_some();
-        let bar = (!compact).then(|| self.bar(cx));
+        let bar = (!compact).then(|| self.bar(w, cx));
         let body = match editor {
             Some(view) => div().flex_1().min_h_0().child(view).into_any_element(),
             None => self.list(cx).into_any_element(),
@@ -228,13 +247,21 @@ impl Render for Shell {
             .child(body)
             .when(compact, |s| {
                 s.child(
-                    div().absolute().top(px(4.)).right(px(16.)).child(
-                        tool_button("full", "Turn Off Compact Mode", cx)
-                            .opacity(0.4)
-                            .bg(rgb(colors.editor))
-                            .child(icon(&icons::SCREEN_NORMAL, 16., colors.text))
-                            .on_click(cx.listener(|view, _, w, cx| view.act(COMPACT_OFF, w, cx))),
-                    ),
+                    row()
+                        .absolute()
+                        .top(px(4.))
+                        .right(px(16.))
+                        .gap(px(4.))
+                        .opacity(0.4)
+                        .bg(rgb(colors.editor))
+                        .child(
+                            tool_button("full", "Turn Off Compact Mode", cx)
+                                .child(icon(&icons::SCREEN_NORMAL, 16., colors.text))
+                                .on_click(
+                                    cx.listener(|view, _, w, cx| view.act(COMPACT_OFF, w, cx)),
+                                ),
+                        )
+                        .children(self.pin(w, cx)),
                 )
             })
     }

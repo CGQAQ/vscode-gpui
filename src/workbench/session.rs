@@ -1161,7 +1161,10 @@ impl Workbench {
     }
 
     pub(super) fn should_close(&mut self, w: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.debug_exit_question().is_some() || self.confirms(&Next::Close, w, cx) {
+        if self.debug_exit_question().is_some()
+            || self.confirms(&Next::Close, w, cx)
+            || self.asks_to_save_workspace(&Next::Close, w, cx)
+        {
             self.leave(Next::Close, w, cx);
             return false;
         }
@@ -1278,6 +1281,9 @@ impl Workbench {
                     Ok(()) => {
                         if discard {
                             app.forget_drafts(w, cx);
+                            if let Some(saved) = &mut app.saved_as {
+                                saved.discard = true;
+                            }
                         }
                         app.finish_cli_wait();
                         app.go(next, w, cx);
@@ -1308,16 +1314,17 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.saved_as = None;
         let movable = self.can_keep_drafts()
             && self.dirty_models().all(|tab| tab.doc().is_some())
             && self.cli_wait.is_none();
-        match self.prepare_session_move(&project) {
+        match self.prepare_session_move(&project, false) {
             Ok(next) if movable && self.prepare_detached_quit(w, cx) => {
                 self.apply_session_move(next, cx);
                 self.finish_cli_wait();
                 self.go(Next::open(project), w, cx);
             }
-            _ => self.leave(Next::open(project), w, cx),
+            _ => self.leave_now(Next::open(project), w, cx),
         }
     }
 }

@@ -4,6 +4,8 @@
 #[cfg(feature = "smoke")]
 pub(super) mod probe;
 mod store;
+mod untitled;
+pub(crate) mod wake;
 
 use super::placement::{Mode, Placement};
 use super::*;
@@ -14,6 +16,7 @@ use gpui::{
     WindowId, WindowOptions, div, point, px, rgb, size,
 };
 use store::{Earlier, Restore, Saved, Store};
+pub(super) use untitled::SavedAs;
 
 pub(crate) const NEW: &str = "workbench.action.newWindow";
 pub(super) const CLOSE: &str = "workbench.action.closeWindow";
@@ -163,6 +166,7 @@ pub(crate) fn start(
     }
     let full = settings["window.restoreFullscreen"] == true;
     cx.set_global(windows);
+    wake::listen(cx);
     let restored: Vec<_> = restored
         .into_iter()
         .filter_map(|saved| {
@@ -227,7 +231,10 @@ fn placement(settings: &Value, cx: &mut App) -> Option<Placement> {
         }
         return Some(place.beside(&others));
     };
-    let current = current.saved.placement.clone();
+    let mut current = current.saved.placement.clone();
+    if let Some(place) = &mut current {
+        place.on_top = false;
+    }
     let others: Vec<_> = windows
         .open
         .iter()
@@ -259,6 +266,7 @@ fn show(
     startup: Option<std::fs::File>,
     cx: &mut App,
 ) {
+    let on_top = placement.as_ref().is_some_and(|place| place.on_top);
     let base = match placement {
         Some(place) => place.options(None, cx),
         None => WindowOptions {
@@ -283,6 +291,12 @@ fn show(
         let view = cx.new(|cx| Workbench::with_profile(launch, ask, reply, w, cx));
         if recorded {
             register(&view, w, cx);
+        }
+        if on_top {
+            let view = view.downgrade();
+            frame::on_top::set(true, w, cx, move |w, cx| {
+                let _ = view.update(cx, |app, cx| app.sync_window(w, cx));
+            });
         }
         // Publish the first recipient before another --reuse-window launch
         // may decide that it, too, should open a workbench.
@@ -628,16 +642,17 @@ impl Workbench {
             let answer = ask_to_close(ends(w, cx), w, cx);
             cx.spawn_in(w, async move |this, cx| {
                 if answer.await {
-                    let _ = this.update_in(cx, |app, w, cx| {
-                        if app.ready_to_leave(&next, w, cx) {
-                            app.go(next, w, cx);
-                        }
-                    });
+                    let _ = this.update_in(cx, |app, w, cx| app.leave_workspace(next, w, cx));
                 }
             })
             .detach();
             return;
         }
+        self.leave_workspace(next, w, cx);
+    }
+
+    /// Only unsaved text can still keep the window.
+    pub(super) fn leave_now(&mut self, next: Next, w: &mut Window, cx: &mut Context<Self>) {
         if self.ready_to_leave(&next, w, cx) {
             self.go(next, w, cx);
         }
@@ -683,6 +698,7 @@ impl Workbench {
 
     /// The editors are safe. Do not come back from here.
     pub(super) fn go(&mut self, next: Next, w: &mut Window, cx: &mut Context<Self>) {
+        self.hand_over(cx);
         let mut ask = profiles::Ask::Usual;
         let (project, files, disable_extensions) = match next {
             Next::Close => return w.remove_window(),

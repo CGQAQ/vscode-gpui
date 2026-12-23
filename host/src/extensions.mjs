@@ -393,6 +393,8 @@ export async function setup(workspace, roots, report) {
     'restoreWindows': 'all', 'restoreFullscreen': false, 'newWindowDimensions': 'default',
     'openFoldersInNewWindow': 'default', 'confirmBeforeClose': 'never', 'closeWhenEmpty': false,
     'newWindowProfile': null, 'autoDetectColorScheme': false,
+    'confirmSaveUntitledWorkspace': true, 'openWithoutArgumentsInNewWindow': mac ? 'off' : 'on',
+    'doubleClickIconToClose': false, 'border': 'default',
   };
   for (const [key, value] of Object.entries(frame)) defaults['window.' + key] = value;
   const themes = {

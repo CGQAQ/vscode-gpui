@@ -27,11 +27,15 @@ Untitled documents and files with unsaved changes can move too. Every window sho
 
 ### Compact mode
 
-Click the button at the right end of the tabs to hide them and leave more room for the text. A pale button in the corner of the editor brings them back. So does a second file in that window. **Toggle Window Compact Mode** does the same for the window you used last.
+Click the button with four corners at the right end of the tabs to hide them and leave more room for the text. A pale button in the corner of the editor brings them back. So does a second file in that window. **Toggle Window Compact Mode** does the same for the window you used last.
+
+### Keep it on top
+
+On Windows, click the pin at the right end of the tabs to keep the window above all others, for example while you type in another app. Click it again to stop.
 
 ## After a restart
 
-Windows with moved editors come back with their files, size and position. If their display is missing, they move to a visible one. Copies and empty windows don't come back. A file that conflicts with recovered text stays in the main window.
+Windows with moved editors come back with their files, size and position, and stay on top if they did before. If their display is missing, they move to a visible one. Copies and empty windows don't come back. A file that conflicts with recovered text stays in the main window.
 
 If the text changes in two windows at the same moment, the changes of the other window go into an untitled document, so nothing is lost.
 

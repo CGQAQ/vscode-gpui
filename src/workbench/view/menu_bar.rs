@@ -265,7 +265,7 @@ impl MenuBar {
 
 /// How many menus fit in the space beside the command box.
 fn fitting(menus: &[OwnedMenu], width: f32) -> usize {
-    let room = (width * 0.5 - 120.).max(100.);
+    let room = (width * 0.5 - 120. - app_icon::WIDTH).max(100.);
     let mut used = 0.;
     let fit = menus
         .iter()

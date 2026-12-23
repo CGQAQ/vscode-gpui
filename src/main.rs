@@ -73,6 +73,9 @@ fn main() -> Result<()> {
     } else {
         let (launch, wait, mode) = Launch::parse_window(asked)?;
         anyhow::ensure!(!worker || wait, "Invalid --wait launch");
+        if bare && windows::wake::forward() {
+            return Ok(());
+        }
         let reply = worker.then(cli::wait::Reply::connect).transpose()?;
         let startup = if let cli::WindowMode::Reuse { explicit } = mode {
             #[cfg(any(target_os = "macos", target_os = "linux", windows))]

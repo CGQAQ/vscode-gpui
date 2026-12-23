@@ -26,6 +26,8 @@ pub(super) const OPEN_WITH: &str = "explorer.openWith";
 pub(super) const TO_SIDE: &str = "explorer.openToSide";
 pub(super) const OPEN_FOCUS: &str = "explorer.openAndPassFocus";
 pub(super) const OPEN_KEEP: &str = "filesExplorer.openFilePreserveFocus";
+/// The folder with the user's settings.
+pub(super) const REVEAL_DATA: &str = "workbench.action.revealUserDataFolder";
 
 pub(super) const REVEAL_TITLE: &str = if cfg!(target_os = "macos") {
     "Reveal in Finder"
@@ -72,6 +74,7 @@ pub(super) fn handles(id: &str) -> bool {
                 | COMPARE_WITH
                 | CONSOLE
                 | NEW_WINDOW
+                | REVEAL_DATA
         )
 }
 
@@ -173,6 +176,12 @@ impl Workbench {
                     .and_then(|path| Some(self.workspace.project.folder(&path)?.path.clone()))
                     .or_else(|| Some(folders.first()?.path.clone()));
                 return self.external_shell(folder, cx);
+            }
+            REVEAL_DATA => {
+                return match recent::profile(cx) {
+                    Ok(folder) => self.reveal_in_system(folder, cx),
+                    Err(error) => self.message("error", format!("{error:#}"), cx),
+                };
             }
             COPY_ACTIVE | REVEAL_ACTIVE | SHOW_ACTIVE | NEW_WINDOW | COMPARE_WITH => {
                 self.editor_file().into_iter().collect()

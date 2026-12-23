@@ -35,7 +35,7 @@ fn workspace_text(project: &Project, destination: &Path) -> Result<String> {
     }
 }
 
-fn save_copy(project: &Project, mut path: PathBuf) -> Result<Project> {
+pub(super) fn save_copy(project: &Project, mut path: PathBuf) -> Result<Project> {
     if !path.extension().is_some_and(|ext| ext == "code-workspace") {
         path.as_mut_os_string().push(".code-workspace");
     }
@@ -54,22 +54,26 @@ fn save_copy(project: &Project, mut path: PathBuf) -> Result<Project> {
 }
 
 impl Workbench {
+    /// The question for the place of a workspace file.
+    pub(super) fn workspace_ask(&self, project: &Project) -> Ask {
+        let folder = project.file.as_deref().and_then(Path::parent);
+        let folder = folder.map_or_else(|| self.workspace_folder(), Path::to_owned);
+        Ask {
+            label: Some("Save".into()),
+            types: vec!["code-workspace".into()],
+            ..Ask::new(Kind::Save, folder)
+                .title("Save Workspace")
+                .name("Project.code-workspace")
+        }
+    }
+
     pub(super) fn save_project_as(
         &mut self,
         project: Project,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let folder = project.file.as_deref().and_then(Path::parent);
-        let folder = folder.map_or_else(|| self.workspace_folder(), Path::to_owned);
-        let ask = Ask {
-            label: Some("Save".into()),
-            types: vec!["code-workspace".into()],
-            ..Ask::new(Kind::Save, folder)
-                .title("Save Workspace")
-                .name("Project.code-workspace")
-        };
-        let dialog = self.ask_path(ask, w, cx);
+        let dialog = self.ask_path(self.workspace_ask(&project), w, cx);
         cx.spawn_in(w, async move |this, cx| {
             let Some(path) = dialog.await else {
                 return;

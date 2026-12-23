@@ -1,5 +1,7 @@
 //! The window around the workbench: its title, zoom, full screen and the
 //! parts of the title bar.
+pub(super) mod border;
+pub(super) mod on_top;
 #[cfg(windows)]
 mod scale;
 pub(super) mod title;
@@ -7,6 +9,7 @@ pub(super) use title::fill;
 
 use super::settings::Settings;
 use super::*;
+use border::{Border, Edge};
 use gpui::App;
 
 pub(super) const APP: &str = "Code GPUI";
@@ -90,6 +93,10 @@ pub(super) struct Frame {
     /// Whether the list of windows knows about unsaved text here.
     edited: bool,
     fit: Fit,
+    pub(super) border: Border,
+    pub(super) edge: Edge,
+    /// Whether two clicks on the icon close the window.
+    pub(super) icon_closes: bool,
     pub(super) navigation: bool,
     pub(super) command_center: bool,
     pub(super) layout: bool,
@@ -105,6 +112,9 @@ impl Default for Frame {
             title: String::new(),
             edited: false,
             fit: Fit::default(),
+            border: Border::default(),
+            edge: Edge::default(),
+            icon_closes: false,
             navigation: true,
             command_center: true,
             layout: true,
@@ -120,6 +130,8 @@ impl Frame {
         self.command_center = on("window.commandCenter");
         self.layout = on("workbench.layoutControl.enabled");
         self.bar = settings.get("window.customTitleBarVisibility", "") != "windowed";
+        self.border = Border::read(settings);
+        self.icon_closes = settings.user["window.doubleClickIconToClose"] == true;
         let level = valid(settings.get(ZOOM, "").as_f64().unwrap_or(0.));
         if self.setting != level {
             self.setting = level;
@@ -150,7 +162,7 @@ pub(super) fn handles(id: &str) -> bool {
     matches!(
         id,
         ABOUT | FULL_SCREEN | MENU_BAR | ZOOM_IN | ZOOM_OUT | ZOOM_RESET
-    )
+    ) || on_top::handles(id)
 }
 
 impl Workbench {
@@ -165,6 +177,15 @@ impl Workbench {
                 Ok(())
             }
             MENU_BAR => self.toggle_menu_bar(cx),
+            id if on_top::handles(id) => {
+                let app = cx.weak_entity();
+                on_top::command(id, w, cx, move |w, cx| {
+                    let _ = app.update(cx, |app, cx| {
+                        app.sync_window(w, cx);
+                        cx.notify();
+                    });
+                })
+            }
             _ => self.change_zoom(id, cx),
         };
         if let Err(error) = result {
@@ -210,6 +231,7 @@ impl Workbench {
     }
 
     pub(super) fn sync_title(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.frame.edge.sync(self.frame.border, w, cx);
         let title = self.window_title(self.active, w, cx);
         if self.frame.title != title {
             w.set_window_title(&title);

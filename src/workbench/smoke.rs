@@ -218,6 +218,7 @@ pub(crate) fn run(cx: &mut App) {
     fs::create_dir_all("target/smoke").unwrap();
     if std::env::var_os("CODE_GPUI_WINDOWS_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_PROFILES_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_WINDOW_ON_TOP_PROBE").is_some()
     {
         return windows::probe::run(project, cx);
     }

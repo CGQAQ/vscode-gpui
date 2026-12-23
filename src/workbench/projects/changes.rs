@@ -271,7 +271,7 @@ impl Workbench {
             target == Target::read(&plan.project, self.disable_extensions)?,
             "The workspace or its extension selection changed during review."
         );
-        let next: session::SessionMove = self.prepare_session_move(&plan.project)?;
+        let next: session::SessionMove = self.prepare_session_move(&plan.project, false)?;
         plan.persist(&self.workspace.project)?;
 
         self.folder_changes.revision += 1;
