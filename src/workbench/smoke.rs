@@ -302,6 +302,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = arrange_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_WINDOW_OPTIONS_PROBE").is_some() {
+        let launch = window_options_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_VIEW_CONTAINERS_PROBE").is_some() {
         let launch = view_containers_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
@@ -1502,6 +1506,8 @@ mod view_containers_probe;
 mod views_welcome_probe;
 #[path = "smoke/whitespace.rs"]
 mod whitespace_probe;
+#[path = "smoke/window_options.rs"]
+mod window_options_probe;
 #[path = "smoke/zen.rs"]
 mod zen_probe;
 
@@ -1997,6 +2003,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_ARRANGE_PROBE").is_some() {
         arrange_probe::exercise(&view, cx, draw, key, click, drag).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_WINDOW_OPTIONS_PROBE").is_some() {
+        window_options_probe::exercise(&view, cx, draw, key, click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_VIEW_CONTAINERS_PROBE").is_some() {

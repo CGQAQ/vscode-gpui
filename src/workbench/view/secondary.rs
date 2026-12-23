@@ -21,6 +21,7 @@ impl Workbench {
             self.view_locations.secondary_builtins().count() + self.stacks(Side::Secondary).len();
         // The icons or the auto hide setting take the place of the names.
         let names = place == ActivityBar::Side && !self.hides_bar(count);
+        let glyphs = names && !self.secondary_labels();
         let icons = self.secondary_row(cx);
         let (above, below) = match place {
             ActivityBar::Bottom => (None, icons),
@@ -145,7 +146,11 @@ impl Workbench {
                 MouseButton::Right,
                 cx.listener(|app, _, w, cx| app.bar_menu(Side::Secondary, w, cx)),
             )
-            .child(tabs)
+            .child(if glyphs {
+                self.secondary_icons(cx)
+            } else {
+                tabs
+            })
             .child(
                 actions.child(
                     tool_button("close-secondary", "Hide Secondary Side Bar", cx)

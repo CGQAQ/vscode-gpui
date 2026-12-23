@@ -45,6 +45,7 @@ impl Workbench {
         }
         // A theme that switches between light and dark brings its own font.
         self.refresh_fonts(cx);
+        self.refresh_motion(cx);
         self.themes = themes;
     }
 }

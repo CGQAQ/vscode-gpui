@@ -180,7 +180,38 @@ A panel above or below the editors is as wide as they are. **View: Set Panel Ali
 
 **View: Toggle Maximized Panel**, or the button in the header of the panel, gives the panel the room of the editors. Use it again to see the editors. They also return when you open a file or close the panel. This works for a panel with the alignment **Center**, and for one at the left or right. The workspace remembers it.
 
+`workbench.panel.opensMaximized` decides how a closed panel opens: as you left it (`preserve`), maximized (`always`) or not (`never`).
+
+### Names and icons of views
+
+Right-click the header of the panel or the secondary side bar and choose **Show Icons** to save room. Point at an icon to see its name. **Show Labels** brings the names back. The settings are `workbench.panel.showLabels` and `workbench.secondarySideBar.showLabels`.
+
+### Messages
+
+`workbench.notifications.position` puts messages in the `bottom-right`, `bottom-left` or `top-right` corner of the window.
+
 In your own shortcuts, `panelAlignment`, `panelMaximized` and `mainEditorAreaVisible` tell how the window is arranged.
+
+## Choose what a window starts with
+
+A window opens the editors you had last time. `workbench.startupEditor` decides what you see if there are none:
+
+| Value | Result |
+| --- | --- |
+| `welcomePage` | The start page. This is the default. |
+| `readme` | The README of each folder, as text. The start page if there is none. |
+| `newUntitledFile` | A new file, but only in a window without a folder. |
+| `welcomePageInEmptyWorkbench` | The start page, but only in a window without a folder. |
+| `terminal` | A terminal in the editor area. |
+| `none` | Nothing. |
+
+While no editor is open, the editor area also lists some keyboard shortcuts. Set `workbench.tips.enabled` to `false` to hide them.
+
+## Reduce motion
+
+Set `workbench.reduceMotion` to `on` to turn off smooth scrolling and the gliding cursor, even if other settings turn them on. Pages of extensions hear about it too, so that they can use fewer animations.
+
+With `auto`, the default, your system decides. On macOS and Linux that is only so for the pages. Set it to `off` to always see animations.
 
 ## Zoom the window
 

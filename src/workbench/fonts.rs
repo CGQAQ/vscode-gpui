@@ -367,7 +367,7 @@ impl Workbench {
         if cx.theme().mono_font_family != family {
             Theme::update(cx, |theme| theme.mono_font_family = family);
         }
-        theme::set_page_fonts(self.settings.page_fonts(), cx);
+        theme::set_page_option("fonts", self.settings.page_fonts(), cx);
     }
 }
 

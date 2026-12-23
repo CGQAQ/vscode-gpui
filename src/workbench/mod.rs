@@ -98,6 +98,7 @@ pub(crate) use diff::commands::key_context as diff_key_context;
 pub use notebook::bind as bind_notebook_keys;
 pub use readonly::Reason as ReadonlyReason;
 mod recent;
+mod reduced_motion;
 mod reload;
 pub(crate) mod reopen;
 mod repl;
@@ -122,6 +123,7 @@ mod smart_select;
 #[cfg(feature = "smoke")]
 pub(crate) mod smoke;
 mod source_control;
+mod startup;
 mod sticky;
 mod symbols;
 mod syntax;
@@ -4196,6 +4198,9 @@ impl Workbench {
         }
         this.title(window);
         this.cli_wait = reply.map(|reply| wait::Wait::new(&launch.files, reply));
+        if launch.files.is_empty() {
+            this.open_startup_editor(window, cx);
+        }
         for editor in launch.files {
             match editor {
                 crate::cli::StartupEditor::File(path, position) => {

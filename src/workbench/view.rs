@@ -1640,6 +1640,7 @@ impl Workbench {
 
     fn welcome(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = theme::palette(cx);
+        let shown = self.start_page();
         let mut start = col()
             .gap(px(5.))
             .w(px(260.))
@@ -1787,29 +1788,31 @@ impl Workbench {
                 .child(
                     col()
                         .w_full()
-                        .max_w(px(660.))
+                        .max_w(px(if shown.page { 660. } else { 330. }))
                         .pb(px(68.))
-                        .child(
-                            div()
-                                .text_size(px(36.))
-                                .line_height(px(49.))
-                                .font_weight(FontWeight::LIGHT)
-                                .child("Code GPUI"),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(22.))
-                                .line_height(px(32.))
-                                .text_color(rgb(colors.dim))
-                                .mb(px(36.))
-                                .child(self.workspace.project.name()),
-                        )
+                        .when(shown.page, |s| {
+                            s.child(
+                                div()
+                                    .text_size(px(36.))
+                                    .line_height(px(49.))
+                                    .font_weight(FontWeight::LIGHT)
+                                    .child("Code GPUI"),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(22.))
+                                    .line_height(px(32.))
+                                    .text_color(rgb(colors.dim))
+                                    .mb(px(36.))
+                                    .child(self.workspace.project.name()),
+                            )
+                        })
                         .child(
                             row()
                                 .items_start()
                                 .gap(px(34.))
-                                .child(start)
-                                .child(shortcuts),
+                                .when(shown.page, |s| s.child(start))
+                                .when(shown.tips, |s| s.child(shortcuts)),
                         ),
                 ),
         )
@@ -2771,8 +2774,18 @@ impl Render for Workbench {
                     row()
                         .id("toast")
                         .absolute()
-                        .bottom(px(status_height + 11.))
-                        .right(px(12.))
+                        .map(|s| {
+                            let [top, left] = self.notice_corner();
+                            let s = if left {
+                                s.left(px(12.))
+                            } else {
+                                s.right(px(12.))
+                            };
+                            match top {
+                                true => s.top(px(46.)),
+                                false => s.bottom(px(status_height + 11.)),
+                            }
+                        })
                         .w(px(380.))
                         .gap(px(10.))
                         .p(px(12.))

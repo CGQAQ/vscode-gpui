@@ -1,5 +1,6 @@
 //! Keep command buttons and view switching reachable when docked vertically.
 use super::*;
+use activity_bar::labels_title;
 use arrangement::Alignment;
 use gpui_kit::component::native_menu::NativeMenu;
 use panel_position::{Layout, Position};
@@ -16,6 +17,18 @@ const TABS: [(Bottom, &str); 6] = [
     (Bottom::Comments, "Comments"),
     (Bottom::Tasks, "Tasks"),
 ];
+
+fn glyph(icons: &file_icons::ProductIcons, tab: Bottom) -> &[u8] {
+    let (view, name, glyph) = match tab {
+        Bottom::Problems => ("markers-view-icon", "warning", '\u{ea6c}'),
+        Bottom::Output => ("output-view-icon", "output", '\u{eb9d}'),
+        Bottom::Debug => ("debug-console-view-icon", "debug-console", '\u{eb9b}'),
+        Bottom::Terminal => ("terminal-view-icon", "terminal", '\u{ea85}'),
+        Bottom::Comments => ("comments-view-icon", "comment-discussion", '\u{eac7}'),
+        Bottom::Tasks => ("tasks-view-icon", "checklist", '\u{eab3}'),
+    };
+    icons.get(view, icons.get(name, icons::drawn(glyph)))
+}
 
 impl Workbench {
     pub(super) fn panel_menu(&self, w: &mut Window, cx: &mut Context<Self>) {
@@ -34,6 +47,10 @@ impl Workbench {
             self.checked_menu(Alignment::MENU.map(|(label, id, _)| (label, id))),
         )
         .separator()
+        .menu(
+            labels_title(self.panel_labels()),
+            Box::new(Cmd(arrangement::TOGGLE_PANEL_LABELS)),
+        )
         .menu("Hide Panel", Box::new(Cmd("panel")))
         .show(w.mouse_position(), w, cx);
     }
@@ -52,9 +69,15 @@ impl Workbench {
     fn panel_tabs(&self, compact: bool, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
         let tabs = row().flex_1().min_w_0().overflow_hidden();
+        let names = self.panel_labels();
+        let icon_of = |tab, tint| icon(glyph(&self.product_icons, tab), 16., tint);
         if compact {
             let name = TABS.iter().find(|(tab, _)| *tab == self.bottom).unwrap().1;
-            let mut title = name.to_uppercase();
+            let mut title = if names {
+                name.to_uppercase()
+            } else {
+                String::new()
+            };
             if self.bottom == Bottom::Problems && !self.problems.is_empty() {
                 title.push_str(&format!(
                     "  {}",
@@ -71,7 +94,8 @@ impl Workbench {
                     .text_size(px(11.))
                     .border_b_1()
                     .border_color(rgb(colors.accent))
-                    .child(div().min_w_0().truncate().child(title))
+                    .when(!names, |s| s.child(icon_of(self.bottom, colors.bright)))
+                    .child(div().min_w_0().truncate().child(title.trim().to_owned()))
                     .child(icon(
                         self.product_icons.get("chevron-down", icons::CHEVRON_DOWN),
                         14.,
@@ -96,7 +120,7 @@ impl Workbench {
         let mut labels = row()
             .id("panel-tabs")
             .min_w_0()
-            .gap(px(22.))
+            .gap(px(if names { 22. } else { 10. }))
             .overflow_x_scroll();
         for (i, (tab, title)) in TABS
             .into_iter()
@@ -119,10 +143,17 @@ impl Workbench {
                     } else {
                         colors.chrome
                     }))
-                    .child(if tab == Bottom::Tasks && self.tasks.busy() {
-                        "TASKS ●".to_owned()
-                    } else {
-                        title.to_uppercase()
+                    .map(|s| {
+                        let busy = tab == Bottom::Tasks && self.tasks.busy();
+                        if names {
+                            let mark = if busy { " ●" } else { "" };
+                            return s.child(title.to_uppercase() + mark);
+                        }
+                        let tint = if selected { colors.bright } else { colors.dim };
+                        s.px(px(4.))
+                            .child(icon_of(tab, tint))
+                            .when(busy, |s| s.child("●"))
+                            .tooltip(move |w, cx| Tooltip::new(title).build(w, cx))
                     })
                     .when(tab == Bottom::Problems && !self.problems.is_empty(), |s| {
                         s.child(
@@ -140,7 +171,8 @@ impl Workbench {
     }
 
     pub(super) fn panel_header(&self, width: f32, actions: Div, cx: &mut Context<Self>) -> Div {
-        let compact = width < 740.;
+        // Icons take less room than names.
+        let compact = width < if self.panel_labels() { 740. } else { 560. };
         let controls = match self.bottom {
             Bottom::Output | Bottom::Debug => true,
             Bottom::Terminal => self.active_terminal().is_some(),

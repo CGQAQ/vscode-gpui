@@ -402,11 +402,13 @@ impl ColorTheme {
                 .entry(key.into())
                 .or_insert_with(|| format!("#{value:06x}"));
         }
-        let fonts = cx.try_global::<WebTheme>();
-        let fonts = fonts.map(|page| page.0["fonts"].clone());
-        cx.set_global(WebTheme(
-            json!({"id":self.id,"label":self.label,"kind":self.kind,"colors":colors,"fonts":fonts}),
-        ));
+        let earlier = cx.try_global::<WebTheme>();
+        let earlier = |key| earlier.map(|page| page.0[key].clone());
+        let (fonts, motion) = (earlier("fonts"), earlier("motion"));
+        cx.set_global(WebTheme(json!({
+            "id":self.id, "label":self.label, "kind":self.kind, "colors":colors,
+            "fonts":fonts, "motion":motion,
+        })));
         cx.set_global(Active {
             id: self.id.clone(),
             kind: self.kind.clone(),
@@ -416,13 +418,14 @@ impl ColorTheme {
     }
 }
 
-/// Variables with the editor's font for web pages.
-pub fn set_page_fonts(fonts: serde_json::Value, cx: &mut App) {
+/// What web pages get beside the colors: variables with the editor's font in
+/// `fonts`, and in `motion` whether to have fewer animations.
+pub fn set_page_option(key: &str, value: serde_json::Value, cx: &mut App) {
     if let Some(page) = cx.try_global::<WebTheme>()
-        && page.0["fonts"] != fonts
+        && page.0[key] != value
     {
         let mut page = page.0.clone();
-        page["fonts"] = fonts;
+        page[key] = value;
         cx.set_global(WebTheme(page));
     }
 }

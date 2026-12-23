@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import test from 'node:test';
+import { runInNewContext } from 'node:vm';
+import { launch, project } from './helpers.mjs';
+
+test('extensions read how a window starts and looks', async t => {
+  const p = project(t);
+  writeFileSync(join(p.dir, 'package.json'), JSON.stringify({
+    name: 'options', publisher: 'local', version: '1.0.0', engines: { vscode: '^1.110.0' },
+    main: 'test.cjs', activationEvents: ['*'],
+  }));
+  writeFileSync(join(p.dir, 'test.cjs'), "const v = require('vscode'); exports.activate = " + (async () => {
+    const settings = v.workspace.getConfiguration('workbench');
+    const names = ['panel.opensMaximized', 'panel.showLabels', 'secondarySideBar.showLabels',
+      'notifications.position', 'startupEditor', 'tips.enabled', 'reduceMotion'];
+    await v.window.showInformationMessage(JSON.stringify(names.map(name => settings.inspect(name).defaultValue)));
+  }).toString());
+  const h = await launch(t, p, p.dir);
+  assert.deepEqual(await h.message(),
+    ['preserve', true, true, 'bottom-right', 'welcomePage', true, 'auto']);
+  await h.stop();
+});
+
+test('pages of extensions hear about reduced motion', () => {
+  const classes = new Set();
+  const style = { setProperty() {}, removeProperty() {} };
+  const listeners = [];
+  const media = { matches: false, addEventListener: (_, listener) => listeners.push(listener) };
+  const window = { matchMedia: () => media };
+  window.top = window;
+  const document = {
+    readyState: 'complete', documentElement: { style }, addEventListener() {},
+    body: { dataset: {}, classList: {
+      add: name => classes.add(name),
+      remove: (...names) => names.forEach(name => classes.delete(name)),
+      toggle: (name, on) => on ? classes.add(name) : classes.delete(name),
+    } },
+  };
+  const script = readFileSync(new URL('../../src/webview/theme.js', import.meta.url), 'utf8');
+  runInNewContext(script, { window, document });
+  const reduced = motion => {
+    window.__gpuiColorTheme({ kind: 'dark', id: 'x', label: 'X', colors: {}, motion });
+    return classes.has('vscode-reduce-motion');
+  };
+  assert.deepEqual(['on', 'off', 'auto', null].map(reduced), [true, false, false, false]);
+  media.matches = true;
+  listeners.forEach(listener => listener());
+  assert.ok(classes.has('vscode-reduce-motion'));
+  assert.deepEqual(['on', 'off', 'auto', null].map(reduced), [true, false, true, true]);
+});

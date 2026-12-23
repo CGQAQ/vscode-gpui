@@ -17,6 +17,10 @@ const COMPACT: &str = "workbench.activityBar.compact";
 const AUTO_HIDE: &str = "workbench.activityBar.autoHide";
 const CLICK: &str = "workbench.activityBar.iconClickBehavior";
 const CONTROL: &str = "workbench.layoutControl.type";
+const OPENS: &str = "workbench.panel.opensMaximized";
+const NOTICES: &str = "workbench.notifications.position";
+const PANEL_LABELS: &str = "workbench.panel.showLabels";
+const SECONDARY_LABELS: &str = "workbench.secondarySideBar.showLabels";
 
 pub(super) const TOGGLE_ACTIVITY: &str = "workbench.action.toggleActivityBarVisibility";
 pub(super) const ICONS_DEFAULT: &str = "workbench.action.activityBar.size.default";
@@ -28,6 +32,8 @@ pub(super) const TOGGLE_STATUS: &str = "workbench.action.toggleStatusbarVisibili
 pub(super) const TOGGLE_EDITOR: &str = "workbench.action.toggleEditorVisibility";
 pub(super) const MAXIMIZE: &str = "workbench.action.toggleMaximizedPanel";
 pub(super) const CUSTOMIZE: &str = "workbench.action.customizeLayout";
+pub(super) const TOGGLE_PANEL_LABELS: &str = "workbench.action.panel.toggleShowLabels";
+pub(super) const TOGGLE_SECONDARY_LABELS: &str = "workbench.action.auxiliarybar.toggleShowLabels";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) enum ActivityBar {
@@ -138,12 +144,18 @@ pub(super) enum Controls {
 enum Action {
     Activity(ActivityBar),
     ToggleActivity,
-    Icons { compact: bool },
-    Side { right: Option<bool> },
+    Icons {
+        compact: bool,
+    },
+    Side {
+        right: Option<bool>,
+    },
     Status,
     Maximize,
     Align(Alignment),
     Customize,
+    /// The setting for names or icons.
+    Labels(&'static str),
 }
 
 fn action(id: &str) -> Option<Action> {
@@ -159,6 +171,8 @@ fn action(id: &str) -> Option<Action> {
         // Without editors the panel has all the room.
         MAXIMIZE | TOGGLE_EDITOR => Maximize,
         CUSTOMIZE => Customize,
+        TOGGLE_PANEL_LABELS => Labels(PANEL_LABELS),
+        TOGGLE_SECONDARY_LABELS => Labels(SECONDARY_LABELS),
         id => {
             let place = ActivityBar::MENU.iter().find(|entry| entry.1 == id);
             let alignment = Alignment::MENU.iter().find(|entry| entry.1 == id);
@@ -214,7 +228,7 @@ impl Columns {
 pub(super) struct Arrangement {
     stored: Stored,
     /// Whether the panel was open when the window was last drawn.
-    panel_open: bool,
+    panel_open: Option<bool>,
 }
 
 impl Arrangement {
@@ -222,7 +236,7 @@ impl Arrangement {
         let stored = settings::profile().and_then(|dir| stored::read(&dir));
         Self {
             stored: stored.unwrap_or_default(),
-            panel_open: false,
+            panel_open: None,
         }
     }
 }
@@ -267,6 +281,24 @@ impl Workbench {
             Some("toggles") => Controls::Toggles,
             Some("menu") => Controls::Menu,
             _ => Controls::Both,
+        }
+    }
+
+    /// Whether the views of the panel have names, not icons.
+    pub(super) fn panel_labels(&self) -> bool {
+        self.settings.get(PANEL_LABELS, "") != false
+    }
+
+    pub(super) fn secondary_labels(&self) -> bool {
+        self.settings.get(SECONDARY_LABELS, "") != false
+    }
+
+    /// Whether messages are at the top and at the left.
+    pub(super) fn notice_corner(&self) -> [bool; 2] {
+        match self.settings.get(NOTICES, "").as_str() {
+            Some("bottom-left") => [false, true],
+            Some("top-right") => [true, false],
+            _ => [false, false],
         }
     }
 
@@ -319,8 +351,19 @@ impl Workbench {
     /// Call this while drawing, because the panel can open from many places. It
     /// may hide the editor that has the keyboard.
     pub(super) fn sync_panel(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let was = std::mem::replace(&mut self.arrangement.panel_open, self.bottom_visible);
-        if !was && self.panel_maximized() && self.focused_part(w, cx) == Some(Part::Editor) {
+        let was = self.arrangement.panel_open.replace(self.bottom_visible);
+        if !self.bottom_visible || was == Some(true) {
+            return;
+        }
+        // The panel of the last session comes back as it was.
+        if was.is_some() {
+            match self.settings.get(OPENS, "").as_str() {
+                Some("always") if self.can_maximize() => self.panel_placement.maximized = true,
+                Some("never") => self.panel_placement.maximized = false,
+                _ => {}
+            }
+        }
+        if self.panel_maximized() && self.focused_part(w, cx) == Some(Part::Editor) {
             cx.defer_in(w, |app, w, cx| {
                 if app.panel_maximized() {
                     app.focus_maximized(w, cx);
@@ -337,6 +380,8 @@ impl Workbench {
         let editors = self.focused_part(w, cx) == Some(Part::Editor);
         self.panel_placement.maximized = !self.panel_maximized();
         self.open_panel();
+        // The setting is for a panel that opens in another way.
+        self.arrangement.panel_open = Some(true);
         if editors && self.panel_maximized() {
             self.focus_editor(w, cx);
         }
@@ -399,7 +444,10 @@ impl Workbench {
         match action(id) {
             Some(Action::Activity(place)) => place != self.activity_bar(),
             Some(
-                Action::Icons { .. } | Action::ToggleActivity | Action::Side { right: Some(_) },
+                Action::Icons { .. }
+                | Action::ToggleActivity
+                | Action::Side { right: Some(_) }
+                | Action::Labels(_),
             ) => false,
             Some(Action::Maximize) => self.can_maximize(),
             Some(Action::Align(alignment)) => alignment != self.alignment(),
@@ -443,6 +491,10 @@ impl Workbench {
             Action::Maximize => self.maximize_panel(w, cx),
             Action::Align(alignment) => self.align_panel(alignment, cx),
             Action::Customize => self.customize_layout(w, cx),
+            Action::Labels(key) => {
+                let shown = self.settings.get(key, "") != false;
+                self.set_layout(key, json!(!shown), cx);
+            }
         }
         cx.notify();
     }

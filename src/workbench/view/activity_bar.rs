@@ -295,12 +295,19 @@ impl Workbench {
 
     /// The icons at the top or at the bottom of the secondary side bar.
     pub(super) fn secondary_row(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let count =
+            self.view_locations.secondary_builtins().count() + self.stacks(Side::Secondary).len();
+        if !self.activity_bar().inside() || self.hides_bar(count) {
+            return None;
+        }
+        let icons = self.secondary_icons(cx);
+        Some(self.icon_row(Side::Secondary, cx).child(icons))
+    }
+
+    pub(super) fn secondary_icons(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let builtin = self.view_locations.secondary_builtins();
         let builtin: Vec<_> = builtin.map(|view| view.sidebar()).collect();
         let stacks = self.stacks(Side::Secondary);
-        if !self.activity_bar().inside() || self.hides_bar(builtin.len() + stacks.len()) {
-            return None;
-        }
         let colors = theme::palette(cx);
         let inks = Inks::new(cx);
         let native = self.secondary_builtin();
@@ -325,17 +332,13 @@ impl Workbench {
                     .on_click(cx.listener(move |app, _, w, cx| app.show_container(&view, w, cx))),
             );
         }
-        Some(
-            self.icon_row(Side::Secondary, cx).child(
-                row()
-                    .id("secondary-icons")
-                    .h_full()
-                    .flex_1()
-                    .min_w_0()
-                    .overflow_x_scroll()
-                    .children(icons),
-            ),
-        )
+        row()
+            .id("secondary-icons")
+            .h_full()
+            .flex_1()
+            .min_w_0()
+            .overflow_x_scroll()
+            .children(icons)
     }
 
     fn icon_row(&self, side: Side, cx: &mut Context<Self>) -> Div {
@@ -388,6 +391,13 @@ impl Workbench {
         if primary && self.activity_bar() == ActivityBar::Side {
             let sizes = [("Default", ICONS_DEFAULT), ("Compact", ICONS_COMPACT)];
             menu = menu.submenu("Activity Bar Size", self.checked_menu(sizes));
+        }
+        // Icons inside the side bar have no names.
+        if !primary && self.activity_bar() == ActivityBar::Side {
+            menu = menu.menu(
+                labels_title(self.secondary_labels()),
+                Box::new(Cmd(arrangement::TOGGLE_SECONDARY_LABELS)),
+            );
         }
         let (name, hide) = match primary {
             true => ("Primary", Cmd("sidebar")),
@@ -470,6 +480,10 @@ impl Workbench {
 }
 
 /// An icon in a row, with a line below the one that is shown.
+pub(super) fn labels_title(shown: bool) -> &'static str {
+    if shown { "Show Icons" } else { "Show Labels" }
+}
+
 fn icon_tab(
     art: gpui::AnyElement,
     active: bool,

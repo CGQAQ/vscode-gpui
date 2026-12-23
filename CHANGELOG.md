@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.382.0
+
+Choose what a window without files starts with. `workbench.startupEditor` can show the start page, open the README of the folder, a new file or a terminal, or show nothing. `workbench.tips.enabled` hides the list of keyboard shortcuts.
+
+The panel and the secondary side bar can show icons in place of the names of their views. Right-click their header and choose **Show Icons**, or set `workbench.panel.showLabels` and `workbench.secondarySideBar.showLabels`.
+
+`workbench.panel.opensMaximized` decides whether the panel opens with the room of the editors: always, never, or as it was when it closed.
+
+Messages can appear at the bottom left or the top right with `workbench.notifications.position`.
+
+`workbench.reduceMotion` turns off smooth scrolling and the gliding cursor. Pages of extensions see the choice too.
+
 ## 0.381.0
 
 **Extensions: Enable All Extensions** and **Extensions: Disable All Installed Extensions** change every extension of a workspace or profile after one question, with one restart.

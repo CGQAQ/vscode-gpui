@@ -36,6 +36,8 @@
         hcLight: "vscode-high-contrast-light" };
     let current = { kind: "dark", id: "Default Dark Modern", label: "Dark Modern", colors: {} };
     let keys = [];
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)");
+    still.addEventListener("change", () => apply());
     function apply() {
         const root = document.documentElement.style;
         for (const key of keys) root.removeProperty("--vscode-" + key);
@@ -51,6 +53,8 @@
         body.classList.remove(...Object.values(classes));
         const kind = classes[current.kind] || classes.dark;
         body.classList.add(kind);
+        body.classList.toggle("vscode-reduce-motion",
+            current.motion === "on" || current.motion !== "off" && still.matches);
         body.dataset.vscodeThemeId = current.id;
         body.dataset.vscodeThemeKind = kind;
         body.dataset.vscodeThemeName = current.label;
