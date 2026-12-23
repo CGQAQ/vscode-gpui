@@ -289,9 +289,10 @@ impl Workbench {
         };
         let revision = self.folder_changes.revision;
         let active = self.tabs.get(self.active).map(Tab::tab_id);
+        let rules = self.diff_rules(&entry.path);
         let task = cx.background_spawn(async move {
             let (review, before, saved) = store.review(entry)?;
-            anyhow::Ok((review, diff::Prepared::new(before, saved)))
+            anyhow::Ok((review, diff::Prepared::with(before, saved, rules)))
         });
         cx.spawn_in(w, async move |this, cx| {
             let result = task.await;

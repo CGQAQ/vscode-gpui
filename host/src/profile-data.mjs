@@ -64,6 +64,9 @@ const toggles = new Set([
   'editor.suggest.showEnumMembers', 'editor.suggest.showKeywords', 'editor.suggest.showWords', 'editor.suggest.showColors',
   'editor.suggest.showCustomcolors', 'editor.suggest.showFiles', 'editor.suggest.showFolders', 'editor.suggest.showReferences',
   'editor.suggest.showTypeParameters', 'editor.suggest.showSnippets', 'editor.suggest.showUsers', 'editor.suggest.showIssues',
+  'diffEditor.renderSideBySide', 'diffEditor.useInlineViewWhenSpaceIsLimited', 'diffEditor.ignoreTrimWhitespace',
+  'diffEditor.hideUnchangedRegions.enabled', 'diffEditor.renderIndicators', 'diffEditor.renderMarginRevertIcon',
+  'diffEditor.renderGutterMenu', 'diffEditor.experimental.showMoves', 'diffEditor.experimental.showEmptyDecorations',
   'problems.visibility', 'outline.icons', 'outline.problems.enabled', 'outline.problems.colors', 'outline.problems.badges',
   'outline.showFiles', 'outline.showModules', 'outline.showNamespaces', 'outline.showPackages',
   'outline.showClasses', 'outline.showMethods', 'outline.showProperties', 'outline.showFields',
@@ -93,6 +96,10 @@ const ranges = new Map([
   ['search.ripgrep.maxThreads', [0, 64]], ['workbench.commandPalette.history', [0, 1000]],
   ['editor.quickSuggestionsDelay', [0, 60000]], ['editor.suggestFontSize', [0, 1000]], ['editor.suggestLineHeight', [0, 1000]],
   ['editor.occurrencesHighlightDelay', [0, 10000]], ['editor.wordWrapColumn', [1, 1000]],
+  ['diffEditor.renderSideBySideInlineBreakpoint', [0, 2147483647]], ['diffEditor.maxComputationTime', [0, 2147483647]],
+  ['diffEditor.maxFileSize', [0, 2147483647]],
+  ...['contextLineCount', 'minimumLineCount', 'revealLineCount'].map(name =>
+    ['diffEditor.hideUnchangedRegions.' + name, [1, 2147483647]]),
 ]);
 const weights = ['normal', 'bold', ...[1, 2, 3, 4, 5, 6, 7, 8, 9].flatMap(n => [n * 100, String(n * 100)])];
 const closing = ['always', 'languageDefined', 'beforeWhitespace', 'never'];
@@ -113,6 +120,8 @@ const variants = new Map([
   ['editor.guides.bracketPairsHorizontal', [true, false, 'active']],
   ['editor.guides.highlightActiveIndentation', [true, false, 'always']],
   ['editor.wordWrap', ['off', 'on', 'wordWrapColumn', 'bounded']],
+  ['diffEditor.wordWrap', ['off', 'on', 'inherit']], ['diffEditor.hideOriginalLineNumbers', [true, false, null]],
+  ['diffEditor.diffAlgorithm', ['legacy', 'advanced', 'advanced-external', 'advanced-wasm']],
   ['editor.quickSuggestions', [true, false, 'on', 'inline', 'off', 'offWhenInlineCompletions']],
   ['editor.acceptSuggestionOnEnter', ['on', 'smart', 'off']],
   ['editor.suggestSelection', ['first', 'recentlyUsed', 'recentlyUsedByPrefix']],

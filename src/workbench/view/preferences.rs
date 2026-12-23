@@ -1973,6 +1973,7 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
         .chain(scrolling::preferences())
         .chain(lines::preferences())
         .chain(selecting::preferences())
+        .chain(diff::options::preferences())
 }
 
 #[test]

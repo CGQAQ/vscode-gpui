@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.370.0
+
+Comparisons now find changes the way VS Code does. They mark the words that differ, keep related lines together, and leave out changes in spaces at the start and end of lines. Click **¶** in the header, or set `diffEditor.ignoreTrimWhitespace` to `false`, to see those too.
+
+A comparison has two columns when its editor is wider than 900 pixels, and one otherwise. Before, the limit was 619 pixels. Choose **Inline**, **Side by Side** or **Automatic** in the **…** menu of the header, or run **Compare: Toggle Inline View**.
+
+An arrow beside each change puts the original lines back when the modified side is a file on your computer. The file becomes an edited tab. Nothing is saved, and Undo brings the change back.
+
+Hide lines that are far from a change with the map button in the header or `diffEditor.hideUnchangedRegions.enabled`. A bar shows how many lines are missing, and its buttons bring them back.
+
+Long lines wrap together with the other editors, or as `diffEditor.wordWrap` says. With `diffEditor.experimental.showMoves`, labels say where moved code came from and where it went.
+
+Alt+F5 and Shift+Alt+F5 now go through the changes of a comparison, like F7 and Shift+F7. New commands swap two compared files, open the side you clicked, and show or hide all unchanged lines. The [guide to comparisons](docs/comparisons.md) lists the settings.
+
 ## 0.369.0
 
 Empty views can now help you start. Extensions can fill them with text, buttons and links, for example a button to sign in. They can also add buttons to Explorer without a folder, to Source Control without a repository, to Run and Debug, and to Testing without tests.

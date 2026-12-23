@@ -86,6 +86,7 @@ mod quick_access;
 mod quick_input;
 mod readonly;
 pub use completions::keys::trigger_keys;
+pub(crate) use diff::commands::key_context as diff_key_context;
 pub use readonly::Reason as ReadonlyReason;
 mod recent;
 mod reload;
@@ -900,6 +901,61 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "workbench.action.editor.previousChange",
         "Go to Previous Change",
         "alt-shift-f5",
+    ),
+    (diff::commands::NEXT, "Go to Next Change", "alt-f5"),
+    (
+        diff::commands::PREVIOUS,
+        "Go to Previous Change",
+        "alt-shift-f5",
+    ),
+    (
+        diff::commands::TOGGLE_INLINE,
+        "Compare: Toggle Inline View",
+        "",
+    ),
+    (diff::commands::INLINE, "Inline", ""),
+    (diff::commands::SIDE_BY_SIDE, "Side by Side", ""),
+    (diff::commands::AUTOMATIC, "Automatic", ""),
+    (
+        diff::commands::SPACE,
+        "Toggle Use Inline View When Space Is Limited",
+        "",
+    ),
+    (
+        diff::commands::WHITESPACE,
+        "Show Leading/Trailing Whitespace Differences",
+        "",
+    ),
+    (
+        diff::commands::COLLAPSE,
+        "Toggle Collapse Unchanged Regions",
+        "",
+    ),
+    (
+        diff::commands::COLLAPSE_ALL,
+        "Diff Editor: Collapse All Unchanged Regions",
+        "",
+    ),
+    (
+        diff::commands::SHOW_ALL,
+        "Diff Editor: Show All Unchanged Regions",
+        "",
+    ),
+    (diff::commands::MOVES, "Toggle Show Moved Code Blocks", ""),
+    (diff::commands::REVERT, "Diff Editor: Revert", ""),
+    (diff::commands::SWITCH, "Diff Editor: Switch Side", ""),
+    (diff::commands::PRIMARY, "Focus the Modified Side", ""),
+    (diff::commands::SECONDARY, "Focus the Original Side", ""),
+    (diff::commands::OTHER, "Focus the Other Side", ""),
+    (
+        diff::commands::OPEN_SIDE,
+        "Open Active Diff Side",
+        "cmd-k shift-o",
+    ),
+    (
+        diff::commands::SWAP,
+        "Compare: Swap Left and Right Editor Side",
+        "",
     ),
     ("navigate.next", "Go to Next Symbol Highlight", "f7"),
     (
@@ -3431,6 +3487,7 @@ impl Workbench {
             readonly::SET | readonly::CLEAR | readonly::TOGGLE | readonly::RESET => {
                 self.readonly_command(cmd.0, cx)
             }
+            id if diff::commands::handles(id) => self.comparison_command(id, None, window, cx),
             "compareSaved" => self.compare_saved(window, cx),
             review::CLIPBOARD => self.compare_clipboard(window, cx),
             "editor.action.openLink" => self.open_document_link(window, cx),
@@ -3444,8 +3501,13 @@ impl Workbench {
                         source_control::merge::NEXT
                     };
                     self.merge_command(id, window, cx);
-                } else if let Some(Tab::Diff(editor, _)) = self.tabs.get(self.active) {
-                    editor.navigate(!previous);
+                } else if self.diff_uri().is_some() {
+                    let id = if previous {
+                        diff::commands::PREVIOUS
+                    } else {
+                        diff::commands::NEXT
+                    };
+                    self.comparison_command(id, None, window, cx);
                 } else {
                     self.navigate_highlight(previous, cx);
                 }

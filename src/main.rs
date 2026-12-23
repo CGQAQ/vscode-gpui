@@ -137,6 +137,11 @@ fn main() -> Result<()> {
                         Some("Running")
                     } else if id == "debug.stepIn" {
                         Some("Debugging")
+                    } else if id.starts_with("workbench.action.editor.") && id.ends_with("Change") {
+                        // A comparison has its own commands with these keys.
+                        Some("!Comparison")
+                    } else if let Some(context) = workbench::diff_key_context(id) {
+                        Some(context)
                     } else if id.starts_with("workbench.action.browser.") {
                         Some("IntegratedBrowser")
                     } else if id == "search.action.openInEditor" {

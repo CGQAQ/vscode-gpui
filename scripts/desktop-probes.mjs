@@ -286,6 +286,8 @@ export const probes = [
     'Verified brackets, quotes and comments that close at every cursor, typing over them, deleting them, their settings, input methods, separate windows and notebook cells.'],
   ['editor', 'TRACKING', 'smoke/tracking.rs',
     'Verified that cursors, folds, decorations and visible lines stay with their text when extensions, formatters and other programs change it.'],
+  ['editor', 'COMPARISONS', 'smoke/comparisons.rs',
+    'Verified comparisons with one or two columns, whitespace, hidden and moved lines, wrapping, taking changes back, swapped sides, algorithms, limits, commands, keys and mouse.'],
   ['editor', 'COPYING', 'smoke/copying.rs',
     'Verified copying and cutting lines, pasting for every cursor, columns from keys, mouse and extensions, indentation and formatting of pasted text.'],
   ['editor', 'LINES', 'smoke/lines.rs',

@@ -1,0 +1,101 @@
+//! What a comparison shows, for the desktop workflows.
+use super::*;
+
+pub(in crate::workbench) struct Shown {
+    pub split: bool,
+    pub changes: usize,
+    pub current: usize,
+    pub rows: usize,
+    pub hidden: Vec<usize>,
+    pub moves: usize,
+    pub original_side: bool,
+    pub advanced: bool,
+    pub too_large: bool,
+    pub timed_out: bool,
+    pub whitespace: bool,
+    pub busy: bool,
+}
+
+/// Something in the list that the mouse can reach.
+#[derive(Clone, Copy)]
+pub(in crate::workbench) enum Spot {
+    /// The button that takes a change back.
+    Revert(usize),
+    /// The three buttons in place of hidden lines.
+    Hidden(usize, usize),
+    /// The button that hides the lines of a region again.
+    Fold(usize),
+    /// The label of a moved block on the original or the modified side.
+    Moved(usize, bool),
+    /// The first line of a change on one of the sides.
+    Line(usize, bool),
+    /// A button in the header, counted from the right.
+    Tool(usize),
+    /// The link in the header when only whitespace differs.
+    Link,
+}
+
+impl DiffEditor {
+    pub(in crate::workbench) fn shown(&self) -> Shown {
+        let state = &self.state;
+        let model = state.model();
+        let hidden = |region: &Region| region.hidden().len();
+        Shown {
+            split: state.layout() == Layout::Split,
+            changes: model.changes.len(),
+            current: state.current.get(),
+            rows: state.rows.borrow().len(),
+            hidden: state.regions.borrow().list.iter().map(hidden).collect(),
+            moves: model.moves.len(),
+            original_side: state.side.get() == Side::Old,
+            advanced: model.rules.advanced,
+            too_large: model.too_large,
+            timed_out: model.timed_out,
+            whitespace: model.whitespace,
+            busy: state.wanted.get().is_some(),
+        }
+    }
+
+    /// Where it is in the window, if the list is scrolled there.
+    pub(in crate::workbench) fn spot(&self, spot: Spot) -> Option<(f32, f32)> {
+        let state = &self.state;
+        let (width, origin) = (f32::from(state.width.get()), state.origin.get());
+        let header = |x: f32| Some((f32::from(origin.x) + x, f32::from(origin.y) - 15.));
+        match spot {
+            Spot::Tool(button) => return header(width - 17. - 28. * button as f32),
+            Spot::Link => return header(150.),
+            _ => {}
+        }
+        let model = state.model();
+        let layout = state.layout();
+        let rows = state.rows.borrow();
+        let start = |change: usize| model.changes.get(change).map(|c| c.start(layout));
+        let first = |region: usize| {
+            let regions = state.regions.borrow();
+            model.modified_row(regions.list.get(region)?.new, layout)
+        };
+        let index = (0..rows.len()).find(|&i| match (rows.item(i), spot) {
+            (Item::Line { row, part: 0 }, Spot::Revert(change) | Spot::Line(change, _)) => {
+                start(change) == Some(row)
+            }
+            (Item::Line { row, part: 0 }, Spot::Fold(region)) => first(region) == Some(row),
+            (Item::Hidden(region), Spot::Hidden(wanted, _)) => region == wanted,
+            (Item::Moved(block, side), Spot::Moved(wanted, old)) => {
+                block == wanted && (side == Side::Old) == old
+            }
+            _ => false,
+        })?;
+        let x = match spot {
+            Spot::Fold(_) => width / 2. + f32::from(model.gutter()) + 10.,
+            Spot::Revert(_) if layout == Layout::Split => (width - 1.) / 2. - 12.,
+            Spot::Revert(_) => width - 25.,
+            Spot::Hidden(_, button) => 15. + 22. * button as f32,
+            Spot::Moved(_, old) | Spot::Line(_, old) if old => 90.,
+            _ => width / 2. + 90.,
+        };
+        let scroll = state.scroll.0.borrow();
+        let y = scroll.base_handle.offset().y + px(LINE * (index as f32 + 0.5));
+        (y > px(0.) && y < scroll.base_handle.bounds().size.height)
+            .then(|| (f32::from(origin.x) + x, f32::from(origin.y + y)))
+    }
+}

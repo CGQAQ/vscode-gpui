@@ -1,15 +1,39 @@
 //! Store only changed ranges and line offsets. Both layouts use the same hunks.
+use super::advanced::{self, Mark, Spot, moves::Move};
 use crate::document::Pos;
-use std::{collections::HashMap, ops::Range};
+use std::{collections::HashMap, ops::Range, sync::Arc};
 
 const LINE_LIMIT: usize = 100_000;
 const MATCH_LIMIT: usize = 250_000;
 const DISPLAY_BYTES: usize = 4096;
+const NO_NEWLINE: &str = "  ⟨no newline⟩";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Layout {
     Split,
     Unified,
+}
+
+/// How two texts are compared.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(in crate::workbench) struct Rules {
+    pub advanced: bool,
+    pub ignore_trim_whitespace: bool,
+    /// Milliseconds, or zero for no limit.
+    pub time: u64,
+    /// Bytes of one text, or zero for no limit.
+    pub size: u64,
+    pub moves: bool,
+}
+
+impl Rules {
+    pub const EXACT: Self = Self {
+        advanced: false,
+        ignore_trim_whitespace: false,
+        time: 0,
+        size: 0,
+        moves: false,
+    };
 }
 
 pub(super) struct Source {
@@ -20,7 +44,7 @@ pub(super) struct Source {
 }
 
 impl Source {
-    fn new(text: String) -> Self {
+    pub(super) fn new(text: String) -> Self {
         let mut ends = vec![0];
         let mut long_line_lengths = HashMap::new();
         let mut columns = 0;
@@ -71,6 +95,34 @@ impl Source {
         }
     }
 
+    // An empty line follows the last line feed, as in a text editor.
+    fn editor_lines(&self) -> Vec<&str> {
+        let mut lines = (0..self.len()).map(|i| self.line(i).0).collect::<Vec<_>>();
+        if self.ends_line() {
+            lines.push("");
+        }
+        lines
+    }
+
+    fn ends_line(&self) -> bool {
+        self.len().checked_sub(1).is_none_or(|i| self.line(i).1)
+    }
+
+    /// Where a byte of a line is in its displayed text.
+    fn display_offset(&self, i: usize, byte: usize) -> usize {
+        let line = self.line(i).0;
+        let end = line.floor_char_boundary(byte.min(DISPLAY_BYTES));
+        end + 3 * line.as_bytes()[..end]
+            .iter()
+            .filter(|&&c| c == b'\t')
+            .count()
+    }
+
+    /// No less than the bytes of the displayed line.
+    pub(super) fn most_columns(&self, i: usize) -> usize {
+        self.display_offset(i, usize::MAX) + "…".len() + NO_NEWLINE.len()
+    }
+
     pub(super) fn raw(&self, lines: Range<usize>) -> &str {
         &self.text[self.ends[lines.start]..self.ends[lines.end]]
     }
@@ -83,7 +135,7 @@ impl Source {
             text.push('…');
         }
         if changed && !terminated {
-            text.push_str("  ⟨no newline⟩");
+            text.push_str(NO_NEWLINE);
         }
         text
     }
@@ -151,6 +203,21 @@ impl Change {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Side {
+    Old,
+    New,
+}
+
+impl Side {
+    pub fn other(self) -> Self {
+        match self {
+            Self::Old => Self::New,
+            Self::New => Self::Old,
+        }
+    }
+}
+
 pub(super) struct Row {
     pub old: Option<usize>,
     pub new: Option<usize>,
@@ -160,9 +227,17 @@ pub(super) struct Row {
 }
 
 pub(super) struct Model {
-    pub old: Source,
-    pub new: Source,
+    pub old: Arc<Source>,
+    pub new: Arc<Source>,
+    pub rules: Rules,
     pub changes: Vec<Change>,
+    /// Changed characters by line and byte. The exact comparison has none.
+    marks: Option<Vec<Mark>>,
+    pub moves: Vec<Move>,
+    /// Only the whitespace differs that the rules ignore.
+    pub whitespace: bool,
+    pub timed_out: bool,
+    pub too_large: bool,
     pub added: usize,
     pub removed: usize,
     pub limited: bool,
@@ -171,45 +246,215 @@ pub(super) struct Model {
 
 impl Model {
     pub fn new(before: String, after: String) -> Self {
-        let old = Source::new(before);
-        let new = Source::new(after);
+        Self::with(
+            Arc::new(Source::new(before)),
+            Arc::new(Source::new(after)),
+            Rules::EXACT,
+        )
+    }
+
+    pub fn with(old: Arc<Source>, new: Arc<Source>, rules: Rules) -> Self {
         let limited = old.ends[old.len()] < old.text.len() || new.ends[new.len()] < new.text.len();
         let mut model = Self {
             old,
             new,
+            rules,
             changes: Vec::new(),
+            marks: None,
+            moves: Vec::new(),
+            whitespace: false,
+            timed_out: false,
+            too_large: false,
             added: 0,
             removed: 0,
             limited,
             simplified: false,
         };
-        let mut left = 0..model.old.len();
-        let mut right = 0..model.new.len();
-        model.trim(&mut left, &mut right);
-        let (anchors, simplified) = model.matching_lines(&left, &right);
-        model.simplified = simplified;
+        let longest = model.old.text.len().max(model.new.text.len()) as u64;
+        model.too_large = rules.size > 0 && longest > rules.size;
+        if rules.advanced && !model.too_large {
+            model.compare();
+        } else {
+            model.compare_lines();
+        }
+        model.whitespace = rules.ignore_trim_whitespace
+            && model.changes.is_empty()
+            && (0..model.old.len()).any(|i| model.old.line(i) != model.new.line(i));
+        model
+    }
+
+    /// Space for the longest line number.
+    pub(super) fn gutter(&self) -> gpui::Pixels {
+        let lines = self.old.len().max(self.new.len()).max(100);
+        gpui::px(12. + 8. * (lines.ilog10() + 1) as f32)
+    }
+
+    fn compare(&mut self) {
+        let (old, new) = (self.old.clone(), self.new.clone());
+        let (left, right) = (old.editor_lines(), new.editor_lines());
+        let found = advanced::compare(
+            &left,
+            &right,
+            self.rules.ignore_trim_whitespace,
+            self.rules.time,
+            self.rules.moves,
+        );
+        self.timed_out = found.timed_out;
+        // Here a line includes its end, so the last line of a text without a
+        // line feed differs from the same line with one.
+        let (mut from, mut last) = ((0, 0), (0, 0));
+        let end = (left.len(), right.len());
+        let starts = found.hunks.iter().map(|h| (h.old.start, h.new.start));
+        let ends = found.hunks.iter().map(|h| (h.old.end, h.new.end));
+        for (start, next) in starts.chain([end]).zip(ends.chain([end])) {
+            let mut len = (start.0 - from.0)
+                .min(old.len().saturating_sub(from.0))
+                .min(new.len().saturating_sub(from.1));
+            if len > 0 && old.line(from.0 + len - 1).1 != new.line(from.1 + len - 1).1 {
+                len -= 1;
+            }
+            if len > 0 {
+                self.push(last.0..from.0, last.1..from.1);
+                last = (from.0 + len, from.1 + len);
+            }
+            from = next;
+        }
+        self.push(last.0..old.len(), last.1..new.len());
+        let mut a = Columns::default();
+        let mut b = Columns::default();
+        self.marks = Some(
+            found
+                .hunks
+                .into_iter()
+                .flat_map(|h| h.marks)
+                .map(|m| Mark {
+                    old: a.bytes(&left, m.old.start)..a.bytes(&left, m.old.end),
+                    new: b.bytes(&right, m.new.start)..b.bytes(&right, m.new.end),
+                })
+                .collect(),
+        );
+        self.moves = found.moves;
+        for block in &mut self.moves {
+            block.old.end = block.old.end.min(old.len());
+            block.new.end = block.new.end.min(new.len());
+        }
+    }
+
+    fn compare_lines(&mut self) {
+        let mut left = 0..self.old.len();
+        let mut right = 0..self.new.len();
+        self.trim(&mut left, &mut right);
+        let anchors = if self.too_large {
+            Vec::new()
+        } else {
+            let (anchors, simplified) = self.matching_lines(&left, &right);
+            self.simplified = simplified;
+            anchors
+        };
         let (mut a, mut b) = (left.start, right.start);
         for (i, j) in anchors.into_iter().chain([(left.end, right.end)]) {
             let (mut old, mut new) = (a..i, b..j);
             // Recover common lines that were too frequent to use as anchors.
-            model.trim(&mut old, &mut new);
-            if !old.is_empty() || !new.is_empty() {
-                let split = model.changes.last().map_or(old.start, |last| {
-                    last.end(Layout::Split) + old.start - last.old.end
-                });
-                let unified = old.start + model.added;
-                model.added += new.len();
-                model.removed += old.len();
-                model.changes.push(Change {
-                    old,
-                    new,
-                    split,
-                    unified,
-                });
-            }
+            self.trim(&mut old, &mut new);
+            self.push(old, new);
             (a, b) = (i + 1, j + 1);
         }
-        model
+    }
+
+    fn push(&mut self, old: Range<usize>, new: Range<usize>) {
+        if old.is_empty() && new.is_empty() {
+            return;
+        }
+        let split = self.changes.last().map_or(old.start, |last| {
+            last.end(Layout::Split) + old.start - last.old.end
+        });
+        let unified = old.start + self.added;
+        self.added += new.len();
+        self.removed += old.len();
+        self.changes.push(Change {
+            old,
+            new,
+            split,
+            unified,
+        });
+    }
+
+    fn key<'a>(&self, source: &'a Source, i: usize) -> (&'a str, bool) {
+        let (line, ended) = source.line(i);
+        if self.rules.ignore_trim_whitespace {
+            (line.trim(), ended)
+        } else {
+            (line, ended)
+        }
+    }
+
+    fn equal(&self, old: usize, new: usize) -> bool {
+        self.key(&self.old, old) == self.key(&self.new, new)
+    }
+
+    /// Changed parts of a displayed line. An empty one is where the other side
+    /// has text that this one has not.
+    pub(super) fn marks(&self, row: &Row, side: Side, text: &str) -> Vec<Range<usize>> {
+        let number = |side| match side {
+            Side::Old => row.old,
+            Side::New => row.new,
+        };
+        let Some(line) = number(side).filter(|_| row.changed) else {
+            return Vec::new();
+        };
+        let Some(marks) = &self.marks else {
+            let (Some(old), Some(new)) = (row.old, row.new) else {
+                return Vec::new();
+            };
+            let (a, b) = (self.old.display(old, true), self.new.display(new, true));
+            let (a, b) = highlight(&a, &b);
+            let part = if side == Side::Old { a } else { b };
+            return if part.is_empty() { vec![] } else { vec![part] };
+        };
+        let hunk = self.changes.partition_point(|h| match side {
+            Side::Old => h.old.end <= line,
+            Side::New => h.new.end <= line,
+        });
+        if self
+            .changes
+            .get(hunk)
+            .is_none_or(|h| h.old.is_empty() || h.new.is_empty())
+        {
+            return Vec::new();
+        }
+        let (source, other) = match side {
+            Side::Old => (&self.old, &self.new),
+            Side::New => (&self.new, &self.old),
+        };
+        let range = |mark: &'_ Mark| match side {
+            Side::Old => mark.old.clone(),
+            Side::New => mark.new.clone(),
+        };
+        let first = marks.partition_point(|mark| range(mark).end.line < line);
+        let mut parts = marks[first..]
+            .iter()
+            .map(range)
+            .take_while(|mark| mark.start.line <= line)
+            .filter_map(|mark| {
+                let start = if mark.start.line < line {
+                    0
+                } else {
+                    source.display_offset(line, mark.start.column)
+                };
+                let end = if mark.end.line > line {
+                    source.display_offset(line, usize::MAX)
+                } else {
+                    source.display_offset(line, mark.end.column)
+                };
+                (start < end || mark.start == mark.end).then_some(start..end)
+            })
+            .collect::<Vec<_>>();
+        let end = source.display_offset(line, usize::MAX);
+        if end < text.len() && !source.line(line).1 && other.ends_line() {
+            parts.retain(|part| !part.is_empty());
+            parts.push(end..text.len());
+        }
+        parts
     }
 
     pub(super) fn line_changes(&self) -> Vec<[usize; 4]> {
@@ -230,15 +475,11 @@ impl Model {
     }
 
     fn trim(&self, a: &mut Range<usize>, b: &mut Range<usize>) {
-        while a.start < a.end && b.start < b.end && self.old.line(a.start) == self.new.line(b.start)
-        {
+        while a.start < a.end && b.start < b.end && self.equal(a.start, b.start) {
             a.start += 1;
             b.start += 1;
         }
-        while a.start < a.end
-            && b.start < b.end
-            && self.old.line(a.end - 1) == self.new.line(b.end - 1)
-        {
+        while a.start < a.end && b.start < b.end && self.equal(a.end - 1, b.end - 1) {
             a.end -= 1;
             b.end -= 1;
         }
@@ -254,13 +495,13 @@ impl Model {
         let mut positions = HashMap::new();
         for j in b.clone() {
             positions
-                .entry(self.new.line(j))
+                .entry(self.key(&self.new, j))
                 .or_insert_with(Vec::new)
                 .push(j);
         }
         let candidates = a
             .clone()
-            .filter_map(|i| positions.get(&self.old.line(i)).map(|js| (i, js)))
+            .filter_map(|i| positions.get(&self.key(&self.old, i)).map(|js| (i, js)))
             .collect::<Vec<_>>();
         let total = candidates
             .iter()
@@ -373,6 +614,35 @@ impl Model {
         })
     }
 
+    /// Display row of a line of the original.
+    pub(super) fn original_row(&self, line: usize, layout: Layout) -> Option<usize> {
+        if line >= self.old.len() {
+            return None;
+        }
+        let count = self.changes.partition_point(|h| h.old.start <= line);
+        let Some(h) = self.changes[..count].last() else {
+            return Some(line);
+        };
+        Some(if line < h.old.end {
+            h.start(layout) + (line - h.old.start)
+        } else {
+            h.end(layout) + (line - h.old.end)
+        })
+    }
+
+    /// The row in another comparison of the same texts.
+    pub(super) fn carry(&self, row: usize, from: Layout, other: &Self, to: Layout) -> usize {
+        if std::ptr::eq(self, other) {
+            return self.translate(row, from, to);
+        }
+        let at = self.row(row, from);
+        let removed = from == Layout::Unified && at.changed && !at.insertion;
+        let new = at.new.filter(|_| !removed);
+        new.and_then(|line| other.modified_row(line, to))
+            .or_else(|| at.old.and_then(|line| other.original_row(line, to)))
+            .unwrap_or_else(|| other.rows(to))
+    }
+
     /// Keep the first visible source line on screen when a resize crosses the
     /// threshold. The split row for a replacement maps to its deletion first.
     pub fn translate(&self, index: usize, from: Layout, to: Layout) -> usize {
@@ -439,6 +709,34 @@ impl Model {
     }
 }
 
+/// Turns columns of characters into bytes. The marks of a long line come in order.
+#[derive(Default)]
+struct Columns {
+    at: Option<(Spot, usize)>,
+}
+
+impl Columns {
+    fn bytes(&mut self, lines: &[&str], spot: Spot) -> Spot {
+        let (from, byte) = match self.at {
+            Some((at, byte)) if at.line == spot.line && at.column <= spot.column => {
+                (at.column, byte)
+            }
+            _ => (0, 0),
+        };
+        let rest = &lines[spot.line][byte..];
+        let byte = byte
+            + rest
+                .char_indices()
+                .nth(spot.column - from)
+                .map_or(rest.len(), |(i, _)| i);
+        self.at = Some((spot, byte));
+        Spot {
+            line: spot.line,
+            column: byte,
+        }
+    }
+}
+
 /// Byte offsets at character boundaries for GPUI's text highlights.
 pub(super) fn highlight(old: &str, new: &str) -> (Range<usize>, Range<usize>) {
     let head: usize = old
@@ -477,6 +775,7 @@ mod tests {
                     && let Some(old) = row.old
                 {
                     assert_eq!(old, a);
+                    assert_eq!(model.original_row(a, mode), Some(i));
                     a += 1;
                 }
                 if (mode == Split || !row.changed || row.insertion)
@@ -613,16 +912,148 @@ mod tests {
         assert_eq!(full.rows(Split), LINE_LIMIT);
     }
 
-    #[test]
-    fn small_diffs_match_exact_lcs_and_reconstruct_both_files() {
-        // Exhaust every pair of zero to five lines over a two-symbol alphabet.
-        let files = (1..64u32)
+    const ADVANCED: Rules = Rules {
+        advanced: true,
+        ..Rules::EXACT
+    };
+
+    fn compared(old: &str, new: &str, rules: Rules) -> Model {
+        let source = |text: &str| Arc::new(Source::new(text.into()));
+        Model::with(source(old), source(new), rules)
+    }
+
+    // Every text of zero to five lines over a two-symbol alphabet.
+    fn small_files() -> Vec<String> {
+        (1..64u32)
             .map(|n| {
                 (0..n.ilog2())
                     .map(|bit| if n & (1 << bit) == 0 { "a\n" } else { "b\n" })
                     .collect::<String>()
             })
-            .collect::<Vec<_>>();
+            .collect()
+    }
+
+    #[test]
+    fn advanced_changes_align_both_files_with_and_without_a_last_line_feed() {
+        let files = small_files();
+        for before in &files {
+            for after in &files {
+                assert_alignment(&compared(before, after, ADVANCED));
+                for (before, after) in [
+                    (before.trim_end(), after.as_str()),
+                    (before.as_str(), after.trim_end()),
+                    (before.trim_end(), after.trim_end()),
+                ] {
+                    assert_alignment(&compared(before, after, ADVANCED));
+                }
+                assert_eq!(
+                    compared(before, after, ADVANCED).changes.is_empty(),
+                    before == after
+                );
+            }
+        }
+        let eof = compared("a\nlast", "a\nlast\n", ADVANCED);
+        assert_eq!((eof.added, eof.removed, eof.changes.len()), (1, 1, 1));
+        let text = eof.old.display(1, true);
+        assert_eq!(text, "last  ⟨no newline⟩");
+        assert_eq!(
+            eof.marks(&eof.row(1, Split), Side::Old, &text).pop(),
+            Some(4..text.len())
+        );
+    }
+
+    #[test]
+    fn whitespace_around_lines_can_be_ignored_by_both_algorithms() {
+        let (old, new) = ("if a {\n\tb();\n}\nend\n", "if a {  \n    b();\n}\nEND\n");
+        for advanced in [false, true] {
+            let rules = Rules {
+                advanced,
+                ..Rules::EXACT
+            };
+            let all = compared(old, new, rules);
+            assert_eq!((all.added, all.removed), (3, 3));
+            assert!(!all.whitespace);
+            let rules = Rules {
+                ignore_trim_whitespace: true,
+                ..rules
+            };
+            let less = compared(old, new, rules);
+            assert_eq!((less.added, less.removed), (1, 1));
+            assert_eq!(less.changes[0].ranges(), (3..4, 3..4));
+            // Each side keeps its own text.
+            let row = less.row(1, Split);
+            assert_eq!(less.old.raw(1..2), "\tb();\n");
+            assert_eq!((row.old, row.new, row.changed), (Some(1), Some(1), false));
+            assert!(compared("a\n", " a\n", rules).whitespace);
+            assert!(!compared("a\n", "a\r\n", rules).whitespace);
+        }
+    }
+
+    #[test]
+    fn marks_are_bytes_of_the_displayed_line() {
+        let model = compared("\té one two\n", "\té one three\n", ADVANCED);
+        let row = model.row(0, Split);
+        let (old, new) = (model.old.display(0, true), model.new.display(0, true));
+        let part = |side, text: &str| {
+            let marks = model.marks(&row, side, text);
+            assert_eq!(marks.len(), 1);
+            text[marks[0].clone()].to_owned()
+        };
+        assert_eq!(part(Side::Old, &old), "two");
+        assert_eq!(part(Side::New, &new), "three");
+        // An addition leaves an empty mark where the other side has nothing.
+        let model = compared("call(a);\n", "call(a, b);\n", ADVANCED);
+        let row = model.row(0, Split);
+        assert_eq!(model.marks(&row, Side::Old, "call(a);").pop(), Some(6..6));
+        assert_eq!(
+            model.marks(&row, Side::New, "call(a, b);").pop(),
+            Some(6..9)
+        );
+        // Whole added lines have no marks of their own.
+        let model = compared("a\nb\n", "a\nx\nb\n", ADVANCED);
+        assert!(model.marks(&model.row(1, Split), Side::New, "x").is_empty());
+    }
+
+    #[test]
+    fn another_comparison_of_the_same_texts_keeps_the_line() {
+        let (old, new) = ("a\nb\nc\nd\n", "a\n b\nC\nD\nd\n");
+        let all = compared(old, new, ADVANCED);
+        let less = compared(
+            old,
+            new,
+            Rules {
+                ignore_trim_whitespace: true,
+                ..ADVANCED
+            },
+        );
+        let line = |model: &Model, row| model.row(row, Split).new;
+        for row in 0..all.rows(Split) {
+            let there = all.carry(row, Split, &less, Split);
+            assert_eq!(line(&less, there), line(&all, row));
+        }
+        // A removed line is found by its number in the original.
+        let removed = all.changes[0].start(Unified) + 1;
+        assert_eq!(all.row(removed, Unified).old, Some(2));
+        let there = all.carry(removed, Unified, &less, Split);
+        assert_eq!(less.row(there, Split).old, Some(2));
+    }
+
+    #[test]
+    fn a_text_over_the_size_limit_is_one_change() {
+        let rules = Rules {
+            size: 8,
+            ..ADVANCED
+        };
+        let model = compared("a\nb\nsame\nc\nz\n", "a\nx\nsame\ny\nz\n", rules);
+        assert!(model.too_large);
+        assert_eq!(model.changes.len(), 1);
+        assert_eq!(model.changes[0].ranges(), (1..4, 1..4));
+        assert!(!compared("a\n", "b\n", rules).too_large);
+    }
+
+    #[test]
+    fn small_diffs_match_exact_lcs_and_reconstruct_both_files() {
+        let files = small_files();
         for before in &files {
             for after in &files {
                 let m = Model::new(before.clone(), after.clone());

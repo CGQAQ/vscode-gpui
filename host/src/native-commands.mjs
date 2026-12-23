@@ -3,6 +3,15 @@
 // Commands that the host itself answers must stay out of this list.
 // The Rust native_commands test checks that every ID here has an action.
 export const nativeCommands = new Set([
+  'workbench.action.compareEditor.nextChange', 'workbench.action.compareEditor.previousChange',
+  'toggle.diff.renderSideBySide', 'diffEditor.setViewMode.inline', 'diffEditor.setViewMode.sideBySide',
+  'diffEditor.setViewMode.automatic', 'diffEditor.toggleUseInlineViewWhenSpaceIsLimited',
+  'toggle.diff.ignoreTrimWhitespace', 'diffEditor.toggleCollapseUnchangedRegions',
+  'diffEditor.collapseAllUnchangedRegions', 'diffEditor.showAllUnchangedRegions',
+  'diffEditor.toggleShowMovedCodeBlocks', 'diffEditor.revert', 'diffEditor.switchSide',
+  'workbench.action.compareEditor.focusPrimarySide', 'workbench.action.compareEditor.focusSecondarySide',
+  'workbench.action.compareEditor.focusOtherSide', 'workbench.action.compareEditor.openSide',
+  'workbench.action.compareEditor.swapSides',
   'workbench.action.showCommands', 'workbench.action.openRecent', 'workbench.action.clearRecentFiles',
   'workbench.action.toggleEditorGroupLayout', 'workbench.action.joinAllGroups',
   'workbench.action.pinEditor', 'workbench.action.unpinEditor', 'workbench.action.keepEditor',

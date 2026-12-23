@@ -1,10 +1,10 @@
 # Code GPUI roadmap
 
-**Current release** [0.369.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.370.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
-**Next up** · Options for the find widget, hovers, going to definitions and comparisons that currently have no effect.
+**Next up** · The find box, hovers and going to definitions in an editor, then the missing commands and settings of terminals, debugging and Source Control.
 
 ## Where we stand
 
@@ -37,7 +37,7 @@ The protocol totals above say what an extension can call. They don't cover every
 | Code OSS 1.150.0 | Known by name | Missing |
 | --- | ---: | ---: |
 | Commands | 619/1587 (39.0%) | 968 |
-| Settings | 385/905 (42.5%) | 520 |
+| Settings | 403/905 (44.5%) | 502 |
 <!-- parity:end -->
 
 Known means this editor refers to the name. The behavior can still differ, and some workflows here use other names. The gap is large, so the [next milestones](#next-milestones) start with the parts used most while editing. Run `npm run parity --prefix host` to update the table and the [list of missing names](host/protocol/parity.md).
@@ -57,8 +57,8 @@ The [direct client](host/test/protocol-client.test.mjs) uses the bundled extensi
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Editor options** — Find, hover and comparison settings that currently have no effect, and linked names in separate windows and notebook cells.
-2. **Extension views** — Views that an extension adds to Explorer, Source Control, Run and Debug or Testing, as sections inside them. Today each one gets its own icon, and only after it was opened once. Empty views with text and buttons, and containers in the panel.
+1. **Editor options** — Find, hover and definition settings that currently have no effect, and linked names in separate windows and notebook cells.
+2. **Extension views** — Containers in the panel, and moving views of the panel to a side bar. Buttons of empty views should be reachable by keyboard.
 3. **Other views** — Notebook, extension, debug and source control commands and settings from the [missing list](host/protocol/parity.md).
 4. **Local history** — Follow unambiguous external renames without restoring old contents over a replacement.
 5. **Windows package** — Stage the portable package on Windows, then run the desktop checks against it with no other Node.js on PATH.
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.370** · [Compare two texts](docs/comparisons.md) like in VS Code: with its way to find changes, hidden unchanged lines, word wrap, moved code and an arrow that takes a change back.
 - [x] **0.369** · [Start from an empty view](docs/window.md#use-the-views-of-extensions) with the text, buttons and links that extensions add to it.
 - [x] **0.368** · [Use an extension's views](docs/window.md#use-the-views-of-extensions) inside Explorer, Source Control, Run and Debug and Testing.
 - [x] **0.367** · [Type with an input method](docs/line-commands.md#cursors-and-selections) at every cursor and in the fields of a snippet.

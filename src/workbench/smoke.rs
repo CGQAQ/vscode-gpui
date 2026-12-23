@@ -314,6 +314,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = views_welcome_probe::launch();
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_COMPARISONS_PROBE").is_some() {
+        let launch = comparisons_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_TAB_FOCUS_PROBE").is_some() {
         let launch = tab_focus_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1316,6 +1320,8 @@ mod builtin_views_probe;
 mod bulk_probe;
 #[path = "smoke/cli.rs"]
 mod cli_probe;
+#[path = "smoke/comparisons.rs"]
+mod comparisons_probe;
 #[path = "smoke/composing.rs"]
 mod composing_probe;
 #[path = "smoke/task_config.rs"]
@@ -1929,6 +1935,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_VIEWS_WELCOME_PROBE").is_some() {
         views_welcome_probe::exercise(&view, &root, cx, draw, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_COMPARISONS_PROBE").is_some() {
+        comparisons_probe::exercise(&view, cx, &root, draw, key, click_count).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_TAB_FOCUS_PROBE").is_some() {

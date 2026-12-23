@@ -184,7 +184,7 @@ fn partial_rejects_unsupported_inputs_and_wrong_direction() -> Result<()> {
     assert!(prepare(&repo.editor(false), Operation::Stage, false).is_err());
     repo.check("old\n", "\u{feff}after\n");
     let repo = Repo::new("short\n", &"x".repeat(5000));
-    assert!(repo.editor(false).partial.is_none());
+    assert!(repo.editor(false).selection(false).is_none());
     Ok(())
 }
 

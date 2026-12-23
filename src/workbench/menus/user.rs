@@ -245,6 +245,7 @@ impl Keys {
             navigation: (wb.navigation_context())
                 .chain(wb.part_context(window, cx))
                 .chain(wb.search_context(window, cx))
+                .chain(wb.comparison_context())
                 .collect(),
             diff: wb.diff_uri().is_some(),
             snippet: doc.is_some_and(|d| d.snippet.is_some()),

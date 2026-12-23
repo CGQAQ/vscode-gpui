@@ -504,8 +504,12 @@ impl Workbench {
                     .menu("Kill Terminal", Box::new(Cmd(terminals::editor::KILL)));
             } else if self.diff_uri().is_some() {
                 menu = menu
-                    .menu("Go to Previous Change", Box::new(Cmd("navigate.prev")))
-                    .menu("Go to Next Change", Box::new(Cmd("navigate.next")));
+                    .menu(
+                        "Go to Previous Change",
+                        Box::new(Cmd(diff::commands::PREVIOUS)),
+                    )
+                    .menu("Go to Next Change", Box::new(Cmd(diff::commands::NEXT)));
+                menu = self.comparison_menu(menu);
             } else {
                 if self.active_path().is_some() {
                     menu = menu.menu(

@@ -1,0 +1,360 @@
+//! Which source line, control or webview is in a row of the list. All rows are
+//! equally high, so a wrapped line and a webview take several of them.
+use super::{Layout, Model, model::Side};
+use gpui::{Pixels, SharedString};
+use std::{ops::Range, sync::Arc};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Item {
+    /// A row of the comparison, and which part of its wrapped text.
+    Line {
+        row: usize,
+        part: usize,
+    },
+    /// The control in place of hidden lines, by the index of their region.
+    Hidden(usize),
+    /// The label over a moved block.
+    Moved(usize, Side),
+    Inset,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Kind {
+    Inset(u64),
+    Moved(usize, Side),
+    Hidden(usize),
+    Wrapped,
+}
+
+/// Rows of the comparison that do not take exactly one row of the list.
+#[derive(Clone, PartialEq, Eq, Debug)]
+struct Gap {
+    kind: Kind,
+    row: usize,
+    rows: usize,
+    at: usize,
+    height: usize,
+}
+
+/// What besides the comparison itself decides the rows.
+#[derive(Clone, Default, PartialEq, Debug)]
+pub(super) struct Extra {
+    pub wrap: Option<(SharedString, Pixels)>,
+    /// Regions with their hidden lines of the modified text.
+    pub hidden: Vec<(usize, Range<usize>)>,
+    /// Webviews with the line above them and their height, in their order.
+    pub insets: Vec<(u64, usize, usize)>,
+}
+
+pub(super) struct Rows {
+    model: Arc<Model>,
+    layout: Layout,
+    extra: Extra,
+    gaps: Vec<Gap>,
+}
+
+impl Rows {
+    pub fn plain(model: Arc<Model>, layout: Layout) -> Self {
+        Self::new(model, layout, Extra::default(), |_| 1)
+    }
+
+    /// `parts` says how many rows a wrapped line takes.
+    pub fn new(
+        model: Arc<Model>,
+        layout: Layout,
+        extra: Extra,
+        mut parts: impl FnMut(usize) -> usize,
+    ) -> Self {
+        let gap = |kind, row, rows, height| Gap {
+            kind,
+            row,
+            rows,
+            at: 0,
+            height,
+        };
+        let hidden = extra
+            .hidden
+            .iter()
+            .filter_map(|(region, lines)| {
+                let row = model.modified_row(lines.start, layout)?;
+                (!lines.is_empty()).then(|| gap(Kind::Hidden(*region), row, lines.len(), 1))
+            })
+            .collect::<Vec<_>>();
+        let covers = |row: usize| {
+            let count = hidden.partition_point(|gap| gap.row <= row);
+            count > 0 && row < hidden[count - 1].row + hidden[count - 1].rows
+        };
+        let mut gaps = Vec::new();
+        for &(handle, line, height) in &extra.insets {
+            if let Some(row) = model.modified_row(line, layout)
+                && !covers(row)
+            {
+                gaps.push(gap(Kind::Inset(handle), row + 1, 0, height));
+            }
+        }
+        if layout == Layout::Split {
+            for (i, block) in model.moves.iter().enumerate() {
+                let old = model.original_row(block.old.start, layout);
+                let new = model.modified_row(block.new.start, layout);
+                for (row, side) in [(old, Side::Old), (new, Side::New)] {
+                    gaps.extend(row.map(|row| gap(Kind::Moved(i, side), row, 0, 1)));
+                }
+            }
+        }
+        if extra.wrap.is_some() {
+            for row in (0..model.rows(layout)).filter(|&row| !covers(row)) {
+                let height = parts(row);
+                if height > 1 {
+                    gaps.push(gap(Kind::Wrapped, row, 1, height));
+                }
+            }
+        }
+        gaps.extend(hidden);
+        // Webviews belong to the line before them, labels to the one after.
+        gaps.sort_by_key(|gap| {
+            let order = match gap.kind {
+                Kind::Inset(_) => 0,
+                Kind::Moved(..) => 1,
+                _ => 2,
+            };
+            (gap.row, order)
+        });
+        let (mut row, mut at) = (0, 0);
+        for gap in &mut gaps {
+            gap.at = at + gap.row - row;
+            row = gap.row + gap.rows;
+            at = gap.at + gap.height;
+        }
+        Self {
+            model,
+            layout,
+            extra,
+            gaps,
+        }
+    }
+
+    /// Whether nothing changed since these rows were made.
+    pub fn current(&self, model: &Arc<Model>, layout: Layout, extra: &Extra) -> bool {
+        Arc::ptr_eq(&self.model, model) && self.layout == layout && self.extra == *extra
+    }
+
+    pub fn len(&self) -> usize {
+        self.display(self.model.rows(self.layout))
+    }
+
+    pub fn layout(&self) -> Layout {
+        self.layout
+    }
+
+    fn before(&self, index: usize) -> Option<&Gap> {
+        let count = self.gaps.partition_point(|gap| gap.at <= index);
+        self.gaps[..count].last()
+    }
+
+    pub fn item(&self, index: usize) -> Item {
+        let Some(gap) = self.before(index) else {
+            return Item::Line {
+                row: index,
+                part: 0,
+            };
+        };
+        let offset = index - gap.at;
+        if offset >= gap.height {
+            let row = gap.row + gap.rows + offset - gap.height;
+            return Item::Line { row, part: 0 };
+        }
+        match gap.kind {
+            Kind::Inset(_) => Item::Inset,
+            Kind::Moved(block, side) => Item::Moved(block, side),
+            Kind::Hidden(region) => Item::Hidden(region),
+            Kind::Wrapped => Item::Line {
+                row: gap.row,
+                part: offset,
+            },
+        }
+    }
+
+    /// The first list row of a line, or of the control that hides it.
+    pub fn display(&self, row: usize) -> usize {
+        let count = self.gaps.partition_point(|gap| gap.row <= row);
+        self.gaps[..count].last().map_or(row, |gap| {
+            if row < gap.row + gap.rows {
+                gap.at
+            } else {
+                gap.at + gap.height + row - gap.row - gap.rows
+            }
+        })
+    }
+
+    /// The rows of the comparison in a part of the list. Hidden lines at
+    /// either end are not in it, and rows of webviews are none.
+    pub fn source(&self, list: Range<usize>) -> Range<usize> {
+        let edge = |index: usize, start: bool| match self.item(index) {
+            Item::Line { row, .. } => row + usize::from(!start),
+            item => {
+                let gap = self.before(index).unwrap();
+                let whole = start && matches!(item, Item::Hidden(_));
+                gap.row + if whole { gap.rows } else { 0 }
+            }
+        };
+        let start = edge(list.start, true);
+        let end = list.end.checked_sub(1).map_or(0, |last| edge(last, false));
+        start..end.max(start)
+    }
+
+    /// Where the same line or webview is after something changed.
+    pub fn anchor(&self, next: &Self, index: usize) -> usize {
+        let last = next.len().saturating_sub(1);
+        let row = match self.item(index) {
+            Item::Line { row, part } => {
+                let row = self.model.carry(row, self.layout, &next.model, next.layout);
+                let start = next.display(row);
+                let height = match next.before(start) {
+                    Some(gap) if gap.at == start => gap.height,
+                    _ => 1,
+                };
+                return (start + part.min(height - 1)).min(last);
+            }
+            _ => {
+                let gap = self.before(index).unwrap();
+                if let Kind::Inset(_) = gap.kind
+                    && let Some(target) = next.gaps.iter().find(|other| other.kind == gap.kind)
+                {
+                    return target.at + (index - gap.at).min(target.height - 1);
+                }
+                gap.row
+            }
+        };
+        let row = self.model.carry(row, self.layout, &next.model, next.layout);
+        next.display(row).min(last)
+    }
+
+    /// The list row there of a row of this comparison.
+    pub fn target(&self, next: &Self, row: usize, layout: Layout) -> usize {
+        next.display(self.model.carry(row, layout, &next.model, next.layout))
+    }
+
+    pub fn insets(&self) -> impl Iterator<Item = (u64, Range<usize>)> {
+        self.gaps.iter().filter_map(|gap| match gap.kind {
+            Kind::Inset(handle) => Some((handle, gap.at..gap.at + gap.height)),
+            _ => None,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LAYOUTS: [Layout; 2] = [Layout::Split, Layout::Unified];
+
+    fn model() -> Arc<Model> {
+        Arc::new(Model::new(
+            "a\nx\ny\nz\nb\nc\nd\ne\nf\n".into(),
+            "a\nu\nb\nc\nd\ne\nf\nv\n".into(),
+        ))
+    }
+
+    fn line(row: usize) -> Item {
+        Item::Line { row, part: 0 }
+    }
+
+    #[test]
+    fn stacked_and_tall_webviews_keep_lines_ranges_and_the_place_after_a_resize() {
+        let model = model();
+        let make = |layout, insets: &[(u64, usize, usize)]| {
+            let extra = Extra {
+                insets: insets.into(),
+                ..Default::default()
+            };
+            Rows::new(model.clone(), layout, extra, |_| 1)
+        };
+        let insets = [(1, 1, 2), (2, 1, 3), (9, 3, 4096)];
+        for layout in LAYOUTS {
+            let rows = make(layout, &insets);
+            let count = model.rows(layout);
+            assert_eq!(rows.len(), count + 4101);
+            let first = model.modified_row(1, layout).unwrap() + 1;
+            let shown = rows.insets().collect::<Vec<_>>();
+            assert_eq!(shown[0], (1, first..first + 2));
+            assert_eq!(shown[1], (2, first + 2..first + 5));
+            for index in first..first + 5 {
+                assert_eq!(rows.item(index), Item::Inset);
+                assert!(rows.source(index..index + 1).is_empty());
+            }
+            assert_eq!(rows.source(first - 1..first + 6), first - 1..first + 1);
+            for row in 0..count {
+                assert_eq!(rows.item(rows.display(row)), line(row));
+            }
+            assert_eq!(rows.source(0..rows.len()), 0..count);
+        }
+        let (from, to) = (make(Layout::Split, &insets), make(Layout::Unified, &insets));
+        let at = |rows: &Rows| rows.insets().nth(2).unwrap().1.start;
+        assert_eq!(from.anchor(&to, at(&from) + 32), at(&to) + 32);
+        // A webview that is gone leaves the line after it.
+        let none = make(Layout::Split, &[]);
+        let row = model.modified_row(3, Layout::Split).unwrap() + 1;
+        assert_eq!(from.anchor(&none, at(&from) + 32), row);
+    }
+
+    #[test]
+    fn hidden_lines_take_one_row_with_the_webviews_in_them() {
+        let model = model();
+        for layout in LAYOUTS {
+            let start = model.modified_row(3, layout).unwrap();
+            let extra = Extra {
+                hidden: vec![(7, 3..6)],
+                insets: vec![(2, 2, 2), (1, 4, 10)],
+                ..Default::default()
+            };
+            let rows = Rows::new(model.clone(), layout, extra, |_| 1);
+            assert_eq!(
+                rows.insets().map(|(handle, _)| handle).collect::<Vec<_>>(),
+                [2]
+            );
+            assert_eq!(rows.len(), model.rows(layout) - 3 + 1 + 2);
+            let control = rows.display(start);
+            assert_eq!(rows.item(control), Item::Hidden(7));
+            assert_eq!(rows.display(start + 2), control);
+            assert_eq!(rows.item(control + 1), line(start + 3));
+            assert_eq!(rows.source(control..control + 2), start + 3..start + 4);
+            assert!(rows.source(control..control + 1).is_empty());
+            assert_eq!(rows.source(control - 3..control + 1), start - 1..start);
+            // Lines in the region stay at its control, and come back to their place.
+            let plain = Rows::plain(model.clone(), layout);
+            assert_eq!(plain.anchor(&rows, start + 1), control);
+            assert_eq!(rows.anchor(&plain, control), start);
+            assert_eq!(rows.anchor(&plain, control + 1), start + 3);
+        }
+    }
+
+    #[test]
+    fn wrapped_lines_take_a_row_for_each_part() {
+        let model = model();
+        let wrap = Some(("mono".into(), gpui::px(80.)));
+        for layout in LAYOUTS {
+            let extra = Extra {
+                wrap: wrap.clone(),
+                insets: vec![(1, 0, 2)],
+                ..Default::default()
+            };
+            let rows = Rows::new(model.clone(), layout, extra, |row| match row {
+                0 => 3,
+                1 => 2,
+                _ => 1,
+            });
+            assert_eq!(rows.len(), model.rows(layout) + 2 + 1 + 2);
+            assert_eq!(rows.item(2), Item::Line { row: 0, part: 2 });
+            assert_eq!(rows.item(3), Item::Inset);
+            assert_eq!(rows.item(5), line(1));
+            assert_eq!(rows.item(6), Item::Line { row: 1, part: 1 });
+            assert_eq!(rows.item(7), line(2));
+            assert_eq!(rows.source(1..2), 0..1);
+            assert_eq!(rows.source(6..8), 1..3);
+            let plain = Rows::plain(model.clone(), layout);
+            assert_eq!(rows.anchor(&plain, 2), 0);
+            assert_eq!(rows.anchor(&plain, 6), 1);
+            assert_eq!(plain.anchor(&rows, 2), 7);
+        }
+    }
+}

@@ -152,6 +152,7 @@ impl Workbench {
             || explorer::compact(id).is_some()
             || !self.partial_available(id)
             || !self.merge_available(id)
+            || !self.comparison_available(id)
             || !self.sizing_available(id)
             || (zen::command(id) && id != zen::TOGGLE && !self.zen_active());
         if hidden {
@@ -166,9 +167,13 @@ impl Workbench {
         Some(match id {
             "navigate.next" if self.active_merge().is_some() => "Go to Next Conflict",
             "navigate.prev" if self.active_merge().is_some() => "Go to Previous Conflict",
-            "navigate.next" if diff => "Go to Next Change",
-            "navigate.prev" if diff => "Go to Previous Change",
-            "highlight.trigger" if diff => return None,
+            // The commands of comparisons are in the list.
+            "navigate.next" | "navigate.prev" | "highlight.trigger" if diff => return None,
+            "workbench.action.editor.nextChange" | "workbench.action.editor.previousChange"
+                if self.visible_comparison().is_some() =>
+            {
+                return None;
+            }
             coverage::FILTER if !self.coverage.can_filter() => return None,
             coverage::FILTER_EDITOR => {
                 let doc = tab.and_then(Tab::doc);

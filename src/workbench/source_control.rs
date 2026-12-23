@@ -222,6 +222,7 @@ impl Workbench {
             .map(|doc| (doc.text.clone(), doc.format()));
         let source = change.clone();
         let root = self.git_root().to_owned();
+        let rules = self.diff_rules(&change.path);
         let model = cx.background_spawn(async move {
             let saved = buffer.is_none();
             let (before, after, encoding) = source.compare_as(
@@ -233,7 +234,7 @@ impl Workbench {
             } else {
                 None
             };
-            anyhow::Ok((diff::Prepared::new(before, after), encoding, review))
+            anyhow::Ok((diff::Prepared::with(before, after, rules), encoding, review))
         });
         self.git_diff = Some(cx.spawn_in(w, async move |this, cx| {
             let result = model.await;

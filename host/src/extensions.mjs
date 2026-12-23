@@ -439,6 +439,15 @@ export async function setup(workspace, roots, report) {
     emptySelectionClipboard: true, multiCursorPaste: 'spread', autoIndentOnPaste: false, autoIndentOnPasteWithinString: true,
     formatOnPaste: false,
   };
+  const comparing = {
+    renderSideBySide: true, renderSideBySideInlineBreakpoint: 900, useInlineViewWhenSpaceIsLimited: true,
+    ignoreTrimWhitespace: true, 'hideUnchangedRegions.enabled': false, 'hideUnchangedRegions.contextLineCount': 3,
+    'hideUnchangedRegions.minimumLineCount': 3, 'hideUnchangedRegions.revealLineCount': 20, wordWrap: 'inherit',
+    renderIndicators: true, renderMarginRevertIcon: true, renderGutterMenu: true, hideOriginalLineNumbers: null,
+    diffAlgorithm: 'advanced', maxComputationTime: 5000, maxFileSize: 50,
+    'experimental.showMoves': false, 'experimental.showEmptyDecorations': true,
+  };
+  for (const [key, value] of Object.entries(comparing)) defaults['diffEditor.' + key] = value;
   for (const [key, value] of Object.entries({ ...scrolling, ...lines, ...selecting, ...copying })) defaults['editor.' + key] = value;
   for (const group of ['workbench.list.', 'terminal.integrated.']) {
     Object.assign(defaults, {
@@ -515,6 +524,7 @@ export async function setup(workspace, roots, report) {
     ...Object.keys(saving), ...Object.keys(outline).filter(key => /^outline\.(show|collapse)/.test(key)),
     ...Object.keys(minimap).map(key => 'editor.minimap.' + key),
     ...Object.keys({ ...typing, ...cursor, ...suggesting, ...brackets, ...fonts, ...scrolling, ...lines, ...selecting, ...copying }).map(key => 'editor.' + key),
+    ...Object.keys(comparing).map(key => 'diffEditor.' + key),
     'editor.stickyScroll.enabled', 'editor.stickyScroll.defaultModel',
     'editor.stickyScroll.maxLineCount', 'editor.stickyScroll.scrollWithEditor',
     'editor.fontSize', 'editor.lineHeight', 'editor.lineNumbers', 'editor.renderWhitespace', 'editor.rulers',

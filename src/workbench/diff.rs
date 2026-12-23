@@ -1,8 +1,19 @@
 //! Read-only snapshots. One virtualized list keeps the two panes aligned,
 //! including insertions and deletions that have no row in the other file.
+mod advanced;
+pub(super) mod commands;
 mod insets;
+mod line;
 mod model;
+pub(super) mod options;
 mod partial;
+#[cfg(feature = "smoke")]
+pub(super) mod probe;
+mod regions;
+mod revert;
+mod rows;
+mod toolbar;
+pub(super) use model::Rules;
 pub(super) use partial::Selection;
 use std::sync::Arc;
 
@@ -10,12 +21,20 @@ use super::{Workbench, icons, view::viewport::clip};
 use crate::document::Pos;
 use crate::theme::{self, Palette};
 use gpui::{
-    Context, Div, HighlightStyle, Pixels, ScrollStrategy, StyledText, UniformListScrollHandle, div,
-    pattern_slash, prelude::*, px, rgb, rgba, svg, uniform_list,
+    Context, Div, Pixels, Point, ScrollStrategy, UniformListScrollHandle, div, prelude::*, px, rgb,
+    svg, uniform_list,
 };
 use gpui_kit::component::{ActiveTheme, scroll::ScrollableElement, tooltip::Tooltip};
-use model::{Layout, Model};
-use std::{cell::Cell, ops::Range, rc::Rc};
+use line::{Style, Wrapper};
+use model::{Layout, Model, Side, Source};
+use options::Options;
+use regions::Region;
+use rows::{Item, Rows};
+use std::{
+    cell::{Cell, RefCell},
+    ops::Range,
+    rc::Rc,
+};
 
 pub(super) fn line_changes(before: String, after: String) -> Vec<[usize; 4]> {
     Model::new(before, after).line_changes()
@@ -29,6 +48,12 @@ pub(super) struct Prepared(Model);
 impl Prepared {
     pub(super) fn new(before: String, after: String) -> Self {
         Self(Model::new(before, after))
+    }
+
+    /// Compare like the settings of the file want it.
+    pub(super) fn with(before: String, after: String, rules: Rules) -> Self {
+        let source = |text| Arc::new(Source::new(text));
+        Self(Model::with(source(before), source(after), rules))
     }
 
     pub(super) fn line_changes(&self) -> Vec<[usize; 4]> {
@@ -59,26 +84,59 @@ pub(super) struct Viewport {
 
 struct State {
     viewport: Cell<Option<Viewport>>,
-    rows: std::cell::RefCell<Rc<insets::Rows>>,
-    model: Arc<Model>,
+    rows: RefCell<Rc<Rows>>,
+    old: Arc<Source>,
+    new: Arc<Source>,
+    // The same texts can be compared again with other rules.
+    model: RefCell<Arc<Model>>,
+    // The rules of a comparison that is not done yet.
+    wanted: Cell<Option<Rules>>,
+    options: Cell<Options>,
+    regions: RefCell<Regions>,
     selected: Cell<Option<usize>>,
     scroll: UniformListScrollHandle,
+    // The row to scroll to, by the comparison and not by the list.
+    goal: Cell<Option<(usize, Layout)>>,
+    // False before the first frame.
+    measured: Cell<bool>,
+    origin: Cell<Point<Pixels>>,
     width: Cell<Pixels>,
     horizontal: Cell<Pixels>,
     current: Cell<usize>,
+    side: Cell<Side>,
+}
+
+#[derive(Default)]
+struct Regions {
+    list: Vec<Region>,
+    of: Option<(Arc<Model>, options::Hide)>,
+}
+
+/// What a comparison in a tab gets from the workbench.
+pub(super) struct Place<'a> {
+    pub options: Options,
+    pub hide_line_numbers: bool,
+    pub width: f32,
+    pub insets: &'a super::insets::Insets,
+    pub tab: u64,
 }
 
 impl State {
+    fn model(&self) -> Arc<Model> {
+        self.model.borrow().clone()
+    }
+
     fn layout(&self) -> Layout {
-        if self.width.get() < px(620.) {
-            Layout::Unified
-        } else {
+        if self.options.get().split(self.width.get().into()) {
             Layout::Split
+        } else {
+            Layout::Unified
         }
     }
 
     fn navigate(&self, next: bool) {
-        let count = self.model.changes.len();
+        let model = self.model();
+        let count = model.changes.len();
         if count == 0 {
             return;
         }
@@ -87,9 +145,40 @@ impl State {
         self.selected.set(None);
         self.horizontal.set(px(0.));
         self.scroll_to(
-            self.model.changes[index].start(self.layout()),
+            model.changes[index].start(self.layout()),
             ScrollStrategy::Center,
         );
+    }
+
+    /// Show another comparison of the same texts at the same place.
+    fn replace(&self, next: Arc<Model>) {
+        let last = self.model.replace(next.clone());
+        self.selected.set(None);
+        let line = last.changes.get(self.current.get()).map(|h| h.ranges().1);
+        let current = line.map_or(0, |line| {
+            let ends = |h: &model::Change| h.ranges().1.end;
+            let end = next.changes.partition_point(|h| ends(h) < line.start);
+            end.min(next.changes.len().saturating_sub(1))
+        });
+        self.current.set(current);
+    }
+
+    /// Bring the hidden regions in line with the comparison and its options.
+    fn sync_regions(&self) {
+        let mut regions = self.regions.borrow_mut();
+        let Some(hide) = self.options.get().hide else {
+            *regions = Regions::default();
+            return;
+        };
+        let model = self.model();
+        let same = regions
+            .of
+            .as_ref()
+            .is_some_and(|(of, last)| Arc::ptr_eq(of, &model) && *last == hide);
+        if !same {
+            regions.list = regions::find(&model, hide, &regions.list);
+            regions.of = Some((model, hide));
+        }
     }
 }
 
@@ -104,6 +193,7 @@ impl DiffEditor {
         if let Some(first) = model.changes.first() {
             scroll.scroll_to_item_strict(first.start(Layout::Split), ScrollStrategy::Center);
         }
+        let model = Arc::new(model);
         Self {
             title,
             original,
@@ -117,21 +207,34 @@ impl DiffEditor {
             partial: None,
             state: Rc::new(State {
                 viewport: Cell::new(None),
-                rows: Default::default(),
-                model: Arc::new(model),
+                rows: RefCell::new(Rc::new(Rows::plain(model.clone(), Layout::Split))),
+                old: model.old.clone(),
+                new: model.new.clone(),
+                model: RefCell::new(model),
+                wanted: Cell::new(None),
+                options: Cell::new(Options::FIXED),
+                regions: Default::default(),
                 selected: Cell::new(None),
                 scroll,
+                goal: Cell::new(None),
+                measured: Cell::new(false),
+                origin: Default::default(),
                 width: Cell::new(px(800.)),
                 horizontal: Cell::new(px(0.)),
                 current: Cell::new(0),
+                side: Cell::new(Side::New),
             }),
         }
     }
 
+    /// Whether the automatic layout has one column at this width.
+    fn narrow(&self) -> bool {
+        f32::from(self.state.width.get()) <= self.state.options.get().breakpoint
+    }
+
+    /// Git actions need the exact text, so they come and go with the changes.
     pub(super) fn enable_partial(&mut self, review: Option<super::source_control::PartialReview>) {
-        if self.state.model.actionable() {
-            self.partial = review;
-        }
+        self.partial = review;
     }
 
     pub(super) fn local_document(&self) -> Option<&str> {
@@ -140,7 +243,7 @@ impl DiffEditor {
             && uri.host().is_none()
             && uri.query().is_none()
             && uri.fragment().is_none())
-        .then_some(self.state.model.new.text.as_str())
+        .then_some(self.state.new.text.as_str())
     }
 
     pub(super) fn viewport(&self) -> Option<Viewport> {
@@ -149,23 +252,26 @@ impl DiffEditor {
 
     pub(super) fn modified_range(&self, view: Viewport) -> Option<Range<Pos>> {
         self.state
-            .model
+            .model()
             .modified_range(view.first..view.end, view.layout)
     }
 
     #[cfg(feature = "smoke")]
     pub(super) fn new_text(&self) -> &str {
-        &self.state.model.new.text
+        &self.state.new.text
     }
 
     pub(super) fn reveal(&self, start: Pos, end: Pos, kind: u8) {
         let state = &self.state;
         let layout = state.layout();
-        let Some(last) = state.model.new.len().checked_sub(1) else {
+        let model = state.model();
+        let Some(last) = model.new.len().checked_sub(1) else {
             return;
         };
         // A trailing newline has a final caret position but no separate diff row.
-        let row = |p: Pos| state.model.modified_row(p.line.min(last), layout);
+        let lines = [start.line.min(last), end.line.min(last)];
+        regions::reveal(&mut state.regions.borrow_mut().list, lines);
+        let row = |p: Pos| model.modified_row(p.line.min(last), layout);
         let (Some(first), Some(last)) = (row(start), row(end)) else {
             return;
         };
@@ -187,21 +293,44 @@ impl DiffEditor {
         self.state.navigate(next);
     }
 
+    /// A comparison inside another view.
     pub(super) fn render(&self, hide_line_numbers: bool, cx: &mut Context<Workbench>) -> Div {
-        self.render_with_insets(hide_line_numbers, None, cx)
+        self.show(hide_line_numbers, None, cx)
     }
 
-    pub(super) fn render_with_insets(
+    pub(super) fn render_in_tab(&self, place: Place, cx: &mut Context<Workbench>) -> Div {
+        self.show(place.hide_line_numbers, Some(place), cx)
+    }
+
+    fn show(
         &self,
         hide_line_numbers: bool,
-        source: Option<(&super::insets::Insets, u64)>,
+        place: Option<Place>,
         cx: &mut Context<Workbench>,
     ) -> Div {
         let colors = theme::palette(cx);
         let state = &self.state;
-        let model = &state.model;
+        if let Some(place) = &place {
+            state.options.set(place.options);
+            if !state.measured.get() && place.width > 0. {
+                state.width.set(px(place.width));
+            }
+            self.compare_again(cx);
+        }
+        state.sync_regions();
+        let options = state.options.get();
+        let model = state.model();
         let layout = state.layout();
+        if state.rows.borrow().layout() != layout {
+            // A paired replacement becomes two different actions in unified mode.
+            state.selected.set(None);
+        }
         let key = Rc::as_ptr(state) as usize;
+        let gutter = if hide_line_numbers {
+            px(0.)
+        } else {
+            model.gutter()
+        };
         let mut style = Style {
             colors,
             layout,
@@ -215,116 +344,19 @@ impl DiffEditor {
             } else {
                 0xb42318
             },
-            gutter: if hide_line_numbers {
+            gutter,
+            old_gutter: if options.hide_original_numbers {
                 px(0.)
             } else {
-                px(12. + 8. * (model.old.len().max(model.new.len()).max(100).ilog10() + 1) as f32)
+                gutter
             },
+            indicators: options.indicators,
+            empty_marks: options.empty_marks,
+            wrap: options.wrap,
         };
         // Changing the gutter can expose more text without resizing the list.
         style.x = style.x.min(style.max_x(state));
         state.horizontal.set(style.x);
-        let mut header = row()
-            .h(px(30.))
-            .flex_shrink_0()
-            .border_b_1()
-            .border_color(rgb(colors.border))
-            .text_size(px(12.))
-            .text_color(rgb(colors.dim))
-            .overflow_hidden();
-        if model.changes.is_empty() {
-            header = header.child(div().pl(px(12.)).child(if model.limited {
-                "No changes in preview"
-            } else {
-                "No changes"
-            }));
-        } else {
-            let removed = div()
-                .text_color(rgb(style.removed))
-                .child(format!("−{}", model.removed));
-            let added = div()
-                .text_color(rgb(colors.added))
-                .child(format!("+{}", model.added));
-            let mut right = row()
-                .h_full()
-                .flex_1()
-                .min_w_0()
-                .pl(px(10.))
-                .pr(px(6.))
-                .gap(px(6.));
-            if layout == Layout::Split {
-                header = header.child(
-                    row()
-                        .h_full()
-                        .flex_1()
-                        .min_w_0()
-                        .pl(px(12.))
-                        .gap(px(6.))
-                        .child(if let Some(history) = &self.history {
-                            if history.exists() {
-                                "On disk"
-                            } else {
-                                "Deleted"
-                            }
-                        } else if let Some((left, _)) = self.merge_labels {
-                            left
-                        } else if self.original.starts_with("code-gpui-ours:") {
-                            "Ours"
-                        } else if let Some((_, staged)) = &self.git {
-                            if *staged { "HEAD" } else { "Index" }
-                        } else {
-                            "Original"
-                        })
-                        .child(removed),
-                );
-                right =
-                    right
-                        .border_l_1()
-                        .border_color(rgb(colors.border))
-                        .child(match &self.git {
-                            Some((_, true)) => "Index",
-                            Some((_, false)) => "Working Tree",
-                            None if self.history.is_some() => "Local History",
-                            None => self.merge_labels.map_or("Modified", |(_, right)| right),
-                        });
-            } else {
-                right = right.child("Unified").child(removed);
-            }
-            right = right.child(added).child(div().flex_1()).child(format!(
-                "{} of {}",
-                state.current.get() + 1,
-                model.changes.len()
-            ));
-            for (label, glyph, next) in [
-                ("Previous Change", '\u{eaa1}', false),
-                ("Next Change", '\u{ea9a}', true),
-            ] {
-                let nav = Rc::clone(state);
-                right = right.child(
-                    row()
-                        .id((label, key))
-                        .size(px(22.))
-                        .flex_shrink_0()
-                        .justify_center()
-                        .cursor_pointer()
-                        .rounded(px(3.))
-                        .text_color(rgb(colors.text))
-                        .hover(move |s| s.bg(rgb(colors.hover)))
-                        .tooltip(move |w, cx| Tooltip::new(label).build(w, cx))
-                        .child(
-                            svg()
-                                .data(&icons::codicon(glyph).unwrap_or_default())
-                                .text_color(rgb(colors.text))
-                                .size(px(16.)),
-                        )
-                        .on_click(cx.listener(move |_, _, _, cx| {
-                            nav.navigate(next);
-                            cx.notify();
-                        })),
-                );
-            }
-            header = header.child(right);
-        }
         let mut area = div()
             .flex()
             .flex_col()
@@ -332,95 +364,70 @@ impl DiffEditor {
             .min_h_0()
             .min_w_0()
             .overflow_hidden()
-            .bg(rgb(colors.editor));
-        if let Some(history) = &self.history {
-            let version = self.version;
-            area = area.child(
-                row()
-                    .h(px(32.))
-                    .flex_shrink_0()
-                    .px(px(12.))
-                    .gap(px(8.))
-                    .text_size(px(12.))
-                    .border_b_1()
-                    .border_color(rgb(colors.border))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .flex_1()
-                            .truncate()
-                            .text_color(rgb(colors.dim))
-                            .child(format!(
-                                "{} · {}",
-                                history.entry.description(),
-                                history.format
-                            )),
-                    )
-                    .when_else(
-                        history.unchanged,
-                        |row| row.child("Current version"),
-                        |header| {
-                            header.child(
-                                row()
-                                    .id(("restore-history", key))
-                                    .h(px(22.))
-                                    .px(px(8.))
-                                    .flex_shrink_0()
-                                    .cursor_pointer()
-                                    .rounded(px(3.))
-                                    .text_color(rgb(colors.link))
-                                    .hover(move |s| s.bg(rgb(colors.hover)))
-                                    .child("Restore…")
-                                    .on_click(cx.listener(move |app, _, w, cx| {
-                                        app.ask_restore(Some(version), w, cx)
-                                    })),
-                            )
-                        },
-                    ),
-            );
-        }
-        area = area.child(header);
-        let actionable = self.partial.is_some();
+            .bg(rgb(colors.editor))
+            .children(self.history_bar(colors, key, cx))
+            .child(self.header(&model, style, key, place.is_some(), cx));
+        let actionable = self.partial.is_some() && model.actionable();
         if actionable {
             area = area.child(self.partial_bar(colors, key, cx));
         }
-        if model.limited || model.simplified {
-            area = area.child(
-                div()
-                    .px(px(12.))
-                    .py(px(3.))
-                    .text_size(px(12.))
-                    .text_color(rgb(colors.modified))
-                    .child(if model.limited {
-                        "Preview limited to the first 100,000 lines of each file."
-                    } else {
-                        "Simplified comparison for highly repetitive content."
-                    }),
-            );
-        }
+        area = area.children(self.notice(&model, colors, key, cx));
         if model.rows(layout) == 0 {
             return area;
         }
+        let revert = place.is_some() && self.reverts() && options.reverts(layout);
         let render = Rc::clone(state);
         let pan = Rc::clone(state);
-        let (rows, overlay) = self.inset_rows(source, style);
-        let count = rows.display(model.rows(layout), layout);
+        let family = cx.theme().mono_font_family.clone();
+        let (rows, overlay) = self.inset_rows(place.as_ref(), style, &family, cx);
+        let count = rows.len();
+        let version = self.version;
+        let text_width = style.text_width(state.width.get());
         let mut list = uniform_list(("diff-lines", key), count, {
             let rows = rows.clone();
+            let family = family.clone();
             let owner = cx.weak_entity();
-            move |range, _, _| {
+            move |range, _, cx| {
+                let mut wrapper = style
+                    .wrap
+                    .then(|| Wrapper::new(family.clone(), text_width, cx));
                 range
-                    .map(|i| {
-                        let Some(i) = rows.model_row(i, layout) else {
-                            return div().h(px(LINE)).w_full().into_any_element();
+                    .map(|index| {
+                        let (i, part) = match rows.item(index) {
+                            Item::Line { row, part } => (row, part),
+                            Item::Inset => {
+                                return div().h(px(LINE)).w_full().into_any_element();
+                            }
+                            Item::Hidden(region) => {
+                                return toolbar::hidden(&render, region, index, style, &owner)
+                                    .into_any_element();
+                            }
+                            Item::Moved(block, side) => {
+                                return toolbar::moved(&render, (block, side), style, &owner)
+                                    .into_any_element();
+                            }
                         };
-                        let line = style.line(&render.model, i);
-                        if !actionable || render.model.change_at(i, layout).is_none() {
+                        let mut line = style.line(&model, i, part, wrapper.as_mut());
+                        let change = model.change_at(i, layout);
+                        if let Some(change) = change
+                            && revert
+                            && part == 0
+                            && model.changes[change].start(layout) == i
+                        {
+                            line = line.child(toolbar::revert_button(
+                                &render, version, change, style, &owner,
+                            ));
+                        }
+                        if change.is_none() && part == 0 {
+                            line = line
+                                .children(toolbar::fold_button(&render, &model, i, style, &owner));
+                        }
+                        if !actionable || change.is_none() {
                             return line.into_any_element();
                         }
                         let target = render.clone();
                         let owner = owner.clone();
-                        line.id(("git-diff-line", i))
+                        line.id(("git-diff-line", index))
                             .cursor_pointer()
                             .when(render.selected.get() == Some(i), |line| {
                                 line.child(
@@ -446,9 +453,9 @@ impl DiffEditor {
         .flex_1()
         .min_h_0()
         .w_full()
-        .font_family(cx.theme().mono_font_family.clone())
+        .font_family(family)
         .text_color(rgb(colors.editor_text))
-        .text_size(px(13.))
+        .text_size(px(line::TEXT))
         .line_height(px(LINE))
         .on_scroll(cx.listener(move |_, event: &gpui::ScrollEvent, _, cx| {
             let delta = event.delta.pixel_delta(px(LINE));
@@ -461,6 +468,7 @@ impl DiffEditor {
         }));
         list.style().restrict_scroll_to_axis = Some(true);
         let resize = Rc::clone(state);
+        let sides = Rc::clone(state);
         let owner = cx.weak_entity();
         let body = div()
             .id(("diff-body", key))
@@ -470,13 +478,33 @@ impl DiffEditor {
             .flex_1()
             .min_h_0()
             .min_w_0()
+            .when(place.is_some() && layout == Layout::Split, |body| {
+                // A click chooses the side, like the focus of an editor.
+                body.on_any_mouse_down(cx.listener(move |_, event, w, cx| {
+                    let event: &gpui::MouseDownEvent = event;
+                    if w.default_prevented() {
+                        return;
+                    }
+                    let middle = sides.origin.get().x + sides.width.get() / 2.;
+                    let side = if event.position.x < middle {
+                        Side::Old
+                    } else {
+                        Side::New
+                    };
+                    if sides.side.replace(side) != side {
+                        cx.notify();
+                    }
+                }))
+            })
             .child(list)
             .children(overlay)
             .vertical_scrollbar(&state.scroll);
         area.child(body)
             .on_children_prepainted(move |bounds, window, _| {
                 // Measure the list body after the header and optional preview notice.
-                let size = bounds.last().unwrap().size;
+                let body = bounds.last().unwrap();
+                resize.origin.set(body.origin);
+                let size = body.size;
                 let width = size.width;
                 let top = -resize.scroll.0.borrow().base_handle.offset().y / px(LINE);
                 resize
@@ -488,24 +516,19 @@ impl DiffEditor {
                         } else {
                             shown.start
                         };
+                        let shown = rows.source(first..shown.end.max(first + 1));
                         Viewport {
                             layout,
-                            first: rows.boundary(first, layout),
-                            end: rows.boundary(shown.end.max(first + 1), layout),
+                            first: shown.start,
+                            end: shown.end,
                         }
                     }));
+                resize.measured.set(true);
                 if width == resize.width.replace(width) {
                     return;
                 }
-                let changed = resize.layout() != layout;
-                if changed {
-                    // A paired replacement becomes two different actions in unified mode.
-                    resize.selected.set(None);
-                    let row = rows.resize(&resize.model, top as usize, layout, resize.layout());
-                    resize
-                        .scroll
-                        .scroll_to_item_strict(row, ScrollStrategy::Top);
-                }
+                // The next frame finds the same lines in the new rows.
+                let changed = resize.layout() != layout || style.wrap;
                 let x = resize.horizontal.get().min(style.max_x(&resize));
                 if x != resize.horizontal.replace(x) || changed {
                     let owner = owner.clone();
@@ -515,125 +538,40 @@ impl DiffEditor {
                 }
             })
     }
+
+    /// Compare the same texts again after a setting changed.
+    fn compare_again(&self, cx: &mut Context<Workbench>) {
+        let state = &self.state;
+        let rules = state.options.get().rules;
+        if state.model.borrow().rules == rules {
+            state.wanted.set(None);
+            return;
+        }
+        if state.wanted.replace(Some(rules)) == Some(rules) {
+            return;
+        }
+        let (old, new) = (state.old.clone(), state.new.clone());
+        let version = self.version;
+        let model = cx.background_spawn(async move { Model::with(old, new, rules) });
+        cx.spawn(async move |this, cx| {
+            let model = model.await;
+            let _ = this.update(cx, |app, cx| {
+                // The tab can show another comparison by now, or want other rules.
+                if let Some(diff) = app.comparison(version)
+                    && diff.state.wanted.get() == Some(rules)
+                {
+                    diff.state.wanted.set(None);
+                    diff.state.replace(Arc::new(model));
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
 }
 
 fn row() -> Div {
     div().flex().flex_row().items_center()
-}
-
-#[derive(Clone, Copy)]
-struct Style {
-    colors: Palette,
-    removed: u32,
-    layout: Layout,
-    gutter: Pixels,
-    x: Pixels,
-    current: Option<usize>,
-}
-
-impl Style {
-    fn max_x(&self, state: &State) -> Pixels {
-        let columns = state.model.old.columns.max(state.model.new.columns);
-        let available = match state.layout() {
-            Layout::Split => state.width.get() / 2. - self.gutter,
-            Layout::Unified => state.width.get() - 2. * self.gutter,
-        };
-        (px(8. * columns as f32 + 40.) - available).max(px(0.))
-    }
-
-    fn line(&self, model: &Model, index: usize) -> Div {
-        let item = model.row(index, self.layout);
-        let old = item.old.map(|i| model.old.display(i, item.changed));
-        let new = item.new.map(|i| model.new.display(i, item.changed));
-        let (red, green) = match (&old, &new) {
-            (Some(a), Some(b)) if item.changed => model::highlight(a, b),
-            _ => (0..0, 0..0),
-        };
-        let line = row().relative().w_full().h(px(LINE)).whitespace_nowrap();
-        let old_no = self.number(item.old);
-        let new_no = self.number(item.new);
-        let minus = item.changed.then_some(("−", self.removed, red));
-        let plus = item.changed.then_some(("+", self.colors.added, green));
-        let line = if self.layout == Layout::Split {
-            line.child(self.pane(old_no, old, minus))
-                .child(
-                    div()
-                        .w(px(1.))
-                        .flex_shrink_0()
-                        .h_full()
-                        .bg(rgb(self.colors.border)),
-                )
-                .child(self.pane(new_no, new, plus))
-        } else if !item.changed {
-            line.child(self.pane(row().child(old_no).child(new_no), new, None))
-        } else if item.insertion {
-            line.child(self.pane(row().child(self.number(None)).child(new_no), new, plus))
-        } else {
-            line.child(self.pane(row().child(old_no).child(self.number(None)), old, minus))
-        };
-        line.when(self.current == Some(index), |line| {
-            line.child(
-                div()
-                    .absolute()
-                    .left_0()
-                    .w(px(2.))
-                    .h_full()
-                    .bg(rgb(self.colors.accent)),
-            )
-        })
-    }
-
-    fn number(&self, number: Option<usize>) -> Div {
-        if self.gutter == px(0.) {
-            return div();
-        }
-        div()
-            .w(self.gutter)
-            .flex_shrink_0()
-            .pr(px(4.))
-            .text_right()
-            .text_size(px(12.))
-            .text_color(rgb(self.colors.line_number))
-            .when_some(number, |el, i| el.child((i + 1).to_string()))
-    }
-
-    fn pane(
-        &self,
-        numbers: Div,
-        text: Option<String>,
-        change: Option<(&'static str, u32, Range<usize>)>,
-    ) -> Div {
-        let mut pane = row().flex_1().min_w_0().h_full().overflow_hidden();
-        let Some(text) = text else {
-            return pane.bg(pattern_slash(
-                rgba(self.colors.line_number << 8 | 0x30),
-                1.,
-                5.,
-            ));
-        };
-        let mut code = StyledText::new(text);
-        let mut sign = div().flex_shrink_0().w(px(20.)).text_center();
-        if let Some((symbol, color, range)) = change {
-            sign = sign.text_color(rgb(color)).child(symbol);
-            pane = pane.bg(rgba(color << 8 | 0x27));
-            if !range.is_empty() {
-                code = code.with_highlights([(
-                    range,
-                    HighlightStyle {
-                        background_color: Some(rgba(color << 8 | 0x52).into()),
-                        ..Default::default()
-                    },
-                )]);
-            }
-        }
-        pane.child(numbers).child(sign).child(
-            row()
-                .flex_1()
-                .min_w_0()
-                .overflow_hidden()
-                .child(div().relative().left(-self.x).flex_shrink_0().child(code)),
-        )
-    }
 }
 
 #[cfg(test)]

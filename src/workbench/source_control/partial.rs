@@ -42,10 +42,13 @@ impl Workbench {
         };
         self.trust.trusted
             && review.root == self.git_root()
-            && action(id).is_none_or(|(op, line)| {
-                review.change.staged == (op == Operation::Unstage)
-                    && editor.selection(line).is_some()
-            })
+            && match action(id) {
+                None => editor.selection(false).is_some(),
+                Some((op, line)) => {
+                    review.change.staged == (op == Operation::Unstage)
+                        && editor.selection(line).is_some()
+                }
+            }
     }
 
     fn partial_ready(&mut self, request: &Request, cx: &mut Context<Self>) -> bool {

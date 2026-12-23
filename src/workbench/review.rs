@@ -63,10 +63,11 @@ impl Workbench {
         };
         let (left, right) = (capture(left), capture(right));
         let active = self.tabs.get(self.active).map(Tab::tab_id);
+        let rules = self.diff_options(modified.as_str()).rules;
         let task = cx.background_spawn(async move {
             let (before, _) = left.read()?;
             let (after, encoding) = right.read()?;
-            anyhow::Ok((Prepared::new(before, after), encoding))
+            anyhow::Ok((Prepared::with(before, after, rules), encoding))
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
@@ -148,7 +149,8 @@ impl Workbench {
             after,
             placement,
         } = request;
-        let model = cx.background_spawn(async move { Prepared::new(before, after) });
+        let rules = self.diff_options(&modified).rules;
+        let model = cx.background_spawn(async move { Prepared::with(before, after, rules) });
         cx.spawn_in(window, async move |this, cx| {
             let prepared = model.await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -212,6 +214,7 @@ impl Workbench {
         let encoding = doc.format();
         let text = doc.text.clone();
         let fallback = doc.saved.format().fallback();
+        let rules = self.diff_rules(&path);
         let model = cx.background_spawn(async move {
             let saved = match other {
                 Some(text) => text.replace("\r\n", "\n").into(),
@@ -219,7 +222,8 @@ impl Workbench {
             };
             check_source(&saved)?;
             check_source(&text)?;
-            anyhow::Ok(Prepared::new(saved.to_string(), text.to_string()))
+            let (before, after) = (saved.to_string(), text.to_string());
+            anyhow::Ok(Prepared::with(before, after, rules))
         });
         cx.spawn_in(window, async move |this, cx| {
             let prepared = model.await;

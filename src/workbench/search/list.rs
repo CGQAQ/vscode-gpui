@@ -602,12 +602,13 @@ impl Workbench {
         let current = ix - file.start;
         let path = group[0].path.clone();
         let sources = replacement::Sources::capture(self, &group);
+        let rules = self.diff_rules(&path);
         let generation = self.search.generation;
         self.found.opening = Some(cx.spawn_in(w, async move |this, cx| {
             let prepared = cx
                 .background_spawn(async move {
                     let line = proposed_line(&group, current);
-                    anyhow::Ok((Self::prepare_replacement(&group, &sources)?, line))
+                    anyhow::Ok((Self::prepare_replacement(&group, &sources, rules)?, line))
                 })
                 .await;
             let _ = this.update_in(cx, |app, w, cx| {
@@ -639,10 +640,12 @@ impl Workbench {
     fn prepare_replacement(
         group: &[Match],
         sources: &replacement::Sources,
+        rules: diff::Rules,
     ) -> anyhow::Result<diff::Prepared> {
         sources.verify()?;
         let file = search::preview(group, &sources.buffers)?;
-        Ok(diff::Prepared::new(file.before.to_string(), file.after))
+        let before = file.before.to_string();
+        Ok(diff::Prepared::with(before, file.after, rules))
     }
 
     fn replaced_file(path: &Path, prepared: diff::Prepared) -> diff::DiffEditor {
@@ -671,15 +674,18 @@ impl Workbench {
         let groups = self.search.matches.chunk_by(|a, b| a.path == b.path);
         let groups: Vec<_> = groups
             .filter(|group| shown.contains(&preview_uri(&group[0].path)))
-            .map(|group| (group.to_vec(), replacement::Sources::capture(self, group)))
+            .map(|group| {
+                let sources = replacement::Sources::capture(self, group);
+                (group.to_vec(), sources, self.diff_rules(&group[0].path))
+            })
             .collect();
         let generation = self.search.generation;
         cx.spawn(async move |this, cx| {
             let ready = cx
                 .background_spawn(async move {
                     let mut ready = vec![];
-                    for (group, sources) in groups {
-                        if let Ok(prepared) = Self::prepare_replacement(&group, &sources) {
+                    for (group, sources, rules) in groups {
+                        if let Ok(prepared) = Self::prepare_replacement(&group, &sources, rules) {
                             ready.push((group[0].path.clone(), prepared));
                         }
                     }

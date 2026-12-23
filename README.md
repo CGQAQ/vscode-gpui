@@ -984,6 +984,13 @@ Supported destinations are absolute local repository paths, anonymous HTTPS and 
 
 With a file open, choose **… → Compare Active File with Saved** or use the Command Palette. The left pane shows the file on disk. The right pane shows the current buffer, including unsaved edits. Use **F7** and **⇧F7** to move between changes. Narrow editors switch to a unified view. Reopen the comparison to refresh it.
 
+The [guide to comparisons](docs/comparisons.md) explains how to:
+
+- [Choose one or two columns](docs/comparisons.md#choose-one-or-two-columns), and wrap long lines.
+- [Hide unchanged lines](docs/comparisons.md#leave-out-what-does-not-matter) or show changes in whitespace.
+- [Take a change back](docs/comparisons.md#take-a-change-back) with a click.
+- [Choose how changes are found](docs/comparisons.md#choose-how-changes-are-found) and mark moved code.
+
 Extensions can also open a comparison with `vscode.diff`. They can follow visible lines and scroll to changes on the modified side in either layout. You can compare a local file without opening an editable tab. Opening the file afterward uses the current buffer or reads the latest contents from disk. When the extension contributes review actions, use the icons beside **…** or choose a command from that menu. The extension decides how to apply or reject the proposal. Closing the comparison leaves the files untouched.
 
 These comparisons are read-only text snapshots up to 16 MiB and 100,000 lines per side. The preview shortens lines longer than 4,096 UTF-8 bytes and may simplify alignment for highly repetitive files.
@@ -1100,7 +1107,7 @@ On Windows, use **Ctrl** for **⌘**, **Shift** for **⇧**, **Alt** for **⌥**
 | Close all editors | ⌘K then ⌘W |
 | Source Control | ⌃⇧G |
 | Next / previous symbol occurrence in a text editor | F7 / ⇧F7 |
-| Next / previous change in a comparison | F7 / ⇧F7 |
+| Next / previous change in a comparison | F7 / ⇧F7, or ⌥F5 / ⇧⌥F5 |
 | Preferences: Color Theme | ⌘K then ⌘T |
 | Go to Line/Column | ⌃G |
 | Expand / shrink selection | ⌃⌘⇧→ / ⌃⌘⇧← |

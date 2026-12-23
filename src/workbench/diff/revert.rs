@@ -1,0 +1,230 @@
+//! Take a change back in the file of a comparison. The file becomes an edited
+//! document, so the step can be undone and nothing is saved.
+use super::*;
+use crate::{document, host};
+use std::path::PathBuf;
+
+/// A file and its state when a change is taken back.
+pub(super) struct Target {
+    version: Option<u64>,
+    original: Option<String>,
+    pub format: document::TextEncoding,
+    text: String,
+}
+
+fn same(a: &str, b: &str) -> bool {
+    a == b || a.replace("\r\n", "\n") == b.replace("\r\n", "\n")
+}
+
+impl DiffEditor {
+    /// Whether the modified side is a file as it is now.
+    pub(in crate::workbench) fn writable(&self) -> bool {
+        self.history.is_none()
+            && self.merge_labels.is_none()
+            && !matches!(self.git, Some((_, true)))
+            && self.local_document().is_some()
+    }
+
+    pub(in crate::workbench) fn modified_path(&self) -> Option<PathBuf> {
+        url::Url::parse(&self.modified).ok()?.to_file_path().ok()
+    }
+
+    /// Whether changes can be taken back. A preview does not have the end of
+    /// a very long file, which would be lost.
+    pub(super) fn reverts(&self) -> bool {
+        self.writable() && !self.state.model().limited
+    }
+
+    /// The whole text without one of the changes.
+    fn without(&self, change: usize) -> Option<anyhow::Result<String>> {
+        Some(Selection::whole(self.state.model(), change)?.splice(true))
+    }
+
+    /// This comparison with another text on the right.
+    fn updated(&self, new: Arc<Source>) -> Self {
+        let state = &self.state;
+        let model = Arc::new(Model::with(
+            state.old.clone(),
+            new.clone(),
+            state.options.get().rules,
+        ));
+        let regions = state.regions.borrow();
+        let next = State {
+            viewport: Cell::new(state.viewport.get()),
+            rows: RefCell::new(state.rows.borrow().clone()),
+            old: state.old.clone(),
+            new,
+            model: RefCell::new(state.model()),
+            wanted: Cell::new(None),
+            options: state.options.clone(),
+            regions: RefCell::new(Regions {
+                list: regions.list.clone(),
+                of: None,
+            }),
+            selected: Cell::new(None),
+            scroll: state.scroll.clone(),
+            goal: Cell::new(None),
+            measured: state.measured.clone(),
+            origin: state.origin.clone(),
+            width: state.width.clone(),
+            horizontal: state.horizontal.clone(),
+            current: state.current.clone(),
+            side: state.side.clone(),
+        };
+        next.replace(model);
+        Self {
+            title: self.title.clone(),
+            original: self.original.clone(),
+            modified: self.modified.clone(),
+            encoding: self.encoding,
+            version: 0,
+            git: self.git.clone(),
+            timeline_path: self.timeline_path.clone(),
+            merge_labels: self.merge_labels,
+            history: None,
+            // Git needs a saved file.
+            partial: None,
+            state: Rc::new(next),
+        }
+    }
+}
+
+impl Workbench {
+    pub(super) fn revert_target(&self, path: &std::path::Path) -> anyhow::Result<Target> {
+        if let Some(ix) = self.index(path) {
+            let doc = self.tabs[ix].doc();
+            let doc = doc.ok_or_else(|| anyhow::anyhow!("The file is open in another editor."))?;
+            return Ok(Target {
+                version: Some(doc.version),
+                original: None,
+                format: doc.format(),
+                text: doc.text.to_string(),
+            });
+        }
+        let fallback = self.settings.default_encoding(Some(path)).encoding;
+        let file = document::read_as(path, None, fallback)?;
+        Ok(Target {
+            version: None,
+            original: Some(file.original.to_string()),
+            format: file.format(),
+            text: file.text.to_string(),
+        })
+    }
+
+    pub(in crate::workbench) fn revert_comparison_change(
+        &mut self,
+        version: u64,
+        change: usize,
+        w: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(diff) = self.comparison(version) else {
+            return;
+        };
+        if !diff.reverts() {
+            return self.message("info", "This comparison cannot change a file.", cx);
+        }
+        let (Some(path), Some(text)) = (diff.modified_path(), diff.without(change)) else {
+            return;
+        };
+        let shown = diff.state.new.clone();
+        let result = text.and_then(|text| {
+            let target = self.revert_target(&path)?;
+            if !same(&target.text, &shown.text) {
+                return Ok((target.text, false));
+            }
+            let edit = host::Change {
+                tab_id: None,
+                crlf: None,
+                tabstops: Vec::new(),
+                path: path.clone(),
+                version: target.version,
+                original: target.original,
+                encoding: target.format.encoding,
+                text: text.clone(),
+                selection: None,
+                spans: Vec::new(),
+                format: None,
+            };
+            let staged = self.stage_changes(vec![edit], None, cx)?;
+            self.apply_changes(staged, w, cx);
+            Ok((text, true))
+        });
+        match result {
+            Err(error) => self.message(
+                "warn",
+                format!("Could not revert the change. {error:#}"),
+                cx,
+            ),
+            Ok((text, applied)) => {
+                if !applied {
+                    self.message(
+                        "info",
+                        "The file changed since it was compared. Its current text is shown now.",
+                        cx,
+                    );
+                }
+                self.refresh_comparison(version, text, cx);
+            }
+        }
+    }
+
+    /// Compare with a newer text of the same file, and keep the place.
+    fn refresh_comparison(&mut self, version: u64, text: String, cx: &mut Context<Self>) {
+        let Some(diff) = self.comparison(version) else {
+            return;
+        };
+        let next = diff.updated(Arc::new(Source::new(text)));
+        self.replace_comparison(version, next);
+        cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn editor(old: &str, new: &str) -> DiffEditor {
+        DiffEditor::new(
+            "Example".into(),
+            "code-gpui-saved:///a".into(),
+            url::Url::from_file_path(std::env::temp_dir().join("a.txt"))
+                .unwrap()
+                .into(),
+            Prepared::new(old.into(), new.into()),
+        )
+    }
+
+    #[test]
+    fn one_change_is_taken_back_and_the_others_stay() {
+        let diff = editor("a\nb\nc\nd\n", "a\r\nB\r\nc\r\nx\r\nd\r\n");
+        assert!(diff.writable());
+        assert_eq!(
+            diff.without(0).unwrap().unwrap(),
+            "a\r\nb\r\nc\r\nx\r\nd\r\n"
+        );
+        assert_eq!(diff.without(1).unwrap().unwrap(), "a\r\nB\r\nc\r\nd\r\n");
+        assert!(diff.without(2).is_none());
+        diff.state.current.set(1);
+        let text = diff.without(1).unwrap().unwrap();
+        let next = diff.updated(Arc::new(Source::new(text)));
+        assert_eq!(next.state.model().changes.len(), 1);
+        assert_eq!(next.state.current.get(), 0);
+        assert!(same(&next.state.new.text, "a\nB\nc\nd\n"));
+    }
+
+    #[test]
+    fn staged_historic_and_foreign_texts_are_not_written() {
+        let mut diff = editor("a", "b");
+        diff.git = Some(("a.txt".into(), true));
+        assert!(!diff.writable());
+        diff.git = Some(("a.txt".into(), false));
+        assert!(diff.writable());
+        diff.modified = "code-gpui-index:///a.txt".into();
+        assert!(!diff.writable());
+        diff.modified = "file://server/a.txt".into();
+        assert!(!diff.writable());
+        let long = editor("a\n", &"b\n".repeat(100_001));
+        assert!(long.writable() && !long.reverts());
+    }
+}

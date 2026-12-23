@@ -175,16 +175,19 @@ mod tests {
           "settings": {/* keep */ "editor.tabSize": 3,},
           "tasks": {"version":"2.0.0"},
         }"#;
-        let result = update_object(raw, "settings", &json!(7), Some("editor.tabSize")).unwrap();
+        let set = |raw, value: Value, keys: &[&str]| storage::change(raw, keys, Some(&value));
+        let result = set(raw, json!(7), &["settings", "editor.tabSize"]).unwrap();
         assert_eq!(result, raw.replace(": 3,", ": 7,"));
         let raw = r#"{"folders":[{"path":"."}]}"#;
-        let result =
-            update_object(raw, "settings", &json!(false), Some("editor.insertSpaces")).unwrap();
+        let result = set(raw, json!(false), &["settings", "editor.insertSpaces"]).unwrap();
         assert_eq!(
             jsonc(&result).unwrap()["settings"]["editor.insertSpaces"],
             false
         );
-        assert!(update_object(r#"{"settings":[]}"#, "settings", &json!(0), Some("a")).is_err());
+        assert!(set(r#"{"settings":[]}"#, json!(0), &["settings", "a"]).is_err());
+        let raw = r#"{"settings":{"[rust]":{"editor.tabSize": 3 /* keep */}}}"#;
+        let result = set(raw, json!(7), &["settings", "[rust]", "editor.tabSize"]).unwrap();
+        assert_eq!(result, raw.replace(": 3", ": 7"));
     }
 
     #[test]
@@ -227,16 +230,7 @@ mod tests {
 // Locate top-level properties in the comment-masked copy. Change only the
 // requested value, preserving other properties, comments, BOM and line endings.
 pub(super) fn updated(raw: &str, key: &str, value: &Value) -> Result<String> {
-    update_object(raw, key, value, None)
-}
-
-// Work only on the requested subobject of a saved workspace. Retain all
-// comments and formatting in the outer file as well as the settings block.
-fn update_object(raw: &str, key: &str, value: &Value, nested: Option<&str>) -> Result<String> {
-    match nested {
-        Some(name) => storage::change(raw, &[key, name], Some(value)),
-        None => storage::change(raw, &[key], Some(value)),
-    }
+    storage::change(raw, &[key], Some(value))
 }
 
 impl Workbench {
@@ -353,6 +347,17 @@ impl Workbench {
         value: Value,
         cx: &mut Context<Self>,
     ) -> Result<()> {
+        self.write_setting(workspace, &[key], value, cx)
+    }
+
+    /// Write a setting below another one, such as `[rust]`.
+    pub(super) fn write_setting(
+        &mut self,
+        workspace: bool,
+        keys: &[&str],
+        value: Value,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
         ensure!(
             !workspace || self.require_trust(cx),
             "Workspace is in Restricted Mode."
@@ -375,11 +380,11 @@ impl Workbench {
             document::read(&path)?
         };
         let saved = workspace && self.workspace.project.file.is_some();
-        let next = if saved {
-            update_object(&file.text, "settings", &value, Some(key))?
-        } else {
-            updated(&file.text, key, &value)?
-        };
+        // Work only on the requested subobject of a saved workspace. Retain all
+        // comments and formatting in the outer file as well as the settings block.
+        let outer = saved.then_some("settings");
+        let keys: Vec<_> = outer.into_iter().chain(keys.iter().copied()).collect();
+        let next = storage::change(&file.text, &keys, Some(&value))?;
         let mut snapshot = jsonc(&next)?;
         if saved {
             snapshot = snapshot["settings"].take();

@@ -1351,9 +1351,14 @@ impl Workbench {
         let colors = theme::palette(cx);
         let mut area = col().flex_1().min_h_0().min_w_0().overflow_hidden();
         match tab {
-            Tab::Diff(editor, id) => area.child(editor.render_with_insets(
-                self.zen_option("hideLineNumbers"),
-                Some((&self.insets, *id)),
+            Tab::Diff(editor, id) => area.child(editor.render_in_tab(
+                diff::Place {
+                    options: self.diff_options(&editor.modified),
+                    hide_line_numbers: self.zen_option("hideLineNumbers"),
+                    width,
+                    insets: &self.insets,
+                    tab: *id,
+                },
                 cx,
             )),
             Tab::Virtual(doc) => area
@@ -2525,12 +2530,19 @@ impl Render for Workbench {
             .size_full()
             .relative()
             .track_focus(&self.focus)
-            .key_context(match self.debug.active_session() {
-                Some(_) if self.debug.status == host::debug::Status::Running => {
-                    "Workbench Debugging Running"
+            .key_context({
+                let debug = match self.debug.active_session() {
+                    Some(_) if self.debug.status == host::debug::Status::Running => {
+                        "Workbench Debugging Running"
+                    }
+                    Some(_) => "Workbench Debugging",
+                    None => "Workbench",
+                };
+                let mut context = gpui::KeyContext::parse(debug).unwrap_or_default();
+                if self.visible_comparison().is_some() {
+                    context.add("Comparison");
                 }
-                Some(_) => "Workbench Debugging",
-                None => "Workbench",
+                context
             })
             .child(self.selection_input.end_gestures())
             .child(self.motion.start(self.settings.list_wheel()))

@@ -12,6 +12,12 @@ pub(in crate::workbench) struct Selection {
 }
 
 impl Selection {
+    /// All lines of a change.
+    pub(super) fn whole(model: Arc<Model>, change: usize) -> Option<Self> {
+        let (old, new) = model.changes.get(change)?.ranges();
+        Some(Self { model, old, new })
+    }
+
     pub fn same(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.model, &other.model) && self.old == other.old && self.new == other.new
     }
@@ -82,7 +88,7 @@ impl Selection {
 impl State {
     pub(super) fn select(&self, index: usize) {
         let layout = self.layout();
-        let Some(current) = self.model.change_at(index, layout) else {
+        let Some(current) = self.model().change_at(index, layout) else {
             return;
         };
         self.current.set(current);
@@ -90,14 +96,15 @@ impl State {
     }
 
     fn selection(&self, line: bool) -> Option<Selection> {
-        let change = self.model.changes.get(self.current.get())?;
+        let model = self.model();
+        let change = model.changes.get(self.current.get())?;
         let (old, new) = if line {
             change.row_ranges(self.selected.get()?, self.layout())?
         } else {
             change.ranges()
         };
         Some(Selection {
-            model: self.model.clone(),
+            model: model.clone(),
             old,
             new,
         })
@@ -107,13 +114,16 @@ impl State {
 impl DiffEditor {
     pub(in crate::workbench) fn selection(&self, line: bool) -> Option<Selection> {
         self.partial.as_ref()?;
-        self.state.selection(line)
+        self.state
+            .selection(line)
+            .filter(|selection| selection.model.actionable())
     }
 
     pub(in crate::workbench) fn select_line(&self, next: bool) {
         let state = &self.state;
         let layout = state.layout();
-        let changes = &state.model.changes;
+        let model = state.model();
+        let changes = &model.changes;
         let current = state.current.get();
         let Some(h) = changes.get(current) else {
             return;

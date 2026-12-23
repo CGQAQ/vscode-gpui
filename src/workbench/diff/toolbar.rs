@@ -1,0 +1,543 @@
+//! What is around the lines of a comparison: its header with the buttons,
+//! notices, and the controls in the list.
+use super::{commands as ids, *};
+use gpui::{AnyElement, Stateful, WeakEntity};
+use gpui_kit::component::native_menu::NativeMenu;
+
+const PREVIOUS: char = '\u{eaa1}';
+const NEXT: char = '\u{ea9a}';
+const SWAP: char = '\u{ebcb}';
+const WHITESPACE: char = '\u{eb7d}';
+const MAP: char = '\u{ec05}';
+const MORE: char = '\u{ea7c}';
+const UNFOLD: char = '\u{eb73}';
+const FOLD: char = '\u{eaf5}';
+const FOLD_UP: char = '\u{eaf4}';
+const FOLD_DOWN: char = '\u{eaf3}';
+const REVERT: char = '\u{ea9c}';
+const DISCARD: char = '\u{eae2}';
+
+type Owner = WeakEntity<Workbench>;
+
+fn button(
+    id: impl Into<gpui::ElementId>,
+    title: impl Into<gpui::SharedString>,
+    glyph: char,
+    size: f32,
+    colors: Palette,
+) -> Stateful<Div> {
+    let title = title.into();
+    row()
+        .id(id)
+        .size(px(size))
+        .flex_shrink_0()
+        .justify_center()
+        .cursor_pointer()
+        .rounded(px(3.))
+        .hover(move |s| s.bg(rgb(colors.hover)))
+        .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
+        .child(
+            svg()
+                .data(&icons::codicon(glyph).unwrap_or_default())
+                .text_color(rgb(colors.text))
+                .size(px(if size < 20. { 14. } else { 16. })),
+        )
+}
+
+fn link(id: (&'static str, usize), label: &'static str, colors: Palette) -> Stateful<Div> {
+    row()
+        .id(id)
+        .h(px(22.))
+        .px(px(6.))
+        .flex_shrink_0()
+        .cursor_pointer()
+        .rounded(px(3.))
+        .text_size(px(12.))
+        .text_color(rgb(colors.link))
+        .hover(move |s| s.bg(rgb(colors.hover)))
+        .child(label)
+}
+
+/// A button among the lines. It does not choose a side.
+fn control(
+    id: impl Into<gpui::ElementId>,
+    title: impl Into<gpui::SharedString>,
+    glyph: char,
+    colors: Palette,
+) -> Stateful<Div> {
+    button(id, title, glyph, 18., colors)
+        .on_mouse_down(gpui::MouseButton::Left, |_, w, _| w.prevent_default())
+}
+
+impl DiffEditor {
+    fn left_label(&self) -> &'static str {
+        if let Some(history) = &self.history {
+            if history.exists() {
+                "On disk"
+            } else {
+                "Deleted"
+            }
+        } else if let Some((left, _)) = self.merge_labels {
+            left
+        } else if self.original.starts_with("code-gpui-ours:") {
+            "Ours"
+        } else if let Some((_, staged)) = &self.git {
+            if *staged { "HEAD" } else { "Index" }
+        } else {
+            "Original"
+        }
+    }
+
+    fn right_label(&self) -> &'static str {
+        match &self.git {
+            Some((_, true)) => "Index",
+            Some((_, false)) => "Working Tree",
+            None if self.history.is_some() => "Local History",
+            None => self.merge_labels.map_or("Modified", |(_, right)| right),
+        }
+    }
+
+    pub(super) fn header(
+        &self,
+        model: &Model,
+        style: Style,
+        key: usize,
+        tab: bool,
+        cx: &mut Context<Workbench>,
+    ) -> Div {
+        let state = &self.state;
+        let colors = style.colors;
+        let header = row()
+            .h(px(30.))
+            .flex_shrink_0()
+            .border_b_1()
+            .border_color(rgb(colors.border))
+            .text_size(px(12.))
+            .text_color(rgb(colors.dim))
+            .overflow_hidden();
+        let half = || row().h_full().flex_1().min_w_0().gap(px(6.));
+        let mut right = half().pl(px(10.)).pr(px(6.));
+        let mut left = None;
+        if model.changes.is_empty() {
+            right = right.pl(px(12.)).child(if model.limited {
+                "No changes in preview"
+            } else {
+                "No changes"
+            });
+            if model.whitespace && tab {
+                right = right.child(
+                    link(
+                        ("diff-whitespace", key),
+                        "Show Whitespace Differences",
+                        colors,
+                    )
+                    .on_click(self.on_command(ids::WHITESPACE, cx)),
+                );
+            }
+            right = right.child(div().flex_1());
+        } else {
+            let removed = div()
+                .text_color(rgb(style.removed))
+                .child(format!("−{}", model.removed));
+            let added = div()
+                .text_color(rgb(colors.added))
+                .child(format!("+{}", model.added));
+            // The side that commands work with stands out.
+            let side = |side: Side, label: &'static str| {
+                div()
+                    .when(tab && state.side.get() == side, |s| {
+                        s.text_color(rgb(colors.text))
+                    })
+                    .child(label)
+            };
+            if style.layout == Layout::Split {
+                left = Some(
+                    half()
+                        .pl(px(12.))
+                        .child(side(Side::Old, self.left_label()))
+                        .child(removed),
+                );
+                right = right
+                    .border_l_1()
+                    .border_color(rgb(colors.border))
+                    .child(side(Side::New, self.right_label()));
+            } else {
+                right = right.child("Unified").child(removed);
+            }
+            right = right.child(added).child(div().flex_1()).child(format!(
+                "{} of {}",
+                state.current.get() + 1,
+                model.changes.len()
+            ));
+            for (label, glyph, next) in [
+                ("Previous Change", PREVIOUS, false),
+                ("Next Change", NEXT, true),
+            ] {
+                let nav = Rc::clone(state);
+                right = right.child(button((label, key), label, glyph, 22., colors).on_click(
+                    cx.listener(move |_, _, _, cx| {
+                        nav.navigate(next);
+                        cx.notify();
+                    }),
+                ));
+            }
+        }
+        if tab {
+            right = right.children(self.tools(key, colors, cx));
+        }
+        header.children(left).child(right)
+    }
+
+    fn on_command(
+        &self,
+        id: &'static str,
+        cx: &mut Context<Workbench>,
+    ) -> impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static {
+        let version = self.version;
+        cx.listener(move |app, _, w, cx| app.comparison_command(id, Some(version), w, cx))
+    }
+
+    fn tools(
+        &self,
+        key: usize,
+        colors: Palette,
+        cx: &mut Context<Workbench>,
+    ) -> Vec<Stateful<Div>> {
+        let options = self.state.options.get();
+        let mut tools = Vec::new();
+        if self.can_swap() {
+            let tool = button(
+                ("diff-swap", key),
+                "Swap Left and Right Side",
+                SWAP,
+                22.,
+                colors,
+            );
+            tools.push(tool.on_click(self.on_command(ids::SWAP, cx)));
+        }
+        for (id, title, glyph, on) in [
+            (
+                ids::WHITESPACE,
+                "Show Leading/Trailing Whitespace Differences",
+                WHITESPACE,
+                !options.rules.ignore_trim_whitespace,
+            ),
+            (
+                ids::COLLAPSE,
+                "Toggle Collapse Unchanged Regions",
+                MAP,
+                options.hide.is_some(),
+            ),
+        ] {
+            let tool = button((id, key), title, glyph, 22., colors);
+            tools.push(
+                tool.when(on, |tool| tool.bg(gpui::rgba(colors.accent << 8 | 0x40)))
+                    .on_click(self.on_command(id, cx)),
+            );
+        }
+        let narrow = self.narrow();
+        let more = button(("diff-more", key), "Diff View", MORE, 22., colors);
+        tools.push(more.on_click(cx.listener(move |_, _, w, cx| {
+            menu(NativeMenu::new(), options, narrow).show(w.mouse_position(), w, cx);
+        })));
+        tools
+    }
+
+    pub(super) fn history_bar(
+        &self,
+        colors: Palette,
+        key: usize,
+        cx: &mut Context<Workbench>,
+    ) -> Option<Div> {
+        let history = self.history.as_ref()?;
+        let version = self.version;
+        let bar = row()
+            .h(px(32.))
+            .flex_shrink_0()
+            .px(px(12.))
+            .gap(px(8.))
+            .text_size(px(12.))
+            .border_b_1()
+            .border_color(rgb(colors.border))
+            .child(
+                div()
+                    .min_w_0()
+                    .flex_1()
+                    .truncate()
+                    .text_color(rgb(colors.dim))
+                    .child(format!(
+                        "{} · {}",
+                        history.entry.description(),
+                        history.format
+                    )),
+            );
+        Some(if history.unchanged {
+            bar.child("Current version")
+        } else {
+            bar.child(
+                link(("restore-history", key), "Restore…", colors).on_click(
+                    cx.listener(move |app, _, w, cx| app.ask_restore(Some(version), w, cx)),
+                ),
+            )
+        })
+    }
+
+    /// Why a comparison is not as exact as others.
+    pub(super) fn notice(
+        &self,
+        model: &Model,
+        colors: Palette,
+        key: usize,
+        cx: &mut Context<Workbench>,
+    ) -> Option<Div> {
+        let text = if model.limited {
+            "Preview limited to the first 100,000 lines of each file.".to_owned()
+        } else if model.too_large {
+            "These files are larger than the setting diffEditor.maxFileSize allows, so their changes are shown as one.".to_owned()
+        } else if model.simplified {
+            "Simplified comparison for highly repetitive content.".to_owned()
+        } else if model.timed_out {
+            format!(
+                "The diff algorithm was stopped early (after {} ms.)",
+                model.rules.time
+            )
+        } else {
+            return None;
+        };
+        let notice = row()
+            .flex_shrink_0()
+            .px(px(12.))
+            .py(px(3.))
+            .gap(px(8.))
+            .text_size(px(12.))
+            .text_color(rgb(colors.modified))
+            .child(text);
+        Some(if model.timed_out {
+            notice.child(
+                link(("diff-limit", key), "Remove Limit", colors)
+                    .on_click(self.on_command(ids::NO_LIMIT, cx)),
+            )
+        } else {
+            notice
+        })
+    }
+}
+
+pub(super) fn menu(menu: NativeMenu, options: Options, narrow: bool) -> NativeMenu {
+    let item = |menu: NativeMenu, title: &str, on: bool, id| {
+        menu.menu_with_check(title.to_owned(), on, Box::new(crate::workbench::Cmd(id)))
+    };
+    let mut menu = item(menu, "Inline", !options.side_by_side, ids::INLINE);
+    let fixed = options.side_by_side && !options.automatic;
+    menu = item(menu, "Side by Side", fixed, ids::SIDE_BY_SIDE);
+    let automatic = options.side_by_side && options.automatic;
+    menu = item(
+        menu,
+        if narrow {
+            "Automatic (Currently Inline)"
+        } else {
+            "Automatic (Currently Side by Side)"
+        },
+        automatic,
+        ids::AUTOMATIC,
+    );
+    menu = menu.separator();
+    item(
+        menu,
+        "Show Moved Code Blocks",
+        options.rules.moves,
+        ids::MOVES,
+    )
+}
+
+fn changed(owner: &Owner, cx: &mut gpui::App) {
+    let _ = owner.update(cx, |_, cx| cx.notify());
+}
+
+/// The control in place of hidden lines.
+pub(super) fn hidden(
+    state: &Rc<State>,
+    region: usize,
+    index: usize,
+    style: Style,
+    owner: &Owner,
+) -> AnyElement {
+    let colors = style.colors;
+    let reveal = state.options.get().reveal;
+    let count = state.regions.borrow().list[region].hidden().len();
+    let tool = |name: &'static str, title: &'static str, glyph, change: fn(&mut Region, usize)| {
+        let (state, owner) = (state.clone(), owner.clone());
+        control((name, index), title, glyph, colors).on_click(move |_, _, cx| {
+            if let Some(region) = state.regions.borrow_mut().list.get_mut(region) {
+                change(region, reveal);
+            }
+            cx.stop_propagation();
+            changed(&owner, cx);
+        })
+    };
+    let (all, target) = (state.clone(), owner.clone());
+    row()
+        .id(("diff-hidden", index))
+        .w_full()
+        .h(px(LINE))
+        .pl(px(6.))
+        .gap(px(4.))
+        .bg(rgb(colors.chrome))
+        .text_size(px(12.))
+        .text_color(rgb(colors.dim))
+        .on_mouse_down(gpui::MouseButton::Left, |_, w, _| w.prevent_default())
+        .on_click(move |event, _, cx| {
+            if event.click_count() == 2 {
+                if let Some(region) = all.regions.borrow_mut().list.get_mut(region) {
+                    region.show();
+                }
+                changed(&target, cx);
+            }
+        })
+        .child(tool(
+            "diff-unfold",
+            "Show Unchanged Region",
+            UNFOLD,
+            |region, _| region.show(),
+        ))
+        .child(tool(
+            "diff-above",
+            "Click to show more above",
+            FOLD_DOWN,
+            Region::show_above,
+        ))
+        .child(tool(
+            "diff-below",
+            "Click to show more below",
+            FOLD_UP,
+            Region::show_below,
+        ))
+        .child(if count == 1 {
+            "1 hidden line".to_owned()
+        } else {
+            format!("{count} hidden lines")
+        })
+        .into_any_element()
+}
+
+/// A button on the first line of a region that is shown again.
+pub(super) fn fold_button(
+    state: &Rc<State>,
+    model: &Model,
+    index: usize,
+    style: Style,
+    owner: &Owner,
+) -> Option<AnyElement> {
+    let line = model.row(index, style.layout).new?;
+    let regions = state.regions.borrow();
+    let region = regions
+        .list
+        .binary_search_by_key(&line, |region| region.new)
+        .ok()
+        .filter(|&i| regions.list[i].hidden().is_empty())?;
+    let (state, owner) = (state.clone(), owner.clone());
+    let left = style.modified_left(state.width.get());
+    Some(
+        div()
+            .absolute()
+            .left(left + px(1.))
+            .child(
+                control(
+                    ("diff-fold", index),
+                    "Fold Unchanged Region",
+                    FOLD,
+                    style.colors,
+                )
+                .on_click(move |_, _, cx| {
+                    if let Some(region) = state.regions.borrow_mut().list.get_mut(region) {
+                        region.collapse();
+                    }
+                    changed(&owner, cx);
+                }),
+            )
+            .into_any_element(),
+    )
+}
+
+/// Take back one change, beside its first line.
+pub(super) fn revert_button(
+    state: &Rc<State>,
+    version: u64,
+    change: usize,
+    style: Style,
+    owner: &Owner,
+) -> AnyElement {
+    let split = style.layout == Layout::Split;
+    let title = if state.options.get().gutter_menu {
+        "Revert Block"
+    } else {
+        "Revert Change"
+    };
+    let glyph = if split { REVERT } else { DISCARD };
+    let owner = owner.clone();
+    let tool = control(("diff-revert", change), title, glyph, style.colors)
+        .bg(rgb(style.colors.editor))
+        .on_click(move |_, w, cx| {
+            cx.stop_propagation();
+            let _ = owner.update(cx, |app, cx| {
+                app.revert_comparison_change(version, change, w, cx)
+            });
+        });
+    let place = div().absolute().top(px(1.)).child(tool);
+    if split {
+        // On the side of the original, as an arrow to the other one.
+        place.left((state.width.get() - px(1.)) / 2. - px(21.))
+    } else {
+        place.right(px(16.))
+    }
+    .into_any_element()
+}
+
+/// The label over a block that is somewhere else on the other side.
+pub(super) fn moved(
+    state: &Rc<State>,
+    (block, side): (usize, Side),
+    style: Style,
+    owner: &Owner,
+) -> AnyElement {
+    let model = state.model();
+    let Some(moved) = model.moves.get(block) else {
+        return div().h(px(LINE)).into_any_element();
+    };
+    let (word, lines) = match side {
+        Side::Old => ("to", &moved.new),
+        Side::New => ("from", &moved.old),
+    };
+    let edited = if moved.edited { " with changes" } else { "" };
+    let label = format!(
+        "Code moved{edited} {word} line {}-{}",
+        lines.start + 1,
+        lines.end
+    );
+    let start = lines.start;
+    let (state, owner) = (state.clone(), owner.clone());
+    let colors = style.colors;
+    style
+        .label(
+            side,
+            div()
+                .id(("diff-moved", block * 2 + usize::from(side == Side::New)))
+                .cursor_pointer()
+                .text_size(px(12.))
+                .text_color(rgb(colors.link))
+                .hover(|s| s.underline())
+                .child(label)
+                .on_mouse_down(gpui::MouseButton::Left, |_, w, _| w.prevent_default())
+                .on_click(move |_, _, cx| {
+                    let row = match side {
+                        Side::Old => model.modified_row(start, Layout::Split),
+                        Side::New => model.original_row(start, Layout::Split),
+                    };
+                    if let Some(row) = row {
+                        state.scroll_to(row, ScrollStrategy::Center);
+                        changed(&owner, cx);
+                    }
+                }),
+        )
+        .into_any_element()
+}

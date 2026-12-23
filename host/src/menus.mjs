@@ -149,7 +149,7 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
         inputFocus: editor || focus === 1, terminalFocus: focus === 2,
         editorHasSelection: !book && !!editorPath && !!(i & 1), editorHasMultipleSelections: !book && !!editorPath && !!(i & 16),
         editorReadonly: readonly, editorLangId: editorLanguage, resourceLangId: language,
-        isInDiffEditor: !!diff, textCompareEditorVisible: !!diff, textCompareEditorActive: !!diff,
+        isInDiffEditor: !!diff, inDiffEditor: !!diff, textCompareEditorVisible: !!diff, textCompareEditorActive: !!diff,
         resourceScheme: resource?.scheme, resourcePath: path, resourceFilename: path && basename(path),
         resourceExtname: path && extname(path), resourceDirname: path && dirname(path),
         resource: resource?.toString(), isFileSystemResource: resource?.scheme === 'file',

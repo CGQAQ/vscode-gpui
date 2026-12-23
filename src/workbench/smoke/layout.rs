@@ -725,6 +725,14 @@ pub(super) async fn visible_ranges(
     );
 }
 
+/// A comparison has two columns when it has more than 900 pixels.
+fn hide_sidebar(view: &Entity<Workbench>, cx: &mut AsyncApp) {
+    view.update(cx, |app, cx| {
+        app.sidebar_visible = false;
+        cx.notify();
+    });
+}
+
 pub(super) async fn diff_viewport(
     view: &Entity<Workbench>,
     cx: &mut AsyncApp,
@@ -733,6 +741,7 @@ pub(super) async fn diff_viewport(
 ) {
     wait_until!(view, cx, |a: &Workbench, _: &App| a
         .is_loaded("test.editor-layout-fixture"));
+    hide_sidebar(view, cx);
     let normal = read_viewports(view, cx, &draw, "").await;
     let opened = run_test(view, cx, "test.layoutDiff", json!([])).await;
     assert_eq!(opened["uri"], "layout-viewport:/after.txt", "{opened}");
@@ -855,6 +864,7 @@ pub(super) async fn diff_document(
         assert_eq!(state["first"], "row 000 😀");
         assert_eq!(state["sample"], "snapshot 146 😀");
     };
+    hide_sidebar(view, cx);
     let opened = run_test(view, cx, INSPECT, json!(["open"])).await;
     check_snapshot(&opened);
     let diff_id = view.read_with(cx, |a, _| {

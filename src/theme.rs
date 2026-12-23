@@ -42,7 +42,7 @@ pub struct Active {
 }
 impl Global for Active {}
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub struct Palette {
     pub chrome: u32,
     pub title: u32,

@@ -26,7 +26,11 @@ pub(super) async fn exercise(
     key: impl Fn(&mut gpui::AsyncApp, &'static str),
 ) {
     cx.update(modal::install);
-    view.update(cx, |app, cx| app.refresh_git(cx));
+    view.update(cx, |app, cx| {
+        // With two columns, one row has both sides of a replaced line.
+        app.sidebar_visible = false;
+        app.refresh_git(cx);
+    });
     wait_until!(view, cx, |app: &Workbench, _: &App| app
         .git
         .changes
@@ -58,6 +62,15 @@ pub(super) async fn exercise(
     }
     refreshed!("git.open");
     key(cx, "f7");
+    // A selected line is not the same one in the other layout.
+    for _ in 0..2 {
+        key(cx, "down");
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.command(&Cmd(diff::commands::TOGGLE_INLINE), w, cx)
+            })
+            .unwrap();
+    }
     refreshed!("git.stageChange");
     assert_eq!(index(), INDEX);
     key(cx, "down");

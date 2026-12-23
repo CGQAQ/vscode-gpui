@@ -171,6 +171,41 @@ test('copy and paste settings have the defaults of VS Code', async t => {
   await h.stop();
 });
 
+test('comparisons have the settings and commands of VS Code', async t => {
+  const expected = {
+    renderSideBySide: true, renderSideBySideInlineBreakpoint: 900, useInlineViewWhenSpaceIsLimited: true,
+    ignoreTrimWhitespace: true, 'hideUnchangedRegions.enabled': false, 'hideUnchangedRegions.contextLineCount': 3,
+    'hideUnchangedRegions.minimumLineCount': 3, 'hideUnchangedRegions.revealLineCount': 20, wordWrap: 'inherit',
+    renderIndicators: true, renderMarginRevertIcon: true, renderGutterMenu: true, hideOriginalLineNumbers: null,
+    diffAlgorithm: 'advanced', maxComputationTime: 5000, maxFileSize: 50,
+    'experimental.showMoves': false, 'experimental.showEmptyDecorations': true,
+  };
+  const p = project(t);
+  mkdirSync(join(p.root, '.vscode'));
+  writeFileSync(join(p.root, '.vscode', 'settings.json'), JSON.stringify({
+    '[plaintext]': { 'diffEditor.ignoreTrimWhitespace': false, 'diffEditor.wordWrap': 'on' },
+  }));
+  writeFileSync(join(p.dir, 'names.json'), JSON.stringify(Object.keys(expected)));
+  const h = await run(t, p, async context => {
+    const names = require(context.asAbsolutePath('names.json'));
+    const config = v.workspace.getConfiguration('diffEditor');
+    const defaults = Object.fromEntries(names.map(name => [name, config.inspect(name).defaultValue]));
+    const plain = v.workspace.getConfiguration('diffEditor', { languageId: 'plaintext' });
+    const own = names.filter(name => plain.get(name) !== defaults[name]);
+    const ids = ['toggle.diff.renderSideBySide', 'toggle.diff.ignoreTrimWhitespace',
+      'diffEditor.toggleCollapseUnchangedRegions', 'diffEditor.revert', 'diffEditor.switchSide',
+      'workbench.action.compareEditor.nextChange', 'workbench.action.compareEditor.swapSides'];
+    const commands = new Set(await v.commands.getCommands());
+    await v.commands.executeCommand('toggle.diff.renderSideBySide');
+    await v.window.showInformationMessage(JSON.stringify({ defaults, own, missing: ids.filter(id => !commands.has(id)) }));
+  });
+  const request = await h.next('nativeCommand');
+  assert.equal(request.id, 'toggle.diff.renderSideBySide');
+  h.result(request);
+  assert.deepEqual(await h.message(), { defaults: expected, own: ['ignoreTrimWhitespace', 'wordWrap'], missing: [] });
+  await h.stop();
+});
+
 test('selection and mouse settings have the defaults of VS Code and two native commands', async t => {
   const expected = {
     multiCursorModifier: 'alt', multiCursorLimit: 10000, columnSelection: false, dragAndDrop: true,
