@@ -245,7 +245,8 @@ impl Keys {
             },
             group: (wb.groups.focused() + 1).to_string(),
             last_group: wb.groups.focused() + 1 == wb.groups.len(),
-            navigation: (wb.navigation_context())
+            navigation: (wb.find_context(window, cx))
+                .chain(wb.navigation_context())
                 .chain(wb.part_context(window, cx))
                 .chain(wb.search_context(window, cx))
                 .chain(wb.comparison_context())

@@ -62,6 +62,8 @@ pub(super) enum Picker {
         items: Option<Vec<host::Symbol>>,
     },
     Line,
+    /// A match of the find box by its number.
+    Match(finder::Numbers),
     Extension {
         request_id: u64,
         title: Option<String>,
@@ -157,6 +159,7 @@ impl Picker {
             Self::Line => {
                 "Type the line number and optional column to go to (e.g. :42:5), or :: and a character offset"
             }
+            Self::Match(numbers) => &numbers.prompt,
             Self::Extension { placeholder, .. } => placeholder.as_deref().unwrap_or(""),
             Self::Locations { references, .. } => {
                 if *references {
@@ -334,7 +337,7 @@ impl Workbench {
             cx.notify();
             return;
         }
-        if self.filter_quick(cx) {
+        if self.filter_match(cx) || self.filter_quick(cx) {
             return;
         }
         let Some(picker) = &self.picker else { return };
@@ -909,6 +912,7 @@ impl Workbench {
                     self.select_icon_theme(kind, choice, cx);
                 }
             }
+            Picker::Match(_) => self.go_to_match(item.unwrap_or(0), cx),
             Picker::FolderTasks(menu) => menu.submit(self, item, window, cx),
             Picker::TaskConfig(menu) => menu.submit(self, item, &query, window, cx),
             Picker::TaskRuns(menu) => {

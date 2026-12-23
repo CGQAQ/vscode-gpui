@@ -9,6 +9,7 @@ mod explorer_row;
 mod extension;
 mod file_drop;
 mod find_row;
+pub(super) mod find_widget;
 mod gallery;
 mod guests;
 pub(super) mod guide_layer;
@@ -1394,8 +1395,8 @@ impl Workbench {
                             ),
                         ),
                 )
-                .child(
-                    div()
+                .child({
+                    let text = div()
                         .flex_1()
                         .min_h_0()
                         .pl(px(10.))
@@ -1411,8 +1412,10 @@ impl Workbench {
                             None,
                             !doc.writable,
                             cx,
-                        )),
-                ),
+                        ));
+                    let aside = self.minimap_room(None, &doc.language, None, width);
+                    self.with_finder(&doc.editor, (width, aside), text, cx)
+                }),
             Tab::Search(page) => area.child(self.search_editor_view(page, width, cx)),
             Tab::Settings(page) => area.child(self.preferences_view(page, cx)),
             Tab::Shortcuts(page) => area.child(self.shortcuts_view(page, width, cx)),
@@ -1584,7 +1587,7 @@ impl Workbench {
                 if !linked && let Some(hit) = self.coverage.label(doc, cx) {
                     crumbs = crumbs.child(div().text_color(rgb(colors.link)).child(hit));
                 }
-                area.child(crumbs.child(doc.title.clone())).child(
+                let text = {
                     div()
                         .flex_1()
                         .min_h_0()
@@ -1644,8 +1647,12 @@ impl Workbench {
                             linked || doc.readonly.is_some(),
                             cx,
                         ))
-                        .when(!linked, |el| el.children(self.lens_layer(doc, cx))),
-                )
+                        .when(!linked, |el| el.children(self.lens_layer(doc, cx)))
+                };
+                let path = doc.path.as_deref();
+                let aside = self.minimap_room(path, doc.language(), Some(doc), width);
+                area.child(crumbs.child(doc.title.clone()))
+                    .child(self.with_finder(editor, (width, aside), text, cx))
             }
         }
     }
@@ -2504,6 +2511,7 @@ impl Render for Workbench {
         self.sync_zoom(window, cx);
         self.sync_title(window, cx);
         self.sync_linked(window, cx);
+        self.sync_finders(cx);
         self.sync_highlight_peers(cx);
         self.sync_brackets(window, cx);
         self.sync_search_marks(cx);
@@ -2555,6 +2563,7 @@ impl Render for Workbench {
             .text_color(rgb(colors.text))
             .line_height(px(19.))
             .on_action(cx.listener(Self::command))
+            .on_action(cx.listener(Self::find_by_action))
             .on_action(cx.listener(Self::tab_action))
             .on_action(cx.listener(Self::group_action))
             .on_action(cx.listener(Self::edit_point))

@@ -24,6 +24,7 @@ use std::{
 };
 
 mod letter_case;
+pub use letter_case::preserve as preserve_case;
 
 const MAX_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_EDIT_BYTES: usize = 64 * 1024 * 1024;

@@ -43,6 +43,10 @@ impl History {
         fields.into_iter().all(Vec::is_empty)
     }
 
+    pub fn forget(&mut self, field: Field) {
+        self.texts(field).clear();
+    }
+
     pub fn add(&mut self, field: Field, text: &str) {
         let stop = &mut self.stops[field as usize];
         if text.is_empty() || text.len() > 4_096 || stop.as_deref() == Some(text) {

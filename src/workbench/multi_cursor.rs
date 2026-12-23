@@ -274,7 +274,7 @@ impl Workbench {
                 || self.echoes.has_words(editor.entity_id(), &old));
         let case = self.settings.matches_case(path, language);
         let rule = Rule {
-            case: whole || case.unwrap_or(!state.search_session().case_insensitive),
+            case: whole || case.unwrap_or_else(|| finder::matches_case(editor, cx)),
             whole,
             most: self.settings.most_cursors(path, language),
         };

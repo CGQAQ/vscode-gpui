@@ -15,6 +15,8 @@ mod tiles;
 pub(super) const TOGGLE: &str = "editor.action.toggleMinimap";
 const KEY: &str = "editor.minimap.enabled";
 const EDGE: f32 = 6.;
+/// The largest part of an editor that it takes.
+const MOST_WIDTH: f32 = 0.23;
 
 struct Options {
     size: Size,
@@ -59,6 +61,10 @@ impl Options {
                 .unwrap_or_else(|| get("editor.tabSize").as_u64().unwrap_or(4) as usize)
                 .clamp(1, 32),
         })
+    }
+
+    fn width(&self) -> f32 {
+        EDGE + (self.columns * self.scale) as f32
     }
 }
 
@@ -105,6 +111,19 @@ struct Pane {
 }
 
 impl Workbench {
+    /// The width that the minimap takes on the right of an editor.
+    pub(super) fn minimap_room(
+        &self,
+        path: Option<&Path>,
+        language: &str,
+        local: Option<&Document>,
+        width: f32,
+    ) -> f32 {
+        let options = Options::read(&self.settings, path, language, local);
+        let options = options.filter(|options| !options.left);
+        options.map_or(0., |options| options.width().min(width * MOST_WIDTH))
+    }
+
     pub(super) fn toggle_minimap(&mut self, cx: &mut Context<Self>) -> anyhow::Result<()> {
         if matches!(self.resizing, Some(Resize::Minimap(_))) {
             self.resizing = None;
@@ -165,8 +184,11 @@ impl Workbench {
             }
         }
         let color = theme::ink(cx, "minimap.findMatchHighlight", 0xd1861665, 0xd1861665);
-        let found = self.found.marks.lines(editor.entity_id());
-        let found = found.iter().map(|lines| (lines.clone(), color)).collect();
+        let found = self.found.marks.lines(editor.entity_id()).to_vec();
+        let finder = finder::of(editor.entity_id(), cx);
+        let more = finder.map_or_else(Vec::new, |finder| finder.read(cx).lines(cx));
+        let found = found.into_iter().chain(more);
+        let found = found.map(|lines| (lines, color)).collect();
         let pane = Pane {
             owner: cx.weak_entity(),
             editor: editor.clone(),
@@ -202,11 +224,11 @@ impl RenderOnce for Pane {
         let hit = Rc::new(Cell::new(None::<(Pixels, View)>));
         let location = hit.clone();
         let owner = self.owner.clone();
-        let width = EDGE + (self.options.columns * self.options.scale) as f32;
+        let width = self.options.width();
         div()
             .id(("minimap", id.as_u64()))
             .w(px(width))
-            .max_w(gpui::relative(0.23))
+            .max_w(gpui::relative(MOST_WIDTH))
             .h_full()
             .flex_shrink_0()
             .overflow_hidden()

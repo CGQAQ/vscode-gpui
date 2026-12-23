@@ -75,7 +75,6 @@ pub(in crate::workbench::menus::user) fn extra_keys(
         ("editor.action.clipboardCutAction", "cmd-x"),
         ("editor.action.clipboardCopyAction", "cmd-c"),
         ("editor.action.clipboardPasteAction", "cmd-v"),
-        ("actions.find", "cmd-f"),
         (
             "workbench.action.closeActiveEditor",
             if os == OperatingSystem::Windows {
@@ -84,7 +83,6 @@ pub(in crate::workbench::menus::user) fn extra_keys(
                 "cmd-w"
             },
         ),
-        ("editor.action.startFindReplaceAction", "cmd-alt-f"),
         (frame::ZOOM_IN, "cmd-shift-="),
         (frame::ZOOM_OUT, "cmd-shift--"),
     ]
@@ -102,6 +100,7 @@ pub(in crate::workbench::menus::user) fn extra_keys(
     .chain(crate::workbench::explorer::keys(os))
     .chain(windows::keys(os))
     .chain(editor_commands::keys(os))
+    .chain(finder::keys(os).filter(|(id, _)| !finder::needs_widget(id)))
     .chain(crate::workbench::completions::keys::trigger_keys(os))
     .chain((!mac).then_some(("quick", "ctrl-e")))
     .chain([(editor_commands::CANCEL_ANCHOR, "escape")])
@@ -114,6 +113,7 @@ fn list_keys(os: OperatingSystem) -> impl Iterator<Item = (&'static str, &'stati
     quick_access::keys::keys(os)
         .chain(completions::keys::keys(os))
         .chain(hovers::keys::keys(os))
+        .chain(finder::keys(os).filter(|(id, _)| finder::needs_widget(id)))
         .chain(crate::workbench::selecting::COLUMN_KEYS.iter().copied())
         .chain(crate::workbench::parts::STATUS_KEYS)
         .chain(linked_editing::KEYS)

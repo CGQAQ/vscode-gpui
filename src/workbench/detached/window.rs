@@ -2,7 +2,7 @@ use super::*;
 use gpui::{App, WeakEntity, div, rgb};
 use gpui_kit::component::{
     Sizable,
-    input::{Editor, RopeExt},
+    input::{Editor, RopeExt, Search},
 };
 
 pub(super) struct EditorWindow {
@@ -30,6 +30,10 @@ pub(super) struct EditorWindow {
     copying: Option<clipboard::Rules>,
     pointer: view::pointer::Pointer,
     echoes: view::selection_layer::Echoes,
+    find: Option<finder::Rules>,
+    finder: Option<Entity<finder::Finder>>,
+    /// The rows above the text that the find widget lies over.
+    room: usize,
     turns: scrolling::Wheel,
     motion: scrolling::Motion,
     wrap: bool,
@@ -130,6 +134,9 @@ impl EditorWindow {
             copying: None,
             pointer: Default::default(),
             echoes: Default::default(),
+            find: None,
+            finder: None,
+            room: 0,
             turns: Default::default(),
             motion: Default::default(),
             wrap: false,
@@ -152,6 +159,7 @@ impl EditorWindow {
                 .language(document::highlighter(doc.language()))
                 .indent_guides(false)
                 .auto_close(false)
+                .searchable(false)
                 .soft_wrap(app.wrap)
                 .tab_size(doc.indent.editor())
                 .default_value(doc.text.clone());
@@ -244,6 +252,14 @@ impl EditorWindow {
             self.selecting = selecting;
             w.refresh();
         }
+        let find = finder::Rules::read(&app.settings, path, language, metrics.height);
+        if self.find.as_ref() != Some(&find) {
+            if let Some(finder) = &self.finder {
+                let find = find.clone();
+                finder.update(cx, |finder, cx| finder.sync(&link.input, find, cx));
+            }
+            self.find = Some(find);
+        }
         let copying = app.clipboard(path, language, doc.indent.tab_size);
         if self.copying != Some(copying) {
             self.copying = Some(copying);
@@ -318,8 +334,59 @@ impl EditorWindow {
             .unwrap_or_else(|_| self.owner.upgrade().is_none())
     }
 
+    /// Find in this window, which has a widget of its own.
+    fn find(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        use finder::{Finder, Outcome};
+        let (Some(input), Some(rules)) = (self.input.clone(), self.find.clone()) else {
+            return false;
+        };
+        let finder = self.finder.get_or_insert_with(|| {
+            let finder = cx.new(|cx| Finder::new(&input, rules.clone(), w, cx));
+            cx.observe(&finder, |_, _, cx| cx.notify()).detach();
+            finder
+        });
+        let finder = finder.clone();
+        let outcome = finder.update(cx, |finder, cx| {
+            finder.sync(&input, rules, cx);
+            finder.run(id, &Value::Null, w, cx)
+        });
+        match outcome {
+            Outcome::Other => return false,
+            Outcome::Done | Outcome::Ask => {}
+            Outcome::Slow => {
+                let warn = |app: &mut Workbench, cx: &mut Context<_>| {
+                    app.message("warn", finder::SLOW, cx);
+                };
+                let _ = self.owner.update(cx, warn);
+            }
+            Outcome::Edit(edit) => {
+                if !input.read(cx).is_composing() {
+                    let ranges = edit.ranges.clone();
+                    let keep = tracked::Keep::Offset;
+                    tracked::apply(&input, &edit.edits, &edit.text, ranges, keep, w, cx);
+                    finder.update(cx, |finder, cx| finder.replaced(&edit, cx));
+                }
+            }
+            Outcome::Select(ranges, limit) => {
+                input.update(cx, |state, cx| state.set_selections(ranges, cx));
+                w.focus(&input.focus_handle(cx), cx);
+                if let Some(limit) = limit {
+                    let _ = self.owner.update(cx, |app, cx| {
+                        app.message("info", selecting::limited(limit), cx);
+                    });
+                }
+            }
+        }
+        true
+    }
+
     fn command(&mut self, cmd: &Cmd, w: &mut Window, cx: &mut Context<Self>) {
         match cmd.0 {
+            id if finder::handles(id) => {
+                if !self.find(id, w, cx) {
+                    cx.propagate();
+                }
+            }
             "save" => {
                 let _ = self.owner.update_in(cx, |app, main, cx| {
                     if let Some(ix) = app.pull_input(self.id, main, cx)
@@ -369,6 +436,9 @@ impl Render for EditorWindow {
             .overflow_hidden()
             .key_context("Workbench")
             .on_action(cx.listener(Self::command))
+            .on_action(cx.listener(|this, _: &Search, w, cx| {
+                this.command(&Cmd(finder::FIND), w, cx);
+            }))
             .bg(rgb(colors.editor))
             .text_color(rgb(colors.text));
         let Some(input) = &self.input else {
@@ -420,6 +490,18 @@ impl Render for EditorWindow {
             brackets: self.brackets.clone(),
             has_link: std::rc::Rc::new(|_, _| false),
         };
+        let widget = self.finder.as_ref().and_then(|finder| {
+            let width = f32::from(w.viewport_size().width);
+            finder.update(cx, |finder, _| finder.room = (width, 0.));
+            view::find_widget::over(finder, cx)
+        });
+        let room = (self.finder.as_ref()).map_or(0, |finder| finder.read(cx).rows_above(cx));
+        if self.room != room {
+            finder::make_room(input, self.room, room, cx);
+            let rows = lenses::rows_on_top(room);
+            input.update(cx, |state, cx| state.set_spacer_provider(rows, cx));
+            self.room = room;
+        }
         let area = view::pointer::keys(&self.pointer, input, div());
         // This window owns the input. The typing rules are the owner's.
         let area = keys::Keys::new(self.owner.clone(), input).all(area);
@@ -427,10 +509,10 @@ impl Render for EditorWindow {
             Some(rules) => clipboard::actions(area, input, &self.pointer, rules),
             None => area,
         };
-        root.child(
+        let text = div().relative().flex_1().min_h_0().child(
             area.relative()
-                .flex_1()
-                .min_h_0()
+                .size_full()
+                .key_context("EditorWindow")
                 .pt(px(self.space.map_or(0., |space| space.top)))
                 .children(self.space.map(|space| {
                     scrolling::prepare(input, space, self.metrics.height, &self.motion)
@@ -484,7 +566,8 @@ impl Render for EditorWindow {
                         let _ = owner.update(cx, |app, cx| app.zoom_editors(steps, cx));
                     })
                 })),
-        )
-        .child(self.motion.finish())
+        );
+        root.child(text.children(widget))
+            .child(self.motion.finish())
     }
 }

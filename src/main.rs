@@ -219,6 +219,12 @@ fn main() -> Result<()> {
                 Some("SelectionAnchor > Input"),
                 cx,
             );
+            // Escape closes the find widget first.
+            for context in workbench::finder::CONTEXTS {
+                for (id, key) in workbench::finder::keys(os) {
+                    bind(key, id, Some(context), cx);
+                }
+            }
             for (keys, id) in [
                 ("-shift-=", workbench::frame::ZOOM_IN),
                 ("-shift--", workbench::frame::ZOOM_OUT),

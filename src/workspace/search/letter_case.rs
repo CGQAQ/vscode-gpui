@@ -16,7 +16,7 @@ fn first(text: &str, change: impl Fn(char) -> String) -> String {
     }
 }
 
-pub(super) fn preserve(found: &str, replacement: &str) -> String {
+pub fn preserve(found: &str, replacement: &str) -> String {
     let parts = |separator| {
         let both = found.contains(separator) && replacement.contains(separator);
         both && found.split(separator).count() == replacement.split(separator).count()

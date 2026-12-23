@@ -1,6 +1,6 @@
 # Search in files
 
-Shortcuts are for Windows unless noted. On macOS use **⌘** for **Ctrl**. The settings below are also in Settings. Search for **Search** there.
+Shortcuts are for Windows unless noted. On macOS use **⌘** for **Ctrl**. The settings below are also in Settings. Search for **Search** there. The open file alone has a [find box](find.md).
 
 Press **Ctrl+Shift+F** to find or **Ctrl+Shift+H** to replace. The search uses the selected text and starts while you type. It covers all folders of the workspace and unsaved text in open editors. In regular expressions, use `\n` for a line break and `$1` or `${name}` for a captured group.
 

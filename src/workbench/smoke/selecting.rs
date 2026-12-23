@@ -305,7 +305,9 @@ pub(super) async fn exercise(
     // The find box marks what it finds in colors of its own.
     select(cx, "alpha", 0);
     key(cx, "cmd-f");
-    wait_for!(|app: &Workbench, cx: &App| editor(app).read(cx).search_session().matcher.len() == 5);
+    wait_for!(|app: &Workbench, cx: &App| app
+        .active_finder(cx)
+        .is_some_and(|finder| finder.count() == 5));
     draw(cx, "selecting-found");
     assert!(on(cx, "alpha", 1, FOUND) > 200);
     assert!(on(cx, "alpha", 0, CURRENT) + on(cx, "alpha", 0, [160, 0, 0]) > 200);

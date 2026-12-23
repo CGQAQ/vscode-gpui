@@ -2,6 +2,7 @@
 //! what its find box has found. The component draws selections with square
 //! corners, only while it has the focus, and in the color of found text.
 use super::*;
+use finder::Finder;
 use fonts::Letters;
 use gpui::{
     App, BorderStyle, Bounds, ContentMask, EntityId, HighlightStyle, PathBuilder, Pixels, Point,
@@ -228,6 +229,20 @@ impl<'a> Rows<'a> {
         }
     }
 
+    /// Fill the lines that a range touches from one side to the other.
+    fn paint_lines(&self, range: &Range<usize>, area: Bounds<Pixels>, color: u32, w: &mut Window) {
+        for (row, _) in &self.rows {
+            if row.end >= range.start
+                && row.start <= range.end
+                && let Some(place) = self.editor.range_to_bounds(&(row.start..row.start))
+            {
+                let from = point(area.left(), place.top());
+                let to = point(area.right(), place.bottom());
+                w.paint_quad(fill(Bounds::from_corners(from, to), rgba(color)));
+            }
+        }
+    }
+
     fn paint_all<'r>(
         &self,
         ranges: impl Iterator<Item = &'r Range<usize>>,
@@ -263,6 +278,9 @@ struct Colors {
     echo: Look,
     found: Look,
     current: Look,
+    /// The lines that a search stays in, and the line of the current match.
+    scope: u32,
+    line: u32,
     hover: u32,
 }
 
@@ -315,6 +333,12 @@ impl Colors {
                 2.,
                 BorderStyle::Solid,
             ),
+            scope: ink(
+                "editor.findRangeHighlightBackground",
+                0x3a3d4166,
+                0xb4b4b44d,
+            ),
+            line: ink("editor.rangeHighlightBackground", 0xffffff0b, 0xfdff0033),
             hover: ink("editor.hoverHighlightBackground", 0x264f7840, 0xadd6ff26),
         };
         (colors, rounded && frame.is_none())
@@ -385,8 +409,9 @@ pub(in crate::workbench) struct Needle {
 }
 
 impl Needle {
-    /// What is selected, unless the settings leave it out.
-    fn selected(editor: &EditorState, rule: Rule) -> Option<Self> {
+    /// What is selected, unless the settings leave it out or the find widget
+    /// marks the same text.
+    fn selected(editor: &EditorState, rule: Rule, found: Option<&str>) -> Option<Self> {
         let selections = editor.selections();
         let text = editor.text();
         let (first, _) = selections.first()?;
@@ -395,8 +420,7 @@ impl Needle {
         if first.is_empty() || too_long || !rule.lines && row(first.start) != row(first.end) {
             return None;
         }
-        let find = editor.search_session();
-        let case = rule.case.unwrap_or(!find.case_insensitive);
+        let case = rule.case == Some(true);
         let read = |range: &Range<usize>| text.slice(range.clone()).to_string();
         let fold = |text: String| if case { text } else { text.to_lowercase() };
         let needle = read(first);
@@ -407,8 +431,7 @@ impl Needle {
             || selections[1..]
                 .iter()
                 .any(|(range, _)| range.is_empty() || fold(read(range)) != same)
-            // These have the marks of found text.
-            || find.is_active() && !rule.whole && fold(find.query.clone()) == same
+            || !rule.whole && found.is_some_and(|text| fold(text.to_owned()) == same)
         {
             return None;
         }
@@ -588,10 +611,20 @@ impl Echoes {
             rule.whole = true;
             rule.case = Some(true);
         }
+        let finder = finder::of(state.entity_id(), cx);
+        if let Some(rule) = &mut rule {
+            let same = || finder::matches_case(state, cx);
+            rule.case = Some(rule.case.unwrap_or_else(same));
+        }
         let small = editor.text().len() <= MOST_BYTES;
-        let needle = rule
-            .filter(|_| small)
-            .and_then(|rule| Needle::selected(editor, rule));
+        let needle = rule.filter(|_| small).and_then(|rule| {
+            let session = editor.search_session();
+            let found = match &finder {
+                Some(finder) => finder.read(cx).shown_text(),
+                None => session.is_active().then_some(session.query.as_str()),
+            };
+            Needle::selected(editor, rule, found)
+        });
         let selections = editor
             .selections()
             .into_iter()
@@ -666,10 +699,24 @@ fn paint(
     cx: &App,
 ) {
     let editor = state.read(cx);
-    let find = editor.search_session();
+    let finder = finder::of(state.entity_id(), cx);
+    let finder = finder.as_ref().map(|finder| finder.read(cx));
+    // Notebook cells have the find box of the component.
+    let session = editor.search_session();
+    let theirs = session.matcher.matched_ranges();
+    let (found, current) = match finder {
+        Some(finder) => finder.found(),
+        None if session.is_active() => {
+            let current = session.matcher.current();
+            (&theirs[..], current.and_then(|index| theirs.get(index)))
+        }
+        None => (&[][..], None),
+    };
+    let scopes = finder.map_or(&[][..], Finder::scopes);
     let selections = editor.selections();
     let is_empty = selections.iter().all(|(range, _)| range.is_empty());
-    if is_empty && !find.is_active() && hovered.is_none() && names.is_empty() {
+    let is_plain = found.is_empty() && scopes.is_empty() && names.is_empty();
+    if is_empty && is_plain && hovered.is_none() {
         return;
     }
     let Some(layout) = guide_layer::Layout::new(editor, letters, w) else {
@@ -681,20 +728,19 @@ fn paint(
         bounds: layout.clip,
     };
     w.with_content_mask(Some(mask), |w| {
+        for scope in scopes {
+            rows.paint_lines(scope, layout.clip, colors.scope, w);
+        }
+        if let Some(current) = current.filter(|_| finder.is_some()) {
+            rows.paint_lines(current, layout.clip, colors.line, w);
+        }
         let echoes = echoes.shown(state.entity_id());
         rows.paint_all(echoes.iter(), |_| colors.echo, w);
-        if find.is_active() {
-            let found = find.matcher.matched_ranges();
-            let current = find.matcher.current().and_then(|ix| found.get(ix)).cloned();
-            let look = |range: &Range<usize>| {
-                if current.as_ref() == Some(range) {
-                    colors.current
-                } else {
-                    colors.found
-                }
-            };
-            rows.paint_all(found.iter(), look, w);
-        }
+        let look = |range: &Range<usize>| match current == Some(range) {
+            true => colors.current,
+            false => colors.found,
+        };
+        rows.paint_all(found.iter(), look, w);
         rows.paint_all(hovered.iter(), |_| Look::Plain(colors.hover), w);
         let selected = selections.iter().map(|(range, _)| range);
         let look = |_: &Range<usize>| match rounded {

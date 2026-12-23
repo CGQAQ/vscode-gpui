@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.372.0
+
+Finding in a file now works like in VS Code. Press Ctrl+F, or ⌘F on macOS, and the find box opens at the top right of the editor. It starts with the selected text or the word at the cursor, goes to the first match while you type, and shows which match you are at and how many there are. Before, it found plain text only.
+
+Match case or whole words, use regular expressions, or search only in the selected lines. Each option has a button and a key, such as Alt+C, Alt+W, Alt+R and Alt+L. Ctrl+H opens the row for replacing, where `$1` stands for a group and Alt+P keeps upper and lower case. Ctrl+Alt+Enter replaces all matches, and one Undo takes that back.
+
+F3 also works while the box is closed. Ctrl+F3 finds the text at the cursor, Alt+Enter puts a cursor at every match, and **Go to Match…** asks for a number. The up and down keys bring back earlier texts, also after a restart.
+
+The box stays open with its text when you switch tabs. It works in files, untitled files and separate windows. Extensions can open it with a text and options.
+
+Nine new settings under `editor.find` choose what the box starts with, whether it searches while you type, goes on at the other end or closes after a match, and what it remembers. The [guide to the find box](docs/find.md) lists them all.
+
 ## 0.371.0
 
 Hovers now behave as in VS Code. They wait a moment, stay while the mouse is over them, and hide a moment after it leaves. Choose the times with `editor.hover.delay` and `editor.hover.hidingDelay`, or turn hovers off with `editor.hover.enabled`. The value `onKeyboardModifier` shows them only while Ctrl or ⌘ is down.

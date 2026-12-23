@@ -1,0 +1,302 @@
+//! What the workbench does for the find widgets of its editors.
+use super::*;
+use gpui_kit::component::input;
+
+/// The widget of each group of editors, by the number that the group keeps.
+pub(in crate::workbench) struct Finders {
+    all: Vec<(u64, Entity<Finder>)>,
+    memory: Rc<RefCell<Memory>>,
+}
+
+impl Finders {
+    pub fn new(cx: &mut App) -> Self {
+        Self {
+            all: Vec::new(),
+            memory: cx.default_global::<Registry>().memory.clone(),
+        }
+    }
+
+    /// Go on with what an earlier session has kept.
+    pub fn restore(&self, memory: Memory) {
+        self.memory.replace(Memory {
+            options: memory.options,
+            history: memory.history.checked(),
+        });
+    }
+}
+
+/// Asks for the number of a match.
+pub(in crate::workbench) struct Numbers {
+    pub prompt: String,
+    count: usize,
+}
+
+impl Numbers {
+    fn new(count: usize) -> Self {
+        Self {
+            prompt: format!("Type a number to go to a specific match (between 1 and {count})"),
+            count,
+        }
+    }
+
+    /// The match that a text means. Negative numbers count from the end.
+    fn parse(&self, text: &str) -> Option<usize> {
+        let number = text.trim().parse::<isize>().ok()?;
+        let place = match number {
+            1.. => number as usize,
+            _ => (self.count + 1).checked_add_signed(number)?,
+        };
+        (1..=self.count).contains(&place).then_some(place)
+    }
+}
+
+pub(in crate::workbench) const SLOW: &str =
+    "Nothing was replaced, because this regular expression takes too long.";
+
+impl Workbench {
+    fn find_rules(&self, ix: usize) -> Option<Rules> {
+        let (path, language) = match self.tabs.get(ix)? {
+            Tab::Doc(_) | Tab::Linked(_) => {
+                let doc = self.tabs[self.model_index(ix)?].doc()?;
+                (doc.path.as_deref(), doc.language())
+            }
+            Tab::Virtual(doc) => (None, doc.language.as_str()),
+            _ => return None,
+        };
+        let line = self.metrics(path, language).height;
+        Some(Rules::read(&self.settings, path, language, line))
+    }
+
+    /// The editor that a group shows in this window.
+    fn find_place(&self, ix: usize) -> Option<(&Entity<EditorState>, Rules)> {
+        if self.detached_tab(ix) {
+            return None;
+        }
+        Some((self.tabs.get(ix)?.editor()?, self.find_rules(ix)?))
+    }
+
+    /// Let each widget follow its group to another editor.
+    pub(in crate::workbench) fn sync_finders(&mut self, cx: &mut Context<Self>) {
+        let mut all = std::mem::take(&mut self.finders.all);
+        all.retain(|(id, finder)| {
+            let group = self.groups.with_id(*id);
+            let shown = group.and_then(|group| self.groups.selected(group));
+            let place = shown.and_then(|ix| self.find_place(ix));
+            finder.update(cx, |finder, cx| match place {
+                Some((editor, rules)) => finder.sync(editor, rules, cx),
+                None => finder.leave(cx),
+            });
+            group.is_some()
+        });
+        self.finders.all = all;
+    }
+
+    fn finder(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Option<Entity<Finder>> {
+        let id = self.groups.id(self.groups.group_of(self.active)?);
+        let known = self.finders.all.iter().find(|(group, _)| *group == id);
+        let known = known.map(|(_, finder)| finder.clone());
+        let (editor, rules) = self.find_place(self.active)?;
+        let editor = editor.clone();
+        if let Some(finder) = known {
+            finder.update(cx, |finder, cx| finder.sync(&editor, rules, cx));
+            return Some(finder);
+        }
+        let finder = cx.new(|cx| Finder::new(&editor, rules, w, cx));
+        cx.observe(&finder, |_, _, cx| cx.notify()).detach();
+        self.finders.all.push((id, finder.clone()));
+        Some(finder)
+    }
+
+    /// Run a command in the editor that has or had the keyboard.
+    pub(in crate::workbench) fn find_in_editor(
+        &mut self,
+        id: &str,
+        args: &Value,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !handles(id) {
+            return false;
+        }
+        let Some(finder) = self.finder(w, cx) else {
+            return false;
+        };
+        let editor = finder.read(cx).editor.clone();
+        match finder.update(cx, |finder, cx| finder.run(id, args, w, cx)) {
+            Outcome::Other => return false,
+            Outcome::Done => {}
+            Outcome::Ask => self.ask_match(w, cx),
+            Outcome::Slow => self.message("warn", SLOW, cx),
+            Outcome::Edit(edit) => {
+                if !editor.read(cx).is_composing() {
+                    let ranges = edit.ranges.clone();
+                    let keep = tracked::Keep::Offset;
+                    self.edit_text(&editor, &edit.edits, &edit.text, ranges, keep, w, cx);
+                    self.publish_command(true, w, cx);
+                    finder.update(cx, |finder, cx| finder.replaced(&edit, cx));
+                }
+            }
+            Outcome::Select(ranges, limit) => {
+                editor.update(cx, |state, cx| state.set_selections(ranges, cx));
+                w.focus(&editor.focus_handle(cx), cx);
+                self.publish_command(false, w, cx);
+                if let Some(limit) = limit {
+                    self.message("info", selecting::limited(limit), cx);
+                }
+            }
+        }
+        cx.notify();
+        true
+    }
+
+    fn ask_match(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let count = self.active_finder(cx).map_or(0, Finder::count);
+        if count == 0 {
+            self.message("warn", "No matches. Try searching for something else.", cx);
+            return;
+        }
+        self.pick(Picker::Match(Numbers::new(count)), w, cx);
+    }
+
+    /// Say what the typed number stands for. Returns whether one is asked for.
+    pub(in crate::workbench) fn filter_match(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(Picker::Match(numbers)) = &self.picker else {
+            return false;
+        };
+        let text = self.query.read(cx).value();
+        let place = numbers.parse(&text);
+        let title = match place {
+            Some(place) => format!("Go to match {place} of {}", numbers.count),
+            None => format!("Please type a number between 1 and {}", numbers.count),
+        };
+        self.choices = vec![Choice {
+            title,
+            index: place.unwrap_or(0),
+            ..Default::default()
+        }];
+        self.selected = 0;
+        self.choice_focused(cx);
+        cx.notify();
+        true
+    }
+
+    /// Where the match is that a row of the list stands for.
+    pub(in crate::workbench) fn match_place(&self, number: usize, cx: &App) -> Option<(Pos, Pos)> {
+        let finder = self.active_finder(cx)?;
+        let (found, _) = finder.found();
+        let hit = found.get(number.checked_sub(1)?)?;
+        let text = finder.editor.read(cx).text();
+        Some((Pos::at(text, hit.start), Pos::at(text, hit.end)))
+    }
+
+    pub(in crate::workbench) fn go_to_match(&mut self, number: usize, cx: &mut Context<Self>) {
+        let editor = self.tabs.get(self.active).and_then(Tab::editor);
+        if let Some(finder) = editor.and_then(|editor| of(editor.entity_id(), cx)) {
+            finder.update(cx, |finder, cx| finder.go_to(number, cx));
+        }
+    }
+
+    /// The menu asks whatever has the keyboard. An editor leaves it to us.
+    pub(in crate::workbench) fn find_by_action(
+        &mut self,
+        _: &input::Search,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let in_editor = self.binding_focus(w, cx) == 0
+            || self.find_field(w, cx).is_some()
+            || self.focus.is_focused(w);
+        if !in_editor || !self.find_in_editor(FIND, &Value::Null, w, cx) {
+            cx.propagate();
+        }
+    }
+
+    /// The field of a widget that has the keyboard.
+    pub(in crate::workbench) fn find_field(&self, w: &Window, cx: &App) -> Option<Field> {
+        let mut finders = self.finders.all.iter();
+        finders.find_map(|(_, finder)| finder.read(cx).focused(w, cx))
+    }
+
+    pub(in crate::workbench) fn active_finder<'a>(&self, cx: &'a App) -> Option<&'a Finder> {
+        let editor = self.tabs.get(self.active)?.editor()?;
+        let finder = of(editor.entity_id(), cx)?;
+        let finder = finder.entity_id();
+        let mut finders = self.finders.all.iter();
+        let (_, finder) = finders.find(|(_, other)| other.entity_id() == finder)?;
+        Some(finder.read(cx)).filter(|finder| finder.visible)
+    }
+
+    /// What key bindings can ask about the widget. Its fields count as a part
+    /// of the editor.
+    pub(in crate::workbench) fn find_context(
+        &self,
+        w: &Window,
+        cx: &App,
+    ) -> impl Iterator<Item = (&'static str, bool)> + use<> {
+        let field = self.find_field(w, cx);
+        [
+            ("findWidgetVisible", self.active_finder(cx).is_some()),
+            ("findWidgetFocused", field.is_some()),
+            ("findInputFocussed", field == Some(Field::Query)),
+            ("replaceInputFocussed", field == Some(Field::Replacement)),
+        ]
+        .into_iter()
+        .chain(field.map(|_| ("editorFocus", true)))
+    }
+
+    /// What the session keeps of the options and of earlier texts.
+    pub(in crate::workbench) fn saved_find(&self) -> Memory {
+        let mut memory = self.finders.memory.borrow().clone();
+        for (key, field) in [
+            ("editor.find.history", Field::Query),
+            ("editor.find.replaceHistory", Field::Replacement),
+        ] {
+            if self.settings.get(key, "") == "never" {
+                memory.history.forget(field);
+            }
+        }
+        memory
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_next_session_knows_the_options_and_earlier_texts() {
+        let mut memory = Memory::default();
+        memory.options.word = true;
+        memory.history.add(Field::Query, "foo");
+        memory.history.add(Field::Replacement, "bar");
+        let saved = serde_json::to_value(&memory).unwrap();
+        let finders = Finders {
+            all: Vec::new(),
+            memory: Default::default(),
+        };
+        finders.restore(serde_json::from_value(saved.clone()).unwrap());
+        let mut memory = finders.memory.borrow_mut();
+        assert_eq!(serde_json::to_value(&*memory).unwrap(), saved);
+        assert!(memory.options.word);
+        let earlier = memory.history.step(Field::Query, "", true);
+        assert_eq!(earlier.as_deref(), Some("foo"));
+    }
+
+    #[test]
+    fn numbers_count_from_both_ends() {
+        let numbers = Numbers::new(5);
+        for (text, expected) in [
+            ("1", Some(1)),
+            (" 5 ", Some(5)),
+            ("-1", Some(5)),
+            ("-5", Some(1)),
+            ("6", None),
+            ("-6", None),
+            ("0", None),
+            ("x", None),
+            ("", None),
+        ] {
+            assert_eq!(numbers.parse(text), expected, "{text}");
+        }
+    }
+}

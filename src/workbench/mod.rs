@@ -39,6 +39,7 @@ mod file_commands;
 mod file_decorations;
 mod file_icons;
 mod files;
+pub(crate) mod finder;
 mod folding;
 mod fonts;
 pub(crate) mod frame;
@@ -1793,6 +1794,24 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("editor.action.fontZoomOut", "Decrease Editor Font Size", ""),
     ("editor.action.fontZoomReset", "Reset Editor Font Size", ""),
     (typing::OVERTYPE, "View: Toggle Overtype/Insert Mode", ""),
+    (finder::FIND, "Find", ""),
+    (finder::REPLACE, "Replace", ""),
+    (finder::WITH_ARGS, "Find with Arguments", ""),
+    (finder::WITH_SELECTION, "Find with Selection", ""),
+    (finder::NEXT, "Find Next", ""),
+    (finder::PREVIOUS, "Find Previous", ""),
+    (finder::GO_TO, "Go to Match…", ""),
+    (finder::NEXT_SELECTION, "Find Next Selection", ""),
+    (finder::PREVIOUS_SELECTION, "Find Previous Selection", ""),
+    (finder::CLOSE, "Close Find Widget", ""),
+    (finder::CASE, "Toggle Find Case Sensitive", ""),
+    (finder::WORD, "Toggle Find Whole Word", ""),
+    (finder::REGEX, "Toggle Find Regex", ""),
+    (finder::SCOPE, "Toggle Find in Selection", ""),
+    (finder::KEEP_CASE, "Toggle Preserve Case", ""),
+    (finder::REPLACE_ONE, "Replace Match", ""),
+    (finder::REPLACE_ALL, "Replace All Matches", ""),
+    (finder::SELECT_ALL, "Select All Matches", ""),
     (
         tab_focus::TOGGLE,
         "Toggle Tab Key Moves Focus",
@@ -2919,6 +2938,7 @@ pub struct Workbench {
     closed_editors: reopen::History,
     navigation: navigation::Navigation,
     tab_focus: tab_focus::TabFocus,
+    finders: finder::Finders,
     frame: frame::Frame,
     menu_bar: view::menu_bar::MenuBar,
     sidebar: Sidebar,
@@ -3123,6 +3143,7 @@ impl Workbench {
             closed_editors: Default::default(),
             navigation: Default::default(),
             tab_focus: Default::default(),
+            finders: finder::Finders::new(cx),
             frame: Default::default(),
             menu_bar: view::menu_bar::MenuBar::new(cx),
             sidebar: Sidebar::Explorer,
@@ -3444,6 +3465,11 @@ impl Workbench {
             }
             id if multi_cursor::is_command(id) => {
                 self.multi_cursor(id, window, cx);
+            }
+            id if finder::handles(id) => {
+                if !self.find_in_editor(id, &Value::Null, window, cx) {
+                    cx.propagate();
+                }
             }
             id if editor_commands::handles(id) => {
                 self.editor_command(id, &Value::Null, false, window, cx);

@@ -80,7 +80,7 @@ impl Workbench {
         let typed = text.strip_prefix('>').unwrap_or(text);
         let mut entries = vec![];
         for (index, (id, title, key)) in COMMANDS.iter().enumerate() {
-            if let Some(title) = self.palette_title(id, title) {
+            if let Some(title) = self.palette_title(id, title, cx) {
                 let keys = self.palette_shortcut(id, key, cx);
                 entries.push(Entry {
                     index,
@@ -133,7 +133,7 @@ impl Workbench {
     }
 
     /// The name in the palette, or nothing while the command makes no sense.
-    fn palette_title(&self, id: &str, title: &'static str) -> Option<&'static str> {
+    fn palette_title(&self, id: &str, title: &'static str, cx: &gpui::App) -> Option<&'static str> {
         let tab = self.tabs.get(self.active);
         let diff = matches!(tab, Some(Tab::Diff(..)));
         let hidden = (search_editor::in_editor(id) && !matches!(tab, Some(Tab::Search(_))))
@@ -145,6 +145,8 @@ impl Workbench {
             || (find_view::handles(id) && !self.search_available(id))
             || file_commands::hidden(id)
             || tree_find::handles(id)
+            || finder::is_local(id)
+            || (id == finder::GO_TO && self.active_finder(cx).is_none())
             || id.starts_with("workbench.statusBar.")
             || keys::list_only(id)
             || completions::keys::list_only(id)

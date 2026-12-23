@@ -48,6 +48,8 @@ impl Session {
 // handles and comment bodies so content updates don't invalidate text layout.
 #[derive(Default, PartialEq, Eq)]
 struct EditorSpacers {
+    /// Rows at the very top, which the find widget lies over.
+    top: usize,
     above: Option<Rc<[usize]>>,
     /// How many rows a lens needs.
     height: usize,
@@ -58,12 +60,16 @@ impl EditorSpacers {
     fn in_lines(&self, lines: Range<usize>) -> Vec<Spacer> {
         // Supply buffer lines. GPUI projects them before the first or after the
         // last soft wrap, skipping folded lines until they become visible again.
-        self.above
-            .as_deref()
-            .unwrap_or_default()
+        let above = self.above.as_deref().unwrap_or_default();
+        // Only one of them can be above a line.
+        let first = usize::from(above.contains(&0)) * self.height;
+        let top = (lines.contains(&0) && self.top > 0).then(|| Spacer::above(0, self.top + first));
+        let is_free = |line: usize| line > 0 || self.top == 0;
+        above
             .iter()
-            .filter(|&line| lines.contains(line))
+            .filter(|&&line| lines.contains(&line) && is_free(line))
             .map(|&line| Spacer::above(line, self.height))
+            .chain(top)
             .chain(
                 self.below
                     .iter()
@@ -78,6 +84,15 @@ impl SpacerProvider for EditorSpacers {
     fn spacers(&self, lines: Range<usize>, _: &App) -> Vec<Spacer> {
         self.in_lines(lines)
     }
+}
+
+/// Free rows above the first line of an editor that has no lenses.
+pub(super) fn rows_on_top(top: usize) -> Option<Rc<dyn SpacerProvider>> {
+    let spacers = EditorSpacers {
+        top,
+        ..Default::default()
+    };
+    (top > 0).then(|| Rc::new(spacers) as _)
 }
 
 #[cfg(feature = "smoke")]
@@ -205,17 +220,21 @@ impl Workbench {
             let above = session.and_then(|s| s.lines.clone());
             let height = session.map_or(1, |s| self.lens_height(Some(&s.path), &s.language, cx));
             let below = self.editor_gaps(editor, cx);
-            if above.is_none() && below.is_empty() {
+            let finder = finder::of(editor.entity_id(), cx);
+            let top = finder.map_or(0, |finder| finder.read(cx).rows_above(cx));
+            if top == 0 && above.is_none() && below.is_empty() {
                 continue;
             }
             let layout = EditorSpacers {
+                top,
                 above,
                 height,
                 below,
             };
             let provider = match previous.remove(editor) {
                 Some(old) if *old == layout => old,
-                _ => {
+                old => {
+                    finder::make_room(editor, old.map_or(0, |old| old.top), top, cx);
                     let provider = Rc::new(layout);
                     editor.update(cx, |state, cx| {
                         state.set_spacer_provider(Some(provider.clone()), cx);
@@ -226,7 +245,8 @@ impl Workbench {
             self.lenses.spacers.insert(editor.clone(), provider);
         }
         // Editors hidden by a tab/group switch or left without any rows.
-        for editor in previous.into_keys() {
+        for (editor, old) in previous {
+            finder::make_room(&editor, old.top, 0, cx);
             editor.update(cx, |state, cx| state.set_spacer_provider(None, cx));
         }
     }
@@ -395,6 +415,7 @@ mod tests {
     #[test]
     fn lenses_and_comment_blocks_can_share_a_line_and_refresh_independently() {
         let mut layout = EditorSpacers {
+            top: 0,
             above: Some(Rc::from([1, 2, 3])),
             height: 1,
             below: vec![(0, 4), (1, 6), (2, 0), (3, 2)],
@@ -414,5 +435,13 @@ mod tests {
         layout.height = 2;
         assert_eq!(layout.in_lines(0..2), [Spacer::above(1, 2)]);
         assert!(layout.in_lines(0..1).is_empty());
+        // The find widget needs rows above the first line.
+        layout.top = 3;
+        assert_eq!(layout.in_lines(0..1), [Spacer::above(0, 3)]);
+        layout.above = Some(Rc::from([0, 1]));
+        assert_eq!(
+            layout.in_lines(0..2),
+            [Spacer::above(1, 2), Spacer::above(0, 5)]
+        );
     }
 }

@@ -2,6 +2,7 @@
 //! They rely on lookaround, which the regex crate leaves out by design. This
 //! matcher backtracks on its own stack and gives up after a fixed number of
 //! steps, so neither a long line nor a costly pattern can stall typing.
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::LazyLock;
@@ -470,8 +471,26 @@ enum Op {
         ahead: bool,
         not: bool,
         end: usize,
+        most: Option<usize>,
     },
     Match,
+}
+
+/// The most characters that a part of a pattern can take, if there is a limit.
+fn longest(node: &Node) -> Option<usize> {
+    match node {
+        Node::Unit(_) | Node::Any | Node::Set(_) => Some(1),
+        Node::Empty | Node::Start | Node::End | Node::Word(_) | Node::Look { .. } => Some(0),
+        Node::Back(_) | Node::Named(_) => None,
+        Node::Group(_, body) => longest(body),
+        Node::Cat(parts) => {
+            (parts.iter()).try_fold(0_usize, |sum, part| sum.checked_add(longest(part)?))
+        }
+        Node::Alt(parts) => {
+            (parts.iter()).try_fold(0, |most: usize, part| Some(most.max(longest(part)?)))
+        }
+        Node::Repeat { body, max, .. } => longest(body)?.checked_mul((*max)?),
+    }
 }
 
 struct Compiler {
@@ -540,6 +559,7 @@ impl Compiler {
                     ahead: *ahead,
                     not: *not,
                     end: self.code.len(),
+                    most: longest(body),
                 };
             }
             Node::Repeat {
@@ -681,6 +701,17 @@ impl Pattern {
             run.groups.fill(UNSET);
             Some(at..self.run(run, 0, at, None)?)
         })
+    }
+
+    /// Read a text for `Matches::at`. The pattern needs the flag `u`.
+    pub fn matches(&self, text: &str) -> Matches<'_> {
+        let ends = std::iter::once(text.len());
+        Matches {
+            pattern: self,
+            units: units(text, self.flags | UNICODE),
+            starts: (text.char_indices().map(|(at, _)| at).chain(ends)).collect(),
+            gave_up: Cell::new(false),
+        }
     }
 
     /// Every word of a line, in UTF-16 units.
@@ -851,12 +882,17 @@ impl Pattern {
                     stay(true)
                 }
                 Op::Progress(slot) => stay(run.loops[*slot] != at),
-                Op::Look { ahead, not, end } => {
+                Op::Look {
+                    ahead,
+                    not,
+                    end,
+                    most,
+                } => {
                     let groups = run.groups.clone();
                     let found = if *ahead {
                         self.run(run, pc + 1, at, None).is_some()
                     } else {
-                        (0..=at)
+                        (at.saturating_sub(most.unwrap_or(at))..=at)
                             .rev()
                             .any(|from| self.run(run, pc + 1, from, Some(at)).is_some())
                     };
@@ -887,6 +923,38 @@ impl Pattern {
                 },
             };
         }
+    }
+}
+
+/// A text to look for matches and their groups in.
+pub struct Matches<'a> {
+    pattern: &'a Pattern,
+    units: Vec<u32>,
+    starts: Vec<usize>,
+    gave_up: Cell<bool>,
+}
+
+impl Matches<'_> {
+    /// The first match from a byte on, followed by its groups.
+    pub fn at(&self, from: usize) -> Option<Vec<Option<Range<usize>>>> {
+        let from = self.starts.partition_point(|&start| start < from);
+        let mut run = self.pattern.start(&self.units);
+        // Every place takes a few steps, so a long text needs more of them.
+        run.steps = STEPS.max(self.units.len().saturating_mul(100));
+        let hit = self.pattern.find(&mut run, from);
+        self.gave_up.set(self.gave_up.get() || run.steps == 0);
+        let hit = hit?;
+        let bytes = |range: &Range<usize>| self.starts[range.start]..self.starts[range.end];
+        let groups = run.groups.as_chunks().0.iter().map(|&[start, end]| {
+            let is_set = start != UNSET && end != UNSET;
+            is_set.then(|| bytes(&(start..end)))
+        });
+        Some(std::iter::once(Some(bytes(&hit))).chain(groups).collect())
+    }
+
+    /// Whether the pattern took too many steps, so that matches can be missing.
+    pub fn gave_up(&self) -> bool {
+        self.gave_up.get()
     }
 }
 

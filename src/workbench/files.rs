@@ -396,6 +396,7 @@ impl Workbench {
                 .language(document::highlighter(lang))
                 .indent_guides(false)
                 .auto_close(false)
+                .searchable(false)
                 .soft_wrap(self.wrap)
                 .tab_size(indent.editor())
                 .default_value(text.clone())

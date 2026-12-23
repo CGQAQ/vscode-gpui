@@ -435,6 +435,11 @@ export async function setup(workspace, roots, report) {
     selectionHighlight: true, selectionHighlightMaxLength: 200, selectionHighlightMultiline: false,
     selectedTextMatchMode: 'findOptions', 'smartSelect.selectLeadingAndTrailingWhitespace': true, 'smartSelect.selectSubwords': true,
   };
+  const finding = {
+    'find.seedSearchStringFromSelection': 'always', 'find.findOnType': true, 'find.cursorMoveOnType': true,
+    'find.autoFindInSelection': 'never', 'find.loop': true, 'find.closeOnResult': false, 'find.addExtraSpaceOnTop': true,
+    'find.globalFindClipboard': false, 'find.history': 'workspace', 'find.replaceHistory': 'workspace',
+  };
   const copying = {
     emptySelectionClipboard: true, multiCursorPaste: 'spread', autoIndentOnPaste: false, autoIndentOnPasteWithinString: true,
     formatOnPaste: false,
@@ -448,7 +453,7 @@ export async function setup(workspace, roots, report) {
     'experimental.showMoves': false, 'experimental.showEmptyDecorations': true,
   };
   for (const [key, value] of Object.entries(comparing)) defaults['diffEditor.' + key] = value;
-  for (const [key, value] of Object.entries({ ...scrolling, ...lines, ...selecting, ...copying })) defaults['editor.' + key] = value;
+  for (const [key, value] of Object.entries({ ...scrolling, ...lines, ...selecting, ...finding, ...copying })) defaults['editor.' + key] = value;
   for (const group of ['workbench.list.', 'terminal.integrated.']) {
     Object.assign(defaults, {
       [group + 'mouseWheelScrollSensitivity']: 1, [group + 'fastScrollSensitivity']: 5, [group + 'smoothScrolling']: false,

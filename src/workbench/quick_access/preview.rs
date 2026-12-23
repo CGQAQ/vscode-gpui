@@ -75,6 +75,10 @@ impl Workbench {
                 Row::Line(at) => Some(Target::Here(*at, *at)),
                 _ => None,
             },
+            Some(Picker::Match(_)) => {
+                let (start, end) = self.match_place(choice.index, cx)?;
+                Some(Target::Here(start, end))
+            }
             Some(Picker::Text) => match self.quick.rows.get(choice.index)? {
                 Row::Hit(hit) => Some(Target::File(hit.clone())),
                 _ => None,

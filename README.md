@@ -596,6 +596,10 @@ Press **⌘P** on macOS or **Ctrl+P** on Windows for Quick Open. Files that you 
 - [Search text](docs/quick-open.md#search-text) while the editor shows each match.
 - [Go to a line, character or symbol](docs/quick-open.md#go-to-a-line-character-or-symbol).
 
+## Find and replace in a file
+
+Press **⌘F** on macOS or **Ctrl+F** on Windows to find, and **⌥⌘F** or **Ctrl+H** to replace. The find box counts the matches and has buttons for case, whole words, regular expressions and the selected text. The [guide to the find box](docs/find.md) lists the keys and settings.
+
 ## Search and replace across files
 
 Press **⇧⌘F** to find or **⇧⌘H** to replace on macOS, and **Ctrl+Shift+F** or **Ctrl+Shift+H** on Windows. Searches include unsaved text in open editors.

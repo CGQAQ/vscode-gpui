@@ -52,7 +52,7 @@ When you select text, the editor marks other places that contain it. The scroll 
 | `editor.selectionHighlight` | `true` | Marks these places |
 | `editor.selectionHighlightMaxLength` | `200` | Ignores longer selections. `0` has no limit. |
 | `editor.selectionHighlightMultiline` | `false` | Also marks text with more than one line |
-| `editor.selectedTextMatchMode` | `findOptions` | Compares text like the find box does. `caseSensitive` and `caseInsensitive` do not depend on it. |
+| `editor.selectedTextMatchMode` | `findOptions` | Compares text like the [find box](find.md) does. `caseSensitive` and `caseInsensitive` do not depend on it. |
 
 The last setting also applies to Ctrl+D and the other commands that add occurrences.
 

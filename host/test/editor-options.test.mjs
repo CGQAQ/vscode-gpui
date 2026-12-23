@@ -228,6 +228,34 @@ test('comparisons have the settings and commands of VS Code', async t => {
   await h.stop();
 });
 
+test('settings for finding in an editor have the defaults of VS Code', async t => {
+  const expected = {
+    'find.seedSearchStringFromSelection': 'always', 'find.findOnType': true, 'find.cursorMoveOnType': true,
+    'find.autoFindInSelection': 'never', 'find.loop': true, 'find.closeOnResult': false, 'find.addExtraSpaceOnTop': true,
+    'find.globalFindClipboard': false, 'find.history': 'workspace', 'find.replaceHistory': 'workspace',
+  };
+  const p = project(t);
+  mkdirSync(join(p.root, '.vscode'));
+  writeFileSync(join(p.root, '.vscode', 'settings.json'), JSON.stringify({
+    '[plaintext]': { 'editor.find.loop': false, 'editor.find.autoFindInSelection': 'multiline' },
+  }));
+  writeFileSync(join(p.dir, 'names.json'), JSON.stringify(Object.keys(expected)));
+  const h = await run(t, p, async context => {
+    const names = require(context.asAbsolutePath('names.json'));
+    const config = v.workspace.getConfiguration('editor');
+    const defaults = Object.fromEntries(names.map(name => [name, config.inspect(name).defaultValue]));
+    const plain = v.workspace.getConfiguration('editor', { languageId: 'plaintext' });
+    const own = names.filter(name => plain.get(name) !== defaults[name]);
+    await v.window.showInformationMessage(JSON.stringify({ defaults, own }));
+    await v.commands.executeCommand('editor.actions.findWithArgs', { searchString: 'a.c', isRegex: true });
+  });
+  assert.deepEqual(await h.message(), { defaults: expected, own: ['find.autoFindInSelection', 'find.loop'] });
+  const { id, arg, requestId } = await h.next('nativeCommand');
+  assert.deepEqual({ id, arg }, { id: 'editor.actions.findWithArgs', arg: { searchString: 'a.c', isRegex: true } });
+  h.result({ requestId });
+  await h.stop();
+});
+
 test('selection and mouse settings have the defaults of VS Code and two native commands', async t => {
   const expected = {
     multiCursorModifier: 'alt', multiCursorLimit: 10000, columnSelection: false, dragAndDrop: true,

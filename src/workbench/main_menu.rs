@@ -113,6 +113,7 @@ fn edit() -> Menu {
         MenuItem::action("Paste", input::Paste),
         line(),
         MenuItem::action("Find", input::Search),
+        item("Replace", finder::REPLACE),
         line(),
         item("Find in Files", "search"),
         item("Replace in Files", "search.replace"),

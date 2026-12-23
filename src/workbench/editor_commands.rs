@@ -15,7 +15,7 @@ use std::ops::Range;
 use words::Deletion;
 
 pub(super) use document::Ranges;
-const LIMIT: usize = 16 * 1024 * 1024;
+pub(super) const LIMIT: usize = 16 * 1024 * 1024;
 const SET_ANCHOR: &str = "editor.action.setSelectionAnchor";
 const GO_TO_ANCHOR: &str = "editor.action.goToSelectionAnchor";
 const SELECT_ANCHOR: &str = "editor.action.selectFromAnchorToCursor";
@@ -313,6 +313,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> bool {
         if self.suggest_command(id, args, w, cx)
+            || self.find_in_editor(id, args, w, cx)
             || self.hover_command(id, args, w, cx)
             || self.code_action(id, args, cx)
         {

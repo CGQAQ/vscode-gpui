@@ -270,6 +270,8 @@ export const probes = [
     'Verified live Markdown preview, title actions, editor groups, lock, source reveal and webview scroll state.'],
   ['languages', 'RENAME_SUGGESTIONS', 'smoke.rs',
     'Verified automatic and manual rename suggestions, typed names, Escape, navigation and mouse acceptance.'],
+  ['editor', 'FIND', 'smoke/find.rs',
+    'Verified the find box of an editor: options, regular expressions, replacing, find in selection, history, settings, extensions, other files and a separate window.'],
   ['editor', 'SELECTING', 'smoke/selecting.rs',
     'Verified how selections, repeated text and found text look, dragging text, line numbers, double and middle clicks, column selection, cursor keys and limits.'],
   ['editor', 'COMPOSING', 'smoke/composing.rs',
