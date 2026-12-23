@@ -160,7 +160,7 @@ impl Current {
     }
 }
 
-fn is_focused(editor: &EditorState, w: &Window, cx: &App) -> bool {
+pub(super) fn is_focused(editor: &EditorState, w: &Window, cx: &App) -> bool {
     // Desktop checks run behind the user's own windows.
     editor.focus_handle(cx).is_focused(w) && (w.is_window_active() || services::smoke_test())
 }

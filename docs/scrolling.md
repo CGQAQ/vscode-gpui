@@ -51,4 +51,4 @@ All `editor` settings can differ by language.
 - Moving the cursor out of view scrolls at once, also with `editor.smoothScrolling`.
 - Notebook cells and comparisons do not use the settings for space and scroll bars. Over them, the wheel follows the settings for lists.
 - Web pages that extensions show scroll by themselves.
-- `editor.scrollBeyondLastColumn` and `editor.scrollOnMiddleClick` have no effect.
+- `editor.scrollBeyondLastColumn` has no effect.

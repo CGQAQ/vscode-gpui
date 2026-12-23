@@ -137,6 +137,21 @@ impl Workbench {
             } else {
                 format!("Tab Size: {}", tab.tab_size)
             };
+            let columns = self.tabs.get(self.active).and_then(Tab::editor);
+            if columns.is_some_and(|editor| self.selects_columns(editor)) {
+                right.push((
+                    100.8,
+                    div()
+                        .id("column-selection-mode")
+                        .child("Column Selection")
+                        .cursor_pointer()
+                        .tooltip(|w, cx| Tooltip::new("Disable Column Selection Mode").build(w, cx))
+                        .on_click(cx.listener(|app, _, w, cx| {
+                            app.command(&Cmd(selecting::COLUMNS), w, cx);
+                        }))
+                        .into_any_element(),
+                ));
+            }
             // Editor indicators occupy the same priority range as in Code - OSS.
             if let Some(pos) = position {
                 right.push((

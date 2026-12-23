@@ -3,9 +3,9 @@
 use super::*;
 use gpui_kit::component::input::RopeExt;
 use std::ops::Range;
+use view::selection_layer::Needle;
 
 type Ranges = Vec<(Range<usize>, bool)>;
-const LIMIT: usize = 10_000;
 const NEXT: &str = "editor.action.addSelectionToNextFindMatch";
 const PREVIOUS: &str = "editor.action.addSelectionToPreviousFindMatch";
 const ALL: &str = "editor.action.selectHighlights";
@@ -75,9 +75,28 @@ pub(super) fn word(text: &str, at: usize) -> Range<usize> {
     start..end
 }
 
+/// How commands compare text with the selected one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Rule {
+    case: bool,
+    /// The first cursor had no selection, so only whole words count.
+    whole: bool,
+    most: usize,
+}
+
+fn same_text(text: &str, selections: &Ranges, case: bool) -> bool {
+    let read = |range: &Range<usize>| &text[range.clone()];
+    let first = read(&selections[0].0);
+    let lower = (!case).then(|| first.to_lowercase());
+    selections.iter().all(|(range, _)| match &lower {
+        Some(first) => read(range).to_lowercase() == *first,
+        None => read(range) == first,
+    })
+}
+
 // Only occurrence commands create new matches. A plain extension selection
 // request carries exact ranges and never goes through search.
-fn occurrences(text: &str, mut selections: Ranges, cmd: &str) -> Ranges {
+fn occurrences(text: &str, mut selections: Ranges, cmd: &str, rule: Rule) -> Ranges {
     let (first, reversed) = selections[0].clone();
     let needle = if first.is_empty() {
         word(text, first.start)
@@ -93,56 +112,49 @@ fn occurrences(text: &str, mut selections: Ranges, cmd: &str) -> Ranges {
             return selections;
         }
     }
-    let target = &text[needle.clone()];
+    let target = Needle {
+        text: text[needle.clone()].to_owned(),
+        case: rule.case,
+        whole: rule.whole,
+    };
     if cmd == ALL {
-        let mut matches = vec![(needle.clone(), reversed)];
-        for (i, _) in text.match_indices(target) {
-            if matches.len() > LIMIT {
-                break;
-            }
-            let range = i..i + target.len();
-            if range.end <= needle.start || range.start >= needle.end {
-                matches.push((range, false));
-            }
-        }
-        return matches;
+        let others = target
+            .find(text, 0..text.len())
+            .filter(|hit| hit.end <= needle.start || hit.start >= needle.end)
+            .map(|hit| (hit, false));
+        return std::iter::once((needle.clone(), reversed))
+            .chain(others.take(rule.most))
+            .collect();
     }
     let mut occupied = selections.iter().map(|(r, _)| r).collect::<Vec<_>>();
     occupied.sort_by_key(|r| r.start);
-    let free = |at: usize| {
-        let i = occupied.partition_point(|r| r.end <= at);
-        occupied.get(i).is_none_or(|r| r.start >= at + target.len())
+    let free = |hit: &Range<usize>| {
+        let i = occupied.partition_point(|r| r.end <= hit.start);
+        occupied.get(i).is_none_or(|r| r.start >= hit.end)
     };
+    let before = target.find(text, 0..needle.start);
+    let after = target.find(text, needle.end..text.len());
     let next = if cmd == PREVIOUS {
-        text[..needle.start]
-            .rmatch_indices(target)
-            .map(|(i, _)| i)
-            .chain(
-                text[needle.end..]
-                    .rmatch_indices(target)
-                    .map(|(i, _)| i + needle.end),
-            )
-            .find(|&i| free(i))
+        let (before, after) = (before.collect::<Vec<_>>(), after.collect::<Vec<_>>());
+        let hits = before.into_iter().rev().chain(after.into_iter().rev());
+        hits.into_iter().find(free)
     } else {
-        text[needle.end..]
-            .match_indices(target)
-            .map(|(i, _)| i + needle.end)
-            .chain(text[..needle.start].match_indices(target).map(|(i, _)| i))
-            .find(|&i| free(i))
+        after.chain(before).find(free)
     };
-    if let Some(i) = next {
-        selections.insert(0, (i..i + target.len(), reversed));
+    if let Some(hit) = next {
+        selections.insert(0, (hit, reversed));
     }
     selections
 }
 
 /// Search again from the active selection and give up that selection.
-fn move_match(text: &str, selections: Ranges, cmd: &str) -> Ranges {
+fn move_match(text: &str, selections: Ranges, cmd: &str, rule: Rule) -> Ranges {
     let count = selections.len();
     let mut next = occurrences(
         text,
         selections,
         if cmd == MOVE_NEXT { NEXT } else { PREVIOUS },
+        rule,
     );
     if next.len() > count {
         next.remove(1);
@@ -161,13 +173,18 @@ fn focus(mut selections: Ranges, next: bool) -> Ranges {
     selections
 }
 
-fn update(state: &EditorState, text: &str, cmd: &str) -> Ranges {
+fn update(state: &EditorState, text: &str, cmd: &str, rule: Rule) -> Ranges {
     let mut selections = state.selections();
     let rope = state.text();
     match cmd {
         SINGLE => selections.truncate(1),
-        CHANGE_ALL => return occurrences(text, selections, ALL),
-        MOVE_NEXT | MOVE_PREVIOUS => return move_match(text, selections, cmd),
+        CHANGE_ALL => return occurrences(text, selections, ALL, rule),
+        MOVE_NEXT | MOVE_PREVIOUS => return move_match(text, selections, cmd, rule),
+        NEXT | PREVIOUS if !rule.whole && !same_text(text, &selections, rule.case) => {
+            for (range, reversed) in selections.iter_mut().filter(|(r, _)| r.is_empty()) {
+                (*range, *reversed) = (word(text, range.start), false);
+            }
+        }
         FOCUS_NEXT | FOCUS_PREVIOUS => return focus(selections, cmd == FOCUS_NEXT),
         TOP | BOTTOM => {
             // Repeat the active selection's columns on every line to the edge.
@@ -181,10 +198,11 @@ fn update(state: &EditorState, text: &str, cmd: &str) -> Ranges {
                 (a.min(b)..a.max(b), a > b)
             };
             return if cmd == TOP {
-                (0..=start.line).rev().take(LIMIT + 1).map(line).collect()
+                let lines = (0..=start.line).rev();
+                lines.take(rule.most + 1).map(line).collect()
             } else {
                 (start.line..rope.lines_len())
-                    .take(LIMIT + 1)
+                    .take(rule.most + 1)
                     .map(line)
                     .collect()
             };
@@ -216,7 +234,7 @@ fn update(state: &EditorState, text: &str, cmd: &str) -> Ranges {
                     last.row
                 };
                 for line in start..=end {
-                    if result.len() > LIMIT {
+                    if result.len() > rule.most {
                         return result;
                     }
                     let i = rope.line_end_offset(line);
@@ -225,7 +243,7 @@ fn update(state: &EditorState, text: &str, cmd: &str) -> Ranges {
             }
             return result;
         }
-        _ => return occurrences(text, selections, cmd),
+        _ => return occurrences(text, selections, cmd, rule),
     }
     selections
 }
@@ -237,22 +255,40 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let (editor, text) = match self.tabs.get(self.active) {
-            Some(Tab::Doc(doc)) => (&doc.editor, &doc.text),
-            Some(Tab::Virtual(doc)) => (&doc.editor, &doc.text),
+        let (editor, text, path, language) = match self.tabs.get(self.active) {
+            Some(Tab::Doc(doc)) => (&doc.editor, &doc.text, doc.path.as_deref(), doc.language()),
+            Some(Tab::Virtual(doc)) => (&doc.editor, &doc.text, None, doc.language.as_str()),
             _ => return false,
         };
         let state = editor.read(cx);
         if !is_command(cmd) || state.is_composing() || state.value() != *text {
             return false;
         }
-        let selections = update(state, text, cmd);
-        if selections.len() > LIMIT {
-            self.message("info", "The selection would exceed 10,000 cursors.", cx);
-            return false;
-        }
+        let old = state.selections();
+        let finds = matches!(
+            cmd,
+            NEXT | PREVIOUS | ALL | MOVE_NEXT | MOVE_PREVIOUS | CHANGE_ALL
+        );
+        let whole = finds
+            && (old.len() == 1 && old[0].0.is_empty()
+                || self.echoes.has_words(editor.entity_id(), &old));
+        let case = self.settings.matches_case(path, language);
+        let rule = Rule {
+            case: whole || case.unwrap_or(!state.search_session().case_insensitive),
+            whole,
+            most: self.settings.most_cursors(path, language),
+        };
+        let mut selections = update(state, text, cmd, rule);
+        let is_limited = selections.len() > rule.most;
+        selections.truncate(rule.most);
+        let editor = editor.clone();
         editor.update(cx, |state, cx| state.set_selections(selections, cx));
+        let words = whole.then(|| editor.read(cx).selections());
+        self.echoes.keep_words(editor.entity_id(), words);
         window.focus(&editor.focus_handle(cx), cx);
+        if is_limited {
+            self.message("info", selecting::limited(rule.most), cx);
+        }
         // A command invoked by an extension may inspect its new selections
         // as soon as the native reply arrives. Publish the changes first.
         match &mut self.tabs[self.active] {
@@ -274,6 +310,41 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const EXACT: Rule = Rule {
+        case: true,
+        whole: false,
+        most: 100,
+    };
+
+    fn occurrences(text: &str, selections: Ranges, cmd: &str) -> Ranges {
+        super::occurrences(text, selections, cmd, EXACT)
+    }
+
+    fn move_match(text: &str, selections: Ranges, cmd: &str) -> Ranges {
+        super::move_match(text, selections, cmd, EXACT)
+    }
+
+    #[test]
+    fn occurrences_follow_the_rule_for_case_and_words() {
+        let text = "old Old bold old";
+        let find = |cmd, case, whole, most| {
+            let rule = Rule { case, whole, most };
+            let found = super::occurrences(text, vec![(0..3, false)], cmd, rule);
+            let starts = found.into_iter().map(|(range, _)| range.start);
+            starts.collect::<Vec<_>>()
+        };
+        assert_eq!(find(ALL, true, false, 100), [0, 9, 13]);
+        assert_eq!(find(ALL, false, false, 100), [0, 4, 9, 13]);
+        assert_eq!(find(ALL, true, true, 100), [0, 13]);
+        // One more than the limit tells that there were too many.
+        assert_eq!(find(ALL, false, false, 2), [0, 4, 9]);
+        assert_eq!(find(NEXT, false, false, 100), [4, 0]);
+        assert_eq!(find(NEXT, true, true, 100), [13, 0]);
+        assert_eq!(find(PREVIOUS, true, false, 100), [13, 0]);
+        assert!(same_text(text, &vec![(0..3, false), (4..7, false)], false));
+        assert!(!same_text(text, &vec![(0..3, false), (4..7, false)], true));
+    }
 
     #[test]
     fn selection_wrap_preserves_primary_direction_and_skips_duplicates() {

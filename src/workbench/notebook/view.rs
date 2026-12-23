@@ -1,5 +1,5 @@
 use super::*;
-use crate::workbench::view::{cursor_layer, lines, notebook_button};
+use crate::workbench::view::{cursor_layer, lines, notebook_button, pointer, selection_layer};
 use gpui::{Div, Stateful, div, px, rgb};
 use gpui_kit::component::input::{Editor, Enter, RopeExt};
 use preview::Output;
@@ -252,6 +252,11 @@ impl Notebook {
                 let look = app.settings.lines(path, &cell.language, false).in_cell();
                 let cursor = app.cursor_shape(path, &cell.language, None);
                 let letters = app.letters(path, &cell.language, cx);
+                let mouse = app.settings.mouse(path, &cell.language);
+                let text = pointer::Text {
+                    brackets: app.brackets.of(cell.editor.entity_id()).cloned(),
+                    has_link: std::rc::Rc::new(|_, _| false),
+                };
                 div()
                     .id(("cell", cell.handle))
                     .mb(px(14.))
@@ -269,10 +274,17 @@ impl Notebook {
                             .overflow_hidden()
                             .p(px(6.))
                             .child(
-                                div()
+                                pointer::keys(&app.pointer, &cell.editor, div())
                                     .relative()
                                     .size_full()
                                     .child(lines::under(&cell.editor, look, !cursor.is_native()))
+                                    .child(selection_layer::layer(
+                                        &cell.editor,
+                                        letters.clone(),
+                                        app.settings.selection_style(path, &cell.language),
+                                        &app.echoes,
+                                    ))
+                                    .child(pointer::before(&app.pointer, &cell.editor, mouse))
                                     .child(
                                         Editor::new(&cell.editor)
                                             .appearance(false)
@@ -283,6 +295,7 @@ impl Notebook {
                                             .line_height(px(metrics.height))
                                             .text_color(rgb(colors.text)),
                                     )
+                                    .child(pointer::after(&app.pointer, &cell.editor, mouse, text))
                                     .children(cursor_layer::layer(
                                         &cell.editor,
                                         cursor,

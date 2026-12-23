@@ -91,7 +91,19 @@ impl Workbench {
         let cursor = self.cursor_shape(path, language, chosen);
         let space = self.settings.space(path, language);
         let typed = state.clone();
-        let content = div()
+        let mouse = self.settings.mouse(path, language);
+        let text = pointer::Text {
+            brackets: self.brackets.of(target).cloned(),
+            has_link: {
+                let owner = cx.weak_entity();
+                std::rc::Rc::new(move |at, cx| {
+                    owner
+                        .upgrade()
+                        .is_some_and(|app| app.read(cx).has_link(target, at))
+                })
+            },
+        };
+        let content = pointer::keys(&self.pointer, state, div())
             .capture_action(cx.listener(move |app, action: &input::Enter, window, cx| {
                 if action.secondary
                     || !app.extension_enter(&typed, window, cx)
@@ -120,6 +132,13 @@ impl Workbench {
             .size_full()
             .when(review.is_some(), |s| s.pl(px(comment_gutter::WIDTH)))
             .child(lines::under(state, lines, !cursor.is_native()))
+            .child(selection_layer::layer(
+                state,
+                letters.clone(),
+                self.settings.selection_style(path, language),
+                &self.echoes,
+            ))
+            .child(pointer::before(&self.pointer, state, mouse))
             .child(
                 div()
                     .relative()
@@ -133,6 +152,7 @@ impl Workbench {
                     ))
                     .child(editor),
             )
+            .child(pointer::after(&self.pointer, state, mouse, text))
             .child(self.motion.area(self.settings.editor_wheel(path, language)))
             .child(lines::over(state, lines, letters.clone()))
             .children(self.typing_layer(state, cx))

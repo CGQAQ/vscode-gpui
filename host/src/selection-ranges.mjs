@@ -4,9 +4,9 @@ import { URI } from 'vs/base/common/uri.js';
 import { Range } from 'vs/editor/common/core/range.js';
 import { DEFAULT_WORD_REGEXP, getWordAtText } from 'vs/editor/common/core/wordHelper.js';
 import { WordSelectionRangeProvider } from 'vs/editor/contrib/smartSelect/browser/wordSelections.js';
+import { documentSettings } from './settings.mjs';
 import { EditPositions } from './text-edits.mjs';
 
-const words = new WordSelectionRangeProvider();
 const nativeLimit = 256;
 
 // The pinned word provider handles camelCase, underscores and whitespace.
@@ -35,7 +35,7 @@ function wordModel(text) {
 
 // Sort inner ranges first as in Code OSS smartSelect.ts. Two providers
 // can overlap without either being a valid parent of the other.
-function chain(text, model, pos, candidates) {
+function chain(text, model, pos, candidates, spaces) {
   const ranges = [];
   for (const { range } of candidates) {
     if (!Range.isIRange(range) || !Range.containsPosition(range, pos)) continue;
@@ -58,7 +58,7 @@ function chain(text, model, pos, candidates) {
   for (const range of ranges) {
     if (!range.containsRange(previous)) continue;
     const { startLineNumber: start, endLineNumber: end } = previous;
-    if (start !== range.startLineNumber || end !== range.endLineNumber) {
+    if (spaces && (start !== range.startLineNumber || end !== range.endLineNumber)) {
       const first = model.getLineFirstNonWhitespaceColumn(start);
       const last = model.getLineLastNonWhitespaceColumn(end);
       if (first && last) {
@@ -73,7 +73,7 @@ function chain(text, model, pos, candidates) {
   return result;
 }
 
-export function createSelectionRanges({ ext, docs, active, activate, providers, send }) {
+export function createSelectionRanges({ ext, docs, active, activate, providers, send, configuration }) {
   const registry = new Map();
   let pending;
 
@@ -101,9 +101,13 @@ export function createSelectionRanges({ ext, docs, active, activate, providers, 
     }));
     if (state?.source.token.isCancellationRequested) return [];
     const model = wordModel(text);
-    return words.provideSelectionRanges(model, positions).map((fallback, i) => {
+    // The settings are for the command. The API always gives every range.
+    const settings = state && documentSettings(configuration, doc);
+    const on = key => settings?.getValue('editor.smartSelect.' + key) !== false;
+    const spaces = on('selectLeadingAndTrailingWhitespace');
+    return new WordSelectionRangeProvider(on('selectSubwords')).provideSelectionRanges(model, positions).map((fallback, i) => {
       const ranges = groups.flatMap(group => (state ? group[i]?.slice(0, 2048) : group[i]) ?? []);
-      const nested = chain(text, model, positions[i], fallback.concat(ranges));
+      const nested = chain(text, model, positions[i], fallback.concat(ranges), spaces);
       // An empty file has no larger native selection, but the API still
       // promises a SelectionRange for each requested position.
       if (!state && !nested.length) nested.push(model.getFullModelRange());

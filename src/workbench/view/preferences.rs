@@ -1740,6 +1740,78 @@ const SETTINGS: &[Setting] = &[
         values: &["all", "gutter", "overview", "none"],
     },
     Setting {
+        key: "editor.multiCursorModifier",
+        title: "Editor · Multi Cursor Modifier",
+        help: "The key that adds a cursor with a click. With Ctrl or Cmd, Alt and a click open links and definitions.",
+        values: &["alt", "ctrlCmd"],
+    },
+    Setting {
+        key: "editor.columnSelection",
+        title: "Editor · Column Selection",
+        help: "Select columns with the mouse, and with Shift and the arrow keys.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "editor.dragAndDrop",
+        title: "Editor · Drag and Drop",
+        help: "Move selected text with the mouse. Ctrl, or Option on macOS, copies it.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "editor.doubleClickSelectsBlock",
+        title: "Editor · Double Click Selects Block",
+        help: "A double-click beside a bracket or a quote selects the text inside.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "editor.mouseMiddleClickAction",
+        title: "Editor · Mouse Middle Click Action",
+        help: "What the middle button does. By default it selects columns.",
+        values: &["default", "openLink", "ctrlLeftClick"],
+    },
+    Setting {
+        key: "editor.scrollOnMiddleClick",
+        title: "Editor · Scroll on Middle Click",
+        help: "The middle button scrolls towards the mouse, until the next click.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "editor.roundedSelection",
+        title: "Editor · Rounded Selection",
+        help: "Round the corners of selected text.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "editor.selectionHighlight",
+        title: "Editor · Selection Highlight",
+        help: "Mark other places with the selected text.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "editor.selectionHighlightMultiline",
+        title: "Editor · Selection Highlight Multiline",
+        help: "Mark them also if the selected text has more than one line.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "editor.selectedTextMatchMode",
+        title: "Editor · Selected Text Match Mode",
+        help: "How marks and commands that add occurrences compare text. By default they do the same as the find box.",
+        values: &["findOptions", "caseSensitive", "caseInsensitive"],
+    },
+    Setting {
+        key: "editor.smartSelect.selectLeadingAndTrailingWhitespace",
+        title: "Editor · Smart Select · Leading and Trailing Whitespace",
+        help: "Expand Selection stops at whole lines with and without the space around them.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "editor.smartSelect.selectSubwords",
+        title: "Editor · Smart Select · Subwords",
+        help: "Expand Selection stops at parts of a word, such as foo in fooBar.",
+        values: &["true", "false"],
+    },
+    Setting {
         key: "editor.colorDecorators",
         title: "Editor · Color Decorators",
         help: "Preview color literals in the text editor.",
@@ -1828,6 +1900,7 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
         .chain(fonts::preferences())
         .chain(scrolling::preferences())
         .chain(lines::preferences())
+        .chain(selecting::preferences())
 }
 
 #[test]

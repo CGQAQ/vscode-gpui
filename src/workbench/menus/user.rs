@@ -152,6 +152,8 @@ pub(in crate::workbench) struct Keys {
     scheme: Option<String>,
     readonly: bool,
     selection: bool,
+    columns: bool,
+    swapped: bool,
     multiple: bool,
     anchor: bool,
     dirty: bool,
@@ -216,6 +218,10 @@ impl Keys {
                 }),
             readonly: provider.is_some_and(|doc| !doc.writable) || wb.active_readonly().is_some(),
             selection: state.is_some_and(|s| !s.selected_range().is_empty()),
+            columns: tab
+                .and_then(Tab::editor)
+                .is_some_and(|editor| wb.selects_columns(editor)),
+            swapped: wb.adds_with_secondary(),
             multiple: state.is_some_and(|s| s.selections().len() > 1),
             anchor: tab
                 .and_then(Tab::editor)
@@ -279,6 +285,9 @@ impl Keys {
             "terminalEditorActive" => self.terminal_editor,
             "terminalEditorFocus" => self.focus == 2 && self.terminal_editor_focus,
             "editorHasSelection" => self.selection,
+            "editorColumnSelection" => self.columns,
+            "multiCursorModifier" if self.swapped => return Some("ctrlCmd"),
+            "multiCursorModifier" => return Some("altKey"),
             "editorHasMultipleSelections" => self.multiple,
             "selectionAnchorSet" => self.anchor,
             "editorIsOpen" => self.scheme.is_some() || self.diff,

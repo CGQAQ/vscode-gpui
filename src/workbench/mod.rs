@@ -96,6 +96,7 @@ mod scrolling;
 mod search;
 mod search_editor;
 mod secondary;
+pub(crate) mod selecting;
 mod selection_input;
 mod services;
 mod session;
@@ -1594,6 +1595,8 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "View: Set Render Whitespace to All",
         "",
     ),
+    (selecting::COLUMNS, "Toggle Column Selection Mode", ""),
+    (selecting::MODIFIER, "Toggle Multi-Cursor Modifier", ""),
     ("editor.action.fontZoomIn", "Increase Editor Font Size", ""),
     ("editor.action.fontZoomOut", "Decrease Editor Font Size", ""),
     ("editor.action.fontZoomReset", "Reset Editor Font Size", ""),
@@ -2775,6 +2778,8 @@ pub struct Workbench {
     typing: typing::Typing,
     cursor_blink: view::cursor_layer::Blink,
     cursor_trips: view::cursor_layer::Trips,
+    pointer: view::pointer::Pointer,
+    echoes: view::selection_layer::Echoes,
     /// What a trackpad moved that is not yet a step of zoom.
     wheel_rest: std::rc::Rc<std::cell::Cell<f32>>,
     motion: scrolling::Motion,
@@ -2970,6 +2975,8 @@ impl Workbench {
             typing: Default::default(),
             cursor_blink: Default::default(),
             cursor_trips: Default::default(),
+            pointer: Default::default(),
+            echoes: Default::default(),
             wheel_rest: Default::default(),
             motion: Default::default(),
             line_break: None,
@@ -3206,6 +3213,15 @@ impl Workbench {
             id if browsers::handles(id) => self.browser_command(id, window, cx),
             id if line_commands::is_command(id) => {
                 self.line_command(id, Default::default(), window, cx);
+            }
+            id if selecting::handles(id) => {
+                if let Err(error) = self.selecting_command(id, window, cx) {
+                    self.message(
+                        "error",
+                        format!("Could not change how selections work. {error:#}"),
+                        cx,
+                    );
+                }
             }
             id if multi_cursor::is_command(id) => {
                 self.multi_cursor(id, window, cx);

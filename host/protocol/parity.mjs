@@ -51,8 +51,13 @@ function declared() {
       for (const match of text.matchAll(setting)) add(settings, match[1] ?? match[2]);
     }
     if (name.endsWith('common/config/editorOptions.ts')) {
-      for (const match of text.matchAll(/new Editor\w*(?:Option|Enum\w*)(?:<[^(]*>)?\(\s*EditorOption\.\w+,\s*'(\w+)'/g)) {
-        add(settings, 'editor.' + match[1]);
+      // An option without a description is not a setting. Pages that embed
+      // the editor use it. A group has settings with names of their own.
+      const start = /(new Editor\w*(?:Option|Enum\w*)(?:<[^(]*>)?|super)\(\s*EditorOption\.\w+,\s*'(\w+)'/g;
+      for (const { 1: kind, 2: id, index } of text.matchAll(start)) {
+        const end = kind === 'super' ? /\);\r?\n/ : /\)\),?\r?\n/;
+        const option = text.slice(index).split(end, 1)[0];
+        if (/description:/i.test(option) && !/^\s*'editor\./m.test(option)) add(settings, 'editor.' + id);
       }
     }
   }

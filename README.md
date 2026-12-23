@@ -772,6 +772,10 @@ When you scroll through a long block, the editor keeps the enclosing declaration
 
 An editor frames the current line and shows arrows to fold code when you move the mouse beside the text. The [guide to lines, numbers and cursor](docs/line-display.md) shows how to change both, keep space for line numbers, fold imports when a file opens, animate the cursor, and choose how problems and unused code look.
 
+## Select, move and copy text with the mouse
+
+Drag selected text to move it, click line numbers to select lines, or double-click beside a bracket to select what is inside. The editor marks other places that contain the selected text. The [guide to selections and the mouse](docs/selecting.md) shows how to select columns, add cursors with another key, and choose what the middle mouse button does.
+
 ## Choose how editors scroll
 
 Hold Alt while you turn the mouse wheel to scroll faster. The [scrolling guide](docs/scrolling.md) shows how to change the speed, animate scrolling, keep lines visible around the cursor, and set up scroll bars. Lists and terminals have their own speed.
@@ -1127,7 +1131,7 @@ Language extensions can mark **color values** in the editor with their actual ba
 
 Hold **⌘** on macOS or **Ctrl** on Windows and click an underlined link. Hold **Alt** as well to open its file beside the current editor. You can also place the caret inside a link and choose **Open Link**. Local file URLs support selections such as `#L2,3-L4,5`. Set `"editor.links": false` to hide links. HTTPS links require confirmation before opening in the browser.
 
-Use **⌘D** to add the next occurrence or **⌘⇧L** to select all occurrences. On Windows use **Ctrl** in place of **⌘**. **Alt+Shift+I** adds cursors to selected line ends. The Selection menu also offers Add Previous Occurrence, Add Cursor Above, Add Cursor Below and Remove Secondary Cursors. Occurrence matching is literal and case-sensitive, with a limit of 10,000 cursors.
+Use **⌘D** to add the next occurrence or **⌘⇧L** to select all occurrences. On Windows use **Ctrl** in place of **⌘**. **Alt+Shift+I** adds cursors to selected line ends. The Selection menu also offers Add Previous Occurrence, Add Cursor Above, Add Cursor Below and Remove Secondary Cursors. These commands compare text like the find box does, and whole words if nothing is selected. A file can have 10,000 cursors. The [guide to selections and the mouse](docs/selecting.md) shows how to change both.
 
 Click **CodeLens** links above a function or declaration to run commands provided by your extensions. Multiple actions share a row. Set `"editor.codeLens": false` to hide them.
 

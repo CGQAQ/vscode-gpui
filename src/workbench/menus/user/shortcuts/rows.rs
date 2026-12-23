@@ -107,11 +107,13 @@ pub(in crate::workbench::menus::user) fn extra_keys(
     .chain([(editor_commands::CANCEL_ANCHOR, "escape")])
 }
 
-/// Keys that work in a list only. Elsewhere they mean something else, so
-/// removing one of them must not take that away.
+/// Keys that work in a list or in a mode only. Elsewhere they mean something
+/// else, so removing one of them must not take that away.
 fn list_keys(os: OperatingSystem) -> impl Iterator<Item = (&'static str, &'static str)> {
     use crate::workbench::{completions, quick_access};
-    quick_access::keys::keys(os).chain(completions::keys::keys(os))
+    quick_access::keys::keys(os)
+        .chain(completions::keys::keys(os))
+        .chain(crate::workbench::selecting::COLUMN_KEYS.iter().copied())
 }
 
 pub(super) fn key_text(strokes: &[KeybindingKeystroke], os: OperatingSystem) -> String {

@@ -48,10 +48,46 @@ impl Setup {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Debug)]
 struct Edit {
     from: usize,
     removed: usize,
     inserted: usize,
+}
+
+impl Edit {
+    /// The part that is different. Some commands replace the whole text to
+    /// change a few places in it.
+    fn shrunk(self, old: &Rope, new: &Rope) -> Self {
+        // An input method changes the text without a report. Its last edit
+        // starts from the text before that.
+        let is_known = old.len() + self.inserted == new.len() + self.removed
+            && old.is_char_boundary(self.from)
+            && old.is_char_boundary(self.from + self.removed);
+        let whole = Self {
+            from: 0,
+            removed: old.len(),
+            inserted: new.len(),
+        };
+        let edit = if is_known { self } else { whole };
+        if edit.removed == 0 || edit.inserted == 0 {
+            return edit;
+        }
+        let old = old.slice(edit.from..edit.from + edit.removed).to_string();
+        let new = new.slice(edit.from..edit.from + edit.inserted).to_string();
+        let same = |(a, b): &(char, char)| a == b;
+        let length = |(c, _): (char, char)| c.len_utf8();
+        let pairs = old.chars().zip(new.chars());
+        let start = pairs.take_while(same).map(length).sum::<usize>();
+        let (old, new) = (&old[start..], &new[start..]);
+        let pairs = old.chars().rev().zip(new.chars().rev());
+        let end = pairs.take_while(same).map(length).sum::<usize>();
+        Self {
+            from: edit.from + start,
+            removed: old.len() - end,
+            inserted: new.len() - end,
+        }
+    }
 }
 
 struct Layers {
@@ -115,11 +151,16 @@ impl Brackets {
 
     fn edited(&mut self, event: &InputEditsEvent) {
         for (edit, text) in event.edits() {
-            let edit = Edit {
+            let whole = Edit {
                 from: edit.start_byte,
                 removed: edit.old_end_byte - edit.start_byte,
                 inserted: edit.new_end_byte - edit.start_byte,
             };
+            let edit = whole.shrunk(&self.text, text);
+            if edit != whole {
+                // The editor has lost the colors in text that stays the same.
+                self.is_unpainted = true;
+            }
             // The editor moves its colors in the same way. It could keep one
             // for a bracket that is gone.
             self.is_unpainted |= self.found.edited(edit.from, edit.removed, edit.inserted);
@@ -150,14 +191,15 @@ impl Brackets {
             self.is_unpainted = true;
             self.marks.clear();
         }
-        if std::mem::take(&mut self.is_unpainted) {
+        let is_unpainted = std::mem::take(&mut self.is_unpainted);
+        if is_unpainted {
             self.paint(cx);
         }
         let marks = match has_focus {
             true => self.pairs_at_cursors(editor.read(cx)),
             false => vec![],
         };
-        if self.marks != marks {
+        if self.marks != marks || is_unpainted {
             self.marks = marks;
             self.mark(cx);
         }
@@ -210,6 +252,19 @@ impl Brackets {
         old.len() <= MOST_BYTES_AT_ONCE
             && find::find(old, &self.languages)
                 .is_some_and(|found| found.lacks_opening(at - added, old, closing))
+    }
+
+    /// The text in the brackets or quotes beside a place.
+    pub fn inside(&self, at: usize) -> Option<Range<usize>> {
+        let is_ready = self.setup.needs_pairs() && !self.is_old && self.reading.is_none();
+        let small = self.text.len() <= MOST_BYTES_AT_ONCE;
+        let text = (small || is_ready).then(|| self.text.to_string())?;
+        let found = if is_ready {
+            self.found.inside(at)
+        } else {
+            find::find(&text, &self.languages).and_then(|found| found.inside(at))
+        };
+        found.or_else(|| find::quoted(&text, &self.languages, at))
     }
 
     fn color_of(&self, level: usize, own_level: usize) -> Option<u32> {
@@ -460,5 +515,43 @@ impl Workbench {
             });
         }
         item
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keeps_the_brackets_around_a_change_in_a_replaced_text() {
+        let shrunk = |from: usize, old: &str, new: &str| {
+            let whole = Edit {
+                from,
+                removed: old.len() - from,
+                inserted: new.len() - from,
+            };
+            let edit = whole.shrunk(&Rope::from(old), &Rope::from(new));
+            (edit.from, edit.removed, edit.inserted)
+        };
+        assert_eq!(shrunk(0, "(a) b (c)", "(a) long (c)"), (4, 1, 4));
+        assert_eq!(shrunk(1, "(é) é", "(é) è"), (5, 2, 2));
+        assert_eq!(shrunk(0, "aaa", "aa"), (2, 1, 0));
+        assert_eq!(shrunk(0, "same", "same"), (4, 0, 0));
+        // An input method had already added a letter when it reported this.
+        let late = Edit {
+            from: 0,
+            removed: 5,
+            inserted: 8,
+        };
+        let edit = late.shrunk(&Rope::from("(é)ｎ)"), &Rope::from("(é)日)"));
+        assert_eq!((edit.from, edit.removed, edit.inserted), (4, 3, 3));
+        let odd = Edit {
+            from: 2,
+            removed: 1,
+            inserted: 1,
+        };
+        assert_eq!(odd.shrunk(&Rope::from("(é)"), &Rope::from("(è)")).from, 1);
+        // Typed text has nothing to compare.
+        assert_eq!(shrunk(4, "same", "same()"), (4, 0, 2));
     }
 }

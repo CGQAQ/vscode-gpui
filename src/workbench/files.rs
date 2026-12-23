@@ -512,6 +512,13 @@ impl Workbench {
             if !doc.capture_selections(cx) {
                 return;
             }
+            let (path, language) = (doc.path.as_deref(), doc.language());
+            let limit = this.settings.most_cursors(path, language);
+            if doc.secondary.len() >= limit {
+                let editor = doc.editor.clone();
+                this.limit_cursors(&editor, limit, cx);
+                return;
+            }
             this.cursor_goals.remove(&doc.tab_id());
             if let Some(host) = &this.host
                 && doc.path.is_some()

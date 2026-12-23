@@ -345,7 +345,8 @@ const layoutCommands = new Set([
     .map(name => 'workbench.action.editorLayout' + name),
 ]);
 const editorViewCommands = new Set(['toggleMinimap', 'toggleStickyScroll', 'focusStickyScroll', 'selectNextStickyScrollLine',
-  'selectPreviousStickyScrollLine', 'goToFocusedStickyScrollLine', 'selectEditor'].map(name => 'editor.action.' + name));
+  'selectPreviousStickyScrollLine', 'goToFocusedStickyScrollLine', 'selectEditor', 'toggleColumnSelection']
+  .map(name => 'editor.action.' + name).concat('workbench.action.toggleMultiCursorModifier'));
 const whitespaceCommands = new Set([
   'editor.action.toggleRenderWhitespace',
   ...['none', 'boundary', 'selection', 'trailing', 'all'].map(mode => 'editor.action.renderWhitespace.' + mode),

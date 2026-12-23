@@ -11,6 +11,9 @@ const toggles = new Set([
   'editor.insertSpaces', 'editor.detectIndentation', 'editor.comments.insertSpace',
   'editor.comments.ignoreEmptyLines', 'editor.scrollBeyondLastLine', 'editor.smoothScrolling', 'editor.scrollPredominantAxis',
   'editor.scrollbar.scrollByPage', 'editor.scrollbar.ignoreHorizontalScrollbarInContentHeight', 'editor.overviewRulerBorder',
+  'editor.columnSelection', 'editor.dragAndDrop', 'editor.scrollOnMiddleClick', 'editor.doubleClickSelectsBlock',
+  'editor.roundedSelection', 'editor.selectionHighlight', 'editor.selectionHighlightMultiline',
+  'editor.smartSelect.selectLeadingAndTrailingWhitespace', 'editor.smartSelect.selectSubwords',
   'editor.renderLineHighlightOnlyWhenFocus', 'editor.glyphMargin', 'editor.foldingHighlight', 'editor.foldingImportsByDefault',
   'editor.unfoldOnClickAfterEndOfLine', 'editor.showUnused', 'editor.showDeprecated',
   'editor.hideCursorInOverviewRuler', 'workbench.list.smoothScrolling', 'terminal.integrated.smoothScrolling', 'editor.mouseWheelZoom', 'terminal.integrated.mouseWheelZoom',
@@ -68,6 +71,7 @@ const toggles = new Set([
   'outline.showTypeParameters',
 ]);
 const ranges = new Map([
+  ['editor.multiCursorLimit', [1, 100000]], ['editor.selectionHighlightMaxLength', [0, 2147483647]],
   ['editor.lineNumbersMinChars', [1, 300]], ['editor.cursorHeight', [0, 100]],
   ['editor.cursorSurroundingLines', [0, 1000]], ['editor.padding.top', [0, 1000]], ['editor.padding.bottom', [0, 1000]],
   ['editor.scrollbar.verticalScrollbarSize', [0, 1000]], ['editor.scrollbar.horizontalScrollbarSize', [0, 1000]],
@@ -143,6 +147,8 @@ const variants = new Map([
   ['search.collapseResults', ['auto', 'alwaysCollapse', 'alwaysExpand']],
   ['search.actionsPosition', ['auto', 'right']],
   ['explorer.confirmUndo', ['verbose', 'default', 'light']],
+  ['editor.multiCursorModifier', ['ctrlCmd', 'alt']], ['editor.mouseMiddleClickAction', ['default', 'openLink', 'ctrlLeftClick']],
+  ['editor.selectedTextMatchMode', ['findOptions', 'caseSensitive', 'caseInsensitive']],
   ['editor.renderLineHighlight', ['none', 'gutter', 'line', 'all']], ['editor.renderFinalNewline', ['on', 'off', 'dimmed']],
   ['editor.showFoldingControls', ['always', 'never', 'mouseover']], ['editor.cursorSmoothCaretAnimation', ['off', 'explicit', 'on']],
   ['editor.renderValidationDecorations', ['editable', 'on', 'off']],

@@ -138,6 +138,41 @@ struct Scan<'a> {
     angles: Vec<usize>,
 }
 
+/// The text of a string on one line, if this place is beside one of its
+/// quotes, on the inner side.
+pub fn quoted(text: &str, languages: &Languages, at: usize) -> Option<Range<usize>> {
+    let is_quote = |c: Option<char>| matches!(c, Some('"' | '\'' | '`'));
+    let before = text.get(..at)?.chars().next_back();
+    let after = text[at..].chars().next();
+    if !is_quote(before) && !is_quote(after) || text.len() > MOST_BYTES {
+        return None;
+    }
+    for part in text_kinds::parts(&languages.main, text)? {
+        let literals = if part.is_guess {
+            let known = languages.known.get(&part.language);
+            let comments = known.and_then(|known| known.comments.as_ref());
+            text_kinds::guess(&text[part.range.clone()], comments)?
+                .into_iter()
+                .map(|r| r.start + part.range.start..r.end + part.range.start)
+                .collect()
+        } else {
+            part.literals
+        };
+        for literal in literals {
+            let inner = literal.start + 1..literal.end.saturating_sub(1);
+            if at != inner.start && at != inner.end || inner.is_empty() {
+                continue;
+            }
+            let value = &text[literal];
+            let quote = value.chars().next();
+            if is_quote(quote) && value.chars().next_back() == quote && !value.contains('\n') {
+                return Some(inner);
+            }
+        }
+    }
+    None
+}
+
 /// None means that the text could not be read completely.
 pub fn find(text: &str, languages: &Languages) -> Option<Found> {
     if text.len() > MOST_BYTES {
@@ -385,6 +420,15 @@ impl Found {
             .filter_map(|pair| Some((place(pair)?, pair)))
             .max_by_key(|(place, _)| *place)
             .map(|(_, pair)| pair)
+    }
+
+    /// The text of the pair whose bracket has this place on its inner side.
+    pub fn inside(&self, at: usize) -> Option<Range<usize>> {
+        let range = |pair: &Pair| Some(pair.open.end..pair.close.as_ref()?.start);
+        let ranges = || self.pairs.iter().filter_map(range);
+        ranges()
+            .find(|range| range.start == at)
+            .or_else(|| ranges().find(|range| range.end == at))
     }
 
     /// The innermost complete pair around this place.

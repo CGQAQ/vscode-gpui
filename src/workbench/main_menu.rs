@@ -157,6 +157,16 @@ fn selection() -> Menu {
         ),
         item("Select All Occurrences", "editor.action.selectHighlights"),
         item("Remove Secondary Cursors", "removeSecondaryCursors"),
+        line(),
+        item(
+            if cfg!(target_os = "macos") {
+                "Cmd+Click for Multi-Cursor"
+            } else {
+                "Ctrl+Click for Multi-Cursor"
+            },
+            selecting::MODIFIER,
+        ),
+        item("Column Selection Mode", selecting::COLUMNS),
     ])
 }
 

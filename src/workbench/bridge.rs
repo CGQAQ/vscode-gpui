@@ -1194,6 +1194,8 @@ impl Workbench {
             Event::EditorViewCommand { request_id, id } => {
                 let result = if id == minimap::TOGGLE {
                     self.toggle_minimap(cx)
+                } else if selecting::handles(&id) {
+                    self.selecting_command(&id, window, cx)
                 } else {
                     self.sticky_command(&id, window, cx)
                 };

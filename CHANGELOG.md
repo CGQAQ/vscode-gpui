@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.357.0
+
+Move selected text by dragging it, or hold Ctrl to copy it. Click or drag line numbers to select whole lines, and double-click beside a bracket or a quote to select the text inside. The [guide to selections and the mouse](docs/selecting.md) lists all settings.
+
+Drag with the middle mouse button to select columns. Column Selection Mode does the same with the left button and with Shift and the arrow keys. The middle button can also open links or scroll towards the mouse.
+
+Select text to see every other place that contains it, in the editor and on the scroll bar. Selections have round corners. They and the results of a search now use the colors of your theme.
+
+Ctrl can add cursors instead of Alt, and Alt then opens links. Ctrl+D compares text like the find box does, and finds whole words if nothing is selected. A message tells you when a file reaches its limit of 10,000 cursors, which you can change.
+
+Brackets no longer lose their colors for a moment after a command changes several places in a file.
+
 ## 0.356.0
 
 Choose what an editor shows behind your code and beside it. Mark the current line in the text, beside it or not at all. Keep space for more line numbers, hide the number of an empty last line, and remove the column for breakpoints. The [guide to lines, numbers and cursor](docs/line-display.md) lists all settings.

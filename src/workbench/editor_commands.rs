@@ -265,7 +265,7 @@ pub(super) fn apply(
     editor: &Entity<EditorState>,
     change: Change,
     w: &mut Window,
-    cx: &mut Context<Workbench>,
+    cx: &mut gpui::App,
 ) {
     editor.update(cx, |state, cx| {
         let edits = change.edits;
@@ -550,10 +550,12 @@ impl Workbench {
     }
 
     pub(super) fn editor_context(&self, editor: &Entity<EditorState>) -> &'static str {
-        if self.selection_anchor(editor).is_some() {
-            "CodeTextEditor SelectionAnchor"
-        } else {
-            "CodeTextEditor"
+        let has_anchor = self.selection_anchor(editor).is_some();
+        match (has_anchor, self.selects_columns(editor)) {
+            (true, true) => "CodeTextEditor SelectionAnchor ColumnSelection",
+            (true, false) => "CodeTextEditor SelectionAnchor",
+            (false, true) => "CodeTextEditor ColumnSelection",
+            (false, false) => "CodeTextEditor",
         }
     }
 

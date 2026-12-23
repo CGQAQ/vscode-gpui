@@ -170,6 +170,9 @@ fn main() -> Result<()> {
                 };
                 bind(&key, id, Some("CodeTextEditor > Input"), cx);
             }
+            for (id, key) in workbench::selecting::COLUMN_KEYS {
+                bind(key, id, Some("ColumnSelection > Input"), cx);
+            }
             for (id, key) in windows::keys(os) {
                 let key = if os == gpui::OperatingSystem::Mac {
                     key.to_owned()

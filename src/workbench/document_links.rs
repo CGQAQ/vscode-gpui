@@ -178,6 +178,14 @@ impl Workbench {
         Some((session, index))
     }
 
+    /// Whether a click in this editor could open a link.
+    pub(super) fn has_link(&self, editor: gpui::EntityId, offset: usize) -> bool {
+        self.tabs.iter().any(|tab| {
+            matches!(tab, Tab::Doc(doc) if doc.editor.entity_id() == editor
+                && self.link_at(doc, offset).is_some())
+        })
+    }
+
     pub(super) fn link_at_cursor(&self, cx: &App) -> bool {
         self.cursor_link(cx).is_some()
     }
@@ -263,6 +271,10 @@ impl Workbench {
             && event.modifiers.secondary(cx)
             && !event.modifiers.shift
             && let Some(Tab::Doc(doc)) = self.tabs.get(self.active)
+            && (event.modifiers.alt || self.pointer.is_replaying() || {
+                let (path, language) = (doc.path.as_deref(), doc.language());
+                !self.settings.adds_with_secondary(path, language)
+            })
             && let state = doc.editor.read(cx)
             && let Some(hit) = state.hit_test(event.position)
             && !hit.spacer

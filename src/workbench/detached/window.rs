@@ -25,6 +25,10 @@ pub(super) struct EditorWindow {
     cursor: Option<view::cursor_layer::Shape>,
     blink: view::cursor_layer::Blink,
     trips: view::cursor_layer::Trips,
+    /// How the mouse works, and how selections look.
+    selecting: Option<(view::pointer::Mouse, view::selection_layer::Style)>,
+    pointer: view::pointer::Pointer,
+    echoes: view::selection_layer::Echoes,
     turns: scrolling::Wheel,
     motion: scrolling::Motion,
     wrap: bool,
@@ -137,6 +141,9 @@ impl EditorWindow {
             cursor: None,
             blink: Default::default(),
             trips: Default::default(),
+            selecting: None,
+            pointer: Default::default(),
+            echoes: Default::default(),
             turns: Default::default(),
             motion: Default::default(),
             wrap: false,
@@ -240,6 +247,14 @@ impl EditorWindow {
         let cursor = Some(app.cursor_shape(path, language, Some(doc.cursor_style)));
         if self.cursor != cursor {
             self.cursor = cursor;
+            w.refresh();
+        }
+        let selecting = Some((
+            app.settings.mouse(path, language),
+            app.settings.selection_style(path, language),
+        ));
+        if self.selecting != selecting {
+            self.selecting = selecting;
             w.refresh();
         }
         let guides = Some(app.settings.guides(path, language, Some(doc.indent)));
@@ -409,8 +424,12 @@ impl Render for EditorWindow {
         }
         // This window has one editor, so its wheel applies everywhere.
         let root = root.child(self.motion.start(self.turns)).child(bar);
+        let text = view::pointer::Text {
+            brackets: self.brackets.clone(),
+            has_link: std::rc::Rc::new(|_, _| false),
+        };
         root.child(
-            div()
+            view::pointer::keys(&self.pointer, input, div())
                 .relative()
                 .flex_1()
                 .min_h_0()
@@ -436,6 +455,13 @@ impl Render for EditorWindow {
                     lines,
                     self.cursor.is_some_and(|cursor| !cursor.is_native()),
                 ))
+                .children(self.selecting.map(|(_, style)| {
+                    view::selection_layer::layer(input, letters.clone(), style, &self.echoes)
+                }))
+                .children(
+                    self.selecting
+                        .map(|(mouse, _)| view::pointer::before(&self.pointer, input, mouse)),
+                )
                 .child(
                     Editor::new(input)
                         .readonly(self.readonly)
@@ -448,6 +474,10 @@ impl Render for EditorWindow {
                         .text_size(px(self.metrics.font))
                         .line_height(px(self.metrics.height))
                         .gutter_style(view::lines::gutter(&lines, count, letters.size)),
+                )
+                .children(
+                    self.selecting
+                        .map(|(mouse, _)| view::pointer::after(&self.pointer, input, mouse, text)),
                 )
                 .child(view::lines::over(input, lines, letters.clone()))
                 .children(self.cursor.and_then(|cursor| {

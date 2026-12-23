@@ -1,14 +1,14 @@
 # Code GPUI roadmap
 
-**Current release** [0.356.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.357.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
-**Next up** · Choose what the mouse does in an editor: move text by dragging it, select columns or lines, add cursors, and mark other places with the selected text.
+**Next up** · Copy a line without selecting it, paste columns as columns, and indent or format what you paste.
 
 ## Where we stand
 
-**Protocol** · 469/469 registered and called, 0 review flags. **[Desktop](#native-workbench-checklist)** · 185/185 macOS workflow checks passed at 0.337.0. 202 of 204 passed on Windows at 0.356.0, two of them on a repeat, and the other two need Unix. The [remaining Windows checks](#windows-verification) cover packaging and manual input.
+**Protocol** · 469/469 registered and called, 0 review flags. **[Desktop](#native-workbench-checklist)** · 185/185 macOS workflow checks passed at 0.337.0. 203 of 205 passed on Windows at 0.357.0, one of them on a repeat, and the other two need Unix. The [remaining Windows checks](#windows-verification) cover packaging and manual input.
 
 <!-- protocol:start -->
 | Code OSS 1.150.0 | Registered | Missing | Flagged for review |
@@ -36,8 +36,8 @@ The protocol totals above say what an extension can call. They don't cover every
 <!-- parity:start -->
 | Code OSS 1.150.0 | Known by name | Missing |
 | --- | ---: | ---: |
-| Commands | 596/1587 (37.6%) | 991 |
-| Settings | 353/916 (38.5%) | 563 |
+| Commands | 598/1587 (37.7%) | 989 |
+| Settings | 373/905 (41.2%) | 532 |
 <!-- parity:end -->
 
 Known means this editor refers to the name. The behavior can still differ, and some workflows here use other names. The gap is large, so the [next milestones](#next-milestones) start with the parts used most while editing. Run `npm run parity --prefix host` to update the table and the [list of missing names](host/protocol/parity.md).
@@ -57,7 +57,7 @@ The [direct client](host/test/protocol-client.test.mjs) uses the bundled extensi
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Editor options** — Mouse, find, hover and comparison settings that currently have no effect.
+1. **Editor options** — Clipboard, find, hover and comparison settings that currently have no effect.
 2. **Other views** — Notebook, extension, debug and source control commands and settings from the [missing list](host/protocol/parity.md).
 3. **Local history** — Follow unambiguous external renames without restoring old contents over a replacement.
 4. **Windows package** — Stage the portable package on Windows, then run the desktop checks against it with no other Node.js on PATH.
@@ -66,6 +66,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.357** · [Select, move and copy text with the mouse](docs/selecting.md): drag selected text, click line numbers, select columns with the middle button or in a mode of their own, choose the key that adds cursors, and see other places with the selected text.
 - [x] **0.356** · [Choose what editors show beside your code](docs/line-display.md): marks for the current line, line numbers, fold controls, the look of the cursor, and faded or struck out code that is unused or outdated.
 - [x] **0.355** · [Choose how editors, lists and terminals scroll](docs/scrolling.md): the speed and direction of the wheel, smooth scrolling, the size of scroll bars, and the space around your text and cursor.
 - [x] **0.354** · [Choose the font of your code](docs/fonts.md), its weight and ligatures, also for one language. Give terminals, the Debug Console, notebook output, code lenses and commit messages their own, and zoom with the mouse wheel.
@@ -210,12 +211,12 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 
 ## Native workbench checklist
 
-**185/185 macOS workflows passed across 10 areas at 0.337.0. 202/204 passed on Windows at 0.356.0 and two were skipped.** Counts show the [workflows tested](scripts/desktop-probes.mjs) on the packaged macOS smoke build and an unpackaged Windows smoke build. Each area can have other gaps even when every listed test passes.
+**185/185 macOS workflows passed across 10 areas at 0.337.0. 203/205 passed on Windows at 0.357.0 and two were skipped.** Counts show the [workflows tested](scripts/desktop-probes.mjs) on the packaged macOS smoke build and an unpackaged Windows smoke build. Each area can have other gaps even when every listed test passes.
 
-| Area | macOS 0.337.0 | Windows 0.356.0 | Open work or limitation | How to verify |
+| Area | macOS 0.337.0 | Windows 0.357.0 | Open work or limitation | How to verify |
 | --- | ---: | ---: | --- | --- |
 | [Layout and windows](src/workbench/view.rs) | 20/20 | 23/23 | One editor cannot be split within its own tab. One separate text view per workbench. Copies of the app that were started separately do not share a window list. The menu bar, navigation and window list workflows have not run on macOS, and zoom works on Windows only. | Move a dirty split and an extension view. Check focus, terminal state and restored positions. |
-| [Editor and navigation](src/workbench) | 27/27 | 36/36 | Check IME input by hand on Windows. The editing command, indentation, typing, saving, tab, font, scrolling and line display workflows have not run on macOS. Extensions cannot read what is typed in a separate window. | Edit folded and wrapped code. Jump to a match and apply a fix for the selected diagnostic. |
+| [Editor and navigation](src/workbench) | 27/27 | 37/37 | Check IME input by hand on Windows. Selected text cannot be dragged to another editor. The editing command, indentation, typing, saving, tab, font, scrolling, line display and selection workflows have not run on macOS. Extensions cannot read what is typed in a separate window. | Edit folded and wrapped code. Jump to a match and apply a fix for the selected diagnostic. |
 | [Explorer and search](src/workbench/explorer.rs) | 13/13 | 18/18 | External renames do not carry local history. A deletion can be undone only while the app stays open. A replacement cannot be undone in all files at once. The Explorer, Search and Quick Open workflows added since 0.337.0 have not run on macOS. | Resolve name collisions across roots. Cancel a search and replace only the reviewed matches. |
 | [Git](src/workbench/source_control.rs) | 13/13 | 13/13 | Verify SSH and HTTPS transfers. Ambiguous renames and edited rename pairs still require manual review. | Use two local clones. Resolve or abort a merge without losing unrelated edits. |
 | [Debugging and testing](host/src/debug) | 22/22 | 22/22 | Windows checks terminal state but not whether the debugged process exited. | Check process exit and cancellation, pause in generated code and clear stale line coverage after a rerun. |
@@ -229,7 +230,7 @@ Run the [desktop verifier](README.md#run-desktop-checks) to repeat the checks in
 
 ### Windows verification
 
-**All 202 workflows compiled for Windows passed at 0.356.0 on Windows 11 x64.** One needed a corrected check, one a fix in the app, and both a repeat. The run used an unpackaged debug build with synthetic input. Use the [Windows smoke build and test commands](scripts/README.md#windows-desktop-checks) to repeat it.
+**All 203 workflows compiled for Windows passed at 0.357.0 on Windows 11 x64.** One needed a fix in the app and a repeat. The run used an unpackaged debug build with synthetic input. Use the [Windows smoke build and test commands](scripts/README.md#windows-desktop-checks) to repeat it.
 
 - [ ] Build and launch the [portable Windows package](scripts/README.md#windows). Verify the bundled host and WebView2 with no external Node installation on PATH.
 - [x] Run the [desktop verifier](README.md#run-desktop-checks) in a Windows desktop session. The host suite, including its Windows WebView2 and task termination tests, also passed.
@@ -240,6 +241,14 @@ Run the [desktop verifier](README.md#run-desktop-checks) to repeat the checks in
 The verifier includes window routing on Windows. Two Bash checks for shell integration and terminal fixes require Unix. Terminal process, thermal state and some mouse checks have narrower assertions on Windows. Keep the skipped checks separate when recording a Windows result. The protocol check names five methods that Windows does not reach because their tests need a Unix shell.
 
 ### Latest verification
+
+**0.357.0 on Windows 11 x64**
+
+- An unpackaged debug smoke build passed 202 of 205 desktop checks in one full run. One failed and the two Bash workflows were skipped. The typing workflow ended the app: an input method replaced a letter, and the new code that keeps bracket colors compared the text from the middle of a character. With the fix, this workflow and the other 51 for the editor and languages passed. The rest did not run with the fix.
+- The new workflow uses mouse events in a real window. It checks the look of selections, repeated text and found text, dragged text, line numbers, double and middle clicks, column selection, both keys for cursors, links, the cursor limit and Expand Selection. It also covers a separate window and a notebook cell.
+- Colors for high contrast themes, a physical mouse and the default middle click on Linux were not checked.
+- 969 Rust tests passed. Four tests that use the live registry or the Recycle Bin were not repeated. The host passed 1,386 of 1,396 tests with no failures. The same ten were skipped as at 0.338.0. Clippy passed with warnings denied.
+- Nothing here was type-checked or run on macOS or Linux.
 
 **0.356.0 on Windows 11 x64**
 

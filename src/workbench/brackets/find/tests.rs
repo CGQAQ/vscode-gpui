@@ -151,6 +151,32 @@ fn the_pair_at_the_cursor_is_the_nearest_one() {
 }
 
 #[test]
+fn a_place_beside_a_bracket_or_a_quote_has_text_inside() {
+    let found = read("plaintext", "a(b[c]) (");
+    assert_eq!(found.inside(2), Some(2..6));
+    assert_eq!(found.inside(6), Some(2..6));
+    assert_eq!(found.inside(4), Some(4..5));
+    assert_eq!(found.inside(1), None);
+    assert_eq!(found.inside(9), None);
+
+    let inside = |language: &str, text: &str, at| {
+        let range = quoted(text, &languages(language), at);
+        range.map(|range| text[range].to_owned())
+    };
+    let text = "let a = \"it's\"; // 'no'";
+    assert_eq!(inside("rust", text, 9), Some("it's".into()));
+    assert_eq!(inside("rust", text, 13), Some("it's".into()));
+    for at in [8, 12, 14, 20] {
+        assert_eq!(inside("rust", text, at), None, "{at}");
+    }
+    assert_eq!(
+        inside("unknown", "x = 'one two'", 5),
+        Some("one two".into())
+    );
+    assert_eq!(inside("unknown", "x = ''", 5), None);
+}
+
+#[test]
 fn pairs_on_screen_include_those_around_it() {
     let text = "{\n  (\n  )\n  [\n    x\n  ]\n}\n{\n}";
     let found = read("plaintext", text);

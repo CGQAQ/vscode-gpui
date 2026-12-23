@@ -369,7 +369,14 @@ impl ColorTheme {
             ("focusBorder", p.accent),
             ("editor.background", p.editor),
             ("editor.foreground", p.editor_text),
-            ("editor.selectionBackground", p.selection),
+            (
+                "editor.selectionBackground",
+                match self.kind.as_str() {
+                    "hcDark" => 0xf3f518,
+                    "hcLight" => 0x0f4a85,
+                    _ => p.selection,
+                },
+            ),
             ("sideBar.background", p.sidebar),
             ("panel.border", p.border),
             ("button.background", p.button),

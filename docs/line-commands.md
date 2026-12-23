@@ -67,7 +67,7 @@ Each split keeps its own list of up to 50 earlier cursor positions, and the scro
 
 **Delete Word** removes the word around the cursor. **Move Selected Text Left** and **Right** shift a selection by one character within its line. **Transpose Letters** swaps the two characters around the cursor. **Insert Final New Line** adds a line ending if the file lacks one. Replacing with the next value changes a number or steps through pairs such as `true` and `false`.
 
-Run **Add Cursors to Bottom** or **Top** for a cursor on every line in that direction. Use Shift+Alt with Ctrl or Cmd and an arrow key to select a column.
+Run **Add Cursors to Bottom** or **Top** for a cursor on every line in that direction. Use Shift+Alt with Ctrl or Cmd and an arrow key to select a column. In [Column Selection Mode](selecting.md#select-columns), Shift and an arrow key are enough.
 
 ## Extension commands
 

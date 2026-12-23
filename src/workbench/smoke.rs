@@ -286,6 +286,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = quick_access_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_SELECTING_PROBE").is_some() {
+        let launch = selecting_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_LINES_PROBE").is_some() {
         let launch = lines_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1337,6 +1341,8 @@ mod scrolling_probe;
 mod search_editor_probe;
 #[path = "smoke/search_view.rs"]
 mod search_view;
+#[path = "smoke/selecting.rs"]
+mod selecting_probe;
 #[path = "smoke/sticky.rs"]
 mod sticky_probe;
 #[path = "smoke/suggestions.rs"]
@@ -1814,6 +1820,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_QUICK_ACCESS_PROBE").is_some() {
         quick_access_probe::exercise(&view, handle, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_SELECTING_PROBE").is_some() {
+        selecting_probe::exercise(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_LINES_PROBE").is_some() {

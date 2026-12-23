@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { resolve } from 'node:path';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { launch, project } from './helpers.mjs';
 
@@ -8,8 +9,12 @@ const pos = (character, line = 0) => ({ line, character });
 const span = (a, b, line = 0) => ({ start: pos(a), end: pos(b, line) });
 const expected = [span(12, 17), span(11, 18), span(7, 18), span(0, 19), span(0, 0, 1)];
 
-async function setup(t, text = sample, column = 14, name = 'select.js') {
+async function setup(t, text = sample, column = 14, name = 'select.js', settings) {
   const p = project(t);
+  if (settings) {
+    mkdirSync(join(p.root, '.vscode'));
+    writeFileSync(join(p.root, '.vscode', 'settings.json'), JSON.stringify(settings));
+  }
   const h = await launch(t, p, resolve('test/selection-range-fixture'));
   const doc = {
     type: 'document', path: resolve(p.root, name), text, version: 1, languageId: 'javascript',
@@ -66,6 +71,23 @@ test('unmatched selectors retain subword, word, line and document ranges with CR
   request(1);
   assert.deepEqual(await result(1), [span(7, 12), span(2, 12), span(0, 15), span(0, 4, 1)]);
   await h.stop();
+});
+
+test('settings leave out parts of words and whole lines, but the public API gives all ranges', async t => {
+  const settings = on => ({ '[javascript]': {
+    'editor.smartSelect.selectSubwords': on, 'editor.smartSelect.selectLeadingAndTrailingWhitespace': on,
+  } });
+  const text = '  helloWorld   \nnext';
+  const all = [span(7, 12), span(2, 12), span(0, 15), span(0, 4, 1)];
+  const describe = ({ start, end }) => [true, start.line, start.character, end.line, end.character];
+  for (const [on, expected] of [[true, all], [false, [all[1], all[3]]]]) {
+    const { h, request, result } = await setup(t, text, 9, 'other.js', settings(on));
+    request(1);
+    assert.deepEqual(await result(1), expected);
+    h.command('test.selectionRangeApi');
+    assert.deepEqual((await h.message())[1], all.map(describe));
+    await h.stop();
+  }
 });
 
 test('an empty file has no expansion but its public API result is still typed', async t => {

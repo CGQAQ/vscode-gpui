@@ -188,7 +188,11 @@ pub(super) fn style(hide_caret: bool, lines: &lines::Lines, cx: &App) -> InputEd
         muted_foreground: theme.muted_foreground,
         background,
         border: theme.border,
-        selection: theme.selection,
+        // The selection layer draws these. Fully transparent means unset.
+        selection: Hsla {
+            a: f32::MIN_POSITIVE,
+            ..theme.selection
+        },
         caret: if hide_caret {
             // Fully transparent means unset.
             Hsla {

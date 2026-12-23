@@ -501,6 +501,8 @@ impl Workbench {
                 None | Some("off")
             ),
             "wrap" => self.wrap,
+            selecting::MODIFIER => self.adds_with_secondary(),
+            selecting::COLUMNS => self.settings.selects_columns(None, ""),
             zen::TOGGLE => self.zen_active(),
             centered::TOGGLE => self.centered.enabled,
             minimap::TOGGLE => self.settings.get("editor.minimap.enabled", "") != false,

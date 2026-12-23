@@ -103,6 +103,12 @@ impl Workbench {
         if doc.selection == selection && doc.secondary == secondary {
             return;
         }
+        let limit = self.settings.most_cursors(None, &doc.language);
+        if secondary.len() >= limit {
+            let editor = doc.editor.clone();
+            self.limit_cursors(&editor, limit, cx);
+            return;
+        }
         doc.marks.moved(document::Cursors {
             scroll: state.scroll_y_f64(),
             selections: (

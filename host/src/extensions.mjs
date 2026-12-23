@@ -397,7 +397,13 @@ export async function setup(workspace, roots, report) {
     unfoldOnClickAfterEndOfLine: false, cursorHeight: 0, cursorSmoothCaretAnimation: 'off',
     renderValidationDecorations: 'editable', showUnused: true, showDeprecated: true,
   };
-  for (const [key, value] of Object.entries({ ...scrolling, ...lines })) defaults['editor.' + key] = value;
+  const selecting = {
+    multiCursorModifier: 'alt', multiCursorLimit: 10000, columnSelection: false, dragAndDrop: true,
+    mouseMiddleClickAction: 'default', scrollOnMiddleClick: false, doubleClickSelectsBlock: true, roundedSelection: true,
+    selectionHighlight: true, selectionHighlightMaxLength: 200, selectionHighlightMultiline: false,
+    selectedTextMatchMode: 'findOptions', 'smartSelect.selectLeadingAndTrailingWhitespace': true, 'smartSelect.selectSubwords': true,
+  };
+  for (const [key, value] of Object.entries({ ...scrolling, ...lines, ...selecting })) defaults['editor.' + key] = value;
   for (const group of ['workbench.list.', 'terminal.integrated.']) {
     Object.assign(defaults, {
       [group + 'mouseWheelScrollSensitivity']: 1, [group + 'fastScrollSensitivity']: 5, [group + 'smoothScrolling']: false,
@@ -472,7 +478,7 @@ export async function setup(workspace, roots, report) {
   const resourceKeys = new Set([
     ...Object.keys(saving), ...Object.keys(outline).filter(key => /^outline\.(show|collapse)/.test(key)),
     ...Object.keys(minimap).map(key => 'editor.minimap.' + key),
-    ...Object.keys({ ...typing, ...cursor, ...suggesting, ...brackets, ...fonts, ...scrolling, ...lines }).map(key => 'editor.' + key),
+    ...Object.keys({ ...typing, ...cursor, ...suggesting, ...brackets, ...fonts, ...scrolling, ...lines, ...selecting }).map(key => 'editor.' + key),
     'editor.stickyScroll.enabled', 'editor.stickyScroll.defaultModel',
     'editor.stickyScroll.maxLineCount', 'editor.stickyScroll.scrollWithEditor',
     'editor.fontSize', 'editor.lineHeight', 'editor.lineNumbers', 'editor.renderWhitespace', 'editor.rulers',

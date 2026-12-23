@@ -8,6 +8,10 @@ pub(super) enum Step {
     Right,
     Up(bool),
     Down(bool),
+    /// Only makes a box from a selection.
+    Stay,
+    /// Makes one selection between the corners.
+    Join,
 }
 
 impl Step {
@@ -60,6 +64,66 @@ fn select(rows: &[&str], from: usize, to: usize, tab: usize) -> Vec<Option<(usiz
     rows.iter().map(|t| Some((t.len(), t.len()))).collect()
 }
 
+/// One selection for each row that the box reaches.
+fn box_of(rows: &Rows, text: &str, corners: Corners, tab_size: usize) -> Vec<Selection> {
+    let mut lines = vec![corners.from.0];
+    while let Some(&row) = lines.last()
+        && row != corners.to.0
+        && lines.len() <= 10_000
+        && let Some(next) = rows.step(row, corners.to.0 > row)
+    {
+        lines.push(next);
+    }
+    let spans = lines
+        .iter()
+        .map(|&row| rows.fragment(row))
+        .collect::<Vec<_>>();
+    let texts = spans.iter().map(|r| &text[r.clone()]).collect::<Vec<_>>();
+    select(&texts, corners.from.1, corners.to.1, tab_size)
+        .into_iter()
+        .zip(&spans)
+        .filter_map(|(found, span)| {
+            let (a, b) = found?;
+            let (a, b) = (span.start + a, span.start + b);
+            Some((a.min(b)..a.max(b), a > b))
+        })
+        .collect()
+}
+
+/// The corners of selections that the mouse made as a box.
+fn corners_of(
+    selections: &[Selection],
+    corner: impl Fn(usize, bool) -> (usize, usize),
+) -> Option<Corners> {
+    let ends = |(range, reversed): &Selection| {
+        let (start, end) = (corner(range.start, false), corner(range.end, true));
+        if *reversed {
+            (end, start)
+        } else {
+            (start, end)
+        }
+    };
+    let (first, others) = selections.split_first()?;
+    let is_above = first.0.start < others.first()?.0.start;
+    let far = if is_above {
+        others.last()
+    } else {
+        others.first()
+    }?;
+    let (from, _) = ends(first);
+    // Short rows end before the edge of the box.
+    let columns = selections.iter().map(|item| ends(item).1.1);
+    let edge = if first.1 {
+        columns.min()
+    } else {
+        columns.max()
+    }?;
+    Some(Corners {
+        from,
+        to: (ends(far).1.0, edge),
+    })
+}
+
 impl Workbench {
     pub(in crate::workbench) fn select_columns(
         &mut self,
@@ -67,9 +131,21 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(step) = Step::parse(id) else {
-            return false;
-        };
+        Step::parse(id).is_some_and(|step| self.step_columns(step, window, cx))
+    }
+
+    /// Selects the same corners as a box, or as text between them.
+    pub(in crate::workbench) fn convert_columns(
+        &mut self,
+        on: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let step = if on { Step::Stay } else { Step::Join };
+        self.step_columns(step, window, cx);
+    }
+
+    fn step_columns(&mut self, step: Step, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(tab) = self.tabs.get(self.active) else {
             return false;
         };
@@ -101,6 +177,16 @@ impl Workbench {
             .filter(|m| m.version == version && m.selections == selections)
             .map_or_else(
                 || {
+                    let made = corners_of(&selections, corner).filter(|corners| {
+                        let mut found = box_of(&rows, text, *corners, tab_size);
+                        let mut old = selections.clone();
+                        found.sort_unstable_by_key(|(range, _)| range.start);
+                        old.sort_unstable_by_key(|(range, _)| range.start);
+                        found == old
+                    });
+                    if let Some(corners) = made {
+                        return corners;
+                    }
                     let (range, reversed) = &selections[0];
                     let (start, end) = (corner(range.start, false), corner(range.end, true));
                     if *reversed {
@@ -119,6 +205,19 @@ impl Workbench {
             );
         let page = page(state);
         match step {
+            Step::Stay => {}
+            Step::Join => {
+                let place = |(row, column)| {
+                    let row = rows.fragment(row);
+                    row.start + columns::offset(&text[row], column, tab_size).0
+                };
+                let (from, to) = (place(corners.from), place(corners.to));
+                let next = vec![(from.min(to)..from.max(to), from > to)];
+                let editor = editor.clone();
+                editor.update(cx, |state, cx| state.set_selections(next, cx));
+                self.publish_command(false, window, cx);
+                return true;
+            }
             Step::Left => corners.to.1 = corners.to.1.saturating_sub(1),
             Step::Right => {
                 let (a, b) = (corners.from.0, corners.to.0);
@@ -140,28 +239,7 @@ impl Workbench {
                 }
             }
         }
-        let mut lines = vec![corners.from.0];
-        while let Some(&row) = lines.last()
-            && row != corners.to.0
-            && lines.len() <= 10_000
-            && let Some(next) = rows.step(row, corners.to.0 > row)
-        {
-            lines.push(next);
-        }
-        let spans = lines
-            .iter()
-            .map(|&row| rows.fragment(row))
-            .collect::<Vec<_>>();
-        let texts = spans.iter().map(|r| &text[r.clone()]).collect::<Vec<_>>();
-        let next: Vec<Selection> = select(&texts, corners.from.1, corners.to.1, tab_size)
-            .into_iter()
-            .zip(&spans)
-            .filter_map(|(found, span)| {
-                let (a, b) = found?;
-                let (a, b) = (span.start + a, span.start + b);
-                Some((a.min(b)..a.max(b), a > b))
-            })
-            .collect();
+        let next = box_of(&rows, text, corners, tab_size);
         // The far corner, where the box grows, is the part to keep in view.
         let reveal = next.last().map(|(range, reversed)| {
             let at = if *reversed { range.start } else { range.end };

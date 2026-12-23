@@ -126,6 +126,48 @@ test('minimap and sticky scroll expose editor defaults and await native commands
   await h.stop();
 });
 
+test('selection and mouse settings have the defaults of VS Code and two native commands', async t => {
+  const expected = {
+    multiCursorModifier: 'alt', multiCursorLimit: 10000, columnSelection: false, dragAndDrop: true,
+    mouseMiddleClickAction: 'default', scrollOnMiddleClick: false, doubleClickSelectsBlock: true, roundedSelection: true,
+    selectionHighlight: true, selectionHighlightMaxLength: 200, selectionHighlightMultiline: false,
+    selectedTextMatchMode: 'findOptions', 'smartSelect.selectLeadingAndTrailingWhitespace': true, 'smartSelect.selectSubwords': true,
+  };
+  const p = project(t);
+  mkdirSync(join(p.root, '.vscode'));
+  writeFileSync(join(p.root, '.vscode', 'settings.json'), JSON.stringify({
+    '[plaintext]': { 'editor.multiCursorModifier': 'ctrlCmd', 'editor.smartSelect.selectSubwords': false },
+  }));
+  writeFileSync(join(p.dir, 'names.json'), JSON.stringify(Object.keys(expected)));
+  const h = await run(t, p, async context => {
+    const names = require(context.asAbsolutePath('names.json'));
+    const config = v.workspace.getConfiguration('editor');
+    const defaults = Object.fromEntries(names.map(name => [name, config.inspect(name).defaultValue]));
+    const plain = v.workspace.getConfiguration('editor', { languageId: 'plaintext' });
+    const own = names.filter(name => plain.get(name) !== defaults[name]);
+    const ids = ['editor.action.toggleColumnSelection', 'workbench.action.toggleMultiCursorModifier'];
+    const commands = (await v.commands.getCommands(true)).filter(id => ids.includes(id)).sort();
+    await v.window.showInformationMessage(JSON.stringify({ defaults, own, commands }));
+    const results = [];
+    for (const id of commands) {
+      try { results.push((await v.commands.executeCommand(id)) === undefined); }
+      catch (error) { results.push(error.message); }
+    }
+    await v.window.showInformationMessage(JSON.stringify(results));
+  });
+  const commands = ['editor.action.toggleColumnSelection', 'workbench.action.toggleMultiCursorModifier'];
+  const own = ['multiCursorModifier', 'smartSelect.selectSubwords'];
+  assert.deepEqual(await h.message(), { defaults: expected, own, commands });
+  for (const id of commands) {
+    const request = await h.next('editorViewCommand');
+    assert.equal(request.id, id);
+    if (id === commands[0]) h.result(request, null);
+    else h.result(request, 'Settings are read-only', false);
+  }
+  assert.deepEqual(await h.message(), [true, 'Settings are read-only']);
+  await h.stop();
+});
+
 test('whitespace commands await native settings writes and propagate failed updates', async t => {
   const h = await run(t, project(t), async () => {
     const config = v.workspace.getConfiguration('editor');
