@@ -10,7 +10,12 @@ function requireValid(condition) {
 const object = value => !!value && typeof value === 'object' && !Array.isArray(value);
 const editable = book => !book.closed && !book.saving && !book.pendingEdit && !book.cells.some(cell => cell.running);
 
-function prepare(book, edits, { clean, toModel, cellPreview, renderers, budget }) {
+// Extensions note ids and counts beside the cells, also while cells run and
+// while someone types. The workbench shows none of it.
+const isNote = ({ cellEdit, metadata }) => !metadata?.needsConfirmation
+  && (cellEdit?.editType === Edit.Metadata || cellEdit?.editType === Edit.DocumentMetadata);
+
+function prepare(book, edits, { clean, toModel, describe, renderers, budget, notes }) {
   const metadata = new Map();
   const ranges = [];
   let documentMetadata;
@@ -67,10 +72,7 @@ function prepare(book, edits, { clean, toModel, cellPreview, renderers, budget }
   if (ranges.length) events.push({ kind: Change.ModelChange, changes: ranges.map(({ index, count, cells }) =>
     [index, count, cells.map(cell => toModel(book, cell))]) });
   const splices = ranges.map(({ index, count, cells }) => ({
-    index, count, cells: cells.map(cell => ({
-      handle: cell.handle, language: cell.language, markup: cell.cellKind === CellKind.Markup,
-      text: cell.source.replace(/\r\n|\r/g, '\n'), ...cellPreview(staged, cell, budget),
-    })),
+    index, count, cells: cells.map(cell => describe(staged, cell, budget)),
   }));
   const version = book.versionId;
   const wire = { id: book.id, revision: book.revision, before: book.cells.map(cell => cell.handle), dirty, splices };
@@ -91,7 +93,7 @@ function prepare(book, edits, { clean, toModel, cellPreview, renderers, budget }
       }
       book.nextHandle = next;
       if (ranges.length) book.cellRevision++;
-      book.revision++;
+      if (!notes) book.revision++;
       book.dirty ||= dirty;
       return documents.$acceptModelChanged(book.uri,
         new Envelope({ rawEvents: events, versionId: ++book.versionId }), book.dirty, documentMetadata);
@@ -100,17 +102,18 @@ function prepare(book, edits, { clean, toModel, cellPreview, renderers, budget }
 }
 
 export function notebookEdits(context) {
-  const { byUri, request, documents, selection, single, acceptSelections } = context;
+  const { byUri, request, documents, selection, single, acceptSelections, notify } = context;
   return async edits => {
     let plans;
     try {
       requireValid(edits.length > 0 && edits.length <= 2048);
+      const notes = edits.every(isNote);
       const grouped = new Map();
       let inserted = 0, size = 0;
       for (const edit of edits) {
         requireValid(edit.cellEdit && !edit.textEdit && !edit.newResource && !edit.oldResource);
         const book = byUri(edit.resource);
-        requireValid(book && editable(book));
+        requireValid(book && !book.closed && (notes || editable(book)));
         inserted += edit.cellEdit.cells?.length ?? 0;
         const json = JSON.stringify(edit.cellEdit, (key, value) => {
           if (key === 'valueBytes' && value?.buffer instanceof Uint8Array) { size += value.byteLength; return null; }
@@ -121,8 +124,13 @@ export function notebookEdits(context) {
         if (!grouped.has(book)) grouped.set(book, []);
         grouped.get(book).push(edit);
       }
-      const shared = { ...context, budget: { bytes: context.richBudget } };
+      const shared = { ...context, notes, budget: { bytes: context.richBudget } };
       plans = [...grouped].map(([book, group]) => prepare(book, group, shared));
+      if (notes) {
+        await Promise.all(plans.map(plan => plan.commit(documents)));
+        for (const { book, wire } of plans) if (wire.dirty && book.attached) notify(book, 'dirty');
+        return true;
+      }
       if (edits.some(e => e.metadata?.needsConfirmation)) {
         const label = 'Apply notebook edits to ' + plans.map(p => p.book.path ?? p.book.uri.path).join(', ');
         const result = await request({ type: 'pick', title: 'Confirm Workspace Edit', placeholder: label,
@@ -131,7 +139,8 @@ export function notebookEdits(context) {
       }
     } catch { return false; }
     if (!plans.every(plan => plan.current())) return false;
-    for (const { book } of plans) book.pendingEdit = true;
+    const { promise, resolve } = Promise.withResolvers();
+    for (const { book } of plans) book.pendingEdit = promise;
     try {
       const visible = plans.filter(({ book }) => book.attached);
       const result = visible.length ? await request({ type: 'notebookEdits', edits: visible.map(plan => plan.wire) })
@@ -146,7 +155,8 @@ export function notebookEdits(context) {
       }));
       return true;
     } finally {
-      for (const { book } of plans) book.pendingEdit = false;
+      for (const { book } of plans) book.pendingEdit = undefined;
+      resolve();
     }
   };
 }

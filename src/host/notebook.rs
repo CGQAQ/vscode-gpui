@@ -1,5 +1,5 @@
 use serde::Deserialize;
-use std::path::PathBuf;
+use std::{collections::BTreeMap, path::PathBuf};
 
 #[derive(Debug, Deserialize)]
 pub struct Module {
@@ -29,10 +29,22 @@ pub struct Renderer {
     pub metadata: serde_json::Value,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 pub struct Preview {
+    #[serde(default)]
+    pub id: String,
     pub renderer: Option<Box<Renderer>>,
     pub text: String,
+    /// Whether the host has more of the text.
+    #[serde(default)]
+    pub cut: bool,
+    /// How many ways there are to show it.
+    #[serde(default)]
+    pub choices: usize,
+    /// What the output says itself about scrolling.
+    pub scrolls: Option<bool>,
+    /// The name and message of an error with a stack.
+    pub header: Option<String>,
     #[serde(default)]
     pub mime: String,
     #[serde(default)]
@@ -48,6 +60,11 @@ pub struct Cell {
     pub output: String,
     #[serde(default)]
     pub previews: Vec<Preview>,
+    /// The number of its last run.
+    pub order: Option<u64>,
+    /// Pictures inside a Markdown cell as data URLs.
+    #[serde(default)]
+    pub attachments: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -96,6 +113,8 @@ pub struct Kernel {
     pub started: bool,
     pub interruptible: bool,
     pub variables: bool,
+    /// Whether it numbers the runs of cells.
+    pub counts: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -114,6 +133,9 @@ pub enum Action {
         next_handle: Option<u64>,
         source: Option<SaveAsSource>,
         reopen: Option<Box<crate::workbench::reopen::Slot>>,
+        /// It takes the place of a page.
+        #[serde(default)]
+        page: bool,
         cell: Option<usize>,
         #[serde(default)]
         selections: Vec<std::ops::Range<usize>>,
@@ -159,7 +181,19 @@ pub enum Action {
         running: bool,
         success: Option<bool>,
         dirty: bool,
+        order: Option<u64>,
     },
+    /// An output for the clipboard, an editor or a file.
+    OutputData {
+        action: String,
+        text: Option<String>,
+        mime: Option<String>,
+        #[serde(default)]
+        data: String,
+        name: Option<String>,
+    },
+    /// Something changed that no cell shows.
+    Dirty,
     Saved {
         revision: u64,
         clean: bool,

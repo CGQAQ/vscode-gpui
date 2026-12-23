@@ -4,12 +4,14 @@ import { realpathSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { URI } from 'vs/base/common/uri.js';
 import { NotebookOutputRendererInfo } from 'vs/workbench/contrib/notebook/common/notebookOutputRenderer.js';
-import { NotebookRendererMatch } from 'vs/workbench/contrib/notebook/common/notebookCommon.js';
+import { NotebookRendererMatch, RENDERER_EQUIVALENT_EXTENSIONS } from 'vs/workbench/contrib/notebook/common/notebookCommon.js';
 import { isWithin } from './workspace.mjs';
 import { asWebviewUri, isLocalResource } from './webview-uri.mjs';
 
-const maxPanels = 8;
-const maxBytes = 1024 * 1024;
+const builtin = 'vscode.builtin-renderer';
+// The workbench only keeps a few pages alive, those near what is on screen.
+const maxPages = 500;
+const maxBytes = 8 * 1024 * 1024;
 const strings = values => Array.isArray(values) && values.every(v => typeof v === 'string' && v.length);
 
 function localModule(extension, file) {
@@ -31,8 +33,10 @@ function localModule(extension, file) {
 function registry(extensions) {
   const renderers = new Map();
   const preloads = [];
+  const owners = new Map();
   for (const extension of extensions) {
-    const { notebookRenderer, notebookPreload } = extension.contributes ?? {};
+    const { notebookRenderer, notebookPreload, notebooks } = extension.contributes ?? {};
+    if (Array.isArray(notebooks)) for (const entry of notebooks) owners.set(entry?.type, extension.identifier.value);
     if (Array.isArray(notebookPreload)) {
       for (const entry of notebookPreload) {
         const script = localModule(extension, entry?.entrypoint);
@@ -55,7 +59,7 @@ function registry(extensions) {
       renderers.set(id, { info, module: { id, parent, messaging, dependencies: entry.dependencies ?? [], ...script } });
     }
   }
-  return { renderers, preloads };
+  return { renderers, preloads, owners };
 }
 
 // Only selected controllers can contribute kernel scripts. Resolve them
@@ -73,7 +77,8 @@ function kernelScripts(extensions, kernel) {
 }
 
 export function createRenderers({ extensions, ext, books, notify, activate, kernels }) {
-  const { renderers, preloads } = registry(extensions);
+  const { renderers, preloads, owners } = registry(extensions);
+  const preferred = new Map();
   const environments = new WeakMap();
 
   function environment(book) {
@@ -111,32 +116,44 @@ export function createRenderers({ extensions, ext, books, notify, activate, kern
     }
   }
 
-  function select(book, handle, output, budget) {
-    if (!renderers.size || book.renderers.size >= maxPanels) return;
-    const { eligible, modules, provides, scripts } = environment(book);
-    for (const { mime, valueBytes } of output.items) {
-      if (valueBytes.byteLength > Math.min(maxBytes, budget.bytes)) continue;
-      let id;
-      let best = NotebookRendererMatch.Never;
-      for (const { info } of eligible.values()) {
-        const score = info.matches(mime, provides);
-        if (score < best) {
-          best = score;
-          id = info.id;
-        }
-      }
-      if (!id) continue;
-      const metadata = output.metadata ?? {};
-      const size = valueBytes.byteLength + Buffer.byteLength(JSON.stringify(metadata));
-      if (size > Math.min(maxBytes, budget.bytes)) continue;
-      budget.bytes -= size;
-      const token = randomUUID();
-      book.renderers.set(token, { handle, eligible, ready: new Set(), kernel: book.kernel, scripts: !!scripts.length });
-      return {
-        mime, data: Buffer.from(valueBytes.buffer).toString('base64'),
-        renderer: { id, token, modules, preloads: scripts, output: output.outputId ?? token, metadata },
-      };
+  const key = (book, mime) => book.viewType + '\n' + mime;
+
+  /** The renderers for a kind of output, best first. One without an id stands
+   * for the workbench, which takes the place of the built-in renderer. */
+  function matching(book, mime, drawn) {
+    const { eligible, provides } = environment(book);
+    const choice = preferred.get(key(book, mime));
+    const owner = owners.get(book.viewType);
+    const found = [];
+    const add = (id, score, owns, way) => {
+      const order = id === choice ? 1 : owns ? 2 : id === builtin ? 4 : 3;
+      found.push({ mime, ...way, score: order * 256 + score });
+    };
+    for (const [id, { info }] of eligible) {
+      const score = info.matches(mime, provides);
+      if (score === NotebookRendererMatch.Never || (id === builtin && drawn)) continue;
+      const extension = info.extensionId.value;
+      const owns = extension === owner || !!RENDERER_EQUIVALENT_EXTENSIONS.get(extension)?.has(book.viewType);
+      add(id, score, owns, { id, name: `${info.displayName || id} (${extension})` });
     }
+    if (drawn) add(builtin, NotebookRendererMatch.Pure, false, {});
+    return found.sort((a, b) => a.score - b.score);
+  }
+
+  /** Give an output to a renderer, if it is not too large. */
+  function attach(book, handle, output, { mime, valueBytes }, id, budget) {
+    if (book.renderers.size >= maxPages) return;
+    const { eligible, modules, scripts } = environment(book);
+    const metadata = output.metadata ?? {};
+    const size = valueBytes.byteLength + Buffer.byteLength(JSON.stringify(metadata));
+    if (size > Math.min(maxBytes, budget.bytes)) return;
+    budget.bytes -= size;
+    const token = randomUUID();
+    book.renderers.set(token, { handle, eligible, ready: new Set(), kernel: book.kernel, scripts: !!scripts.length });
+    return {
+      mime, data: Buffer.from(valueBytes.buffer).toString('base64'),
+      renderer: { id, token, modules, preloads: scripts, output: output.outputId ?? token, metadata },
+    };
   }
 
   async function receive(book, { op, token, rendererId, message }) {
@@ -184,5 +201,6 @@ export function createRenderers({ extensions, ext, books, notify, activate, kern
   function postKernelMessage(handle, editorId, message) {
     return kernels.has(handle) && send(editorId, undefined, message, slot => slot.scripts && slot.kernel === handle);
   }
-  return { select, clear, receive, service, postKernelMessage };
+  return { matching, attach, clear, receive, service, postKernelMessage,
+    prefer: (book, { mime, id }) => preferred.set(key(book, mime), id ?? builtin) };
 }

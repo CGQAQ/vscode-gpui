@@ -9,7 +9,6 @@ use gpui_kit::component::{
 };
 use options::Side;
 use parts::row;
-use preview::Output;
 
 fn action(
     command: &'static str,
@@ -233,13 +232,13 @@ impl Notebook {
                     .when_some(section.as_ref(), |row, (_, folded)| {
                         row.child(parts::arrow(handle, *folded, cx))
                     })
-                    .child(
+                    .children(cell.count(kernel).map(|count| {
                         div()
                             .when(ix == self.selection.focus, |d| {
                                 d.text_color(rgb(colors.bright))
                             })
-                            .child(format!("[{}]", ix + 1)),
-                    )
+                            .child(count)
+                    }))
                     .when(!cell.markup && !kernel.busy, |row| {
                         row.child(
                             action(
@@ -373,67 +372,18 @@ impl Notebook {
                 };
                 let count = section.filter(|(_, folded)| *folded);
                 let count = count.map(|(section, _)| section.len() - 1);
-                let scrolls = cell.look.is_scrolling(&options);
                 let output = cell.has_output().then(|| {
                     if cell.look.output {
-                        return parts::collapsed_output(handle, cx);
+                        return parts::collapsed_output(handle, cx).into_any_element();
                     }
-                    let red = cell.success == Some(false);
-                    let area = div()
-                        .id(("output", handle))
-                        .on_mouse_down(
-                            gpui::MouseButton::Left,
-                            cx.listener(move |app, _, _, cx| app.touch_output(handle, cx)),
-                        )
-                        .px(px(11.))
-                        .py(px(9.))
-                        .text_color(rgb(if red { 0xf48771 } else { colors.text }))
-                        .when(cell.rendered.is_empty(), |column| {
-                            column.child(parts::printed(
-                                &cell.output,
-                                0,
-                                handle,
-                                &printed,
-                                &options,
-                                scrolls,
-                                cx,
-                            ))
-                        })
-                        .children(cell.rendered.iter().enumerate().map(|(index, part)| {
-                            if let Some(browser) = cell.browsers.get(&index) {
-                                return div()
-                                    .w_full()
-                                    .h(px(browser.height))
-                                    .overflow_hidden()
-                                    .child(browser.panel.element());
-                            }
-                            match part {
-                                Output::Text(text) => parts::printed(
-                                    text, index, handle, &printed, &options, scrolls, cx,
-                                ),
-                                Output::Markdown(text) => {
-                                    markup.clone().style(div()).py(px(4.)).child(text.styled())
-                                }
-                                Output::Raster(raster) => {
-                                    let scale =
-                                        (720. / raster.width).min(280. / raster.height).min(1.);
-                                    div().py(px(4.)).child(
-                                        gpui::img(raster.image.clone())
-                                            .w(px(raster.width * scale))
-                                            .max_w_full()
-                                            .h(px(raster.height * scale))
-                                            .object_fit(gpui::ObjectFit::Contain),
-                                    )
-                                }
-                            }
-                        }));
-                    // Pages of renderers have a size of their own.
-                    let most = if cell.browsers.is_empty() {
-                        scrolls.then_some(printed.line * options.text_lines as f32 + 18.)
-                    } else {
-                        Some(300.)
+                    let face = outputs::Face {
+                        options: &options,
+                        printed: &printed,
+                        markup: &markup,
+                        // Without the space around the list and the frame.
+                        width: width - 54.,
                     };
-                    area.when_some(most, |area, most| area.max_h(px(most)).overflow_y_scroll())
+                    outputs::area(cell, &face, cx).into_any_element()
                 });
                 let frame = div()
                     .border_l_2()

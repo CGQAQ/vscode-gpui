@@ -1,5 +1,17 @@
 # Native notebooks
 
+## Jupyter notebooks
+
+A file that ends in `.ipynb` opens as a notebook. The app reads and writes it with the `ipynb` extension of Code - OSS, so ids of cells, metadata, attachments and the indentation of the file stay as they are. If the file can't be read, a page tells why. **Open in Text Editor** shows its text.
+
+To run cells, load an extension that has a kernel for Jupyter. The app has none of its own.
+
+Set `codeGPUI.notebooks.enabled` to `false` to open these files as text. In Restricted Mode they open as text too, because no extension runs there. A search result or a link with a line number also opens the text.
+
+The number of the last run stands in brackets before a cell, such as `[3]`. A cell that a kernel could count but that never ran has `[ ]`.
+
+## Other notebooks
+
 The [Text Notebook extension](../examples/notebook-extension) contributes a `.gpnb` serializer and an uppercase text controller using the public VS Code APIs. Its controller transforms text without evaluating it.
 
 Build the host first, then open a scratch copy.
@@ -25,7 +37,29 @@ Only run code with a kernel and workspace you trust. The app does not execute ce
 
 GPUI owns the tab, cell editors, selection and output previews. Code - OSS supplies notebook documents, cell text documents, change events, serializers, kernel associations and execution events. Native edits go to the host in order. A late save response cannot clear new edits. The host retains metadata and binary output items for serialization and respects transient fields.
 
-This implementation handles local files up to 16 MiB, using the first matching contributed filename selector. Previews show plain text, streams, error and JSON output up to 64 KiB per cell. The first 32 outputs per cell can show a static PNG or JPEG (up to 1 MiB and 2,097,152 pixels per image) or styled Markdown (up to 16 KiB). Preview decoding runs off the UI thread and shares a pixel budget across the notebook. The editor falls back to text or a MIME placeholder when no supported representation fits. Native previews do not execute scripts or fetch remote images.
+Local files up to 64 MiB open with the first notebook type whose file name matches.
+
+## Outputs
+
+A cell shows up to 500 outputs, one below the other.
+
+- Printed text and errors have the colors that the program chose. Text that a program prints over an earlier line replaces that line.
+- Web addresses are links. A question comes before the browser opens. Paths of files are links as well, and a click opens the file at its line.
+- In the stack of an error, the number of a line leads to that line in its cell or file.
+- PNG and JPEG images and Markdown are drawn by the app. An image can have up to 8 MiB and 4096 × 4096 pixels, and Markdown up to 256 KiB.
+- HTML, SVG and JavaScript run in a page of their own, like the outputs of [extension renderers](#extension-renderers). They need a trusted workspace. Up to eight pages are open at a time, those nearest to what you see. Others show their text.
+- There is no LaTeX.
+
+Move the mouse over an output and click **…**, or right-click it, for its actions:
+
+| Action | What it does |
+| --- | --- |
+| **Change Presentation** | Show the output in another form, if it has several. The app remembers the choice until the notebook closes. |
+| **Copy Cell Output** | Copy its text or image |
+| **Open Cell Output in Text Editor** | Open all of its text in a new editor |
+| **Save Image** | Save a PNG, JPEG or SVG image as a file |
+
+These commands are in the command palette as well. There they work on the output you clicked last in the selected cell, or on its first one. **Notebook: Save Mimetype Display Order** writes the forms you chose to `notebook.displayOrder`.
 
 ## Editor groups
 
@@ -91,7 +125,7 @@ Joining and splitting are one step to undo, from the list or from the text. Undo
 
 ## Markdown cells
 
-A Markdown cell shows its text formatted. Press **Enter** or double-click to edit it. **Escape** or **Ctrl+Enter** formats it again. Images and HTML are not shown. Links open in the browser if they start with `https`.
+A Markdown cell shows its text formatted. Press **Enter** or double-click to edit it. **Escape** or **Ctrl+Enter** formats it again. Attachments of the cell and PNG and JPEG files in the folder of the notebook or in the workspace are shown. Images from the web and HTML are not. Links open in the browser if they start with `https`.
 
 A heading starts a section, which goes on to the next heading of the same or a higher level. Click the arrow beside the heading to fold the section. Copying, cutting and moving treat a folded section as one. Deleting a folded heading keeps the cells below it. Folded sections and collapsed cells are not saved with the notebook.
 
@@ -109,6 +143,10 @@ A heading starts a section, which goes on to the next heading of the same or a h
 | `notebook.output.textLineLimit` | `30` | How many lines of a printed text to show |
 | `notebook.output.scrolling` | `false` | Show outputs in an area of that height that scrolls |
 | `notebook.output.wordWrap` | `false` | Wrap long lines of printed text |
+| `notebook.output.linkifyFilePaths` | `true` | Make links of the paths of files in printed text |
+| `notebook.output.minimalErrorRendering` | `false` | Only show the name and message of an error, with **Show Details** for the rest |
+| `notebook.consolidatedOutputButton` | `true` | The **…** button beside an output |
+| `notebook.displayOrder` | `[]` | Which form of an output to show if it has several, such as `["text/plain"]` |
 | `notebook.confirmDeleteRunningCell` | `true` | Ask before a running cell is deleted |
 
 A longer text shows its first and last lines, with links to scroll through all of it or to open it as a file.
@@ -127,6 +165,6 @@ Renderers can extend a parent and call `getRenderer` to use another renderer’s
 
 Static notebook preloads and scripts from the selected controller run before rendering. The host uses the capabilities they provide to match renderer dependencies. Controller scripts must be inside the controller extension. A single matching controller with preloads is associated automatically. With multiple matching controllers, run a cell and choose a controller.
 
-Each notebook can display up to eight webview outputs at once. A custom item and its metadata must fit in 1 MiB. Larger or unsupported outputs fall back to a native preview.
+Each notebook can display up to eight webview outputs at once. A custom item and its metadata must fit in 8 MiB. Larger or unsupported outputs fall back to a native preview.
 
-Full Jupyter compatibility remains in progress. Close notebook tabs before changing loaded extensions, since that restarts the host.
+Close notebook tabs before changing loaded extensions, since that restarts the host.

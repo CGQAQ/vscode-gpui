@@ -4246,6 +4246,23 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Notebook: Center Active Cell",
         "",
     ),
+    ("notebook.cellOutput.copy", "Notebook: Copy Cell Output", ""),
+    (
+        "notebook.cellOutput.openInTextEditor",
+        "Notebook: Open Cell Output in Text Editor",
+        "",
+    ),
+    ("notebook.cellOutput.saveImage", "Notebook: Save Image", ""),
+    (
+        "notebook.output.pickMimetype",
+        "Notebook: Change Presentation",
+        "",
+    ),
+    (
+        "notebook.saveMimeTypeOrder",
+        "Notebook: Save Mimetype Display Order",
+        "",
+    ),
     ("notebook.fold", "Notebook: Fold Cell", ""),
     ("notebook.unfold", "Notebook: Unfold Cell", ""),
     ("workbench.view.testing", "View: Show Testing", ""),

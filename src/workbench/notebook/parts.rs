@@ -117,7 +117,7 @@ pub(super) fn run_arrow(handle: u64, cx: &mut Context<Workbench>) -> Stateful<Di
         }))
 }
 
-fn menu(commands: &[&'static str]) -> NativeMenu {
+pub(super) fn menu(commands: &[&'static str]) -> NativeMenu {
     commands.iter().fold(NativeMenu::new(), |menu, id| {
         if id.is_empty() {
             menu.separator()
@@ -251,8 +251,8 @@ pub(super) fn gap(handle: Option<u64>, options: &Options, cx: &mut Context<Workb
     gap.child(buttons.group_hover(id, |s| s.visible()))
 }
 
-/// Markdown as formatted text. It cannot run commands or load anything, and
-/// only a click opens a page in the browser.
+/// Markdown as formatted text. It cannot run commands or load anything from
+/// the network, and only a click opens a page in the browser.
 pub(super) fn markdown(cell: &Cell, cx: &mut Context<Workbench>) -> Div {
     let colors = crate::theme::palette(cx);
     if cell.sent.trim().is_empty() {
@@ -269,12 +269,7 @@ pub(super) fn markdown(cell: &Cell, cx: &mut Context<Workbench>) -> Div {
     let view = TextView::new(state)
         .selectable(false)
         .text_color(rgb(colors.text))
-        .image_source(|_| {
-            gpui::ImageSource::from(|_: &mut Window, _: &mut App| {
-                let text = "Images are not loaded here".into();
-                Some(Err(gpui::ImageCacheError::Asset(text)))
-            })
-        })
+        .image_source(cell.pictures.source())
         .link(|link, _| https_link(&link.url).map(|url| link.clone().url(url)))
         .link_tooltip(|url, w, cx| Tooltip::new(url.clone()).build(w, cx))
         .on_link_click(|url, _, _, cx| {
@@ -336,79 +331,6 @@ pub(super) fn folded(handle: u64, count: usize, cx: &mut Context<Workbench>) -> 
     placeholder(("folded", handle), text, "notebook.unfold", handle, cx)
 }
 
-/// Text that a cell printed, with the ways to see all of it if it is long.
-pub(super) fn printed(
-    text: &SharedString,
-    index: usize,
-    handle: u64,
-    font: &fonts::Text,
-    options: &Options,
-    scrolls: bool,
-    cx: &mut Context<Workbench>,
-) -> Div {
-    let shown = if scrolls {
-        text::Shown {
-            text: text.clone(),
-            cut: false,
-        }
-    } else {
-        text::shorten(text, options.text_lines)
-    };
-    let id = SharedString::from(format!("printed-{handle}-{index}"));
-    let lines = font.clone().style(div().id(id)).child(shown.text);
-    let lines = if options.wraps {
-        lines
-    } else {
-        lines
-            .overflow_x_scroll()
-            .restrict_scroll_to_axis()
-            .whitespace_nowrap()
-    };
-    let column = div().child(lines);
-    if !shown.cut {
-        return column;
-    }
-    let colors = crate::theme::palette(cx);
-    let link = |name: &'static str, label: &'static str| {
-        div()
-            .id(SharedString::from(format!("{name}-{handle}-{index}")))
-            .cursor_pointer()
-            .text_color(rgb(colors.link))
-            .hover(|s| s.underline())
-            .child(label)
-    };
-    let whole = text.clone();
-    column.child(
-        row()
-            .flex_wrap()
-            .gap_x(px(4.))
-            .py(px(4.))
-            .text_size(px(12.))
-            .text_color(rgb(colors.dim))
-            .child("Output is truncated. View as a")
-            .child(runs(
-                link("scroll", "scrollable element"),
-                "notebook.cell.toggleOutputScrolling",
-                Some(handle),
-                cx,
-            ))
-            .child("or open in a")
-            .child(
-                link("whole", "text editor").on_click(cx.listener(move |app, _, w, cx| {
-                    cx.stop_propagation();
-                    app.open_output(whole.to_string(), w, cx);
-                })),
-            )
-            .child("· Adjust cell output")
-            .child(
-                link("adjust", "settings").on_click(cx.listener(|app, _, w, cx| {
-                    cx.stop_propagation();
-                    app.show_settings(Some("notebook.output"), w, cx);
-                })),
-            ),
-    )
-}
-
 impl Workbench {
     /// Select a cell for a menu, unless it is among the selected ones.
     fn pick_cell(&mut self, handle: u64, w: &mut Window, cx: &mut Context<Self>) {
@@ -455,15 +377,6 @@ impl Workbench {
         }
     }
 
-    /// Show all that a cell printed in a new file.
-    fn open_output(&mut self, text: String, w: &mut Window, cx: &mut Context<Self>) {
-        self.untitled += 1;
-        let format = self.settings.default_encoding(None);
-        let saved = document::FileContents::from_disk(text, format.encoding, None);
-        let ix = self.add_doc(None, saved, w, cx);
-        self.place_tab(ix, Default::default(), w, cx);
-    }
-
     /// Settings that the editors of cells can only take with the window.
     pub(super) fn sync_cells(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
         let Some(ix) = self.notebook_by_id(id) else {
@@ -480,5 +393,7 @@ impl Workbench {
             cell.editor
                 .update(cx, |state, cx| state.set_line_number(lines, w, cx));
         }
+        self.sync_pictures(ix, cx);
+        self.sync_pages(id, w, cx);
     }
 }

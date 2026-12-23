@@ -7,27 +7,31 @@ import { cellTitle } from './notebook-menus.mjs';
 import { createNotebookKernels } from './notebook-kernels.mjs';
 import { createNotebookStatus } from './notebook-status.mjs';
 import { createRenderers } from './notebook-renderers.mjs';
+import { createOutputs } from './notebook-outputs.mjs';
+import { documentSettings } from './settings.mjs';
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { basename, dirname, isAbsolute, join, matchesGlob } from 'node:path';
+import { ConfigurationTarget } from 'vs/platform/configuration/common/configuration.js';
+import { SaveReason } from 'vs/workbench/common/editor.js';
 import { VSBuffer } from 'vs/base/common/buffer.js';
+import { isTextStreamMime } from 'vs/base/common/mime.js';
 import { CancellationToken } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
 import { SerializableObjectWithBuffers as Envelope } from 'vs/workbench/services/extensions/common/proxyIdentifier.js';
-import { NOTEBOOK_EDITOR_ID, CellKind, CellUri, NotebookCellsChangeType as Change } from 'vs/workbench/contrib/notebook/common/notebookCommon.js';
+import { NOTEBOOK_EDITOR_ID, CellKind, CellUri, NotebookCellsChangeType as Change, compressOutputItemStreams } from 'vs/workbench/contrib/notebook/common/notebookCommon.js';
 import { CellExecutionUpdateType as Update } from 'vs/workbench/contrib/notebook/common/notebookExecutionService.js';
 import { change, filePath } from './documents.mjs';
 
-const limit = 16 * 1024 * 1024;
+const limit = 64 * 1024 * 1024;
 const token = CancellationToken.None;
-const maxPreview = 64 * 1024;
-const richBudget = 4 * 1024 * 1024;
+const richBudget = 32 * 1024 * 1024;
 const clean = (metadata, transient) => Object.fromEntries(
   Object.entries(metadata ?? {}).filter(([key]) => !transient?.[key]));
 
 async function read(path) {
   const stat = await fs.stat(path);
-  if (!stat.isFile() || stat.size > limit) throw new Error('Expected a notebook file up to 16 MiB');
+  if (!stat.isFile() || stat.size > limit) throw new Error('Expected a notebook file up to 64 MiB');
   return fs.readFile(path);
 }
 
@@ -36,7 +40,7 @@ async function persist(book, data) {
   const path = book.path;
   const stat = await fs.lstat(path);
   if (!stat.isFile() || !(stat.mode & 0o222)) throw new Error('Notebook is read-only');
-  if (data.length > limit) throw new Error('Serialized notebook exceeds 16 MiB');
+  if (data.length > limit) throw new Error('Serialized notebook exceeds 64 MiB');
   const tmp = join(dirname(path), '.notebook-' + randomUUID());
   const out = await fs.open(tmp, 'wx', 0o600);
   try {
@@ -76,57 +80,12 @@ async function publishCopy(path, { book, bytes, versionId, revision }) {
   } finally { await fs.rm(tmp, { force: true }); }
 }
 
-// Keep full items in the serializer model. The UI receives one representation
-// per output plus its plain-text fallback. Notebook text is never executable HTML.
-function preview(outputs, select, budget = { bytes: richBudget }) {
-  const previews = [];
-  let output = '';
-  let rich = false;
-  let tail = 0;
-  for (const entry of outputs) {
-    const { items } = entry;
-    if (!items.length) continue;
-    const plain = items.find(i => i.mime === 'text/plain');
-    const readable = plain ? [plain] : items.filter(i =>
-      /^(application\/vnd\.code\.notebook\.(stdout|stderr|error)|application\/json)$/.test(i.mime));
-    let text = readable.length ? '' : '[' + items[0].mime.slice(0, 96) + ']';
-    for (const { valueBytes } of readable) {
-      text += Buffer.from(valueBytes.buffer.subarray(0, maxPreview + 1)).toString('utf8');
-      if (text.length > maxPreview) break;
-    }
-    if (output.length + text.length > maxPreview) {
-      text = text.slice(0, maxPreview - output.length).replace(/[\uD800-\uDBFF]$/, '') + '…';
-    }
-    output += text;
-    if (output && !output.endsWith('\n')) output += '\n';
-    if (previews.length < 32) {
-      tail = output.length;
-      const candidate = items.find(({ mime, valueBytes }) => {
-        const size = valueBytes.byteLength;
-        return size > 0 && size <= budget.bytes && (
-          ((mime === 'image/png' || mime === 'image/jpeg') && size <= 1024 * 1024) ||
-          (mime === 'text/markdown' && size <= 16 * 1024));
-      });
-      const custom = select(entry, budget);
-      if (custom) {
-        rich = true;
-        previews.push({ text, ...custom });
-      } else if (candidate) {
-        rich = true;
-        const { mime, valueBytes } = candidate;
-        budget.bytes -= valueBytes.byteLength;
-        previews.push({ text, mime, data: Buffer.from(valueBytes.buffer).toString('base64') });
-      } else {
-        previews.push({ text });
-      }
-    }
-    if (output.length > maxPreview) break;
-  }
-  output = output.trimEnd();
-  if (!rich) return { output };
-  // Keep the tail as text when the rich item limit is reached.
-  if (tail < output.length) previews.push({ text: output.slice(tail) });
-  return { output, previews };
+// A kernel can print in many small pieces, and take back the line before.
+function joinStreams(items) {
+  if (items.length < 2 || !items.every(({ mime }) => isTextStreamMime(mime))) return items;
+  const kinds = Map.groupBy(items, ({ mime }) => mime);
+  return [...kinds].map(([mime, parts]) => ({ mime,
+    valueBytes: compressOutputItemStreams(parts.map(part => part.valueBytes.buffer)).data }));
 }
 
 function toModel(book, cell) {
@@ -134,27 +93,54 @@ function toModel(book, cell) {
     source: cell.source.split(/\r\n|\r|\n/), eol: cell.source.includes('\r\n') ? '\r\n' : '\n' };
 }
 
-export function createNotebooks({ ext, execute, activate, send, request, saveAsPrompt, report, dispatch, extensions, menusChanged }) {
+export function createNotebooks({ ext, execute, activate, send, request, saveAsPrompt, report, dispatch, extensions, configuration, saveSetting, menusChanged }) {
   const serializers = new Map();
   const kernels = new Map();
   const executions = new Map();
   const books = new Map();
   const opening = new Map();
+  // The editor of interactive windows has no files of its own.
   const types = extensions.flatMap(e => e.contributes?.notebooks ?? []);
+  const creatable = type => type !== 'interactive' && type !== 'repl';
   const api = ext.ExtHostNotebook;
   const documents = ext.ExtHostNotebookDocuments;
   const controllers = ext.ExtHostNotebookKernels;
   const notify = (book, op, fields = {}) => send({ type: 'notebook', event: { id: book.id, op, ...fields } });
   const renderers = createRenderers({ extensions, ext, books, notify, activate, kernels });
+  const outputs = createOutputs({ renderers, displayOrder() {
+    const order = documentSettings(configuration, {}).getValue('notebook.displayOrder');
+    return Array.isArray(order) ? order.filter(mime => typeof mime === 'string') : [];
+  } });
   const runtime = createNotebookKernels({ books, kernels, controllers, request, execute, send, report,
     active: () => active, menusChanged, refreshPreloads });
-  function cellPreview(book, cell, budget, changed = true) {
+  function cellPreview(book, cell, budget = { bytes: richBudget }, changed = true) {
+    const order = cell.internalMetadata?.executionOrder ?? undefined;
     // A kernel start/end signal does not replace live interactive output.
     if (!changed && [...book.renderers.values()].some(slot => slot.handle === cell.handle)) {
-      return { preservePreview: true };
+      return { order, preservePreview: true };
     }
     renderers.clear(book, cell.handle);
-    return preview(cell.outputs, (entry, limit) => renderers.select(book, cell.handle, entry, limit), budget);
+    return { order, ...outputs.preview(book, cell, budget) };
+  }
+
+  /** What the workbench has to know of a cell that it shows for the first time. */
+  function describe(book, cell, budget) {
+    const markup = cell.cellKind === CellKind.Markup;
+    return {
+      handle: cell.handle, language: cell.language, markup, text: cell.source.replace(/\r\n|\r/g, '\n'),
+      ...(markup && { attachments: attachments(cell) }), ...cellPreview(book, cell, budget),
+    };
+  }
+
+  /** The pictures inside a Markdown cell of a Jupyter notebook, by name. */
+  function attachments({ source, metadata }) {
+    if (!source.includes('attachment:') || typeof metadata?.attachments !== 'object') return;
+    const found = {};
+    for (const [name, kinds] of Object.entries(metadata.attachments ?? {})) {
+      const [mime, data] = Object.entries(kinds ?? {}).find(([mime]) => mime.startsWith('image/')) ?? [];
+      if (typeof data === 'string' && data.length <= limit) found[name] = `data:${mime};base64,${data}`;
+    }
+    return found;
   }
   function showOutputs(book, cells, dirty) {
     const budget = { bytes: richBudget };
@@ -323,8 +309,8 @@ export function createNotebooks({ ext, execute, activate, send, request, saveAsP
   }
 
   async function newNotebook(viewType) {
-    const choices = new Map(types.map(t => [t.type, t.displayName || t.type]));
-    for (const [type, entry] of serializers) if (!choices.has(type)) choices.set(type, entry.registration?.displayName || type);
+    const choices = new Map(types.filter(t => creatable(t.type)).map(t => [t.type, t.displayName || t.type]));
+    for (const [type, entry] of serializers) if (!choices.has(type) && creatable(type)) choices.set(type, entry.registration?.displayName || type);
     const rows = [...choices].map(([id, label], handle) => ({ id, handle, label, description: id }));
     if (!rows.length) throw new Error('Install a notebook extension to create a notebook.');
     if (!viewType && rows.length > 1) {
@@ -355,7 +341,7 @@ export function createNotebooks({ ext, execute, activate, send, request, saveAsP
 
   async function register({ uri, path, serializer, viewType, data, saved, cell, copy, dirty = false }) {
     const book = {
-      id: randomUUID(), uri, path, serializer, viewType, saved, renderers: new Map(), retired: new Map(), looks: new Map(),
+      id: randomUUID(), uri, path, serializer, viewType, saved, renderers: new Map(), retired: new Map(), looks: new Map(), picks: new Map(),
       versionId: 1, revision: 0, cellRevision: 0, dirty, metadata: data.metadata, nextHandle: data.cells.length,
       cells: data.cells.map((cell, handle) => ({ ...cell, handle, version: 1 })),
     };
@@ -407,19 +393,16 @@ export function createNotebooks({ ext, execute, activate, send, request, saveAsP
     return { type: 'notebook', event: { id, op: 'opened', path, viewType, language, kernel: runtime.snapshot(book), selections: book.selections, ...options,
       ...(!path && { untitledUri: book.uri.toString(), title: book.uri.path }),
       dirty: book.dirty, revision: book.revision, nextHandle: book.nextHandle,
-      cells: cells.map(cell => ({
-        handle: cell.handle, language: cell.language, markup: cell.cellKind === CellKind.Markup,
-        text: cell.source.replace(/\r\n|\r/g, '\n'), ...cellPreview(book, cell, budget),
-      })) } };
+      cells: cells.map(cell => describe(book, cell, budget)) } };
   }
 
-  async function open({ path, cell, reopen, selections }) {
+  async function open({ path, cell, reopen, page, selections }) {
     const book = await document(path, cell);
     const requested = selection(book, selections);
     if (requested.length || cell != null) {
       await acceptSelections(book, requested.length ? requested : single(book, cell));
     }
-    send(display(book, { reopen, cell, selections: book.selections }));
+    send(display(book, { reopen, page, cell, selections: book.selections }));
   }
 
   function single(book, index) {
@@ -473,10 +456,24 @@ export function createNotebooks({ ext, execute, activate, send, request, saveAsP
     } finally { book.prompting = false; }
   }
 
+  /** Extensions can still change cells before a save, such as their ids. */
+  async function participate(book) {
+    let timer;
+    const late = new Promise(resolve => { timer = setTimeout(resolve, 5000, 'late'); });
+    const done = ext.ExtHostNotebookDocumentSaveParticipant.$participateInSave(book.uri, SaveReason.EXPLICIT, token);
+    try {
+      if (await Promise.race([done, late]) === 'late') report(new Error('Aborted onWillSaveNotebookDocument-event after 5000ms'));
+      await Promise.race([book.pendingEdit, late]);
+    } catch (error) { report(error); } finally { clearTimeout(timer); }
+  }
+
   async function save(book, target) {
     if (!book.path && !target) throw new Error('An untitled notebook needs a destination');
+    if (book.saving || book.preparing) throw new Error('A notebook save is already in progress');
+    book.preparing = true;
+    try { await participate(book); } finally { book.preparing = false; }
+    if (book.closed) throw new Error('Notebook closed during save');
     if (book.pendingEdit) throw new Error('Notebook edits are in progress');
-    if (book.saving) throw new Error('A notebook save is already in progress');
     book.saving = true;
     // Only user edits increment revision. Kernel updates increment versionId
     // as well, including updates that arrive while the serializer is running.
@@ -484,7 +481,10 @@ export function createNotebooks({ ext, execute, activate, send, request, saveAsP
     const { handle, options } = book.serializer;
     try {
       const data = {
-        metadata: clean(book.metadata, options.transientDocumentMetadata),
+        // The indentation of the file is transient, but files keep theirs.
+        metadata: { ...clean(book.metadata, options.transientDocumentMetadata),
+          ...(book.metadata?.indentAmount && typeof book.metadata.indentAmount === 'string'
+            && { indentAmount: book.metadata.indentAmount }) },
         cells: book.cells.map(cell => ({
           ...cell, metadata: clean(cell.metadata, options.transientCellMetadata),
           outputs: options.transientOutputs ? [] : cell.outputs,
@@ -494,7 +494,7 @@ export function createNotebooks({ ext, execute, activate, send, request, saveAsP
       const bytes = Buffer.from(serialized.buffer);
       if (target) {
         const { path, cell } = target;
-        if (bytes.length > limit) throw new Error('Serialized notebook exceeds 16 MiB');
+        if (bytes.length > limit) throw new Error('Serialized notebook exceeds 64 MiB');
         if (byPath(path) || opening.has(path)) throw new Error('The destination notebook is already open.');
         const task = load(path, cell, { book, bytes, versionId, revision, selections: target.selections, acknowledge: target.acknowledge });
         opening.set(path, task);
@@ -588,13 +588,14 @@ export function createNotebooks({ ext, execute, activate, send, request, saveAsP
         const target = book.cells.find(c => c.handle === update.cellHandle);
         if (!target) continue;
         const hadOutputs = target.outputs.length > 0;
-        target.outputs = update.append ? target.outputs.concat(update.outputs) : update.outputs;
+        const added = update.outputs.map(output => ({ ...output, items: joinStreams(output.items) }));
+        target.outputs = update.append ? target.outputs.concat(added) : added;
         if (hadOutputs !== (target.outputs.length > 0)) book.cellRevision++;
         changed.add(target);
       } else if (update.editType === Update.OutputItems) {
         const output = cell.outputs.find(o => o.outputId === update.outputId);
         if (!output) continue;
-        output.items = update.append ? output.items.concat(update.items) : update.items;
+        output.items = joinStreams(update.append ? output.items.concat(update.items) : update.items);
         changed.add(cell);
       } else {
         if (update.editType === Update.ExecutionState && cell.pending) {
@@ -670,8 +671,42 @@ export function createNotebooks({ ext, execute, activate, send, request, saveAsP
   }
 
   const cells = cellChanges({ batch, cancel, changeModel, toModel, renderers, showOutputs, menusChanged });
-  const applyEdits = notebookEdits({ status, byUri, request, selection, single, acceptSelections, documents, clean, toModel, cellPreview, renderers, richBudget });
+  const applyEdits = notebookEdits({ status, byUri, notify, request, selection, single, acceptSelections, documents, clean, toModel, describe, renderers, richBudget });
+
+  /** What the menu of an output does. The workbench has the text of an
+   * output only as far as it is shown. */
+  async function outputAction(book, { handle, output, action }) {
+    const cell = book.cells.find(cell => cell.handle === handle);
+    if (!cell) return;
+    const reply = fields => fields && notify(book, 'outputData', { action, ...fields });
+    if (action === 'open') return reply({ text: outputs.whole(book, cell, output) ?? '' });
+    const group = outputs.find(cell, output);
+    if (!group) return;
+    if (action === 'copy') return reply(outputs.copy(book, group));
+    if (action === 'save') return reply(outputs.image(book, group));
+    if (action !== 'pick') return;
+    const { ways, current } = outputs.ways(book, group);
+    const result = await request({ type: 'pick', placeholder: 'Select mimetype to render for current output',
+      items: ways.map((way, i) => ({ handle: i, label: way.mime, picked: way === current,
+        description: way === current ? 'Currently Active' : undefined,
+        detail: way.missing ? 'renderer not available' : way.name ?? 'Built-in' })) });
+    const way = ways[result.value];
+    if (!result.ok || !way || way === current || book.closed || !book.cells.includes(cell)) return;
+    outputs.prefer(book, group, way);
+    showOutputs(book, [cell], false);
+  }
+
+  async function saveOrder() {
+    const { ok, value } = await request({ type: 'pick', placeholder: 'Settings file to save in',
+      items: ['User Settings', 'Workspace Settings'].map((label, handle) => ({ handle, label })) });
+    const targets = [ConfigurationTarget.USER, ConfigurationTarget.WORKSPACE];
+    if (ok && targets[value]) await saveSetting(targets[value], 'notebook.displayOrder', outputs.order());
+  }
+
   return {
+    settingsChanged() {
+      if (outputs.reorder()) for (const book of books.values()) if (book.attached) refreshPreloads(book);
+    },
     syncEditors, saveTarget: path => saveTarget(byPath(path)), activeContext, commands: runtime.commands,
     untitled: uri => uri.scheme === 'untitled' && !!byUri(uri),
     saveUntitled: uri => saveUntitled(byUri(uri)),
@@ -706,7 +741,13 @@ export function createNotebooks({ ext, execute, activate, send, request, saveAsP
     applyEdits: edits => applyEdits(edits).finally(menusChanged),
     async handle(event) {
       if (event.op === 'new') return dispatch(newNotebook(event.viewType));
-      if (event.op === 'open') return dispatch(open(event));
+      if (event.op === 'open') {
+        return dispatch(open(event).catch(error => {
+          if (!event.page) throw error;
+          send({ type: 'noEditor', path: event.path, error: error.message });
+        }));
+      }
+      if (event.op === 'saveOrder') return dispatch(saveOrder());
       const book = books.get(event.id);
       if (event.op === 'focus') return focus(book);
       if (!book) return;
@@ -715,6 +756,7 @@ export function createNotebooks({ ext, execute, activate, send, request, saveAsP
           return dispatch(renderers.receive(book, event));
         case 'viewport': return viewport(book, event);
         case 'statusClick': return status.click(book, event);
+        case 'output': return dispatch(outputAction(book, event));
         case 'select':
           return acceptSelections(book, Array.isArray(event.selections)
             ? selection(book, event.selections) : single(book, event.index ?? 0));

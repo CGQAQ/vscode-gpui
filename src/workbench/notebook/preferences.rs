@@ -63,6 +63,24 @@ fn rows() -> Vec<Row> {
             off(),
         ),
         (
+            "notebook.output.linkifyFilePaths",
+            "Notebook · Output Linkify File Paths",
+            "Make links of the paths of files in printed text.",
+            on(),
+        ),
+        (
+            "notebook.output.minimalErrorRendering",
+            "Notebook · Output Minimal Error Rendering",
+            "Only show the name and message of an error. Show Details opens the rest.",
+            off(),
+        ),
+        (
+            "notebook.consolidatedOutputButton",
+            "Notebook · Consolidated Output Button",
+            "Show a button with the actions of an output beside it. They are in its context menu too.",
+            on(),
+        ),
+        (
             "notebook.confirmDeleteRunningCell",
             "Notebook · Confirm Delete Running Cell",
             "Ask before you delete a cell that runs.",
@@ -101,6 +119,21 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
                 entry: Some(Preference {
                     kind: "string".into(),
                     choices: vec![json!("right"), json!("left"), json!("hidden")],
+                    ..Default::default()
+                }),
+                ..Default::default()
+            })),
+            scope: "window".into(),
+            ..Default::default()
+        }, Preference {
+            key: "notebook.displayOrder".into(),
+            title: "Notebook · Display Order".into(),
+            help: "Which form of an output to show if it has several, such as text/plain. The first ones are preferred.".into(),
+            default: json!([]),
+            kind: "array".into(),
+            collection: Some(Box::new(host::PreferenceCollection {
+                entry: Some(Preference {
+                    kind: "string".into(),
                     ..Default::default()
                 }),
                 ..Default::default()

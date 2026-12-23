@@ -105,7 +105,7 @@ impl Notebook {
 
     /// Keep a cell that leaves the notebook.
     pub(super) fn retire(&mut self, mut cell: Cell) {
-        cell.browsers.clear();
+        cell.close_pages();
         cell.rendering = None;
         cell.status = None;
         cell.running = false;
@@ -194,6 +194,10 @@ impl Workbench {
             let handle = book.next_handle;
             book.next_handle += 1;
             order.push(handle);
+            let old = match draft.origin {
+                Origin::Heir(old) => book.cells.iter().find(|cell| cell.handle == old),
+                _ => None,
+            };
             let data = CellData {
                 handle,
                 markup: draft.markup,
@@ -201,6 +205,10 @@ impl Workbench {
                 text: draft.text,
                 output: String::new(),
                 previews: vec![],
+                order: None,
+                attachments: old
+                    .map(|cell| cell.pictures.attachments())
+                    .unwrap_or_default(),
             };
             let cell = Self::make_cell(data, size, &book.id, &book.budget, window, cx);
             let mut event = cell.entry();

@@ -458,6 +458,8 @@ export const probes = [
     'Verified approved two-folder edit session comparison without exposing private identities.'],
   ['extensions', 'INSET', 'smoke/insets.rs',
     'Verified inline webview geometry, native messaging, scroll visibility and editor disposal.'],
+  ['extensions', 'JUPYTER', 'smoke/jupyter.rs',
+    'Verified Jupyter notebooks: opening, numbers of runs, colors, long outputs, errors, pictures, HTML, copies, other presentations, saving and broken files.'],
   ['extensions', 'LIVE_INPUT', 'smoke.rs',
     'Verified live updates, selections, correction, multi-step input, cancellation and item preview.'],
   ['extensions', 'LOCALIZATION', 'smoke.rs',

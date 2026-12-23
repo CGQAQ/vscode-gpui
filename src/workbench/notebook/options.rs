@@ -34,6 +34,12 @@ pub(super) struct Options {
     pub text_lines: usize,
     pub scrolls: bool,
     pub wraps: bool,
+    /// Whether paths of files in outputs are links.
+    pub links_files: bool,
+    /// Whether errors show their stack only on request.
+    pub short_errors: bool,
+    /// The button beside an output for its menu.
+    pub output_button: bool,
     pub asks_to_delete: bool,
 }
 
@@ -69,6 +75,9 @@ impl settings::Settings {
                 .map_or(30, |lines| lines.clamp(1, 10_000) as usize),
             scrolls: get("notebook.output.scrolling") == true,
             wraps: get("notebook.output.wordWrap") == true,
+            links_files: get("notebook.output.linkifyFilePaths") != false,
+            short_errors: get("notebook.output.minimalErrorRendering") == true,
+            output_button: get("notebook.consolidatedOutputButton") != false,
             asks_to_delete: get("notebook.confirmDeleteRunningCell") != false,
         }
     }
@@ -87,6 +96,7 @@ mod tests {
         assert_eq!((options.reveal, options.text_lines), (Reveal::Whole, 30));
         assert!(options.leaves_cell && options.asks_to_delete);
         assert!(!options.run_menu && !options.scrolls && !options.wraps);
+        assert!(options.links_files && options.output_button && !options.short_errors);
         settings.user = json!({
             "notebook.lineNumbers": "on",
             "notebook.insertToolbarLocation": "notebookToolbar",

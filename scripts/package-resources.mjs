@@ -10,6 +10,10 @@ export const hostFiles = [
     ['extension.cjs', 'package.json', 'package.nls.json'].map(file => 'dist/' + name + '/' + file)),
   ...['index.js', 'pre.js', 'markdown.css', 'highlight.css', 'preview-dark.svg', 'preview-light.svg'].map(file =>
     'dist/markdown/media/' + file),
+  ...['ipynb', 'notebook-renderers'].flatMap(name =>
+    ['package.json', 'package.nls.json'].map(file => 'dist/notebooks/' + name + '/' + file)),
+  'dist/notebooks/ipynb/dist/ipynbMain.node.js', 'dist/notebooks/ipynb/dist/notebookSerializerWorker.js',
+  'dist/notebooks/notebook-renderers/renderer-out/index.js',
   'src/text-encoding.mjs', 'src/file-languages.json', 'src/webview-uri.mjs',
   'builtin/language.cjs', 'builtin/worker.mjs',
   ...['json', 'css', 'html', 'git'].flatMap(name =>

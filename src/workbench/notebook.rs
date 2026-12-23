@@ -1,13 +1,18 @@
 //! The native tab owns text input and unsaved state. The extension host owns
 //! serializer data, binary outputs, and the association with the controller.
+mod ansi;
 mod arrange;
 mod commands;
 mod context;
 mod folding;
 mod keys;
+mod links;
 mod look;
+mod opening;
 mod options;
+mod outputs;
 mod parts;
+mod pictures;
 mod preferences;
 mod preview;
 mod renderer;
@@ -35,11 +40,12 @@ struct Cell {
     editor: Entity<EditorState>,
     sent: SharedString,
     output: SharedString,
-    browsers: BTreeMap<usize, renderer::Browser>,
-    rendered: Vec<preview::Output>,
+    rendered: Vec<preview::Part>,
     rendering: Option<Task<()>>,
     running: bool,
     success: Option<bool>,
+    /// The number of its last run.
+    order: Option<u64>,
     status: Option<Box<status::Bar>>,
     look: look::Look,
     /// What the host knows of the look.
@@ -48,6 +54,7 @@ struct Cell {
     level: Option<u8>,
     /// The parsed text of a Markdown cell, from when it was first shown.
     formatted: std::cell::OnceCell<Entity<TextViewState>>,
+    pictures: pictures::Pictures,
     _subscriptions: [Subscription; 4],
 }
 
@@ -72,6 +79,8 @@ pub(super) struct Notebook {
     /// Cells that undo can bring back.
     retired: BTreeMap<u64, Cell>,
     last_failed: Option<u64>,
+    /// The output that a command is for, and its cell.
+    picked: Option<(u64, String)>,
     scroll: ScrollHandle,
     viewport: Option<std::ops::Range<usize>>,
     pub(super) revision: u64,
@@ -189,7 +198,7 @@ impl Workbench {
                 book.saving = None;
                 for cell in &mut book.cells {
                     cell.running = false;
-                    cell.browsers.clear();
+                    cell.fail_pages();
                     cell.status = None;
                 }
             }
@@ -295,21 +304,22 @@ impl Workbench {
             language: data.language,
             level: None,
             formatted: Default::default(),
+            pictures: pictures::Pictures::new(data.attachments),
             sent: SharedString::default(),
             editor: face.editor,
             output: data.output.into(),
-            browsers: BTreeMap::new(),
             rendered: Vec::new(),
             rendering: None,
             running: false,
             success: None,
+            order: data.order,
             status: None,
             look: look::Look::default(),
             told: look::Told::default(),
             _subscriptions: face.subscriptions,
         };
         cell.set_text(face.sent);
-        cell.update_previews(data.previews, id, budget, window, cx);
+        cell.update_previews(data.previews, id, budget, cx);
         cell
     }
 
@@ -365,6 +375,7 @@ impl Workbench {
                     self.message("info", "Select a saved file first.", cx);
                 }
             }
+            command if self.cell_output_command(command) => {}
             _ => self.cell_action(command, None, window, cx),
         }
     }
@@ -583,6 +594,7 @@ impl Workbench {
             next_handle,
             source,
             reopen,
+            page,
             cell,
             selections,
             view_type,
@@ -591,6 +603,14 @@ impl Workbench {
             cells,
         } = action
         {
+            if page
+                && path
+                    .as_ref()
+                    .is_none_or(|path| self.unopened_index(path).is_none())
+            {
+                // The user closed the page or chose the text editor.
+                return self.send(json!({"type":"notebook","op":"close","id":id}));
+            }
             let mut replace = None;
             let mut close = false;
             if let Some(source) = source {
@@ -657,7 +677,7 @@ impl Workbench {
             if !cells.is_empty() {
                 scroll.scroll_to_item(selection.focus);
             }
-            let tab = Tab::Notebook(Box::new(Notebook {
+            let book = Notebook {
                 id,
                 title: path
                     .as_deref()
@@ -679,6 +699,7 @@ impl Workbench {
                 history: Default::default(),
                 retired: BTreeMap::new(),
                 last_failed: None,
+                picked: None,
                 scroll,
                 viewport: None,
                 revision,
@@ -686,9 +707,9 @@ impl Workbench {
                 saving: None,
                 saving_as: None,
                 disconnected: false,
-            }));
+            };
             if let Some(ix) = replace {
-                self.tabs[ix] = tab;
+                self.tabs[ix] = Tab::Notebook(Box::new(book));
                 if close {
                     self.remove(ix, window, cx);
                 } else if self.active == ix {
@@ -698,8 +719,7 @@ impl Workbench {
                 }
                 return;
             }
-            self.tabs.push(tab);
-            let index = self.place_tab(self.tabs.len() - 1, placement, window, cx);
+            let index = self.place_notebook(book, placement, window, cx);
             if let Some(slot) = reopen {
                 self.place_reopened(index, *slot);
             }
@@ -790,20 +810,39 @@ impl Workbench {
                 running,
                 success,
                 dirty,
+                order,
             } => {
                 if let Some(cell) = book.cells.iter_mut().find(|c| c.handle == handle) {
                     if !preserve_preview {
                         cell.output = output.into();
-                        cell.update_previews(previews, &id, &book.budget, window, cx);
+                        cell.update_previews(previews, &id, &book.budget, cx);
                     }
                     cell.running = running;
                     cell.success = success;
+                    cell.order = order;
                     if success == Some(false) {
                         book.last_failed = Some(handle);
                     }
                     book.dirty |= dirty;
                 }
             }
+            Action::OutputData {
+                action,
+                text,
+                mime,
+                data,
+                name,
+            } => {
+                let data = outputs::Data {
+                    text,
+                    mime,
+                    data,
+                    name,
+                };
+                self.take_output(ix, &action, data, window, cx);
+                return;
+            }
+            Action::Dirty => book.dirty = true,
             Action::Saved { clean, revision } => {
                 if book.saved(revision, clean) {
                     self.remove(ix, window, cx);
@@ -824,13 +863,15 @@ impl Workbench {
 #[cfg(feature = "smoke")]
 impl Notebook {
     pub(super) fn has_renderer(&self) -> bool {
-        self.cells.iter().any(|cell| !cell.browsers.is_empty())
+        let mut parts = self.cells.iter().flat_map(|cell| &cell.rendered);
+        parts.any(|part| matches!(part.output, preview::Output::Page(_)))
     }
 
     pub(super) fn has_rich_output(&self) -> bool {
         self.cells.iter().any(|cell| {
+            let outputs: Vec<_> = cell.rendered.iter().map(|part| &part.output).collect();
             matches!(
-                cell.rendered.as_slice(),
+                outputs.as_slice(),
                 [preview::Output::Markdown(_), preview::Output::Raster(_)]
             )
         })
@@ -903,6 +944,7 @@ mod tests {
             history: Default::default(),
             retired: BTreeMap::new(),
             last_failed: None,
+            picked: None,
             scroll: ScrollHandle::default(),
             viewport: None,
             revision: 1,

@@ -1674,6 +1674,8 @@ pub enum Event {
         path: PathBuf,
         #[serde(default)]
         text: bool,
+        /// Why a notebook could not be read.
+        error: Option<String>,
     },
     CustomState {
         id: String,
@@ -2094,6 +2096,7 @@ pub struct BuiltinLanguages {
     pub html: bool,
     pub markdown: bool,
     pub emmet: bool,
+    pub notebooks: bool,
 }
 
 pub struct Host {
@@ -2219,6 +2222,10 @@ impl Host {
                 None => command.env_remove(name),
             };
         }
+        command.env(
+            "CODE_GPUI_BUILTIN_NOTEBOOKS",
+            if builtins.notebooks { "1" } else { "0" },
+        );
         let root = &workspace.root;
         command
             .env_remove("CODE_GPUI_WORKSPACE_FOLDERS")

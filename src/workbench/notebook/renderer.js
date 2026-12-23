@@ -8,8 +8,9 @@
     const records = new Map();
     const provided = new Set();
     const kernel = new Set();
-    const settings = Object.freeze({
-        lineLimit: 1000, outputScrolling: true, outputWordWrap: false,
+    const watchers = new Set();
+    let settings = Object.freeze({
+        lineLimit: 30, outputScrolling: false, outputWordWrap: false,
         linkifyFilePaths: false, minimalError: false,
     });
     let outputId;
@@ -34,6 +35,7 @@
         if (signal.aborted) return;
         controller.abort();
         kernel.clear();
+        watchers.clear();
         for (const record of records.values()) {
             record.resolve?.();
             release(record);
@@ -44,7 +46,7 @@
         const { id } = record;
         const ctx = {
             workspace: Object.freeze({ isTrusted: true }),
-            settings, onDidChangeSettings: () => ({ dispose() {} }),
+            get settings() { return settings; }, onDidChangeSettings: event(watchers),
             setState: value => bridge.setState({ ...bridge.getState(), [id]: value }),
             getState() {
                 const state = bridge.getState();
@@ -120,8 +122,15 @@
         return record.api;
     }
 
-    async function start({ renderer, modules, preloads, output, mime, metadata, data }) {
+    function follow(look) {
+        settings = Object.freeze({ ...look.settings });
+        for (const [name, value] of Object.entries(look.style)) document.documentElement.style.setProperty(name, value);
+        for (const watcher of watchers) watcher(settings);
+    }
+
+    async function start({ renderer, modules, preloads, output, mime, metadata, data, look }) {
         outputId = output;
+        if (look) follow(look);
         for (const module of modules) {
             records.set(module.id, { ...module, listeners: new Set(), waiting: new Set() });
         }
@@ -151,15 +160,41 @@
         });
         await api.renderOutputItem(item, root, signal);
         if (signal.aborted) return;
-        const observer = new ResizeObserver(() => send({ op: "resize", height: root.scrollHeight }));
+        const observer = new ResizeObserver(() => send({ op: "resize", height: Math.ceil(root.getBoundingClientRect().height) }));
         observer.observe(root);
         signal.addEventListener("abort", () => observer.disconnect());
     }
 
+    // The notebook scrolls when nothing below the pointer can.
+    addEventListener("wheel", event => {
+        if (event.defaultPrevented || event.ctrlKey) return;
+        const { deltaX: x, deltaY: y } = event;
+        const scale = event.deltaMode === 1 ? 20 : 1;
+        for (let node = event.target; node?.nodeType === Node.ELEMENT_NODE; node = node.parentElement) {
+            const { overflowX, overflowY } = getComputedStyle(node);
+            const scrolls = style => style === "auto" || style === "scroll" || node === document.documentElement;
+            const down = node.scrollHeight - node.clientHeight - node.scrollTop;
+            const right = node.scrollWidth - node.clientWidth - node.scrollLeft;
+            if (y && scrolls(overflowY) && (y < 0 ? node.scrollTop > 0 : down > 1)) return;
+            if (x && scrolls(overflowX) && (x < 0 ? node.scrollLeft > 0 : right > 1)) return;
+        }
+        send({ op: "scroll", x: x * scale, y: y * scale });
+    }, { passive: true });
+
+    // A page can't go anywhere. The workbench asks before it opens a link.
+    addEventListener("click", event => {
+        const link = event.target?.closest?.("a[href]");
+        if (!link || event.defaultPrevented) return;
+        event.preventDefault();
+        const name = link.getAttribute("href");
+        if (name.startsWith("#")) document.getElementById(name.slice(1))?.scrollIntoView();
+        else if (/^https?:/i.test(name)) send({ op: "link", href: link.href });
+    });
     addEventListener("pagehide", dispose);
     addEventListener("message", ({ data }) => {
         if (signal.aborted) return;
         if (data?.op === "dispose") return dispose();
+        if (data?.op === "look") return follow(data.look);
         if (data?.op === "module") return records.get(data.renderer)?.resolve?.(data.src);
         if (data?.op === "message") {
             const listeners = data.renderer == null ? kernel : records.get(data.renderer)?.listeners;

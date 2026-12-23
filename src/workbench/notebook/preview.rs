@@ -3,7 +3,7 @@
 use super::*;
 use crate::host::notebook::Preview;
 use base64::prelude::*;
-use gpui::{FontWeight, HighlightStyle, RenderImage, StyledText};
+use gpui::{FontWeight, HighlightStyle, RenderImage, StyledText, px};
 use image::{ImageDecoder, ImageFormat, ImageReader};
 use std::{
     io::Cursor,
@@ -14,10 +14,14 @@ use std::{
     },
 };
 
-const MAX_IMAGE: usize = 1024 * 1024;
-const MAX_MARKDOWN: usize = 16 * 1024;
-const MAX_PIXELS: usize = 2_097_152;
-const BOOK_PIXELS: usize = 8 * 1024 * 1024;
+const MAX_IMAGE: usize = 8 * 1024 * 1024;
+const MAX_MARKDOWN: usize = 256 * 1024;
+const MAX_SIDE: u32 = 8192;
+const MAX_PIXELS: usize = 4096 * 4096;
+const BOOK_PIXELS: usize = 2 * MAX_PIXELS;
+/// The host sends 500 outputs of a cell and a note about the rest.
+const MAX_PARTS: usize = 501;
+const ERROR: &str = "application/vnd.code.notebook.error";
 
 #[derive(Clone, Default)]
 pub(super) struct Budget(Arc<AtomicUsize>);
@@ -38,9 +42,27 @@ pub(super) struct Raster {
 }
 
 pub(super) enum Output {
-    Text(SharedString),
+    Text(text::Printed),
+    /// The name and message of an error, and its stack.
+    Error(SharedString, text::Printed),
     Markdown(RichText),
     Raster(Raster),
+    Page(Box<renderer::Page>),
+}
+
+/// One output of a cell.
+pub(super) struct Part {
+    /// The name that the host knows it by.
+    pub id: String,
+    /// Whether there are other ways to show it.
+    pub choices: bool,
+    pub scrolls: Option<bool>,
+    /// Whether the host has more of the text.
+    pub cut: bool,
+    /// Whether the stack is shown below a short error.
+    pub open: bool,
+    pub scroll: ScrollHandle,
+    pub output: Output,
 }
 
 fn bytes(data: &str, max: usize) -> Option<Vec<u8>> {
@@ -54,7 +76,16 @@ fn bytes(data: &str, max: usize) -> Option<Vec<u8>> {
 }
 
 fn raster(data: &str, format: ImageFormat, budget: &Budget) -> Option<Raster> {
-    let data = bytes(data, MAX_IMAGE)?;
+    decode(bytes(data, MAX_IMAGE)?, format, budget)
+}
+
+/// A picture that is a file or part of a cell.
+pub(super) fn picture(data: Vec<u8>, budget: &Budget) -> Option<Raster> {
+    let format = image::guess_format(&data).ok()?;
+    (data.len() <= MAX_IMAGE).then(|| decode(data, format, budget))?
+}
+
+fn decode(data: Vec<u8>, format: ImageFormat, budget: &Budget) -> Option<Raster> {
     // Explicit MIME, static frames only. Require the file terminator too, as
     // some decoders otherwise display a partially downloaded image.
     match format {
@@ -63,9 +94,9 @@ fn raster(data: &str, format: ImageFormat, budget: &Budget) -> Option<Raster> {
         _ => return None,
     }
     let mut limits = image::Limits::default();
-    limits.max_image_width = Some(4096);
-    limits.max_image_height = Some(4096);
-    limits.max_alloc = Some(24 * 1024 * 1024);
+    limits.max_image_width = Some(MAX_SIDE);
+    limits.max_image_height = Some(MAX_SIDE);
+    limits.max_alloc = Some(96 * 1024 * 1024);
     let mut reader = ImageReader::with_format(Cursor::new(data), format);
     reader.limits(limits);
     let mut decoder = reader.into_decoder().ok()?;
@@ -161,14 +192,58 @@ impl RichText {
     }
 }
 
-fn prepare(item: Preview, budget: &Budget) -> Output {
-    let rich = match item.mime.as_str() {
-        "image/png" => raster(&item.data, ImageFormat::Png, budget).map(Output::Raster),
-        "image/jpeg" => raster(&item.data, ImageFormat::Jpeg, budget).map(Output::Raster),
-        "text/markdown" => RichText::parse(&item.data).map(Output::Markdown),
+/// What takes time to prepare.
+enum Drawing {
+    Markdown(RichText),
+    Raster(Raster),
+}
+
+fn draw(mime: &str, data: &str, budget: &Budget) -> Option<Drawing> {
+    match mime {
+        "image/png" => raster(data, ImageFormat::Png, budget).map(Drawing::Raster),
+        "image/jpeg" => raster(data, ImageFormat::Jpeg, budget).map(Drawing::Raster),
+        "text/markdown" => RichText::parse(data).map(Drawing::Markdown),
         _ => None,
-    };
-    rich.unwrap_or_else(|| Output::Text(item.text.into()))
+    }
+}
+
+impl Part {
+    fn new(item: &mut Preview) -> Self {
+        let text = text::Printed::new(&item.text, item.mime == ERROR);
+        let output = match (item.renderer.take(), item.header.take()) {
+            (Some(info), _) => {
+                let (mime, data) = (item.mime.clone(), std::mem::take(&mut item.data));
+                Output::Page(Box::new(renderer::Page::new(*info, mime, data, text)))
+            }
+            (None, Some(header)) => Output::Error(header.into(), text),
+            (None, None) => Output::Text(text),
+        };
+        let scroll = ScrollHandle::new();
+        scroll.scroll_to_bottom();
+        Self {
+            id: std::mem::take(&mut item.id),
+            choices: item.choices > 1,
+            scrolls: item.scrolls,
+            cut: item.cut,
+            open: false,
+            scroll,
+            output,
+        }
+    }
+
+    /// Take the place of an output that the cell showed before.
+    fn follow(&mut self, old: &Part) {
+        // Text that grows keeps showing its end, or the place where the
+        // user looks at it.
+        let below = old.scroll.max_offset().y + old.scroll.offset().y;
+        if below > px(2.) {
+            self.scroll = old.scroll.clone();
+        }
+        self.open = old.open;
+        if let (Output::Page(page), Output::Page(old)) = (&mut self.output, &old.output) {
+            page.height = old.height;
+        }
+    }
 }
 
 impl Cell {
@@ -177,44 +252,54 @@ impl Cell {
         mut items: Vec<Preview>,
         id: &str,
         budget: &Budget,
-        window: &mut Window,
         cx: &mut Context<Workbench>,
     ) {
         // Dropping the old task prevents stale kernel updates from replacing
         // newer output, including when the newer output is just plain text.
         self.rendering = None;
-        self.rendered.clear();
-        self.browsers.clear();
-        if items.is_empty() || items.len() > 33 {
-            return;
+        if items.is_empty() && !self.output.is_empty() {
+            items.push(Preview {
+                text: self.output.to_string(),
+                ..Default::default()
+            });
         }
-        for (index, item) in items.iter_mut().enumerate() {
-            if let Some(info) = item.renderer.take() {
-                match renderer::Browser::new(*info, item, id.to_owned(), window, cx) {
-                    Ok(browser) => {
-                        self.browsers.insert(index, browser);
-                    }
-                    Err(error) => eprintln!("Notebook renderer unavailable: {error}"),
-                }
+        items.truncate(MAX_PARTS);
+        let mut parts: Vec<_> = items.iter_mut().map(Part::new).collect();
+        for (part, old) in parts.iter_mut().zip(&self.rendered) {
+            if part.id == old.id {
+                part.follow(old);
             }
         }
+        let mut items: Vec<_> = items.into_iter().enumerate().collect();
+        items.retain(|(_, item)| !item.data.is_empty());
+        if items.is_empty() {
+            self.rendered = parts;
+            return;
+        }
+        // The outputs from before stay until the pictures are ready. An
+        // animation of a kernel would flicker otherwise.
         let budget = budget.clone();
         let id = id.to_owned();
         let handle = self.handle;
         let load = cx.background_spawn(async move {
+            let items = items.into_iter();
             items
-                .into_iter()
-                .map(|item| prepare(item, &budget))
+                .filter_map(|(ix, item)| Some((ix, draw(&item.mime, &item.data, &budget)?)))
                 .collect::<Vec<_>>()
         });
         self.rendering = Some(cx.spawn(async move |this, cx| {
-            let rendered = load.await;
+            for (ix, drawing) in load.await {
+                parts[ix].output = match drawing {
+                    Drawing::Markdown(text) => Output::Markdown(text),
+                    Drawing::Raster(raster) => Output::Raster(raster),
+                };
+            }
             let _ = this.update(cx, |app, cx| {
                 if let Some(ix) = app.notebook_by_id(&id)
                     && let Tab::Notebook(book) = &mut app.tabs[ix]
                     && let Some(cell) = book.cells.iter_mut().find(|cell| cell.handle == handle)
                 {
-                    cell.rendered = rendered;
+                    cell.rendered = parts;
                     cx.notify();
                 }
             });
@@ -259,8 +344,8 @@ mod tests {
     fn reject_oversize_truncated_malformed_or_mislabeled_images() {
         let budget = Budget::default();
         let png = ImageFormat::Png;
-        assert!(raster(&encoded(4097, 1, png), png, &budget).is_none());
-        assert!(raster(&encoded(2049, 1024, png), png, &budget).is_none());
+        assert!(raster(&encoded(MAX_SIDE + 1, 1, png), png, &budget).is_none());
+        assert!(raster(&encoded(4097, 4096, png), png, &budget).is_none());
         assert!(raster(&encoded(2, 1, ImageFormat::Jpeg), png, &budget).is_none());
         let mut data = BASE64_STANDARD.decode(encoded(2, 1, png)).unwrap();
         data.pop();
@@ -281,16 +366,31 @@ mod tests {
             "image/png",
             "application/javascript",
         ] {
-            let item = Preview {
-                renderer: None,
-                text: "fallback".into(),
-                mime: mime.into(),
-                data: BASE64_STANDARD.encode("<script>unsafe()</script>"),
-            };
-            assert!(
-                matches!(prepare(item,&budget),Output::Text(text) if text.as_ref()=="fallback")
-            );
+            let data = BASE64_STANDARD.encode("<script>unsafe()</script>");
+            assert!(draw(mime, &data, &budget).is_none());
         }
+    }
+
+    #[test]
+    fn an_output_keeps_what_the_user_did_to_the_one_before() {
+        let part = |mime: &str, header: Option<&str>| {
+            let mut item = Preview {
+                text: "stack".into(),
+                mime: mime.into(),
+                header: header.map(str::to_owned),
+                choices: 1,
+                ..Default::default()
+            };
+            Part::new(&mut item)
+        };
+        let mut old = part(ERROR, Some("ValueError"));
+        assert!(matches!(&old.output, Output::Error(header, _) if header == "ValueError"));
+        assert!(!old.open && !old.choices);
+        old.open = true;
+        let mut next = part(ERROR, None);
+        assert!(matches!(next.output, Output::Text(_)));
+        next.follow(&old);
+        assert!(next.open);
     }
 
     #[test]

@@ -110,6 +110,7 @@ impl Workbench {
                 || enabled("codeGPUI.html.enabled", "CODE_GPUI_EMMET_PROBE")
                 || enabled("codeGPUI.html.enabled", "CODE_GPUI_LINKED_EDITING_PROBE")
                 || enabled("codeGPUI.html.enabled", "CODE_GPUI_TEXTS_PROBE"),
+            notebooks: enabled("codeGPUI.notebooks.enabled", "CODE_GPUI_JUPYTER_PROBE"),
         }
     }
 
@@ -129,6 +130,9 @@ impl Workbench {
             && self.tabs.iter().filter_map(Tab::doc).any(known)
             && self.has_own_snippets()
         {
+            return true;
+        }
+        if self.awaits_notebooks() {
             return true;
         }
         self.tabs.iter().filter_map(Tab::doc).any(|doc| {
@@ -266,6 +270,7 @@ impl Workbench {
                 self.send(doc.snapshot(ix == self.active))
             }
         }
+        self.ask_for_notebooks();
         if self.trust.trusted
             && let Some(store) = &self.session
         {
@@ -1411,7 +1416,10 @@ impl Workbench {
                     self.message("warn", format!("Could not clear missing custom editor backup. {e}"), cx);
                 }
             }
-            Event::NoEditor { path, text } => self.no_editor(&path, text, window, cx),
+            Event::NoEditor { path, error: Some(error), .. } => {
+                self.notebook_failed(&path, error, cx)
+            }
+            Event::NoEditor { path, text, .. } => self.no_editor(&path, text, window, cx),
             Event::CustomBackup { request_id, id, revision, draft } => {
                 let result = self.checkpoint_custom(&id, revision, *draft);
                 let ok = matches!(result, Ok(true));

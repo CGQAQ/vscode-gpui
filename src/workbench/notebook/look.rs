@@ -65,6 +65,16 @@ impl Cell {
         !self.markup && (!self.output.is_empty() || !self.rendered.is_empty())
     }
 
+    /// The number of the last run in brackets, if the kernel counts.
+    pub(super) fn count(&self, kernel: &Kernel) -> Option<String> {
+        let counts =
+            !self.markup && (kernel.counts || kernel.label.is_none() && self.order.is_some());
+        counts.then(|| match self.order {
+            Some(order) => format!("[{order}]"),
+            None => "[ ]".into(),
+        })
+    }
+
     /// Whether a Markdown cell shows formatted text.
     pub(super) fn is_formatted(&self) -> bool {
         self.markup && !self.look.editing && !self.look.input

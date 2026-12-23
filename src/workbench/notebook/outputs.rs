@@ -1,0 +1,579 @@
+//! The outputs of a cell, and what the menu of an output does.
+use super::*;
+use crate::workbench::view::tool_button;
+use base64::prelude::*;
+use gpui::{
+    Div, HighlightStyle, InteractiveText, MouseButton, Stateful, StyledText, UnderlineStyle,
+    combine_highlights, div, px, rgb,
+};
+use gpui_kit::component::tooltip::Tooltip;
+use options::Options;
+use parts::row;
+use preview::{Output, Part};
+use renderer::Live;
+use std::fs;
+use text::{Printed, Shown, Wish};
+
+const COPY: &str = "notebook.cellOutput.copy";
+const OPEN: &str = "notebook.cellOutput.openInTextEditor";
+const SAVE: &str = "notebook.cellOutput.saveImage";
+const PICK: &str = "notebook.output.pickMimetype";
+const ORDER: &str = "notebook.saveMimeTypeOrder";
+const ELLIPSIS: char = '\u{ea7c}';
+/// The space beside an output for its button.
+const MARGIN: f32 = 26.;
+
+/// An output from the host, for the clipboard, an editor or a file.
+pub(super) struct Data {
+    pub text: Option<String>,
+    pub mime: Option<String>,
+    pub data: String,
+    pub name: Option<String>,
+}
+
+/// How the outputs of a notebook look.
+pub(super) struct Face<'a> {
+    pub options: &'a Options,
+    pub printed: &'a fonts::Text,
+    pub markup: &'a fonts::Text,
+    /// The space that a cell has.
+    pub width: f32,
+}
+
+/// An output and its place in a cell.
+#[derive(Clone)]
+struct Place {
+    handle: u64,
+    index: usize,
+}
+
+impl Place {
+    fn id(&self, name: &str) -> SharedString {
+        format!("{name}-{}-{}", self.handle, self.index).into()
+    }
+}
+
+impl Part {
+    fn is_picture(&self) -> bool {
+        match &self.output {
+            Output::Raster(_) => true,
+            Output::Page(page) => page.is_picture(),
+            _ => false,
+        }
+    }
+
+    /// The commands in the menu of the output. An empty name is a line.
+    fn commands(&self) -> Vec<&'static str> {
+        let mut list = vec![];
+        if self.choices {
+            list.extend([PICK, ""]);
+        }
+        list.push(COPY);
+        list.push(if self.is_picture() { SAVE } else { OPEN });
+        list
+    }
+}
+
+// Where links are, for workflows.
+#[cfg(feature = "smoke")]
+thread_local! {
+    static LINKS: std::cell::RefCell<BTreeMap<SharedString, gpui::Bounds<gpui::Pixels>>> =
+        Default::default();
+}
+
+fn link(id: SharedString, label: impl Into<SharedString>, cx: &App) -> Stateful<Div> {
+    #[cfg(feature = "smoke")]
+    let mark = {
+        let id = id.clone();
+        let mark = move |at, _: &mut Window, _: &mut App| {
+            LINKS.with_borrow_mut(|links| _ = links.insert(id, at));
+        };
+        gpui::canvas(mark, |_, _, _, _| {}).absolute().inset_0()
+    };
+    let link = div();
+    #[cfg(feature = "smoke")]
+    let link = link.relative().child(mark);
+    link.id(id)
+        .cursor_pointer()
+        .text_color(rgb(crate::theme::palette(cx).link))
+        .hover(|s| s.underline())
+        .child(label.into())
+}
+
+/// A link that opens all of an output in an editor.
+fn opens(line: Stateful<Div>, place: &Place, cx: &mut Context<Workbench>) -> Stateful<Div> {
+    let place = place.clone();
+    line.on_click(cx.listener(move |app, _, _, cx| {
+        cx.stop_propagation();
+        app.pick_output(place.handle, place.index, cx);
+        app.ask_for_output("open");
+    }))
+}
+
+/// Text with its colors and links.
+fn lines(
+    shown: &std::rc::Rc<Shown>,
+    place: &Place,
+    face: &Face,
+    cx: &mut Context<Workbench>,
+) -> Stateful<Div> {
+    let palette = crate::theme::palette(cx);
+    let colors = ansi::Colors {
+        text: palette.text,
+        back: palette.editor,
+        theme: cx.global::<crate::theme::Active>().terminal,
+    };
+    let styles = shown.styles.iter();
+    let styles = styles.map(|(range, style)| (range.clone(), style.resolve(&colors)));
+    let marked = HighlightStyle {
+        color: Some(rgb(palette.link).into()),
+        underline: Some(UnderlineStyle {
+            thickness: px(1.),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let ranges: Vec<_> = shown.links.iter().map(|(range, _)| range.clone()).collect();
+    let marks = ranges.iter().map(|range| (range.clone(), marked));
+    let text = StyledText::new(shown.text.clone())
+        .with_highlights(combine_highlights(styles, marks).collect::<Vec<_>>());
+    let text = if ranges.is_empty() {
+        text.into_any_element()
+    } else {
+        let (app, shown) = (cx.weak_entity(), shown.clone());
+        InteractiveText::new(place.id("linked"), text)
+            .on_click(ranges, move |at, w, cx| {
+                let target = &shown.links[at].1;
+                let _ = app.update(cx, |app, cx| app.open_target(target, w, cx));
+            })
+            .into_any_element()
+    };
+    let lines = (face.printed.clone())
+        .style(div().id(place.id("printed")))
+        .child(text);
+    if face.options.wraps {
+        return lines;
+    }
+    lines
+        .overflow_x_scroll()
+        .restrict_scroll_to_axis()
+        .whitespace_nowrap()
+}
+
+/// Text that a cell printed, with the ways to see all of it if it is long.
+fn printed(
+    text: &Printed,
+    part: &Part,
+    place: &Place,
+    face: &Face,
+    scrolls: bool,
+    cx: &mut Context<Workbench>,
+) -> Div {
+    let shown = text.shown(Wish {
+        lines: face.options.text_lines,
+        scrolls,
+        files: face.options.links_files,
+    });
+    let text = lines(&shown, place, face, cx);
+    if scrolls {
+        let most = face.printed.line * face.options.text_lines as f32 + 2.;
+        let has_more = shown.late || part.cut;
+        let more = has_more.then(|| {
+            let line = opens(link(place.id("late"), "...", cx), place, cx);
+            line.tooltip(|w, cx| Tooltip::new("Open full output in text editor").build(w, cx))
+        });
+        let area = div()
+            .id(place.id("scrolled"))
+            .max_h(px(most))
+            .overflow_y_scroll()
+            .track_scroll(&part.scroll)
+            .children(more)
+            .child(text);
+        return div().child(area);
+    }
+    let column = div().child(text);
+    if !shown.cut && !part.cut {
+        return column;
+    }
+    let dim = crate::theme::palette(cx).dim;
+    let scroll = parts::runs(
+        link(place.id("scroll"), "scrollable element", cx),
+        "notebook.cell.toggleOutputScrolling",
+        Some(place.handle),
+        cx,
+    );
+    let adjust = link(place.id("adjust"), "settings", cx).on_click(cx.listener(|app, _, w, cx| {
+        cx.stop_propagation();
+        app.show_settings(Some("notebook.output"), w, cx);
+    }));
+    column.child(
+        row()
+            .flex_wrap()
+            .gap_x(px(4.))
+            .py(px(4.))
+            .text_size(px(12.))
+            .text_color(rgb(dim))
+            .child("Output is truncated. View as a")
+            .child(scroll)
+            .child("or open in a")
+            .child(opens(link(place.id("whole"), "text editor", cx), place, cx))
+            .child("· Adjust cell output")
+            .child(adjust),
+    )
+}
+
+/// The name and message of an error, and its stack on request.
+fn short_error(
+    (header, stack): (&SharedString, &Printed),
+    part: &Part,
+    place: &Place,
+    face: &Face,
+    cx: &mut Context<Workbench>,
+) -> Div {
+    let origin = stack.origin().map(|(label, target)| {
+        link(place.id("origin"), label, cx).on_click(cx.listener(move |app, _, w, cx| {
+            cx.stop_propagation();
+            app.open_target(&target, w, cx);
+        }))
+    });
+    let label = if part.open {
+        "Hide Details"
+    } else {
+        "Show Details"
+    };
+    let toggle = place.clone();
+    let details =
+        link(place.id("details"), label, cx).on_click(cx.listener(move |app, _, _, cx| {
+            cx.stop_propagation();
+            if let Some(part) = app.part_mut(toggle.handle, toggle.index) {
+                part.open = !part.open;
+                cx.notify();
+            }
+        }));
+    let font = face.printed.clone();
+    let head = font.style(row()).flex_wrap().gap_x(px(12.));
+    div()
+        .child(head.children(origin).child(header.clone()))
+        .child(row().py(px(4.)).text_size(px(12.)).child(details))
+        .when(part.open, |column| {
+            let shown = stack.shown(Wish {
+                lines: 1000,
+                scrolls: false,
+                files: false,
+            });
+            column.child(lines(&shown, place, face, cx))
+        })
+}
+
+/// Remember where a page is, also below the end of the screen.
+fn marks_place(page: &renderer::Page) -> impl IntoElement + use<> {
+    let place = page.place.clone();
+    gpui::canvas(move |at, _, _| place.set(Some(at)), |_, _, _, _| {})
+        .absolute()
+        .inset_0()
+}
+
+fn output(
+    part: &Part,
+    place: &Place,
+    face: &Face,
+    scrolls: bool,
+    cx: &mut Context<Workbench>,
+) -> Div {
+    let scrolls = part.scrolls.unwrap_or(scrolls);
+    match &part.output {
+        Output::Text(text) => printed(text, part, place, face, scrolls, cx),
+        Output::Error(header, stack) if face.options.short_errors && !header.is_empty() => {
+            short_error((header, stack), part, place, face, cx)
+        }
+        Output::Error(_, stack) => printed(stack, part, place, face, scrolls, cx),
+        Output::Markdown(text) => face.markup.clone().style(div()).child(text.styled()),
+        Output::Raster(raster) => {
+            let scale = ((face.width - MARGIN) / raster.width).clamp(0.01, 1.);
+            div().child(
+                gpui::img(raster.image.clone())
+                    .w(px(raster.width * scale))
+                    .h(px(raster.height * scale)),
+            )
+        }
+        Output::Page(page) => {
+            let area = div().relative().w_full().child(marks_place(page));
+            match &page.live {
+                Live::Shown(browser) => {
+                    #[cfg(windows)]
+                    let content = browser.panel.inset_element();
+                    #[cfg(not(windows))]
+                    let content = browser.panel.element();
+                    area.h(px(page.height)).overflow_hidden().child(content)
+                }
+                Live::Waiting => area.h(px(page.height)),
+                Live::Crowded | Live::Failed => {
+                    area.child(printed(&page.text, part, place, face, scrolls, cx))
+                }
+            }
+        }
+    }
+}
+
+/// All outputs of a cell, one below the other.
+pub(super) fn area(
+    cell: &Cell,
+    face: &Face,
+    cx: &mut Context<Workbench>,
+) -> impl IntoElement + use<> {
+    let handle = cell.handle;
+    let color = crate::theme::palette(cx).text;
+    let scrolls = cell.look.is_scrolling(face.options);
+    let rows = cell.rendered.iter().enumerate().map(|(index, part)| {
+        let place = Place { handle, index };
+        let group = place.id("output");
+        let button = face.options.output_button.then(|| {
+            let glyph = gpui::svg()
+                .data(icons::drawn(ELLIPSIS))
+                .size(px(16.))
+                .text_color(rgb(color));
+            let button = tool_button(place.id("output-menu"), "More Actions...", cx)
+                .child(glyph)
+                .on_click(cx.listener(move |app, _, w, cx| {
+                    cx.stop_propagation();
+                    app.cell_output_menu(handle, index, w, cx);
+                }));
+            div()
+                .absolute()
+                .left_0()
+                .top_0()
+                .invisible()
+                .group_hover(group.clone(), |s| s.visible())
+                .child(button)
+        });
+        div()
+            .id(group.clone())
+            .group(group)
+            .relative()
+            .pl(px(MARGIN))
+            .py(px(4.))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |app, _, _, cx| {
+                    app.pick_output(handle, index, cx);
+                    app.touch_output(handle, cx);
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |app, _, w, cx| {
+                    cx.stop_propagation();
+                    app.cell_output_menu(handle, index, w, cx);
+                }),
+            )
+            .children(button)
+            .child(output(part, &place, face, scrolls, cx))
+    });
+    div().py(px(5.)).text_color(rgb(color)).children(rows)
+}
+
+impl Workbench {
+    fn part_mut(&mut self, handle: u64, index: usize) -> Option<&mut Part> {
+        let Some(Tab::Notebook(book)) = self.tabs.get_mut(self.active) else {
+            return None;
+        };
+        let cell = book.cells.iter_mut().find(|cell| cell.handle == handle)?;
+        cell.rendered.get_mut(index)
+    }
+
+    /// The next command is for this output.
+    fn pick_output(&mut self, handle: u64, index: usize, cx: &mut Context<Self>) {
+        let id = self.part_mut(handle, index).map(|part| part.id.clone());
+        if let Some(Tab::Notebook(book)) = self.tabs.get_mut(self.active) {
+            book.picked = id.map(|id| (handle, id));
+            cx.notify();
+        }
+    }
+
+    fn cell_output_menu(
+        &mut self,
+        handle: u64,
+        index: usize,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.pick_output(handle, index, cx);
+        self.touch_output(handle, cx);
+        if let Some(part) = self.part_mut(handle, index) {
+            let commands = part.commands();
+            parts::menu(&commands).show(w.mouse_position(), w, cx);
+        }
+    }
+
+    /// The output that a command is for: the one that was clicked last in the
+    /// selected cell, or the first one that fits.
+    fn wanted_output(&self, fits: impl Fn(&Part) -> bool) -> Option<(&Notebook, &Cell, &Part)> {
+        let Some(Tab::Notebook(book)) = self.tabs.get(self.active) else {
+            return None;
+        };
+        let cell = book.cells.get(book.selection.focus)?;
+        let picked = book.picked.as_ref().filter(|(at, _)| *at == cell.handle);
+        let is_picked = |part: &&Part| picked.is_some_and(|(_, id)| *id == part.id);
+        let mut parts = cell.rendered.iter().filter(|part| fits(part));
+        let part = parts.clone().find(is_picked).or_else(|| parts.next())?;
+        Some((book, cell, part))
+    }
+
+    fn ask_for_output(&mut self, action: &str) {
+        let fits = |part: &Part| match action {
+            "save" => part.is_picture(),
+            "pick" => part.choices,
+            _ => true,
+        };
+        let Some((book, cell, part)) = self.wanted_output(fits) else {
+            return;
+        };
+        let mut event = json!({"type":"notebook", "op":"output", "id":book.id,
+            "handle":cell.handle, "action":action});
+        if !part.id.is_empty() {
+            event["output"] = json!(part.id);
+        }
+        self.send(event);
+    }
+
+    /// Run a command of outputs. Other commands are for cells.
+    pub(super) fn cell_output_command(&mut self, command: &str) -> bool {
+        match command {
+            COPY => self.ask_for_output("copy"),
+            OPEN => self.ask_for_output("open"),
+            SAVE => self.ask_for_output("save"),
+            PICK => self.ask_for_output("pick"),
+            ORDER => self.send(json!({"type":"notebook", "op":"saveOrder"})),
+            _ => return false,
+        }
+        true
+    }
+
+    /// The host sent what a command asked for.
+    pub(super) fn take_output(
+        &mut self,
+        ix: usize,
+        action: &str,
+        output: Data,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let bytes = || BASE64_STANDARD.decode(&output.data).ok();
+        match (action, output.text, output.name) {
+            ("copy", Some(text), _) => self.copy_text(text, cx),
+            ("copy", None, _) => {
+                let format = match output.mime.as_deref() {
+                    Some("image/jpeg") => gpui::ImageFormat::Jpeg,
+                    _ => gpui::ImageFormat::Png,
+                };
+                if let Some(bytes) = bytes() {
+                    let image = gpui::Image::from_bytes(format, bytes);
+                    clipboard::put(gpui::ClipboardItem::new_image(&image), cx);
+                }
+            }
+            ("open", Some(text), _) => self.open_output(text, w, cx),
+            ("save", _, Some(name)) => {
+                let Some(bytes) = bytes() else { return };
+                let folder = match &self.tabs[ix] {
+                    Tab::Notebook(book) => book.path.as_deref().and_then(Path::parent),
+                    _ => None,
+                };
+                let folder = folder.unwrap_or(&self.workspace.root);
+                let prompt = cx.prompt_for_new_path(folder, Some(&name));
+                cx.spawn_in(w, async move |this, cx| {
+                    if let Ok(Ok(Some(path))) = prompt.await {
+                        let _ = this.update(cx, |app, cx| app.write_picture(&path, &bytes, cx));
+                    }
+                })
+                .detach();
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn write_picture(&mut self, path: &Path, bytes: &[u8], cx: &mut Context<Self>) {
+        match fs::write(path, bytes) {
+            Ok(()) => self.workspace.refresh(),
+            Err(err) => self.message("error", format!("Cannot save {}. {err}", name(path)), cx),
+        }
+        cx.notify();
+    }
+
+    /// Show an output in a new file.
+    fn open_output(&mut self, text: String, w: &mut Window, cx: &mut Context<Self>) {
+        self.untitled += 1;
+        let format = self.settings.default_encoding(None);
+        let saved = document::FileContents::from_disk(text, format.encoding, None);
+        let ix = self.add_doc(None, saved, w, cx);
+        self.place_tab(ix, Default::default(), w, cx);
+    }
+}
+
+#[cfg(feature = "smoke")]
+impl Notebook {
+    /// What the outputs of a cell show.
+    pub fn parts_of(&self, index: usize, app: &Workbench) -> Vec<String> {
+        let options = (app.settings).notebook(self.path.as_deref(), &self.view_type);
+        let cell = &self.cells[index];
+        let scrolls = cell.look.is_scrolling(&options);
+        let parts = cell.rendered.iter().map(|part| {
+            let printed = |text: &Printed| {
+                let shown = text.shown(Wish {
+                    lines: options.text_lines,
+                    scrolls,
+                    files: options.links_files,
+                });
+                let mark = match () {
+                    _ if scrolls => "scrolls ",
+                    _ if shown.cut => "cut ",
+                    _ => "",
+                };
+                (mark, shown.text.clone())
+            };
+            let text = match &part.output {
+                Output::Text(text) => {
+                    let (mark, text) = printed(text);
+                    format!("{mark}text: {text}")
+                }
+                Output::Error(_, stack) => format!("error: {}", printed(stack).1),
+                Output::Markdown(_) => "markdown".into(),
+                Output::Raster(raster) => format!("picture {}x{}", raster.width, raster.height),
+                Output::Page(page) => {
+                    let live = match &page.live {
+                        Live::Shown(_) => "shown",
+                        Live::Waiting => "waits",
+                        Live::Crowded => "crowded",
+                        Live::Failed => "failed",
+                    };
+                    format!("page {} {live} {}", page.mime, page.height)
+                }
+            };
+            let choices = if part.choices { ", choices" } else { "" };
+            text + choices
+        });
+        parts.collect()
+    }
+
+    /// Where a link of the first output of a cell is.
+    pub fn link_of(&self, name: &str, index: usize) -> Option<gpui::Bounds<gpui::Pixels>> {
+        let handle = self.cells[index].handle;
+        let id = Place { handle, index: 0 }.id(name);
+        LINKS.with_borrow_mut(|links| links.remove(&id))
+    }
+
+    pub fn roll(&self, by: f32) {
+        let offset = self.scroll.offset();
+        self.scroll
+            .set_offset(gpui::point(offset.x, offset.y - px(by)));
+    }
+
+    /// The numbers of the last runs.
+    pub fn counts(&self) -> Vec<String> {
+        let counts = self.cells.iter().map(|cell| cell.count(&self.kernel));
+        counts.map(Option::unwrap_or_default).collect()
+    }
+
+    pub fn has_pictures(&self, index: usize) -> bool {
+        self.cells[index].pictures.is_loaded()
+    }
+}

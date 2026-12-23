@@ -93,18 +93,22 @@ test('Notebook previews choose bounded raster or Markdown alternatives and prese
     [markdown],
     [item('text/html', '<script>alert(1)</script>')],
     [item('image/svg+xml', '<svg/>')],
-    [item('image/jpeg', Buffer.alloc(1024 * 1024 + 1))],
-    [item('text/markdown', 'a'.repeat(16385))],
+    [item('image/jpeg', Buffer.alloc(8 * 1024 * 1024 + 1))],
+    [item('text/markdown', 'a'.repeat(256 * 1024 + 1))],
   ];
   writeFileSync(path, JSON.stringify({ cells: [{ language: 'plaintext', text: '', outputs }] }));
   const h = await launch(t, p, extension);
   h.send({ type: 'notebook', op: 'open', path });
   const { event: { cells, id } } = await h.next('notebook');
-  assert.deepEqual(cells[0].previews, [
-    { text: 'intro' }, { text: 'fallback', mime: png.mime, data: png.base64 },
+  const parts = cells[0].previews.map(({ id, choices, ...part }) => part);
+  assert.deepEqual(parts, [
+    { text: 'intro', mime: 'text/plain' }, { text: 'fallback', mime: png.mime, data: png.base64 },
     { text: '[text/markdown]', mime: markdown.mime, data: markdown.base64 },
-    { text: '[text/html]' }, { text: '[image/svg+xml]' }, { text: '[image/jpeg]' }, { text: '[text/markdown]' },
+    // Without the built-in renderer, nothing can show these.
+    { text: '<script>alert(1)</script>', mime: 'text/html' }, { text: '[image/svg+xml]', mime: 'image/svg+xml' },
+    { text: '[image/jpeg]' }, { text: '[text/markdown]' },
   ]);
+  assert.deepEqual(cells[0].previews.map(part => part.choices), [undefined, 2, undefined, undefined, undefined, undefined, undefined]);
   h.send({ type: 'notebook', op: 'run', id, handle: 0 });
   let update = (await h.next('notebook')).event;
   assert.deepEqual(update.previews, cells[0].previews);
@@ -113,24 +117,24 @@ test('Notebook previews choose bounded raster or Markdown alternatives and prese
   await h.stop();
 });
 
-test('Notebook preview budgets apply across cells without dropping subsequent text', async t => {
+test('Pictures share a budget across cells without dropping subsequent text', async t => {
   const p = project(t);
   const path = join(p.root, 'budget.gpnb');
   const image = [{ mime: 'image/jpeg', base64: Buffer.alloc(1024 * 1024).toString('base64') }];
+  const large = [{ mime: 'image/jpeg', base64: Buffer.alloc(8 * 1024 * 1024 - 1).toString('base64') }];
   const caption = [{ mime: 'text/plain', base64: Buffer.from('caption').toString('base64') }];
   const cells = [
     { language: 'plaintext', text: '', outputs: [image, ...Array(34).fill(caption)] },
-    { language: 'plaintext', text: '', outputs: Array(3).fill(image) },
-    { language: 'plaintext', text: '', outputs: [image, caption] },
+    { language: 'plaintext', text: '', outputs: Array(3).fill(large) },
+    { language: 'plaintext', text: '', outputs: [large, caption] },
   ];
   writeFileSync(path, JSON.stringify({ cells }));
   const h = await launch(t, p, extension);
   h.send({ type: 'notebook', op: 'open', path });
   const { event } = await h.next('notebook');
-  assert.equal(event.cells[0].previews.length, 33);
-  assert.equal(event.cells[0].previews.at(-1).text, 'caption\ncaption\ncaption');
-  assert.equal(event.cells[1].previews.length, 3);
-  assert.equal(event.cells[2].previews, undefined);
+  assert.equal(event.cells[0].previews.length, 35);
+  assert.equal(event.cells[1].previews.filter(part => part.data).length, 3);
+  assert.deepEqual(event.cells[2].previews.map(part => [part.text, !!part.data]), [['[image/jpeg]', false], ['caption', false]]);
   assert.equal(event.cells[2].output, '[image/jpeg]\ncaption');
   await h.stop();
 });

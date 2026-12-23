@@ -188,7 +188,8 @@ const custom = createCustomEditors({
 const notebooks = createNotebooks({
   execute, saveAsPrompt: ui.saveAsPrompt,
   menusChanged: () => menus.changed(),
-  ext, activate, send, request, report, dispatch, extensions: init.extensions.allExtensions,
+  ext, activate, send, request, report, dispatch, extensions: init.extensions.allExtensions, configuration,
+  saveSetting: (...args) => settings.service.$updateConfigurationOption(...args),
 });
 
 const accounts = createAccounts({ ext, activate, request, ui, send, extensions: init.extensions.allExtensions });
@@ -778,6 +779,7 @@ settings.start(ext.ExtHostConfiguration, () => {
   watchers.rebind();
   proxyAuth.revoke();
   dataChannels.refresh();
+  notebooks.settingsChanged();
   terminals.refreshCompletions();
   menus.refresh();
   themes.refresh();

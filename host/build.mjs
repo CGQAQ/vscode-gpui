@@ -3,6 +3,7 @@ import { build } from 'esbuild';
 import { mcpAdapters } from './build-mcp.mjs';
 import { buildEmmet } from './build-emmet.mjs';
 import { buildMarkdown } from './build-markdown.mjs';
+import { buildNotebooks } from './build-notebooks.mjs';
 import { buildTextMate } from './build-textmate.mjs';
 import { buildTypeScript } from './build-typescript.mjs';
 import { createHash } from 'node:crypto';
@@ -46,6 +47,7 @@ const license = readFileSync('CODE-OSS-LICENSE.txt', 'utf8');
 await buildEmmet(source + '/extensions/emmet', license);
 await buildTypeScript(utf8, license);
 await buildMarkdown(utf8, license);
+await buildNotebooks(utf8, license);
 await build({
   // Isolate the loader for tests with the same Code - OSS JSONC and glob
   // implementations. The app only ships the self-contained host.

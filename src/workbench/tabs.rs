@@ -377,6 +377,7 @@ impl Workbench {
                         !doc.dirty() && !doc.disk_warning && doc.editor.read(cx).value() == doc.text
                     }),
                 Tab::Unopened(_) => true,
+                Tab::Notebook(book) => book.can_give_way(),
                 _ => false,
             }
         {

@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.428.0
+
+`.ipynb` files open as notebooks. The app uses the `ipynb` extension of Code - OSS to read and save them, so ids of cells, metadata, attachments and the indentation of a file stay as they are. Set `codeGPUI.notebooks.enabled` to `false` to open them as text.
+A file that can't be read shows why, with **Try Again** and **Open in Text Editor**.
+Printed text and errors have their colors. Web addresses, files, and the lines in the stack of an error are links.
+HTML, SVG and JavaScript outputs run in pages of their own if you trust the workspace. PNG and JPEG images can be larger than before, and a cell shows up to 500 outputs.
+The **…** button beside an output, or a right-click, copies it, opens it in an editor, saves an image, or shows another form of it. **Notebook: Save Mimetype Display Order** keeps your choices for all notebooks.
+`notebook.output.minimalErrorRendering` shows only the name and message of an error until you ask for more. `notebook.output.linkifyFilePaths`, `notebook.consolidatedOutputButton` and `notebook.displayOrder` are new too.
+Cells show the number of their last run, and Markdown cells show attached and local images.
+
 ## 0.427.0
 
 **Undo** after a rename, a refactoring or **Replace All** in several files asks whether to undo it in all of these files or only in this one. **Redo** makes the change again in all of them.

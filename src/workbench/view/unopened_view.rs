@@ -36,6 +36,7 @@ impl Workbench {
         }
         let (glyph, name, color) = match page.why {
             Why::Large { .. } => (icons::WARNING, "warning", 0xcca700),
+            Why::Notebook(None) => (icons::drawn('\u{ebaf}'), "notebook", colors.dim),
             _ => (icons::ERROR, "error", 0xf14c4c),
         };
         let id = page.id;

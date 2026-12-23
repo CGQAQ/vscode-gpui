@@ -28,6 +28,8 @@ pub(super) enum Why {
     Binary,
     /// Text whose encoding isn't the expected one.
     Encoding,
+    /// An extension reads the notebook, or could not read it.
+    Notebook(Option<String>),
     Failed(String),
 }
 
@@ -39,6 +41,7 @@ pub(super) enum Step {
     Anyway,
     Limit,
     Encoding,
+    Text,
     Retry,
     Logs,
 }
@@ -142,7 +145,8 @@ impl Why {
             Self::Binary | Self::Encoding => {
                 "The file is not displayed in the text editor because it is either binary or uses an unsupported text encoding.".into()
             }
-            Self::Failed(error) => {
+            Self::Notebook(None) => "Opening the notebook…".into(),
+            Self::Failed(error) | Self::Notebook(Some(error)) => {
                 format!("The editor could not be opened due to an unexpected error: {error}")
             }
         }
@@ -168,6 +172,11 @@ impl Why {
             Self::Encoding => vec![
                 ("Open Anyway", Step::Anyway),
                 ("Choose Encoding", Step::Encoding),
+            ],
+            Self::Notebook(None) => vec![("Open in Text Editor", Step::Text)],
+            Self::Notebook(_) => vec![
+                ("Open in Text Editor", Step::Text),
+                ("Try Again", Step::Retry),
             ],
             Self::Failed(_) => vec![("Try Again", Step::Retry), ("Show Logs", Step::Logs)],
         }
@@ -281,7 +290,7 @@ impl Workbench {
         }
     }
 
-    fn show_unopened(
+    pub(super) fn show_unopened(
         &mut self,
         path: PathBuf,
         why: Why,
@@ -391,6 +400,7 @@ impl Workbench {
             Step::Encoding => {
                 self.pick(Picker::Encoding(encoding::Menu::open(path)), w, cx);
             }
+            Step::Text => self.open_notebook_text(&path, w, cx),
             Step::Retry => {
                 self.open_file(&path, None, w, cx);
             }

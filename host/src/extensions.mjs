@@ -242,6 +242,9 @@ export async function setup(workspace, roots, report) {
   if (process.env.CODE_GPUI_BUILTIN_HTML === '1') builtins.push(resolve(import.meta.dirname, '../builtin/html'));
   if (process.env.CODE_GPUI_BUILTIN_MARKDOWN === '1') builtins.push(resolve(import.meta.dirname, 'markdown'));
   if (process.env.CODE_GPUI_BUILTIN_EMMET === '1') builtins.push(resolve(import.meta.dirname, 'emmet'));
+  if (process.env.CODE_GPUI_BUILTIN_NOTEBOOKS === '1') {
+    builtins.push(...['ipynb', 'notebook-renderers'].map(name => resolve(import.meta.dirname, 'notebooks', name)));
+  }
   roots = [...builtins, ...roots];
   const candidates = [];
   const activationEvents = Object.create(null);
@@ -575,6 +578,8 @@ export async function setup(workspace, roots, report) {
     'notebook.cellToolbarLocation': { default: 'right' }, 'notebook.consolidatedRunButton': false,
     'notebook.navigation.allowNavigateToSurroundingCells': true, 'notebook.scrolling.revealNextCellOnExecute': 'fullCell',
     'notebook.output.textLineLimit': 30, 'notebook.output.scrolling': false, 'notebook.output.wordWrap': false,
+    'notebook.output.linkifyFilePaths': true, 'notebook.output.minimalErrorRendering': false,
+    'notebook.consolidatedOutputButton': true, 'notebook.displayOrder': [],
     'notebook.confirmDeleteRunningCell': true,
     'scm.inputFontFamily': 'default', 'scm.inputFontSize': 13,
     'scm.diffDecorations': 'all', 'scm.diffDecorationsGutterWidth': 3, 'scm.diffDecorationsGutterVisibility': 'always',

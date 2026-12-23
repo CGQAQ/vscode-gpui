@@ -272,6 +272,12 @@ impl Workbench {
                 Err(e) => self.message("warn", format!("Opening as plain text. {e}"), cx),
             }
         }
+        if auto && existing.is_none() && self.is_notebook_file(&path) {
+            if placement.preview == Some(false) {
+                self.record_recent(recent::Entry::File(path.clone()), cx);
+            }
+            return Some(self.open_as_notebook(path, placement, window, cx));
+        }
         let try_custom = auto && existing.is_none() && self.host.is_some();
         let ix = if let Some(ix) = existing {
             ix

@@ -21,7 +21,7 @@ export function createNotebookKernels({ books, kernels, controllers, request, ex
     const controller = kernels.get(book.kernel);
     return { label: controller?.label, detecting: detecting(book), busy: !!book.execution,
       started: !!book.execution?.started, interruptible: !!controller?.supportsInterrupt,
-      variables: !!controller?.hasVariableProvider };
+      variables: !!controller?.hasVariableProvider, counts: !!controller?.supportsExecutionOrder };
   }
   function update(book) {
     if (!book.attached || book.closed) return;

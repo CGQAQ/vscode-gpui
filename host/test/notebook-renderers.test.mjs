@@ -55,17 +55,17 @@ test('renderer selection, messaging activation and replacement are scoped per li
   await h.stop();
 });
 
-test('renderer previews have a notebook-wide live panel cap and an item byte limit', async t => {
+test('an output that is too large for a page shows its next form', async t => {
   const p = project(t);
   const path = join(p.root, 'limits.gpnb');
-  save(path, [[item(chart.mime, Buffer.alloc(1024 * 1024 + 1)), caption], ...Array(9).fill([chart, caption])]);
+  save(path, [[item(chart.mime, Buffer.alloc(8 * 1024 * 1024 + 1)), caption], ...Array(9).fill([chart, caption])]);
   const h = await launch(t, p, extension, renderer);
   h.send({ type: 'notebook', op: 'open', path });
   const { event: { cells } } = await h.next('notebook');
   const previews = cells[0].previews;
-  assert.deepEqual(previews[0], { text: 'caption' });
-  assert.equal(previews.filter(part => part.renderer).length, 8);
-  assert.deepEqual(previews.at(-1), { text: 'caption' });
+  assert.equal(previews[0].text, 'caption');
+  assert.equal(previews[0].renderer, undefined);
+  assert.equal(previews.filter(part => part.renderer).length, 9);
   await h.stop();
 });
 
