@@ -75,6 +75,7 @@ impl Workbench {
             ix.min(self.tabs.len().saturating_sub(1))
         };
         self.promote_linked(self.active, window, cx);
+        self.keep_passing(self.active);
         if let Some(doc) = self.tabs.get_mut(self.active).and_then(Tab::doc_mut) {
             doc.preloaded = false;
         }
@@ -613,7 +614,12 @@ impl Workbench {
         if let Some(path) = &doc.path {
             self.coverage.invalidate(path, self.host.as_ref(), cx);
             self.layers.cancel(path, self.host.as_ref());
+            let path = path.clone();
+            self.search_edited(&path, cx);
         }
+        let Some(doc) = self.tabs[ix].doc_mut() else {
+            return;
+        };
         if let Some(merge) = self.git_merges.get_mut(&doc.editor.entity_id().as_u64()) {
             merge.changed(&doc.text);
         }
@@ -1011,6 +1017,9 @@ impl Workbench {
             && let Some(path) = &d.path
         {
             self.cancel_save(path);
+            if d.dirty() {
+                self.search_edited(path, cx);
+            }
             self.layers.cancel(path, self.host.as_ref());
             self.send(json!({"type":"close","path":path}));
         }

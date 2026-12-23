@@ -589,13 +589,15 @@ Turn off **Use Exclude Settings and Ignore Files** for a broader search. Explici
 
 ## Search and replace across files
 
-Use **⇧⌘F** to find or **⇧⌘H** to replace. Toggle case sensitivity, whole words or regular expressions. The **…** menu shows include and exclude fields for comma-separated globs such as `**/*.{ts,tsx}, *.js`. Searches use open buffers, including unsaved changes. In regex mode, use `\n` for a line break and `$1` or `${name}` for captures.
+Press **⇧⌘F** to find or **⇧⌘H** to replace on macOS, and **Ctrl+Shift+F** or **Ctrl+Shift+H** on Windows. Searches include unsaved text in open editors.
 
-### Review replacements by file
+The [guide to Search](docs/search.md) lists the keys and settings. It explains how to:
 
-Choose a match, file or **Replace All…** to open the preview. **Search: Review Replacements…** opens the same review. Check the proposed diff for each file. Use Up and Down to move through the checklist, Left and Right to change files, Space to toggle a row and **⌘A** or **Ctrl+A** to toggle all. Press **Alt+F5** to jump to the next change in the preview. Truncated search results start unchecked. Narrow the query to include matches beyond the displayed results.
+- [Read the results](docs/search.md#read-the-results) as a list or a tree, and copy, remove or filter them.
+- [Replace](docs/search.md#replace) one match, a file, a folder or everything, with or without a review.
+- [Take a replacement back](docs/search.md#take-a-replacement-back) in open and closed files.
 
-Press **⌘Enter** or **Ctrl+Enter** to apply the checked edits. Escape cancels. If a reviewed file changed, rerun the search and review the new results. Changes open in unsaved text tabs and can be undone per file. Use **Save All** to write the batch. Auto Save resumes after further edits. Each batch supports 100 files and 64 MiB of edits.
+Replacing saves the files. Before 0.350.0 they stayed open and unsaved.
 
 ## Follow a diagnostic through a Quick Fix
 

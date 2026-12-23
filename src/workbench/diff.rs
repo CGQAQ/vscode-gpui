@@ -153,6 +153,11 @@ impl DiffEditor {
             .modified_range(view.first..view.end, view.layout)
     }
 
+    #[cfg(feature = "smoke")]
+    pub(super) fn new_text(&self) -> &str {
+        &self.state.model.new.text
+    }
+
     pub(super) fn reveal(&self, start: Pos, end: Pos, kind: u8) {
         let state = &self.state;
         let layout = state.layout();

@@ -352,6 +352,116 @@ const SETTINGS: &[Setting] = &[
         values: &["integrated", "external", "both"],
     },
     Setting {
+        key: "search.mode",
+        title: "Search · Mode",
+        help: "Where Find in Files and Find in Folder open: the Search view, the last Search Editor or a new one.",
+        values: &["view", "reuseEditor", "newEditor"],
+    },
+    Setting {
+        key: "search.searchOnType",
+        title: "Search · Search on Type",
+        help: "Search while you type. Otherwise a search starts with Enter.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "search.searchOnTypeDebouncePeriod",
+        title: "Search · Search on Type Delay",
+        help: "Milliseconds between the last typed character and the search.",
+        values: &["300", "0", "100", "1000"],
+    },
+    Setting {
+        key: "search.smartCase",
+        title: "Search · Smart Case",
+        help: "Match the case when the search text has a capital letter.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "search.maxResults",
+        title: "Search · Maximum Results",
+        help: "How many matches a search shows. Null in the settings file removes the limit.",
+        values: &["20000", "1000", "5000", "100000"],
+    },
+    Setting {
+        key: "search.sortOrder",
+        title: "Search · Sort Order",
+        help: "Sort files by folder and name, name only, type, time of the last change or number of matches.",
+        values: &[
+            "default",
+            "fileNames",
+            "type",
+            "modified",
+            "countDescending",
+            "countAscending",
+        ],
+    },
+    Setting {
+        key: "search.defaultViewMode",
+        title: "Search · Default View Mode",
+        help: "Show results as a list of files or as a tree of folders.",
+        values: &["list", "tree"],
+    },
+    Setting {
+        key: "search.collapseResults",
+        title: "Search · Collapse Results",
+        help: "Which files start closed. Auto closes files with more than ten matches.",
+        values: &["alwaysExpand", "auto", "alwaysCollapse"],
+    },
+    Setting {
+        key: "search.showLineNumbers",
+        title: "Search · Show Line Numbers",
+        help: "Show the line of each match.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "search.useReplacePreview",
+        title: "Search · Use Replace Preview",
+        help: "Compare a file with its replaced text when you open or replace a match.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "search.actionsPosition",
+        title: "Search · Actions Position",
+        help: "Keep the buttons of a result on the right, or put them behind its text in a wide view.",
+        values: &["right", "auto"],
+    },
+    Setting {
+        key: "search.decorations.colors",
+        title: "Search · Decorations: Colors",
+        help: "Color files in the results by their status.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "search.decorations.badges",
+        title: "Search · Decorations: Badges",
+        help: "Show status letters next to files in the results.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "search.seedWithNearestWord",
+        title: "Search · Seed with Nearest Word",
+        help: "Search for the word at the cursor when nothing is selected.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "search.seedOnFocus",
+        title: "Search · Seed on Focus",
+        help: "Search for the selected text whenever the Search view opens.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "search.ripgrep.maxThreads",
+        title: "Search · Maximum Threads",
+        help: "How many threads search files. Zero chooses a number for this computer.",
+        values: &["0", "1", "2", "4", "8"],
+    },
+    #[cfg(target_os = "macos")]
+    Setting {
+        key: "search.globalFindClipboard",
+        title: "Search · Global Find Clipboard",
+        help: "Share the search text with other apps through the find clipboard.",
+        values: &["false", "true"],
+    },
+    Setting {
         key: "search.useIgnoreFiles",
         title: "Search · Use Ignore Files",
         help: "Apply .gitignore, .ignore and .rgignore rules in search and Quick Open.",
@@ -1192,7 +1302,9 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
                 } else if setting.key.starts_with("editor.") {
                     "language-overridable"
                 } else if setting.key.starts_with("files.")
-                    || setting.key.starts_with("search.")
+                    || setting.key == "search.exclude"
+                    || (setting.key.starts_with("search.use")
+                        && setting.key.ends_with("IgnoreFiles"))
                     || setting.key == "explorer.excludeGitIgnore"
                     || (setting.key.starts_with("explorer.fileNesting.")
                         && setting.key != "explorer.fileNesting.expand")

@@ -228,7 +228,9 @@ impl Keys {
             },
             group: (wb.groups.focused() + 1).to_string(),
             last_group: wb.groups.focused() + 1 == wb.groups.len(),
-            navigation: wb.navigation_context().collect(),
+            navigation: (wb.navigation_context())
+                .chain(wb.search_context(window, cx))
+                .collect(),
             diff: wb.diff_uri().is_some(),
             snippet: doc.is_some_and(|d| d.snippet.is_some()),
             suggest: wb.completion.menu().is_some(),
@@ -480,6 +482,7 @@ pub(in crate::workbench) fn alias(id: &str) -> Option<&'static str> {
         "workbench.action.reopenClosedEditor" => "reopenClosed",
         "workbench.action.findInFiles" => "search",
         "workbench.action.replaceInFiles" => "search.replace",
+        "search.action.cancel" => "search.cancel",
         "workbench.action.terminal.new" => "terminalNew",
         "workbench.action.terminal.newWithProfile" => "terminalProfile",
         terminals::profiles::SELECT => terminals::profiles::SELECT,
@@ -553,7 +556,6 @@ pub(in crate::workbench) fn alias(id: &str) -> Option<&'static str> {
         "moveFileToTrash" => "explorer.trash",
         "deleteFile" => "explorer.delete",
         "workbench.view.scm" => "scm",
-        "workbench.view.search" => "search",
         "workbench.view.extensions" => "extensions",
         "workbench.view.debug" => "debug.view",
         "workbench.action.debug.selectDebugConsole" => "debug.selectConsole",

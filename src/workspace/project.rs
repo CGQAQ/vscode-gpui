@@ -25,6 +25,18 @@ pub struct Project {
     pub window: Option<String>,
 }
 
+/// Characters with a meaning in a glob stand for themselves in brackets.
+pub fn escape_glob(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '?' | '*' | '[' | ']' | '{' | '}' => escaped.extend(['[', c, ']']),
+            _ => escaped.push(c),
+        }
+    }
+    escaped
+}
+
 fn basename(path: &Path) -> String {
     path.file_name()
         .unwrap_or(path.as_os_str())
@@ -210,6 +222,29 @@ impl Project {
             return folder.name.clone().into();
         }
         PathBuf::from(&folder.name).join(rel)
+    }
+
+    /// What to write into a field of the Search view to name this place. The
+    /// only root of a workspace needs no pattern.
+    pub fn search_pattern(&self, path: &Path) -> String {
+        let named = |folder: &Folder| {
+            let same = |other: &&Folder| other.name == folder.name;
+            self.folders.iter().filter(same).count() == 1
+        };
+        let text = match self.folder(path) {
+            Some(folder) if !self.multi() || named(folder) => {
+                let short = self.relative(path);
+                match short.as_os_str().is_empty() {
+                    true => return String::new(),
+                    false => format!("./{}", short.to_string_lossy()),
+                }
+            }
+            _ => path.to_string_lossy().into_owned(),
+        };
+        escape_glob(&match cfg!(windows) {
+            true => text.replace('\\', "/"),
+            false => text,
+        })
     }
 
     // Bind trust, installed extensions and recovery to every folder identity.

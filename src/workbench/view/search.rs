@@ -1,349 +1,694 @@
 use super::*;
-use gpui::{HighlightStyle, StyledText, rgba};
+use crate::workbench::search::results::Item;
+use find_view as command;
+use gpui::{App, HighlightStyle, InteractiveText, StyledText, rgba};
+
+/// Above this width, buttons may follow the text of a row.
+const WIDE: f32 = 1_000.;
+const ROW: f32 = 22.;
 
 pub(super) fn snippet(hit: &workspace::search::Match, colors: theme::Palette) -> StyledText {
     let mut code = StyledText::new(hit.text.clone());
     if !hit.highlight.is_empty() {
-        code = code.with_highlights([(
-            hit.highlight.clone(),
-            HighlightStyle {
-                background_color: Some(rgba(colors.modified << 8 | 0x60).into()),
-                ..Default::default()
-            },
-        )]);
+        code = code.with_highlights([(hit.highlight.clone(), found(colors))]);
     }
     code
 }
 
+fn found(colors: theme::Palette) -> HighlightStyle {
+    HighlightStyle {
+        background_color: Some(rgba(colors.modified << 8 | 0x60).into()),
+        ..Default::default()
+    }
+}
+
+/// The line of a match with the old and the new text next to each other.
+fn replaced(hit: &workspace::search::Match, new: &str, colors: theme::Palette) -> StyledText {
+    let mut new: String = new.chars().take(250).collect();
+    if new.contains('\n') {
+        new = new.replace("\r\n", "↵").replace('\n', "↵");
+    }
+    let (old, end) = (hit.highlight.clone(), hit.highlight.end);
+    let text = format!("{}{new}{}", &hit.text[..end], &hit.text[end..]);
+    let removed = HighlightStyle {
+        background_color: Some(rgba(0xf4474740).into()),
+        strikethrough: Some(gpui::StrikethroughStyle {
+            thickness: px(1.),
+            color: None,
+        }),
+        ..Default::default()
+    };
+    let added = HighlightStyle {
+        background_color: Some(rgba(colors.added << 8 | 0x40).into()),
+        ..Default::default()
+    };
+    let parts = [(old, removed), (end..end + new.len(), added)];
+    let parts = parts.into_iter().filter(|(range, _)| !range.is_empty());
+    StyledText::new(text).with_highlights(parts.collect::<Vec<_>>())
+}
+
+/// A sentence with words that can be clicked.
+#[derive(Default)]
+struct Message {
+    text: String,
+    links: Vec<(std::ops::Range<usize>, Link)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::workbench) enum Link {
+    Editor,
+    Everywhere,
+    Settings,
+    Excludes,
+    Folder,
+}
+
+impl Message {
+    fn new(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            links: vec![],
+        }
+    }
+
+    fn link(mut self, text: &str, link: Link) -> Self {
+        let start = self.text.len();
+        self.text += text;
+        self.links.push((start..self.text.len(), link));
+        self
+    }
+
+    fn then(mut self, text: &str) -> Self {
+        self.text += text;
+        self
+    }
+}
+
+fn nothing_found(open: bool, include: &str, exclude: &str) -> String {
+    let place = if open { " in open editors" } else { "" };
+    match (include.is_empty(), exclude.is_empty()) {
+        (true, true) if open => "No results found in open editors.".into(),
+        (true, true) => "No results found. Review your settings for configured exclusions \
+                         and check your gitignore files."
+            .into(),
+        (false, true) if open => format!("No results found{place} matching '{include}'."),
+        (false, true) => format!("No results found in '{include}'."),
+        (true, false) => format!("No results found{place} excluding '{exclude}'."),
+        (false, false) if open => {
+            format!("No results found{place} matching '{include}' excluding '{exclude}'.")
+        }
+        (false, false) => format!("No results found in '{include}' excluding '{exclude}'."),
+    }
+}
+
 impl Workbench {
-    pub(super) fn search_results(&self, cx: &mut Context<Self>) -> Div {
-        let colors = theme::palette(cx);
+    /// What the view says about the search, above its results.
+    fn search_messages(&self, cx: &App) -> Vec<Message> {
         let state = &self.search;
         let count = state.matches.len();
-        let generation = state.generation;
-        let info = if self.workspace.project.is_empty() && count == 0 && state.error.is_none() {
-            "No folder is open. Only open files are searched.".into()
-        } else if state.searching {
-            "Searching…".into()
-        } else if state.applying {
-            "Replacing…".into()
+        let term = state.query.read(cx).value();
+        let mut messages = vec![];
+        if state.applying {
+            let progress = self.found.notice.clone();
+            let text = progress.unwrap_or_else(|| "Replacing…".into());
+            messages.push(Message::new(text));
         } else if let Some(error) = &state.error {
-            error.clone()
-        } else if state.query.read(cx).value().is_empty() {
-            String::new()
-        } else if state.truncated {
-            format!("First {count} results. Narrow the search to replace all.")
-        } else {
-            state.result_summary()
-        };
-        let mut tools = row().mx(px(8.)).gap(px(2.)).text_size(px(12.));
-        for (id, title, short, active) in [
-            ("search-case", "Match Case", "Aa", state.case),
-            ("search-word", "Match Whole Word", "ab", state.word),
-            ("search-regex", "Use Regular Expression", ".*", state.regex),
-        ] {
-            tools = tools.child(
-                tool_button(id, title, cx)
-                    .when(active, |s| {
-                        s.bg(rgb(colors.selected))
-                            .border_1()
-                            .border_color(rgb(colors.accent))
-                    })
-                    .child(
-                        div()
-                            .when(id == "search-word", |s| s.underline())
-                            .child(short),
-                    )
-                    .on_click(cx.listener(move |app, _, _, cx| {
-                        let option = match id {
-                            "search-case" => &mut app.search.case,
-                            "search-word" => &mut app.search.word,
-                            _ => &mut app.search.regex,
-                        };
-                        *option = !*option;
-                        app.run_search(cx);
-                    })),
-            );
-        }
-        let filtered = state.ignore_excludes
-            || !state.include.read(cx).value().is_empty()
-            || !state.exclude.read(cx).value().is_empty();
-        tools = tools.child(spacer()).child(
-            tool_button("search-filters", "Toggle Search Details", cx)
-                .when(filtered || state.filters, |s| s.bg(rgb(colors.selected)))
-                .child(icon(icons::ELLIPSIS, 16., colors.text))
-                .on_click(cx.listener(|app, _, _, cx| {
-                    app.search.filters = !app.search.filters;
-                    cx.notify();
-                })),
-        );
-        let mut controls = col().flex_shrink_0().gap(px(4.)).child(
-            row()
-                .pl(px(2.))
-                .pr(px(10.))
-                .child(
-                    tool_button("search-replace", "Toggle Replace", cx)
-                        .child(icon(
-                            if state.replacing {
-                                icons::CHEVRON_DOWN
-                            } else {
-                                icons::CHEVRON_RIGHT
-                            },
-                            16.,
-                            colors.text,
-                        ))
-                        .on_click(cx.listener(|app, _, w, cx| {
-                            app.search.replacing = !app.search.replacing;
-                            let field = if app.search.replacing {
-                                &app.search.replacement
-                            } else {
-                                &app.search.query
-                            };
-                            w.focus(&field.focus_handle(cx), cx);
-                            app.run_search(cx);
-                        })),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .child(Input::new(&state.query).cleanable(true)),
-                ),
-        );
-        if state.replacing {
-            controls = controls.child(
-                div()
-                    .ml(px(25.))
-                    .mr(px(10.))
-                    .child(Input::new(&state.replacement).cleanable(true)),
-            );
-            if count > 0 && !state.applying {
-                tools = tools.child(
-                    row()
-                        .id("search-all")
-                        .rounded(px(3.))
-                        .px(px(6.))
-                        .h(px(22.))
-                        .cursor_pointer()
-                        .bg(rgb(colors.button))
-                        .text_color(rgb(colors.button_text))
-                        .hover(|s| s.bg(rgb(colors.button_hover)))
-                        .child(if state.truncated {
-                            "Review…"
-                        } else {
-                            "Replace All…"
-                        })
-                        .on_click(cx.listener(move |app, _, w, cx| {
-                            if app.search.generation == generation {
-                                app.review_replacements(replacement::Scope::Results, w, cx);
-                            }
-                        })),
-                );
+            messages.push(Message::new(error.clone()));
+        } else if count > 0 {
+            let text = format!("{} - ", state.result_summary());
+            messages.push(Message::new(text).link("Open in editor", Link::Editor));
+        } else if let Some(notice) = self.found.notice.clone().filter(|_| !state.searching) {
+            messages.push(Message::new(notice));
+            if state.truncated {
+                messages.push(Message::new(
+                    "The result set only contains a subset of all matches. Be more specific in \
+                     your search to narrow down the results.",
+                ));
             }
+        } else if state.searching {
+            messages.push(Message::new("Searching…"));
+        } else if self.found.asked.is_some() && !self.found.everything_dismissed() {
+            let include = state.include.read(cx).value();
+            let exclude = state.exclude.read(cx).value();
+            let text = nothing_found(state.only_open, include.trim(), exclude.trim()) + " ";
+            let filtered = !include.trim().is_empty() || !exclude.trim().is_empty();
+            let message = Message::new(text);
+            messages.push(match filtered || state.only_open {
+                true => message.link("Search again in all files", Link::Everywhere),
+                false => message.link("Open Settings", Link::Settings),
+            });
         }
-        if state.searching {
-            tools = tools.child(tool(
-                replacement::CANCEL,
-                icons::CLOSE,
-                "Cancel Search (Esc)",
+        if state.ignore_excludes && !term.is_empty() {
+            let text = "Exclude settings and ignore files are disabled (";
+            messages.push(Message::new(text).link("enable", Link::Excludes).then(")"));
+        }
+        if self.workspace.project.is_empty() {
+            let text = "You have not opened or specified a folder. Only open files are \
+                        currently searched. ";
+            messages.push(Message::new(text).link("Open Folder", Link::Folder));
+        }
+        messages
+    }
+
+    pub(in crate::workbench) fn search_link(
+        &mut self,
+        link: Link,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match link {
+            Link::Editor => self.command(&Cmd(search_editor::HANDOFF), w, cx),
+            Link::Everywhere => {
+                self.search.only_open = false;
+                for input in [&self.search.include, &self.search.exclude] {
+                    (input.clone()).update(cx, |input, cx| input.set_value("", w, cx));
+                }
+                self.run_search(cx);
+                w.focus(&self.search.query.focus_handle(cx), cx);
+            }
+            Link::Settings => self.show_settings(Some("search.exclude"), w, cx),
+            Link::Excludes => self.command(&Cmd(command::EXCLUDES), w, cx),
+            Link::Folder => self.command(&Cmd("folder"), w, cx),
+        }
+    }
+
+    fn search_message(&self, ix: usize, message: Message, cx: &Context<Self>) -> Div {
+        let colors = theme::palette(cx);
+        let style = HighlightStyle {
+            color: Some(rgb(colors.link).into()),
+            ..Default::default()
+        };
+        let (ranges, links): (Vec<_>, Vec<_>) = message.links.into_iter().unzip();
+        let parts = ranges.iter().map(|range| (range.clone(), style));
+        let text = StyledText::new(message.text).with_highlights(parts.collect::<Vec<_>>());
+        let app = cx.entity().downgrade();
+        div().child(InteractiveText::new(("search-message", ix), text).on_click(
+            ranges,
+            move |link, w, cx| {
+                let link = links[link];
+                let _ = app.update(cx, |app, cx| app.search_link(link, w, cx));
+            },
+        ))
+    }
+
+    fn search_toggle(
+        &self,
+        id: &'static str,
+        name: &str,
+        glyph: char,
+        title: &'static str,
+        active: bool,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let colors = theme::palette(cx);
+        let glyph = self.product_icons.get(name, icons::drawn(glyph));
+        tool_button(id, title, cx)
+            .size(px(20.))
+            .border_1()
+            .border_color(gpui::transparent_black())
+            .when(active, |s| {
+                s.bg(rgb(colors.selected)).border_color(rgb(colors.accent))
+            })
+            .child(icon(glyph, 16., colors.text))
+            .on_click(cx.listener(move |app, _, w, cx| {
+                cx.stop_propagation();
+                app.search_command(id, w, cx)
+            }))
+    }
+
+    fn search_fields(&self, cx: &mut Context<Self>) -> Div {
+        let colors = theme::palette(cx);
+        let state = &self.search;
+        let mac = cfg!(target_os = "macos");
+        let key = |mac_title, title| if mac { mac_title } else { title };
+        let toggles = row()
+            .gap(px(1.))
+            .child(self.search_toggle(
+                command::CASE,
+                "case-sensitive",
+                '\u{eab1}',
+                key("Match Case (⌥⌘C)", "Match Case (Alt+C)"),
+                state.case,
+                cx,
+            ))
+            .child(self.search_toggle(
+                command::WORD,
+                "whole-word",
+                '\u{eb7e}',
+                key("Match Whole Word (⌥⌘W)", "Match Whole Word (Alt+W)"),
+                state.word,
+                cx,
+            ))
+            .child(self.search_toggle(
+                command::REGEX,
+                "regex",
+                '\u{eb38}',
+                key(
+                    "Use Regular Expression (⌥⌘R)",
+                    "Use Regular Expression (Alt+R)",
+                ),
+                state.regex,
                 cx,
             ));
-        }
-        controls = controls.child(tools);
-        if state.filters {
-            controls = controls
-                .child(
-                    div()
-                        .mx(px(10.))
-                        .child(Input::new(&state.include).cleanable(true)),
-                )
-                .child(
-                    div()
-                        .mx(px(10.))
-                        .child(Input::new(&state.exclude).cleanable(true)),
-                )
-                .child(
-                    row()
-                        .id("search-use-excludes")
-                        .mx(px(10.))
-                        .gap(px(6.))
-                        .cursor_pointer()
-                        .text_size(px(12.))
-                        .child(
-                            div()
-                                .size(px(15.))
-                                .flex_shrink_0()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .border_1()
-                                .border_color(rgb(colors.dim))
-                                .rounded(px(2.))
-                                .bg(rgb(colors.input))
-                                .when(!state.ignore_excludes, |s| s.child("✓")),
-                        )
-                        .child(
-                            div()
-                                .truncate()
-                                .child("Use Exclude Settings and Ignore Files"),
-                        )
-                        .on_click(cx.listener(|app, _, window, cx| {
-                            app.command(&Cmd("search.toggleExcludes"), window, cx);
-                        })),
+        let chevron = match state.replacing {
+            true => self.product_icons.get("chevron-down", icons::CHEVRON_DOWN),
+            false => (self.product_icons).get("chevron-right", icons::CHEVRON_RIGHT),
+        };
+        let replace = tool_button("search-replace", "Toggle Replace", cx)
+            .w(px(18.))
+            .h_full()
+            .child(icon(chevron, 16., colors.text))
+            .on_click(cx.listener(|app, _, w, cx| {
+                app.search.replacing ^= true;
+                let field = match app.search.replacing {
+                    true => &app.search.replacement,
+                    false => &app.search.query,
+                };
+                w.focus(&field.focus_handle(cx), cx);
+                app.run_search(cx);
+            }));
+        let query = Input::new(&state.query).cleanable(true).suffix(toggles);
+        let fields = col()
+            .flex_1()
+            .min_w_0()
+            .gap(px(4.))
+            .child(query)
+            .when(state.replacing, |s| s.child(self.replace_field(cx)));
+        let filtered = state.ignore_excludes
+            || state.only_open
+            || !state.include.read(cx).value().is_empty()
+            || !state.exclude.read(cx).value().is_empty();
+        let details = row().mx(px(10.)).h(px(18.)).child(spacer()).child(
+            tool_button("search-filters", "Toggle Search Details", cx)
+                .h(px(18.))
+                .when(filtered && !state.filters, |s| s.bg(rgb(colors.selected)))
+                .child(icon(
+                    self.product_icons.get("ellipsis", icons::ELLIPSIS),
+                    16.,
+                    colors.text,
+                ))
+                .on_click(cx.listener(|app, _, w, cx| {
+                    app.search_command(command::DETAILS, w, cx);
+                })),
+        );
+        col()
+            .flex_shrink_0()
+            .gap(px(2.))
+            .child(
+                row()
+                    .items_stretch()
+                    .pl(px(2.))
+                    .pr(px(10.))
+                    .child(replace)
+                    .child(fields),
+            )
+            .child(details)
+            .when(state.filters, |s| {
+                let open = self.search_toggle(
+                    command::ONLY_OPEN,
+                    "book",
+                    '\u{eaa4}',
+                    "Search Only in Open Editors",
+                    state.only_open,
+                    cx,
                 );
-        }
+                let excludes = self.search_toggle(
+                    command::EXCLUDES,
+                    "exclude",
+                    '\u{eae5}',
+                    "Use Exclude Settings and Ignore Files",
+                    !state.ignore_excludes,
+                    cx,
+                );
+                let field = |input, suffix| {
+                    let input = Input::new(input).cleanable(true).suffix(suffix);
+                    div().ml(px(20.)).mr(px(10.)).mb(px(3.)).child(input)
+                };
+                s.child(field(&state.include, open))
+                    .child(field(&state.exclude, excludes))
+            })
+    }
+
+    fn replace_field(&self, cx: &mut Context<Self>) -> Div {
+        let colors = theme::palette(cx);
+        let state = &self.search;
+        let preserve = self.search_toggle(
+            command::PRESERVE,
+            "preserve-case",
+            '\u{eb2e}',
+            match cfg!(target_os = "macos") {
+                true => "Preserve Case (⌥⌘P)",
+                false => "Preserve Case (Alt+P)",
+            },
+            state.preserve_case,
+            cx,
+        );
+        let ready = !state.matches.is_empty() && !state.applying && !state.searching;
+        let glyph = self
+            .product_icons
+            .get("replace-all", icons::drawn('\u{eb3c}'));
+        let title = match cfg!(target_os = "macos") {
+            true => "Replace All… (⌥⌘Enter)",
+            false => "Replace All… (Ctrl+Alt+Enter)",
+        };
+        let input = Input::new(&state.replacement)
+            .cleanable(true)
+            .suffix(preserve);
+        row()
+            .gap(px(3.))
+            .child(div().flex_1().min_w_0().child(input))
+            .child(
+                tool_button("search-all", title, cx)
+                    .when(!ready, |s| s.opacity(0.4))
+                    .child(icon(glyph, 16., colors.text))
+                    .on_click(cx.listener(move |app, _, w, cx| {
+                        app.command(&Cmd(replacement::REVIEW), w, cx);
+                    })),
+            )
+    }
+
+    pub(super) fn search_view(&self, cx: &mut Context<Self>) -> Div {
+        let colors = theme::palette(cx);
+        let messages = self.search_messages(cx).into_iter().enumerate();
+        let messages: Vec<_> = messages
+            .map(|(ix, message)| self.search_message(ix, message, cx))
+            .collect();
+        let wide = self.side_width(Sidebar::Search) > WIDE
+            && self.settings.get("search.actionsPosition", "") == "auto";
+        let rows = uniform_list(
+            "search-rows",
+            self.found.results.rows().len(),
+            cx.processor(move |app, range: std::ops::Range<usize>, _, cx| {
+                let rows = range.filter_map(|ix| app.search_row(ix, wide, cx));
+                rows.collect()
+            }),
+        );
+        let list = div()
+            .flex_1()
+            .min_h_0()
+            .child(rows.size_full().track_scroll(&self.found.scroll));
+        #[cfg(feature = "smoke")]
+        let list = list.on_children_prepainted(cx.processor(|app, bounds, _, _| {
+            app.found.bounds = bounds;
+        }));
+        let list = list
+            .id("search-list")
+            .key_context("SearchResults")
+            .track_focus(&self.found.focus);
         col()
             .key_context("SearchSidebar")
             .flex_1()
             .min_h_0()
-            .child(controls)
+            .child(self.search_fields(cx))
             .child(
-                div()
+                col()
+                    .flex_shrink_0()
                     .mx(px(12.))
-                    .my(px(6.))
+                    .my(px(4.))
+                    .gap(px(4.))
                     .text_size(px(12.))
-                    .line_clamp(4)
                     .text_color(rgb(colors.dim))
-                    .child(info),
+                    .children(messages),
             )
-            .child(
-                uniform_list(
-                    ("search-results", generation as usize),
-                    count,
-                    cx.processor(move |app, range: std::ops::Range<usize>, _, cx| {
-                        range
-                            .filter_map(|ix| {
-                                let hit = app.search.matches.get(ix)?;
-                                let path = hit.path.clone();
-                                let relative = app.workspace.project.relative(&path);
-                                let start = hit.start;
-                                let end = hit.end;
-                                let code = snippet(hit, colors);
-                                let mut head = row()
-                                    .gap(px(4.))
-                                    .child(app.file_icons.file(
-                                        &path,
-                                        document::language(&path),
-                                        cx,
-                                    ))
-                                    .child(
-                                        div()
-                                            .truncate()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .child(relative.to_string_lossy().into_owned()),
-                                    )
-                                    .child(
-                                        div().text_size(px(11.)).text_color(rgb(colors.dim)).child(
-                                            format!("{}:{}", start.line + 1, start.character + 1),
-                                        ),
-                                    );
-                                if hit.replacement.is_some() && !app.search.applying {
-                                    if (ix == 0 || app.search.matches[ix - 1].path != path)
-                                        && app
-                                            .search
-                                            .matches
-                                            .get(ix + 1)
-                                            .is_some_and(|next| next.path == path)
-                                    {
-                                        head = head.child(
-                                            div()
-                                                .id(("replace-file", ix))
-                                                .text_size(px(11.))
-                                                .text_color(rgb(colors.link))
-                                                .hover(|s| s.underline())
-                                                .child("File…")
-                                                .tooltip(|w, cx| {
-                                                    Tooltip::new("Review replacements in this file")
-                                                        .build(w, cx)
-                                                })
-                                                .on_click(cx.listener(move |app, _, w, cx| {
-                                                    cx.stop_propagation();
-                                                    if app.search.generation == generation {
-                                                        app.review_replacements(
-                                                            replacement::Scope::File(ix),
-                                                            w,
-                                                            cx,
-                                                        );
-                                                    }
-                                                })),
-                                        );
-                                    }
-                                    head = head.child(
-                                        div()
-                                            .id(("replace-one", ix))
-                                            .text_size(px(11.))
-                                            .text_color(rgb(colors.link))
-                                            .hover(|s| s.underline())
-                                            .child("Replace…")
-                                            .on_click(cx.listener(move |app, _, w, cx| {
-                                                cx.stop_propagation();
-                                                if app.search.generation == generation {
-                                                    app.review_replacements(
-                                                        replacement::Scope::One(ix),
-                                                        w,
-                                                        cx,
-                                                    );
-                                                }
-                                            })),
-                                    );
-                                }
-                                Some(
-                                    col()
-                                        .id(("search-hit", ix))
-                                        .w_full()
-                                        .h(px(if hit.replacement.is_some() { 68. } else { 48. }))
-                                        .px(px(10.))
-                                        .cursor_pointer()
-                                        .hover(|s| s.bg(rgb(colors.hover)))
-                                        .child(head)
-                                        .child(
-                                            div()
-                                                .ml(px(20.))
-                                                .truncate()
-                                                .text_size(px(12.))
-                                                .child(code),
-                                        )
-                                        .when_some(hit.replacement.as_ref(), |s, text| {
-                                            let preview = if text.is_empty() {
-                                                "Delete match".into()
-                                            } else {
-                                                text.chars()
-                                                    .take(128)
-                                                    .collect::<String>()
-                                                    .replace('\n', "↵")
-                                            };
-                                            s.child(
-                                                div()
-                                                    .ml(px(20.))
-                                                    .text_color(rgb(colors.added))
-                                                    .text_size(px(12.))
-                                                    .truncate()
-                                                    .child(format!("→ {preview}")),
-                                            )
-                                        })
-                                        .on_click(cx.listener(
-                                            move |app, event: &gpui::ClickEvent, w, cx| {
-                                                if app.search.generation != generation {
-                                                    return;
-                                                }
-                                                let opened = if event.click_count() == 1 {
-                                                    app.preview_file(&path, Some(start), w, cx)
-                                                } else {
-                                                    app.open_file(&path, Some(start), w, cx)
-                                                };
-                                                if opened && app.active_path() == Some(&path) {
-                                                    app.set_selection(app.active, start, end, cx);
-                                                }
-                                            },
-                                        )),
-                                )
-                            })
-                            .collect()
+            .child(list)
+    }
+
+    fn search_row(&self, ix: usize, wide: bool, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        let colors = theme::palette(cx);
+        let results = &self.found.results;
+        let found = results.rows().get(ix)?;
+        let matches = &self.search.matches;
+        let hit = matches.get(found.hits.start)?;
+        let key = found.key(matches)?;
+        let selected = results.is_chosen(&key);
+        let cursor = results.cursor.as_ref() == Some(&key);
+        let generation = self.search.generation;
+        let group = SharedString::from(format!("search-row-{ix}"));
+        let line = list_row(ix, selected, colors)
+            .relative()
+            .group(group.clone())
+            .h(px(ROW))
+            .pl(px(8. + 10. * found.depth as f32))
+            .text_color(rgb(colors.sidebar_text))
+            .when(cursor && (!selected || results.many()), |s| {
+                s.border_1().border_color(rgb(colors.accent))
+            });
+        let badge = |count: usize| {
+            div()
+                .flex_shrink_0()
+                .px(px(5.))
+                .rounded(px(8.))
+                .bg(rgb(colors.badge))
+                .text_color(rgb(colors.badge_text))
+                .text_size(px(10.))
+                .child(count.to_string())
+        };
+        let chevron = match found.open {
+            true => self.product_icons.get("chevron-down", icons::CHEVRON_DOWN),
+            false => (self.product_icons).get("chevron-right", icons::CHEVRON_RIGHT),
+        };
+        let chevron = icon(chevron, 16., colors.sidebar_text);
+        let actions = self.search_actions(ix, found.item == Item::Hit, cx);
+        let actions = actions.when(!selected, |s| {
+            s.invisible().group_hover(group, |s| s.visible())
+        });
+        let (inline, aside) = match wide {
+            true => (Some(actions), None),
+            false => {
+                let back = if selected {
+                    colors.selected
+                } else {
+                    colors.hover
+                };
+                let actions = actions.absolute().right_0().top_0().h_full().pr(px(6.));
+                (None, Some(actions.bg(rgb(back))))
+            }
+        };
+        let line = match &found.item {
+            Item::Folder { path, name, files } => {
+                let root = self.workspace.project.is_root(path);
+                line.gap(px(4.))
+                    .child(chevron)
+                    .children(self.file_icons.folder(path, root, found.open, cx))
+                    .child(div().truncate().child(name.clone()))
+                    .children(inline)
+                    .map(|s| self.decorate_file_row(s, path, "search", cx))
+                    .child(spacer())
+                    .child(badge(*files))
+            }
+            Item::File => {
+                let path = &hit.path;
+                let place = match self.search_as_tree() {
+                    true => None,
+                    false => self.folder_label(path),
+                };
+                line.gap(px(4.))
+                    .child(chevron)
+                    .child(self.file_icons.file(path, document::language(path), cx))
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .max_w_full()
+                            .truncate()
+                            .child(name(path)),
+                    )
+                    .children(place.map(|place| {
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(11.))
+                            .text_color(rgb(colors.dim))
+                            .child(place)
+                    }))
+                    .children(inline)
+                    .map(|s| self.decorate_file_row(s, path, "search", cx))
+                    .child(spacer())
+                    .child(badge(found.hits.len()))
+            }
+            Item::Hit => {
+                let code = match hit.replacement.as_ref() {
+                    Some(new) if self.search.replacing => replaced(hit, new, colors),
+                    _ => snippet(hit, colors),
+                };
+                let more = hit.end.line - hit.start.line;
+                let mut place = String::new();
+                if self.settings.get("search.showLineNumbers", "") == true {
+                    place = format!("{}:", hit.start.line + 1);
+                }
+                if more > 0 {
+                    place += &format!("+{more}");
+                }
+                line.pl(px(26. + 10. * found.depth as f32))
+                    .child(div().min_w_0().truncate().text_size(px(12.)).child(code))
+                    .children(inline)
+                    .child(spacer())
+                    .when(!place.is_empty(), |s| {
+                        s.child(label(place).flex_shrink_0().text_color(rgb(colors.dim)))
+                    })
+            }
+        };
+        Some(
+            line.children(aside)
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
+                        cx.stop_propagation();
+                        if app.search.generation == generation {
+                            app.search_menu(ix, event.position, w, cx);
+                        }
                     }),
                 )
-                .flex_1()
-                .min_h_0(),
+                .on_click(cx.listener(move |app, event, w, cx| {
+                    if app.search.generation == generation {
+                        app.search_row_clicked(ix, event, w, cx);
+                    }
+                })),
+        )
+    }
+
+    /// The folder of a file, short enough to tell it from others.
+    fn folder_label(&self, path: &Path) -> Option<String> {
+        let project = &self.workspace.project;
+        let short = match project.folder(path) {
+            Some(folder) => path.strip_prefix(&folder.path).unwrap_or(path),
+            None => path,
+        };
+        let folder = short.parent()?.to_string_lossy();
+        (!folder.is_empty()).then(|| folder.into_owned())
+    }
+
+    fn search_actions(&self, ix: usize, hit: bool, cx: &mut Context<Self>) -> Div {
+        let color = theme::palette(cx).sidebar_text;
+        let generation = self.search.generation;
+        let button =
+            |id: &'static str, title: &'static str, name, glyph, cx: &mut Context<Self>| {
+                let glyph = self.product_icons.get(name, glyph);
+                tool_button(id, title, cx)
+                    .size(px(20.))
+                    .child(icon(glyph, 15., color))
+                    .on_click(cx.listener(move |app, _, w, cx| {
+                        cx.stop_propagation();
+                        if app.search.generation == generation {
+                            app.run_on_row(ix, id, w, cx);
+                        }
+                    }))
+            };
+        let replace = self.search.replacing.then(|| match hit {
+            true => button(
+                command::REPLACE,
+                "Replace",
+                "replace",
+                icons::drawn('\u{eb3d}'),
+                cx,
+            ),
+            false => button(
+                command::REPLACE,
+                "Replace All",
+                "replace-all",
+                icons::drawn('\u{eb3c}'),
+                cx,
+            ),
+        });
+        let dismiss = button(command::REMOVE, "Dismiss", "close", icons::CLOSE, cx);
+        row()
+            .flex_shrink_0()
+            .gap(px(1.))
+            .children(replace)
+            .child(dismiss)
+    }
+
+    /// Buttons in the header of the view.
+    pub(super) fn search_buttons(&self, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
+        let color = theme::palette(cx).text;
+        let button = |id: &'static str, title: &'static str, name, glyph, on: bool| {
+            let glyph = self.product_icons.get(name, glyph);
+            tool_button(id, title, cx)
+                .when(!on, |s| s.opacity(0.4))
+                .child(icon(glyph, 16., color))
+                .on_click(cx.listener(move |app, _, w, cx| {
+                    if on {
+                        app.command(&Cmd(id), w, cx);
+                    }
+                }))
+        };
+        let results = !self.search.matches.is_empty();
+        let asked = self.found.asked.is_some();
+        let (tree, open) = (self.search_as_tree(), self.found.results.any_open());
+        let refresh = if self.search.searching && self.found.slow {
+            button(
+                replacement::CANCEL,
+                "Cancel Search (Esc)",
+                "search-stop",
+                icons::CLOSE,
+                true,
             )
+        } else {
+            button(
+                command::REFRESH,
+                "Refresh",
+                "refresh",
+                icons::REFRESH,
+                asked,
+            )
+        };
+        let shape = if tree {
+            let glyph = icons::drawn('\u{eb84}');
+            button(command::LIST, "View as List", "list-flat", glyph, results)
+        } else {
+            let glyph = icons::drawn('\u{eb86}');
+            button(command::TREE, "View as Tree", "list-tree", glyph, results)
+        };
+        let fold = if open || !results {
+            let glyph = icons::COLLAPSE;
+            button(
+                command::COLLAPSE,
+                "Collapse All",
+                "collapse-all",
+                glyph,
+                results,
+            )
+        } else {
+            let glyph = icons::expand_all();
+            button(command::EXPAND, "Expand All", "expand-all", glyph, true)
+        };
+        vec![
+            refresh,
+            button(
+                command::CLEAR,
+                "Clear Search Results",
+                "clear-all",
+                icons::drawn('\u{eabf}'),
+                asked,
+            ),
+            button(
+                command::FROM_VIEW,
+                "Open New Search Editor",
+                "new-file",
+                icons::NEW_FILE,
+                true,
+            ),
+            shape,
+            fold,
+        ]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_empty_list_says_where_it_looked() {
+        let text = |open, include, exclude| nothing_found(open, include, exclude);
+        assert!(text(false, "", "").starts_with("No results found. Review"));
+        assert_eq!(text(true, "", ""), "No results found in open editors.");
+        assert_eq!(text(false, "src", ""), "No results found in 'src'.");
+        assert_eq!(
+            text(true, "src", "*.md"),
+            "No results found in open editors matching 'src' excluding '*.md'."
+        );
+        let message = Message::new("a ").link("b", Link::Editor).then(" c");
+        assert_eq!(message.text, "a b c");
+        assert_eq!(message.links, [(2..3, Link::Editor)]);
     }
 }

@@ -320,6 +320,9 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> usize {
+        if !placement.background {
+            self.keep_passing(ix);
+        }
         if self.groups.group_of(ix).is_none() && !placement.background {
             // A locked group only takes editors that ask for it.
             if matches!(placement.column, None | Some(-1)) && self.groups.locked_focus() {
@@ -562,6 +565,10 @@ impl Workbench {
         });
         self.column_selections
             .retain(|id, _| self.cursor_goals.contains_key(id));
+        // Extensions do not see tabs that are about to close again.
+        if self.saves.hides_tabs() {
+            return;
+        }
         let Some(host) = &self.host else { return };
         let tabs = self.tabs.iter().map(Tab::tab_snapshot).collect::<Vec<_>>();
         let active = if self.active >= tabs.len() {

@@ -1,4 +1,5 @@
 //! Native Replace in Files. Review must never open or save a text editor.
+//! Replacing saves the files and leaves only those open that were open before.
 use super::*;
 use gpui::AsyncApp;
 
@@ -139,22 +140,62 @@ pub(super) async fn exercise(
         .review
         .is_none()
         && !app.search.searching
+        && !app.search.applying
         && app.search.matches.len() == 2);
-    view.read_with(cx, |app, _| {
-        for (path, expected) in [
-            (&file, "😀 old_1 new_2\n"),
-            (&reader, "external new_3\nnew_4\n"),
-        ] {
+    let saved = |app: &Workbench, path: &Path, expected: &str| {
+        assert_eq!(app.tabs.len(), 1);
+        assert_eq!(fs::read_to_string(path).unwrap(), expected);
+        if path == file {
             let doc = app.tabs[app.index(path).unwrap()].doc().unwrap();
-            assert!(doc.dirty());
-            assert_eq!(doc.text.as_ref(), expected);
+            assert!(!doc.dirty() && doc.text.as_ref() == expected);
         }
-        assert!(app.index(&skip).is_none());
-        assert_eq!(fs::read_to_string(&file).unwrap(), FIRST);
-        assert_eq!(fs::read_to_string(&reader).unwrap(), changed);
-        assert_eq!(fs::read_to_string(&skip).unwrap(), "old_5");
+    };
+    view.read_with(cx, |app, _| {
+        saved(app, &file, "😀 old_1 new_2\n");
+        saved(app, &reader, "external new_3\nnew_4\n");
+        saved(app, &skip, "old_5");
+        assert!(app.found.notice.is_none());
+    });
+
+    // Many closed files change in turns, without a tab for any of them.
+    let many: Vec<_> = (0..45)
+        .map(|ix| root.join(format!("many-{ix}.txt")))
+        .collect();
+    for path in &many {
+        fs::write(path, "one old_6, two old_7").unwrap();
+    }
+    view.downgrade()
+        .update_in(cx, |app, _, cx| {
+            let name = "search.useReplacePreview";
+            app.write_preference(false, name, json!(false), cx).unwrap();
+            app.apply_settings(cx);
+            app.run_search(cx);
+        })
+        .unwrap();
+    wait_until!(view, cx, |app: &Workbench, _: &App| !app.search.searching
+        && app.search.matches.len() == 92);
+    cx.update(answers::install);
+    let question = "Replace 92 occurrences across 47 files with 'new_$1'?";
+    cx.update(|cx| answers::expect(cx, question, "Replace"));
+    review(cx);
+    wait_until!(view, cx, |app: &Workbench, _: &App| {
+        let text = app.found.notice.as_deref().unwrap_or_default();
+        text.starts_with("Replacing… ") && text.ends_with(" of 47 files")
+    });
+    wait_until!(view, cx, |app: &Workbench, _: &App| !app.search.applying
+        && app.search.matches.is_empty());
+    assert!(cx.update(|cx| answers::done(cx)));
+    cx.update(|cx| cx.reset_prompt_builder());
+    view.read_with(cx, |app, _| {
+        saved(app, &file, "😀 new_1 new_2\n");
+        saved(app, &skip, "new_5");
+        for path in &many {
+            saved(app, path, "one new_6, two new_7");
+        }
+        let notice = "Replaced 92 occurrences across 47 files with 'new_$1'.";
+        assert_eq!(app.found.notice.as_deref(), Some(notice));
     });
     println!(
-        "Verified search cancellation, read-only replace preview, stale batch rejection, file and match toggles, and selected unsaved replacements."
+        "Verified search cancellation, read-only replace preview, stale batch rejection, file and match toggles, selected replacements that are saved, and many closed files."
     );
 }

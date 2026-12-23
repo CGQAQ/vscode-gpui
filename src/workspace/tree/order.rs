@@ -131,6 +131,11 @@ pub fn name_key(name: &str) -> NameKey {
     NameKey(Name::new(name, Letters::Default))
 }
 
+/// Sorts file types. The case of an extension does not count.
+pub fn type_key(name: &str) -> NameKey {
+    name_key(&extension(name).to_lowercase())
+}
+
 impl Name {
     fn new(text: &str, letters: Letters) -> Self {
         // Names that start with neither case keep their usual place on either

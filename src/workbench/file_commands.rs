@@ -306,16 +306,12 @@ impl Workbench {
                 patterns.clear();
                 break;
             }
-            let relative = project.relative(folder);
-            let pattern = format!("./{}", relative.to_string_lossy().replace('\\', "/"));
+            let pattern = project.search_pattern(folder);
             if !patterns.contains(&pattern) {
                 patterns.push(pattern);
             }
         }
-        self.search.filters |= !patterns.is_empty();
-        let include = self.search.include.clone();
-        include.update(cx, |input, cx| input.set_value(patterns.join(", "), w, cx));
-        self.show_side(Sidebar::Search, w, cx);
+        self.search_from_explorer(patterns.join(", "), w, cx);
     }
 
     fn open_file_with(&mut self, path: &Path, cx: &mut Context<Self>) {

@@ -16,10 +16,14 @@ fn fixture(root: &Path) -> Result<Vec<Match>> {
 }
 
 #[test]
-fn scope_navigation_and_indeterminate_file_checks_preserve_order() -> Result<()> {
+fn navigation_and_indeterminate_file_checks_preserve_order() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let hits = fixture(dir.path())?;
-    let mut review = Review::new(&hits, Scope::One(4), false).unwrap();
+    let mut review = Review::new(&hits, false).unwrap();
+    assert_eq!(review.counts(), (6, 3));
+    review.toggle(0..hits.len());
+    review.toggle(4..5);
+    review.cursor = 6;
     assert_eq!(review.files, vec![0..3, 3..5, 5..6]);
     assert_eq!((review.cursor, review.current()), (6, 1));
     assert_eq!(review.navigate("left"), Some(0));
@@ -34,15 +38,14 @@ fn scope_navigation_and_indeterminate_file_checks_preserve_order() -> Result<()>
     assert!(!review.can_apply());
     review.toggle(0..hits.len());
     assert_eq!(review.counts(), (6, 3));
-    let only = Review::new(&hits, Scope::File(1), false).unwrap();
-    assert_eq!(only.cursor, 0);
-    assert_eq!(only.checked, [true, true, true, false, false, false]);
+    assert_eq!(Review::new(&hits, true).unwrap().counts(), (0, 0));
+    assert!(Review::new(&[], false).is_none());
     assert_eq!(
-        Review::new(&hits, Scope::Results, true).unwrap().counts(),
-        (0, 0)
+        question(1, 1, "a"),
+        "Replace 1 occurrence across 1 file with 'a'?"
     );
-    assert!(Review::new(&hits, Scope::One(6), false).is_none());
-    assert!(Review::new(&[], Scope::Results, false).is_none());
+    assert_eq!(question(6, 3, ""), "Replace 6 occurrences across 3 files?");
+    assert!(question(2, 2, &"x".repeat(101)).ends_with("x…'?"));
     Ok(())
 }
 
@@ -50,7 +53,7 @@ fn scope_navigation_and_indeterminate_file_checks_preserve_order() -> Result<()>
 fn selected_multiline_diff_matches_the_batch_even_with_an_unchecked_stale_file() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let hits = fixture(dir.path())?;
-    let mut review = Review::new(&hits, Scope::Results, false).unwrap();
+    let mut review = Review::new(&hits, false).unwrap();
     for row in [2, 5, 7] {
         review.toggle(review.range(review.rows[row]));
     }

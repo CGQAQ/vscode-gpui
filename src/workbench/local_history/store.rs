@@ -27,6 +27,7 @@ const MAX_INDEX: usize = 1024 * 1024;
 pub(super) enum Event {
     BeforeSave,
     Saved,
+    Replaced,
     Deleted,
     BeforeRestore,
 }

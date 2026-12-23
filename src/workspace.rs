@@ -8,7 +8,7 @@ pub use excludes::{Excludes, PathGlobs};
 pub mod operations;
 mod project;
 pub mod resource;
-pub use project::{FolderChange, Project};
+pub use project::{FolderChange, Project, escape_glob};
 pub mod search;
 pub mod transfer;
 pub mod tree;

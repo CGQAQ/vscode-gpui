@@ -130,6 +130,8 @@ struct Snapshot {
     explorer: Option<workspace::tree::Memory>,
     #[serde(default)]
     sections: explorer::sections::Memory,
+    #[serde(default, skip_serializing_if = "find_view::Memory::is_empty")]
+    search: find_view::Memory,
     #[serde(default)]
     outline: outline::Memory,
     sidebar: bool,
@@ -559,6 +561,7 @@ impl Workbench {
                 .collect(),
             explorer: Some(self.workspace.memory()),
             sections: self.sections.memory(),
+            search: self.search_memory(),
             outline: self.outline.memory,
             sidebar: self.zen.before.map_or(self.sidebar_visible, |s| s.sidebar),
             primary_width: self.sidebar_width,
@@ -655,6 +658,7 @@ impl Workbench {
             self.workspace.recall(memory, open_only);
         }
         self.sections.recall(state.sections);
+        self.recall_search(state.search);
         self.outline.memory = state.outline;
         self.sidebar_visible = state.sidebar;
         self.centered = state.centered;
@@ -1695,6 +1699,7 @@ mod tests {
             closed_editors: Default::default(),
             explorer: None,
             sections: Default::default(),
+            search: Default::default(),
             outline: Default::default(),
             sidebar: true,
             primary_width: 280.,

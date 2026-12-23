@@ -535,6 +535,9 @@ impl Workbench {
                     if browsers::handles(id) && !self.browser_available(id) {
                         continue;
                     }
+                    if find_view::handles(id) && !self.search_available(id) {
+                        continue;
+                    }
                     if file_commands::hidden(id)
                         || tree_find::handles(id)
                         || explorer::compact(id).is_some()
@@ -1111,6 +1114,7 @@ impl Workbench {
             || self.explorer_key(event, window, cx)
             || self.open_editors_key(event, window, cx)
             || self.outline_key(event, window, cx)
+            || self.search_key(event, window, cx)
         {
             // Focused sidebar controls own tree navigation and inline editing.
         } else if self.picker.is_some() {

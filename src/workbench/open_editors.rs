@@ -84,6 +84,7 @@ impl Workbench {
                 }),
                 _ => {}
             }
+            tabs.retain(|ix| !self.passing(*ix));
             rows.extend(tabs.into_iter().map(|ix| Row::Editor { group, ix }));
         }
         rows

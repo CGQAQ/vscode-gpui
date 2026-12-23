@@ -118,6 +118,9 @@ impl Workbench {
                 .flex_1()
                 .min_w_0();
             for slot in slots {
+                if self.passing(self.groups.indices(group)[slot]) {
+                    continue;
+                }
                 if !single || self.groups.selected(group) == Some(self.groups.indices(group)[slot])
                 {
                     tabs = tabs.child(self.tab_view(place(slot), &style, cx));
@@ -359,7 +362,7 @@ impl Workbench {
                         ))
                     })
                     .when_some(tab.decoration_path(), |s, path| {
-                        self.decorate_file_row(s, path, true, cx)
+                        self.decorate_file_row(s, path, "workbench.editor", cx)
                     })
                     .when_some(folder, |s, path| {
                         let mut folder = div();

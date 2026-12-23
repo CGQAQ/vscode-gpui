@@ -151,7 +151,7 @@ impl Workbench {
         }
         self.refresh_git(cx);
         if side == Sidebar::Search {
-            self.run_search(cx);
+            self.refresh_results(cx);
         }
         cx.notify();
     }

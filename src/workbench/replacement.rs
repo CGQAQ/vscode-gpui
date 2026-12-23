@@ -9,13 +9,6 @@ pub(super) const REVIEW: &str = "search.reviewReplacements";
 pub(super) const CANCEL: &str = "search.cancel";
 
 #[derive(Clone, Copy)]
-pub(super) enum Scope {
-    Results,
-    File(usize),
-    One(usize),
-}
-
-#[derive(Clone, Copy)]
 pub(super) enum Action {
     Focus(usize),
     Toggle(usize),
@@ -43,45 +36,26 @@ pub(super) struct Review {
 }
 
 impl Review {
-    fn new(hits: &[Match], scope: Scope, truncated: bool) -> Option<Self> {
-        let current = match scope {
-            Scope::Results => 0,
-            Scope::File(i) | Scope::One(i) => i,
-        };
-        hits.get(current)?;
+    fn new(hits: &[Match], truncated: bool) -> Option<Self> {
+        hits.first()?;
         let mut rows = Vec::new();
         let mut files = Vec::new();
-        let mut checked = vec![false; hits.len()];
-        let mut cursor = 0;
         let mut first = 0;
         for group in hits.chunk_by(|a, b| a.path == b.path) {
             let file = files.len();
             let indices = first..first + group.len();
-            if indices.contains(&current) {
-                cursor = rows.len();
-                match scope {
-                    // Never silently turn a truncated search into Replace All.
-                    Scope::Results => checked.fill(!truncated),
-                    Scope::File(_) => checked[indices.clone()].fill(true),
-                    Scope::One(index) => {
-                        checked[index] = true;
-                        cursor += 1 + index - first;
-                    }
-                }
-            }
             rows.push(Row { file, hit: None });
             rows.extend(indices.clone().map(|i| Row { file, hit: Some(i) }));
             first = indices.end;
             files.push(indices);
         }
-        let scroll = UniformListScrollHandle::new();
-        scroll.scroll_to_item(cursor, ScrollStrategy::Nearest);
         Some(Self {
             rows,
             files,
-            checked,
-            cursor,
-            scroll,
+            // Never silently turn a truncated search into Replace All.
+            checked: vec![!truncated; hits.len()],
+            cursor: 0,
+            scroll: UniformListScrollHandle::new(),
             diff: None,
             error: None,
             task: None,
@@ -203,20 +177,72 @@ impl Sources {
     }
 }
 
+fn question(hits: usize, files: usize, replacement: &str) -> String {
+    format!("Replace {}?", amount(hits, files, replacement))
+}
+
+pub(super) fn summary(hits: usize, files: usize, replacement: &str) -> String {
+    format!("Replaced {}.", amount(hits, files, replacement))
+}
+
+fn amount(hits: usize, files: usize, replacement: &str) -> String {
+    let hits = match hits {
+        1 => "1 occurrence".to_owned(),
+        _ => format!("{hits} occurrences"),
+    };
+    let files = match files {
+        1 => "1 file".to_owned(),
+        _ => format!("{files} files"),
+    };
+    let short: String = replacement.chars().take(100).collect();
+    let more = if short.len() < replacement.len() {
+        "…"
+    } else {
+        ""
+    };
+    match short.is_empty() {
+        true => format!("{hits} across {files}"),
+        false => format!("{hits} across {files} with '{short}{more}'"),
+    }
+}
+
 impl Workbench {
-    pub(super) fn review_replacements(
-        &mut self,
-        scope: Scope,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    /// Replace all matches after one question, without a preview.
+    fn confirm_replacements(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let state = &self.search;
+        let text = state.replacement.read(cx).value();
+        let question = question(state.matches.len(), state.files, &text);
+        let generation = state.generation;
+        let answer = w.prompt(
+            PromptLevel::Info,
+            &question,
+            None,
+            &["Replace", "Cancel"],
+            cx,
+        );
+        cx.spawn_in(w, async move |this, cx| {
+            let accepted = matches!(answer.await, Ok(0));
+            let _ = this.update_in(cx, |app, w, cx| {
+                if accepted && app.search.generation == generation {
+                    app.apply_replacements(app.search.matches.clone(), w, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn review_replacements(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let state = &self.search;
         if !state.replacing || state.applying || state.searching || state.review.is_some() {
             return;
         }
-        let Some(review) = Review::new(&state.matches, scope, state.truncated) else {
+        let Some(review) = Review::new(&state.matches, state.truncated) else {
             return;
         };
+        let preview = "search.useReplacePreview";
+        if !state.truncated && self.settings.get(preview, "") == false {
+            return self.confirm_replacements(window, cx);
+        }
         self.cancel_inline(false, cx);
         self.cancel_completion(cx);
         self.dismiss_signature(cx);
@@ -298,6 +324,7 @@ impl Workbench {
             Action::Cancel => {
                 state.cancel();
                 window.focus(&state.replacement.focus_handle(cx), cx);
+                self.search_missed(cx);
                 cx.notify();
                 return;
             }
@@ -331,6 +358,9 @@ impl Workbench {
     pub(super) fn cancel_sidebar_search(&mut self, cx: &mut Context<Self>) {
         if self.search.searching {
             self.search.cancel();
+            self.search.matches.clear();
+            self.search.files = 0;
+            self.found.clear();
             self.search.error = Some("Search cancelled.".into());
             cx.notify();
         }

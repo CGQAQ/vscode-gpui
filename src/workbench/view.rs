@@ -39,6 +39,9 @@ mod timeline_view;
 mod tree_actions;
 mod tree_drag;
 pub(super) mod viewport;
+#[cfg(feature = "smoke")]
+pub(super) use search::Link as SearchLink;
+
 use super::*;
 use crate::workbench::debug::Toolbar;
 use gpui::{
@@ -716,7 +719,7 @@ impl Workbench {
             ),
             Sidebar::Explorer => ("EXPLORER", self.tree(cx)),
             Sidebar::Hierarchy => self.hierarchy_view(cx),
-            Sidebar::Search => ("SEARCH", self.search_results(cx)),
+            Sidebar::Search => ("SEARCH", self.search_view(cx)),
             Sidebar::Git => ("SOURCE CONTROL", self.changes(cx)),
             Sidebar::Debug => ("RUN AND DEBUG", self.debug_view(cx)),
             Sidebar::Testing => ("TESTING", self.testing_view(cx)),
@@ -771,12 +774,7 @@ impl Workbench {
                 ))
             })
             .when(side == Sidebar::Search, |s| {
-                s.child(tool(
-                    search_editor::HANDOFF,
-                    self.product_icons.get("go-to-file", icons::GO_TO_FILE),
-                    "Open Results in Editor",
-                    cx,
-                ))
+                s.children(self.search_buttons(cx))
             })
             .when(side == Sidebar::Testing, |s| {
                 let s = s.when(self.testing.history_size > 0, |s| {
@@ -837,7 +835,7 @@ impl Workbench {
                 match side {
                     Sidebar::Explorer => has_folder,
                     Sidebar::Git => has_folder || self.scm.active.is_some(),
-                    Sidebar::Search | Sidebar::Tree(_) => true,
+                    Sidebar::Tree(_) => true,
                     _ => false,
                 },
                 |s| {
@@ -1015,27 +1013,20 @@ impl Workbench {
         &self,
         mut row: Stateful<Div>,
         path: &Path,
-        tab: bool,
+        place: &str,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
         let Some(item) = self.file_decorations.entries.get(path) else {
             return row;
         };
         let palette = theme::palette(cx);
-        let (badges, colors, surface) = if tab {
-            (
-                "workbench.editor.decorations.badges",
-                "workbench.editor.decorations.colors",
-                palette.tab,
-            )
-        } else {
-            (
-                "explorer.decorations.badges",
-                "explorer.decorations.colors",
-                palette.sidebar,
-            )
+        let surface = match place {
+            "workbench.editor" => palette.tab,
+            _ => palette.sidebar,
         };
-        if self.settings.at(Some(path), colors, "") != false
+        let [badges, colors] =
+            ["badges", "colors"].map(|kind| format!("{place}.decorations.{kind}"));
+        if self.settings.at(Some(path), &colors, "") != false
             && let Some(color) = item
                 .color
                 .as_deref()
@@ -1043,7 +1034,7 @@ impl Workbench {
         {
             row = row.text_color(rgb(color));
         }
-        if self.settings.at(Some(path), badges, "") != false
+        if self.settings.at(Some(path), &badges, "") != false
             && let Some(badge) = &item.badge
         {
             row = row.child(
@@ -1123,7 +1114,7 @@ impl Workbench {
                     )
                     .child(label(self.workspace.project.name().to_uppercase()))
                     .when(!self.workspace.project.multi(), |s| {
-                        self.decorate_file_row(s, &self.workspace.root, false, cx)
+                        self.decorate_file_row(s, &self.workspace.root, "explorer", cx)
                     })
                     .on_mouse_down(
                         MouseButton::Right,
@@ -1550,7 +1541,8 @@ impl Workbench {
             .min_w_0()
             .overflow_hidden()
             .bg(rgb(colors.editor));
-        let Some(tab) = self.groups.selected(group).and_then(|ix| self.tabs.get(ix)) else {
+        let shown = (self.groups.selected(group)).filter(|ix| !self.passing(*ix));
+        let Some(tab) = shown.and_then(|ix| self.tabs.get(ix)) else {
             if !self.groups.split() {
                 return area.child(self.welcome(cx));
             }
@@ -2961,6 +2953,7 @@ impl Render for Workbench {
         self.sync_title(window, cx);
         self.sync_linked(window, cx);
         self.sync_highlight_peers(cx);
+        self.sync_search_marks(cx);
         self.sync_output(window, cx);
         self.sync_gutters(cx);
         self.sync_folding(window, cx);

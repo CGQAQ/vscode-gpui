@@ -1,6 +1,6 @@
 //! A search result is also a replace preview. Only exact, still-current byte
 //! ranges can be applied. The caller commits all changes through workspace_edit.
-use super::{Excludes, Project, search_files};
+use super::{Excludes, Project, project, search_files};
 use crate::{
     document::{self, Encoding, Pos},
     host::Change,
@@ -11,14 +11,23 @@ use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use regex::{Captures, Regex, RegexBuilder};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
+    fs,
     ops::Range,
     path::{Path, PathBuf},
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+        mpsc,
+    },
+    time::SystemTime,
 };
+
+mod letter_case;
 
 const MAX_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_EDIT_BYTES: usize = 64 * 1024 * 1024;
-pub const MAX_MATCHES: usize = 5_000;
+pub const MAX_MATCHES: usize = 20_000;
 pub type Buffers = HashMap<PathBuf, (u64, SharedString)>;
 
 #[derive(Clone, Default, PartialEq)]
@@ -30,14 +39,95 @@ pub struct Query {
     pub include: String,
     pub exclude: String,
     pub ignore_excludes: bool,
+    pub only_open: bool,
     pub replace: Option<String>,
+    pub preserve_case: bool,
     pub editor: Option<EditorOptions>,
+    pub rules: Rules,
+}
+
+/// What settings add to the fields of a search.
+#[derive(Clone, PartialEq)]
+pub struct Rules {
+    pub smart_case: bool,
+    pub limit: usize,
+    /// Zero leaves the choice to the app.
+    pub threads: usize,
+    /// Ask for the times at which files changed.
+    pub modified: bool,
+}
+
+impl Default for Rules {
+    fn default() -> Self {
+        Self {
+            smart_case: false,
+            limit: MAX_MATCHES,
+            threads: 0,
+            modified: false,
+        }
+    }
+}
+
+impl Query {
+    fn matches_case(&self) -> bool {
+        if self.case || !self.rules.smart_case {
+            return self.case;
+        }
+        // `\W` is not an upper case letter to look for.
+        let mut escaped = false;
+        let letters: String = (self.term.chars())
+            .filter(|c| {
+                let skip = self.regex && (escaped || *c == '\\');
+                escaped = !escaped && *c == '\\';
+                !skip
+            })
+            .collect();
+        letters.to_lowercase() != letters
+    }
+
+    fn pattern(&self) -> Result<Regex> {
+        let mut pattern = if self.regex {
+            self.term.clone()
+        } else {
+            regex::escape(&self.term)
+        };
+        if self.word {
+            // Only a letter or digit has a word edge next to it.
+            let edge = |c: Option<char>| match c {
+                Some(c) if !self.regex && !c.is_alphanumeric() && c != '_' => "",
+                _ => r"\b",
+            };
+            let (first, last) = (self.term.chars().next(), self.term.chars().last());
+            pattern = format!("{}(?:{pattern}){}", edge(first), edge(last));
+        }
+        let mut regex = RegexBuilder::new(&pattern);
+        regex
+            .case_insensitive(!self.matches_case())
+            .multi_line(true);
+        Ok(regex.build()?)
+    }
+
+    /// Without a line break in the pattern, `\s` or `[^a]` stay in one line.
+    fn spans_lines(&self) -> bool {
+        let mut chars = self.term.chars();
+        while let Some(c) = chars.next() {
+            match c {
+                '\n' => return true,
+                '\\' if self.regex => {
+                    if matches!(chars.next(), Some('n' | 'r' | 'W')) {
+                        return true;
+                    }
+                }
+                _ => {}
+            }
+        }
+        false
+    }
 }
 
 #[derive(Clone, Default, PartialEq)]
 pub struct EditorOptions {
     pub context: usize,
-    pub only_open: bool,
     pub path: Option<PathBuf>,
 }
 
@@ -79,6 +169,7 @@ pub struct Results {
     pub truncated: bool,
     pub files: usize,
     pub lines: Option<Vec<SourceLine>>,
+    pub modified: HashMap<PathBuf, SystemTime>,
 }
 
 // Bound both memory and the size of a saved .code-search snapshot. Exceeding
@@ -153,20 +244,82 @@ pub(crate) fn split_patterns(field: &str) -> impl Iterator<Item = &str> {
         .filter(|s| !s.is_empty())
 }
 
-fn globs(root: &Path, field: &str) -> Result<Gitignore> {
-    let mut builder = GitignoreBuilder::new(root);
-    builder.allow_unclosed_class(false);
-    for glob in split_patterns(field) {
-        let line = if let Some(anchored) = glob.strip_prefix("./") {
-            format!("/{anchored}")
-        } else if glob.starts_with(['!', '#']) {
-            format!("\\{glob}")
-        } else {
-            glob.to_owned()
-        };
-        builder.add_line(None, &line)?;
+/// The paths of one root that a field names.
+struct Filter {
+    globs: Gitignore,
+    empty: bool,
+}
+
+impl Filter {
+    fn new(
+        project: &Project,
+        folder: Option<&project::Folder>,
+        root: &Path,
+        field: &str,
+    ) -> Result<Self> {
+        let mut builder = GitignoreBuilder::new(root);
+        builder.allow_unclosed_class(false);
+        let mut empty = true;
+        for glob in split_patterns(field) {
+            empty = false;
+            if let Some(line) = glob_line(project, folder, root, glob) {
+                builder.add_line(None, &line)?;
+            }
+        }
+        let globs = builder.build()?;
+        Ok(Self { globs, empty })
     }
-    builder.build().map_err(Into::into)
+
+    fn names(&self, path: &Path) -> bool {
+        (self.globs.matched_path_or_any_parents(path, false)).is_ignore()
+    }
+}
+
+/// A pattern as a line of a `.gitignore` file in this root, or nothing if it
+/// names a place outside of it.
+fn glob_line(
+    project: &Project,
+    folder: Option<&project::Folder>,
+    root: &Path,
+    glob: &str,
+) -> Option<String> {
+    const EVERYTHING: &str = "/**";
+    if let Some(inside) = glob.strip_prefix("./") {
+        if !project.multi() {
+            return Some(format!("/{inside}"));
+        }
+        // With several roots, the first part is the name of one of them.
+        let (name, rest) = inside.split_once('/').unwrap_or((inside, ""));
+        let named = |folder: &project::Folder| project::escape_glob(&folder.name) == name;
+        if !project.folders.iter().any(named) {
+            return Some(format!("/{inside}"));
+        }
+        folder.filter(|folder| named(folder))?;
+        return Some(match rest {
+            "" => EVERYTHING.to_owned(),
+            rest => format!("/{rest}"),
+        });
+    }
+    if Path::new(glob).is_absolute() {
+        let slashes = |text: &str| match cfg!(windows) {
+            true => text.replace('\\', "/"),
+            false => text.to_owned(),
+        };
+        let (glob, root) = (slashes(glob), slashes(&root.to_string_lossy()));
+        let (glob, root) = (glob.trim_end_matches('/'), project::escape_glob(&root));
+        let inside = |path: &str, folder: &str| {
+            let rest = path.strip_prefix(folder)?;
+            (rest.is_empty() || rest.starts_with('/')).then(|| rest.to_owned())
+        };
+        if inside(&root, glob).is_some() {
+            return Some(EVERYTHING.to_owned());
+        }
+        return inside(glob, &root);
+    }
+    Some(match glob.starts_with(['!', '#']) {
+        true => format!("\\{glob}"),
+        false => glob.to_owned(),
+    })
 }
 
 // Bound each expansion before appending. A large capture repeated in a small
@@ -175,12 +328,14 @@ fn expand(
     template: &str,
     regex: Option<&Regex>,
     captures: &Captures<'_>,
-    budget: &mut usize,
+    budget: &AtomicUsize,
 ) -> Result<String> {
     let mut result = String::new();
     let mut append = |s: &str| -> Result<()> {
-        *budget = budget
-            .checked_sub(s.len())
+        let take = |left: usize| left.checked_sub(s.len());
+        budget
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, take)
+            .ok()
             .context("Replacement preview exceeds 64 MiB")?;
         result.push_str(s);
         Ok(())
@@ -255,7 +410,7 @@ pub fn find(
     root: &Path,
     query: &Query,
     buffers: &Buffers,
-    cancelled: impl Fn() -> bool,
+    cancelled: impl Fn() -> bool + Sync,
 ) -> Result<Results> {
     find_all(
         &Project::open(vec![root.to_owned()])?,
@@ -267,33 +422,212 @@ pub fn find(
     )
 }
 
+/// Show enough before a match to recognize it, but keep the match in sight.
+fn context_before(leading: &str) -> String {
+    const LENGTH: usize = 26;
+    let line = leading.rsplit('\n').next().unwrap_or_default();
+    let mut chars = line.char_indices().rev();
+    let Some((cut, _)) = chars.nth(LENGTH - 1) else {
+        return line.trim_start().to_owned();
+    };
+    let all = |text: &str| text.chars().all(char::is_whitespace);
+    if chars.take(1_000).all(|(_, c)| c.is_whitespace()) {
+        return line[cut..].trim_start().to_owned();
+    }
+    let shown = &line[cut..];
+    // Begin with a whole word if one begins here.
+    let mut previous = line[..cut].chars().next_back();
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    let start = shown.char_indices().find_map(|(ix, c)| {
+        let begins = word(c) && !previous.is_some_and(word);
+        previous = Some(c);
+        begins.then_some(ix)
+    });
+    let shown = start.map_or(shown, |start| &shown[start..]);
+    if all(shown) {
+        return shown.trim_start().to_owned();
+    }
+    format!("…{}", shown.trim_start())
+}
+
+/// Matches of one file, found by one of the threads.
+struct Scanned {
+    hits: Vec<Match>,
+    text: SharedString,
+    modified: Option<SystemTime>,
+}
+
+/// What stays the same for all files of a search.
+struct Scan<'a> {
+    query: &'a Query,
+    regex: Regex,
+    across: bool,
+    buffers: &'a Buffers,
+    limit: usize,
+    /// For the text of all replacements together.
+    budget: AtomicUsize,
+}
+
+impl<'a> Scan<'a> {
+    fn new(query: &'a Query, buffers: &'a Buffers) -> Result<Self> {
+        Ok(Self {
+            query,
+            regex: query.pattern()?,
+            across: query.spans_lines(),
+            buffers,
+            limit: query.rules.limit,
+            budget: AtomicUsize::new(MAX_EDIT_BYTES),
+        })
+    }
+
+    /// Each match with the place where its text begins.
+    fn each<'t>(
+        &self,
+        text: &'t str,
+        mut visit: impl FnMut(usize, Captures<'t>) -> Result<bool>,
+    ) -> Result<()> {
+        if self.across {
+            for captures in self.regex.captures_iter(text) {
+                if !visit(0, captures)? {
+                    break;
+                }
+            }
+            return Ok(());
+        }
+        let mut next = 0;
+        while next <= text.len()
+            && let Some(found) = self.regex.find_at(text, next)
+        {
+            // Find the lines that can match, then match each on its own.
+            let start = text[..found.start()].rfind('\n').map_or(0, |ix| ix + 1);
+            let end = text[found.start()..].find('\n');
+            let end = end.map_or(text.len(), |ix| found.start() + ix);
+            for captures in self.regex.captures_iter(&text[start..end]) {
+                if !visit(start, captures)? {
+                    return Ok(());
+                }
+            }
+            next = end + 1;
+        }
+        Ok(())
+    }
+
+    fn file(
+        &self,
+        path: PathBuf,
+        fallback: &impl Fn(&Path) -> Encoding,
+        stopped: &impl Fn() -> bool,
+    ) -> Result<Option<Scanned>> {
+        let (version, text, saved) = if let Some((v, text)) = self.buffers.get(&path) {
+            (Some(*v), text.clone(), None)
+        } else {
+            let Ok(file) = document::read_as(&path, None, fallback(&path)) else {
+                return Ok(None);
+            };
+            (None, file.text, Some((file.encoding, file.original)))
+        };
+        let mut hits = Vec::new();
+        let mut digests = None;
+        let mut pos = Pos::default();
+        let mut previous = 0;
+        let mut cancelled = false;
+        self.each(&text, |base, captures| {
+            cancelled = stopped();
+            // One more than fits says that something is missing.
+            if cancelled || hits.len() > self.limit {
+                return Ok(false);
+            }
+            let (digest, disk) = *digests.get_or_insert_with(|| {
+                // A search can become stale even if only the BOM or line
+                // endings changed. The normalized hash also allows opening
+                // a closed result before applying a replacement.
+                let disk = saved
+                    .as_ref()
+                    .map(|(encoding, raw)| (*encoding, Sha256::digest(raw.as_bytes()).into()));
+                (Sha256::digest(text.as_bytes()).into(), disk)
+            });
+            let bytes = captures.get(0).unwrap().range();
+            let bytes = base + bytes.start..base + bytes.end;
+            advance(&mut pos, &text[previous..bytes.start]);
+            let start = pos;
+            advance(&mut pos, &text[bytes.clone()]);
+            previous = bytes.end;
+            // Clip the context before copying, including for minified files.
+            let mut snippet = context_before(&text[..bytes.start]);
+            let from = snippet.len();
+            let clipped = text[bytes.clone()].chars().nth(128).is_some();
+            snippet.extend(
+                text[bytes.clone()]
+                    .chars()
+                    .take(128)
+                    .map(|c| if c == '\n' { '↵' } else { c }),
+            );
+            let highlight = from..snippet.len();
+            if clipped {
+                snippet.push('…');
+            } else {
+                snippet.extend(
+                    text[bytes.end..]
+                        .chars()
+                        .take(200)
+                        .take_while(|c| *c != '\n'),
+                );
+            }
+            let expand = |template: &String| {
+                let regex = self.query.regex.then_some(&self.regex);
+                let text = expand(template, regex, &captures, &self.budget)?;
+                Ok::<_, anyhow::Error>(if self.query.preserve_case {
+                    letter_case::preserve(&captures[0], &text)
+                } else {
+                    text
+                })
+            };
+            let replacement = self.query.replace.as_ref().map(expand).transpose()?;
+            hits.push(Match {
+                path: path.clone(),
+                start,
+                end: pos,
+                text: snippet,
+                highlight,
+                replacement_lines: replacement.as_ref().map_or(0, |s| s.matches('\n').count()),
+                replacement: replacement.map(Into::into),
+                bytes,
+                digest,
+                version,
+                disk,
+            });
+            Ok(true)
+        })?;
+        if cancelled || hits.is_empty() {
+            return Ok(None);
+        }
+        let modified = (self.query.rules.modified)
+            .then(|| fs::metadata(&path).ok()?.modified().ok())
+            .flatten();
+        Ok(Some(Scanned {
+            hits,
+            text,
+            modified,
+        }))
+    }
+}
+
 pub fn find_all(
     project: &Project,
     exclusions: &Excludes,
     query: &Query,
     buffers: &Buffers,
-    fallback: impl Fn(&Path) -> Encoding,
-    cancelled: impl Fn() -> bool,
+    fallback: impl Fn(&Path) -> Encoding + Sync,
+    cancelled: impl Fn() -> bool + Sync,
 ) -> Result<Results> {
     let mut result = Results::default();
     if query.term.is_empty() {
         return Ok(result);
     }
-    let mut pattern = if query.regex {
-        query.term.clone()
-    } else {
-        regex::escape(&query.term)
-    };
-    if query.word {
-        pattern = format!(r"\b(?:{pattern})\b");
-    }
-    let regex = RegexBuilder::new(&pattern)
-        .case_insensitive(!query.case)
-        .multi_line(true)
-        .build()?;
-    let mut budget = MAX_EDIT_BYTES;
-    let mut snapshot_budget = MAX_BYTES as usize;
     let options = query.editor.as_ref();
+    let limit = query.rules.limit;
+    let scan = Scan::new(query, buffers)?;
+    let mut snapshot_budget = MAX_BYTES as usize;
     result.lines = options.map(|_| Vec::new());
     let mut scopes = Vec::new();
     for folder in &project.folders {
@@ -307,11 +641,17 @@ pub fn find_all(
             .collect();
         scopes.extend(drives.into_iter().map(|drive| (drive.to_owned(), None)));
     }
+    let threads = match query.rules.threads {
+        0 => std::thread::available_parallelism().map_or(4, |n| n.get().min(12)),
+        count => count.min(64),
+    };
+    let stop = AtomicBool::new(false);
+    let stopped = || stop.load(Ordering::Relaxed) || cancelled();
     for (root, folder) in scopes {
-        let include = globs(&root, &query.include)?;
-        let exclude = globs(&root, &query.exclude)?;
-        let paths: Box<dyn Iterator<Item = PathBuf> + '_> =
-            if folder.is_none() || options.is_some_and(|o| o.only_open) {
+        let include = Filter::new(project, folder, &root, &query.include)?;
+        let exclude = Filter::new(project, folder, &root, &query.exclude)?;
+        let paths: Box<dyn Iterator<Item = PathBuf> + Send + '_> =
+            if folder.is_none() || query.only_open {
                 let mut open = buffers
                     .keys()
                     .filter(|p| match folder {
@@ -339,126 +679,133 @@ pub fn find_all(
                     &root,
                     Some(MAX_BYTES),
                     query.ignore_excludes,
-                    &cancelled,
+                    &stopped,
                 ))
             };
-        for path in paths {
+        let paths = paths.filter(|path| {
             // Rerunning a saved search must never recursively include its own results.
-            if options.and_then(|o| o.path.as_ref()) == Some(&path) {
-                continue;
+            options.and_then(|o| o.path.as_ref()) != Some(path)
+                && (include.empty || include.names(path))
+                && !exclude.names(path)
+        });
+        // Walking stays on one thread at a time, reading and matching do not.
+        let paths = Mutex::new(paths.enumerate());
+        let (sender, receiver) = mpsc::channel();
+        std::thread::scope(|scope| {
+            for _ in 0..threads {
+                let sender = sender.clone();
+                let (paths, scan, fallback, stopped) = (&paths, &scan, &fallback, &stopped);
+                scope.spawn(move || {
+                    while !stopped() {
+                        let Some((ix, path)) = paths.lock().unwrap().next() else {
+                            break;
+                        };
+                        if sender
+                            .send((ix, scan.file(path, fallback, stopped)))
+                            .is_err()
+                        {
+                            break;
+                        }
+                    }
+                });
             }
-            if cancelled() {
-                return Ok(result);
-            }
-            if (!include.is_empty()
-                && !include
-                    .matched_path_or_any_parents(&path, false)
-                    .is_ignore())
-                || exclude
-                    .matched_path_or_any_parents(&path, false)
-                    .is_ignore()
-            {
-                continue;
-            }
-            let (version, text, saved) = if let Some((v, text)) = buffers.get(&path) {
-                (Some(*v), text.clone(), None)
-            } else {
-                let Ok(file) = document::read_as(&path, None, fallback(&path)) else {
-                    continue;
-                };
-                (None, file.text, Some((file.encoding, file.original)))
-            };
-            let first = result.hits.len();
-            let mut digest = None;
-            let mut pos = Pos::default();
-            let mut previous = 0;
-            for captures in regex.captures_iter(&text) {
-                if cancelled() {
-                    return Ok(result);
-                }
-                if result.hits.len() == MAX_MATCHES {
-                    result.truncated = true;
-                    break;
-                }
-                let (digest, disk) = *digest.get_or_insert_with(|| {
+            drop(sender);
+            // Files stay in the order of the walk.
+            let mut waiting = BTreeMap::new();
+            let mut next = 0;
+            for (ix, scanned) in receiver {
+                waiting.insert(ix, scanned);
+                while let Some(scanned) = waiting.remove(&next) {
+                    next += 1;
+                    let scanned = scanned.inspect_err(|_| stop.store(true, Ordering::Relaxed))?;
+                    let Some(mut scanned) = scanned.filter(|_| !result.truncated) else {
+                        continue;
+                    };
+                    let first = result.hits.len();
+                    if first + scanned.hits.len() > limit {
+                        result.truncated = true;
+                        stop.store(true, Ordering::Relaxed);
+                        scanned.hits.truncate(limit - first);
+                        if scanned.hits.is_empty() {
+                            continue;
+                        }
+                    }
                     result.files += 1;
-                    // A search can become stale even if only the BOM or line
-                    // endings changed. The normalized hash also allows opening
-                    // a closed result before applying a replacement.
-                    let disk = saved
-                        .as_ref()
-                        .map(|(encoding, raw)| (*encoding, Sha256::digest(raw.as_bytes()).into()));
-                    (Sha256::digest(text.as_bytes()).into(), disk)
-                });
-                let bytes = captures.get(0).unwrap().range();
-                advance(&mut pos, &text[previous..bytes.start]);
-                let start = pos;
-                advance(&mut pos, &text[bytes.clone()]);
-                previous = bytes.end;
-                // Clip the context before copying, including for minified files.
-                let leading = &text[..bytes.start];
-                let offset = leading
-                    .char_indices()
-                    .rev()
-                    .take(32)
-                    .take_while(|(_, c)| *c != '\n')
-                    .last()
-                    .map_or(bytes.start, |(i, _)| i);
-                let mut snippet = text[offset..bytes.start].to_owned();
-                let from = snippet.len();
-                let clipped = text[bytes.clone()].chars().nth(128).is_some();
-                snippet.extend(
-                    text[bytes.clone()]
-                        .chars()
-                        .take(128)
-                        .map(|c| if c == '\n' { '↵' } else { c }),
-                );
-                let highlight = from..snippet.len();
-                if clipped {
-                    snippet.push('…');
-                } else {
-                    snippet.extend(
-                        text[bytes.end..]
-                            .chars()
-                            .take(80)
-                            .take_while(|c| *c != '\n'),
-                    );
+                    if let Some(modified) = scanned.modified {
+                        let path = scanned.hits[0].path.clone();
+                        result.modified.insert(path, modified);
+                    }
+                    result.hits.append(&mut scanned.hits);
+                    if let Some(options) = options {
+                        collect_lines(
+                            &mut result,
+                            first,
+                            &scanned.text,
+                            options.context,
+                            &mut snapshot_budget,
+                            &cancelled,
+                        );
+                    }
                 }
-                let replacement = query
-                    .replace
-                    .as_ref()
-                    .map(|r| expand(r, query.regex.then_some(&regex), &captures, &mut budget))
-                    .transpose()?;
-                result.hits.push(Match {
-                    path: path.clone(),
-                    start,
-                    end: pos,
-                    text: snippet,
-                    highlight,
-                    replacement_lines: replacement.as_ref().map_or(0, |s| s.matches('\n').count()),
-                    replacement: replacement.map(Into::into),
-                    bytes,
-                    digest,
-                    version,
-                    disk,
-                });
             }
-            if let Some(options) = options {
-                collect_lines(
-                    &mut result,
-                    first,
-                    &text,
-                    options.context,
-                    &mut snapshot_budget,
-                    &cancelled,
-                );
-            }
-            if result.truncated {
-                return Ok(result);
-            }
+            anyhow::Ok(())
+        })?;
+        if result.truncated || cancelled() {
+            break;
         }
     }
     Ok(result)
+}
+
+/// Search files again after they changed. Files without matches are absent.
+pub fn find_in(
+    query: &Query,
+    paths: Vec<PathBuf>,
+    buffers: &Buffers,
+    fallback: impl Fn(&Path) -> Encoding,
+    cancelled: impl Fn() -> bool,
+) -> Result<Results> {
+    let mut result = Results::default();
+    let scan = Scan::new(query, buffers)?;
+    for path in paths {
+        if let Some(mut found) = scan.file(path, &fallback, &cancelled)? {
+            result.files += 1;
+            if let Some(modified) = found.modified {
+                result.modified.insert(found.hits[0].path.clone(), modified);
+            }
+            result.hits.append(&mut found.hits);
+        }
+    }
+    Ok(result)
+}
+
+/// The whole lines of each match, for copying. A file that changed since the
+/// search only has the short text that is on the screen.
+pub fn full_lines(
+    hits: &[Match],
+    buffers: &Buffers,
+    fallback: impl Fn(&Path) -> Encoding,
+) -> Vec<Vec<String>> {
+    const WIDTH: usize = 1_000;
+    let mut result = Vec::with_capacity(hits.len());
+    for group in hits.chunk_by(|a, b| a.path == b.path) {
+        let path = &group[0].path;
+        let text = match buffers.get(path) {
+            Some((_, text)) => Some(text.clone()),
+            None => (document::read_as(path, None, fallback(path)).ok()).map(|file| file.text),
+        };
+        let text = text.filter(|text| group[0].matches_text(text));
+        let lines: Vec<&str> = text.iter().flat_map(|text| text.split('\n')).collect();
+        result.extend(group.iter().map(|hit| {
+            let shown = lines.get(hit.start.line..=hit.end.line).unwrap_or_default();
+            if shown.is_empty() {
+                return vec![hit.text.clone()];
+            }
+            let clip = |line: &&str| line.chars().take(WIDTH).collect();
+            shown.iter().take(100).map(clip).collect()
+        }));
+    }
+    result
 }
 
 /// The diff and the final batch use the same ordered subset of byte ranges.
@@ -555,8 +902,8 @@ pub fn changes(hits: &[Match], buffers: &Buffers) -> Result<Vec<Change>> {
         }
         total += source.len() + text.len();
         ensure!(
-            total <= MAX_EDIT_BYTES && changes.len() < 100,
-            "Narrow the search to replace up to 100 files and 64 MiB at a time."
+            total <= MAX_EDIT_BYTES,
+            "Narrow the search to replace in up to 64 MiB of text at a time."
         );
         let (original, encoding) = if let Some(file) = disk {
             (Some(file.original.to_string()), file.encoding)
@@ -830,6 +1177,246 @@ mod tests {
         assert_eq!(fs::read_to_string(&a).unwrap(), "saved");
     }
 
+    fn texts(root: &Path, query: &Query) -> Vec<String> {
+        (run(root, query).hits.iter())
+            .map(|hit| hit.text[hit.highlight.clone()].to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn smart_case_and_whole_words_follow_the_term() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        fs::write(root.join("a"), "Cat cat a$cat $cat concat").unwrap();
+        let mut query = Query {
+            term: "cat".into(),
+            ..Default::default()
+        };
+        query.rules.smart_case = true;
+        assert_eq!(texts(root, &query).len(), 5);
+        query.term = "Cat".into();
+        assert_eq!(texts(root, &query), ["Cat"]);
+        query.rules.smart_case = false;
+        assert_eq!(texts(root, &query).len(), 5);
+        // `\W` is no reason to match the case.
+        query.rules.smart_case = true;
+        query.regex = true;
+        query.term = r"cat\W".into();
+        assert_eq!(texts(root, &query).len(), 4);
+        query.term = r"C\w+".into();
+        assert_eq!(texts(root, &query), ["Cat"]);
+        query.regex = false;
+        query.word = true;
+        query.term = "cat".into();
+        assert_eq!(texts(root, &query).len(), 4);
+        // A sign needs no word edge before it.
+        query.term = "$cat".into();
+        assert_eq!(texts(root, &query), ["$cat", "$cat"]);
+    }
+
+    #[test]
+    fn a_pattern_without_a_line_break_stays_in_its_line() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        fs::write(root.join("a"), "one: \n\n  two: x\nlast:").unwrap();
+        let mut query = Query {
+            term: r":\s*".into(),
+            regex: true,
+            ..Default::default()
+        };
+        assert_eq!(texts(root, &query), [": ", ": ", ":"]);
+        query.term = r":[^x]*".into();
+        assert_eq!(texts(root, &query), [": ", ": ", ":"]);
+        query.term = r"^\s*$".into();
+        assert_eq!(run(root, &query).hits.len(), 1);
+        query.term = r":\s*\n".into();
+        assert_eq!(texts(root, &query), [": ↵↵"]);
+        query.term = "$".into();
+        let lines = run(root, &query).hits.into_iter().map(|hit| hit.start);
+        let lines: Vec<_> = lines.map(|pos| (pos.line, pos.character)).collect();
+        assert_eq!(lines, [(0, 5), (1, 0), (2, 8), (3, 5)]);
+    }
+
+    #[test]
+    fn previews_trim_what_is_before_a_match() {
+        let long = "fn example_of_a_name(argument: usize) -> ";
+        for (before, expected) in [
+            ("", ""),
+            ("first\n\t\tlet x = ", "let x = "),
+            ("                                        x", "x"),
+            (long, "…argument: usize) -> "),
+            (
+                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "…aaaaaaaaaaaaaaaaaaaaaaaaaa",
+            ),
+        ] {
+            assert_eq!(context_before(before), expected);
+        }
+    }
+
+    #[test]
+    fn several_threads_keep_order_limits_and_times() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        for ix in 0..200 {
+            let text = "x ".repeat(ix % 7);
+            fs::write(root.join(format!("{ix:03}")), text).unwrap();
+        }
+        let mut query = Query {
+            term: "x".into(),
+            ..Default::default()
+        };
+        query.rules.threads = 1;
+        let places = |query: &Query| {
+            let found = run(root, query);
+            let hits = found.hits.into_iter();
+            let hits: Vec<_> = hits.map(|hit| (hit.path, hit.start)).collect();
+            (hits, found.files, found.truncated, found.modified.len())
+        };
+        let one = places(&query);
+        assert_eq!((one.0.len(), one.1, one.2, one.3), (594, 171, false, 0));
+        query.rules.threads = 8;
+        assert_eq!(places(&query), one);
+        query.rules.modified = true;
+        assert_eq!(places(&query).3, 171);
+        query.rules.limit = 100;
+        let (hits, _, truncated, _) = places(&query);
+        assert!(truncated);
+        assert_eq!(hits, one.0[..100]);
+        query.rules.limit = 594;
+        assert!(!places(&query).2);
+        query.rules.limit = usize::MAX;
+        assert_eq!(places(&query).0, one.0);
+    }
+
+    #[test]
+    fn a_changed_file_is_searched_again_on_its_own() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let root = crate::workspace::canonicalize(tmp.path())?;
+        let (open, closed, gone) = (root.join("open"), root.join("closed"), root.join("gone"));
+        fs::write(&closed, "x")?;
+        let query = Query {
+            term: "x".into(),
+            replace: Some("Y".into()),
+            preserve_case: true,
+            ..Default::default()
+        };
+        let buffers = Buffers::from([(open.clone(), (4, "a X".into()))]);
+        let paths = vec![open.clone(), gone, closed.clone()];
+        let found = find_in(&query, paths, &buffers, |_| Encoding::Utf8, || false)?;
+        assert_eq!((found.files, found.hits.len()), (2, 2));
+        assert_eq!(found.hits[0].version, Some(4));
+        assert_eq!(found.hits[0].replacement.as_deref(), Some("Y"));
+        assert_eq!(
+            (&found.hits[1].path, found.hits[1].version),
+            (&closed, None)
+        );
+        assert_eq!(found.hits[1].replacement.as_deref(), Some("y"));
+        Ok(())
+    }
+
+    #[test]
+    fn folders_of_a_workspace_can_be_named() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let base = crate::workspace::canonicalize(tmp.path())?;
+        for path in [
+            "app/src/a",
+            "app/lib/b",
+            "web/src/c",
+            "web/app/d",
+            "web/[x]/e",
+        ] {
+            let path = base.join(path);
+            fs::create_dir_all(path.parent().unwrap())?;
+            fs::write(path, "x")?;
+        }
+        let both = Project::open(vec![base.join("app"), base.join("web")])?;
+        let one = Project::open(vec![base.join("web")])?;
+        let files = |project: &Project, include: &str, exclude: &str| {
+            let query = Query {
+                term: "x".into(),
+                include: include.into(),
+                exclude: exclude.into(),
+                ..Default::default()
+            };
+            let none = Buffers::new();
+            let rules = Default::default();
+            let found = find_all(project, &rules, &query, &none, |_| Encoding::Utf8, || false);
+            let hits = found.unwrap().hits.into_iter();
+            let names = hits.map(|hit| hit.path.file_name().unwrap().to_str().unwrap().to_owned());
+            names.collect::<Vec<_>>().concat()
+        };
+        assert_eq!(files(&both, "", ""), "baedc");
+        assert_eq!(files(&both, "./app", ""), "ba");
+        assert_eq!(files(&both, "./web/src, ./app/lib", ""), "bc");
+        assert_eq!(files(&both, "", "./app/src"), "bedc");
+        assert_eq!(files(&both, "src", ""), "ac");
+        // Without a root of that name, it is a folder in each root.
+        assert_eq!(files(&both, "./src", ""), "ac");
+        assert_eq!(files(&one, "./app", ""), "d");
+        let path = |name: &str| base.join(name).to_string_lossy().into_owned();
+        assert_eq!(files(&both, &path("web/src"), ""), "c");
+        assert_eq!(files(&both, &path(""), ""), "baedc");
+        assert_eq!(files(&both, &path("web"), &path("web/app")), "ec");
+        assert_eq!(files(&both, &path("other"), ""), "");
+        // The patterns that commands write find what they name.
+        for (project, name, expected) in [
+            (&both, "web/[x]", "e"),
+            (&both, "app", "ba"),
+            (&one, "web/[x]", "e"),
+        ] {
+            assert_eq!(
+                files(project, &project.search_pattern(&base.join(name)), ""),
+                expected
+            );
+        }
+        assert_eq!(both.search_pattern(&base.join("web/src")), "./web/src");
+        assert_eq!(one.search_pattern(&base.join("web/src")), "./src");
+        assert_eq!(one.search_pattern(&base.join("web")), "");
+        Ok(())
+    }
+
+    #[test]
+    fn whole_lines_can_be_copied() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let long = "let example_of_a_long_beginning = value";
+        fs::write(tmp.path().join("a"), format!("one\n{long} x\ntwo x\n"))?;
+        let query = Query {
+            term: r"x\ntwo|x".into(),
+            regex: true,
+            ..Default::default()
+        };
+        let hits = run(tmp.path(), &query).hits;
+        let lines = full_lines(&hits, &Buffers::new(), |_| Encoding::Utf8);
+        let first = format!("{long} x");
+        assert_eq!(lines[0], std::slice::from_ref(&first));
+        assert_eq!(lines[1], [first, "two x".into()]);
+        assert_eq!(lines.last().unwrap(), &["two x"]);
+        fs::write(tmp.path().join("a"), "changed")?;
+        let lines = full_lines(&hits[1..2], &Buffers::new(), |_| Encoding::Utf8);
+        assert_eq!(lines, [[hits[1].text.clone()]]);
+        Ok(())
+    }
+
+    #[test]
+    fn only_open_files_can_be_searched_in_a_folder() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let root = crate::workspace::canonicalize(tmp.path())?;
+        fs::write(root.join("closed"), "x")?;
+        let open = root.join("open");
+        let buffers = Buffers::from([(open.clone(), (1, "x".into()))]);
+        let mut query = Query {
+            term: "x".into(),
+            ..Default::default()
+        };
+        assert_eq!(find(&root, &query, &buffers, || false)?.files, 1);
+        query.only_open = true;
+        let hits = find(&root, &query, &buffers, || false)?.hits;
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].path, open);
+        Ok(())
+    }
+
     #[test]
     fn invalid_patterns_and_overflowing_previews_fail_closed() {
         let root = tempfile::tempdir().unwrap();
@@ -859,6 +1446,14 @@ mod tests {
         query.term = "(".into();
         assert!(find(root.path(), &query, &Buffers::new(), || false).is_err());
         let re = Regex::new(".*").unwrap();
-        assert!(expand("$&$&", Some(&re), &re.captures("abc").unwrap(), &mut 5).is_err());
+        assert!(
+            expand(
+                "$&$&",
+                Some(&re),
+                &re.captures("abc").unwrap(),
+                &AtomicUsize::new(5)
+            )
+            .is_err()
+        );
     }
 }

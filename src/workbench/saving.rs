@@ -2,6 +2,7 @@
 //! can advance its version. Ordinary typing cancels the save instead.
 use super::*;
 use settings::Settings;
+use std::collections::BTreeSet;
 pub(super) mod commands;
 mod tidy;
 mod workspace_save;
@@ -18,7 +19,10 @@ pub(super) struct Saves {
     applying: bool,
     /// Choices that the user made for files in this session.
     pub(super) readonly: BTreeMap<PathBuf, bool>,
-    review: BTreeMap<PathBuf, u64>,
+    /// Files that Replace in Files opened only to change and save them.
+    passing: BTreeSet<PathBuf>,
+    /// The save in progress writes replaced matches.
+    pub(super) replaced: bool,
     auto_override: Option<bool>,
 }
 
@@ -37,6 +41,8 @@ pub(super) enum Reason {
     Manual,
     Close,
     Extension(u64),
+    /// Replace in Files has changed the document.
+    Replaced,
     Delay,
     Blur,
     Window,
@@ -65,8 +71,14 @@ impl Reason {
     fn asked(self) -> bool {
         matches!(
             self,
-            Self::Manual | Self::Close | Self::Raw | Self::SavedAs { .. }
+            Self::Manual | Self::Close | Self::Replaced | Self::Raw | Self::SavedAs { .. }
         )
+    }
+}
+
+impl Saves {
+    pub(super) fn hides_tabs(&self) -> bool {
+        !self.passing.is_empty()
     }
 }
 
@@ -81,7 +93,7 @@ impl Workbench {
     }
 
     pub(super) fn changing_files(&self) -> bool {
-        !self.saves.pending.is_empty() || !self.saves.review.is_empty() || self.saves.applying
+        !self.saves.pending.is_empty() || !self.saves.passing.is_empty() || self.saves.applying
     }
 
     pub(super) fn watch_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -182,6 +194,7 @@ impl Workbench {
             self.run_search(cx);
             self.refresh_search_editors(cx);
         }
+        self.apply_search_settings(cx);
         self.refresh_folder_tasks(cx);
         self.refresh_zen(cx);
         self.outline.configure();
@@ -376,7 +389,7 @@ impl Workbench {
             return;
         };
         let Some(path) = doc.path.clone() else { return };
-        if self.saves.applying || self.saves.review.get(&path) == Some(&doc.version) {
+        if self.saves.applying {
             return;
         }
         if reason == Reason::Delay {
@@ -445,20 +458,11 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let review = self.saves.review.contains_key(old);
         self.cancel_save(old);
-        if review
-            && let Some(Tab::Doc(doc)) = self.tabs.get(ix)
-            && let Some(path) = &doc.path
-        {
-            self.saves.review.insert(path.clone(), doc.version);
-        } else {
-            self.auto_save(ix, Reason::Delay, w, cx);
-        }
+        self.auto_save(ix, Reason::Delay, w, cx);
     }
 
     pub(super) fn cancel_save(&mut self, path: &Path) {
-        self.saves.review.remove(path);
         self.saves.delays.remove(path);
         self.saves.waiting.remove(path);
         if let Some(job) = self.saves.pending.remove(path) {
@@ -655,20 +659,21 @@ impl Workbench {
         let replaces = doc.is_some_and(|doc| self.replaces_conflicts(doc));
         // Save As has just written this text.
         let written = matches!(reason, Reason::SavedAs { .. }) && doc.is_some_and(|d| !d.dirty());
+        self.saves.replaced = reason == Reason::Replaced;
         let mut result = if written {
             Ok(())
         } else {
             self.save(ix, None, w, cx)
         };
-        if result
+        let conflict = result
             .as_ref()
-            .is_err_and(|err| err.is::<document::Conflict>())
-        {
-            if replaces {
-                result = self.save_over(ix, None, document::Existing::Anything, w, cx);
-            } else if reason.asked() {
-                return self.ask_conflict(ix, reason, w, cx);
-            }
+            .is_err_and(|err| err.is::<document::Conflict>());
+        if conflict && replaces {
+            result = self.save_over(ix, None, document::Existing::Anything, w, cx);
+        }
+        self.saves.replaced = false;
+        if conflict && !replaces && reason.asked() {
+            return self.ask_conflict(ix, reason, w, cx);
         }
         if reason.asked()
             && result
@@ -773,27 +778,70 @@ impl Workbench {
         .detach();
     }
 
-    // Replace in Files leaves edits open for review even when a delayed or
-    // focus-triggered save was already pending. New typing resumes Auto Save.
+    /// Replace in Files changes documents and saves them. The receivers close
+    /// when that has finished. Files without a tab get one only for the way.
     pub(super) fn replace_edit(
         &mut self,
         changes: Vec<host::Change>,
         w: &mut Window,
         cx: &mut Context<Self>,
-    ) -> bool {
-        let paths: Vec<_> = changes.iter().map(|c| c.path.clone()).collect();
+    ) -> Option<Vec<async_channel::Receiver<()>>> {
+        let paths: Vec<_> = (changes.iter())
+            .map(|change| (change.path.clone(), self.index(&change.path).is_none()))
+            .collect();
         self.saves.applying = true;
         let ok = self.workspace_edit(changes, w, cx);
         self.saves.applying = false;
-        if ok {
-            for path in paths {
-                self.cancel_save(&path);
-                if let Some(doc) = self.index(&path).and_then(|i| self.tabs[i].doc()) {
-                    self.saves.review.insert(path, doc.version);
-                }
+        if !ok {
+            return None;
+        }
+        let mut saves = vec![];
+        for (path, new) in paths {
+            let Some(ix) = self.index(&path) else {
+                continue;
+            };
+            if new && let Some(doc) = self.tabs[ix].doc_mut() {
+                doc.preloaded = true;
+                self.saves.passing.insert(path.clone());
+            }
+            self.request_save(ix, Reason::Replaced, w, cx);
+            let job = self.saves.pending.get(&path);
+            saves.extend(job.map(|job| job.finished.clone()));
+        }
+        Some(saves)
+    }
+
+    /// Close the files that were only open for a replacement. Those that could
+    /// not be saved stay open.
+    pub(super) fn finish_replacements(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        for path in std::mem::take(&mut self.saves.passing) {
+            let Some(ix) = self.index(&path) else {
+                continue;
+            };
+            if !self.tabs[ix].dirty() {
+                self.active = self.discard_tab(ix, w, cx);
+            } else if let Some(doc) = self.tabs[ix].doc_mut() {
+                doc.preloaded = false;
             }
         }
-        ok
+        self.sync_tabs();
+        cx.notify();
+    }
+
+    /// The user went to a file while it was only open for a replacement.
+    pub(super) fn keep_passing(&mut self, ix: usize) {
+        if self.saves.hides_tabs()
+            && let Some(path) = self.tabs.get(ix).and_then(Tab::path)
+        {
+            self.saves.passing.remove(path);
+        }
+    }
+
+    /// This tab closes again as soon as its file is saved.
+    pub(super) fn passing(&self, ix: usize) -> bool {
+        let passing = &self.saves.passing;
+        !passing.is_empty()
+            && (self.tabs.get(ix).and_then(Tab::path)).is_some_and(|path| passing.contains(path))
     }
 
     pub(super) fn save_edit(

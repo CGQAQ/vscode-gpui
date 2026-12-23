@@ -196,7 +196,7 @@ fn view(mac: bool) -> Menu {
         submenu("Editor Layout", layout()),
         line(),
         item("Explorer", "explorer"),
-        item("Search", "search"),
+        item("Search", "workbench.view.search"),
         item("Source Control", "scm"),
         item("Run", "debug.view"),
         item("Extensions", "extensions"),

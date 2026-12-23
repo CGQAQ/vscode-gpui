@@ -3,6 +3,12 @@ use super::*;
 use crate::workspace::search::{self, Buffers, Match, Query};
 use std::sync::Arc;
 
+pub(super) mod commands;
+pub(super) mod history;
+pub(super) mod list;
+pub(super) mod marks;
+pub(super) mod results;
+
 // GPUI single-line inputs strip tabs and line breaks. Expose a reversible
 // escaped form only when the file contains these characters. Normal searches
 // (especially regexes) keep their existing backslash semantics.
@@ -48,6 +54,8 @@ pub(super) struct Search {
     pub replacing: bool,
     pub filters: bool,
     pub ignore_excludes: bool,
+    pub only_open: bool,
+    pub preserve_case: bool,
     pub case: bool,
     pub word: bool,
     pub regex: bool,
@@ -85,6 +93,7 @@ impl Search {
         let query = field("Search", term);
         let replacement = field("Replace", settings.replace.unwrap_or_default());
         let filters = settings.ignore_excludes
+            || settings.only_open
             || !settings.include.is_empty()
             || !settings.exclude.is_empty();
         let include = field("files to include", settings.include);
@@ -100,12 +109,24 @@ impl Search {
                     {
                         page.last_input = Some(field.focus_handle(cx));
                     }
-                    if matches!(event, InputEvent::Change | InputEvent::PressEnter { .. }) {
-                        if this.search.id() == id {
-                            this.run_search(cx);
-                        } else {
-                            this.search_editor_changed(id, w, cx);
+                    match event {
+                        InputEvent::Change if this.search.id() != id => {
+                            if this.search_on_type() {
+                                this.search_editor_changed(id, true, w, cx);
+                            }
                         }
+                        InputEvent::Change if *field == this.search.replacement => {
+                            this.replacement_typed(cx)
+                        }
+                        InputEvent::Change => this.search_typed(cx),
+                        InputEvent::PressEnter { .. } if this.search.id() == id => {
+                            this.remember_search(cx);
+                            this.run_search(cx);
+                        }
+                        InputEvent::PressEnter { .. } => {
+                            this.search_editor_changed(id, false, w, cx)
+                        }
+                        _ => {}
                     }
                 },
             )
@@ -120,6 +141,8 @@ impl Search {
             replacing: false,
             filters,
             ignore_excludes: settings.ignore_excludes,
+            only_open: settings.only_open,
+            preserve_case: settings.preserve_case,
             case: settings.case,
             word: settings.word,
             regex: settings.regex,
@@ -175,6 +198,9 @@ impl Search {
             exclude: self.exclude.read(cx).value().to_string(),
             regex: self.regex,
             ignore_excludes: self.ignore_excludes,
+            only_open: self.only_open,
+            preserve_case: self.preserve_case,
+            rules: Default::default(),
             word: self.word,
             case: self.case,
             editor: self.editor.clone(),
@@ -183,6 +209,23 @@ impl Search {
                 .then(|| self.replacement.read(cx).value().to_string()),
         }
     }
+}
+
+/// A pattern that matches nearly everything waits longer for the next key.
+fn typing_delay(query: &Query, period: u64) -> Duration {
+    let regex = (query.regex).then(|| regex::Regex::new(&query.term).ok());
+    let times = match regex.flatten() {
+        Some(regex) => {
+            let keys: String = (' '..='~').collect();
+            match regex.find_iter(&keys).count() {
+                0..50 => 1,
+                50..100 => 5,
+                _ => 10,
+            }
+        }
+        None => 1,
+    };
+    Duration::from_millis(period.min(60_000) * times)
 }
 
 impl Workbench {
@@ -200,7 +243,8 @@ impl Workbench {
     }
 
     pub(super) fn run_search(&mut self, cx: &mut Context<Self>) {
-        self.run_query(self.search.id(), cx);
+        let query = self.search.settings(cx);
+        self.start_query(self.search.id(), query, false, cx);
     }
 
     // The query entity survives tab moves. Never route a late result by active
@@ -213,33 +257,80 @@ impl Workbench {
         }
     }
 
-    pub(super) fn run_query(&mut self, id: u64, cx: &mut Context<Self>) {
+    pub(super) fn search_on_type(&self) -> bool {
+        self.settings.get("search.searchOnType", "") != false
+    }
+
+    /// A field of the view changed.
+    pub(super) fn search_typed(&mut self, cx: &mut Context<Self>) {
+        if self.search_on_type() {
+            let query = self.search.settings(cx);
+            self.start_query(self.search.id(), query, true, cx);
+        }
+    }
+
+    /// The replacement belongs to the matches that are shown, even if another
+    /// query is only typed so far.
+    fn replacement_typed(&mut self, cx: &mut Context<Self>) {
+        let typed = self.search.settings(cx);
+        let query = match &self.found.asked {
+            Some(asked) if !self.search_on_type() => Query {
+                replace: typed.replace,
+                preserve_case: typed.preserve_case,
+                ..asked.clone()
+            },
+            _ => typed,
+        };
+        self.start_query(self.search.id(), query, true, cx);
+    }
+
+    pub(super) fn start_query(
+        &mut self,
+        id: u64,
+        mut query: Query,
+        typed: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self.search.id() == id && self.found.writing {
+            // The files are changing right now. Look at them afterwards.
+            self.found.postponed = true;
+            return;
+        }
+        query.rules = self.search_rules();
+        let period = self.settings.get("search.searchOnTypeDebouncePeriod", "");
+        let delay = match typed {
+            true => typing_delay(&query, period.as_u64().unwrap_or(300)),
+            false => Duration::ZERO,
+        };
+        // Matches that stay the same remain in sight until they are found again.
+        let quiet = self.search.id() == id && self.found.ask(&query);
         let Some(state) = self.search_state(id) else {
             return;
         };
-        let query = state.settings(cx);
         state.cancel();
-        state.matches.clear();
-        state.files = 0;
+        if !quiet {
+            state.matches.clear();
+            state.files = 0;
+            state.truncated = false;
+        }
         state.error = None;
-        state.truncated = false;
         state.searching = !query.term.is_empty();
         let generation = state.generation;
         cx.notify();
         if !state.searching {
             return;
         }
+        if self.search.id() == id {
+            self.search_started(cx);
+        }
         let root = self.workspace.project.clone();
         let exclusions = self.workspace.excludes.clone();
         let task = cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(Duration::from_millis(220))
-                .await;
+            if !delay.is_zero() {
+                cx.background_executor().timer(delay).await;
+            }
             let Ok((buffers, settings)) = this.read_with(cx, |this, _| {
-                (
-                    this.search_buffers(query.editor.as_ref().is_some_and(|o| o.only_open)),
-                    this.settings.clone(),
-                )
+                (this.search_buffers(query.only_open), this.settings.clone())
             }) else {
                 return;
             };
@@ -267,18 +358,25 @@ impl Workbench {
                     return;
                 }
                 state.searching = false;
-                let mut lines = None;
-                match result {
-                    Ok(found) => {
-                        state.matches = found.hits;
-                        state.files = found.files;
-                        state.truncated = found.truncated;
-                        lines = found.lines;
+                // Rows of the last frame no longer stand for the same matches.
+                state.generation += 1;
+                let mut found = result.unwrap_or_else(|error| {
+                    state.error = Some(error.to_string());
+                    Default::default()
+                });
+                if this.search.id() == id {
+                    this.search.matches = found.hits;
+                    this.search.truncated = found.truncated;
+                    this.found.results.modified = found.modified;
+                    this.search_finished(cx);
+                } else {
+                    this.sort_for_editor(&mut found);
+                    if let Some(page) = this.search_editor_mut(id) {
+                        page.search.matches = found.hits;
+                        page.search.files = found.files;
+                        page.search.truncated = found.truncated;
+                        page.index_results(found.lines);
                     }
-                    Err(error) => state.error = Some(error.to_string()),
-                }
-                if let Some(page) = this.search_editor_mut(id) {
-                    page.index_results(lines);
                 }
                 cx.notify();
             });
@@ -317,56 +415,126 @@ impl Workbench {
         self.search.applying = true;
         cx.notify();
         let generation = self.search.generation;
+        let all = hits.len() == self.search.matches.len();
+        let files = hits.chunk_by(|a, b| a.path == b.path).count();
+        let text = self.search.replacement.read(cx).value();
+        let summary = replacement::summary(hits.len(), files, &text);
         let sources = replacement::Sources::capture(self, &hits);
         let pending = cx.background_spawn(async move {
             let stamps = sources.verify()?;
             anyhow::Ok((search::changes(&hits, &sources.buffers)?, stamps))
         });
         cx.spawn_in(window, async move |this, cx| {
-            let result = pending.await;
-            let _ = this.update_in(cx, |this, window, cx| {
+            let prepared = pending.await;
+            let current = this.update_in(cx, |this, window, cx| {
                 if this.search.generation != generation {
-                    return;
+                    return false;
                 }
-                this.search.applying = false;
                 if this.search.review.take().is_some() {
                     window.focus(&this.search.replacement.focus_handle(cx), cx);
                 }
-                match result {
-                    Err(error) => this.message("error", error.to_string(), cx),
-                    Ok((changes, stamps)) => {
-                        let count = changes.len();
-                        if stamps
-                            .iter()
-                            .all(|(path, stamp)| document::Stamp::read(path) == *stamp)
-                            && this.replace_edit(changes, window, cx)
-                        {
-                            if count > 0 {
-                                this.refresh_search_editors(cx);
-                            }
-                            this.message(
-                                "info",
-                                match count {
-                                    0 => "No changes needed.".to_string(),
-                                    1 => "Updated one file.".to_string(),
-                                    _ => format!("Updated {count} files."),
-                                },
-                                cx,
-                            );
-                        } else {
-                            this.message(
-                                "warn",
-                                "Files changed or could not be edited. Nothing was replaced.",
-                                cx,
-                            );
-                        }
-                    }
+                this.found.writing = true;
+                true
+            });
+            if !matches!(current, Ok(true)) {
+                return;
+            }
+            let (paths, error) = match prepared {
+                Ok((changes, stamps)) => Self::replace_files(&this, changes, stamps, cx).await,
+                Err(error) => (vec![], Some(error.to_string())),
+            };
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.search.applying = false;
+                this.found.writing = false;
+                this.found.notice = (all && error.is_none()).then_some(summary);
+                if !paths.is_empty() {
+                    this.refresh_search_editors(cx);
                 }
-                this.run_search(cx);
+                // Files changed, or more matches may follow now that some are gone.
+                let again = error.is_some() || this.search.truncated;
+                if let Some(error) = error {
+                    this.message("warn", error, cx);
+                }
+                cx.notify();
+                if std::mem::take(&mut this.found.postponed) || again {
+                    this.run_search(cx);
+                } else {
+                    this.search_replaced(paths, window, cx);
+                }
             });
         })
         .detach();
     }
+
+    /// Change and save some files at a time. Tells which ones were changed.
+    async fn replace_files(
+        this: &gpui::WeakEntity<Self>,
+        changes: Vec<host::Change>,
+        stamps: Vec<(PathBuf, Option<document::Stamp>)>,
+        cx: &mut gpui::AsyncWindowContext,
+    ) -> (Vec<PathBuf>, Option<String>) {
+        const TOGETHER: usize = 20;
+        let mut done = vec![];
+        let count = changes.len();
+        let mut fresh = (stamps.iter()).all(|(path, stamp)| document::Stamp::read(path) == *stamp);
+        let mut rest = changes.into_iter();
+        while fresh {
+            let some: Vec<_> = rest.by_ref().take(TOGETHER).collect();
+            if some.is_empty() {
+                return (done, None);
+            }
+            let paths: Vec<_> = some.iter().map(|change| change.path.clone()).collect();
+            let saves = this.update_in(cx, |app, w, cx| {
+                if count > TOGETHER {
+                    let text = format!("Replacing… {} of {count} files", done.len());
+                    app.found.notice = Some(text);
+                    cx.notify();
+                }
+                app.replace_edit(some, w, cx)
+            });
+            let Ok(saves) = saves else {
+                return (done, None);
+            };
+            fresh = saves.is_some();
+            for save in saves.into_iter().flatten() {
+                let _ = save.recv().await;
+            }
+            let _ = this.update_in(cx, |app, w, cx| app.finish_replacements(w, cx));
+            if fresh {
+                done.extend(paths);
+            }
+            // Let the window draw and answer in between.
+            cx.background_executor()
+                .timer(Duration::from_millis(1))
+                .await;
+        }
+        let error = match done.len() {
+            0 => "Files changed or could not be edited. Nothing was replaced.".to_owned(),
+            some => format!(
+                "Replaced matches in {some} of {count} files. The others changed or could not \
+                 be edited."
+            ),
+        };
+        (done, Some(error))
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn only_general_patterns_wait_longer() {
+    let delay = |term: &str, regex| {
+        let query = Query {
+            term: term.into(),
+            regex,
+            ..Default::default()
+        };
+        typing_delay(&query, 300).as_millis()
+    };
+    assert_eq!(delay(".", false), 300);
+    assert_eq!(delay("[a-c]", true), 300);
+    assert_eq!(delay("[a-z]|[A-Z]", true), 1_500);
+    assert_eq!(delay("|", true), 1_500);
+    assert_eq!(delay("(", true), 300);
 }
 
 #[cfg(test)]

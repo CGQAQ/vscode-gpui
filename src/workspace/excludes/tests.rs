@@ -1,7 +1,7 @@
 use super::*;
 use crate::workspace::{
     Workspace, list_files,
-    search::{self, Buffers, EditorOptions, Query},
+    search::{self, Buffers, Query},
 };
 use anyhow::Result;
 use serde_json::json;
@@ -241,17 +241,14 @@ fn bypass_preserves_manual_filters_dirty_buffers_and_repository_boundaries() -> 
         ]
         .map(|name| root.join(name))
     );
-    query.editor = Some(EditorOptions {
-        only_open: true,
-        ..Default::default()
-    });
+    query.only_open = true;
     assert_eq!(search_paths(&ws, &query, &buffers)?.len(), 2);
     query.ignore_excludes = false;
     assert_eq!(
         search_paths(&ws, &query, &buffers)?,
         [root.join("visible.txt")]
     );
-    query.editor = None;
+    query.only_open = false;
     let override_config = json!({"search.useIgnoreFiles":false, "explorer.excludeGitIgnore":true});
     ws.excludes
         .update(&ws.project, &config, &override_config, &[]);

@@ -337,6 +337,14 @@ export async function setup(workspace, roots, report) {
   defaults['workbench.layoutControl.enabled'] = true;
   defaults['workbench.navigationControl.enabled'] = true;
   defaults['workbench.view.alwaysShowHeaderActions'] = false;
+  const search = {
+    'mode': 'view', 'searchOnType': true, 'searchOnTypeDebouncePeriod': 300, 'smartCase': false,
+    'maxResults': 20000, 'sortOrder': 'default', 'defaultViewMode': 'list', 'collapseResults': 'alwaysExpand',
+    'showLineNumbers': false, 'useReplacePreview': true, 'actionsPosition': 'right',
+    'decorations.colors': true, 'decorations.badges': true, 'seedWithNearestWord': false, 'seedOnFocus': false,
+    'ripgrep.maxThreads': 0, ...(mac ? { 'globalFindClipboard': false } : {}),
+  };
+  for (const [key, value] of Object.entries(search)) defaults['search.' + key] = value;
   defaults['workbench.list.defaultFindMode'] = 'highlight';
   defaults['workbench.list.defaultFindMatchType'] = 'fuzzy';
   defaults['workbench.list.typeNavigationMode'] = 'automatic';

@@ -84,6 +84,14 @@ pub const CHEVRON_RIGHT: &[u8] = include_bytes!("../../assets/codicons/chevron-r
 pub const CIRCLE_FILLED: &[u8] = include_bytes!("../../assets/codicons/circle-filled.svg");
 pub const HISTORY: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="black" stroke-width="1.25"><path d="M2 2v4h4M2 6a6.25 6.25 0 1 1 0 4M8 4v4l3 2"/></svg>"#;
 pub const CLOSE: &[u8] = include_bytes!("../../assets/codicons/close.svg");
+/// A glyph that has no file of its own, drawn once.
+pub fn drawn(ch: char) -> &'static [u8] {
+    use std::{collections::HashMap, sync::Mutex};
+    static DRAWN: Mutex<Option<HashMap<char, &'static [u8]>>> = Mutex::new(None);
+    let mut drawn = DRAWN.lock().unwrap_or_else(|error| error.into_inner());
+    let glyph = || &*Box::leak(codicon(ch).unwrap_or_default().into_boxed_slice());
+    (drawn.get_or_insert_default().entry(ch)).or_insert_with(glyph)
+}
 pub fn lightbulb() -> &'static [u8] {
     static LIGHTBULB: std::sync::LazyLock<Vec<u8>> =
         std::sync::LazyLock::new(|| codicon('\u{ea61}').unwrap());

@@ -139,6 +139,8 @@ use gpui::{
 use gpui_kit::component::input::{EditorState, InputEvent, InputState, TabSize};
 use picker::{Choice, Picker};
 use reload::REVERT_CLOSE;
+use search::commands as find_view;
+pub(crate) use search::commands::keys as search_keys;
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, VecDeque},
@@ -621,12 +623,77 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("close", "View: Close Editor", "cmd-w"),
     ("reopenClosed", "View: Reopen Closed Editor", "cmd-shift-t"),
     ("explorer", "View: Show Explorer", "cmd-shift-e"),
-    ("search", "Search: Find in Files", "cmd-shift-f"),
-    ("search.replace", "Search: Replace in Files", "cmd-shift-h"),
+    (find_view::FIND, "Search: Find in Files", "cmd-shift-f"),
+    (
+        find_view::REPLACING,
+        "Search: Replace in Files",
+        "cmd-shift-h",
+    ),
+    (find_view::VIEW, "View: Show Search", ""),
+    (find_view::REFRESH, "Search: Refresh", ""),
+    (find_view::CLEAR, "Search: Clear Search Results", ""),
+    (find_view::TREE, "Search: View as Tree", ""),
+    (find_view::LIST, "Search: View as List", ""),
+    (find_view::COLLAPSE, "Search: Collapse All", ""),
+    (find_view::EXPAND, "Search: Expand All", ""),
+    (find_view::CLEAR_HISTORY, "Search: Clear Search History", ""),
+    (find_view::FOCUS_LIST, "Search: Focus List", ""),
+    (find_view::NEXT, "Search: Focus Next Search Result", "f4"),
+    (
+        find_view::PREVIOUS,
+        "Search: Focus Previous Search Result",
+        "shift-f4",
+    ),
+    (find_view::ON_TYPE, "Search: Toggle Search on Type", ""),
+    (
+        find_view::ONLY_OPEN,
+        "Search: Toggle Search Only in Open Editors",
+        "",
+    ),
+    (find_view::FROM_VIEW, "Search: Open New Search Editor", ""),
+    (find_view::NEXT_INPUT, "Search: Focus Next Input", ""),
+    (
+        find_view::PREVIOUS_INPUT,
+        "Search: Focus Previous Input",
+        "",
+    ),
+    (
+        find_view::FROM_RESULTS,
+        "Search: Focus Search from Results",
+        "",
+    ),
+    (find_view::OPEN, "Search: Open Result", ""),
+    (find_view::OPEN_SIDE, "Search: Open Result to the Side", ""),
+    (find_view::CURSORS, "Search: Add Cursors at Results", ""),
+    (find_view::CLOSE_REPLACE, "Search: Close Replace", ""),
+    (find_view::CASE, "Search: Toggle Match Case", ""),
+    (find_view::WORD, "Search: Toggle Match Whole Word", ""),
+    (find_view::REGEX, "Search: Toggle Regular Expression", ""),
+    (find_view::PRESERVE, "Search: Toggle Preserve Case", ""),
+    (find_view::DETAILS, "Search: Toggle Search Details", ""),
+    (find_view::REMOVE, "Search: Dismiss", ""),
+    (find_view::REPLACE, "Search: Replace", ""),
+    (find_view::REPLACE_FILE, "Search: Replace All in File", ""),
+    (
+        find_view::REPLACE_FOLDER,
+        "Search: Replace All in Folder",
+        "",
+    ),
+    (find_view::COPY, "Search: Copy", ""),
+    (find_view::COPY_PATH, "Search: Copy Path", ""),
+    (find_view::COPY_ALL, "Search: Copy All", ""),
+    (find_view::RESTRICT, "Search: Restrict to Folder", ""),
+    (find_view::EXCLUDE, "Search: Exclude Folder", ""),
+    (find_view::INCLUDE_TYPE, "Search: Include File Type", ""),
+    (find_view::EXCLUDE_TYPE, "Search: Exclude File Type", ""),
+    (find_view::EXPAND_ALL, "Search: Expand Recursively", ""),
+    (find_view::EDITOR, "Search: Focus Active Editor", ""),
+    (find_view::REVEAL, "Search: Reveal in Explorer View", ""),
+    (find_view::ANYWHERE, "Search: Find in Workspace", ""),
     (replacement::REVIEW, "Search: Review Replacements…", ""),
     (replacement::CANCEL, "Search: Cancel Search", ""),
     (
-        "search.toggleExcludes",
+        find_view::EXCLUDES,
         "Search: Toggle Exclude Settings and Ignore Files",
         "",
     ),
@@ -2392,6 +2459,7 @@ pub struct Workbench {
     tree_scroll: UniformListScrollHandle,
     gallery: gallery::Gallery,
     search: search::Search,
+    found: search::list::List,
     query: Entity<InputState>,
     completion: completions::Completions,
     inline: inline::Inline,
@@ -2580,6 +2648,7 @@ impl Workbench {
             tree_scroll: Default::default(),
             gallery: gallery::Gallery::new(window, cx),
             search: search::Search::new(window, cx),
+            found: search::list::List::new(cx),
             query,
             completion: Default::default(),
             inline: Default::default(),
@@ -3059,25 +3128,10 @@ impl Workbench {
                     self.message("info", "The extension host is not running.", cx);
                 }
             }
-            "search" => self.show_side(Sidebar::Search, window, cx),
             id if search_editor::handles(id) => self.search_editor_command(id, window, cx),
-            "search.toggleExcludes" => {
-                self.search.filters = true;
-                self.search.ignore_excludes = !self.search.ignore_excludes;
-                self.run_search(cx);
-                if !self.side_visible(Sidebar::Search) {
-                    self.show_side(Sidebar::Search, window, cx);
-                }
-            }
-            replacement::REVIEW => {
-                self.review_replacements(replacement::Scope::Results, window, cx)
-            }
+            id if find_view::handles(id) => self.search_command(id, window, cx),
+            replacement::REVIEW => self.review_replacements(window, cx),
             replacement::CANCEL => self.cancel_sidebar_search(cx),
-            "search.replace" => {
-                self.search.replacing = true;
-                self.run_search(cx);
-                self.show_side(Sidebar::Search, window, cx);
-            }
             id if source_control::merge::handles(id) => self.merge_command(id, window, cx),
             id if id.starts_with("git.") => self.git_command(id, window, cx),
             "scm" => self.show_side(Sidebar::Git, window, cx),

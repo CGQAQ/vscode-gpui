@@ -41,7 +41,7 @@ pub(super) fn parse(text: &str) -> Result<(Query, Vec<Row>)> {
                         "CaseSensitive" => query.case = true,
                         "RegExp" => query.regex = true,
                         "WordMatch" => query.word = true,
-                        "OpenEditors" => options.only_open = true,
+                        "OpenEditors" => query.only_open = true,
                         "IgnoreExcludeSettings" => query.ignore_excludes = true,
                         _ => bail!("Unsupported search flag {flag}"),
                     }
@@ -109,7 +109,7 @@ pub(super) fn serialize(
         (query.case, "CaseSensitive"),
         (query.word, "WordMatch"),
         (query.regex, "RegExp"),
-        (options.only_open, "OpenEditors"),
+        (query.only_open, "OpenEditors"),
         (query.ignore_excludes, "IgnoreExcludeSettings"),
     ]
     .into_iter()
@@ -203,7 +203,7 @@ mod tests {
         assert_eq!(query.include, "*.{txt,md}");
         assert_eq!(query.exclude, "./private/**");
         let options = query.editor.as_ref().unwrap();
-        assert!(options.only_open && query.ignore_excludes);
+        assert!(query.only_open && query.ignore_excludes);
         assert_eq!(options.context, 3);
         assert_eq!(
             rows,
@@ -318,7 +318,7 @@ mod tests {
             false,
         )?;
         assert!(text.contains("api • same.txt:\n  1: item\n\nweb • same.txt:\n  1: item open\n"));
-        query.editor.as_mut().unwrap().only_open = true;
+        query.only_open = true;
         let open = run(&query)?;
         assert_eq!(open.files, 1);
         assert_eq!(open.hits[0].path, b.join("same.txt"));

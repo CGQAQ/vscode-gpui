@@ -41,7 +41,7 @@ impl Workbench {
                     ),
             );
         }
-        let filtered = options.only_open
+        let filtered = state.only_open
             || state.ignore_excludes
             || !state.include.read(cx).value().is_empty()
             || !state.exclude.read(cx).value().is_empty();
@@ -103,7 +103,7 @@ impl Workbench {
             };
             let mut flags = row().gap(px(5.)).text_size(px(12.));
             for (id, label, on) in [
-                (editor::ONLY_OPEN, "Open Editors Only", options.only_open),
+                (editor::ONLY_OPEN, "Open Editors Only", state.only_open),
                 (
                     editor::IGNORE,
                     "Include Excluded Files",

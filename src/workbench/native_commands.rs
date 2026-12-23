@@ -35,16 +35,8 @@ impl Workbench {
                 return true;
             }
             "workbench.action.openSettings" | "workbench.action.openSettings2" => {
-                self.show_preferences(w, cx);
                 let query = arg.as_str().or_else(|| arg["query"].as_str());
-                if let Some(query) = query
-                    && let Some(Tab::Settings(page)) = self.tabs.get(self.active)
-                {
-                    let query = query.to_owned();
-                    page.filter
-                        .clone()
-                        .update(cx, |input, cx| input.set_value(query, w, cx));
-                }
+                self.show_settings(query, w, cx);
                 return true;
             }
             id if file_commands::handles(id) => {
@@ -68,6 +60,24 @@ impl Workbench {
         true
     }
 
+    /// Open the settings that match a text.
+    pub(super) fn show_settings(
+        &mut self,
+        query: Option<&str>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.show_preferences(w, cx);
+        if let Some(query) = query
+            && let Some(Tab::Settings(page)) = self.tabs.get(self.active)
+        {
+            let query = query.to_owned();
+            page.filter
+                .clone()
+                .update(cx, |input, cx| input.set_value(query, w, cx));
+        }
+    }
+
     /// Extensions fill in the search fields. Fields they leave out stay as
     /// the user had them, except the search text itself.
     fn find_in_files(&mut self, arg: &Value, w: &mut Window, cx: &mut Context<Self>) {
@@ -87,6 +97,8 @@ impl Workbench {
             ("isRegex", &mut search.regex),
             ("isCaseSensitive", &mut search.case),
             ("matchWholeWord", &mut search.word),
+            ("preserveCase", &mut search.preserve_case),
+            ("onlyOpenEditors", &mut search.only_open),
             ("showIncludesExcludes", &mut search.filters),
         ] {
             if let Some(value) = arg[key].as_bool() {

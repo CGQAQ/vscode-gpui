@@ -144,10 +144,12 @@ export const probes = [
     'Verified undo and redo of new, renamed, moved, copied and deleted files, large files, and finding files by name with marks, filters and keys.'],
   ['explorer', 'EXPLORER_VIEWS', 'smoke/explorer_views.rs',
     'Verified Open Editors, the Outline with problems, orders, find, cursor and text changes, section sizes, extension menus and remembered views.'],
+  ['explorer', 'SEARCH_VIEW', 'smoke/search_view.rs',
+    'Verified Search results as a list and a tree, their keys, menus, copies, replacements, filters, changed files, history and settings.'],
   ['explorer', 'EXCLUDES', 'smoke/excludes.rs',
     'Verified per-root Explorer and search exclusions, manual filters, Search Editor handoff, live settings and Quick Open refresh.'],
   ['explorer', 'REPLACEMENT', 'smoke/replacement.rs',
-    'Verified search cancellation, read-only replace preview, stale batch rejection, file and match toggles, and selected unsaved replacements.'],
+    'Verified search cancellation, read-only replace preview, stale batch rejection, file and match toggles, selected replacements that are saved, and many closed files.'],
   // git
   ['git', 'BLAME', 'smoke.rs',
     'Verified Git blame at a Unicode line end, edits, undo and clicking through a rename to the original commit.'],

@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.350.0
+
+See search results as a tree of folders, and open, copy, remove or replace whole files and folders from the keyboard. Choose several rows at once, search only one folder or file type, and step through earlier searches with the arrow keys. The [Search guide](docs/search.md) lists the keys.
+
+Replacing in files now saves them, as in VS Code. Files without a tab stay closed, and [Local History](docs/search.md#take-a-replacement-back) keeps their earlier text. A replacement is no longer limited to 100 files.
+
+Matches are marked in open editors while Search is visible. Open a match with a replacement typed in to compare the file with its new text.
+
+Set how files are sorted, when a capital letter matters, how many matches to show and whether a search starts while you type. The guide lists [all settings](docs/search.md#settings).
+
 ## 0.349.0
 
 Take back the last changes to files with Ctrl+Z in Explorer. This works for files and folders you created, renamed, moved, copied or deleted, even permanently. Ctrl+Y does them again. The [Explorer guide](docs/explorer.md#undo-changes-to-files) explains the limits.

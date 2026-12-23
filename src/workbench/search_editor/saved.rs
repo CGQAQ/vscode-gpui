@@ -12,7 +12,7 @@ impl Editor {
         page.rows = rows;
         page.saved = Some(disk);
         page.snapshot = true;
-        page.search.filters |= page.options().only_open;
+        page.search.filters |= page.search.only_open;
         Ok(page)
     }
 

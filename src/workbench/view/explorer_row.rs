@@ -208,7 +208,7 @@ impl Workbench {
                 self.joined_folders(entry, cx)
             })
             .when(entry.is_dir, |s| s.children(self.found_badge(&path, cx)))
-            .map(|s| self.decorate_file_row(s, &path, false, cx))
+            .map(|s| self.decorate_file_row(s, &path, "explorer", cx))
             .when_some(status, |s, text| {
                 s.child(label(text.to_string()).text_color(rgb(color)))
             })

@@ -282,6 +282,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = explorer_views::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_SEARCH_VIEW_PROBE").is_some() {
+        let launch = search_view::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_EXPLORER_UNDO_PROBE").is_some() {
         let launch = explorer_undo::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1297,6 +1301,8 @@ mod saved_search_probe;
 mod saving_probe;
 #[path = "smoke/search_editor.rs"]
 mod search_editor_probe;
+#[path = "smoke/search_view.rs"]
+mod search_view;
 #[path = "smoke/sticky.rs"]
 mod sticky_probe;
 #[path = "smoke/tabs.rs"]
@@ -1759,6 +1765,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_EXPLORER_VIEWS_PROBE").is_some() {
         explorer_views::exercise(&view, cx, &root, draw, key, modified_click, drag).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_SEARCH_VIEW_PROBE").is_some() {
+        search_view::exercise(&view, cx, draw, key, modified_click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_EXPLORER_UNDO_PROBE").is_some() {
@@ -2379,27 +2389,24 @@ async fn exercise(
                     doc.text.as_ref() == text && doc.format().id() == id && doc.crlf && doc.dirty()
                 })
         };
-        wait_for!(|app: &Workbench, _: &App| dirty(app, &money, "windows1252", "€ thé\n"));
-        assert_eq!(fs::read(&money).unwrap(), b"\x80 caf\xe9\r\n");
+        // Replacing saves the file as it was encoded, without a tab for it.
+        wait_for!(|app: &Workbench, _: &App| !app.search.applying && app.search.matches.is_empty());
+        assert_eq!(fs::read(&money).unwrap(), b"\x80 th\xe9\r\n");
+        assert!(view.read_with(cx, |app, _| app.index(&money).is_none()));
         command(
             cx,
             json!({"pattern":"東京", "include":"**/japan.js", "end":2, "replacement":"日本"}),
         );
         wait_for!(|app: &Workbench, _: &App| dirty(app, &japan, "shiftjis", "日本 x\n"));
         assert_eq!(fs::read(&japan).unwrap(), b"\x93\x8c\x8b\x9e x\r\n");
-        for (path, bytes) in [
-            (&money, &b"\x80 th\xe9\r\n"[..]),
-            (&japan, &b"\x93\xfa\x96\x7b x\r\n"[..]),
-        ] {
-            view.downgrade()
-                .update_in(cx, |app, w, cx| {
-                    app.activate(app.index(path).unwrap(), w, cx);
-                })
-                .unwrap();
-            key(cx, "cmd-s");
-            wait_for!(|app: &Workbench, _: &App| !app.tabs[app.active].dirty());
-            assert_eq!(fs::read(path).unwrap(), bytes);
-        }
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.activate(app.index(&japan).unwrap(), w, cx);
+            })
+            .unwrap();
+        key(cx, "cmd-s");
+        wait_for!(|app: &Workbench, _: &App| !app.tabs[app.active].dirty());
+        assert_eq!(fs::read(&japan).unwrap(), b"\x93\xfa\x96\x7b x\r\n");
         println!(
             "Verified encoded diffs, native replacement and extension search and edits with byte-exact saves."
         );
@@ -11328,6 +11335,9 @@ async fn exercise(
     draw(cx, "search");
     let search_path = root.join("replace-demo.txt");
     fs::write(&search_path, "value_4 value_7\n").unwrap();
+    view.downgrade()
+        .update_in(cx, |app, w, cx| app.open_file(&search_path, None, w, cx))
+        .unwrap();
     key(cx, "cmd-shift-h");
     wait_for!(|a: &Workbench, _: &App| a.search.replacing);
     view.downgrade()
@@ -11357,22 +11367,23 @@ async fn exercise(
     wait_for!(
         |a: &Workbench, _: &App| a.index(&search_path).is_some_and(|ix| a.tabs[ix]
             .doc()
-            .is_some_and(|doc| doc.dirty() && doc.text.as_ref() == "item_4 item_7\n"))
+            .is_some_and(|doc| !doc.dirty() && doc.text.as_ref() == "item_4 item_7\n"))
     );
-    assert_eq!(
-        fs::read_to_string(&search_path).unwrap(),
-        "value_4 value_7\n"
-    );
+    assert_eq!(fs::read_to_string(&search_path).unwrap(), "item_4 item_7\n");
     view.downgrade()
         .update_in(cx, |app, w, cx| {
             app.activate(app.index(&search_path).unwrap(), w, cx);
         })
         .unwrap();
     key(cx, "cmd-z");
+    wait_for!(|a: &Workbench, _: &App| a.tabs[a.active]
+        .doc()
+        .is_some_and(|doc| doc.dirty() && doc.text.as_ref() == "value_4 value_7\n"));
+    key(cx, "cmd-s");
     wait_for!(|a: &Workbench, _: &App| !a.tabs[a.active].dirty());
     key(cx, "cmd-w");
     wait_for!(|a: &Workbench, _: &App| a.index(&search_path).is_none());
-    println!("Verified workspace capture previews, replacement in a dirty tab and undo.");
+    println!("Verified workspace capture previews, replacement in a saved tab and undo.");
     key(cx, "cmd-p");
     wait_for!(|a: &Workbench, _: &App| !a.choices.is_empty());
     key(cx, "escape");

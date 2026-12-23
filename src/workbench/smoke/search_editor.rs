@@ -44,7 +44,6 @@ pub(super) async fn exercise(
     };
     let file = root.join("notes.txt");
     let other = root.with_file_name("second");
-    let original = fs::read(&file).unwrap();
     view.downgrade()
         .update_in(cx, |app, w, cx| app.focus_editor(w, cx))
         .unwrap();
@@ -223,10 +222,10 @@ pub(super) async fn exercise(
         app.search.matches.is_empty() && !app.search.searching &&
         app.tabs.iter().filter(|tab| matches!(tab, Tab::Search(page) if page.rows.is_empty() && !page.search.searching)).count() == 2
     });
-    assert_eq!(fs::read(&file).unwrap(), original);
+    assert_eq!(fs::read_to_string(&file).unwrap(), "do not apply");
     view.read_with(cx, |app, _| {
         let doc = app.tabs[app.index(&file).unwrap()].doc().unwrap();
-        assert!(doc.dirty());
+        assert!(!doc.dirty());
         assert_eq!(doc.text.as_ref(), "do not apply");
     });
     println!(

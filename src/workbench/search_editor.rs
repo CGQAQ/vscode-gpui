@@ -206,7 +206,7 @@ impl Editor {
             CONTEXT if old == 0 => self.prior_context.max(1),
             CONTEXT => 0,
             ONLY_OPEN => {
-                options.only_open ^= true;
+                self.search.only_open ^= true;
                 old
             }
             IGNORE => {
@@ -256,11 +256,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         if cmd == OPEN
-            && let Some(ix) = self
-                .groups
-                .editor_order(editor_switch::Order::Recent)
-                .into_iter()
-                .find(|&ix| matches!(self.tabs[ix], Tab::Search(_)))
+            && let Some(ix) = self.recent_search_editor()
         {
             self.activate(ix, w, cx);
             if let Tab::Search(page) = &mut self.tabs[ix] {
@@ -351,6 +347,7 @@ impl Workbench {
     pub(super) fn search_editor_changed(
         &mut self,
         id: u64,
+        typed: bool,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -362,10 +359,14 @@ impl Workbench {
             page.title = label;
             self.title(w);
         }
-        self.rerun_search_editor(id, cx);
+        self.restart_search_editor(id, typed, cx);
     }
 
     fn rerun_search_editor(&mut self, id: u64, cx: &mut Context<Self>) {
+        self.restart_search_editor(id, false, cx);
+    }
+
+    fn restart_search_editor(&mut self, id: u64, typed: bool, cx: &mut Context<Self>) {
         let Some(page) = self.search_editor_mut(id) else {
             return;
         };
@@ -384,7 +385,10 @@ impl Workbench {
             }
             self.sync_tabs();
         }
-        self.run_query(id, cx);
+        if let Some(page) = self.search_editor_mut(id) {
+            let query = page.search.settings(cx);
+            self.start_query(id, query, typed, cx);
+        }
     }
 
     pub(super) fn refresh_search_editors(&mut self, cx: &mut Context<Self>) {
@@ -399,6 +403,27 @@ impl Workbench {
         for id in editors {
             self.rerun_search_editor(id, cx);
         }
+    }
+
+    pub(super) fn recent_search_editor(&self) -> Option<usize> {
+        let order = self.groups.editor_order(editor_switch::Order::Recent);
+        (order.into_iter()).find(|&ix| matches!(self.tabs[ix], Tab::Search(_)))
+    }
+
+    /// Go to the next match if a Search Editor is in front.
+    pub(super) fn step_search_editor(
+        &mut self,
+        back: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(Tab::Search(page)) = self.tabs.get_mut(self.active) else {
+            return false;
+        };
+        if let Some(row) = next_row(&page.rows, page.selected, back, true) {
+            page.select(row, w, cx);
+        }
+        true
     }
 
     pub(super) fn search_editor_key(

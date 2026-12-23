@@ -215,7 +215,7 @@ impl Workbench {
                             .children(folder),
                     )
                     .when_some(tab.decoration_path(), |s, path| {
-                        self.decorate_file_row(s, path, false, cx)
+                        self.decorate_file_row(s, path, "explorer", cx)
                     })
                     .when_some(tip, |s, tip| {
                         s.tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))

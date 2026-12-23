@@ -22,6 +22,7 @@ impl Entry {
         let action = match self.event {
             Event::BeforeSave => "Before save",
             Event::Saved => "Saved",
+            Event::Replaced => "Search and Replace",
             Event::Deleted => "Before deletion",
             Event::BeforeRestore => "Before restore",
         };
@@ -157,7 +158,11 @@ impl Workbench {
         {
             versions.push((Event::BeforeSave, old.original.as_ref()));
         }
-        versions.push((Event::Saved, new.original.as_ref()));
+        let event = match self.saves.replaced {
+            true => Event::Replaced,
+            false => Event::Saved,
+        };
+        versions.push((event, new.original.as_ref()));
         store.record(path, &versions)
     }
 

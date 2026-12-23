@@ -1,0 +1,77 @@
+# Search in files
+
+Shortcuts are for Windows unless noted. On macOS use **⌘** for **Ctrl**. The settings below are also in Settings. Search for **Search** there.
+
+Press **Ctrl+Shift+F** to find or **Ctrl+Shift+H** to replace. The search uses the selected text and starts while you type. It covers all folders of the workspace and unsaved text in open editors. In regular expressions, use `\n` for a line break and `$1` or `${name}` for a captured group.
+
+The **…** button under the fields shows two more, for files to include and exclude. Separate patterns with commas, for example `**/*.{ts,tsx}, *.js`. The button in the first one limits the search to open editors. The button in the second one turns [excluded and ignored files](../README.md#exclude-files-from-explorer-and-search) off and on.
+
+| Key in a field | Action |
+| --- | --- |
+| ↑ and ↓ | Go through earlier texts |
+| Ctrl+↓ and Ctrl+↑ | Go to the next field or the results, or back |
+| Alt+C, Alt+W, Alt+R | Match case, whole words or a regular expression |
+| Alt+P | Keep the case of the replaced text |
+| Ctrl+Shift+J | Show or hide the files to include and exclude |
+| Escape | Stop the search |
+
+On macOS hold **⌘⌥** instead of **Alt** for the letter keys.
+
+## Read the results
+
+Results start as a list of files. Choose **View as Tree** in the header to group them by folder. A window remembers the choice. `search.defaultViewMode` decides how a new workspace starts.
+
+A click on a match opens its file in a preview tab and marks all matches in it, also in the overview ruler and the minimap. A double-click keeps the tab open. Hold **Ctrl** to open it to the side.
+
+| Key in the results | Action |
+| --- | --- |
+| ↑ ↓ ← → | Move, close and open rows |
+| Enter | Open the match |
+| F4 and Shift+F4 | Go to the next or previous match from anywhere |
+| Delete | Remove a match, file or folder from the results |
+| Ctrl+Shift+1 | Replace a match, file or folder |
+| Ctrl+C | Copy a match, or a file with its matches |
+| Shift+Alt+C | Copy the path |
+| Ctrl+Shift+L | Open the chosen matches with a cursor at each one |
+| Shift+Alt+F | Search only in this folder |
+| Alt+Enter | Show the results in a [Search Editor](../README.md#open-a-search-editor) |
+
+Hold **Shift** or **Ctrl** while you click to choose several rows. Right-click a row for more, such as leaving out a folder or searching only one type of file.
+
+Results follow your edits. Text that you type in an open editor is searched again right away. Refresh the search after another program changed files.
+
+## Replace
+
+Open a match while the replacement field is visible to compare the file with its new text. Replace a match, a file or a folder with the button in its row. **Ctrl+Alt+Enter** replaces everything after a question.
+
+Files are saved when their matches are replaced. Files without a tab stay closed. Extensions and [format on save](saving.md#format-on-save) take part as in any other save. If a file cannot be saved, it stays open with its changes. Unsaved text that was in a file before is saved with it.
+
+To check a large change first, run **Search: Review Replacements…**. It lists every match with a checkbox. Use **Space** to turn a row off, **Alt+F5** to go to the next change and **Ctrl+Enter** to apply the rest.
+
+### Take a replacement back
+
+Press **Ctrl+Z** in each open file, then save it. In a trusted workspace, [Local History](../README.md#restore-local-file-history) keeps the text from before under **Search and Replace**, also for files without a tab. One undo for all files at once does not exist yet.
+
+If a file changes on disk before the replacement starts, nothing is replaced. If it happens later, the message says how many files are done. One replacement can cover 64 MiB of text.
+
+## Settings
+
+| Setting | Effect |
+| --- | --- |
+| `search.mode` | Open the Search view, a new Search Editor or the last one |
+| `search.searchOnType` | Set to `false` to start a search only with Enter |
+| `search.searchOnTypeDebouncePeriod` | Wait this many milliseconds after the last character |
+| `search.smartCase` | Match the case only when the text has a capital letter |
+| `search.maxResults` | Show up to this many matches, or all with `null` |
+| `search.sortOrder` | Sort files by path, name, type, last change or number of matches |
+| `search.collapseResults` | Start with closed files, or only those with more than ten matches |
+| `search.showLineNumbers` | Show the line of each match |
+| `search.useReplacePreview` | Set to `false` to replace and open matches without a comparison |
+| `search.actionsPosition` | Place the buttons of a row behind its text in a wide view |
+| `search.decorations.colors`, `search.decorations.badges` | Show the Git status of files in the results |
+| `search.seedWithNearestWord` | Search for the word at the cursor when nothing is selected |
+| `search.seedOnFocus` | Use the selected text whenever the view opens |
+| `search.ripgrep.maxThreads` | Limit the threads that read files. Zero chooses a number |
+| `search.globalFindClipboard` | Share the text with other apps on macOS |
+
+Searching with Copilot is not part of this editor.

@@ -102,12 +102,19 @@ fn bytes(
 }
 
 // Keep disjoint intervals rather than expanding a large selection to one object per line.
-struct Bands {
+pub(super) struct Bands {
     rows: Vec<Range<usize>>,
     color: Hsla,
 }
 
 impl Bands {
+    pub(super) fn lines(rows: Range<usize>, color: Hsla) -> Self {
+        Self {
+            rows: vec![rows],
+            color,
+        }
+    }
+
     fn new(text: &Rope, ranges: &[Range<usize>], color: Hsla) -> Self {
         let mut rows: Vec<_> = ranges
             .iter()

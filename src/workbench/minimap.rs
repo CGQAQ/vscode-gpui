@@ -101,6 +101,7 @@ struct Pane {
     dragging: bool,
     changes: Vec<(Range<usize>, u32)>,
     issues: Vec<(Range<usize>, u32)>,
+    found: Vec<(Range<usize>, u32)>,
 }
 
 impl Workbench {
@@ -163,6 +164,9 @@ impl Workbench {
                 issues.push((p.line..p.end_line.max(p.line).saturating_add(1), color));
             }
         }
+        let color = theme::ink(cx, "minimap.findMatchHighlight", 0xd1861665, 0xd1861665);
+        let found = self.found.marks.lines(editor.entity_id());
+        let found = found.iter().map(|lines| (lines.clone(), color)).collect();
         let pane = Pane {
             owner: cx.weak_entity(),
             editor: editor.clone(),
@@ -171,6 +175,7 @@ impl Workbench {
             version,
             changes,
             issues,
+            found,
             dragging: matches!(self.resizing,Some(Resize::Minimap(d)) if d.editor==editor.entity_id()),
         };
         // The editor always lays out before the map, even on the left.
@@ -320,7 +325,12 @@ impl Pane {
                 map.display_row_count()
             }
         };
-        for (ranges, git) in [(&self.changes, true), (&self.issues, false)] {
+        let all = [
+            (&self.changes, true),
+            (&self.found, false),
+            (&self.issues, false),
+        ];
+        for (ranges, git) in all {
             for (range, color) in ranges {
                 if range.start >= text.lines_len() {
                     continue;
