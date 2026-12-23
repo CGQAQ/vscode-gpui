@@ -8,11 +8,17 @@ static OPENED: Mutex<Vec<(String, Point<Pixels>)>> = Mutex::new(Vec::new());
 
 /// Whether a menu must not open, because this check asks for it.
 pub(in crate::workbench) fn keeps(about: &str, at: Point<Pixels>) -> bool {
-    let active = std::env::var_os("CODE_GPUI_MENU_KEY_PROBE").is_some();
+    let probes = ["CODE_GPUI_MENU_KEY_PROBE", "CODE_GPUI_VIEW_KEYS_PROBE"];
+    let active = probes.iter().any(|name| std::env::var_os(name).is_some());
     if active {
         OPENED.lock().unwrap().push((about.to_owned(), at));
     }
     active
+}
+
+/// The menus since this was asked the last time.
+pub(super) fn opened() -> Vec<(String, Point<Pixels>)> {
+    std::mem::take(&mut *OPENED.lock().unwrap())
 }
 
 pub(super) fn launch(root: &Path) -> Launch {
@@ -119,7 +125,7 @@ pub(super) async fn exercise(
                 }
                 rest(cx, 20).await;
             }
-            let mut opened = std::mem::take(&mut *OPENED.lock().unwrap());
+            let mut opened = opened();
             assert_eq!(opened.len(), 1, "{opened:?}");
             opened.pop().unwrap()
         }};

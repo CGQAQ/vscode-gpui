@@ -21,7 +21,8 @@ impl Workbench {
         side: Side,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let reached = self.bar_place(side).as_ref() == Some(&id);
+        let reached = self.parts.links.bar == Some(side);
+        let reached = reached && self.bar_place(side).as_ref() == Some(&id);
         let item = self
             .carried_item(item, &id, side, cx)
             .when(reached, |s| s.child(self.parts.links.mark()));

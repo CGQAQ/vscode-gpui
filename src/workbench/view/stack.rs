@@ -344,7 +344,7 @@ impl Workbench {
         if menu_key::opens(&event.keystroke) {
             cx.stop_propagation();
             let menu = self.stack_menu(&stack, Some(view));
-            return menu.show(self.menu_point(w), w, cx);
+            return self.open_menu(view, menu, w, cx);
         }
         if event.keystroke.modifiers.modified() {
             return;

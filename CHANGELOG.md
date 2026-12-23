@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.462.0
+
+With several bars that had the keyboard before, **Shift+F10** or the menu key could open a menu at the wrong one. Now only the bar with the keyboard counts.
+
 ## 0.461.0
 
 **Format Notebook** (Shift+Alt+F, on Linux Ctrl+Shift+I) formats all code cells with the formatters of extensions, in one step to undo. In the text of a cell the same keys are **Format Cell**.

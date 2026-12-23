@@ -1,6 +1,7 @@
-//! Buttons and links that Tab reaches, and where menus open without a mouse.
+//! Buttons and links that Tab reaches, and where their menus open.
 use super::*;
 use gpui::{Div, Pixels, Point, ScrollHandle, Stateful};
+use gpui_kit::component::native_menu::NativeMenu;
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
@@ -15,6 +16,8 @@ pub(in crate::workbench) struct Links {
     /// The one that just got the keyboard. It may be out of sight.
     reached: Option<SharedString>,
     scrolls: RefCell<HashMap<String, ScrollHandle>>,
+    /// The bar with the keyboard. The others still know what was chosen there.
+    pub bar: Option<Side>,
     /// The lower left corner of what has the keyboard. Menus open there.
     corner: Rc<Cell<Point<Pixels>>>,
     lost: Option<gpui::Subscription>,
@@ -103,12 +106,23 @@ impl Workbench {
         self.parts.links.at.is_some() && all.get(id) == self.parts.links.at.as_ref()
     }
 
-    /// Where a menu opens: at the pointer, or at what has the keyboard.
-    pub(in crate::workbench) fn menu_point(&self, w: &Window) -> Point<Pixels> {
-        match w.last_input_was_keyboard() {
+    /// Open a menu at the pointer, or below what has the keyboard.
+    pub(in crate::workbench) fn open_menu(
+        &self,
+        _about: &str,
+        menu: NativeMenu,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let at = match w.last_input_was_keyboard() {
             true => self.parts.links.corner.get(),
             false => w.mouse_position(),
+        };
+        #[cfg(feature = "smoke")]
+        if smoke::keeps_menu(_about, at) {
+            return;
         }
+        menu.show(at, w, cx);
     }
 }
 

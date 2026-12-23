@@ -145,7 +145,8 @@ impl Workbench {
 
     pub(super) fn strip_button(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let glyph = self.product_icons.get("ellipsis", icons::ELLIPSIS);
-        let marked = self.parts.tabs.at.as_deref() == Some(BUTTON);
+        let marked = self.parts.links.bar == Some(Side::Panel)
+            && self.parts.tabs.at.as_deref() == Some(BUTTON);
         tool_button(BUTTON, "Additional Views", cx)
             .child(icon(glyph, 16., theme::palette(cx).text))
             .when(marked, |s| s.relative().child(self.parts.links.mark()))

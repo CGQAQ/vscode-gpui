@@ -39,22 +39,23 @@ impl Workbench {
         for (label, id, side) in Position::MENU {
             menu = menu.menu_with_check(label, side == active, Box::new(Cmd(id)));
         }
-        menu.menu(
-            "Reset Panel Position and Size",
-            Box::new(Cmd(panel_position::RESET)),
-        )
-        .separator()
-        .submenu(
-            "Align Panel",
-            self.checked_menu(Alignment::MENU.map(|(label, id, _)| (label, id))),
-        )
-        .separator()
-        .menu(
-            labels_title(self.panel_labels()),
-            Box::new(Cmd(arrangement::TOGGLE_PANEL_LABELS)),
-        )
-        .menu("Hide Panel", Box::new(Cmd("panel")))
-        .show(self.menu_point(w), w, cx);
+        menu = menu
+            .menu(
+                "Reset Panel Position and Size",
+                Box::new(Cmd(panel_position::RESET)),
+            )
+            .separator()
+            .submenu(
+                "Align Panel",
+                self.checked_menu(Alignment::MENU.map(|(label, id, _)| (label, id))),
+            )
+            .separator()
+            .menu(
+                labels_title(self.panel_labels()),
+                Box::new(Cmd(arrangement::TOGGLE_PANEL_LABELS)),
+            )
+            .menu("Hide Panel", Box::new(Cmd("panel")));
+        self.open_menu(place.unwrap_or("bar"), menu, w, cx);
     }
 
     /// The menu of a panel without room for names.
@@ -64,7 +65,7 @@ impl Workbench {
             let name = self.panel_tab_name(&tab);
             menu.menu_with_check(name, tab == shown, Box::new(Activate(tab)))
         });
-        menu.show(self.menu_point(w), w, cx);
+        self.open_menu("tabs", menu, w, cx);
     }
 
     pub(in crate::workbench) fn panel_containers(&self) -> Vec<PanelTab> {
@@ -222,7 +223,7 @@ impl Workbench {
                 title.push_str(&format!("  {count}"));
             }
             let place = self.shown_place(Side::Panel).unwrap_or_default();
-            let marked = self.bar_place(Side::Panel).is_some();
+            let marked = self.parts.links.bar == Some(Side::Panel);
             let choose = run(|app, w, cx| app.choose_panel_tab(w, cx));
             return tabs.child(
                 items.known(
@@ -311,7 +312,7 @@ impl Workbench {
             labels = labels.child(self.bar_item(item, place, Side::Panel, cx));
         }
         if !rest.is_empty() {
-            let more = run(|app, w, cx| app.strip_menu().show(app.menu_point(w), w, cx));
+            let more = run(|app, w, cx| app.open_menu(strip::BUTTON, app.strip_menu(), w, cx));
             labels = labels.child(items.known(strip::BUTTON, self.strip_button(cx), more));
         }
         tabs.child(labels)

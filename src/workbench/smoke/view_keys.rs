@@ -72,6 +72,15 @@ pub(super) async fn exercise(
             })
             .unwrap()
     };
+    // One menu, below what it is about.
+    let menu = |cx: &mut AsyncApp, name: &'static str, about: &str| {
+        press(cx, name);
+        let [(id, at)] = &menu_key_probe::opened()[..] else {
+            panic!("{name} opens one menu for {about}");
+        };
+        assert_eq!(id, about);
+        (f32::from(at.x), f32::from(at.y))
+    };
     let rows = |app: &Workbench, id: &str| app.visible_tree(id).map(|tree| tree.rows.len());
 
     // Shift+Tab goes from a view to the names of the panel.
@@ -91,10 +100,13 @@ pub(super) async fn exercise(
         Some("workbench.panel.repl")
     );
     draw(cx, "view-keys-tabs");
+    let (console, top) = menu(cx, "shift-f10", "workbench.panel.repl");
     press(cx, "home");
     // The name stays at the first and the last one.
     press(cx, "left");
     assert_eq!(place(cx, Side::Panel).as_deref(), Some(PROBLEMS));
+    let (first, same) = menu(cx, "menu", PROBLEMS);
+    assert!(first + 100. < console && same == top, "{first} {console}");
     press(cx, "enter");
     view.read_with(cx, |app, _| {
         assert_eq!(app.shown_panel_tab(), PanelTab::Own(Bottom::Problems));
@@ -114,17 +126,14 @@ pub(super) async fn exercise(
     draw(cx, "");
     press(cx, "end");
     draw(cx, "view-keys-more");
-    view.downgrade()
-        .update_in(cx, |app, w, _| {
-            let at = app.bar_at(Side::Panel).at.as_deref();
-            assert_eq!(at, Some("panel-more-tabs"));
-            assert!(!app.strip_tabs()[1].is_empty() && app.bar_place(Side::Panel).is_none());
-            let menu = app.menu_point(w);
-            let size = w.viewport_size();
-            assert!(menu.x > size.width * 0.4 && menu.y > size.height * 0.5);
-            app.sidebar_width = width;
-        })
-        .unwrap();
+    view.read_with(cx, |app, _| {
+        let at = app.bar_at(Side::Panel).at.as_deref();
+        assert_eq!(at, Some("panel-more-tabs"));
+        assert!(!app.strip_tabs()[1].is_empty() && app.bar_place(Side::Panel).is_none());
+    });
+    let (more, same) = menu(cx, "enter", "panel-more-tabs");
+    assert!(more > console && same == top, "{more} {console}");
+    view.update(cx, |app, _| app.sidebar_width = width);
     draw(cx, "");
 
     // Tab goes through the views that stand side by side, and to a button.
@@ -135,6 +144,8 @@ pub(super) async fn exercise(
     assert!(within(cx, "wide.left"));
     press(cx, "tab");
     assert_eq!(head(cx).as_deref(), Some("wide.right"));
+    let (_, below) = menu(cx, "shift-f10", "wide.right");
+    assert!(below > top);
     press(cx, "tab");
     assert!(within(cx, "wide.right") && !reached(cx, FILL));
     press(cx, "tab");
@@ -199,9 +210,15 @@ pub(super) async fn exercise(
     draw(cx, "view-keys-secondary");
     assert_eq!(place(cx, Side::Secondary).as_deref(), Some(PROBLEMS));
     press(cx, "right");
+    let (_, above) = menu(cx, "shift-f10", OUTPUT);
+    assert!(above < top);
     press(cx, "enter");
     view.read_with(cx, |app, _| assert!(app.tab_open(Bottom::Output)));
     assert!(!bar(cx, Side::Secondary));
+    // An icon in the activity bar has its menu, too.
+    run(cx, "workbench.action.focusActivityBar");
+    let (_, icon) = menu(cx, "shift-f10", "workbench.view.explorer");
+    assert!(icon > above, "{icon} {above}");
     println!(
         "Verified the names of the panel and of the secondary side bar, headers, buttons and links of empty views with the keyboard."
     );

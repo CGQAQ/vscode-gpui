@@ -471,7 +471,7 @@ impl Workbench {
         if self.side_open(side) {
             menu = menu.menu(format!("Hide {name} Side Bar"), Box::new(hide));
         }
-        menu.show(self.menu_point(w), w, cx);
+        self.open_menu(place.unwrap_or("bar"), menu, w, cx);
     }
 
     pub(super) fn activities(&mut self, window: &Window, cx: &mut Context<Self>) -> Div {

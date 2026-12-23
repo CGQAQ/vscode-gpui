@@ -191,6 +191,8 @@ impl Workbench {
                 self.bar_mut(side).at = shown;
             }
         }
+        let mut sides = Side::ALL.into_iter();
+        self.parts.links.bar = sides.find(|side| self.bar_at(*side).focus.is_focused(w));
         // Names without room in the secondary side bar only scroll.
         let bar = &self.parts.others;
         if bar.focus.is_focused(w)
