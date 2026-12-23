@@ -3053,13 +3053,25 @@ const SETTINGS: &[Setting] = &[
     Setting {
         key: "editor.colorDecorators",
         title: "Editor · Color Decorators",
-        help: "Preview color literals in the text editor.",
+        help: "Show a box with the color before each color in the text.",
         values: &["true", "false"],
+    },
+    Setting {
+        key: "editor.colorDecoratorsActivatedOn",
+        title: "Editor · Color Decorators: Activated On",
+        help: "What opens the color picker: resting the mouse on a color, a click on its box, or both.",
+        values: &["clickAndHover", "hover", "click"],
+    },
+    Setting {
+        key: "editor.colorDecoratorsLimit",
+        title: "Editor · Color Decorators: Limit",
+        help: "How many colors of a file have a box.",
+        values: &["500", "100", "1000", "5000"],
     },
     Setting {
         key: "editor.defaultColorDecorators",
         title: "Editor · Default Color Decorators",
-        help: "Put colors like #ff6633 behind their text in every language. Auto leaves this to extensions that do it themselves.",
+        help: "Find colors as in CSS in any file: if no extension knows its colors, always, or never.",
         values: &["auto", "always", "never"],
     },
 ];

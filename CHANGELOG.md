@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.440.0
+
+A box in front of a color in the text shows how it looks. It replaces the colored background behind the text.
+
+Rest the mouse on a color or click its box to pick another one. The picker changes shade, opacity and hue, goes through the ways to write a color, and goes back to the color from before. Each change is one Undo.
+
+**Show or Focus Standalone Color Picker** opens a picker at the cursor in any file. It replaces the color at the cursor, or writes a new one at every cursor.
+
+Colors as in CSS have a box in any file whose colors no extension knows.
+
+The settings `editor.colorDecoratorsActivatedOn`, `editor.colorDecoratorsLimit` and `editor.defaultColorDecorators` work and are in Settings.
+
+The new guide to [colors](docs/colors.md) shows how to pick and add colors.
+
 ## 0.439.0
 
 Right-click an image in a Markdown preview to copy or open it. On the front matter, the menu leads to the setting that shows or hides it.

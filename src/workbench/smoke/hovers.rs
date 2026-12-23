@@ -125,6 +125,7 @@ exports.activate = context => {
 pub(super) fn says(app: &Workbench) -> Vec<String> {
     let parts = app.hovers.card.iter().flat_map(|card| &card.parts);
     let text = parts.flat_map(|part| match &part.says {
+        Says::Color(_) => vec![],
         Says::Problem(problem) => vec![problem.message.clone()],
         Says::Texts { hover, .. } => hover.contents.iter().map(|t| t.value.clone()).collect(),
         Says::Loading => vec!["Loading...".to_owned()],

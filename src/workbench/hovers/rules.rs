@@ -11,6 +11,8 @@ const ABOVE: f32 = 30.;
 const BELOW: f32 = 24.;
 const BESIDE: f32 = 15.;
 pub const NARROWEST: f32 = 150.;
+/// The picker of a color has a least width.
+pub const WITH_COLOR: f32 = 302.;
 
 /// From a point to the nearest edge, or nothing inside.
 pub fn distance(at: (f32, f32), frame: Frame) -> f32 {

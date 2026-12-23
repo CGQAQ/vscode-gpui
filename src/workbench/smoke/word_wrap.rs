@@ -5,7 +5,6 @@ use gpui::AsyncApp;
 use gpui_kit::component::input::RopeExt;
 
 const WORDS: &str = "seven small words that fill a line ";
-const COLORS: &str = "plain #ff6633 text\nand rgb(0, 128, 0) too\n";
 
 fn long() -> String {
     let words = WORDS.repeat(12);
@@ -20,7 +19,6 @@ pub(super) fn launch(root: &Path) -> Launch {
     let base = root.with_file_name("pairs");
     fs::write(base.join("long.rs"), long()).unwrap();
     fs::write(base.join("long.txt"), long()).unwrap();
-    fs::write(base.join("colors.txt"), COLORS).unwrap();
     launch
 }
 
@@ -180,46 +178,7 @@ pub(super) async fn exercise(
     wait_for!(|app: &Workbench, _: &App| app.detached.window().is_none());
     settle(cx);
     assert!(!front_wraps(cx));
-
-    // Colors in plain text come without an extension for its language.
-    open(cx, "colors.txt");
-    wait_for!(|app: &Workbench, _: &App| shown(app, "colors.txt"));
-    let colors = front(cx);
-    let paints = |cx: &mut AsyncApp, id: &str| {
-        draw(cx, id);
-        let picture = image::open(format!("target/smoke/{id}.png")).unwrap();
-        let picture = picture.into_rgb8();
-        let scale = picture.width() as f32 / 1180.;
-        colors.read_with(cx, |state, _| {
-            ["#ff6633", "rgb(0, 128, 0)"].map(|color| {
-                let at = COLORS.find(color).unwrap();
-                let area = state.range_to_bounds(&(at..at + color.len())).unwrap();
-                let at = |x: gpui::Pixels| (f32::from(x) * scale).round() as u32;
-                picture.get_pixel(at(area.left()) + 1, at(area.top()) + 3).0
-            })
-        })
-    };
-    let expected = [[255, 102, 51], [0, 128, 0]];
-    for turn in 0..40 {
-        if paints(cx, "wrap-colors") == expected {
-            break;
-        }
-        assert!(turn < 39, "{:?}", paints(cx, "wrap-colors"));
-        cx.background_executor()
-            .timer(Duration::from_millis(50))
-            .await;
-    }
-    set(cx, "editor.defaultColorDecorators", json!("never"));
-    for turn in 0..60 {
-        if paints(cx, "wrap-no-colors") != expected {
-            break;
-        }
-        assert!(turn < 59);
-        cx.background_executor()
-            .timer(Duration::from_millis(50))
-            .await;
-    }
     println!(
-        "Verified wrapped lines with the setting, a language and a choice for one file in all its editors, their indentation and marks, and colors in plain text."
+        "Verified wrapped lines with the setting, a language and a choice for one file in all its editors, their indentation and marks."
     );
 }

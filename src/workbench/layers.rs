@@ -2,6 +2,7 @@
 //! provider calls for each editor independently, including split editors.
 mod semantic;
 use super::*;
+use crate::host::colors::Found;
 use gpui::{App, EntityId, WeakEntity};
 use gpui_kit::component::input::{DocumentColorProvider, InlayHintProvider, Rope, RopeExt};
 use lsp_types::{ColorInformation, InlayHint, Position};
@@ -27,7 +28,7 @@ pub(super) struct Layers {
     #[cfg(feature = "smoke")]
     pub(super) shown_inlays: HashMap<EntityId, Vec<InlayHint>>,
     pub(super) inlays: Queries<Vec<InlayHint>>,
-    pub(super) colors: Queries<Vec<ColorInformation>>,
+    pub(super) colors: Queries<Vec<Found>>,
     pub(super) tokens: Queries<(Vec<String>, Vec<u32>)>,
 }
 
@@ -152,32 +153,34 @@ impl Provider {
     }
 }
 
+// The editor would paint a color behind its text. The boxes before the colors
+// are our own, so it gets none and only tells when to ask.
 impl DocumentColorProvider for Provider {
     fn document_colors(
         &self,
-        text: &Rope,
+        _: &Rope,
         _: &mut Window,
         cx: &mut App,
     ) -> Task<anyhow::Result<Vec<ColorInformation>>> {
-        let Some(rx) = self.query(|l| &mut l.colors, None, cx) else {
+        let (owner, editor) = (self.owner.clone(), self.editor);
+        let version = owner.update(cx, |wb, _| {
+            let mut docs = wb.tabs.iter().filter_map(Tab::doc);
+            let doc = docs.find(|doc| doc.editor.entity_id() == editor)?;
+            (!wb.colors.knows(editor, doc.version)).then_some(doc.version)
+        });
+        let Ok(Some(version)) = version else {
             return Task::ready(Ok(vec![]));
         };
-        let text = text.clone();
-        cx.spawn(async move |_| {
-            let mut items = rx.recv().await.unwrap_or_default();
-            items.retain_mut(|item| {
-                let range = &mut item.range;
-                let (Some(start), Some(end)) = (
-                    render_position(&text, range.start),
-                    render_position(&text, range.end),
-                ) else {
-                    return false;
-                };
-                range.start = start;
-                range.end = end;
-                start < end
-            });
-            Ok(items)
+        let answer = self.query(|l| &mut l.colors, None, cx);
+        cx.spawn(async move |cx| {
+            let found = match answer {
+                None => Some(vec![]),
+                Some(rx) => rx.recv().await.ok(),
+            };
+            if let Some(found) = found {
+                let _ = owner.update(cx, |wb, cx| wb.colors_found(editor, version, found, cx));
+            }
+            Ok(vec![])
         })
     }
 }
@@ -187,7 +190,7 @@ impl InlayHintProvider for Provider {
         &self,
         text: &Rope,
         range: Range<usize>,
-        _: &mut Window,
+        w: &mut Window,
         cx: &mut App,
     ) -> Task<anyhow::Result<Vec<InlayHint>>> {
         let range = Some((Pos::at(text, range.start), Pos::at(text, range.end)));
@@ -195,6 +198,8 @@ impl InlayHintProvider for Provider {
         let controls = control_letters::read(&self.owner, self.editor, text, cx);
         let text = text.clone();
         let (owner, editor) = (self.owner.clone(), self.editor);
+        let spaces = owner.upgrade();
+        let spaces = spaces.map_or(0, |wb| wb.read(cx).swatch_spaces(editor, w, cx));
         cx.spawn(async move |cx| {
             let mut items = match response {
                 Some(rx) => rx.recv().await.unwrap_or_default(),
@@ -209,6 +214,7 @@ impl InlayHintProvider for Provider {
             });
             items.extend(controls.await);
             let _ = owner.update(cx, |wb, cx| {
+                items.extend(wb.swatch_rooms(editor, spaces, cx));
                 items.extend(wb.point_spaces(editor, cx));
                 items.extend(wb.decoration_hints(editor, &text, cx));
                 if let Some((line, label, tooltip)) = wb.blame.decoration(editor)

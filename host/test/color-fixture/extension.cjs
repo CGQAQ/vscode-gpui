@@ -63,7 +63,7 @@ exports.activate = context => {
         count: colors.length, typed: orange instanceof ColorInformation && orange.color instanceof Color &&
           orange.range instanceof Range && first instanceof ColorPresentation && first.textEdit instanceof TextEdit,
         labels: results.map(item => item.label), replacement: first.textEdit.newText,
-        start: first.textEdit.range.start.character, extra: first.additionalTextEdits[0].newText,
+        start: first.textEdit.range.start.character, extra: first.additionalTextEdits?.[0].newText,
         active: window.activeTextEditor.document.uri.fsPath,
       });
     }),

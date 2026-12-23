@@ -1,7 +1,7 @@
 import { editorQueries } from './editor-queries.mjs';
 import { CancellationToken } from 'vs/base/common/cancellation.js';
-import { URI } from 'vs/base/common/uri.js';
 import { Color, RGBA } from 'vs/base/common/color.js';
+import { URI } from 'vs/base/common/uri.js';
 import { Range } from 'vs/editor/common/core/range.js';
 import { computeDefaultDocumentColors } from 'vs/editor/common/languages/defaultDocumentColorsComputer.js';
 import { EditPositions } from './text-edits.mjs';
@@ -9,6 +9,8 @@ import { documentSettings } from './settings.mjs';
 import { resourceOf } from './texts.mjs';
 
 const presentations = '_executeColorPresentationProvider';
+/** Stands for the colors that are found in every language. */
+const standard = -1;
 
 function validColor(color) {
   return Array.isArray(color) && color.length === 4 &&
@@ -23,47 +25,66 @@ function validRange(range, positions) {
   } catch { return false; }
 }
 
-// Colors that any text can have, without an extension.
-function plainColors({ text }, positions) {
-  return computeDefaultDocumentColors({
+/** The CSS colors of a text. The rules look at one line at a time. */
+export function defaultColors(text) {
+  const starts = [];
+  const target = {
     getValue: () => text,
-    positionAt: offset => positions.getPosition(offset),
-    // One line at a time, as in VS Code: a color can't go on in the next one.
+    positionAt(offset) {
+      let [low, high] = [0, starts.length - 1];
+      while (low < high) {
+        const middle = Math.ceil((low + high) / 2);
+        if (starts[middle] <= offset) low = middle;
+        else high = middle - 1;
+      }
+      return { lineNumber: low + 1, column: offset - starts[low] + 1 };
+    },
     findMatches(regex) {
       const found = [];
-      for (const line of text.matchAll(/[^\r\n]+/g)) {
-        for (const match of line[0].matchAll(regex)) {
-          match.index += line.index;
-          found.push(match);
+      let start = 0;
+      for (const [part, line, end] of text.matchAll(/([^\r\n]*)(\r\n|\r|\n|$)/g)) {
+        starts.push(start);
+        if (/#|rgb|hsl/.test(line)) {
+          for (const match of line.matchAll(regex)) {
+            match.index += start;
+            found.push(match);
+          }
         }
+        if (!end) break;
+        start += part.length;
       }
       return found;
     },
-  }).map(({ range, color }) => ({ range, color: [color.red, color.green, color.blue, color.alpha] }));
+  };
+  return computeDefaultDocumentColors(target).map(({ range, color: { red, green, blue, alpha } }) =>
+    ({ range, color: [red, green, blue, alpha] }));
 }
 
-function plainPresentations({ range, color: [red, green, blue, alpha] }) {
-  const color = new Color(new RGBA(...[red, green, blue].map(value => Math.round(255 * value)), alpha));
-  const css = Color.Format.CSS;
-  return [css.formatRGB(color), css.formatHSL(color), css.formatHexA(color, true)]
+/** How the default colors can be written. */
+export function defaultPresentations({ range, color: [red, green, blue, alpha] }) {
+  const { formatRGB, formatHSL, formatHexA } = Color.Format.CSS;
+  const color = new Color(new RGBA(...[red, green, blue].map(value => Math.round(value * 255)), alpha));
+  return [formatRGB(color), formatHSL(color), formatHexA(color, true)]
     .map(label => ({ label, textEdit: { range, text: label } }));
 }
+
+const position = (line, column) => ({ line: line - 1, character: column - 1 });
+
+function nativeRange({ startLineNumber, startColumn, endLineNumber, endColumn }) {
+  return { start: position(startLineNumber, startColumn), end: position(endLineNumber, endColumn) };
+}
+
+const nativeEdit = ({ range, text }) => ({ range: nativeRange(range), text: String(text ?? '') });
 
 function nativeItems(colors, limit) {
   const items = [];
   const seen = new Set();
-  for (const { range, color: [red, green, blue, alpha] } of colors) {
+  for (const { range, color: [red, green, blue, alpha], provider } of colors) {
     const { startLineNumber, startColumn, endLineNumber, endColumn } = range;
     const key = [startLineNumber, startColumn, endLineNumber, endColumn].join(':');
     if (seen.has(key)) continue;
     seen.add(key);
-    items.push({
-      range: {
-        start: { line: startLineNumber - 1, character: startColumn - 1 },
-        end: { line: endLineNumber - 1, character: endColumn - 1 },
-      },
-      color: { red, green, blue, alpha },
-    });
+    items.push({ range: nativeRange(range), color: { red, green, blue, alpha }, provider });
     if (items.length === limit) break;
   }
   return items;
@@ -80,7 +101,7 @@ export function createDocumentColors({ ext, docs, activate, providers, send, con
     send({ type: 'refreshDocumentColors', enabled: true });
   }
 
-  async function query(doc, token, info) {
+  async function query(doc, token, info, wanted) {
     await activate('onLanguage:' + doc.languageId);
     if (token.isCancellationRequested || !fresh(doc)) return [];
     const handles = providers(registry, doc);
@@ -92,35 +113,69 @@ export function createDocumentColors({ ext, docs, activate, providers, send, con
         const result = info
           ? await features.$provideColorPresentations(handle, uri, info, token)
           : await features.$provideDocumentColors(handle, uri, token);
-        if (registry.has(handle) && Array.isArray(result)) return result;
+        if (registry.has(handle) && Array.isArray(result)) return result.map(item => ({ ...item, provider: handle }));
       } catch (error) {
         if (!token.isCancellationRequested) console.warn(error);
       }
     }));
     if (token.isCancellationRequested || !fresh(doc)) return [];
-    const plain = documentSettings(configuration, doc).getValue('editor.defaultColorDecorators');
+    wanted ??= documentSettings(configuration, doc).getValue('editor.defaultColorDecorators');
     // In VS Code this was once a switch.
-    const never = plain === 'never' || plain === false;
-    if (plain === 'always' || !never && !lists.some(Array.isArray)) {
-      lists.push(info ? plainPresentations(info) : plainColors(doc, positions));
+    if (wanted === false) wanted = 'never';
+    if (wanted === 'always' || wanted !== 'never' && !lists.some(Boolean)) {
+      const own = info ? defaultPresentations(info) : defaultColors(doc.text);
+      lists.push(own.map(item => ({ ...item, provider: standard })));
     }
-    const items = lists.filter(Array.isArray).flat();
-    if (info) return items.filter(item => typeof item?.label === 'string' && item.label);
-    return items.filter(item => validColor(item?.color) && validRange(item.range, positions));
+    const found = lists.filter(Boolean).flat();
+    if (info) return found.filter(item => typeof item.label === 'string' && item.label);
+    return found.filter(item => validColor(item.color) && validRange(item.range, positions));
   }
 
   function request({ session, path, version }) {
     const reply = { type: 'documentColors', session, path, version, items: [] };
     return queries.request(reply, async (doc, token) => {
       const settings = documentSettings(configuration, doc);
-      if (settings.getValue('editor.colorDecorators') === false) return;
+      if (settings.getValue('editor.colorDecorators') === false ||
+        // The name of the setting before it was one for all languages.
+        settings.getValue(doc.languageId)?.colorDecorators?.enable === false) return;
       const configured = settings.getValue('editor.colorDecoratorsLimit');
-      const limit = Number.isInteger(configured) ? Math.min(10000, Math.max(1, configured)) : 500;
+      const limit = Number.isInteger(configured) ? Math.min(1000000, Math.max(1, configured)) : 500;
       const colors = await query(doc, token);
       if (token.isCancellationRequested) return;
       colors.sort((a, b) => Range.compareRangesUsingStarts(a.range, b.range));
       return { items: nativeItems(colors, limit) };
     });
+  }
+
+  /** The color that a selection is in, which can also be in a document that is not a file. */
+  async function colorAt(doc, text, range) {
+    const colors = doc ? await query(doc, CancellationToken.None, undefined, 'auto') : defaultColors(text ?? '');
+    const here = colors.filter(item => Range.containsRange(item.range, range));
+    return here.findLast(item => item.provider === here[0].provider);
+  }
+
+  /** The ways to write a color that somebody picks. Without a color, it starts with the one in the text. */
+  async function present({ id, path, version, text, provider, range: { start, end }, color }) {
+    let range = new Range(start.line + 1, start.character + 1, end.line + 1, end.character + 1);
+    let own, found;
+    try {
+      const doc = docs.get(path)?.version === version ? docs.get(path) : undefined;
+      if (!color) {
+        own = await colorAt(doc, text, range);
+        ({ range, color, provider = standard } = own ?? { range, color: [0, 0, 0, 1] });
+      }
+      if (provider === standard) found = defaultPresentations({ range, color });
+      else if (doc && registry.has(provider)) {
+        found = await features.$provideColorPresentations(provider, URI.file(path), { range, color }, CancellationToken.None);
+      }
+    } catch (error) { console.warn(error); }
+    const items = (Array.isArray(found) ? found : []).filter(item => typeof item?.label === 'string').map(item => ({
+      label: item.label, edit: item.textEdit && nativeEdit(item.textEdit),
+      more: (item.additionalTextEdits ?? []).map(nativeEdit),
+    }));
+    const [red, green, blue, alpha] = color ?? [];
+    send({ type: 'colorPresentations', id, items,
+      found: own && { range: nativeRange(range), color: { red, green, blue, alpha }, provider } });
   }
 
   return {
@@ -134,7 +189,7 @@ export function createDocumentColors({ ext, docs, activate, providers, send, con
     unregister(handle) {
       if (registry.delete(handle)) refresh();
     },
-    request, cancel, refresh,
+    request, present, cancel, refresh,
     dismiss, invalidate,
     api: new Set(['_executeDocumentColorProvider', presentations]),
     async execute(id, value, context) {
@@ -142,7 +197,8 @@ export function createDocumentColors({ ext, docs, activate, providers, send, con
       const doc = docs.at(uri);
       if (!doc) return [];
       const info = id === presentations ? { color: value, range: context.range } : undefined;
-      return query(doc, CancellationToken.None, info);
+      const found = await query(doc, CancellationToken.None, info);
+      return found.map(({ provider, ...item }) => item);
     },
   };
 }

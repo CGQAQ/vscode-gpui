@@ -110,8 +110,8 @@ pub(in crate::workbench::menus) fn extra_keys(
 /// else, so removing one of them must not take that away.
 fn list_keys(os: OperatingSystem) -> impl Iterator<Item = (&'static str, &'static str)> {
     use crate::workbench::{
-        completions, crumbs, empty_hint, hovers, linked_editing, list_commands, peek, quick_access,
-        quick_diff,
+        colors, completions, crumbs, empty_hint, hovers, linked_editing, list_commands, peek,
+        quick_access, quick_diff,
     };
     quick_access::keys::keys(os)
         .chain(completions::keys::keys(os))
@@ -127,6 +127,7 @@ fn list_keys(os: OperatingSystem) -> impl Iterator<Item = (&'static str, &'stati
         .chain(crate::workbench::terminals::keys::keys(os))
         .chain(list_commands::keys())
         .chain(empty_hint::KEYS)
+        .chain(colors::KEYS)
         .chain(crumbs::keys(os))
         .chain(crate::workbench::tasks::KEYS)
         .chain(

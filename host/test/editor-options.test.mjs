@@ -787,3 +787,37 @@ test('extensions read the defaults of screencast mode', async t => {
     showCommands: true, showCommandGroups: false, showSingleEditorCursorMoves: true }]);
   await h.stop();
 });
+
+test('extensions see the settings for colors and can use the color picker', async t => {
+  const p = project(t);
+  mkdirSync(join(p.root, '.vscode'));
+  writeFileSync(join(p.root, '.vscode', 'settings.json'), JSON.stringify({
+    'editor.colorDecoratorsActivatedOn': 'click',
+    'editor.colorDecoratorsLimit': 20,
+    '[css]': { 'editor.defaultColorDecorators': 'always' },
+  }));
+  const h = await run(t, p, async () => {
+    const names = ['colorDecorators', 'colorDecoratorsActivatedOn', 'colorDecoratorsLimit', 'defaultColorDecorators'];
+    const settings = v.workspace.getConfiguration('editor');
+    const css = v.workspace.getConfiguration('editor', { languageId: 'css' });
+    const id = 'editor.action.showOrFocusStandaloneColorPicker';
+    const known = (await v.commands.getCommands(true)).filter(id => id.includes('ColorPicker')).sort();
+    await v.window.showInformationMessage(JSON.stringify({
+      defaults: names.map(name => settings.inspect(name).defaultValue),
+      configured: names.map(name => settings.get(name)),
+      css: css.get('defaultColorDecorators'), known,
+    }));
+    await v.commands.executeCommand(id);
+  });
+  assert.deepEqual(await h.message(), {
+    defaults: [true, 'clickAndHover', 500, 'auto'],
+    configured: [true, 'click', 20, 'auto'],
+    css: 'always',
+    known: ['editor.action.hideColorPicker', 'editor.action.insertColorWithStandaloneColorPicker',
+      'editor.action.showOrFocusStandaloneColorPicker'],
+  });
+  const request = await h.next('nativeCommand');
+  assert.equal(request.id, 'editor.action.showOrFocusStandaloneColorPicker');
+  h.result(request);
+  await h.stop();
+});

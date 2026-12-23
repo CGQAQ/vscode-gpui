@@ -352,7 +352,7 @@ impl Workbench {
         self.signatures = Default::default();
         self.reset_smart_select();
         self.refresh_layer(|l| &mut l.inlays, false, cx);
-        self.refresh_layer(|l| &mut l.colors, false, cx);
+        self.refresh_colors(false, cx);
         self.refresh_layer(|l| &mut l.tokens, false, cx);
         self.refresh_folding(false, cx);
         self.refresh_lenses(false, cx);
@@ -1229,8 +1229,9 @@ impl Workbench {
                 legend,
                 data,
             } => self.receive_layer(|l| &mut l.tokens, session, &path, version, (legend, data)),
-            Event::RefreshDocumentColors { enabled } => {
-                self.refresh_layer(|l| &mut l.colors, enabled, cx)
+            Event::RefreshDocumentColors { enabled } => self.refresh_colors(enabled, cx),
+            Event::ColorPresentations { id, items, found } => {
+                self.color_formats(id, items, found, window, cx)
             }
             Event::DocumentColors {
                 session,

@@ -330,6 +330,7 @@ impl Keys {
                 .chain(wb.coverage_context())
                 .chain(wb.comment_context(window, cx))
                 .chain(wb.image_context(cx))
+                .chain(wb.color_context(window, cx))
                 .collect(),
             merge_layout: wb.merge_layout(),
             diff: wb.diff_uri().is_some(),

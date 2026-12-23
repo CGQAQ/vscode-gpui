@@ -187,6 +187,7 @@ impl Workbench {
             || self.terminal_command_hidden(id, cx)
             || id == linked_editing::CANCEL
             || hovers::keys::card_only(id)
+            || !self.color_command_listed(id)
             || (code_actions::handles(id) && !self.code_actions.allows(id))
             || quick_diff::needs_view(id)
             || source_control::changes::handles(id)

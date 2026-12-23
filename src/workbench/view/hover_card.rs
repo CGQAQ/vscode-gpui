@@ -20,17 +20,17 @@ const LESS: char = '\u{ec7c}';
 
 /// The colors of a hover, all of which a theme can choose.
 #[derive(Clone, Copy)]
-struct Look {
-    back: u32,
-    border: u32,
-    text: u32,
+pub(super) struct Look {
+    pub back: u32,
+    pub border: u32,
+    pub text: u32,
     status: u32,
     link: u32,
     code: u32,
 }
 
 impl Look {
-    fn new(cx: &App) -> Self {
+    pub(super) fn new(cx: &App) -> Self {
         let colors = theme::palette(cx);
         let named =
             |key: &str, back: u32, other: u32| theme::named_color(cx, key, back).unwrap_or(other);
@@ -292,6 +292,9 @@ impl Workbench {
                 Says::Problem(problem) => line(self.hover_problem(index, problem, look, cx))
                     .font(letters.font.clone())
                     .into_any_element(),
+                Says::Color(picker) => {
+                    line(self.color_picker(picker, None, look, cx)).into_any_element()
+                }
                 Says::Loading => {
                     line(div().px(px(8.)).py(px(4.)).child("Loading...")).into_any_element()
                 }
@@ -344,7 +347,7 @@ impl Workbench {
             .id("editor-hover")
             .relative()
             .size_full()
-            .min_w(px(rules::NARROWEST))
+            .min_w(px(card.narrowest()))
             .occlude()
             .children(webview_cutout(cx))
             .track_focus(&self.hovers.focus)
@@ -422,6 +425,7 @@ impl Workbench {
                             });
                             return None;
                         };
+                        let narrow = owner.read(cx).hovers.card.as_ref()?.narrowest();
                         let mut card = owner.update(cx, |app, cx| app.hover_card(w, cx))?;
                         let (wide, high) = rules::largest(space, place.window);
                         let natural = card.layout_as_root(
@@ -429,8 +433,8 @@ impl Workbench {
                             w,
                             cx,
                         );
-                        let width = (f32::from(natural.width).ceil() + 1.)
-                            .clamp(rules::NARROWEST.min(wide), wide);
+                        let width =
+                            (f32::from(natural.width).ceil() + 1.).clamp(narrow.min(wide), wide);
                         let natural = card.layout_as_root(
                             size(
                                 AvailableSpace::Definite(px(width)),

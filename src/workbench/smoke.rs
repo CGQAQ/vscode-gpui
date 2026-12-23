@@ -523,6 +523,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = hovers_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_COLOR_PICKER_PROBE").is_some() {
+        let launch = colors_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_PEEK_PROBE").is_some() {
         let launch = peek_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1592,6 +1596,8 @@ mod bulk_probe;
 mod changes_view_probe;
 #[path = "smoke/cli.rs"]
 mod cli_probe;
+#[path = "smoke/colors.rs"]
+mod colors_probe;
 #[path = "smoke/comments_view.rs"]
 mod comments_view_probe;
 #[path = "smoke/comparisons.rs"]
@@ -2549,6 +2555,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_HOVERS_PROBE").is_some() {
         hovers_probe::exercise(handle, &view, cx, draw, key, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_COLOR_PICKER_PROBE").is_some() {
+        colors_probe::exercise(handle, &view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_PEEK_PROBE").is_some() {

@@ -73,6 +73,8 @@ impl settings::Settings {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Source {
     Mouse(Point<Pixels>),
+    /// The box of a color was clicked.
+    Click,
     Keyboard,
 }
 
@@ -124,6 +126,7 @@ struct Ask {
     slow: bool,
     done: bool,
     hovers: Vec<Hover>,
+    color: Option<Entity<colors::Picker>>,
     _timer: Option<Task<()>>,
 }
 
@@ -140,6 +143,7 @@ pub(super) enum Fixes {
 
 pub(super) enum Says {
     Problem(Box<Problem>),
+    Color(Entity<colors::Picker>),
     Texts {
         hover: Hover,
         texts: Vec<(Entity<TextViewState>, Commands)>,
@@ -179,6 +183,20 @@ impl Card {
     pub fn problem(&self) -> Option<&Problem> {
         self.parts.iter().find_map(|part| match &part.says {
             Says::Problem(problem) => Some(&**problem),
+            _ => None,
+        })
+    }
+
+    pub fn narrowest(&self) -> f32 {
+        match self.color() {
+            Some(_) => rules::WITH_COLOR,
+            None => rules::NARROWEST,
+        }
+    }
+
+    pub fn color(&self) -> Option<&Entity<colors::Picker>> {
+        self.parts.iter().find_map(|part| match &part.says {
+            Says::Color(picker) => Some(picker),
             _ => None,
         })
     }
@@ -362,6 +380,14 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // The color can also be picked outside of its box.
+        if self.picks_color(cx) {
+            self.hovers.hiding = None;
+            return;
+        }
+        if over {
+            self.swatch_hovered(editor, event.position, w, cx);
+        }
         let hovers = &self.hovers;
         let mine = |other: &Entity<EditorState>| other == editor;
         let on_card = hovers.card.as_ref().is_some_and(|card| mine(&card.editor))
@@ -396,7 +422,15 @@ impl Workbench {
         let Some(card) = &self.hovers.card else {
             return self.follow_mouse(cx);
         };
-        if self.hovers.has_keyboard(w, cx) || options.sticky && (card.keyboard || on_card) {
+        let picker = card.color().filter(|_| mine(&card.editor));
+        let on_color = picker.is_some_and(|picker| {
+            let start = picker.read(cx).range.start;
+            on_card || self.swatch_at(editor, event.position) == Some(start)
+        });
+        if self.hovers.has_keyboard(w, cx)
+            || options.sticky && (card.keyboard || on_card)
+            || on_color
+        {
             self.hovers.hiding = None;
         } else if !options.sticky || options.hiding.is_zero() {
             self.follow_mouse(cx);
@@ -412,7 +446,7 @@ impl Workbench {
     }
 
     pub(super) fn hover_pressed(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
-        if !self.hovers.covers(at) {
+        if !self.hovers.covers(at) && !self.hits_swatch(at) {
             self.hovers.pressed = true;
             self.hide_hover(cx);
         }
@@ -445,9 +479,12 @@ impl Workbench {
         if !options.shows(&mouse.held) {
             return self.hide_hover(cx);
         }
-        let anchor = match self.hovers.covers(mouse.at) {
-            true => None,
-            false => letter_at(mouse.editor.read(cx), mouse.at),
+        // The editor takes the box of a color for the letter before it.
+        let swatch = self.swatch_at(&mouse.editor, mouse.at);
+        let anchor = match (self.hovers.covers(mouse.at), swatch) {
+            (true, _) => None,
+            (false, Some(start)) => Some(start..start),
+            (false, None) => letter_at(mouse.editor.read(cx), mouse.at),
         };
         let want = Want::mouse(mouse.at, false);
         let Some(card) = &mut self.hovers.card else {
@@ -505,7 +542,12 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let asked = self.hovers.asked.as_ref();
-        if asked.is_some_and(|ask| ask.anchor == anchor && ask.editor == editor) {
+        let clicked = want.source == Source::Click;
+        if asked.is_some_and(|ask| {
+            ask.anchor == anchor
+                && ask.editor == editor
+                && (ask.want.source == Source::Click) == clicked
+        }) {
             return;
         }
         self.drop_ask();
@@ -551,6 +593,7 @@ impl Workbench {
             slow: false,
             done: false,
             hovers: vec![],
+            color: None,
             _timer: timer,
         });
         if at_once {
@@ -578,9 +621,99 @@ impl Workbench {
             "position":position, "debugContext":context, "definition":ask.want.definition,
         }));
         let (debug, done) = (context.is_some(), self.host.is_none());
+        let (editor, anchor) = (ask.editor.clone(), ask.anchor.clone());
+        let by_mouse = matches!(ask.want.source, Source::Mouse(_));
+        let color = match done {
+            true => None,
+            false => self.color_picker_at(&editor, &anchor, by_mouse, cx),
+        };
         if let Some(ask) = &mut self.hovers.asked {
-            (ask.debug, ask.done) = (debug, done);
+            (ask.debug, ask.done, ask.color) = (debug, done, color);
         }
+    }
+
+    /// Shows the picker of a color whose box was clicked.
+    pub(super) fn hover_swatch(
+        &mut self,
+        editor: &Entity<EditorState>,
+        start: usize,
+        cx: &mut Context<Self>,
+    ) {
+        let card = self.hovers.card.as_ref();
+        if card.is_some_and(|card| card.color().is_some()) || self.hovered(editor).is_none() {
+            return;
+        }
+        let text = editor.read(cx).text();
+        let row = text.offset_to_point(start).row;
+        let line = text.slice_line(row).to_string();
+        let first = line[start - text.line_start_offset(row)..].chars().next();
+        let at = start + first.map_or(0, char::len_utf8);
+        let want = Want {
+            source: Source::Click,
+            focus: false,
+            insist: false,
+            definition: false,
+        };
+        self.move_hover(editor.clone(), at..at, want, cx);
+    }
+
+    /// The formats of a color are known, so that a hover can show it.
+    pub(super) fn hover_color_known(
+        &mut self,
+        picker: &Entity<colors::Picker>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(ask) = &self.hovers.asked
+            && ask.color.as_ref() == Some(picker)
+            && !ask.waits
+            && self.hovers.card.as_ref().and_then(Card::color) != Some(picker)
+        {
+            self.show_answer(ask.id, cx);
+        }
+    }
+
+    /// Whether the mouse moves in the picker of the hover.
+    fn picks_color(&self, cx: &App) -> bool {
+        let picker = self.hovers.card.as_ref().and_then(Card::color);
+        picker.is_some_and(|picker| picker.read(cx).model.slide.is_some())
+    }
+
+    /// The picker of the hover has changed the text, so that the hover stays.
+    pub(super) fn hover_color_written(
+        &mut self,
+        picker: &Entity<colors::Picker>,
+        edits: &document::Tracked,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(card) = &self.hovers.card else {
+            return;
+        };
+        if card.color() != Some(picker) {
+            return;
+        }
+        let Some((_, doc)) = self.hovered(&card.editor) else {
+            return;
+        };
+        let (version, scroll) = (doc.version, card.editor.read(cx).scroll_offset());
+        let written = picker.read(cx).range.clone();
+        let place = |range: &Range<usize>| {
+            let start = edits.place(range.start, true);
+            start..edits.place(range.end, false).max(start)
+        };
+        if let Some(card) = &mut self.hovers.card {
+            for part in &mut card.parts {
+                part.range = match part.says {
+                    Says::Color(_) => written.clone(),
+                    _ => place(&part.range),
+                };
+            }
+            card.anchor = written.start..written.start;
+            (card.version, card.place) = (version, scroll);
+        }
+        // What is still asked for was about the old text.
+        self.hovers.hiding = None;
+        self.drop_ask();
+        cx.notify();
     }
 
     pub(super) fn hover_answer(
@@ -610,7 +743,12 @@ impl Workbench {
         };
         ask.waits = false;
         let (editor, anchor) = (ask.editor.clone(), ask.anchor.clone());
-        let (version, done, slow) = (ask.version, ask.done, ask.slow);
+        let (version, slow) = (ask.version, ask.slow);
+        // An extension takes its time to say how a color can be written.
+        let color = ask.color.clone();
+        let is_known = |picker: &Entity<colors::Picker>| picker.read(cx).model.is_known();
+        let done = ask.done && color.as_ref().is_none_or(is_known);
+        let color = color.filter(is_known);
         let hovers = ask.hovers.clone();
         let Some((_, doc)) = self.hovered(&editor).filter(|(_, d)| d.version == version) else {
             return self.hide_hover(cx);
@@ -619,6 +757,12 @@ impl Workbench {
         let mine = |problem: &&Problem| Some(problem.path.as_path()) == doc.key();
         let known = self.problems.iter().chain(&self.quiet_problems);
         let mut parts = problems_at(known.filter(mine), version, &text, &anchor);
+        if let Some(picker) = color {
+            parts.push(Part {
+                range: picker.read(cx).range.clone(),
+                says: Says::Color(picker),
+            });
+        }
         if let Some(hover) = self.long_line(doc, &text, &anchor) {
             parts.push(Part {
                 range: anchor.clone(),
@@ -662,12 +806,22 @@ impl Workbench {
         {
             return;
         }
+        let in_use = |picker: &Entity<colors::Picker>| picker.read(cx).model.is_busy();
+        if self
+            .hovers
+            .card
+            .as_ref()
+            .and_then(Card::color)
+            .is_some_and(in_use)
+        {
+            return;
+        }
         if parts.is_empty() {
             return self.close_hover(cx);
         }
         let start = match ask.want.source {
             Source::Mouse(at) => Some(pair(at)),
-            Source::Keyboard => None,
+            Source::Click | Source::Keyboard => None,
         };
         let focus = ask.want.focus;
         let mut card = Card {

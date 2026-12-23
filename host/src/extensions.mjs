@@ -547,7 +547,7 @@ export async function setup(workspace, roots, report) {
   };
   const letters = {
     renderControlCharacters: true, unusualLineTerminators: 'prompt', maxTokenizationLineLength: 20000,
-    wordWrap: 'off', wordWrapIndicator: false, wrappingIndent: 'same', defaultColorDecorators: 'auto',
+    wordWrap: 'off', wordWrapIndicator: false, wrappingIndent: 'same',
     'unicodeHighlight.nonBasicASCII': 'inUntrustedWorkspace', 'unicodeHighlight.invisibleCharacters': true,
     'unicodeHighlight.ambiguousCharacters': true, 'unicodeHighlight.includeComments': 'inUntrustedWorkspace',
     'unicodeHighlight.includeStrings': true, 'unicodeHighlight.allowedCharacters': {},
@@ -723,6 +723,7 @@ export async function setup(workspace, roots, report) {
     'hover.showLongLineWarning': true, 'lightbulb.enabled': 'onCode',
     'codeActionWidget.showHeaders': true, 'codeActionWidget.includeNearbyQuickFixes': true,
     'inlayHints.maximumLength': 43, 'inlayHints.padding': false,
+    colorDecorators: true, colorDecoratorsActivatedOn: 'clickAndHover', colorDecoratorsLimit: 500, defaultColorDecorators: 'auto',
   };
   for (const [key, value] of Object.entries(hovering)) defaults['editor.' + key] = value;
   defaults['testing.automaticallyOpenTestResults'] = 'openOnTestStart';

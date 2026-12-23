@@ -462,6 +462,8 @@ test('public color presentation edits target only the original inline CSS range'
   const h = await launch(t, p, fixture);
   const text = '🌱<div style="font-family: &quot;foo&quot;; color:#ff6633">#ff6633</div>';
   h.send({ type: 'document', path: join(p.root, 'template.html'), text, version: 1, languageId: 'html', active: true });
+  // The second one says that the language has a provider of its own.
+  await h.next('refreshDocumentColors');
   await h.next('refreshDocumentColors');
   h.command('test.htmlColors');
   const options = await h.message();

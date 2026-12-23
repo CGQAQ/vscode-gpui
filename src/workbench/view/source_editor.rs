@@ -203,6 +203,7 @@ impl Workbench {
             .children(self.test_peek_layer(state, cx))
             .children(self.inset_layer(state, cx))
             .children(self.peek_layer(state, cx))
+            .children(self.swatch_layer(state, letters.clone(), cx))
             .children(self.point_layer(state, cx))
             .children(has_controls.then(|| control_layer::over(state, letters.clone())))
             .child(guide_layer::layer(

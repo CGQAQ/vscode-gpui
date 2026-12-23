@@ -230,7 +230,9 @@ impl Contributions {
                     cx.stop_propagation();
                     return;
                 }
-                if wb.hover_key(&event.keystroke, window, cx) {
+                if wb.hover_key(&event.keystroke, window, cx)
+                    || wb.color_key(&event.keystroke, window, cx)
+                {
                     window.prevent_default();
                     cx.stop_propagation();
                     return;

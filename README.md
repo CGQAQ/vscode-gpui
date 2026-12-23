@@ -1167,7 +1167,7 @@ On Windows, use **Ctrl** for **⌘**, **Shift** for **⇧**, **Alt** for **⌥**
 
 When your language extension supplies **symbol highlights**, pause on a name to see reads and writes in the current file. **F7** and **⇧F7** move between occurrences in that file and wrap at the ends. Set `"editor.occurrencesHighlight": "multiFile"` to include other visible local files when an extension provides multi-document highlights. Use `"off"` to disable highlights or set `editor.occurrencesHighlightDelay` to wait up to 2,000 ms before showing automatic results.
 
-Language extensions can mark **color values** in the editor with their actual background colors. Use `"editor.colorDecorators": false` to hide them or `editor.colorDecoratorsLimit` to change the default limit of 500. In other languages, colors like `#ff6633` or `rgb(255, 102, 51)` have a background, too, while the extension process runs. Set `editor.defaultColorDecorators` to `never` to turn this off, or to `always` to have it next to the colors of an extension. Color presentations are available to extension commands. There is no interactive color picker yet.
+A small box in front of a **color** in the text shows how it looks. Rest the mouse on it or click it to pick another color. The [guide to colors](docs/colors.md) also shows how to add a color anywhere and which files have such boxes.
 
 **Semantic highlighting** uses language extensions to color identifiers more precisely. Standard token types map to the current theme. Set `"editor.semanticHighlighting.enabled": false` to keep syntax coloring only.
 

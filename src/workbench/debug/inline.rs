@@ -295,6 +295,17 @@ impl Workbench {
             .find(|doc| doc.editor.entity_id() == editor)
     }
 
+    /// Where the text has room for icons, and how many characters wide it is.
+    pub(in crate::workbench) fn point_rooms(
+        &self,
+        editor: EntityId,
+        cx: &App,
+    ) -> (Vec<usize>, usize) {
+        let marks = self.marked(editor).map(|doc| self.marks_of(doc, cx));
+        let marks = marks.unwrap_or_default();
+        (marks.iter().map(|mark| mark.offset).collect(), ROOM.len())
+    }
+
     /// Room in the text for the icons.
     pub(in crate::workbench) fn point_spaces(&self, editor: EntityId, cx: &App) -> Vec<InlayHint> {
         let marks = self.marked(editor).map(|doc| (doc, self.marks_of(doc, cx)));

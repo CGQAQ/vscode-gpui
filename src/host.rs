@@ -1,4 +1,5 @@
 //! The native side of the Code - OSS bridge. Never block GPUI on an extension.
+pub mod colors;
 pub mod debug;
 pub mod insets;
 pub mod notebook;
@@ -2010,7 +2011,13 @@ pub enum Event {
         session: u64,
         path: PathBuf,
         version: u64,
-        items: Vec<lsp_types::ColorInformation>,
+        items: Vec<colors::Found>,
+    },
+    ColorPresentations {
+        id: u64,
+        items: Vec<colors::Format>,
+        /// The color in the text that the question was about.
+        found: Option<colors::Found>,
     },
     RefreshInlayHints {
         enabled: bool,

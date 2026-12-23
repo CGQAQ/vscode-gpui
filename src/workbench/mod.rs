@@ -11,6 +11,7 @@ pub(crate) mod clipboard;
 mod closing;
 pub(crate) mod code_actions;
 mod color_themes;
+mod colors;
 mod comparing;
 mod completions;
 mod control_letters;
@@ -3969,6 +3970,13 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     ("editor.action.hideHover", "Hide Hover", ""),
+    (colors::SHOW, "Show or Focus Standalone Color Picker", ""),
+    (colors::HIDE, "Hide the Color Picker", ""),
+    (
+        colors::INSERT,
+        "Insert Color with Standalone Color Picker",
+        "",
+    ),
     ("editor.action.scrollUpHover", "Scroll Up Hover", ""),
     ("editor.action.scrollDownHover", "Scroll Down Hover", ""),
     ("editor.action.scrollLeftHover", "Scroll Left Hover", ""),
@@ -5007,6 +5015,7 @@ pub struct Workbench {
     query: Entity<InputState>,
     completion: completions::Completions,
     hovers: hovers::Hovers,
+    colors: colors::Colors,
     code_actions: code_actions::CodeActions,
     inline: inline::Inline,
     signatures: signatures::Signatures,
@@ -5263,6 +5272,7 @@ impl Workbench {
             query,
             completion: completions::Completions::load(),
             hovers: hovers::Hovers::new(cx),
+            colors: Default::default(),
             code_actions: Default::default(),
             inline: Default::default(),
             signatures: Default::default(),
@@ -5994,6 +6004,7 @@ impl Workbench {
             id if hovers::keys::handles(id) => {
                 self.hover_command(id, &Value::Null, window, cx);
             }
+            id if colors::handles(id) => self.color_command(id, window, cx),
             "codeAction" => {
                 self.code_action(code_actions::FIX, &Value::Null, cx);
             }

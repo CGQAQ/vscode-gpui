@@ -803,14 +803,14 @@ settings.start(ext.ExtHostConfiguration, () => {
   docs.documentHighlights.refresh();
   docs.documentLinks.refresh();
 });
-// Any text can have colors, even without an extension.
-docs.documentColors.refresh();
 await themes.initialize();
 const shell = process.platform === 'win32' ? process.env.ComSpec || 'cmd.exe' : process.env.SHELL || '/bin/sh';
 const profile = { profileName: 'Default', path: shell, isDefault: true };
 await ext.ExtHostTerminalService.$acceptDefaultProfile(profile, profile);
 await ext.ExtHostLanguages.$acceptLanguageIds([...languages]);
 lookup.publish();
+// Any text can have colors, even without an extension.
+docs.documentColors.refresh();
 await ext.ExtHostWorkspace.$initializeWorkspace(sharedWorkspace(init.workspace), 1, true);
 workspaceReady.resolve();
 power.start();
@@ -966,6 +966,7 @@ const events = {
   dismissLinkedEditing: docs.linkedEditing.dismiss,
   documentColors(event) { dispatch(docs.documentColors.request(event)); },
   dismissDocumentColors: docs.documentColors.dismiss,
+  colorPresentations(event) { dispatch(docs.documentColors.present(event)); },
   semanticTokens(event) { dispatch(docs.semanticTokens.request(event)); },
   inspectTokens(event) { dispatch(docs.inspectTokens(event)); },
   contextKeys() { send({ type: 'contextKeys', values: menus.contexts() }); },
