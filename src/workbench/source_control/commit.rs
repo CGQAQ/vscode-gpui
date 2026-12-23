@@ -96,6 +96,7 @@ impl Workbench {
                 app.git_task = None;
                 app.git_commit.running = false;
                 app.git = git;
+                app.look_at_graph(cx);
                 app.sync_blame(true, cx);
                 match result {
                     Ok(()) => {

@@ -21,6 +21,8 @@ pub(super) enum Picker {
     Repositories(Vec<usize>),
     /// The repository to show, or that of the editor.
     ActiveRepository(Vec<source_control::repositories::Repo>),
+    /// Branches and tags for the graph.
+    GraphNames(source_control::graph::names::Menu),
     GitStashes(Box<source_control::GitPlan>),
     Branches {
         list: Option<source_control::Branches>,
@@ -117,6 +119,7 @@ impl Picker {
         match self {
             Self::Extension { checked, .. } => checked.as_ref(),
             Self::Places(places) => places.checked(),
+            Self::GraphNames(menu) => Some(&menu.checked),
             _ => None,
         }
     }
@@ -153,6 +156,9 @@ impl Picker {
             Self::Repositories(_) => "Select a Git repository",
             Self::ActiveRepository(_) => {
                 "Select the active repository, type to filter all repositories"
+            }
+            Self::GraphNames(_) => {
+                "Select one/more history item references to view, type to filter"
             }
             Self::GitStashes(_) => "Select a stash to apply and keep",
             Self::Branches { .. } => "Select a local branch to switch to",
@@ -483,6 +489,17 @@ impl Workbench {
                     add(ix + 1, &repo.name, &repo.title());
                 }
             }
+            Picker::GraphNames(menu) => {
+                let rows = menu.rows();
+                for (row, title, detail, _) in &rows {
+                    add(*row, title, detail);
+                }
+                if query.is_empty() {
+                    for (choice, row) in list.iter_mut().zip(rows) {
+                        choice.group = row.3.map(Into::into);
+                    }
+                }
+            }
             Picker::Branches {
                 list: Some(list), ..
             } => {
@@ -761,6 +778,15 @@ impl Workbench {
                 if !checked.remove(&choice.index) {
                     checked.insert(choice.index);
                 }
+                self.selected = ix;
+                window.focus(&self.query.focus_handle(cx), cx);
+                cx.notify();
+            }
+            return true;
+        }
+        if let Some(Picker::GraphNames(menu)) = &mut self.picker {
+            if let Some(choice) = self.choices.get(ix) {
+                menu.toggle(choice.index);
                 self.selected = ix;
                 window.focus(&self.query.focus_handle(cx), cx);
                 cx.notify();
@@ -1067,6 +1093,7 @@ impl Workbench {
                     self.pin_repository(repo.map(|repo| repo.id), window, cx);
                 }
             }
+            Picker::GraphNames(menu) => self.choose_graph_names(&menu, cx),
             Picker::Branches {
                 list: Some(list), ..
             } => {
@@ -1138,6 +1165,7 @@ impl Workbench {
             || self.outline_key(event, window, cx)
             || self.changes_key(event, window, cx)
             || self.repositories_key(event, window, cx)
+            || self.graph_key(event, window, cx)
             || self.search_key(event, window, cx)
             || self.filter_key(event, window, cx)
             || self.tree_key(event, window, cx)

@@ -149,6 +149,43 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
                 json!(10),
             )
         },
+        row(
+            "graph.pageOnScroll",
+            "Graph: Page on Scroll",
+            "Load more commits when you scroll to the end of the graph. Otherwise its last row loads them.",
+            json!(true),
+        ),
+        Preference {
+            minimum: Some(1.),
+            maximum: Some(1000.),
+            ..row(
+                "graph.pageSize",
+                "Graph: Page Size",
+                "How many commits the graph loads at a time.",
+                json!(50),
+            )
+        },
+        choices(
+            "graph.badges",
+            "Graph: Badges",
+            "Which names of branches and tags show beside commits.",
+            &[
+                ("filter", "Those that the graph starts from."),
+                ("all", "All of them."),
+            ],
+        ),
+        row(
+            "graph.showIncomingChanges",
+            "Graph: Show Incoming Changes",
+            "Show a row in the graph for commits that only the remote branch has.",
+            json!(true),
+        ),
+        row(
+            "graph.showOutgoingChanges",
+            "Graph: Show Outgoing Changes",
+            "Show a row in the graph for commits that the remote branch lacks.",
+            json!(true),
+        ),
         Preference {
             key: "terminal.sourceControlRepositoriesKind".into(),
             title: "Terminal · Source Control Repositories Kind".into(),
@@ -170,7 +207,7 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
 #[test]
 fn rows_accept_their_own_defaults() {
     let rows = preferences().collect::<Vec<_>>();
-    assert_eq!(rows.len(), 14);
+    assert_eq!(rows.len(), 19);
     for row in rows {
         let fits = row.choices.is_empty() || row.choices.contains(&row.default);
         assert!(fits, "{}", row.key);

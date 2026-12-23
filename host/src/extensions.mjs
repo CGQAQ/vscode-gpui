@@ -564,6 +564,8 @@ export async function setup(workspace, roots, report) {
     'scm.alwaysShowActions': false, 'scm.alwaysShowRepositories': false, 'scm.countBadge': 'all', 'scm.providerCountBadge': 'hidden',
     'scm.showActionButton': true, 'scm.inputMinLineCount': 1, 'scm.inputMaxLineCount': 10,
     'scm.repositories.sortOrder': 'discovery time', 'scm.repositories.visible': 10,
+    'scm.graph.pageOnScroll': true, 'scm.graph.pageSize': 50, 'scm.graph.badges': 'filter',
+    'scm.graph.showIncomingChanges': true, 'scm.graph.showOutgoingChanges': true,
   });
   defaults['editor.guides.indentation'] = true;
   defaults['editor.stickyScroll.enabled'] = true;

@@ -367,6 +367,7 @@ impl Workbench {
                 let root = target.root.clone();
                 self.open_revision(
                     target.path.clone(),
+                    false,
                     move || Repository::blame_revision(&root, &commit),
                     move |app| {
                         app.blame.generation == generation

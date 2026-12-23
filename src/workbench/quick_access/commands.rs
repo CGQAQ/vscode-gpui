@@ -177,6 +177,7 @@ impl Workbench {
             || quick_diff::needs_view(id)
             || source_control::changes::handles(id)
             || source_control::repositories::handles(id)
+            || source_control::graph::acts_inside(id)
             || (diff && quick_diff::handles(id))
             || peek::view_only(id)
             || debug::hidden(id)

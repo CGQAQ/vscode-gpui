@@ -169,6 +169,7 @@ pub(in crate::workbench) struct Keys {
     changes: String,
     change_list: [(&'static str, &'static str); 2],
     repositories: (String, &'static str),
+    graph: source_control::graph::Facts,
     last_group: bool,
     // Whether Go Back and similar commands lead anywhere.
     navigation: Vec<(&'static str, bool)>,
@@ -288,6 +289,7 @@ impl Keys {
             changes: wb.marked_changes().to_string(),
             change_list: wb.change_list_context(),
             repositories: wb.repository_context(),
+            graph: wb.graph_facts(),
             last_group: wb.groups.focused() + 1 == wb.groups.len(),
             navigation: (wb.find_context(window, cx))
                 .chain(wb.navigation_context())
@@ -366,6 +368,9 @@ impl Keys {
             return Some(if *can { "true" } else { "false" });
         }
         if let Some((_, value)) = self.change_list.iter().find(|(name, _)| *name == key) {
+            return Some(value);
+        }
+        if let Some(value) = self.graph.get(key) {
             return Some(value);
         }
         if let Some(value) = (self.quick.get(key))

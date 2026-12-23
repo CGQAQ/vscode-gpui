@@ -3,6 +3,7 @@ pub(super) mod actions;
 mod blame;
 mod branches;
 mod commit;
+pub(in crate::workbench) mod graph;
 pub(super) mod partial;
 pub(super) mod renames;
 mod timeline;

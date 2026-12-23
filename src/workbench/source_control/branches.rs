@@ -114,6 +114,7 @@ impl Workbench {
                 app.git_task = None;
                 app.git_diff = None;
                 app.git = git;
+                app.look_at_graph(cx);
                 app.sync_blame(true, cx);
                 app.workspace.refresh();
                 match result {

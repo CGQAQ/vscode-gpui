@@ -152,6 +152,8 @@ struct Snapshot {
     repository_order: Option<source_control::repositories::Order>,
     #[serde(default)]
     output: output::Memory,
+    #[serde(default)]
+    graph: source_control::graph::Memory,
     sidebar: bool,
     primary_width: f32,
     #[serde(default)]
@@ -589,6 +591,7 @@ impl Workbench {
             problems: self.problem_memory(),
             repository_order: self.repositories.order,
             output: self.output_memory(),
+            graph: self.graph.memory.clone(),
             sidebar: self.zen.before.map_or(self.sidebar_visible, |s| s.sidebar),
             primary_width: self.sidebar_width,
             centered: centered::Mode {
@@ -695,6 +698,7 @@ impl Workbench {
         self.outline.memory = state.outline;
         self.changes.recall(state.changes);
         self.repositories.order = state.repository_order;
+        self.graph.memory = state.graph;
         self.fill_message(w, cx);
         self.recall_problems(state.problems, w, cx);
         self.recall_output(state.output, w, cx);
@@ -1767,6 +1771,7 @@ mod tests {
             problems: Default::default(),
             repository_order: None,
             output: Default::default(),
+            graph: Default::default(),
             sidebar: true,
             primary_width: 280.,
             centered: Default::default(),

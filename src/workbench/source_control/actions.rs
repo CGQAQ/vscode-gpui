@@ -116,6 +116,7 @@ impl Workbench {
                     return;
                 }
                 app.git = git;
+                app.look_at_graph(cx);
                 app.send(json!({"type":"gitUpdated"}));
                 if action.changes_files() {
                     app.workspace.refresh();

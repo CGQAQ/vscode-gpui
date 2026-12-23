@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.407.0
+
+Source Control shows the commits of a Git repository as a graph below the changes. Colored lines lead from each commit to the ones it comes from, and badges name the current branch, its remote branch and the usual one. Two more rows stand for commits that you haven't pulled or pushed.
+
+Click a commit to see its files, as a list or in folders, and a file to compare it with the version before. All of it works with the keyboard too. Right-click a commit to copy its ID or its message.
+
+The graph starts from the current branch. Click **Auto** above it to choose other branches and tags, or all of them. A button goes to the current commit, however far down it is.
+
+The graph notices when branches move. If you read further down, it stays where it is and says **Outdated** until you refresh it. Close it with a click on its title, or drag its edge to change its height.
+
+New settings choose how many commits load at a time, whether more come while you scroll, which names have badges, and whether the rows for incoming and outgoing changes show. The [guide to the graph](docs/graph.md) lists them.
+
 ## 0.406.0
 
 Press **Ctrl+Shift+F5** to start the running program again. Its tasks run once more, the console is emptied, and the other programs of a compound go on. After a change to the configuration in `launch.json` it runs the new one. The [debugging guide](docs/debugging.md#start-restart-and-leave-a-program) explains it.

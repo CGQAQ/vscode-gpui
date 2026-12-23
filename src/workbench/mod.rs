@@ -182,7 +182,7 @@ use search::commands as find_view;
 pub(crate) use search::commands::keys as search_keys;
 use serde_json::{Value, json};
 pub(crate) use source_control::changes::in_message;
-use source_control::{changes, repositories};
+use source_control::{changes, graph, repositories};
 use std::{
     collections::{BTreeMap, VecDeque},
     path::{Path, PathBuf},
@@ -1387,6 +1387,22 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Source Control: Sort Repositories by Path",
         "",
     ),
+    (graph::FOCUS, "Source Control: Focus on Graph View", ""),
+    (
+        graph::NAMES,
+        "Source Control: History Item Reference Picker",
+        "",
+    ),
+    (
+        graph::CURRENT,
+        "Source Control: Go to Current History Item",
+        "",
+    ),
+    (graph::REFRESH, "Source Control: Refresh Graph", ""),
+    (graph::LIST, "Source Control: View Graph as List", ""),
+    (graph::TREE, "Source Control: View Graph as Tree", ""),
+    (graph::COPY_ID, "Git: Copy Commit ID", ""),
+    (graph::COPY_MESSAGE, "Git: Copy Commit Message", ""),
     (
         "scm.openChanges",
         "Source Control: Open Changes for Active File",
@@ -4291,6 +4307,7 @@ enum Resize {
     Panel(panel_position::Drag),
     Peek(peek::Drag),
     Section(explorer::sections::Drag),
+    Graph(graph::Drag),
 }
 
 struct WebPane {
@@ -4453,6 +4470,7 @@ pub struct Workbench {
     git: source_control::Repository,
     git_folders: source_control::GitFolders,
     repositories: source_control::repositories::Repositories,
+    graph: graph::Graph,
     scm: source_control::Providers,
     git_commit: source_control::CommitBox,
     git_update: Option<PathBuf>,
@@ -4677,6 +4695,7 @@ impl Workbench {
             git: Default::default(),
             git_folders: Default::default(),
             repositories: source_control::repositories::Repositories::new(cx),
+            graph: graph::Graph::new(cx),
             scm: Default::default(),
             git_commit: source_control::CommitBox::new(window, cx),
             git_update: None,
@@ -5242,6 +5261,7 @@ impl Workbench {
             replacement::REVIEW => self.review_replacements(window, cx),
             replacement::CANCEL => self.cancel_sidebar_search(cx),
             id if source_control::merge::handles(id) => self.merge_command(id, window, cx),
+            id if graph::handles(id) => self.graph_command(id, window, cx),
             id if id.starts_with("git.") => self.git_command(id, window, cx),
             "scm" => self.show_side(Sidebar::Git, window, cx),
             "workbench.action.editor.nextChange" => self.navigate_scm_change(false, cx),

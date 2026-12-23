@@ -3,9 +3,8 @@
 use super::*;
 use gpui_kit::component::{input::TextareaState, native_menu::NativeMenu};
 use messages::Messages;
-pub(super) use rows::parts;
 pub(in crate::workbench) use rows::{Item, Key, Row};
-use rows::{Look, Mode, Sort};
+pub(super) use rows::{Look, Mode, Sort, parts, rows};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 

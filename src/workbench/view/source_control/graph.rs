@@ -1,0 +1,670 @@
+//! The graph of commits below the changes.
+use super::*;
+use crate::workbench::source_control::graph::{
+    self, Changed, Drag, Place, RefKind, Row,
+    lanes::{self, Color, HEIGHT, Kind, Lane, Node, Step, WIDTH},
+};
+use gpui::{Bounds, PathBuilder, Pixels, Point, canvas, fill, point, rgba, size};
+use gpui_kit::component::native_menu::NativeMenu;
+use std::f32::consts::FRAC_1_SQRT_2;
+
+const HEADER: f32 = 25.;
+/// Space before the first line of the graph.
+const START: f32 = 2.;
+const STEP: f32 = 12.;
+/// The usual background of badges in dark and light themes.
+const DARK: u32 = 0x616161ff;
+const LIGHT: u32 = 0xccccccff;
+
+fn color(color: Color, cx: &gpui::App) -> u32 {
+    let ink = |key: &str, dark, light| theme::ink(cx, key, dark, light);
+    match color {
+        Color::Head => {
+            let info = ink("editorInfo.foreground", 0x59a4f9ff, 0x0063d3ff);
+            let blue = ink("charts.blue", info, info);
+            ink("scmGraph.historyItemRefColor", blue, blue)
+        }
+        Color::Remote => {
+            let purple = ink("charts.purple", 0xb180d7ff, 0x652d90ff);
+            ink("scmGraph.historyItemRemoteRefColor", purple, purple)
+        }
+        Color::Base => ink("scmGraph.historyItemBaseRefColor", 0xea5c00ff, 0xea5c00ff),
+        Color::Other(ix) => {
+            let usual = [0xffb000ff, 0xdc267fff, 0x994f00ff, 0x40b0a6ff, 0xb66dffff];
+            let usual = usual[usize::from(ix) % usual.len()];
+            let key = format!("scmGraph.foreground{}", ix + 1);
+            ink(&key, usual, usual)
+        }
+    }
+}
+
+/// A quarter of a circle, close enough at this size.
+fn turn(
+    path: &mut PathBuilder,
+    from: Point<Pixels>,
+    radius: f32,
+    clockwise: bool,
+    to: Point<Pixels>,
+) {
+    let (dx, dy) = (f32::from(to.x - from.x), f32::from(to.y - from.y));
+    // The corner of the square that the quarter fills is its control point.
+    let corner = if clockwise == (dx.signum() == dy.signum()) {
+        point(to.x, from.y)
+    } else {
+        point(from.x, to.y)
+    };
+    // How far the ends of a cubic curve reach towards that corner.
+    let reach = 4. / 3. * (FRAC_1_SQRT_2.recip() - 1.);
+    debug_assert!((dx.abs() - radius).abs() < 0.1 && (dy.abs() - radius).abs() < 0.1);
+    let toward = |end: Point<Pixels>| {
+        point(
+            end.x + (corner.x - end.x) * reach,
+            end.y + (corner.y - end.y) * reach,
+        )
+    };
+    path.cubic_bezier_to(to, toward(from), toward(to));
+}
+
+fn stroke(steps: &[Step], width: f32, origin: Point<Pixels>) -> Option<gpui::Path> {
+    let mut path = PathBuilder::stroke(px(width));
+    let mut at = origin;
+    let place = |x: f32, y: f32| point(origin.x + px(x), origin.y + px(y));
+    for step in steps {
+        match *step {
+            Step::Move(x, y) => {
+                at = place(x, y);
+                path.move_to(at);
+            }
+            Step::Line(x, y) => {
+                at = place(x, y);
+                path.line_to(at);
+            }
+            Step::Arc(radius, clockwise, x, y) => {
+                let to = place(x, y);
+                turn(&mut path, at, radius, clockwise, to);
+                at = to;
+            }
+        }
+    }
+    path.build().ok()
+}
+
+/// What a row paints below its text.
+struct Drawing {
+    lines: Vec<(u32, f32, Vec<Step>)>,
+    /// Kind, middle and color of the circle. A merge has two of them.
+    circle: Option<(Kind, bool, f32, u32)>,
+    /// The color around the circle, and while the mouse is on the row.
+    behind: [u32; 2],
+}
+
+impl Drawing {
+    fn commit(node: &Node, open: bool, behind: [u32; 2], cx: &gpui::App) -> Self {
+        let strokes = lanes::strokes(node);
+        let last = strokes.len();
+        let line = |(ix, (own, steps)): (usize, (Color, Vec<Step>))| {
+            // An open commit leads to its files. The first one has no line below.
+            let wide = open && ix + 1 == last && !node.commit.parents.is_empty();
+            (color(own, cx), if wide { 3. } else { 1. }, steps)
+        };
+        Self {
+            lines: strokes.into_iter().enumerate().map(line).collect(),
+            circle: Some((
+                node.kind,
+                node.commit.parents.len() > 1,
+                WIDTH * (node.column() + 1) as f32,
+                color(node.color(), cx),
+            )),
+            behind,
+        }
+    }
+
+    /// The lines that pass a row without a commit.
+    fn passing(lanes: &[Lane], wide: Option<usize>, cx: &gpui::App) -> Self {
+        let line = |(ix, lane): (usize, &Lane)| {
+            let x = WIDTH * (ix + 1) as f32;
+            let width = if wide == Some(ix) { 3. } else { 1. };
+            let steps = vec![Step::Move(x, 0.), Step::Line(x, HEIGHT)];
+            (color(lane.color, cx), width, steps)
+        };
+        Self {
+            lines: lanes.iter().enumerate().map(line).collect(),
+            circle: None,
+            behind: [0; 2],
+        }
+    }
+
+    fn paint(self, bounds: Bounds<Pixels>, w: &mut Window) {
+        let origin = bounds.origin + point(px(START), px(0.));
+        for (color, width, steps) in &self.lines {
+            if let Some(path) = stroke(steps, *width, origin) {
+                w.paint_path(path, rgba(*color));
+            }
+        }
+        let Some((kind, merge, x, color)) = self.circle else {
+            return;
+        };
+        let middle = origin + point(px(x), px(HEIGHT / 2.));
+        let behind = self.behind[usize::from(bounds.contains(&w.mouse_position()))];
+        let mut disc = |radius: f32, color: u32| {
+            let corner = middle - point(px(radius), px(radius));
+            let area = Bounds::new(corner, size(px(2. * radius), px(2. * radius)));
+            w.paint_quad(fill(area, rgba(color)).corner_radii(px(radius)));
+        };
+        match kind {
+            Kind::Head => {
+                disc(8., behind);
+                disc(6., color);
+                disc(4., behind);
+            }
+            Kind::Incoming | Kind::Outgoing => {
+                disc(8., behind);
+                let mut ring = PathBuilder::stroke(px(1.)).dash_array(&[px(4.), px(2.)]);
+                let (left, right) = (px(-5.), px(5.));
+                ring.move_to(middle + point(right, px(0.)));
+                for end in [left, right] {
+                    let radii = point(right, right);
+                    ring.arc_to(radii, px(0.), false, true, middle + point(end, px(0.)));
+                }
+                if let Ok(ring) = ring.build() {
+                    w.paint_path(ring, rgba(color));
+                }
+            }
+            Kind::Commit => {
+                if merge {
+                    disc(7., behind);
+                    disc(5., color);
+                    disc(4., behind);
+                    disc(2., color);
+                } else {
+                    disc(6., behind);
+                    disc(4., color);
+                }
+            }
+        }
+    }
+
+    fn element(self) -> impl IntoElement {
+        canvas(|_, _, _| (), move |bounds, _, w, _| self.paint(bounds, w))
+            .absolute()
+            .inset_0()
+            .size_full()
+    }
+}
+
+/// Names that share a badge. The first one with a color shows its name.
+fn badges(node: &Node, all: bool) -> Vec<(Option<Color>, RefKind, usize, Option<String>)> {
+    let mut names = &node.names[..];
+    let mut badges = vec![];
+    if let [(name, Some(color)), rest @ ..] = names {
+        badges.push((Some(*color), name.kind, 1, Some(name.name.clone())));
+        names = rest;
+    }
+    for (name, color) in names {
+        if color.is_none() && !all {
+            continue;
+        }
+        let shown = badges
+            .iter_mut()
+            .find(|(own, kind, _, title)| title.is_none() && own == color && *kind == name.kind);
+        match shown {
+            Some((.., count, _)) => *count += 1,
+            None => badges.push((*color, name.kind, 1, None)),
+        }
+    }
+    badges
+}
+
+impl Workbench {
+    pub(super) fn graph_section(&self, cx: &mut Context<Self>) -> Div {
+        let colors = theme::palette(cx);
+        let state = &self.graph;
+        let open = !state.memory.closed;
+        // The title keeps the keys when it closes the graph.
+        let section = col()
+            .key_context("ScmGraph")
+            .track_focus(&state.focus)
+            .border_t_1()
+            .border_color(rgb(colors.border))
+            .map(|s| match (open, state.memory.height) {
+                (false, _) => s.flex_shrink_0(),
+                (true, None) => s.flex_1().min_h(px(HEADER + 3. * HEIGHT)),
+                (true, Some(height)) => s.h(px(HEADER + height)).min_h(px(HEADER + 3. * HEIGHT)),
+            })
+            .child(self.graph_header(open, cx));
+        if !open {
+            return section;
+        }
+        let note = |text: String| {
+            div()
+                .px(px(15.))
+                .py(px(6.))
+                .text_size(px(12.))
+                .text_color(rgb(colors.dim))
+                .child(text)
+        };
+        if let Some(error) = &state.error {
+            return section.child(note(error.clone()));
+        }
+        if state.rows.is_empty() {
+            return section.child(note(if state.loading() {
+                "Loading…".into()
+            } else {
+                "There are no commits yet.".into()
+            }));
+        }
+        section.child(
+            div().id("graph").flex_1().min_h_0().child(
+                uniform_list(
+                    "commits",
+                    state.rows.len(),
+                    cx.processor(|app, range: std::ops::Range<usize>, _, cx| {
+                        app.graph_reached(range.end, cx);
+                        range.filter_map(|ix| app.graph_row(ix, cx)).collect()
+                    }),
+                )
+                .size_full()
+                .track_scroll(&state.scroll),
+            ),
+        )
+    }
+
+    /// The end of the graph brings the next commits.
+    fn graph_reached(&mut self, end: usize, cx: &mut Context<Self>) {
+        let last = self.graph.rows.last();
+        if end == self.graph.rows.len()
+            && last.is_some_and(|row| row.place == Place::More)
+            && self.settings.get("scm.graph.pageOnScroll", "") != false
+        {
+            self.more_commits(false, cx);
+        }
+    }
+
+    fn graph_header(&self, open: bool, cx: &mut Context<Self>) -> Div {
+        let colors = theme::palette(cx);
+        let state = &self.graph;
+        let arrow = if open {
+            self.product_icons.get("chevron-down", icons::CHEVRON_DOWN)
+        } else {
+            (self.product_icons).get("chevron-right", icons::CHEVRON_RIGHT)
+        };
+        let edge = div()
+            .id("graph-edge")
+            .absolute()
+            .top(px(-2.))
+            .left_0()
+            .right_0()
+            .h(px(5.))
+            .cursor_row_resize()
+            .hover(|s| s.bg(rgb(colors.accent)))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|app, event: &gpui::MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    let rows = app.graph.scroll.0.borrow().base_handle.bounds();
+                    app.resizing = Some(Resize::Graph(Drag {
+                        height: f32::from(rows.size.height),
+                        from: f32::from(event.position.y),
+                    }));
+                }),
+            );
+        let title = row()
+            .id("graph-title")
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .gap(px(3.))
+            .cursor_pointer()
+            .child(icon(arrow, 16., colors.sidebar_text))
+            .child(label("GRAPH").flex_shrink_0())
+            .when(open && state.outdated, |s| {
+                let tip = "Please refresh the graph using the refresh action.";
+                s.child(
+                    div()
+                        .id("graph-outdated")
+                        .ml(px(6.))
+                        .px(px(4.))
+                        .rounded(px(3.))
+                        .text_size(px(11.))
+                        .bg(rgba(theme::ink(cx, "badge.background", DARK, LIGHT)))
+                        .text_color(rgb(colors.text))
+                        .tooltip(move |w, cx| Tooltip::new(tip).build(w, cx))
+                        .child("Outdated"),
+                )
+            })
+            .on_click(cx.listener(|app, _, w, cx| {
+                app.graph.memory.closed = !app.graph.memory.closed;
+                w.focus(&app.graph.focus, cx);
+                cx.notify();
+            }));
+        row()
+            .relative()
+            .h(px(HEADER))
+            .flex_shrink_0()
+            .pl(px(3.))
+            .pr(px(6.))
+            .gap(px(3.))
+            .child(title)
+            .when(open && !state.nodes.is_empty(), |s| {
+                let tip = state.filter().tip(state.refs());
+                s.child(
+                    row()
+                        .id("graph-names")
+                        .h(px(20.))
+                        .px(px(3.))
+                        .gap(px(3.))
+                        .rounded(px(3.))
+                        .text_size(px(12.))
+                        .cursor_pointer()
+                        .hover(|s| s.bg(rgb(colors.hover)))
+                        .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                        .child(icon(
+                            self.product_icons.get("git-branch", icons::GIT_BRANCH),
+                            14.,
+                            colors.text,
+                        ))
+                        .child(
+                            div()
+                                .max_w(px(100.))
+                                .truncate()
+                                .child(state.filter().label(state.refs())),
+                        )
+                        .on_click(|_, w, cx| w.dispatch_action(Box::new(Cmd(graph::NAMES)), cx)),
+                )
+                .when(state.has_head(), |s| {
+                    s.child(tool(
+                        graph::CURRENT,
+                        self.product_icons.get("target", icons::target()),
+                        "Go to Current History Item",
+                        cx,
+                    ))
+                })
+            })
+            .when(open, |s| {
+                s.child(tool(
+                    graph::REFRESH,
+                    self.product_icons.get("refresh", icons::REFRESH),
+                    "Refresh",
+                    cx,
+                ))
+                .child(
+                    tool_button("graph-more", "Views and More Actions…", cx)
+                        .child(icon(
+                            self.product_icons.get("ellipsis", icons::ELLIPSIS),
+                            16.,
+                            colors.text,
+                        ))
+                        .on_click(cx.listener(|app, _, w, cx| {
+                            let tree = app.graph.is_tree();
+                            NativeMenu::new()
+                                .menu_with_check("View as List", !tree, Box::new(Cmd(graph::LIST)))
+                                .menu_with_check("View as Tree", tree, Box::new(Cmd(graph::TREE)))
+                                .show(w.mouse_position(), w, cx);
+                        })),
+                )
+                .child(edge)
+            })
+    }
+
+    fn graph_row(&self, ix: usize, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        let found = self.graph.rows.get(ix)?;
+        let node = self.graph.nodes.get(found.node)?;
+        let selected = self.graph.position() == Some(ix);
+        let line = list_row(ix, selected, theme::palette(cx))
+            .relative()
+            .text_size(px(13.));
+        let line = match &found.place {
+            Place::Commit => self.commit_line(line, node, found, selected, cx),
+            Place::More => {
+                let glyph = self.product_icons.get("fold-down", icons::fold_down());
+                let color = theme::palette(cx).sidebar_text;
+                let waits = self.graph.loading()
+                    || self.settings.get("scm.graph.pageOnScroll", "") != false;
+                line.pl(px(START + WIDTH * (node.below.len() + 1) as f32))
+                    .child(Drawing::passing(&node.below, None, cx).element())
+                    .map(|s| match waits {
+                        true => s.child("Loading…").text_color(rgb(theme::palette(cx).dim)),
+                        false => s.child(icon(glyph, 14., color)).child("Load More..."),
+                    })
+            }
+            place => {
+                let left = START + WIDTH * (node.below.len() + 1) as f32;
+                let depth = found.depth.saturating_sub(1) as f32;
+                let wide = (!node.commit.parents.is_empty()).then(|| node.column());
+                let line = line
+                    .pl(px(left + STEP * depth))
+                    .child(Drawing::passing(&node.below, wide, cx).element());
+                match place {
+                    Place::Folder(path) => self.graph_folder(line, path, found, cx),
+                    Place::File(_) => {
+                        let file = self.graph.files(found.node).get(found.item)?;
+                        self.graph_file(line, file, cx)
+                    }
+                    Place::Note(text) => line
+                        .text_color(rgb(theme::palette(cx).dim))
+                        .child(div().min_w_0().truncate().child(text.clone())),
+                    _ => line,
+                }
+            }
+        };
+        let real = node.real() && found.place == Place::Commit;
+        let place = (node.commit.id.clone(), found.place.clone());
+        Some(
+            line.on_click(cx.listener(move |app, _, w, cx| app.open_graph_row(ix, true, w, cx)))
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
+                        cx.stop_propagation();
+                        app.graph.selected = Some(place.clone());
+                        cx.notify();
+                        if real {
+                            NativeMenu::new()
+                                .menu("Copy Commit ID", Box::new(Cmd(graph::COPY_ID)))
+                                .menu("Copy Commit Message", Box::new(Cmd(graph::COPY_MESSAGE)))
+                                .show(event.position, w, cx);
+                        }
+                    }),
+                ),
+        )
+    }
+
+    fn commit_line(
+        &self,
+        line: Stateful<Div>,
+        node: &Node,
+        found: &Row,
+        selected: bool,
+        cx: &gpui::App,
+    ) -> Stateful<Div> {
+        let colors = theme::palette(cx);
+        let solid = |color: u32| color << 8 | 0xff;
+        let behind = match selected {
+            true => [solid(colors.selected); 2],
+            false => [solid(colors.sidebar), solid(colors.hover)],
+        };
+        let commit = &node.commit;
+        let mut tip = commit.author.clone();
+        if node.real() {
+            let now = std::time::SystemTime::now();
+            let now = now
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default();
+            let time = commit.time / 1000;
+            let ago = blame::age(now.as_secs() as i64, time);
+            tip = format!(
+                "{tip}, {ago} ({})\n\n{}\n\n{}",
+                blame::local_date(time),
+                commit.message,
+                &commit.id[..7]
+            );
+            for (name, _) in &node.names {
+                tip = format!("{tip} • {}", name.name);
+            }
+        }
+        let all = self.settings.get("scm.graph.badges", "") == "all";
+        let badges = badges(node, all).into_iter();
+        let badges = badges.map(|(own, kind, count, title)| {
+            let (front, back) = match own {
+                Some(own) => {
+                    let front = solid(colors.editor);
+                    let key = "scmGraph.historyItemHoverLabelForeground";
+                    (theme::ink(cx, key, front, front), color(own, cx))
+                }
+                None => {
+                    let front = solid(colors.text);
+                    let back = theme::ink(cx, "badge.background", DARK, LIGHT);
+                    let key = "scmGraph.historyItemHoverDefaultLabel";
+                    (
+                        theme::ink(cx, &format!("{key}Foreground"), front, front),
+                        theme::ink(cx, &format!("{key}Background"), back, back),
+                    )
+                }
+            };
+            let glyph = match kind {
+                _ if own == Some(Color::Head) && node.kind == Kind::Head => {
+                    self.product_icons.get("target", icons::target())
+                }
+                RefKind::Remote => self.product_icons.get("cloud", icons::cloud()),
+                RefKind::Tag => self.product_icons.get("tag", icons::tag()),
+                _ => self.product_icons.get("git-branch", icons::GIT_BRANCH),
+            };
+            row()
+                .flex_shrink_0()
+                .h(px(18.))
+                .px(px(4.))
+                .gap(px(2.))
+                .rounded(px(9.))
+                .text_size(px(11.))
+                .bg(rgba(back))
+                .text_color(rgba(front))
+                .when(count > 1, |s| s.child(count.to_string()))
+                .child(icon(glyph, 12., front >> 8))
+                .children(title.map(|title| div().max_w(px(100.)).truncate().child(title)))
+        });
+        line.pl(px(START + node.width()))
+            .child(Drawing::commit(node, found.open == Some(true), behind, cx).element())
+            .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .when(node.kind == Kind::Head, |s| {
+                        s.font_weight(gpui::FontWeight::SEMIBOLD)
+                    })
+                    .child(commit.subject.clone()),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(11.))
+                    .text_color(rgb(colors.dim))
+                    .child(commit.author.clone()),
+            )
+            .children(badges)
+    }
+
+    fn graph_folder(
+        &self,
+        line: Stateful<Div>,
+        path: &Path,
+        row: &Row,
+        cx: &gpui::App,
+    ) -> Stateful<Div> {
+        let open = row.open == Some(true);
+        let tip = path.to_string_lossy().into_owned();
+        line.child(self.chevron(row.open, cx))
+            .children(self.file_icons.folder(path, false, open, cx))
+            .child(div().min_w_0().truncate().child(row.names.clone()))
+            .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+    }
+
+    fn graph_file(&self, line: Stateful<Div>, file: &Changed, cx: &gpui::App) -> Stateful<Div> {
+        let colors = theme::palette(cx);
+        let repo = &self.graph.refs().repo;
+        let inside = |path: &Path| {
+            let path = path.strip_prefix(repo).unwrap_or(path);
+            path.to_string_lossy().into_owned()
+        };
+        let path = &file.path;
+        let folder = path.parent().map_or_else(String::new, &inside);
+        let tip = if file.before == *path {
+            inside(path)
+        } else {
+            format!("{} → {}", inside(&file.before), inside(path))
+        };
+        let color = match file.status.as_str() {
+            "A" => colors.added,
+            "D" => 0xef7777,
+            _ => colors.modified,
+        };
+        line.tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+            .child(self.file_icons.file(path, document::language(path), cx))
+            .child(div().min_w_0().truncate().child(name(path)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(11.))
+                    .text_color(rgb(colors.dim))
+                    .when(!self.graph.is_tree(), |s| s.child(folder)),
+            )
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .text_size(px(11.))
+                    .text_color(rgb(color))
+                    .child(file.status.clone()),
+            )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::workbench::source_control::graph::Ref;
+
+    #[test]
+    fn badges_group_names_with_the_same_look() {
+        let name = |id: &str, kind, color| {
+            let name = Ref {
+                id: id.into(),
+                name: id.into(),
+                kind,
+                commit: "a".into(),
+            };
+            (name, color)
+        };
+        let mut node = Node {
+            commit: Default::default(),
+            kind: Kind::Head,
+            above: vec![],
+            below: vec![],
+            names: vec![
+                name("main", RefKind::Branch, Some(Color::Head)),
+                name("origin/main", RefKind::Remote, Some(Color::Remote)),
+                name("one", RefKind::Branch, None),
+                name("v1", RefKind::Tag, None),
+                name("two", RefKind::Branch, None),
+            ],
+        };
+        let first = (
+            Some(Color::Head),
+            RefKind::Branch,
+            1,
+            Some("main".to_owned()),
+        );
+        let remote = (Some(Color::Remote), RefKind::Remote, 1, None);
+        assert_eq!(badges(&node, false), [first.clone(), remote.clone()]);
+        let branches = (None, RefKind::Branch, 2, None);
+        let tag = (None, RefKind::Tag, 1, None);
+        assert_eq!(badges(&node, true), [first, remote, branches, tag.clone()]);
+        // Without a color no name is written out.
+        node.names.drain(..3);
+        node.names.truncate(1);
+        assert_eq!(badges(&node, true), [tag]);
+        assert!(badges(&node, false).is_empty());
+    }
+}

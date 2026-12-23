@@ -2532,6 +2532,7 @@ impl Render for Workbench {
         self.sync_outline(cx);
         self.sync_repositories(window, cx);
         self.sync_changes(cx);
+        self.sync_graph(cx);
         self.sync_timeline(cx);
         self.sync_test_filter(cx);
         self.sync_timeline_context(window);
@@ -2707,6 +2708,11 @@ impl Render for Workbench {
                         }
                         Resize::Pane => this.drag_pane(f32::from(e.position.y)),
                         Resize::Section(drag) => this.drag_section(
+                            drag,
+                            f32::from(e.position.y),
+                            f32::from(window.viewport_size().height),
+                        ),
+                        Resize::Graph(drag) => this.drag_graph(
                             drag,
                             f32::from(e.position.y),
                             f32::from(window.viewport_size().height),

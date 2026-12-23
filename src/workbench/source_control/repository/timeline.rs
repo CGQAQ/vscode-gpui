@@ -160,6 +160,27 @@ fn history(repo: &Path, relative: &Path, data: &[u8]) -> Result<Vec<Revision>> {
 }
 
 impl Revision {
+    /// A file in a commit whose other details nobody asks for.
+    pub(super) fn of(
+        repo: &Path,
+        previous: &Path,
+        relative: &Path,
+        hash: String,
+        parent: Option<String>,
+    ) -> Self {
+        Self {
+            repo: repo.into(),
+            relative: relative.into(),
+            previous: previous.into(),
+            hash,
+            parent,
+            timestamp: 0,
+            date: String::new(),
+            author: String::new(),
+            subject: String::new(),
+        }
+    }
+
     pub(in crate::workbench) fn paths(&self) -> (PathBuf, PathBuf) {
         (
             self.repo.join(&*self.previous),

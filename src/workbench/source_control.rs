@@ -4,6 +4,7 @@ mod branches;
 pub(super) mod changes;
 mod commit;
 mod folders;
+pub(super) mod graph;
 pub(super) mod merge;
 #[cfg(feature = "smoke")]
 pub(super) use repository::partial::merge::fixture as merge_fixture;
@@ -95,6 +96,7 @@ impl Workbench {
             return;
         }
         self.find_repositories(cx);
+        self.look_at_graph(cx);
         let root = self.git_root().to_owned();
         let selected = self.git_folders.selected;
         let load = cx.background_spawn(async move { Repository::load(&root) });

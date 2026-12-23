@@ -34,6 +34,8 @@ test('settings of the Source Control view have the defaults of VS Code', async t
     alwaysShowActions: false, alwaysShowRepositories: false, countBadge: 'all', providerCountBadge: 'hidden',
     showActionButton: true, inputMinLineCount: 1, inputMaxLineCount: 10, inputFontFamily: 'default', inputFontSize: 13,
     'repositories.sortOrder': 'discovery time', 'repositories.visible': 10,
+    'graph.pageOnScroll': true, 'graph.pageSize': 50, 'graph.badges': 'filter',
+    'graph.showIncomingChanges': true, 'graph.showOutgoingChanges': true,
   };
   const p = project(t);
   writeFileSync(join(p.dir, 'names.json'), JSON.stringify(Object.keys(expected)));
@@ -61,6 +63,11 @@ const commands = {
   repositories: [
     'scm.setActiveProvider', 'scm.openInTerminal', 'scm.openInIntegratedTerminal',
     ...['discoveryTime', 'name', 'path'].map(key => 'workbench.scm.action.repositories.setSortKey.' + key),
+  ],
+  'the graph': [
+    'workbench.scm.history.focus', 'git.copyCommitId', 'git.copyCommitMessage',
+    ...['pickHistoryItemRefs', 'revealCurrentHistoryItem', 'refresh', 'setListViewMode', 'setTreeViewMode']
+      .map(id => 'workbench.scm.action.graph.' + id),
   ],
 };
 for (const [name, ids] of Object.entries(commands)) {

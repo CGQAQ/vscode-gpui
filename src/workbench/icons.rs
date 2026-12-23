@@ -102,6 +102,26 @@ pub fn pin() -> &'static [u8] {
         std::sync::LazyLock::new(|| codicon('\u{eb2b}').unwrap());
     &PIN
 }
+pub fn target() -> &'static [u8] {
+    static TARGET: std::sync::LazyLock<Vec<u8>> =
+        std::sync::LazyLock::new(|| codicon('\u{ebf8}').unwrap());
+    &TARGET
+}
+pub fn cloud() -> &'static [u8] {
+    static CLOUD: std::sync::LazyLock<Vec<u8>> =
+        std::sync::LazyLock::new(|| codicon('\u{ebaa}').unwrap());
+    &CLOUD
+}
+pub fn tag() -> &'static [u8] {
+    static TAG: std::sync::LazyLock<Vec<u8>> =
+        std::sync::LazyLock::new(|| codicon('\u{ea66}').unwrap());
+    &TAG
+}
+pub fn fold_down() -> &'static [u8] {
+    static FOLD: std::sync::LazyLock<Vec<u8>> =
+        std::sync::LazyLock::new(|| codicon('\u{eaf3}').unwrap());
+    &FOLD
+}
 pub fn expand_all() -> &'static [u8] {
     static EXPAND: std::sync::LazyLock<Vec<u8>> =
         std::sync::LazyLock::new(|| codicon('\u{eb95}').unwrap());

@@ -410,6 +410,7 @@ impl Workbench {
         let id = self.timeline.id;
         self.open_revision(
             path,
+            false,
             move || Ok(revision),
             move |app| app.timeline.id == id && app.timeline_target() == app.timeline.target,
             w,
@@ -420,6 +421,7 @@ impl Workbench {
     pub(super) fn open_revision(
         &mut self,
         path: PathBuf,
+        keeps_focus: bool,
         load: impl FnOnce() -> anyhow::Result<Revision> + Send + 'static,
         current: impl FnOnce(&Self) -> bool + 'static,
         w: &mut Window,
@@ -457,7 +459,11 @@ impl Workbench {
 
                         let mut editor = diff::DiffEditor::new(title, before, after, prepared);
                         editor.timeline_path = Some(path);
-                        app.show_diff(editor, Default::default(), w, cx);
+                        let placement = host::Placement {
+                            preserve_focus: keeps_focus,
+                            ..Default::default()
+                        };
+                        app.show_diff(editor, placement, w, cx);
                     }
                     Err(error) => app.message("error", format!("{} • {error:#}", name(&path)), cx),
                 }

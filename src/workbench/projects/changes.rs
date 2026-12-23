@@ -305,6 +305,7 @@ impl Workbench {
                     | Picker::Terminal(_)
                     | Picker::Repositories(_)
                     | Picker::ActiveRepository(_)
+                    | Picker::GraphNames(_)
                     | Picker::GitStashes(_)
                     | Picker::Versions(_)
                     | Picker::ExtensionProfiles(_)

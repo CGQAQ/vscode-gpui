@@ -1,8 +1,16 @@
 //! Disposable worktrees and a bare local transport shared by unit and GPUI probes.
 use super::*;
 pub(in crate::workbench) fn run(root: &Path, args: &[&str]) -> String {
+    run_at(root, None, args)
+}
+
+/// Commits get this time, in seconds, so that their order is always the same.
+pub(in crate::workbench) fn run_at(root: &Path, time: Option<u64>, args: &[&str]) -> String {
+    let dates = ["GIT_AUTHOR_DATE", "GIT_COMMITTER_DATE"];
+    let dates = dates.map(|name| Some((name, format!("{} +0000", time?))));
     let data = output(
         git(root)
+            .envs(dates.into_iter().flatten())
             .env("GIT_ALLOW_PROTOCOL", "file")
             .args([
                 "-c",

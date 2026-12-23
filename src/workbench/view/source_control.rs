@@ -1,4 +1,5 @@
 mod actions;
+mod graph;
 mod list;
 mod providers;
 mod repositories;
@@ -54,17 +55,17 @@ impl Workbench {
             return self.no_folder("workbench.scm", text, cx);
         }
         let repos = self.listed_repositories();
-        if repos.is_empty() {
-            return self.git_changes(cx);
-        }
         col()
             .flex_1()
             .min_h_0()
-            .child(self.repository_list(repos, cx))
+            .when(!repos.is_empty(), |s| {
+                s.child(self.repository_list(repos, cx))
+            })
             .child(match self.scm.active {
                 Some(handle) => self.provider_view(handle, cx),
                 None => self.git_changes(cx),
             })
+            .when(self.shows_graph(), |s| s.child(self.graph_section(cx)))
     }
 
     fn git_changes(&self, cx: &mut Context<Self>) -> Div {
