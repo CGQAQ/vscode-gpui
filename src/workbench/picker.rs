@@ -210,6 +210,8 @@ impl Picker {
 #[derive(Clone, Default)]
 pub(super) struct Choice {
     pub glyph: Option<&'static [u8]>,
+    /// The color of the glyph, if not the usual one.
+    pub tint: Option<u32>,
     pub title: String,
     pub detail: String,
     /// Where the typed text is in both.
@@ -585,6 +587,9 @@ impl Workbench {
                     for row in &mut list {
                         row.group = menu.group(row.index).map(Into::into);
                     }
+                }
+                for row in &mut list {
+                    (row.glyph, row.tint) = menu.picture(row.index, cx);
                 }
             }
             Picker::ViewLocation(menu) => menu.choices(add),
@@ -1191,6 +1196,7 @@ impl Workbench {
             || self.explorer_key(event, window, cx)
             || self.history_key(event, window, cx)
             || self.open_editors_key(event, window, cx)
+            || self.terminal_list_key(event, window, cx)
             || self.outline_key(event, window, cx)
             || self.changes_key(event, window, cx)
             || self.repositories_key(event, window, cx)

@@ -35,6 +35,7 @@ struct Shell {
     path: Option<Executable>,
     args: Vec<String>,
     env: BTreeMap<String, Option<String>>,
+    face: Face,
 }
 
 impl Shell {
@@ -215,7 +216,28 @@ fn builtins() -> BTreeMap<&'static str, &'static str> {
     BTreeMap::from(entries)
 }
 
+/// The icon, the color and perhaps the name for the terminals of a profile.
+fn face(name: &str, value: &Value) -> Face {
+    let text = |value: &Value| {
+        value
+            .as_str()
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned)
+    };
+    let icon = &value["icon"];
+    let source = value["source"].as_str().and_then(symbols::of_profile);
+    Face {
+        name: (value["overrideName"] == true).then(|| name.to_owned()),
+        icon: text(icon)
+            .or_else(|| text(&icon["id"]))
+            .or_else(|| source.map(str::to_owned)),
+        color: text(&value["color"]).or_else(|| text(&icon["color"]["id"])),
+        ..Default::default()
+    }
+}
+
 fn shell(
+    name: &str,
     value: &Value,
     project: &workspace::Project,
     base: &BTreeMap<String, Option<String>>,
@@ -256,6 +278,7 @@ fn shell(
         path: Some(path),
         args,
         env,
+        face: face(name, value),
     })
 }
 
@@ -279,12 +302,17 @@ impl Catalog {
     }
 
     pub(super) fn restricted() -> Self {
+        let usual = env::var_os(if cfg!(windows) { "ComSpec" } else { "SHELL" });
+        let usual = usual.map(PathBuf::from);
+        let usual = usual.as_deref().and_then(Path::file_stem);
+        let icon = usual.and_then(|name| symbols::of_shell(name.to_str()?));
         Self {
             default: None,
             system: Shell {
                 path: None,
                 args: vec![],
                 env: BTreeMap::new(),
+                face: Face::new(None, icon),
             },
             profiles: BTreeMap::new(),
             skipped: 0,
@@ -316,6 +344,7 @@ impl Catalog {
                         path: Some(path),
                         args: vec![],
                         env: catalog.system.env.clone(),
+                        face: Face::new(None, symbols::of_profile(name)),
                     },
                 );
             }
@@ -332,7 +361,7 @@ impl Catalog {
                 if !name.trim().is_empty()
                     && name.len() <= 128
                     && !name.chars().any(char::is_control)
-                    && let Ok(profile) = shell(value, project, &catalog.system.env)
+                    && let Ok(profile) = shell(name, value, project, &catalog.system.env)
                 {
                     catalog.profiles.insert(name.clone(), profile);
                 } else {
@@ -374,6 +403,10 @@ impl Catalog {
             "The terminal profile changed. Select it again."
         );
         Ok(())
+    }
+
+    pub(super) fn face(&self, selection: &Selection) -> Result<Face> {
+        Ok(self.find(selection.name.as_deref())?.face.clone())
     }
 
     pub(super) fn command(&self, selection: &Selection) -> Result<CommandBuilder> {

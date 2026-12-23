@@ -256,7 +256,7 @@ Use an absolute executable path, a command on PATH or a list of fallback paths. 
 
 ## Use a terminal
 
-The [terminal guide](docs/terminal.md) lists the commands and their keys: scroll, select and copy, run a recent command again, run text and files from an editor, rename and join terminals, and choose where they start.
+The [terminal guide](docs/terminal.md) lists the commands and their keys: scroll, select and copy, run a recent command again, run text and files from an editor, rename and join terminals, choose where they start, and set up the list beside them.
 
 ## Use a terminal in an editor
 

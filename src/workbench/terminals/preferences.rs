@@ -1,5 +1,5 @@
-//! Terminal settings that are a text or a list.
-use super::*;
+//! Terminal settings that are a text, a color or a list.
+use super::{commands::COLORS, *};
 use crate::{host::Preference, workbench::settings::collection};
 
 pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
@@ -18,6 +18,34 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
             json!(" ()[]{}',\"`─‘’“”|"),
             None,
         ),
+        (
+            "terminal.integrated.tabs.title",
+            "Terminal · Tabs: Title",
+            "The names of terminals. These variables work: ${process}, ${sequence} for the title that a program sets, ${cwd}, ${cwdFolder}, ${workspaceFolder}, ${workspaceFolderName}, ${task}, ${shellType}, ${shellCommand} and ${separator}.",
+            json!(label::TITLE),
+            None,
+        ),
+        (
+            "terminal.integrated.tabs.description",
+            "Terminal · Tabs: Description",
+            "The text behind the names of terminals, with the same variables.",
+            json!(label::DETAIL),
+            None,
+        ),
+        (
+            "terminal.integrated.tabs.separator",
+            "Terminal · Tabs: Separator",
+            "What ${separator} puts between two variables that are not empty.",
+            json!(label::SEPARATOR),
+            None,
+        ),
+        (
+            "terminal.integrated.tabs.defaultIcon",
+            "Terminal · Tabs: Default Icon",
+            "The name of the icon for terminals without one of their own.",
+            json!("terminal"),
+            None,
+        ),
     ]);
     let texts = texts.map(|mut row| {
         if row.key == "terminal.integrated.cwd" {
@@ -25,7 +53,18 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
         }
         row
     });
+    let colors = COLORS.map(|color| json!(format!("terminal.ansi{color}")));
+    let color = Preference {
+        key: "terminal.integrated.tabs.defaultColor".into(),
+        title: "Terminal · Tabs: Default Color".into(),
+        help: "The color of the icons of terminals without one of their own.".into(),
+        kind: "string".into(),
+        scope: "window".into(),
+        choices: std::iter::once(Value::Null).chain(colors).collect(),
+        ..Default::default()
+    };
     texts.chain([
+        color,
         list(
             "terminal.integrated.commandsToSkipShell",
             "Terminal · Commands To Skip Shell",
@@ -72,6 +111,10 @@ mod tests {
             ("string", "resource")
         );
         assert_eq!(row("wordSeparators").kind, "string");
+        assert_eq!(row("tabs.title").default, "${process}");
+        let color = row("tabs.defaultColor");
+        assert_eq!((color.choices.len(), &color.default), (9, &Value::Null));
+        assert_eq!(color.choices[2], "terminal.ansiRed");
         for name in ["commandsToSkipShell", "ignoreProcessNames"] {
             let row = row(name);
             let entry = row.collection.as_ref().unwrap().entry.as_ref().unwrap();

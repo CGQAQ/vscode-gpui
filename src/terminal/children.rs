@@ -1,5 +1,27 @@
-//! Whether a shell runs a program now, and where it is.
+//! Whether a shell runs a program now, which one, and where it is.
 use std::path::PathBuf;
+
+/// Shells and other programs that wait for commands, like the shells inside
+/// them.
+#[cfg(any(windows, test))]
+const SHELLS: [&str; 16] = [
+    "cmd",
+    "powershell",
+    "pwsh",
+    "bash",
+    "git-cmd",
+    "wsl",
+    "ubuntu",
+    "ubuntu1804",
+    "kali",
+    "debian",
+    "opensuse-42",
+    "sles-12",
+    "julia",
+    "nu",
+    "node",
+    "xonsh",
+];
 
 struct Process {
     id: u32,
@@ -29,6 +51,73 @@ fn stem(program: &str) -> &str {
         Some(at) if at > 0 => &name[..at],
         _ => name,
     }
+}
+
+/// How a program is called in a title.
+pub(super) fn short(program: &str) -> &str {
+    if cfg!(windows) {
+        return stem(program);
+    }
+    let program = match program.starts_with('/') {
+        true => program.rsplit('/').next(),
+        false => program.split(' ').next(),
+    };
+    // Shells that begin a session have a minus in front.
+    program.unwrap_or_default().trim_start_matches('-')
+}
+
+/// The innermost shell, or the program that it runs. Shells inside others
+/// are only known by the numbers of their parents.
+#[cfg(any(windows, test))]
+fn innermost(all: &[Process], shell: u32) -> Option<&str> {
+    let children = |id: u32| {
+        let children = all.iter().filter(move |process| process.parent == id);
+        children.filter(|process| process.name != "conhost.exe")
+    };
+    let separate = |id: u32| {
+        let mut children = all.iter().filter(move |process| process.parent == id);
+        children
+            .next()
+            .is_some_and(|first| first.name == "conhost.exe")
+    };
+    let mut at = all.iter().find(|process| process.id == shell)?;
+    // The number of an ended process can come back and close a circle.
+    for _ in 0..32 {
+        if !SHELLS.contains(&stem(&at.name.to_lowercase())) {
+            break;
+        }
+        // Those with a console of their own are not in this terminal.
+        match children(at.id).find(|child| !separate(child.id)) {
+            Some(child) => at = child,
+            None => break,
+        }
+    }
+    Some(stem(&at.name))
+}
+
+/// The name of the program in front. `process` is the shell on Windows, and
+/// the process that has the terminal on other systems.
+#[cfg(windows)]
+pub(super) fn program(process: u32) -> Option<String> {
+    innermost(&processes(), process).map(str::to_owned)
+}
+
+#[cfg(unix)]
+pub(super) fn program(process: u32) -> Option<String> {
+    let name = if cfg!(target_os = "linux") {
+        let line = std::fs::read(format!("/proc/{process}/cmdline")).ok()?;
+        let name = line.split(|byte| *byte == 0).next()?;
+        String::from_utf8_lossy(name).into_owned()
+    } else {
+        let output = std::process::Command::new("/bin/ps")
+            .args(["-o", "comm=", "-p", &process.to_string()])
+            .output();
+        String::from_utf8_lossy(&output.ok()?.stdout)
+            .trim()
+            .to_owned()
+    };
+    let name = short(&name);
+    (!name.is_empty()).then(|| name.to_owned())
 }
 
 #[cfg(windows)]
@@ -135,6 +224,37 @@ mod tests {
     }
 
     #[test]
+    fn the_innermost_shell_or_its_program_is_in_front() {
+        let all = listed(
+            "10 1 cmd.exe\n11 10 bash.exe\n12 11 bash.exe\n13 12 PING.EXE\n14 13 other.exe\n\
+              20 1 cmd.exe\n21 20 notes.exe\n22 21 conhost.exe\n\
+              30 1 powershell.exe\n31 30 notes.exe\n32 31 conhost.exe\n33 30 node.exe\n\
+              40 41 cmd.exe\n41 40 cmd.exe\n",
+        );
+        assert_eq!(innermost(&all, 10), Some("PING"));
+        assert_eq!(innermost(&all, 20), Some("cmd"));
+        assert_eq!(innermost(&all, 30), Some("node"));
+        assert_eq!(innermost(&all, 40), Some("cmd"));
+        assert_eq!(innermost(&all, 99), None);
+    }
+
+    #[test]
+    fn titles_have_the_name_of_a_program_alone() {
+        if cfg!(windows) {
+            assert_eq!(short(r"C:\Windows\System32\cmd.exe"), "cmd");
+            return;
+        }
+        for (program, name) in [
+            ("/usr/bin/python3.13", "python3.13"),
+            ("npm run watch", "npm"),
+            ("-zsh", "zsh"),
+            ("", ""),
+        ] {
+            assert_eq!(short(program), name);
+        }
+    }
+
+    #[test]
     fn names_have_no_folder_and_no_ending() {
         for (program, name) in [
             ("bash.exe", "bash"),
@@ -165,6 +285,11 @@ mod tests {
         assert_eq!(found.parent, own);
         assert_eq!(stem(&found.name), if cfg!(windows) { "cmd" } else { "cat" });
         assert!(is_busy(&all, own, &[]) && !is_busy(&all, child.id(), &[]));
+        let name = program(child.id());
+        assert_eq!(
+            name.as_deref(),
+            Some(if cfg!(windows) { "cmd" } else { "cat" })
+        );
         drop(child.stdin.take());
         child.wait().unwrap();
         if cfg!(target_os = "linux") {

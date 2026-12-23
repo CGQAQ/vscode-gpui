@@ -11,6 +11,52 @@ pub fn codicon(ch: char) -> Option<Vec<u8>> {
     glyph(&face, ch)
 }
 
+/// The names of all glyphs, except for the empty one.
+pub fn names() -> std::collections::BTreeMap<String, char> {
+    let font = include_bytes!("../../assets/codicons/codicon.ttf");
+    let Ok(face) = ttf_parser::Face::parse(font, 0) else {
+        return Default::default();
+    };
+    let post = face.raw_face().table(ttf_parser::Tag::from_bytes(b"post"));
+    let names = post.map(glyph_names).unwrap_or_default();
+    let named = |ch| {
+        let glyph = usize::from(face.glyph_index(ch)?.0);
+        let name = names
+            .get(glyph)
+            .filter(|name| !["", "blank"].contains(name));
+        Some((name?.to_string(), ch))
+    };
+    ('\u{e000}'..='\u{f8ff}').filter_map(named).collect()
+}
+
+/// The names in glyph order. The parser of the font stops at an empty one, and
+/// here the first name is empty.
+fn glyph_names(post: &[u8]) -> Vec<&str> {
+    // Before these come the names that every font can use.
+    const COMMON: usize = 258;
+    let short = |at| {
+        Some(usize::from(u16::from_be_bytes(
+            *post.get(at..)?.first_chunk()?,
+        )))
+    };
+    let count = short(32).unwrap_or(0);
+    let mut own = vec![];
+    let mut rest = post.get(34 + 2 * count..).unwrap_or_default();
+    while let Some((size, text)) = rest.split_first()
+        && let Some((name, next)) = text.split_at_checked(usize::from(*size))
+    {
+        own.push(std::str::from_utf8(name).unwrap_or_default());
+        rest = next;
+    }
+    let name = |glyph| {
+        own.get(short(34 + 2 * glyph)?.checked_sub(COMMON)?)
+            .copied()
+    };
+    (0..count)
+        .map(|glyph| name(glyph).unwrap_or_default())
+        .collect()
+}
+
 // Keep malformed or disproportionately large extension glyphs out of GPUI.
 // The SVG contains only numbers obtained from the parsed font outline.
 const MAX_SVG: usize = 64 * 1024;

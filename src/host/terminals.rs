@@ -29,6 +29,11 @@ impl std::fmt::Debug for DebugRequest {
 #[derive(Debug, Deserialize)]
 pub struct Launch {
     pub name: String,
+    /// The name is a stand-in, so the terminal is named like a shell.
+    #[serde(default)]
+    pub unnamed: bool,
+    pub icon: Option<String>,
+    pub color: Option<String>,
     #[serde(rename = "parentId")]
     pub parent_id: Option<u64>,
     pub editor: Option<super::Placement>,

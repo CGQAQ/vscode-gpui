@@ -19,7 +19,11 @@ test('terminal settings have the defaults of VS Code', async t => {
     cursorStyleInactive: 'outline', cursorWidth: 1, cursorBlinking: false, scrollback: 1000, enableVisualBell: false,
     bellDuration: 1000, cwd: '', splitCwd: 'inherited', defaultLocation: 'view', confirmOnKill: 'editor',
     confirmOnExit: 'never', ignoreProcessNames: ['starship', 'oh-my-posh', 'bash', 'zsh'], showExitAlert: true,
-    hideOnStartup: 'never', hideOnLastClosed: true,
+    hideOnStartup: 'never', hideOnLastClosed: true, 'tabs.enabled': true, 'tabs.hideCondition': 'singleTerminal',
+    'tabs.showActiveTerminal': 'singleTerminalOrNarrow', 'tabs.showActions': 'singleTerminalOrNarrow', 'tabs.location': 'right',
+    'tabs.focusMode': 'doubleClick', 'tabs.separator': ' - ', 'tabs.title': '${process}',
+    'tabs.description': '${task}${separator}${local}${separator}${host}${separator}${cwdFolder}',
+    'tabs.defaultIcon': 'terminal', 'tabs.defaultColor': null,
   };
   writeFileSync(join(p.dir, 'test.cjs'), `const v = require('vscode');
 exports.activate = () => {
@@ -44,5 +48,32 @@ test('a terminal without a place opens where the settings say', async t => {
     assert.deepEqual(event.editor, editor);
     assert.equal((await h.next('terminal')).event.op, 'data');
   }
+  await h.stop();
+});
+
+test('a terminal of an extension keeps its icon and its color', async t => {
+  const p = project(t);
+  writeFileSync(join(p.dir, 'package.json'), JSON.stringify({
+    name: 'terminal-faces', publisher: 'local', version: '1.0.0', engines: { vscode: '^1.110.0' },
+    main: 'test.cjs', activationEvents: ['*'],
+  }));
+  writeFileSync(join(p.dir, 'test.cjs'), `const { EventEmitter, ThemeColor, ThemeIcon, window } = require('vscode');
+exports.activate = () => {
+  const pty = () => ({ onDidWrite: new EventEmitter().event, open() {}, close() {} });
+  window.createTerminal({ pty: pty(), iconPath: new ThemeIcon('rocket', new ThemeColor('terminal.ansiRed')) });
+  window.createTerminal({ name: 'Server', pty: pty(), iconPath: new ThemeIcon('server'), color: new ThemeColor('terminal.ansiBlue') });
+  window.createTerminal({ name: 'Plain', pty: pty() });
+};`);
+  const h = await launch(t, p, p.dir);
+  const faces = [];
+  while (faces.length < 3) {
+    const { event } = await h.next('terminal');
+    if (event.op === 'open') faces.push([event.name, event.unnamed, event.icon, event.color]);
+  }
+  assert.deepEqual(faces, [
+    ['Terminal', true, 'rocket', 'terminal.ansiRed'],
+    ['Server', undefined, 'server', 'terminal.ansiBlue'],
+    ['Plain', undefined, undefined, undefined],
+  ]);
   await h.stop();
 });

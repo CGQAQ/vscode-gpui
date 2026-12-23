@@ -983,12 +983,9 @@ impl Workbench {
                 colors.added,
             )
             .into_any_element(),
-            Tab::Terminal(_) => icon(
-                self.product_icons.get("terminal", icons::TERMINAL),
-                16.,
-                colors.text,
-            )
-            .into_any_element(),
+            Tab::Terminal(page) => self
+                .terminal_icon(page.terminal_id(), 16., colors.text, cx)
+                .into_any_element(),
             Tab::Browser(_) => {
                 static GLOBE: std::sync::LazyLock<Vec<u8>> = std::sync::LazyLock::new(|| {
                     icons::codicon('\u{eb01}').unwrap_or_else(|| icons::PREVIEW.to_vec())
@@ -2008,26 +2005,28 @@ impl Workbench {
                             cx,
                         ))
                     })
-                    .child(tool(
-                        "terminalSplitPanel",
-                        self.product_icons.get("split-horizontal", icons::SPLIT),
-                        "Split Terminal",
-                        cx,
-                    ))
-                    .child(
-                        row()
-                            .id("kill")
-                            .cursor_pointer()
-                            .tooltip(|w, cx| Tooltip::new("Kill Terminal").build(w, cx))
-                            .child(icon(
-                                self.product_icons.get("trash", icons::TRASH),
-                                15.,
-                                colors.text,
-                            ))
-                            .on_click(cx.listener(|this, _, w, cx| {
-                                this.close_terminal(w, cx);
-                            })),
-                    )
+                    .when(self.header_has_terminal_actions(), |s| {
+                        s.child(tool(
+                            "terminalSplitPanel",
+                            self.product_icons.get("split-horizontal", icons::SPLIT),
+                            "Split Terminal",
+                            cx,
+                        ))
+                        .child(
+                            row()
+                                .id("kill")
+                                .cursor_pointer()
+                                .tooltip(|w, cx| Tooltip::new("Kill Terminal").build(w, cx))
+                                .child(icon(
+                                    self.product_icons.get("trash", icons::TRASH),
+                                    15.,
+                                    colors.text,
+                                ))
+                                .on_click(cx.listener(|this, _, w, cx| {
+                                    this.close_terminal(w, cx);
+                                })),
+                        )
+                    })
             });
         let strip = self.panel_header(layout.panel[0], actions, cx);
         let body = match self.bottom {
@@ -2360,10 +2359,10 @@ impl Workbench {
                                         s.child(icon(
                                             glyph,
                                             16.,
-                                            if active {
-                                                colors.active_text
-                                            } else {
-                                                colors.link
+                                            match choice.tint {
+                                                Some(tint) => tint,
+                                                None if active => colors.active_text,
+                                                None => colors.link,
                                             },
                                         ))
                                     })
@@ -2586,6 +2585,7 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::find_by_action))
             .on_action(cx.listener(Self::tab_action))
             .on_action(cx.listener(Self::group_action))
+            .on_action(cx.listener(Self::terminal_tab_action))
             .on_action(cx.listener(Self::edit_point))
             .on_action(cx.listener(Self::point_action))
             .on_action(cx.listener(Self::edit_function))
@@ -2695,6 +2695,9 @@ impl Render for Workbench {
                                 start,
                                 f32::from(e.position.x) - origin,
                             );
+                        }
+                        Resize::TerminalList { start, origin } => {
+                            this.drag_terminal_list(start, f32::from(e.position.x) - origin);
                         }
                         Resize::DebugToolbar { offset_x, offset_y } => {
                             this.debug.toolbar_position = Some((

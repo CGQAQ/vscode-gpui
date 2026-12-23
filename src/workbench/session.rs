@@ -202,6 +202,9 @@ struct Snapshot {
     #[serde(default)]
     view_locations: view_locations::Snapshot,
     secondary_width: f32,
+    /// The widths of the list of terminals, if they are not the usual ones.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    terminal_list: Option<terminals::list::Widths>,
     panel_height: f32,
     #[serde(default)]
     panel_placement: panel_position::Placement,
@@ -642,6 +645,7 @@ impl Workbench {
             zoom: self.frame.own_zoom(),
             view_locations: self.snapshot_views(),
             secondary_width: self.secondary.width,
+            terminal_list: self.terminal_list_widths(),
             panel_height: self.bottom_height,
             panel_placement: self.panel_placement,
             visible_panel: self
@@ -747,6 +751,7 @@ impl Workbench {
         self.frame.restore_zoom(state.zoom);
         self.sidebar_width = state.primary_width.clamp(120., 1200.);
         self.secondary.width = state.secondary_width.clamp(160., 1200.);
+        self.restore_terminal_list(state.terminal_list);
         self.restore_views(state.view_locations);
         self.bottom_height = state.panel_height.clamp(panel_position::MIN_HEIGHT, 8192.);
         // Opening the editors below would bring them in front of the panel.
@@ -1852,6 +1857,7 @@ mod tests {
             zen: false,
             zoom: None,
             secondary_width: 390.,
+            terminal_list: Some([200., 46.]),
             view_locations: Default::default(),
             panel_height: 100.,
             panel_placement: Default::default(),

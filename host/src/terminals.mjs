@@ -200,7 +200,7 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
     const editor = !config.hideFromUser && (location === TerminalLocation.Editor || Number.isSafeInteger(location?.viewColumn))
       ? { column: targetColumn(location?.viewColumn), preserveFocus: !!location?.preserveFocus }
       : undefined;
-    emit(term, 'open', { name, parentId, editor, integration: term.integration?.launch, quickFixes: !!(term.integration && fixes.capture), custom: term.custom, cwd, shell: config.shellPath, linkProvider,
+    emit(term, 'open', { name, unnamed: config.name ? undefined : true, icon: config.icon?.id, color: config.color ?? config.icon?.color?.id, parentId, editor, integration: term.integration?.launch, quickFixes: !!(term.integration && fixes.capture), custom: term.custom, cwd, shell: config.shellPath, linkProvider,
       completions: completions.options(term),
       dataEvents: !term.custom && !term.integration && listeners.data ? true : undefined,
       args: Array.isArray(config.shellArgs) ? config.shellArgs : config.shellArgs ? [config.shellArgs] : [],

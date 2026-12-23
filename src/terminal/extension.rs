@@ -41,6 +41,7 @@ impl Terminal {
         let cwd = workspace.join(&config.cwd);
         let size = PtySize::default();
         let (mut kind, mut run) = (Shell::default(), None);
+        let mut program = program::Program::default();
         let (mut session, changed) = if config.custom {
             // An extension pseudoterminal has no underlying shell or PTY. Feed
             // its output into the same VT parser used by the local session.
@@ -71,6 +72,7 @@ impl Terminal {
                 default.into()
             });
             kind = Shell::named(Path::new(&shell), cfg!(windows));
+            program = program::Program::named(&shell);
             let integration = config.integration.as_ref().filter(|_| !config.strict);
             run = (!config.task).then(|| {
                 let mut command = CommandBuilder::new(&shell);
@@ -105,7 +107,10 @@ impl Terminal {
             session.parser.lock().unwrap().process(text.as_bytes());
         }
         let terminal = Self::from_session(None, session, changed, window, cx);
-        terminal.update(cx, |term, _| (term.shell, term.run) = (kind, run));
+        terminal.update(cx, |term, _| {
+            (term.shell, term.run) = (kind, run);
+            term.program = program;
+        });
         Ok(terminal)
     }
 
@@ -138,6 +143,7 @@ impl Terminal {
         if self.session.master.is_none() {
             self.session.parser.lock().unwrap().process(text.as_bytes());
             self.ring(cx);
+            self.notice(cx);
             self.refresh_find(false, cx);
             self.validate_suggestions(cx);
             cx.notify();

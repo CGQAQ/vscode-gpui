@@ -21,6 +21,11 @@ impl Workbench {
                 }
             }
             Wish::Ring => app.ring(id, cx),
+            Wish::Named => {
+                if app.name_terminals(cx) {
+                    app.title(w);
+                }
+            }
             Wish::Ended(end) => app.terminal_ended(id, end, w, cx),
         })
     }

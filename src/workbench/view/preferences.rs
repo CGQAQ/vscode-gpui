@@ -1995,6 +1995,52 @@ const SETTINGS: &[Setting] = &[
         values: &["true", "false"],
     },
     Setting {
+        key: "terminal.integrated.tabs.enabled",
+        title: "Terminal · Tabs: Enabled",
+        help: "Show a list of the terminals beside them. Without it, their names are in the header of the panel.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "terminal.integrated.tabs.hideCondition",
+        title: "Terminal · Tabs: Hide Condition",
+        help: "Hide the list of terminals while there is a single terminal, while all terminals are beside each other, or never.",
+        values: &["singleTerminal", "singleGroup", "never"],
+    },
+    Setting {
+        key: "terminal.integrated.tabs.showActiveTerminal",
+        title: "Terminal · Tabs: Show Active Terminal",
+        help: "When the header of the panel names the active terminal: if there is one group, also if the list shows icons alone, always or never.",
+        values: &[
+            "singleTerminalOrNarrow",
+            "singleTerminal",
+            "always",
+            "never",
+        ],
+    },
+    Setting {
+        key: "terminal.integrated.tabs.showActions",
+        title: "Terminal · Tabs: Show Actions",
+        help: "When the header of the panel has buttons to split and kill the active terminal.",
+        values: &[
+            "singleTerminalOrNarrow",
+            "singleTerminal",
+            "always",
+            "never",
+        ],
+    },
+    Setting {
+        key: "terminal.integrated.tabs.location",
+        title: "Terminal · Tabs: Location",
+        help: "The side of the terminals on which their list is.",
+        values: &["right", "left"],
+    },
+    Setting {
+        key: "terminal.integrated.tabs.focusMode",
+        title: "Terminal · Tabs: Focus Mode",
+        help: "Whether a click or a double-click in the list gives the keyboard to a terminal.",
+        values: &["doubleClick", "singleClick"],
+    },
+    Setting {
         key: "terminal.integrated.copyOnSelection",
         title: "Terminal · Copy On Selection",
         help: "Copy text as soon as you select it in a terminal.",

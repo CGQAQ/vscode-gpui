@@ -292,7 +292,7 @@ impl Workbench {
             Pane {
                 _focus,
                 panel_only: true,
-                name,
+                face: label::Face::new(Some(name), Some("debug")),
                 folder,
                 terminal,
                 fixes: None,

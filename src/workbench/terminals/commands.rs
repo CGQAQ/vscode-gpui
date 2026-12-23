@@ -6,6 +6,11 @@ use gpui_kit::component::RopeExt as _;
 
 const PREFIX: &str = "workbench.action.terminal.";
 
+/// The colors for icons, named as in `terminal.ansiRed`.
+pub(super) const COLORS: [&str; 8] = [
+    "Black", "Red", "Green", "Yellow", "Blue", "Magenta", "Cyan", "White",
+];
+
 /// How far a key moves the border of a pane or of the panel, in letters.
 const STEP: f32 = 4.;
 
@@ -35,6 +40,8 @@ enum Kind {
     Command,
     Folder,
     Join,
+    Icon,
+    Color,
 }
 
 struct Row {
@@ -66,6 +73,8 @@ impl Menu {
             }
             Kind::Folder => "Select a directory to go to (hold Alt-key to edit the command)",
             Kind::Join => "",
+            Kind::Icon => "Select an icon for the terminal",
+            Kind::Color => "Select a color for the terminal",
         }
     }
 
@@ -77,6 +86,22 @@ impl Menu {
 
     pub fn group(&self, ix: usize) -> Option<String> {
         self.rows.get(ix)?.group.clone()
+    }
+
+    /// The picture of a row and its color.
+    pub fn picture(&self, ix: usize, cx: &App) -> (Option<&'static [u8]>, Option<u32>) {
+        let Some(row) = self.rows.get(ix).filter(|row| !row.text.is_empty()) else {
+            return (None, None);
+        };
+        match self.kind {
+            Kind::Icon => (symbols::named(&row.text), None),
+            Kind::Color => {
+                let back = crate::theme::palette(cx).picker;
+                let color = crate::theme::named_color(cx, &row.text, back);
+                (Some(icons::CIRCLE_FILLED), color)
+            }
+            _ => (None, None),
+        }
     }
 
     /// `edit` leaves the command in the prompt instead of running it.
@@ -108,6 +133,17 @@ impl Menu {
             ) => {
                 app.terminals.layout.join(id, self.id);
                 app.show_bottom(Bottom::Terminal, w, cx);
+            }
+            (Kind::Icon | Kind::Color, Some(row)) => {
+                let Some(pane) = app.terminals.panes.get_mut(&self.id) else {
+                    return;
+                };
+                let choice = Some(row.text).filter(|text| !text.is_empty());
+                match self.kind {
+                    Kind::Icon => pane.face.icon = choice,
+                    _ => pane.face.color = choice,
+                }
+                cx.notify();
             }
             (Kind::Command | Kind::Folder, Some(row)) => {
                 let folder = matches!(self.kind, Kind::Folder);
@@ -318,12 +354,12 @@ impl Workbench {
             }
             "join" => self.join_terminals(w, cx),
             "openSettings" => self.show_settings(Some("terminal.integrated"), w, cx),
-            "rename" => {
+            "rename" | "changeIcon" | "changeColor" => {
                 if let Some(id) = self.current_terminal_id() {
-                    let name = self.terminals.panes[&id].name.clone();
-                    self.ask_terminal(id, Kind::Name, vec![], &name, w, cx);
+                    self.ask_about_terminal(id, name, w, cx);
                 }
             }
+            "focusTabs" => self.focus_terminal_list(w, cx),
             "renameWithArg" => match (arg["name"].as_str(), self.current_terminal_id()) {
                 (Some(name), Some(id)) if !name.is_empty() => {
                     self.rename_terminal(id, name, w, cx);
@@ -418,6 +454,41 @@ impl Workbench {
         true
     }
 
+    /// Ask for a new name, icon or color.
+    pub(super) fn ask_about_terminal(
+        &mut self,
+        id: Id,
+        about: &str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let row = |title: &str, detail: &str, text: &str| Row {
+            title: title.to_owned(),
+            detail: detail.to_owned(),
+            group: None,
+            text: text.to_owned(),
+            other: None,
+        };
+        let name = self.terminals.panes[&id].face.label.title.clone();
+        let (kind, rows, text) = match about {
+            "rename" => (Kind::Name, vec![], name.as_str()),
+            "changeIcon" => {
+                let rows = symbols::names().map(|name| row(name, "", name));
+                (Kind::Icon, rows.collect(), "")
+            }
+            "changeColor" => {
+                let colors = COLORS.map(|color| {
+                    let key = format!("terminal.ansi{color}");
+                    row(color, &key, &key)
+                });
+                let reset = row("Reset to default", "", "");
+                (Kind::Color, colors.into_iter().chain([reset]).collect(), "")
+            }
+            _ => return,
+        };
+        self.ask_terminal(id, kind, rows, text, w, cx);
+    }
+
     fn ask_terminal(
         &mut self,
         id: Id,
@@ -442,13 +513,9 @@ impl Workbench {
         else {
             return;
         };
-        pane.name = name.to_owned();
-        if let Some(ix) = self.editor_index_for_terminal(id)
-            && let Tab::Terminal(page) = &mut self.tabs[ix]
-        {
-            page.title = name.to_owned();
-            self.title(w);
-        }
+        pane.face.name = Some(name.to_owned());
+        self.name_terminals(cx);
+        self.title(w);
         cx.notify();
     }
 
@@ -615,8 +682,8 @@ impl Workbench {
         let others = self.terminals.layout.alone().filter(|other| *other != id);
         let rows: Vec<_> = others
             .map(|other| Row {
-                title: self.terminals.panes[&other].name.clone(),
-                detail: String::new(),
+                title: self.terminals.panes[&other].face.label.title.clone(),
+                detail: self.terminals.panes[&other].face.label.detail.clone(),
                 group: None,
                 text: String::new(),
                 other: Some(other),
@@ -726,6 +793,8 @@ impl Workbench {
             ("terminalFindInputFocused", focused.is_some() && !surface),
             ("terminalSplitPaneActive", layout.visible().len() > 1),
             ("terminalViewShowing", shown),
+            ("terminalTabsFocus", self.terminals.list.focus.is_focused(w)),
+            ("isTerminalTabsNarrow", self.narrow_terminal_list()),
             (
                 "terminalSuggestWidgetVisible",
                 term.is_some_and(Terminal::suggests),

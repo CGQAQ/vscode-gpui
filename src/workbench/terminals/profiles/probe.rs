@@ -149,7 +149,7 @@ pub(in crate::workbench) async fn exercise(
             app.terminals
                 .panes
                 .values()
-                .any(|p| p.name == "Private B · API")
+                .any(|p| p.face.label.detail == "hello-world")
         );
     });
     // Restart and profile confirmation both re-read the literal launch data.

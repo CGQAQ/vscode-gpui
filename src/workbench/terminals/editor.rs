@@ -148,7 +148,7 @@ impl Workbench {
         let page = Page {
             id,
             serial: self.terminals.serial,
-            title: pane.name.clone(),
+            title: pane.face.label.title.clone(),
         };
         self.tabs.push(Tab::Terminal(page));
         self.place_tab(self.tabs.len() - 1, placement, w, cx);

@@ -19,7 +19,7 @@ enum Part {
 }
 
 /// Put values into `${name}` and drop separators that have nothing on a side.
-pub(super) fn fill(
+pub(in crate::workbench) fn fill(
     template: &str,
     separator: &str,
     mut value: impl FnMut(&str) -> String,

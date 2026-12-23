@@ -17,6 +17,7 @@ mod marks;
 mod mouse;
 mod options;
 mod paste;
+mod program;
 mod rows;
 mod suggest;
 pub use actions::{Shell, sequence};
@@ -25,6 +26,7 @@ pub use extension::TerminalEvent;
 pub use look::Look;
 pub use marks::Command;
 pub use options::Options;
+pub use program::About;
 
 use crate::{theme::terminal::Colors, workbench::clipboard};
 use buffer::{Buffer, HISTORY, Spot};
@@ -57,6 +59,10 @@ struct Replies {
     cursor: cursor::Wanted,
     /// The bell rang since someone looked.
     rang: bool,
+    /// What a program wants the terminal to be called.
+    title: String,
+    /// That, the folder or the running command can be new.
+    told: bool,
     prompt: suggest::Prompt,
     marks: marks::Marks,
 }
@@ -66,6 +72,11 @@ impl vt100::Callbacks for Replies {
         self.rang = true;
     }
 
+    fn set_window_title(&mut self, _: &mut Screen, title: &[u8]) {
+        self.title = program::asked(title);
+        self.told = true;
+    }
+
     fn unhandled_osc(&mut self, screen: &mut Screen, params: &[&[u8]]) {
         // Rows count from the newest ones here, wherever someone scrolled to.
         let view = screen.scrollback();
@@ -73,6 +84,7 @@ impl vt100::Callbacks for Replies {
         self.prompt.osc(screen, params);
         self.marks.osc(screen, params);
         screen.set_scrollback(view);
+        self.told = true;
     }
 
     // Cursor position queries are common during shell prompt initialization.
@@ -378,6 +390,8 @@ pub enum Wish {
     NoWarning,
     /// The bell rang.
     Ring,
+    /// Its name can be another one now.
+    Named,
     /// The program ended by itself.
     Ended(End),
 }
@@ -386,6 +400,7 @@ impl gpui::EventEmitter<Wish> for Terminal {}
 pub struct Terminal {
     restart_dir: Option<PathBuf>,
     shell: Shell,
+    program: program::Program,
     /// Not for tasks and the debugger, which tell by themselves how they ended.
     run: Option<ending::Run>,
     focus: FocusHandle,
@@ -414,11 +429,15 @@ impl Terminal {
         cx: &mut App,
     ) -> anyhow::Result<Entity<Self>> {
         let (shell, run) = (Shell::of(&command), ending::Run::new(&command));
+        let program = program::Program::new(&command);
         let (session, changed) =
             Session::spawn(root, PtySize::default(), command, OutputStream::Private)?;
         let terminal =
             Self::from_session(Some(root.to_owned()), session, Some(changed), window, cx);
-        terminal.update(cx, |term, _| (term.shell, term.run) = (shell, Some(run)));
+        terminal.update(cx, |term, _| {
+            (term.shell, term.run) = (shell, Some(run));
+            term.program = program;
+        });
         Ok(terminal)
     }
 
@@ -434,10 +453,12 @@ impl Terminal {
             return Ok(());
         }
         let (shell, run) = (Shell::of(&command), ending::Run::new(&command));
+        let program = program::Program::new(&command);
         let (session, changed) = Session::spawn(root, self.size(), command, OutputStream::Private)?;
         self.session = session;
         self.turn += 1;
         (self.shell, self.run) = (shell, Some(run));
+        self.program = program;
         self.mouse.forget();
         self.walk = Default::default();
         self.refresh_find(true, cx);
@@ -484,6 +505,7 @@ impl Terminal {
             Self {
                 restart_dir,
                 shell: Shell::default(),
+                program: Default::default(),
                 run: None,
                 focus,
                 suggest: Default::default(),
@@ -514,6 +536,7 @@ impl Terminal {
                         this.refresh_find(false, cx);
                         this.validate_suggestions(cx);
                         this.ring(cx);
+                        this.notice(cx);
                         if !data.is_empty() && this.session.stream.enabled() {
                             cx.emit(TerminalEvent::ShellOutput(data));
                         }

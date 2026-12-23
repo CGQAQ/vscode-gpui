@@ -3,6 +3,7 @@
 #[cfg(windows)]
 mod scale;
 mod title;
+pub(super) use title::fill;
 
 use super::settings::Settings;
 use super::*;

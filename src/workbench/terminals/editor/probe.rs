@@ -98,7 +98,7 @@ pub(in crate::workbench) async fn exercise(
         .update_in(cx, |app, w, cx| {
             assert!(!app.close_tabs(std::slice::from_ref(&serial), false, w, cx));
             let tab = &app.tabs[app.active];
-            assert_eq!(tab.title(), "Private fixture");
+            assert_eq!(tab.title(), if cfg!(windows) { "cmd" } else { "cat" });
             let context = app.tab_context(app.active, cx).unwrap();
             assert_eq!(context["title"], "Terminal");
             assert_eq!(context["kind"], "terminal");

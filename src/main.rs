@@ -293,11 +293,22 @@ fn main() -> Result<()> {
                 Some("Terminal"),
                 cx,
             );
+            let list = Some("TerminalTabs");
+            bind("ctrl-shift-5", "workbench.action.terminal.split", list, cx);
+            // Enter does it on macOS.
+            #[cfg(not(target_os = "macos"))]
+            bind("f2", "workbench.action.terminal.rename", list, cx);
             #[cfg(target_os = "macos")]
             cx.bind_keys([KeyBinding::new(
                 "cmd-\\",
                 Cmd("workbench.action.terminal.split"),
                 Some("Terminal"),
+            )]);
+            #[cfg(target_os = "macos")]
+            cx.bind_keys([KeyBinding::new(
+                "cmd-\\",
+                Cmd("workbench.action.terminal.split"),
+                Some("TerminalTabs"),
             )]);
             for (mac, other, id) in [
                 (

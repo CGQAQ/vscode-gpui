@@ -150,6 +150,68 @@ Code GPUI keeps the last 100 commands and folders in your user data.
 
 These lists need to know which commands ran. A shell can tell with shell integration, which writes hidden marks around each prompt. Code GPUI reads the marks of VS Code (`OSC 633`), the older `OSC 133` and the folder in `OSC 9;9`. It does not set this up in your own shells. Add the integration script of VS Code or one like it to your shell's start file. Without the marks, **Run Recent Command** still shows the history file of Bash, Zsh, Fish and PowerShell.
 
+## Use the list of terminals
+
+With two or more terminals, a list at their right shows each one with its icon and name. Lines in front join terminals that are beside each other. A single terminal has its name in the header of the panel.
+
+- Click a row to look at its terminal, and double-click to type there.
+- Alt+click splits a terminal, and a middle click stops it. Two buttons at the end of a row do the same.
+- Right-click a row to rename the terminal, change its icon or color, move it into the editor area, or take it out of a split.
+- Double-click the empty part of the list for a new terminal.
+- Drag the border of the list. If it gets too narrow for names, it shows icons alone. Double-click the border to fit the longest name, and again for icons alone. The next start keeps the width. In a panel at the side, the list has a width of its own and starts with icons alone.
+
+**Focus Terminal Tabs View** goes to the list from a terminal, with Ctrl+Shift+\ or ⇧⌘\. The keys there are:
+
+| Key | What it does |
+| --- | --- |
+| Up, Down, Home, End, PageUp, PageDown | Go to another row |
+| Letters | Go to a name |
+| Space | Show the terminal and stay in the list |
+| Enter, or ⌘↓ on macOS | Type in the terminal |
+| F2, or Enter on macOS | Rename |
+| Delete, or also ⌘Backspace on macOS | Stop the terminal |
+| Ctrl+Shift+5, or also ⌘\ on macOS | Split |
+
+### Change names, icons and colors
+
+A terminal is called like the program that runs in it. On Windows this is the shell, or another shell that you started in it. Behind the name is the folder, unless the terminal is in the workspace folder itself. A name that you choose stays.
+
+`terminal.integrated.tabs.title` and `tabs.description` are templates for both texts. These variables work:
+
+| Variable | What it stands for |
+| --- | --- |
+| `${process}` | The program |
+| `${sequence}` | The title that the program sets |
+| `${cwd}`, `${cwdFolder}` | The current folder, as a path or as a name. The name is empty in the workspace folder, unless there are several |
+| `${workspaceFolder}`, `${workspaceFolderName}` | The name of the workspace folder on disk, and the one in the workspace |
+| `${task}` | `Task` for the terminal of a task |
+| `${shellType}`, `${shellCommand}` | The kind of shell, and the command that runs if the shell [tells about it](#shells-that-tell-about-their-commands) |
+| `${separator}` | The text of `tabs.separator`, only between variables that are not empty |
+
+On Windows, the current folder is where the shell started, until the shell tells another one.
+
+**Change Icon…** and **Change Color…** change the active terminal. For all terminals of a profile, set `icon` and `color` in the profile. With `"overrideName": true`, they also get its name:
+
+```json
+"terminal.integrated.profiles.windows": {
+  "Server": { "path": "cmd.exe", "icon": "rocket", "color": "terminal.ansiGreen", "overrideName": true }
+}
+```
+
+### Settings for the list
+
+All of them start with `terminal.integrated.tabs`.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `enabled` | `true` | Without the list, all names are in the header of the panel |
+| `hideCondition` | `singleTerminal` | When to hide the list. `singleGroup` also hides it while all terminals are beside each other, `never` always shows it |
+| `location` | `right` | The side of the list, also `left` |
+| `focusMode` | `doubleClick` | With `singleClick`, one click lets you type in the terminal |
+| `showActiveTerminal` | `singleTerminalOrNarrow` | When the header names the active terminal: with one group or a list of icons, only with one group (`singleTerminal`), `always` or `never` |
+| `showActions` | `singleTerminalOrNarrow` | The same for the buttons that split and stop the active terminal. They are never there if `hideCondition` is `never` |
+| `defaultIcon`, `defaultColor` | `terminal`, none | The icon and color of terminals without their own |
+
 ## Names, groups and panes
 
 - **Rename** gives the terminal another name. For a key of your own, use `workbench.action.terminal.renameWithArg` with `"args": { "name": "Server" }`.

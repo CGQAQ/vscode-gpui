@@ -2282,6 +2282,21 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     (
+        "workbench.action.terminal.changeIcon",
+        "Terminal: Change Icon...",
+        "",
+    ),
+    (
+        "workbench.action.terminal.changeColor",
+        "Terminal: Change Color...",
+        "",
+    ),
+    (
+        "workbench.action.terminal.focusTabs",
+        "Terminal: Focus Terminal Tabs View",
+        "",
+    ),
+    (
         "workbench.action.terminal.renameWithArg",
         "Terminal: Rename the Currently Active Terminal",
         "",
@@ -4364,6 +4379,10 @@ enum Resize {
         start: f32,
         origin: f32,
     },
+    TerminalList {
+        start: f32,
+        origin: f32,
+    },
     Primary,
     Divider {
         gap: usize,
@@ -4763,7 +4782,7 @@ impl Workbench {
             empty_views: Default::default(),
             resizing: None,
             tasks: Default::default(),
-            terminals: Default::default(),
+            terminals: terminals::Terminals::new(cx),
             git: Default::default(),
             git_folders: Default::default(),
             repositories: source_control::repositories::Repositories::new(cx),

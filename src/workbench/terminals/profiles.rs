@@ -1,5 +1,6 @@
 //! Native profiles launch private PTYs. An extension-contributed provider
 //! still goes through its Code OSS activation and registration lifecycle.
+use super::label::Face;
 use super::*;
 use anyhow::{Context as _, Result, ensure};
 pub(in crate::workbench) use model::key;
@@ -250,7 +251,7 @@ impl Workbench {
         root: &Path,
         choice: Option<Selection>,
         cx: &mut Context<Self>,
-    ) -> Result<(Selection, CommandBuilder)> {
+    ) -> Result<(Selection, Face, CommandBuilder)> {
         ensure!(
             !self.folder_changes.pending
                 && (self.workspace.project.is_root(root)
@@ -270,7 +271,8 @@ impl Workbench {
             None => catalog.selected()?,
         };
         let command = catalog.command(&selected)?;
-        Ok((selected, command))
+        let face = catalog.face(&selected)?;
+        Ok((selected, face, command))
     }
 
     pub(super) fn launch_shell(
@@ -287,7 +289,7 @@ impl Workbench {
             .project
             .shell_folder(index)
             .context("Folder unavailable.")?;
-        let (selected, command) = self.resolve_shell(&folder.path, choice, cx)?;
+        let (selected, face, command) = self.resolve_shell(&folder.path, choice, cx)?;
         let start = match start {
             Some(start) => start.to_owned(),
             None => self.usual_start(&folder.path, cx),
@@ -296,20 +298,6 @@ impl Workbench {
         let terminal = Terminal::open(&start, command, window, cx)
             .context("The shell could not be started.")?;
         self.configure_terminal(&terminal, cx);
-        let multi = self.workspace.project.multi();
-        let place = if start != folder.path {
-            super::name(&start)
-        } else if multi {
-            folder.name
-        } else {
-            String::new()
-        };
-        let name = match (&selected.name, place.is_empty()) {
-            (Some(name), false) => format!("{name} · {place}"),
-            (Some(name), true) => name.clone(),
-            (None, false) => place,
-            (None, true) => "Shell".into(),
-        };
         let id = Id::Shell(terminal.entity_id().as_u64());
         let root = folder.path.clone();
         cx.subscribe_in(
@@ -321,7 +309,7 @@ impl Workbench {
                 }
                 let result = app
                     .resolve_shell(&root, Some(selected.clone()), cx)
-                    .and_then(|(_, command)| {
+                    .and_then(|(_, _, command)| {
                         term.update(cx, |term, cx| term.restart(command, cx))
                             .context("Could not restart shell.")
                     });
@@ -332,17 +320,18 @@ impl Workbench {
         )
         .detach();
         let _focus = self.track_terminal_focus(id, &terminal, window, cx);
-        self.terminals.panes.insert(
+        self.keep_terminal(
             id,
             Pane {
                 _focus,
                 panel_only: false,
-                name,
+                face,
                 terminal,
                 folder: folder.path,
                 fixes: None,
                 bell: None,
             },
+            cx,
         );
         match destination {
             Destination::Panel(parent) => {

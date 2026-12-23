@@ -13,12 +13,16 @@ mod debug;
 pub(super) mod editor;
 mod history;
 pub(super) mod keys;
+mod label;
 mod layout;
+pub(super) mod list;
 mod menu;
 pub(super) mod preferences;
 pub(super) mod profiles;
 pub(super) mod skip;
 mod start;
+mod symbols;
+
 mod variables;
 pub(super) use layout::Id;
 
@@ -36,7 +40,7 @@ pub(super) enum Destination {
 struct Pane {
     _focus: gpui::Subscription,
     panel_only: bool,
-    name: String,
+    face: label::Face,
     terminal: Entity<Terminal>,
     folder: PathBuf,
     fixes: Option<u64>,
@@ -44,11 +48,11 @@ struct Pane {
     bell: Option<gpui::Task<()>>,
 }
 
-#[derive(Default)]
 pub(super) struct Terminals {
     panes: BTreeMap<Id, Pane>,
     reviews: BTreeMap<u64, debug::Reservation>,
     layout: Layout,
+    list: list::List,
     pub(super) panel_focused: bool,
     serial: u64,
     moving_to_panel: bool,
@@ -58,6 +62,20 @@ pub(super) struct Terminals {
 }
 
 impl Terminals {
+    pub(super) fn new(cx: &gpui::App) -> Self {
+        Self {
+            panes: Default::default(),
+            reviews: Default::default(),
+            layout: Default::default(),
+            list: list::List::new(cx),
+            panel_focused: false,
+            serial: 0,
+            moving_to_panel: false,
+            width: 0.,
+            may_end: false,
+        }
+    }
+
     pub(super) fn resize(&mut self, left: Id, right: Id, start: f32, delta: f32) {
         let width = self.width.max(1.);
         self.layout
@@ -157,6 +175,17 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // The list has a terminal of its own while it has the keyboard.
+        let list = &self.terminals.list;
+        let row = list.at.filter(|_| list.focus.is_focused(window));
+        let name = match command {
+            "workbench.action.terminal.split" => Some("split"),
+            "workbench.action.terminal.rename" => Some("rename"),
+            _ => None,
+        };
+        if let (Some(id), Some(name)) = (row, name) {
+            return self.terminal_tab_action(&list::ListAction(id, name), window, cx);
+        }
         if self.run_terminal_command(command, &Value::Null, window, cx)
             || self.editor_terminal_command(command, window, cx)
         {
@@ -255,10 +284,11 @@ impl Workbench {
         });
     }
 
-    pub(super) fn configure_terminals(&self, cx: &mut Context<Self>) {
+    pub(super) fn configure_terminals(&mut self, cx: &mut Context<Self>) {
         for pane in self.terminals.panes.values() {
             self.configure_terminal(&pane.terminal, cx);
         }
+        self.name_terminals(cx);
     }
 
     /// All terminals in the order of the panel, then those in editors.
@@ -272,7 +302,10 @@ impl Workbench {
                 };
                 names.push((
                     slot.id,
-                    format!("{place}: {}", self.terminals.panes[&slot.id].name),
+                    format!(
+                        "{place}: {}",
+                        self.terminals.panes[&slot.id].face.label.title
+                    ),
                 ));
             }
         }
@@ -312,7 +345,7 @@ impl Workbench {
         [Some(area.into_any_element()), zoom]
     }
 
-    pub(super) fn terminal_view(&self, cx: &mut Context<Self>) -> Div {
+    fn terminal_panes(&self, cx: &mut Context<Self>) -> Div {
         let colors = crate::theme::palette(cx);
         let visible = self.terminals.layout.visible();
         let mut body = div()
@@ -398,69 +431,6 @@ impl Workbench {
             ))
     }
 
-    pub(super) fn terminal_tabs(&self, cx: &mut Context<Self>) -> Div {
-        let colors = crate::theme::palette(cx);
-        let mut tabs = div()
-            .id("terminal-tabs")
-            .flex()
-            .gap(px(3.))
-            .overflow_x_scroll();
-        if self.workspace.project.multi()
-            || self
-                .terminals
-                .panes
-                .keys()
-                .any(|id| !matches!(id, Id::Shell(_)))
-            || self.terminals.panes.len() > 1
-            || self
-                .terminals
-                .panes
-                .values()
-                .any(|pane| pane.bell.is_some())
-        {
-            for group in &self.terminals.layout.groups {
-                for (n, slot) in group.iter().enumerate() {
-                    let id = slot.id;
-                    let pane = &self.terminals.panes[&id];
-                    let selected = self.terminals.layout.selected == Some(id);
-                    let name = if n == 0 {
-                        pane.name.clone()
-                    } else {
-                        format!("└ {}", pane.name)
-                    };
-                    tabs = tabs.child(
-                        div()
-                            .id(("terminal-tab", pane.terminal.entity_id().as_u64()))
-                            .rounded(px(3.))
-                            .px(px(6.))
-                            .py(px(3.))
-                            .max_w(px(150.))
-                            .truncate()
-                            .flex_shrink_0()
-                            .cursor_pointer()
-                            .text_size(px(12.))
-                            .when(selected, |s| s.bg(rgb(colors.selected)))
-                            .hover(|s| s.bg(rgb(colors.hover)))
-                            .flex()
-                            .items_center()
-                            .gap(px(4.))
-                            .when(pane.bell.is_some(), |el| {
-                                el.child(super::view::icon(icons::BELL, 14., colors.text))
-                            })
-                            .child(div().truncate().child(name))
-                            .on_click(cx.listener(move |this, _, w, cx| {
-                                if this.terminals.layout.contains(id) {
-                                    this.terminals.layout.selected = Some(id);
-                                    this.show_bottom(Bottom::Terminal, w, cx);
-                                }
-                            })),
-                    );
-                }
-            }
-        }
-        div().flex().min_w_0().child(tabs)
-    }
-
     pub(super) fn sync_terminal_selection(&self) {
         if self.terminals.moving_to_panel
             || !self.terminals.panes.keys().any(|id| id.host().is_some())
@@ -517,9 +487,15 @@ impl Workbench {
             return;
         }
         let selected = self.terminals.layout.selected == Some(id);
+        let listed = self.terminals.list.focus.is_focused(window);
+        let ids: Vec<Id> = self.terminals.layout.ids().collect();
+        list::leave(&mut self.terminals.list.at, id, &ids);
         self.terminals.layout.remove(id);
-        if selected && self.bottom_visible && self.bottom == Bottom::Terminal {
-            let transfer = focus || pane.terminal.read(cx).owns_focus(window, cx);
+        // The list keeps the keyboard as long as there is one.
+        let keep = listed && self.lists_terminals();
+        if (selected || listed) && self.bottom_visible && self.bottom == Bottom::Terminal {
+            let transfer =
+                !keep && (focus || listed || pane.terminal.read(cx).owns_focus(window, cx));
             if let Some(term) = self.active_terminal() {
                 if transfer {
                     window.focus(&term.focus_handle(cx), cx);
@@ -611,12 +587,20 @@ impl Workbench {
                     .copied()
                     .unwrap_or(0);
                 let _focus = self.track_terminal_focus(key, &terminal, window, cx);
-                self.terminals.panes.insert(
+                let icon = config.icon.as_deref();
+                let face = label::Face {
+                    color: config.color,
+                    ..label::Face::new(
+                        (!config.unnamed).then_some(config.name),
+                        icon.or(config.task.then_some("tools")),
+                    )
+                };
+                self.keep_terminal(
                     key,
                     Pane {
                         _focus,
                         panel_only: config.task,
-                        name: config.name,
+                        face,
                         terminal,
                         folder: self
                             .workspace
@@ -626,6 +610,7 @@ impl Workbench {
                         fixes: None,
                         bell: None,
                     },
+                    cx,
                 );
                 let parent = config.parent_id.map(Id::Extension);
                 let parent_editor = parent.and_then(|id| self.editor_index_for_terminal(id));
@@ -754,15 +739,10 @@ impl Workbench {
             }
             Action::Title { name } => {
                 if let Some(pane) = self.terminals.panes.get_mut(&key) {
-                    pane.name = name.clone();
+                    pane.face.name = Some(name);
                 }
-                if let Some(ix) = self.editor_index_for_terminal(key)
-                    && let Tab::Terminal(page) = &mut self.tabs[ix]
-                {
-                    page.title = name;
-                    self.title(window);
-                    cx.notify();
-                }
+                self.name_terminals(cx);
+                self.title(window);
             }
             Action::StopTask => {
                 if let Some(pane) = pane {

@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.413.0
+
+With two or more terminals, a list beside them shows each one with its icon and name, as in VS Code. Click a row to look at a terminal and double-click to type there. Rows split and stop terminals, and the keyboard works in the list: press Ctrl+Shift+\ or ⇧⌘\ to go there.
+
+Drag the border of the list to make it wider, or so narrow that it shows icons alone. `terminal.integrated.tabs.location` moves it to the left, and `tabs.enabled` brings back the names in the header of the panel.
+
+A terminal is called like the program that runs in it, no longer like its profile. `terminal.integrated.tabs.title` and `tabs.description` change that with variables such as `${cwdFolder}` and `${sequence}`, the title that a program sets.
+
+**Terminal: Change Icon…** and **Terminal: Change Color…** help to tell terminals apart. Terminal profiles can have an `icon`, a `color` and `overrideName`, and terminals of extensions show the icon and color that the extension chose. The [terminal guide](docs/terminal.md#use-the-list-of-terminals) lists everything.
+
 ## 0.412.0
 
 The Debug Console now shows whole lines. Text that a program prints in pieces stays on one line, a line that repeats is there once with a number beside it, and groups of lines open and close. The console keeps ten thousand lines, and the view stays where you are reading while more arrive. The [guide](docs/debugging.md#debug-console) explains all of it.

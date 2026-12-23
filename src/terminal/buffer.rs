@@ -30,6 +30,8 @@ impl Buffer {
             history: lines,
             cursor: None,
             rang: false,
+            title: String::new(),
+            told: false,
             prompt: Default::default(),
             marks: Marks::default(),
         };
@@ -61,6 +63,11 @@ impl Buffer {
     /// Whether the bell rang since the last call.
     pub fn rang(&mut self) -> bool {
         std::mem::take(&mut self.parser.callbacks_mut().rang)
+    }
+
+    /// Whether a program told something about itself since the last call.
+    pub fn told(&mut self) -> bool {
+        std::mem::take(&mut self.parser.callbacks_mut().told)
     }
 
     pub fn screen(&self) -> &Screen {
