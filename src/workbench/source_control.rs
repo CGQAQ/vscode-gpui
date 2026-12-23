@@ -12,6 +12,7 @@ mod preferences;
 pub(super) use repository::partial::PartialReview;
 mod providers;
 mod quick;
+pub(super) mod repositories;
 mod repository;
 use super::*;
 pub(super) use commit::CommitBox;
@@ -93,6 +94,7 @@ impl Workbench {
         {
             return;
         }
+        self.find_repositories(cx);
         let root = self.git_root().to_owned();
         let selected = self.git_folders.selected;
         let load = cx.background_spawn(async move { Repository::load(&root) });

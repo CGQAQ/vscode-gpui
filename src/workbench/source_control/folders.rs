@@ -20,6 +20,7 @@ impl Workbench {
         self.git_task = None;
         self.git_diff = None;
         self.git = Default::default();
+        self.repositories.forget();
         // Keep the unsaved result as a normal untitled draft if its root leaves.
         self.git_merges
             .retain(|_, editor| editor.in_project(project));
@@ -64,14 +65,17 @@ impl Workbench {
             .map_or("", |folder| &folder.name)
     }
 
+    pub(super) fn git_is_busy(&self, cx: &gpui::App) -> bool {
+        self.git_update.is_some()
+            || self.git_commit.running
+            || self.git_commit.input.read(cx).is_composing()
+    }
+
     fn can_select_repository(&mut self, cx: &mut Context<Self>) -> bool {
         if self.workspace.project.folders.len() <= 1 || !self.require_trust(cx) {
             return false;
         }
-        if self.git_update.is_some()
-            || self.git_commit.running
-            || self.git_commit.input.read(cx).is_composing()
-        {
+        if self.git_is_busy(cx) {
             self.message(
                 "info",
                 "Finish the current Git operation before switching repositories.",
@@ -107,22 +111,28 @@ impl Workbench {
             return;
         }
         if self.git_folders.selected != index {
-            self.git_task = None;
-            self.git_diff = None;
-            self.git = Repository::default();
-            self.changes.forget(None);
-            let next = self
-                .git_folders
-                .drafts
-                .remove(&self.workspace.project.folders[index].path)
-                .unwrap_or_else(|| CommitBox::new(w, cx));
-            let previous = std::mem::replace(&mut self.git_commit, next);
-            let root = self.git_root().to_owned();
-            self.git_folders.drafts.insert(root, previous);
-            self.git_folders.selected = index;
-            self.fill_message(w, cx);
+            self.show_folder(index, w, cx);
         }
         self.show_side(Sidebar::Git, w, cx);
+    }
+
+    /// Leave the repository that is shown for another one.
+    pub(super) fn show_folder(&mut self, index: usize, w: &mut Window, cx: &mut Context<Self>) {
+        self.note_changes();
+        self.git_task = None;
+        self.git_diff = None;
+        self.git = Repository::default();
+        self.changes.forget(None);
+        let next = self
+            .git_folders
+            .drafts
+            .remove(&self.workspace.project.folders[index].path)
+            .unwrap_or_else(|| CommitBox::new(w, cx));
+        let previous = std::mem::replace(&mut self.git_commit, next);
+        let root = self.git_root().to_owned();
+        self.git_folders.drafts.insert(root, previous);
+        self.git_folders.selected = index;
+        self.fill_message(w, cx);
     }
 }
 

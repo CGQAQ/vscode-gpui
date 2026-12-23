@@ -166,6 +166,7 @@ pub(in crate::workbench) struct Keys {
     group: String,
     changes: String,
     change_list: [(&'static str, &'static str); 2],
+    repositories: (String, &'static str),
     last_group: bool,
     // Whether Go Back and similar commands lead anywhere.
     navigation: Vec<(&'static str, bool)>,
@@ -272,6 +273,7 @@ impl Keys {
             group: (wb.groups.focused() + 1).to_string(),
             changes: wb.marked_changes().to_string(),
             change_list: wb.change_list_context(),
+            repositories: wb.repository_context(),
             last_group: wb.groups.focused() + 1 == wb.groups.len(),
             navigation: (wb.find_context(window, cx))
                 .chain(wb.navigation_context())
@@ -384,6 +386,8 @@ impl Keys {
             "activeEditorIsLastInGroup" => self.slot.is_some_and(|(slot, size)| slot + 1 == size),
             "activeEditorGroupIndex" => return Some(&self.group),
             "quickDiffDecorationCount" => return Some(&self.changes),
+            "scmRepositoryCount" | "scm.providerCount" => return Some(&self.repositories.0),
+            "scmRepositorySortKey" => return Some(self.repositories.1),
             "activeEditorGroupLast" => self.last_group,
             "activeEditorIsUntitled" => self.scheme.as_deref() == Some("untitled"),
             "editorLangId" | "resourceLangId" => return Some(self.lang.as_deref().unwrap_or("")),

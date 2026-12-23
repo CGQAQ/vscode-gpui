@@ -126,6 +126,43 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
             "Lines that the field for the message grows to.",
             10,
         ),
+        choices(
+            "repositories.sortOrder",
+            "Repositories: Sort Order",
+            "Order of the repositories until you choose another one in the menu.",
+            &[
+                (
+                    "discovery time",
+                    "Folders as in the workspace, then what extensions add.",
+                ),
+                ("name", "By name."),
+                ("path", "By path."),
+            ],
+        ),
+        Preference {
+            minimum: Some(0.),
+            maximum: Some(100.),
+            ..row(
+                "repositories.visible",
+                "Repositories: Visible",
+                "How many repositories show before their list scrolls. 0 shows all of them.",
+                json!(10),
+            )
+        },
+        Preference {
+            key: "terminal.sourceControlRepositoriesKind".into(),
+            title: "Terminal · Source Control Repositories Kind".into(),
+            ..choices(
+                "",
+                "",
+                "Which terminal the menu of a repository offers.",
+                &[
+                    ("integrated", "The terminal in the window."),
+                    ("external", "The terminal of the system."),
+                    ("both", "Both of them."),
+                ],
+            )
+        },
     ]
     .into_iter()
 }
@@ -133,7 +170,7 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
 #[test]
 fn rows_accept_their_own_defaults() {
     let rows = preferences().collect::<Vec<_>>();
-    assert_eq!(rows.len(), 11);
+    assert_eq!(rows.len(), 14);
     for row in rows {
         let fits = row.choices.is_empty() || row.choices.contains(&row.default);
         assert!(fits, "{}", row.key);

@@ -353,6 +353,7 @@ export async function setup(workspace, roots, report) {
   });
   defaults['files.enableTrash'] = true;
   defaults['terminal.explorerKind'] = 'integrated';
+  defaults['terminal.sourceControlRepositoriesKind'] = 'integrated';
   defaults['workbench.editor.customLabels.patterns'] = {};
   defaults['workbench.editor.autoLockGroups'] = {
     terminalEditor: true, 'mainThreadWebview-simpleBrowser.view': true, 'mainThreadWebview-browserPreview': true,
@@ -532,6 +533,7 @@ export async function setup(workspace, roots, report) {
     'scm.defaultViewMode': 'list', 'scm.defaultViewSortKey': 'path', 'scm.compactFolders': true, 'scm.autoReveal': true,
     'scm.alwaysShowActions': false, 'scm.alwaysShowRepositories': false, 'scm.countBadge': 'all', 'scm.providerCountBadge': 'hidden',
     'scm.showActionButton': true, 'scm.inputMinLineCount': 1, 'scm.inputMaxLineCount': 10,
+    'scm.repositories.sortOrder': 'discovery time', 'scm.repositories.visible': 10,
   });
   defaults['editor.guides.indentation'] = true;
   defaults['editor.stickyScroll.enabled'] = true;

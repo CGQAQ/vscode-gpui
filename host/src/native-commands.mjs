@@ -289,4 +289,7 @@ export const nativeCommands = new Set([
   'workbench.action.localHistory.restore', 'workbench.action.localHistory.revealInOS',
   'workbench.action.localHistory.rename', 'workbench.action.localHistory.delete',
   'workbench.action.localHistory.deleteAll',
+  'scm.setActiveProvider', 'scm.openInTerminal', 'scm.openInIntegratedTerminal',
+  'workbench.scm.action.repositories.setSortKey.discoveryTime', 'workbench.scm.action.repositories.setSortKey.name',
+  'workbench.scm.action.repositories.setSortKey.path',
 ]);

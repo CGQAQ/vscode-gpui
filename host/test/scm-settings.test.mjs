@@ -33,6 +33,7 @@ test('settings of the Source Control view have the defaults of VS Code', async t
     defaultViewMode: 'list', defaultViewSortKey: 'path', compactFolders: true, autoReveal: true,
     alwaysShowActions: false, alwaysShowRepositories: false, countBadge: 'all', providerCountBadge: 'hidden',
     showActionButton: true, inputMinLineCount: 1, inputMaxLineCount: 10, inputFontFamily: 'default', inputFontSize: 13,
+    'repositories.sortOrder': 'discovery time', 'repositories.visible': 10,
   };
   const p = project(t);
   writeFileSync(join(p.dir, 'names.json'), JSON.stringify(Object.keys(expected)));
@@ -56,6 +57,10 @@ const commands = {
       'focusNextResourceGroup', 'focusPreviousResourceGroup'].map(id => 'workbench.scm.action.' + id),
     ...['acceptInput', 'clearInput', 'clearValidation', 'viewNextCommit', 'viewPreviousCommit', 'forceViewNextCommit',
       'forceViewPreviousCommit'].map(id => 'scm.' + id),
+  ],
+  repositories: [
+    'scm.setActiveProvider', 'scm.openInTerminal', 'scm.openInIntegratedTerminal',
+    ...['discoveryTime', 'name', 'path'].map(key => 'workbench.scm.action.repositories.setSortKey.' + key),
   ],
 };
 for (const [name, ids] of Object.entries(commands)) {

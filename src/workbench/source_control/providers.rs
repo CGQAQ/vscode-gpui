@@ -232,11 +232,10 @@ impl Workbench {
             }
             _ => {}
         }
+        let own = self.git.changes.len() as u64 + self.other_changes();
         self.scm
             .entries
             .values()
-            .fold(self.git.changes.len() as u64, |count, entry| {
-                count.saturating_add(entry.model.count)
-            })
+            .fold(own, |count, entry| count.saturating_add(entry.model.count))
     }
 }

@@ -936,7 +936,7 @@ When an extension registers a source control provider, select its row above the 
 
 When a provider offers comparisons, hover over a resource or right-click it and choose **Open Changes**. To compare the current editor’s unsaved text with an original version, run **Source Control: Open Changes for Active File** and pick a provider. The selected provider’s commands appear in the status bar.
 
-In a multi-folder workspace, use the dropdown at the top of Source Control or run **Git: Select Repository…**. It starts on the first folder. Each repository keeps its own message until you commit it, also when you open the folder again.
+In a multi-folder workspace, Source Control lists every folder that is in Git and shows the repository of the file in the editor. Click another one in the list or run **Git: Select Repository…**. The [guide to repositories](docs/repositories.md) tells how to sort the list and how to keep one repository. Each repository keeps its own message until you commit it, also when you open the folder again.
 
 Click the branch in the status bar or run **Git: Checkout to…** to see local branches. Choose **Create new branch…** to start from the current HEAD. Review the repository and destination before confirming. The switch covers the entire checkout, including when you opened a subfolder. Git can run configured hooks and filters. The editor keeps unsaved buffers and reports disk conflicts.
 

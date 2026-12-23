@@ -1,6 +1,7 @@
 mod actions;
 mod list;
 mod providers;
+mod repositories;
 use super::*;
 use crate::workbench::source_control::{Change, changes::Key};
 use gpui_kit::component::input::{Textarea, TextareaState};
@@ -52,32 +53,29 @@ impl Workbench {
             let text = "Open a folder that contains a Git repository.";
             return self.no_folder("workbench.scm", text, cx);
         }
-        if !self.shows_repositories() {
+        let repos = self.listed_repositories();
+        if repos.is_empty() {
             return self.git_changes(cx);
         }
         col()
             .flex_1()
             .min_h_0()
-            .child(self.provider_picker(cx))
+            .child(self.repository_list(repos, cx))
             .child(match self.scm.active {
                 Some(handle) => self.provider_view(handle, cx),
                 None => self.git_changes(cx),
             })
     }
 
-    /// With one repository, its changes need no header.
-    fn shows_repositories(&self) -> bool {
-        !self.scm.entries.is_empty()
-            || (self.settings.get("scm.alwaysShowRepositories", "") == true
-                && !self.workspace.project.is_empty())
-    }
-
     fn git_changes(&self, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
+        // The list of repositories does the same.
+        let choose =
+            self.workspace.project.folders.len() > 1 && self.listed_repositories().is_empty();
         let empty = col()
             .flex_1()
             .min_h_0()
-            .when(self.workspace.project.folders.len() > 1, |s| {
+            .when(choose, |s| {
                 let tip = format!("Select Repository — {}", self.git_root().display());
                 s.child(
                     row()

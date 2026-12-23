@@ -274,7 +274,7 @@ impl Workbench {
         cx.reveal_path(&path);
     }
 
-    fn external_shell(&mut self, folder: Option<PathBuf>, cx: &mut Context<Self>) {
+    pub(super) fn external_shell(&mut self, folder: Option<PathBuf>, cx: &mut Context<Self>) {
         let Some(folder) = folder.or_else(std::env::home_dir) else {
             return self.message("info", "Open a folder first.", cx);
         };

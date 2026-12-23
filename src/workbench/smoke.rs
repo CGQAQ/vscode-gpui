@@ -338,6 +338,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = changes_view_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_REPOSITORIES_PROBE").is_some() {
+        let launch = repositories_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_QUICK_DIFF_PROBE").is_some() {
         let launch = quick_diff_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1512,6 +1516,8 @@ mod quick_access_probe;
 mod quick_diff_probe;
 #[path = "smoke/replacement.rs"]
 mod replacement_probe;
+#[path = "smoke/repositories.rs"]
+mod repositories_probe;
 #[path = "smoke/review_comments.rs"]
 mod review_comments_probe;
 #[path = "smoke/saved_search.rs"]
@@ -2095,6 +2101,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_CHANGES_VIEW_PROBE").is_some() {
         changes_view_probe::exercise(handle, &view, cx, &root, draw, key, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_REPOSITORIES_PROBE").is_some() {
+        repositories_probe::exercise(handle, &view, cx, &root, draw, key, click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_QUICK_DIFF_PROBE").is_some() {

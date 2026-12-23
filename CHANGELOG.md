@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.393.0
+
+Source Control lists all repositories of a window with several folders. Each folder that is in Git has a row, and so has each repository that an extension provides. Folders that are not in Git are left out.
+
+The view and the status bar show the repository of the file in the editor. Click another one in the list to see its changes. To keep one repository, give `scm.setActiveProvider` a shortcut and choose it there. A pin marks it.
+
+Sort the list by discovery time, name or path in **View & Sort**, **Repositories** above the list. Right-click a repository to open a terminal in its folder.
+
+The number on the Source Control icon now counts the changes in all repositories, as in VS Code.
+
+New settings choose the usual order, how many rows the list has, and which terminal its menu offers. The [guide to several repositories](docs/repositories.md) lists them.
+
 ## 0.392.0
 
 When you open a trusted folder that recommends extensions you don't have, Code GPUI now asks once in the corner whether to install them. **Install** first shows the IDs that go to Open VSX, then one review for all packages. Nothing is sent or installed before that. **Don't Show Again for this Repository** and `extensions.ignoreRecommendations` turn the question off.

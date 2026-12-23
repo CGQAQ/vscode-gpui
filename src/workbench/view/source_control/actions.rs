@@ -17,14 +17,7 @@ impl Workbench {
         let title = target.group.is_none();
         let primary = if title { "navigation" } else { "inline" };
         let colors = theme::palette(cx);
-        row = row.group("scm-actions").when(title, |s| {
-            s.on_mouse_down(
-                MouseButton::Right,
-                cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
-                    app.scm_menu(target).show(event.position, w, cx);
-                }),
-            )
-        });
+        row = row.group("scm-actions");
         if let Some((label, action)) = comparison {
             row = row.child(
                 tool_button("scm-compare", label, cx)

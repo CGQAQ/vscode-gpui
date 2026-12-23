@@ -68,7 +68,7 @@ pub struct Row {
     pub names: String,
 }
 
-fn parts(path: &Path) -> Vec<NameKey> {
+pub fn parts(path: &Path) -> Vec<NameKey> {
     let names = path
         .components()
         .map(|part| part.as_os_str().to_string_lossy());

@@ -19,6 +19,8 @@ pub(super) enum Picker {
     NewExtensionProfile(bool),
     Transfer(Box<explorer::Review>),
     Repositories(Vec<usize>),
+    /// The repository to show, or that of the editor.
+    ActiveRepository(Vec<source_control::repositories::Repo>),
     GitStashes(Box<source_control::GitPlan>),
     Branches {
         list: Option<source_control::Branches>,
@@ -145,6 +147,9 @@ impl Picker {
             } => "Select Product Icon Theme",
             Self::IconThemes { .. } => "Select File Icon Theme",
             Self::Repositories(_) => "Select a Git repository",
+            Self::ActiveRepository(_) => {
+                "Select the active repository, type to filter all repositories"
+            }
             Self::GitStashes(_) => "Select a stash to apply and keep",
             Self::Branches { .. } => "Select a local branch to switch to",
             Self::NewBranch(_) => "Enter a new branch name",
@@ -463,6 +468,13 @@ impl Workbench {
                         &folder.name,
                         &format!("{mark}{}", folder.path.display()),
                     );
+                }
+            }
+            Picker::ActiveRepository(repos) => {
+                let auto = "The active repository is updated based on active editor";
+                add(0, "Auto", auto);
+                for (ix, repo) in repos.iter().enumerate() {
+                    add(ix + 1, &repo.name, &repo.title());
                 }
             }
             Picker::Branches {
@@ -1046,6 +1058,12 @@ impl Workbench {
                     self.select_repository(index, window, cx);
                 }
             }
+            Picker::ActiveRepository(repos) => {
+                if let Some(ix) = item {
+                    let repo = ix.checked_sub(1).and_then(|ix| repos.get(ix));
+                    self.pin_repository(repo.map(|repo| repo.id), window, cx);
+                }
+            }
             Picker::Branches {
                 list: Some(list), ..
             } => {
@@ -1113,6 +1131,7 @@ impl Workbench {
             || self.open_editors_key(event, window, cx)
             || self.outline_key(event, window, cx)
             || self.changes_key(event, window, cx)
+            || self.repositories_key(event, window, cx)
             || self.search_key(event, window, cx)
             || self.filter_key(event, window, cx)
             || self.tree_key(event, window, cx)

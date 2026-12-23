@@ -3,6 +3,7 @@
 use super::*;
 use gpui_kit::component::{input::TextareaState, native_menu::NativeMenu};
 use messages::Messages;
+pub(super) use rows::parts;
 pub(in crate::workbench) use rows::{Item, Key, Row};
 use rows::{Look, Mode, Sort};
 use serde::{Deserialize, Serialize};
@@ -366,7 +367,7 @@ impl Workbench {
     }
 
     /// The file in the active editor, and whether it shows the staged one.
-    fn changed_file(&self) -> Option<(PathBuf, bool)> {
+    pub(super) fn changed_file(&self) -> Option<(PathBuf, bool)> {
         match self.tabs.get(self.active)? {
             Tab::Diff(editor, _) => match &editor.git {
                 Some((path, staged)) => Some((path.clone(), *staged)),
@@ -823,7 +824,12 @@ impl Workbench {
                 menu.menu_with_check(title, look.sort == sort, Box::new(Cmd(id)))
             }
         };
-        let menu = NativeMenu::new()
+        let mut menu = NativeMenu::new();
+        if self.all_repositories().len() > 1 {
+            let order = self.sort_repositories(NativeMenu::new());
+            menu = menu.submenu("Repositories", order).separator();
+        }
+        let menu = menu
             .menu_with_check("View as List", !tree, Box::new(Cmd(LIST)))
             .menu_with_check("View as Tree", tree, Box::new(Cmd(TREE)))
             .separator();

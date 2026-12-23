@@ -1,5 +1,4 @@
 use super::*;
-use menus::ScmTarget;
 use parts::{Items, run};
 
 impl Workbench {
@@ -38,83 +37,6 @@ impl Workbench {
             );
         }
         bar
-    }
-
-    pub(super) fn provider_picker(&self, cx: &mut Context<Self>) -> Div {
-        let colors = theme::palette(cx);
-        let badge = self.settings.get("scm.providerCountBadge", "");
-        let least = match badge.as_str() {
-            Some("visible") => 0,
-            Some("auto") => 1,
-            _ => u64::MAX,
-        };
-        let git = (
-            None,
-            "Git",
-            Some(self.git_root()),
-            self.git.changes.len() as u64,
-        );
-        let providers = self.scm.entries.iter().map(|(&id, entry)| {
-            let model = &entry.model;
-            (
-                Some(id),
-                model.label.as_str(),
-                model.root.as_deref(),
-                model.count,
-            )
-        });
-        let mut list = col()
-            .id("scm-provider-picker")
-            .max_h(px(110.))
-            .overflow_y_scroll();
-        for (ix, (handle, title, root, count)) in std::iter::once(git).chain(providers).enumerate()
-        {
-            let tip = root.map_or_else(
-                || title.to_owned(),
-                |path| format!("{title} — {}", path.display()),
-            );
-            list = list.child(
-                list_row(ix, self.scm.active == handle, colors)
-                    .flex_shrink_0()
-                    .pl(px(12.))
-                    .text_size(px(12.))
-                    .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
-                    .child(icon(icons::SOURCE_CONTROL, 14., colors.sidebar_text))
-                    .child(div().min_w_0().truncate().child(title.to_owned()))
-                    .when_some(root, |s, root| {
-                        s.child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .text_color(rgb(colors.dim))
-                                .child(name(root)),
-                        )
-                    })
-                    .child(spacer())
-                    .when_some(handle, |s, handle| {
-                        self.scm_row_actions(
-                            s,
-                            ScmTarget {
-                                handle,
-                                group: None,
-                                resource: None,
-                                menu: 0,
-                            },
-                            true,
-                            cx,
-                        )
-                    })
-                    .when(count >= least, |s| s.child(count_badge(count, colors)))
-                    .on_click(cx.listener(move |app, _, _, cx| app.select_provider(handle, cx))),
-            );
-        }
-        col()
-            .flex_shrink_0()
-            .mb(px(6.))
-            .pb(px(5.))
-            .border_b_1()
-            .border_color(rgb(colors.border))
-            .child(list)
     }
 
     pub(super) fn provider_view(&self, handle: usize, cx: &mut Context<Self>) -> Div {

@@ -171,8 +171,8 @@ use reload::REVERT_CLOSE;
 use search::commands as find_view;
 pub(crate) use search::commands::keys as search_keys;
 use serde_json::{Value, json};
-use source_control::changes;
 pub(crate) use source_control::changes::in_message;
+use source_control::{changes, repositories};
 use std::{
     collections::{BTreeMap, VecDeque},
     path::{Path, PathBuf},
@@ -1275,6 +1275,36 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         changes::FORCE_PREVIOUS,
         "Source Control: View Previous Commit",
         "alt-up",
+    ),
+    (
+        repositories::CHOOSE,
+        "Source Control: Select Active Repository",
+        "",
+    ),
+    (
+        repositories::SHELL,
+        "Source Control: Open in Integrated Terminal",
+        "",
+    ),
+    (
+        repositories::TERMINAL,
+        "Source Control: Open in External Terminal",
+        "",
+    ),
+    (
+        repositories::BY_TIME,
+        "Source Control: Sort Repositories by Discovery Time",
+        "",
+    ),
+    (
+        repositories::BY_NAME,
+        "Source Control: Sort Repositories by Name",
+        "",
+    ),
+    (
+        repositories::BY_PATH,
+        "Source Control: Sort Repositories by Path",
+        "",
     ),
     (
         "scm.openChanges",
@@ -4132,6 +4162,7 @@ pub struct Workbench {
     terminals: terminals::Terminals,
     git: source_control::Repository,
     git_folders: source_control::GitFolders,
+    repositories: source_control::repositories::Repositories,
     scm: source_control::Providers,
     git_commit: source_control::CommitBox,
     git_update: Option<PathBuf>,
@@ -4348,6 +4379,7 @@ impl Workbench {
             terminals: Default::default(),
             git: Default::default(),
             git_folders: Default::default(),
+            repositories: source_control::repositories::Repositories::new(cx),
             scm: Default::default(),
             git_commit: source_control::CommitBox::new(window, cx),
             git_update: None,
@@ -4876,6 +4908,7 @@ impl Workbench {
             "workbench.action.editor.previousChange" => self.navigate_scm_change(true, cx),
             id if quick_diff::handles(id) => self.quick_diff_command(id, window, cx),
             id if source_control::changes::handles(id) => self.changes_command(id, window, cx),
+            id if repositories::handles(id) => self.repositories_command(id, window, cx),
             "scm.openChanges" => {
                 if self.host.is_none() {
                     self.message("info", "No source control extension is running.", cx);

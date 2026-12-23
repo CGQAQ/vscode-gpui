@@ -2540,6 +2540,7 @@ impl Render for Workbench {
         self.sync_panes(window, cx);
         self.sync_open_editors();
         self.sync_outline(cx);
+        self.sync_repositories(window, cx);
         self.sync_changes(cx);
         self.sync_timeline(cx);
         self.sync_timeline_context(window);

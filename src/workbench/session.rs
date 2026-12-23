@@ -146,6 +146,8 @@ struct Snapshot {
     changes: source_control::changes::Memory,
     #[serde(default, skip_serializing_if = "problems::Memory::is_empty")]
     problems: problems::Memory,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    repository_order: Option<source_control::repositories::Order>,
     sidebar: bool,
     primary_width: f32,
     #[serde(default)]
@@ -580,6 +582,7 @@ impl Workbench {
             outline: self.outline.memory,
             changes: self.changes.memory(),
             problems: self.problem_memory(),
+            repository_order: self.repositories.order,
             sidebar: self.zen.before.map_or(self.sidebar_visible, |s| s.sidebar),
             primary_width: self.sidebar_width,
             centered: centered::Mode {
@@ -681,6 +684,7 @@ impl Workbench {
         self.finders.restore(state.find);
         self.outline.memory = state.outline;
         self.changes.recall(state.changes);
+        self.repositories.order = state.repository_order;
         self.fill_message(w, cx);
         self.recall_problems(state.problems, w, cx);
         self.sidebar_visible = state.sidebar;
@@ -1739,6 +1743,7 @@ mod tests {
             outline: Default::default(),
             changes: Default::default(),
             problems: Default::default(),
+            repository_order: None,
             sidebar: true,
             primary_width: 280.,
             centered: Default::default(),
