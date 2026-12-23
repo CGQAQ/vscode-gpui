@@ -7,6 +7,18 @@ use std::{
 
 // Exercise the real page, including in-page navigation without a reload.
 // The test server only binds to an ephemeral loopback address.
+// This page shadows DOM properties by name and replaces built-in functions.
+const HOSTILE: &str = r#"<!DOCTYPE html><html lang="en"><meta charset="utf-8"><title>Loading</title>
+<body data-note="1 &amp; 2 😀"><!-- note --><h1 id="top">Hello <b>big</b> world</h1>
+<form><input name="attributes" value="shadow"><input name="nodeName"><input name="firstChild"></form>
+<img name="querySelectorAll"><img name="nodeType"><a id="Node">link</a><iframe srcdoc="frame"></iframe>
+<script>
+Object.defineProperty(Node.prototype, 'nodeName', { get() { return 'replaced'; } });
+JSON.stringify = () => '"replaced"';
+Element.prototype.querySelectorAll = Document.prototype.querySelectorAll = () => { throw 1; };
+document.title = 'Hostile page';
+</script></body></html>"#;
+
 fn server() -> String {
     let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
@@ -30,13 +42,16 @@ fn server() -> String {
             } else {
                 "setTimeout(()=>history.replaceState(null,'','#state'),350);"
             };
-            let body = format!(
+            let mut body = format!(
                 r#"<!doctype html><meta charset="utf-8"><script>
                 document.title=typeof acquireVsCodeApi === 'undefined' && !window.webkit?.messageHandlers?.ipc
                     ? '{title}' : 'unexpected bridge';
                 {nav}
                 </script>"#
             );
+            if buf[..n].starts_with(b"GET /hostile ") {
+                body = HOSTILE.to_owned();
+            }
             let _ = write!(
                 stream,
                 "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
@@ -62,6 +77,111 @@ async fn extension(view: &Entity<Workbench>, cx: &mut AsyncApp, args: Value) -> 
     });
     wait_until!(view, cx, |app: &Workbench, _: &App| report(app).is_some());
     view.read_with(cx, |app, _| report(app).unwrap())
+}
+
+async fn cdp(
+    view: &Entity<Workbench>,
+    cx: &mut AsyncApp,
+    session: u32,
+    method: &str,
+    params: Value,
+) -> Value {
+    extension(
+        view,
+        cx,
+        json!(["send",session,{"id":100,"method":method,"params":params}]),
+    )
+    .await
+}
+
+// The tab shows the hostile page. Session 0 was approved for a blank page.
+async fn inspect(view: &Entity<Workbench>, cx: &mut AsyncApp) {
+    let refused = cdp(view, cx, 0, "DOM.getDocument", json!({})).await;
+    let message = refused["reply"]["error"]["message"].as_str().unwrap();
+    assert!(message.contains("Start a new session"), "{refused}");
+    let attached = extension(view, cx, json!(["attach", 0])).await;
+    assert_eq!(attached["session"], 1, "{attached}");
+
+    let document = cdp(view, cx, 1, "DOM.getDocument", json!({"depth":-1})).await;
+    let root = &document["reply"]["result"]["root"];
+    assert_eq!(root["nodeName"], "#document", "{document}");
+    assert_eq!(root["children"][0]["nodeName"], "html");
+    let html = &root["children"][1];
+    assert_eq!(html["attributes"], json!(["lang", "en"]));
+    let body = &html["children"][1];
+    assert_eq!(body["nodeName"], "BODY");
+    assert_eq!(body["attributes"], json!(["data-note", "1 & 2 😀"]));
+    assert_eq!(body["children"][0]["nodeValue"], " note ");
+    let form = &body["children"][2];
+    assert_eq!(form["nodeName"], "FORM");
+    assert_eq!(form["childNodeCount"], 3);
+    let frame = body["children"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|node| node["nodeName"] == "IFRAME")
+        .unwrap();
+    assert!(frame.get("contentDocument").is_none());
+
+    let query = json!({"nodeId":root["nodeId"],"selector":"#top, input"});
+    let found = cdp(view, cx, 1, "DOM.querySelectorAll", query).await;
+    let ids = found["reply"]["result"]["nodeIds"].as_array().unwrap();
+    assert_eq!(ids.len(), 4, "{found}");
+    let heading = json!({"nodeId":ids[0]});
+    let outer = cdp(view, cx, 1, "DOM.getOuterHTML", heading.clone()).await;
+    assert_eq!(
+        outer["reply"]["result"]["outerHTML"],
+        r#"<h1 id="top">Hello <b>big</b> world</h1>"#
+    );
+    let attributes = cdp(view, cx, 1, "DOM.getAttributes", json!({"nodeId":ids[1]})).await;
+    assert_eq!(
+        attributes["reply"]["result"]["attributes"],
+        json!(["name", "attributes", "value", "shadow"])
+    );
+    let children = cdp(view, cx, 1, "DOM.requestChildNodes", heading.clone()).await;
+    let nodes = children["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|event| event[2]["method"] == "DOM.setChildNodes")
+        .unwrap();
+    assert_eq!(nodes[2]["params"]["nodes"].as_array().unwrap().len(), 3);
+    let invalid = json!({"nodeId":root["nodeId"],"selector":"')+alert(1)"});
+    let invalid = cdp(view, cx, 1, "DOM.querySelector", invalid).await;
+    assert_eq!(
+        invalid["reply"]["error"]["message"],
+        "DOM Error while querying"
+    );
+
+    // A reload keeps the address but replaces every node.
+    let loads = |app: &Workbench| {
+        let Tab::Browser(page) = &app.tabs[app.active] else {
+            panic!("Expected an active browser");
+        };
+        page.loads()
+    };
+    let before = view.read_with(cx, |app, _| loads(app));
+    let mut events = cdp(view, cx, 1, "Page.reload", json!({})).await["events"].clone();
+    wait_until!(view, cx, |app: &Workbench, _: &App| loads(app) > before);
+    let after = extension(view, cx, json!(["snapshot"])).await["events"].clone();
+    events
+        .as_array_mut()
+        .unwrap()
+        .extend(after.as_array().unwrap().iter().cloned());
+    assert!(
+        events
+            .as_array()
+            .unwrap()
+            .contains(&json!(["cdp",1,{"method":"DOM.documentUpdated","params":{}}])),
+        "{events}"
+    );
+    let stale = cdp(view, cx, 1, "DOM.getOuterHTML", heading).await;
+    assert_eq!(
+        stale["reply"]["error"]["message"],
+        "Document needs to be requested first"
+    );
+    let fresh = cdp(view, cx, 1, "DOM.getDocument", json!({"depth":1})).await;
+    assert_eq!(fresh["reply"]["result"]["root"]["childNodeCount"], 2);
 }
 
 pub(super) async fn exercise(
@@ -152,6 +272,11 @@ pub(super) async fn exercise(
         target["reply"]["result"]["targetInfos"][0]["title"],
         "Second page"
     );
+    enter(cx, format!("{base}/hostile"));
+    wait_until!(view, cx, |app: &Workbench, _: &App| app.tabs[app.active]
+        .title()
+        == "Hostile page");
+    inspect(view, cx).await;
     let closed = extension(view, cx, json!(["close", 0])).await;
     assert_eq!(closed["tabs"], json!([]), "{closed}");
     assert!(
@@ -180,6 +305,6 @@ pub(super) async fn exercise(
         json!([])
     );
     println!(
-        "Verified browser isolation, approvals, editor placement, navigation, URL changes, session events and disposal."
+        "Verified browser isolation, approvals, editor placement, navigation, URL changes, DOM inspection, session events and disposal."
     );
 }

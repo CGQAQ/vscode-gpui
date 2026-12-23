@@ -253,3 +253,117 @@ test('navigation and close invalidate pending session approvals even with stale 
   assert.equal((await run('attach', 'remembered')).ok, false);
   await stop();
 });
+
+test('DOM requests become typed queries for the approved site', async t => {
+  const { h, call, sync, action, attach, stop } = await setup(t);
+  sync([first, second], first.id);
+  const session = await attach(0, first.id);
+  let id = 0;
+  const local = async (method, params) => {
+    call('send', session, { id: ++id, method, params });
+    const report = await h.message();
+    assert.equal(report.reply.id, id);
+    return report.reply;
+  };
+  const query = async (method, params, expected, value, ok = true) => {
+    call('send', session, { id: ++id, method, params });
+    const { requestId, ...request } = await action('inspect');
+    assert.deepEqual(request, {
+      type: 'browserTab', op: 'inspect', id: first.id, origin: 'https://example.invalid', query: expected,
+    });
+    h.result({ requestId }, value, ok);
+    const { reply, events } = await h.message();
+    assert.equal(reply.id, id);
+    return { ...reply, events };
+  };
+  const stale = { code: -32000, message: 'Document needs to be requested first' };
+  assert.deepEqual((await local('DOM.getAttributes', { nodeId: 1 })).error, stale);
+  assert.deepEqual((await local('DOM.disable')).error, { code: -32000, message: "DOM agent hasn't been enabled" });
+  const root = { nodeId: 1, nodeName: '#document' };
+  const document = { op: 'document', depth: 2, whitespace: false };
+  assert.deepEqual((await query('DOM.getDocument', undefined, document, { value: { token: 'one', root } })).result, { root });
+  const node = { document: 'one', node: 4 };
+  const child = { nodeId: 5, parentId: 4 };
+  const pushed = await query('DOM.requestChildNodes', { nodeId: 4 },
+    { ...node, op: 'children', depth: 1, whitespace: false }, { value: [child] });
+  assert.deepEqual(pushed.result, {});
+  assert.deepEqual(pushed.events.map(event => event[2]), [
+    { method: 'DOM.setChildNodes', params: { parentId: 4, nodes: [child] } }, { id, result: {} },
+  ]);
+  const text = await query('DOM.requestChildNodes', { nodeId: 4, depth: -1, pierce: false },
+    { ...node, op: 'children', depth: -1, whitespace: false }, { value: null });
+  assert.equal(text.events.length, 1);
+  for (const [method, params, expected, value, result] of [
+    ['DOM.describeNode', { backendNodeId: 4 }, { op: 'describe', depth: 0, whitespace: false }, child, { node: child }],
+    ['DOM.getAttributes', { nodeId: 4 }, { op: 'attributes' }, ['id', 'a'], { attributes: ['id', 'a'] }],
+    ['DOM.getOuterHTML', { nodeId: 4 }, { op: 'html' }, '<b></b>', { outerHTML: '<b></b>' }],
+    ['DOM.querySelector', { nodeId: 4, selector: 'b' }, { op: 'select', selector: 'b', all: false }, [7], { nodeId: 7 }],
+    ['DOM.querySelector', { nodeId: 4, selector: 'i' }, { op: 'select', selector: 'i', all: false }, [], { nodeId: 0 }],
+    ['DOM.querySelectorAll', { nodeId: 4, selector: '*' }, { op: 'select', selector: '*', all: true }, [7, 8], { nodeIds: [7, 8] }],
+  ]) assert.deepEqual((await query(method, params, { ...node, ...expected }, { value })).result, result, method);
+  for (const [reason, message] of [
+    ['node', /Could not find node/], ['stale', /requested first/], ['origin', /Start a new session/],
+    ['kind', /not an Element/], ['large', /too large/], ['private-credential', /could not be inspected/],
+    ['constructor', /could not be inspected/],
+  ]) {
+    const { error } = await query('DOM.getAttributes', { nodeId: 4 }, { ...node, op: 'attributes' }, { error: reason });
+    assert.equal(error.code, -32000);
+    assert.match(error.message, message);
+  }
+  assert.match((await query('DOM.getOuterHTML', { nodeId: 4 }, { ...node, op: 'html' }, undefined, false)).error.message, /could not/);
+  assert.deepEqual((await local('DOM.enable', { includeWhitespace: 'all' })).result, {});
+  await query('DOM.getDocument', { depth: -1 }, { op: 'document', depth: -1, whitespace: true }, { value: { token: 'two', root } });
+  await query('DOM.getAttributes', { nodeId: 4 }, { ...node, document: 'two', op: 'attributes' }, { value: [] });
+  assert.deepEqual((await local('DOM.disable')).result, {});
+  assert.deepEqual((await local('DOM.getOuterHTML', { nodeId: 4 })).error, stale);
+  await stop();
+});
+
+test('DOM requests reject scripts, frames and ambiguous nodes before reaching the page', async t => {
+  const { sync, attach, send, stop } = await setup(t);
+  sync([second], second.id);
+  const session = await attach(0, second.id);
+  for (const [method, params] of [
+    ['DOM.getDocument', { pierce: true }], ['DOM.getDocument', { depth: -2 }], ['DOM.getDocument', { depth: 1.5 }],
+    ['DOM.getDocument', { depth: '1' }], ['DOM.enable', { includeWhitespace: 'some' }], ['DOM.getAttributes', {}],
+    ['DOM.getAttributes', { nodeId: -1 }], ['DOM.getAttributes', { nodeId: 2 ** 31 }], ['DOM.getAttributes', { backendNodeId: 1 }],
+    ['DOM.describeNode', { nodeId: 1, backendNodeId: 1 }], ['DOM.getOuterHTML', { objectId: 'private-credential' }],
+    ['DOM.querySelector', { nodeId: 1 }], ['DOM.querySelector', { nodeId: 1, selector: 'a'.repeat(4097) }],
+    ['DOM.querySelectorAll', { nodeId: 1, selector: '\ud800' }],
+  ]) assert.equal((await send(session, method, params)).error.code, -32602, method + JSON.stringify(params).slice(0, 80));
+  assert.equal((await send(session, 'DOM.describeNode', {})).error.code, -32000);
+  for (const method of ['DOM.setOuterHTML', 'DOM.setAttributeValue', 'DOM.removeNode', 'DOM.resolveNode', 'DOM.toString', 'constructor']) {
+    assert.equal((await send(session, method, { nodeId: 1 })).error.code, -32601, method);
+  }
+  await stop();
+});
+
+test('document updates reach enabled sessions on reload and a pending query ends with its session', async t => {
+  const { h, call, run, sync, action, attach, send, stop } = await setup(t);
+  const load = (tab, loads) => ({ ...tab, loads });
+  sync([load(first, 1)], first.id);
+  const page = await attach(0, first.id);
+  await attach(0, first.id);
+  await send(page, 'DOM.enable');
+  sync([load(first, 1)], first.id);
+  assert.deepEqual((await run('snapshot')).events, []);
+  sync([load(first, 2)], first.id);
+  assert.deepEqual((await run('snapshot')).events, [['cdp', page, { method: 'DOM.documentUpdated', params: {} }]]);
+  await send(page, 'DOM.disable');
+  sync([load(first, 3)], first.id);
+  assert.deepEqual((await run('snapshot')).events, []);
+  // The approval names a site, so it does not follow the tab to another one.
+  const elsewhere = { ...first, url: 'https://other.invalid/' };
+  sync([load(elsewhere, 4)], first.id);
+  await run('snapshot');
+  call('send', page, { id: 50, method: 'DOM.getDocument' });
+  const query = await action('inspect');
+  assert.equal(query.origin, 'https://example.invalid');
+  sync([]);
+  const interrupted = await h.message();
+  assert.equal(interrupted.ok, false);
+  assert.match(interrupted.error, /closed/);
+  h.result(query, { value: { token: 'late', root: { nodeName: 'private-credential' } } });
+  assert.deepEqual((await run('snapshot')).events.filter(event => event[0] === 'cdp'), []);
+  await stop();
+});

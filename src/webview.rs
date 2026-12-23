@@ -13,6 +13,11 @@ pub const MAX_STATE_BYTES: usize = 1024 * 1024;
 mod browser;
 #[allow(unused_imports)]
 pub use browser::{Browser, BrowserEvent, browser_url};
+#[allow(dead_code)]
+#[path = "webview/dom.rs"]
+mod dom;
+#[allow(unused_imports)]
+pub use dom::{DomQuery, dom_reply, page_origin};
 
 pub struct WebTheme(pub Value);
 impl gpui::Global for WebTheme {}

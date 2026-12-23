@@ -38,6 +38,7 @@ pub fn browser_url(input: &str) -> Result<String> {
 
 pub enum BrowserEvent {
     Load,
+    Loaded,
     Location,
     Title(String),
 }
@@ -46,14 +47,48 @@ pub enum BrowserEvent {
 mod native {
     use super::*;
     use std::rc::Rc;
-    use wry::{NewWindowResponse, WebView, WebViewBuilder};
+    use wry::{NewWindowResponse, PageLoadEvent, WebView, WebViewBuilder};
     #[cfg(windows)]
-    use wry::{WebViewBuilderExtWindows, WebViewExtWindows};
+    use {
+        ::windows::core::HSTRING,
+        anyhow::Context,
+        serde_json::json,
+        webview2_com::{
+            CallDevToolsProtocolMethodCompletedHandler,
+            Microsoft::Web::WebView2::Win32::ICoreWebView2,
+        },
+        wry::{WebViewBuilderExtWindows, WebViewExtWindows},
+    };
     #[cfg(target_os = "macos")]
     use {
+        anyhow::Context,
         gpui::{Focusable, IntoElement},
+        objc2::{MainThreadMarker, runtime::AnyObject},
+        objc2_foundation::{NSError, NSString, ns_string},
+        objc2_web_kit::WKContentWorld,
         wry::WebViewExtMacOS,
     };
+
+    /// Ask WebView2 itself. Only the fixed calls in `inspect` use this.
+    #[cfg(windows)]
+    async fn devtools(view: &ICoreWebView2, method: &str, params: Value) -> Result<Value> {
+        let (tx, rx) = async_channel::bounded(1);
+        let done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(
+            move |status, reply: String| {
+                let _ = tx.try_send(status.map(|()| reply));
+                Ok(())
+            },
+        ));
+        // SAFETY: The view is live on the UI thread and owns its handler.
+        unsafe {
+            view.CallDevToolsProtocolMethod(
+                &HSTRING::from(method),
+                &HSTRING::from(params.to_string()),
+                &done,
+            )?;
+        }
+        Ok(serde_json::from_str(&rx.recv().await??)?)
+    }
 
     pub struct Browser {
         surface: panel::Surface,
@@ -88,7 +123,12 @@ mod native {
                 .with_navigation_handler(|url| browser_url(&url).is_ok())
                 .with_new_window_req_handler(|_,_| NewWindowResponse::Deny)
                 .with_download_started_handler(|_,_| false)
-                .with_on_page_load_handler(move |_,_| { let _ = load.try_send(BrowserEvent::Load); })
+                .with_on_page_load_handler(move |event,_| {
+                    let _ = load.try_send(BrowserEvent::Load);
+                    if matches!(event, PageLoadEvent::Finished) {
+                        let _ = load.try_send(BrowserEvent::Loaded);
+                    }
+                })
                 .with_document_title_changed_handler(move |title| {
                     let title = title.chars().filter(|c| !c.is_control() && !matches!(c,'\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')).take(256).collect();
                     let _ = events.try_send(BrowserEvent::Title(title));
@@ -128,6 +168,63 @@ mod native {
         }
         pub fn reload(&self) -> Result<()> {
             Ok(self.view.reload()?)
+        }
+        /// Run one of our own scripts away from the page's scripts. The world
+        /// keeps its state until the tab loads another document.
+        #[cfg(windows)]
+        pub fn inspect(
+            &self,
+            script: String,
+        ) -> Result<impl Future<Output = Result<String>> + use<>> {
+            let view = self.view.webview();
+            Ok(async move {
+                let tree = devtools(&view, "Page.getFrameTree", json!({})).await?;
+                let world = devtools(
+                    &view,
+                    "Page.createIsolatedWorld",
+                    json!({"frameId":tree["frameTree"]["frame"]["id"],"worldName":"code-gpui"}),
+                )
+                .await?;
+                let reply = devtools(
+                    &view,
+                    "Runtime.evaluate",
+                    json!({
+                        "expression":script,"contextId":world["executionContextId"],
+                        "returnByValue":true,"timeout":3000
+                    }),
+                )
+                .await?;
+                let text = reply["result"]["value"].as_str();
+                Ok(text.context("The page could not be inspected")?.to_owned())
+            })
+        }
+        #[cfg(target_os = "macos")]
+        pub fn inspect(
+            &self,
+            script: String,
+        ) -> Result<impl Future<Output = Result<String>> + use<>> {
+            let main = MainThreadMarker::new().context("Expected the UI thread")?;
+            let (tx, rx) = async_channel::bounded(1);
+            let done = block2::RcBlock::new(move |value: *mut AnyObject, _: *mut NSError| {
+                // SAFETY: WebKit passes null or an object that outlives this call.
+                let text = unsafe { value.as_ref() }
+                    .and_then(|value| value.downcast_ref::<NSString>())
+                    .map(ToString::to_string);
+                let _ = tx.try_send(text);
+            });
+            // SAFETY: The view is live on the UI thread and copies the block.
+            unsafe {
+                let world = WKContentWorld::worldWithName(ns_string!("code-gpui"), main);
+                self.view
+                    .webview()
+                    .evaluateJavaScript_inFrame_inContentWorld_completionHandler(
+                        &NSString::from_str(&script),
+                        None,
+                        &world,
+                        Some(&done),
+                    );
+            }
+            Ok(async move { rx.recv().await?.context("The page could not be inspected") })
         }
         pub fn history(&self, back: bool) -> Result<()> {
             // SAFETY: Both native handles belong to this live view on the UI thread.
@@ -186,6 +283,9 @@ impl Browser {
         match *self {}
     }
     pub fn reload(&self) -> Result<()> {
+        match *self {}
+    }
+    pub fn inspect(&self, _: String) -> Result<std::future::Ready<Result<String>>> {
         match *self {}
     }
 }

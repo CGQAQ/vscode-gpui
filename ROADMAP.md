@@ -1,14 +1,14 @@
 # Code GPUI roadmap
 
-**Current release** [0.338.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.339.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
-**Next up** · Inspect DOM nodes in the selected browser tab.
+**Next up** · Keep local history when a file is renamed outside the editor.
 
 ## Where we stand
 
-**Protocol** · 469/469 registered and called, 0 review flags. **[Desktop](#native-workbench-checklist)** · 185/185 macOS workflow checks passed at 0.337.0. 183 of 185 passed on Windows at 0.338.0, and the other two need Unix. The [remaining Windows checks](#windows-verification) cover packaging and manual input.
+**Protocol** · 469/469 registered and called, 0 review flags. **[Desktop](#native-workbench-checklist)** · 185/185 macOS workflow checks passed at 0.337.0. 183 of 185 passed on Windows at 0.339.0, and the other two need Unix. The [remaining Windows checks](#windows-verification) cover packaging and manual input.
 
 <!-- protocol:start -->
 | Code OSS 1.150.0 | Registered | Missing | Flagged for review |
@@ -44,12 +44,13 @@ The [direct client](host/test/protocol-client.test.mjs) uses the bundled extensi
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Browser debugging** — Inspect DOM nodes in the selected tab through the browser debugging API.
-2. **Local history** — Follow unambiguous external renames without restoring old contents over a replacement.
-3. **Windows package** — Stage the portable package on Windows, then run the desktop checks against it with no other Node.js on PATH.
+1. **Local history** — Follow unambiguous external renames without restoring old contents over a replacement.
+2. **Windows package** — Stage the portable package on Windows, then run the desktop checks against it with no other Node.js on PATH.
+3. **Browser debugging** — Report changes to individual nodes and measure an element in an approved session.
 
 ## Recent milestones
 
+- [x] **0.339** · [Inspect the page in a browser tab](README.md#open-an-integrated-browser) from an extension’s debugging session. Read and search its HTML on the approved site without running scripts in the page or trusting functions it replaced.
 - [x] **0.338** · [Transfer keyboard shortcuts](README.md#transfer-keyboard-shortcuts) with a profile after reviewing key conflicts. Fix paths, shortcuts and stack use found by the [first native Windows run](#windows-verification).
 - [x] **0.337** · [Check every native workflow](README.md#run-desktop-checks) and see results by area. The test inventory checks every desktop flag in the source tree. A selection or a run with skipped checks cannot report complete coverage.
 - [x] **0.336** · [Show inline webviews in comparisons](README.md#inline-extension-webviews). Follow the modified line while scrolling or switching layouts and discard old replies after a refresh.
@@ -167,7 +168,7 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 
 ### Behavior still to verify
 
-- [ ] **Documents and UI** — Broaden browser debugging beyond the current tab and navigation commands. Expose the original side of a comparison as a text editor for extensions.
+- [ ] **Documents and UI** — Broaden browser debugging beyond navigation and read-only DOM inspection. Try the inspector in WKWebView on a Mac. Expose the original side of a comparison as a text editor for extensions.
 - [ ] **Workspace and profiles** — Broaden profile transfers beyond the current subset of preferences.
 - [ ] **Keyboard layouts** — Try shortcuts that combine Shift with a symbol on a physical macOS or Linux keyboard and on layouts other than US. The translation there assumes a US layout.
 - [ ] **Network and remote development** — Automatic proxy discovery, remote forwarding, authenticated remote workspaces, full remote browser sessions, remote hosts and live Kerberos proxy interoperability. The current proxy broker is limited to macOS and a subset of HTTPS requests.
@@ -176,9 +177,9 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 
 ## Native workbench checklist
 
-**185/185 macOS workflows passed across 10 areas at 0.337.0. 183/185 passed on Windows at 0.338.0 and two were skipped.** Counts show the [workflows tested](scripts/desktop-probes.mjs) on the packaged macOS smoke build and an unpackaged Windows smoke build. Each area can have other gaps even when every listed test passes.
+**185/185 macOS workflows passed across 10 areas at 0.337.0. 183/185 passed on Windows at 0.339.0 and two were skipped.** Counts show the [workflows tested](scripts/desktop-probes.mjs) on the packaged macOS smoke build and an unpackaged Windows smoke build. Each area can have other gaps even when every listed test passes.
 
-| Area | macOS 0.337.0 | Windows 0.338.0 | Open work or limitation | How to verify |
+| Area | macOS 0.337.0 | Windows 0.339.0 | Open work or limitation | How to verify |
 | --- | ---: | ---: | --- | --- |
 | [Layout and windows](src/workbench/view.rs) | 20/20 | 20/20 | One separate text view per workbench. Additional detached windows remain open work. | Move a dirty split and an extension view. Check focus, terminal state and restored positions. |
 | [Editor and navigation](src/workbench) | 27/27 | 27/27 | Check IME input by hand on Windows. | Edit folded and wrapped code. Jump to a match and apply a fix for the selected diagnostic. |
@@ -195,7 +196,7 @@ Run the [desktop verifier](README.md#run-desktop-checks) to repeat the checks in
 
 ### Windows verification
 
-**All 183 workflows compiled for Windows passed at 0.338.0 on Windows 11 x64.** The run used an unpackaged debug build with synthetic input. Use the [Windows smoke build and test commands](scripts/README.md#windows-desktop-checks) to repeat it.
+**All 183 workflows compiled for Windows passed at 0.339.0 on Windows 11 x64.** The run used an unpackaged debug build with synthetic input. Use the [Windows smoke build and test commands](scripts/README.md#windows-desktop-checks) to repeat it.
 
 - [ ] Build and launch the [portable Windows package](scripts/README.md#windows). Verify the bundled host and WebView2 with no external Node installation on PATH.
 - [x] Run the [desktop verifier](README.md#run-desktop-checks) in a Windows desktop session. The host suite, including its Windows WebView2 and task termination tests, also passed.
@@ -205,6 +206,13 @@ Run the [desktop verifier](README.md#run-desktop-checks) to repeat the checks in
 The verifier includes window routing on Windows. Two Bash checks for shell integration and terminal fixes require Unix. Terminal process, thermal state and some mouse checks have narrower assertions on Windows. Keep the skipped checks separate when recording a Windows result. The protocol check names five methods that Windows does not reach because their tests need a Unix shell.
 
 ### Latest verification
+
+**0.339.0 on Windows 11 x64**
+
+- An unpackaged debug smoke build passed 183/185 desktop checks with no failures or unrun checks. The two Bash workflows were skipped. The browser workflow inspects a page that replaces built-in functions and shadows DOM properties.
+- 702 Rust tests passed. Four tests that use the live registry or the Recycle Bin were not repeated. The host passed 1,344 of 1,354 tests with no failures, and the same ten were skipped as at 0.338.0. Clippy passed with warnings denied.
+- DOM replies were compared with Edge’s own `DOM` methods on one test page. Attributes, HTML and node descriptions matched apart from the [listed omissions](host/README.md#compatibility) and three details: scroll state, frame IDs and whitespace-only text at the depth limit.
+- The macOS build passed type checks and Clippy on Windows without its native libraries or shaders. It was not linked or run, so the inspector is untested in WKWebView.
 
 **0.338.0 on Windows 11 x64**
 

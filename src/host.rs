@@ -192,6 +192,11 @@ pub enum BrowserAction {
     Focus {
         id: String,
     },
+    Inspect {
+        id: String,
+        origin: String,
+        query: Box<crate::webview::DomQuery>,
+    },
 }
 
 #[derive(Debug, Deserialize)]

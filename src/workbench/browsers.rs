@@ -1,10 +1,11 @@
 //! Browser tabs are native editors. An extension can observe their public
 //! metadata but must ask separately before opening a URL or attaching.
 use super::*;
-use crate::webview::{Browser, BrowserEvent, browser_url};
+use crate::webview::{Browser, BrowserEvent, DomQuery, browser_url, dom_reply, page_origin};
 use anyhow::{Result, ensure};
-use gpui::App;
+use gpui::{App, FutureExt};
 use host::BrowserAction;
+use std::collections::BTreeSet;
 
 pub(super) const OPEN: &str = "workbench.action.browser.open";
 pub(super) const NEW: &str = "workbench.action.browser.newTab";
@@ -29,6 +30,9 @@ pub(super) struct Page {
     pub url: String,
     pub browser: Browser,
     pub address: Entity<InputState>,
+    /// Sites where the user let an extension read the page.
+    approved: BTreeSet<String>,
+    loads: u64,
     _events: Task<()>,
     _location: Task<()>,
     _focus: gpui::Subscription,
@@ -66,8 +70,12 @@ fn address_url(raw: &str) -> Result<String> {
 }
 
 impl Page {
+    #[cfg(feature = "smoke")]
+    pub fn loads(&self) -> u64 {
+        self.loads
+    }
     fn snapshot(&self) -> Value {
-        json!({"id":self.id, "url":self.url,"title":self.title})
+        json!({"id":self.id, "url":self.url,"title":self.title,"loads":self.loads})
     }
     fn set_address(&self, w: &mut Window, cx: &mut App) {
         let value = if self.url == BLANK { "" } else { &self.url };
@@ -215,24 +223,34 @@ impl Workbench {
             async move |this, cx| {
                 while let Ok(first) = rx.recv().await {
                     let mut title = None;
-                    let mut load = false;
+                    let (mut load, mut loads) = (false, 0);
                     for event in
                         std::iter::once(first).chain(std::iter::from_fn(|| rx.try_recv().ok()))
                     {
                         match event {
                             BrowserEvent::Title(value) => title = Some(value),
                             BrowserEvent::Load => load = true,
+                            BrowserEvent::Loaded => loads += 1,
                             BrowserEvent::Location => {}
                         }
                     }
                     if this
                         .update_in(cx, |app, w, cx| {
-                            if let Some(ix) = app.browser_index(&id)
-                                && let Tab::Browser(page) = &mut app.tabs[ix]
-                                && page.refresh(title, load, w, cx)
-                            {
+                            let Some(ix) = app.browser_index(&id) else {
+                                return;
+                            };
+                            let Tab::Browser(page) = &mut app.tabs[ix] else {
+                                return;
+                            };
+                            page.loads += loads;
+                            let inspected = loads > 0 && !page.approved.is_empty();
+                            if page.refresh(title, load, w, cx) {
                                 app.title(w);
                                 cx.notify();
+                            }
+                            // A reload can replace the document at the same URL.
+                            if inspected {
+                                app.sync_browser_tabs();
                             }
                         })
                         .is_err()
@@ -248,6 +266,8 @@ impl Workbench {
             url,
             browser,
             address,
+            approved: BTreeSet::new(),
+            loads: 0,
             _focus,
             _input,
             _events,
@@ -336,6 +356,10 @@ impl Workbench {
                     page.url.clone(),
                 )
             }),
+            BrowserAction::Inspect { id, origin, query } => {
+                self.inspect_browser(request.request_id, id, origin, query, cx);
+                return;
+            }
             _ => {
                 self.answer_browser(request, true, w, cx);
                 return;
@@ -348,14 +372,21 @@ impl Workbench {
         #[cfg(feature = "smoke")]
         if services::smoke_test() {
             // Never auto-approve a network destination in the smoke harness.
-            let allow = std::env::var_os("CODE_GPUI_BROWSER_PROBE").is_some() && url == BLANK;
+            // The probe can inspect the page it serves to itself.
+            let own = matches!(request.action, BrowserAction::Attach { .. })
+                && url.starts_with("http://127.0.0.1:");
+            let allow =
+                std::env::var_os("CODE_GPUI_BROWSER_PROBE").is_some() && (url == BLANK || own);
             self.answer_browser(request, allow, w, cx);
             return;
         }
         let sender = self.host.as_ref().unwrap().sender.clone();
         let detail = if matches!(request.action, BrowserAction::Attach { .. }) {
+            let site = page_origin(&url)
+                .filter(|origin| origin != "null")
+                .unwrap_or_else(|| "a blank page".to_owned());
             format!(
-                "{url}\n\nThis session can read the tab’s title and URL, receive navigation events, reload it and bring it to the front until it closes."
+                "{url}\n\nThis session can read the page’s HTML while the tab stays on {site}. Until it closes, it can also read the tab’s title and URL, receive navigation events, reload the tab and bring it to the front."
             )
         } else {
             url.clone()
@@ -385,6 +416,42 @@ impl Workbench {
                 };
                 let approved = accepted && current && app.require_trust(cx);
                 app.answer_browser(request, approved, w, cx);
+            });
+        })
+        .detach();
+    }
+
+    // The page can hang, close or move to another site before it answers.
+    fn inspect_browser(
+        &self,
+        request: u64,
+        id: &str,
+        origin: &str,
+        query: &DomQuery,
+        cx: &mut Context<Self>,
+    ) {
+        let reply = self
+            .browser_page(id)
+            .filter(|page| page.approved.contains(origin))
+            .and_then(|page| page.browser.inspect(query.script(origin).ok()?).ok());
+        let Some(reply) = reply else {
+            self.reply(request, false, Value::Null);
+            return;
+        };
+        let sender = self.host.as_ref().unwrap().sender.clone();
+        let executor = cx.background_executor().clone();
+        cx.spawn(async move |this, cx| {
+            let reply = reply
+                .with_timeout(Duration::from_secs(5), &executor)
+                .await
+                .ok()
+                .and_then(Result::ok)
+                .and_then(|text| dom_reply(&text).ok());
+            let _ = this.update(cx, |app, _| {
+                let host = app.host.as_ref();
+                if host.is_some_and(|h| h.sender.same_channel(&sender)) {
+                    app.reply(request, reply.is_some(), reply.unwrap_or_default());
+                }
             });
         })
         .detach();
@@ -441,8 +508,12 @@ impl Workbench {
                 ensure!(self.browser_index(&id).is_none(), "Browser is still open");
             }
             BrowserAction::Attach { id } => {
-                self.browser_page(&id).ok_or_else(closed)?;
+                let ix = self.browser_index(&id).ok_or_else(closed)?;
+                if let Tab::Browser(page) = &mut self.tabs[ix] {
+                    page.approved.extend(page_origin(&page.url));
+                }
             }
+            BrowserAction::Inspect { .. } => anyhow::bail!("Unexpected page query"),
             BrowserAction::Reload { id } => self
                 .browser_page(&id)
                 .ok_or_else(closed)?

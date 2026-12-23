@@ -1,5 +1,6 @@
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { CDPErrorCode } from 'vs/platform/browserView/common/cdp/types.js';
+import { handleDom, isDomMethod } from './browser-dom.mjs';
 import { targetColumn } from './tabs.mjs';
 
 function browserUrl(value) {
@@ -40,14 +41,16 @@ function matches(filter) {
   return !!first && !first.exclude;
 }
 
-// No raw CDP command, expression, navigation or arbitrary parameters reach
-// the OS view. Only two fixed native actions can leave this allowlist.
+// No raw CDP command, expression or navigation reaches the OS view. Reload
+// and focus are fixed native actions. DOM methods become typed, read-only
+// queries for the site the user approved.
 async function handleMessage(session, { method, params = {}, sessionId }, request) {
   if (sessionId !== undefined) return unavailable();
   if (!params || typeof params !== 'object' || Array.isArray(params)) return invalid();
   const keys = Object.keys(params);
   const { tab } = session;
   const { id } = tab.dto;
+  if (isDomMethod(method)) return handleDom(session, method, params, { request, failure, invalid });
   switch (method) {
     case 'Target.getTargets': {
       if (keys.some(key => key !== 'filter')) return invalid();
@@ -103,11 +106,12 @@ export function createBrowserTabs({ ext, request }) {
   // changes made by the user and by the page itself, independently of RPCs.
   async function sync(snapshot) {
     if (stopped || !Array.isArray(snapshot.tabs)) return;
-    const next = new Map();
+    const next = new Map(), loads = new Map();
     for (const row of snapshot.tabs) {
       const id = row?.id, url = browserUrl(row?.url);
       if (!url || typeof id !== 'string' || !id || retired.has(id) || typeof row.title !== 'string') continue;
       next.set(id, { id, url, title: row.title });
+      loads.set(id, row.loads);
     }
     const events = [];
     for (const [id, tab] of tabs) {
@@ -123,24 +127,35 @@ export function createBrowserTabs({ ext, request }) {
     for (const [id, dto] of next) {
       const tab = tabs.get(id);
       if (!tab) {
-        tabs.set(id, { dto, opened: ++sequence, navigation: 1, approval: new CancellationTokenSource() });
+        tabs.set(id, {
+          dto, opened: ++sequence, navigation: 1, loads: loads.get(id), approval: new CancellationTokenSource(),
+        });
         events.push(api.$onDidOpenBrowserTab(dto));
         continue;
       }
-      const navigated = tab.dto.url !== dto.url;
-      if (!navigated && tab.dto.title === dto.title) continue;
-      tab.dto = dto;
-      events.push(api.$onDidChangeBrowserTabState(dto));
-      if (!navigated) continue;
-      tab.navigation++;
-      tab.approval.dispose(true);
-      tab.approval = new CancellationTokenSource();
-      for (const [key, session] of sessions) {
-        if (session.tab === tab && session.pageEvents) {
-          events.push(api.$onCDPSessionMessage(key, {
-            method: 'Page.frameNavigated', params: { frame: frame(tab), type: 'Navigation' },
-          }));
+      const notify = (wants, message) => {
+        for (const [key, session] of sessions) {
+          if (session.tab === tab && wants(session)) events.push(api.$onCDPSessionMessage(key, message()));
         }
+      };
+      const navigated = tab.dto.url !== dto.url;
+      if (navigated || tab.dto.title !== dto.title) {
+        tab.dto = dto;
+        events.push(api.$onDidChangeBrowserTabState(dto));
+      }
+      if (navigated) {
+        tab.navigation++;
+        tab.approval.dispose(true);
+        tab.approval = new CancellationTokenSource();
+        notify(s => s.pageEvents, () => ({
+          method: 'Page.frameNavigated', params: { frame: frame(tab), type: 'Navigation' },
+        }));
+      }
+      // Node IDs from an earlier document fail on their own. Tell clients to
+      // ask for the new document even if its address did not change.
+      if (tab.loads !== loads.get(id)) {
+        tab.loads = loads.get(id);
+        notify(s => s.dom.events, () => ({ method: 'DOM.documentUpdated', params: {} }));
       }
     }
     const focused = tabs.has(snapshot.active) ? snapshot.active : undefined;
@@ -180,15 +195,20 @@ export function createBrowserTabs({ ext, request }) {
             stopped || tabs.get(id) !== tab || sessions.has(sessionId)) {
           throw new Error('Browser session was not approved or the page changed');
         }
-        sessions.set(sessionId, { tab, pageEvents: false, source: new CancellationTokenSource() });
+        // A navigation cancels the approval, so this is the address the user saw.
+        sessions.set(sessionId, {
+          tab, origin: new URL(tab.dto.url).origin, pageEvents: false,
+          dom: { events: false, whitespace: false }, source: new CancellationTokenSource(),
+        });
       },
       $closeCDPSession: closeSession,
       async $sendCDPMessage(sessionId, message) {
         const session = sessions.get(sessionId);
         if (!session) throw new Error('Session is closed');
         if (!Number.isSafeInteger(message?.id)) throw new Error('Expected an integer CDP request ID');
-        const response = await handleMessage(session, message, request);
+        const { events = [], ...response } = await handleMessage(session, message, request);
         if (sessions.get(sessionId) !== session) throw new Error('Session is closed');
+        for (const event of events) await api.$onCDPSessionMessage(sessionId, event);
         await api.$onCDPSessionMessage(sessionId, { id: message.id, ...response });
       },
     },

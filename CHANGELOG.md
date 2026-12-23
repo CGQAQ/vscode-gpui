@@ -1,5 +1,11 @@
 # Milestones
 
+## 0.339.0
+
+Let extensions inspect the page in an approved browser tab. A debugging session can read elements, attributes, text and comments, search with CSS selectors and return HTML through nine read-only `DOM` methods. The approval names the site, and reading stops when the tab moves to another one. Reads run apart from the page's own scripts, so a page cannot alter the results by replacing built-in functions or naming form fields after DOM properties.
+
+Report a reload to sessions that have inspected the page. Node IDs from the earlier document are refused instead of pointing at another element.
+
 ## 0.338.0
 
 Review keyboard shortcuts alongside other preferences when importing or exporting a profile. Name the commands that already use the same keys, append selected shortcuts without touching existing entries or comments, and apply them right away. Conditions this editor cannot evaluate, private arguments and shortcuts from another operating system stay out and are counted.
