@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.386.0
+
+Moving, renaming or copying a folder on Windows no longer fails because another program, such as a virus scanner, reads one of its files for a moment. Code GPUI now waits up to half a second. If the file stays open longer, the folder stays where it is and a message says so.
+
 ## 0.385.0
 
 Variables and Watch work with the keyboard. Walk through the values with the arrow keys, open one with the right arrow, change it with F2, and copy it with Ctrl+C. What you opened stays open after a step. The [debugging guide](docs/debugging.md) has all keys.

@@ -7,9 +7,12 @@ use std::{
         fs::{MetadataExt, OpenOptionsExt},
     },
     path::{Component, Prefix},
+    thread,
+    time::{Duration, Instant},
 };
 use windows::{
     Win32::{
+        Foundation::{ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION},
         Storage::FileSystem::{
             FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
             FILE_SHARE_READ, FILE_SHARE_WRITE, MOVE_FILE_FLAGS, MoveFileExW,
@@ -206,16 +209,28 @@ pub(in crate::workspace) fn move_between(
             .context("Invalid file name")?,
     )?;
 
-    // SAFETY: both absolute paths live through the call. Omitting
-    // MOVEFILE_REPLACE_EXISTING makes the collision check atomic.
-    unsafe {
-        MoveFileExW(
-            &HSTRING::from(path),
-            &HSTRING::from(destination),
-            MOVE_FILE_FLAGS(0),
-        )?;
+    let (from, to) = (HSTRING::from(path), HSTRING::from(destination));
+    let until = Instant::now() + PATIENCE;
+    loop {
+        // SAFETY: both absolute paths live through the call. Omitting
+        // MOVEFILE_REPLACE_EXISTING makes the collision check atomic.
+        match unsafe { MoveFileExW(&from, &to, MOVE_FILE_FLAGS(0)) } {
+            Err(error) if is_busy(&error) && Instant::now() < until => {
+                thread::sleep(Duration::from_millis(10));
+            }
+            result => return Ok(result?),
+        }
     }
-    Ok(())
+}
+
+/// How long to wait for other programs. Virus scanners read new files for a
+/// moment, and Windows doesn't move a folder while one of its files is open.
+const PATIENCE: Duration = Duration::from_millis(500);
+
+fn is_busy(error: &windows::core::Error) -> bool {
+    [ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION]
+        .iter()
+        .any(|code| error.code() == code.to_hresult())
 }
 
 pub(in crate::workspace) fn remove_staged(root: &Path, path: &Path, folder: bool) -> Result<()> {
@@ -324,6 +339,33 @@ mod tests {
         ] {
             assert!(entry(root, &root.join(path)).is_err(), "{path}");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn waits_a_moment_for_programs_that_read_a_folder() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = crate::workspace::canonicalize(temp.path())?;
+        let folder = create(&root, &root, "new", true)?;
+        let file = create(&root, &folder, "file", false)?;
+        let reader = File::open(&file)?;
+        assert!(fs::rename(&folder, root.join("old")).is_err());
+        let done = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(100));
+            drop(reader);
+        });
+        move_file(&root, &folder, &root.join("old"))?;
+        done.join().unwrap();
+        assert!(root.join("old/file").is_file());
+        // It gives up on a program that keeps the file, and on a name that is
+        // taken without waiting.
+        let reader = File::open(root.join("old/file"))?;
+        assert!(move_file(&root, &root.join("old"), &folder).is_err());
+        drop(reader);
+        create(&root, &root, "new", true)?;
+        let start = Instant::now();
+        assert!(move_file(&root, &root.join("old"), &folder).is_err());
+        assert!(start.elapsed() < PATIENCE);
         Ok(())
     }
 

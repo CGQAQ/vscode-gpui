@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.385.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.386.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.386** · [Move and copy folders](docs/explorer.md) on Windows even if another program reads one of their files for a moment.
 - [x] **0.385** · [Walk through variables with the keys](docs/debugging.md), change and copy them, and evaluate or watch what you select in the editor.
 - [x] **0.384** · [Look at changes as a tree](docs/changes.md) or sorted list, use them with the keys, and write the commit message with its history.
 - [x] **0.383** · [See control characters](docs/line-display.md#characters-that-look-like-others) as red labels, and read code in the order that a compiler sees even if a character turns the text around.
