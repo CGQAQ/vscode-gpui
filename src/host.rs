@@ -480,6 +480,20 @@ pub struct Diff {
     pub placement: Placement,
 }
 
+/// A comparison of pictures. Sides that are files have no contents here.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageDiff {
+    pub request_id: u64,
+    pub title: String,
+    pub original: String,
+    pub modified: String,
+    pub before: Option<String>,
+    pub after: Option<String>,
+    #[serde(flatten)]
+    pub placement: Placement,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(untagged)]
 pub enum ContributedIcon {
@@ -1357,6 +1371,7 @@ pub enum Event {
     },
     Menus(Menus),
     Diff(Box<Diff>),
+    ImageDiff(Box<ImageDiff>),
     ReserveUntitled {
         number: usize,
     },

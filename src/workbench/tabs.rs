@@ -45,6 +45,7 @@ impl Tab {
             Self::Extension(page) => format!("extension:{}", page.listing.id),
             Self::Unopened(page) => format!("unopened:{}", page.id),
             Self::Image(page) => format!("image:{}", page.id),
+            Self::Images(pair) => format!("images:{}", pair.id),
         }
     }
 
@@ -74,6 +75,9 @@ impl Tab {
             Self::Extension(_) => json!({"kind":"extension"}),
             Self::Unopened(_) => json!({"kind":"unopened"}),
             Self::Image(page) => json!({"kind":"custom","path":page.path,"viewType":media::IMAGE}),
+            Self::Images(pair) => {
+                json!({"kind":"images","original":pair.original,"modified":pair.modified})
+            }
         };
         item["id"] = self.tab_id().into();
         // Expose the Code OSS input kind without disclosing private profile
@@ -439,6 +443,10 @@ impl Workbench {
                     }
                     if let Tab::Image(page) = tab {
                         return page.viewer.focus_handle(cx).is_focused(w);
+                    }
+                    if let Tab::Images(pair) = tab {
+                        let viewer = pair.sides.read(cx).viewer();
+                        return viewer.is_some_and(|v| v.focus_handle(cx).is_focused(w));
                     }
                     if let Tab::Terminal(page) = tab {
                         return self

@@ -34,6 +34,53 @@ const SHARP: f32 = 3.;
 
 pub enum Event {
     OpenAsText,
+    /// It got the focus.
+    Used,
+}
+
+/// Where a picture comes from.
+#[derive(Clone)]
+pub enum Source {
+    /// A file, which can change.
+    File(PathBuf),
+    /// The contents of another version of a file, with its name.
+    Kept(PathBuf, Arc<[u8]>),
+}
+
+impl Source {
+    fn path(&self) -> &Path {
+        match self {
+            Self::File(path) | Self::Kept(path, _) => path,
+        }
+    }
+
+    /// This fails only if there is nothing to read.
+    fn read(&self) -> Result<Found, Trouble> {
+        let missing = |_| Trouble::Broken;
+        let contents = match self {
+            Self::File(path) => {
+                let bytes = std::fs::metadata(path).map_err(missing)?.len();
+                if bytes > MAX_FILE {
+                    let picture = Err(Trouble::Large(None));
+                    let bytes = Some(bytes);
+                    return Ok(Found { picture, bytes });
+                }
+                std::fs::read(path).map_err(missing)?.into()
+            }
+            Self::Kept(_, contents) if decode::is_pointer(contents) => {
+                let picture = Err(Trouble::Stored);
+                return Ok(Found {
+                    picture,
+                    bytes: None,
+                });
+            }
+            Self::Kept(_, contents) => contents.clone(),
+        };
+        Ok(Found {
+            bytes: Some(contents.len() as u64),
+            picture: Picture::read(&self.path().to_string_lossy(), contents),
+        })
+    }
 }
 
 /// What the element, the scroll bars and the view all need.
@@ -88,7 +135,7 @@ impl ScrollbarHandle for Hold {
 
 pub struct Viewer {
     pub focus: FocusHandle,
-    path: PathBuf,
+    source: Source,
     pub hold: Hold,
     picture: Option<Arc<Picture>>,
     /// What is on the screen: the picture, a frame of it, or a drawing.
@@ -120,29 +167,14 @@ impl Focusable for Viewer {
     }
 }
 
-/// The picture in a file, or why there is none, and the size of the file.
+/// The picture, or why there is none, and the size of its file.
 struct Found {
     picture: Result<Picture, Trouble>,
-    bytes: u64,
-}
-
-/// This fails only if there is nothing to read.
-fn read(path: &Path) -> Result<Found, Trouble> {
-    let missing = |_| Trouble::Broken;
-    let bytes = std::fs::metadata(path).map_err(missing)?.len();
-    if bytes > MAX_FILE {
-        let picture = Err(Trouble::Large(None));
-        return Ok(Found { picture, bytes });
-    }
-    let contents = std::fs::read(path).map_err(missing)?;
-    Ok(Found {
-        bytes: contents.len() as u64,
-        picture: Picture::read(&path.to_string_lossy(), contents),
-    })
+    bytes: Option<u64>,
 }
 
 impl Viewer {
-    pub fn open(path: PathBuf, view: View, cx: &mut Context<Self>) -> Self {
+    pub fn open(source: Source, view: View, cx: &mut Context<Self>) -> Self {
         cx.on_release(|viewer, cx| {
             for image in viewer.tiles.borrow_mut().take() {
                 cx.drop_image(image, None);
@@ -151,9 +183,13 @@ impl Viewer {
         .detach();
         let hold = Hold::default();
         hold.change(|held| held.view = view);
+        let watch = match source {
+            Source::File(_) => watch(cx),
+            Source::Kept(..) => Task::ready(()),
+        };
         let mut viewer = Self {
             focus: cx.focus_handle(),
-            path,
+            source,
             hold,
             picture: None,
             levels: None,
@@ -168,14 +204,24 @@ impl Viewer {
             play: None,
             draw: None,
             drawing: 0.,
-            _watch: watch(cx),
+            _watch: watch,
         };
         viewer.load(cx);
         viewer
     }
 
     pub fn moved(&mut self, path: PathBuf) {
-        self.path = path;
+        self.source = Source::File(path);
+    }
+
+    pub fn source(&self) -> &Source {
+        &self.source
+    }
+
+    /// Show another version of the picture at the same place.
+    pub fn replace(&mut self, source: Source, cx: &mut Context<Self>) {
+        self.source = source;
+        self.load(cx);
     }
 
     pub fn scale(&self) -> Scale {
@@ -203,6 +249,12 @@ impl Viewer {
         Some(place(&held.room?, held.view, held.bounds))
     }
 
+    /// The part of the screen that it has.
+    #[cfg(feature = "smoke")]
+    pub fn room(&self) -> Bounds<Pixels> {
+        self.hold.0.get().bounds
+    }
+
     #[cfg(feature = "smoke")]
     pub fn shown(&self) -> Option<&Arc<Levels>> {
         self.levels.as_ref()
@@ -211,9 +263,12 @@ impl Viewer {
     /// Read the file. What was seen stays until that is done, or if the file is
     /// gone.
     fn load(&mut self, cx: &mut Context<Self>) {
-        self.stamp = Stamp::read(&self.path);
-        let path = self.path.clone();
-        let read = decode::aside(cx.background_executor(), move || read(&path));
+        self.stamp = match &self.source {
+            Source::File(path) => Stamp::read(path),
+            Source::Kept(..) => None,
+        };
+        let source = self.source.clone();
+        let read = decode::aside(cx.background_executor(), move || source.read());
         self.load = Some(cx.spawn(async move |this, cx| {
             let result = read.await;
             let _ = this.update(cx, |viewer, cx| viewer.loaded(result, cx));
@@ -231,7 +286,7 @@ impl Viewer {
             Err(_) => return,
             Ok(found) => found,
         };
-        self.bytes = Some(found.bytes);
+        self.bytes = found.bytes;
         let picture = match found.picture {
             Ok(picture) => Arc::new(picture),
             Err(trouble) => return self.fail(trouble),
@@ -575,7 +630,7 @@ fn watch(cx: &mut Context<Viewer>) -> Task<()> {
             cx.background_executor()
                 .timer(Duration::from_millis(500))
                 .await;
-            let Ok(path) = this.read_with(cx, |viewer, _| viewer.path.clone()) else {
+            let Ok(path) = this.read_with(cx, |viewer, _| viewer.source.path().to_owned()) else {
                 break;
             };
             let look = move || Stamp::read(&path);
@@ -597,7 +652,10 @@ fn watch(cx: &mut Context<Viewer>) -> Task<()> {
 
 impl Render for Viewer {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.active = self.focus.is_focused(w);
+        let before = std::mem::replace(&mut self.active, self.focus.is_focused(w));
+        if self.active && !before {
+            cx.emit(Event::Used);
+        }
         let colors = theme::palette(cx);
         let root = div()
             .id("picture")

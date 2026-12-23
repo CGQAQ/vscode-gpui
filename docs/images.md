@@ -28,6 +28,28 @@ The status bar shows the zoom level, the width and height, and the size of the f
 
 <kbd>Ctrl+C</kbd>, or **Copy** in the context menu, copies the image as PNG in its own size. **Save As** makes a copy of the file.
 
+## Compare
+
+Two images are compared side by side, the older one on the left. This works for:
+
+- changed images in **Source Control**, and their versions in the **Timeline**
+- two files, with **Compare Selected** in the Explorer or `code-gpui --diff`
+- comparisons that extensions open
+
+A new or deleted image has only one side. A file on the disk is read again when it changes.
+
+Each side has its own zoom. The commands and the status bar are about the side that you used last, at first the right one. Drag the line between the images to give one of them more room. Double-click the line to put it back in the middle.
+
+If Git LFS has not fetched an old version, its side says so.
+
+SVG files are compared as images too. To compare their text, set:
+
+```json
+"workbench.diffEditorAssociations": { "*.svg": "default" }
+```
+
+`workbench.diffEditorAssociations` comes before `workbench.editorAssociations`. The file on the right decides. An image with a merge conflict opens as it is on the disk.
+
 ## SVG
 
 An SVG file opens as an image. The button **Reopen as Source Text** in the title of the editor shows its text, and **Reopen as Image Preview** goes back. Save or discard changes first.
@@ -57,4 +79,6 @@ An image is not shown when its file is larger than 256 MB, when a side is longer
 
 - AVIF images need Windows with the AV1 Video Extension from the Microsoft Store. Animated ones show their first frame.
 - Color profiles in images are ignored.
+- A version from Git or from an extension can have 64 MB at most in a comparison.
+- Comparisons can't show one image above the other, and custom editors of extensions don't take part in them.
 - The mouse pointer does not change to a magnifying glass.

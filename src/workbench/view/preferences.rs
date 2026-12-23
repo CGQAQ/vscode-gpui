@@ -207,6 +207,12 @@ const SETTINGS: &[Setting] = &[
         values: &[],
     },
     Setting {
+        key: "workbench.diffEditorAssociations",
+        title: "Workbench · Diff Editor Associations",
+        help: "Choose the editor for comparisons of files by their names, for example { \"*.svg\": \"default\" } for the text editor. Without a match, Editor Associations decide.",
+        values: &[],
+    },
+    Setting {
         key: "workbench.editor.defaultBinaryEditor",
         title: "Workbench · Editor: Default Binary Editor",
         help: "The editor for files that are not text, by its ID. Use default for the text editor. Leave it empty to choose each time.",

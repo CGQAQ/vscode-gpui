@@ -283,7 +283,7 @@ impl Workbench {
 
     /// The zoom, the dimensions and the file size of the active picture.
     fn image_items(&self, items: &Items, cx: &mut Context<Self>) -> Vec<(f64, gpui::AnyElement)> {
-        let Some(viewer) = self.active_viewer() else {
+        let Some(viewer) = self.active_viewer(cx) else {
             return vec![];
         };
         let viewer = viewer.read(cx);

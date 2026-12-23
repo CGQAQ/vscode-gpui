@@ -445,6 +445,7 @@ impl Workbench {
             } else if matches!(&self.tabs[i], Tab::Web(_))
                 || matches!(&self.tabs[i], Tab::Virtual(doc) if doc.history.is_none())
                 || matches!(&self.tabs[i], Tab::Diff(editor, _) if editor.git.is_none() && editor.history.is_none() && !editor.original.starts_with("code-gpui-"))
+                || matches!(&self.tabs[i], Tab::Images(pair) if pair.origin.provided)
             {
                 self.remove(i, window, cx);
             }
@@ -465,6 +466,7 @@ impl Workbench {
             Event::FocusComments => self.show_bottom(Bottom::Comments, window, cx),
             Event::CommentCommand {id,file} => self.comment_command(&id,file,window,cx),
             Event::Diff(request) => self.open_diff(*request, window, cx),
+            Event::ImageDiff(request) => self.open_image_diff(*request, window, cx),
             Event::ReserveUntitled {number} => self.untitled = self.untitled.max(number),
             Event::VirtualDocument(event) => self.virtual_document(*event, window, cx),
             Event::VirtualLabels { labels } => self.virtual_labels(labels, window, cx),

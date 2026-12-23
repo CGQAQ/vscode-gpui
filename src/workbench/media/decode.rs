@@ -44,6 +44,8 @@ pub enum Trouble {
     Large(Option<(u32, u32)>),
     /// Drawing it takes too long.
     Slow,
+    /// Git only knows where the picture is.
+    Stored,
 }
 
 impl Trouble {
@@ -58,8 +60,16 @@ impl Trouble {
                 format!("The image is not displayed because its file is larger than {most} MB.")
             }
             Self::Slow => "The image is not displayed because drawing it takes too long.".into(),
+            Self::Stored => {
+                "The image is stored with Git LFS and is not available for preview.".into()
+            }
         }
     }
+}
+
+/// Git LFS keeps large files elsewhere, and a short text in their place.
+pub fn is_pointer(contents: &[u8]) -> bool {
+    contents.len() <= 1024 && contents.starts_with(b"version https://git-lfs.github.com/spec/v1")
 }
 
 pub type Loaded<T> = Result<T, Trouble>;
@@ -179,8 +189,8 @@ fn limits() -> image::Limits {
 impl Picture {
     /// `name` tells drawings from other files. Everything else is known by
     /// its first bytes.
-    pub fn read(name: &str, bytes: Vec<u8>) -> Loaded<Self> {
-        let bytes: Arc<[u8]> = bytes.into();
+    pub fn read(name: &str, bytes: impl Into<Arc<[u8]>>) -> Loaded<Self> {
+        let bytes = bytes.into();
         if name.to_ascii_lowercase().ends_with(".svg") {
             return Self::read_drawing(bytes);
         }
@@ -527,7 +537,7 @@ mod tests {
     }
 
     fn drawn(svg: &str, density: f32) -> (Picture, Levels) {
-        let picture = Picture::read("a.svg", svg.into()).unwrap();
+        let picture = Picture::read("a.svg", svg.as_bytes()).unwrap();
         let Content::Drawing(drawing) = &picture.content else {
             panic!("no drawing")
         };
@@ -566,6 +576,13 @@ mod tests {
             Picture::read("a.svg", b"<svg".to_vec()).err(),
             Some(Trouble::Broken)
         );
+    }
+
+    #[test]
+    fn places_of_large_files_are_known() {
+        let pointer = b"version https://git-lfs.github.com/spec/v1\noid sha256:0\nsize 9\n";
+        assert!(is_pointer(pointer));
+        assert!(!is_pointer(&pointer.repeat(20)) && !is_pointer(b"version 1"));
     }
 
     #[test]
@@ -688,15 +705,15 @@ mod tests {
         }
         svg += r##"</defs><use href="#a11"/></svg>"##;
         assert_eq!(
-            Picture::read("a.svg", svg.into()).err(),
+            Picture::read("a.svg", svg.as_bytes()).err(),
             Some(Trouble::Broken)
         );
         // Something that uses itself is left out.
         let round = format!(r##"{open}<g id="a"><use href="#a"/></g></svg>"##);
-        assert!(Picture::read("a.svg", round.into()).is_ok());
+        assert!(Picture::read("a.svg", round.as_bytes()).is_ok());
         let deep = format!("{open}{}{}</svg>", "<g>".repeat(5000), "</g>".repeat(5000));
         assert_eq!(
-            Picture::read("a.svg", deep.into()).err(),
+            Picture::read("a.svg", deep.as_bytes()).err(),
             Some(Trouble::Broken)
         );
     }

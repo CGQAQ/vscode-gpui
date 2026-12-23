@@ -1115,7 +1115,7 @@ dependencies = [
 
 [[package]]
 name = "code-gpui"
-version = "0.437.0"
+version = "0.438.0"
 dependencies = [
  "anyhow",
  "async-channel",

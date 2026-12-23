@@ -177,6 +177,8 @@ pub(in crate::workbench) struct Keys {
     navigation: Vec<(&'static str, bool)>,
     merge_layout: Option<&'static str>,
     diff: bool,
+    /// A comparison of pictures.
+    pair: bool,
     conflict: bool,
     snippet: bool,
     suggest: completions::keys::Context,
@@ -327,10 +329,11 @@ impl Keys {
                 .chain(wb.crumb_context(window))
                 .chain(wb.coverage_context())
                 .chain(wb.comment_context(window, cx))
-                .chain(wb.image_context())
+                .chain(wb.image_context(cx))
                 .collect(),
             merge_layout: wb.merge_layout(),
             diff: wb.diff_uri().is_some(),
+            pair: matches!(tab, Some(Tab::Images(_))),
             conflict: wb.active_conflict().is_some(),
             snippet: doc.is_some_and(|d| d.snippet.is_some()),
             suggest: wb.suggest_context(cx),
@@ -397,6 +400,7 @@ impl Keys {
                 Some(Tab::Diff(..)) => "workbench_dot_editors_dot_textDiffEditor",
                 Some(Tab::Web(_) | Tab::Custom(_)) => "WebviewEditor",
                 Some(Tab::Image(_)) => "workbench_dot_editor_dot_imagePreview",
+                Some(Tab::Images(_)) => "workbench_dot_editors_dot_binaryResourceDiffEditor",
                 _ => "",
             },
             page: tab.and_then(Tab::pane).map(|pane| {
@@ -473,8 +477,10 @@ impl Keys {
             "inlineCompletions.snoozed" => self.snoozed,
             "editorWordWrap" => self.wraps == Some(true),
             "canToggleWordWrap" => self.diff || self.wraps.is_some(),
-            "editorIsOpen" => self.scheme.is_some() || self.diff || self.notebook.is_some(),
-            "editorReadonly" | "activeEditorIsReadonly" => self.diff || self.readonly,
+            "editorIsOpen" => {
+                self.scheme.is_some() || self.diff || self.pair || self.notebook.is_some()
+            }
+            "editorReadonly" | "activeEditorIsReadonly" => self.diff || self.pair || self.readonly,
             "activeEditorCanToggleReadonly" => self.scheme.as_deref() == Some("file"),
             "isInDiffEditor" => self.diff,
             "saveConflictResolutionContext" => self.conflict,

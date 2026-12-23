@@ -35,6 +35,7 @@ pub(super) use folders::GitFolders;
 #[cfg(feature = "smoke")]
 pub(super) use folders::exercise_selection;
 pub(super) use git_settings::preferences as git_preferences;
+use media::{compare::Versions, pair::Origin};
 pub(super) use message::CommitBox;
 pub(super) use preferences::preferences as change_preferences;
 pub(super) use providers::Providers;
@@ -42,6 +43,22 @@ pub(crate) use ranges::key_context;
 #[cfg(feature = "smoke")]
 pub(super) use repository::fixture as git_fixture;
 pub(super) use repository::{Blame, Change, Repository, Revision};
+
+/// The title and the addresses of a comparison of a changed file.
+fn named(change: &Change) -> Option<(String, [String; 2])> {
+    let uri: String = url::Url::from_file_path(&change.path).ok()?.into();
+    let of = |scheme| uri.replacen("file:", scheme, 1);
+    let indexed = of("code-gpui-index:");
+    let (addresses, label) = if change.staged {
+        ([of("code-gpui-head:"), indexed], "Index")
+    } else if change.conflict {
+        let ours = of("code-gpui-ours:");
+        ([ours, uri], "Working Tree • Conflict")
+    } else {
+        ([indexed, uri], "Working Tree")
+    };
+    Some((format!("{} ({label})", name(&change.path)), addresses))
+}
 
 impl Workbench {
     // Trusted folders come exclusively from the current native project.
@@ -173,6 +190,7 @@ impl Workbench {
         }
         let path = match self.tabs.get(self.active) {
             Some(Tab::Diff(editor, _)) => editor.git.as_ref().map(|(path, _)| path.as_path()),
+            Some(Tab::Images(pair)) => pair.origin.git.as_ref().map(|(path, _)| path.as_path()),
             _ => self.active_path(),
         };
         let staged = command == "git.openStaged";
@@ -240,6 +258,10 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         if change.conflict {
+            // Pictures can't be merged line by line.
+            if self.compares_images(&change.path) {
+                return self.open_change(&change, w, cx);
+            }
             return self.open_merge(change, w, cx);
         }
         self.load_comparison(change, None, keeps_focus, w, cx);
@@ -258,6 +280,9 @@ impl Workbench {
         }
         if !self.git.changes.contains(&change) {
             return;
+        }
+        if self.compares_images(&change.path) {
+            return self.compare_pictures(change, keeps_focus, w, cx);
         }
         let fallback = self.comparison_encoding(&change.path);
         let buffer = self
@@ -294,26 +319,9 @@ impl Workbench {
                         return;
                     }
                 };
-                let Ok(uri) = url::Url::from_file_path(&change.path) else {
+                let Some((title, [origin, target])) = named(&change) else {
                     return;
                 };
-                let indexed = uri.as_str().replacen("file:", "code-gpui-index:", 1);
-                let (origin, target, label) = if change.staged {
-                    (
-                        uri.as_str().replacen("file:", "code-gpui-head:", 1),
-                        indexed,
-                        "Index",
-                    )
-                } else if change.conflict {
-                    (
-                        uri.as_str().replacen("file:", "code-gpui-ours:", 1),
-                        uri.into(),
-                        "Working Tree • Conflict",
-                    )
-                } else {
-                    (indexed, uri.into(), "Working Tree")
-                };
-                let title = format!("{} ({label})", name(&change.path));
                 let mut editor = diff::DiffEditor::new(title, origin, target, prepared);
                 editor.encoding = encoding;
                 editor.enable_partial(review);
@@ -323,6 +331,49 @@ impl Workbench {
                     ..Default::default()
                 };
                 app.show_diff(editor, placement, w, cx);
+            });
+        }));
+    }
+
+    fn compare_pictures(
+        &mut self,
+        change: Change,
+        keeps_focus: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let source = change.clone();
+        let read = cx.background_spawn(async move { source.pictures() });
+        self.git_diff = Some(cx.spawn_in(w, async move |this, cx| {
+            let sources = read.await;
+            let _ = this.update_in(cx, |app, w, cx| {
+                if !app.require_trust(cx) {
+                    return;
+                }
+                let sources = match sources {
+                    Ok(sources) => sources,
+                    Err(err) => {
+                        let text = format!("{} • {err:#}", name(&change.path));
+                        return app.message("error", text, cx);
+                    }
+                };
+                let Some((title, addresses)) = named(&change) else {
+                    return;
+                };
+                let versions = Versions {
+                    title,
+                    addresses,
+                    sources,
+                    origin: Origin {
+                        git: Some((change.path, change.staged)),
+                        ..Default::default()
+                    },
+                };
+                let placement = host::Placement {
+                    preserve_focus: keeps_focus,
+                    ..Default::default()
+                };
+                app.show_images(versions, placement, w, cx);
             });
         }));
     }

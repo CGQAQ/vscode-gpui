@@ -340,6 +340,8 @@ export const probes = [
     'Verified definitions and references below a line, their list, preview, keys, mouse and size, F12 through several places, the settings, and extensions that show places.'],
   ['editor', 'IMAGES', 'smoke/images.rs',
     'Verified pictures of each format, their zoom, scrolling, squares, copies and changes on disk, drawings as text, and other editors for them.'],
+  ['editor', 'IMAGE_DIFFS', 'smoke/image_diffs.rs',
+    'Verified pictures side by side: changes in Git, commits, two files and versions of an extension, the side for commands, the line between them, and the setting for texts.'],
   ['editor', 'UNOPENED', 'smoke/unopened.rs',
     'Verified pages for missing, large and binary files, folders and other encodings, their buttons and settings, and undo steps of a file that was closed.'],
   ['editor', 'FILE_DIALOGS', 'smoke/file_dialogs.rs',

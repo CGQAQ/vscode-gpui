@@ -672,6 +672,7 @@ export async function setup(workspace, roots, report) {
     'files.watcherExclude': Object.fromEntries(['', '*/'].flatMap(start =>
       ['.git/objects', '.git/subtree-cache', '.hg/store'].map(folder => [`${start}${folder}/**`, true]))),
     'editor.formatOnSaveMode': 'file', 'editor.defaultFormatter': null, 'editor.codeActionsOnSave': {},
+    'workbench.diffEditorAssociations': {},
   };
   Object.assign(defaults, saving);
   defaults['files.participants.timeout'] = 5000;

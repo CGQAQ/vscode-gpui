@@ -398,6 +398,7 @@ impl Workbench {
                     Some((uri.to_file_path().ok()?, false))
                 }
             },
+            Tab::Images(pair) => (pair.origin.git.clone()).or_else(|| Some((pair.file()?, false))),
             tab => Some((tab.path()?.to_owned(), false)),
         }
     }

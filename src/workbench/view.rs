@@ -969,7 +969,7 @@ impl Workbench {
     fn tab_icon(&self, tab: &Tab, cx: &gpui::App) -> gpui::AnyElement {
         let colors = theme::palette(cx);
         match tab {
-            Tab::Diff(..) => icon(
+            Tab::Diff(..) | Tab::Images(_) => icon(
                 self.product_icons.get("diff", icons::DIFF),
                 16.,
                 colors.link,
@@ -1403,6 +1403,7 @@ impl Workbench {
             Tab::Extension(page) => area.child(self.extension_view(page, cx)),
             Tab::Unopened(page) => area.child(self.unopened_view(page, cx)),
             Tab::Image(page) => area.child(page.viewer.clone()),
+            Tab::Images(pair) => area.child(pair.sides.clone()),
             Tab::Custom(editor) => {
                 let Some(nav) = editor.navigation.as_ref() else {
                     return area.child(editor.view(self.web_page(&editor.pane, cx), cx));

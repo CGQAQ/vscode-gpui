@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { launch, project } from './helpers.mjs';
+import { fileUri, launch, project } from './helpers.mjs';
 
 const view = 'imagePreview.previewEditor';
 
@@ -62,4 +62,60 @@ test('native code shows pictures, unless the user or an extension wants another 
   h.send({ ...own, auto: true });
   assert.equal((await h.next('panel')).viewType, 'own.view');
   await h.stop();
+});
+
+test('comparisons of pictures bring the contents that only a provider has', async t => {
+  const p = project(t);
+  writeFileSync(join(p.dir, 'package.json'), JSON.stringify({
+    name: 'versions', publisher: 'local', version: '1.0.0', engines: { vscode: '^1.110.0' },
+    main: 'test.cjs', activationEvents: ['*'],
+  }));
+  writeFileSync(join(p.dir, 'test.cjs'), `
+    const { commands, EventEmitter, FileType, Uri, window, workspace } = require('vscode');
+    exports.activate = context => {
+      context.subscriptions.push(workspace.registerFileSystemProvider('old', {
+        onDidChangeFile: new EventEmitter().event, watch() {}, readDirectory: () => [],
+        stat: () => ({ type: FileType.File, ctime: 0, mtime: 0, size: 3 }),
+        readFile: uri => uri.path.endsWith('svg') ? Buffer.from('<svg/>') : Buffer.from([255, 0, 1]),
+        writeFile() {}, createDirectory() {}, delete() {}, rename() {},
+      }, { isReadonly: true }), commands.registerCommand('test.compare', (left, right) =>
+        commands.executeCommand('vscode.diff', Uri.parse(left), Uri.parse(right), 'Versions', { viewColumn: 2, preserveFocus: true })
+          .then(() => 'shown', error => error.message).then(window.showInformationMessage)));
+      window.showInformationMessage(JSON.stringify(workspace.getConfiguration().inspect('workbench.diffEditorAssociations').defaultValue));
+    };
+  `);
+  mkdirSync(join(p.root, '.vscode'), { recursive: true });
+  writeFileSync(join(p.root, '.vscode/settings.json'), JSON.stringify({
+    'workbench.diffEditorAssociations': { '*.text.svg': 'default' }, 'workbench.editorAssociations': { '*.svg': 'default', '*.own.svg': 'imagePreview.previewEditor' },
+  }));
+  const h = await launch(t, p, p.dir);
+  assert.deepEqual(await h.message(), {});
+  const compare = (...args) => h.send({ type: 'command', id: 'test.compare', args });
+  const file = fileUri(join(p.root, 'photo.png'));
+  compare('old:/photo.png', file);
+  const { requestId, ...request } = await h.next('imageDiff');
+  assert.deepEqual(request, {
+    type: 'imageDiff', title: 'Versions', original: 'old:/photo.png', modified: file, before: '/wAB', column: 1, preserveFocus: true,
+  });
+  h.result({ requestId });
+  assert.equal((await h.next('message')).text, 'shown');
+
+  // The right side decides. A picture beside a text is no text.
+  compare('old:/photo.png', 'old:/notes.txt');
+  assert.match((await h.next('message')).text, /^Diff requires/);
+
+  // Drawings are pictures, unless the settings name the text editor.
+  for (const name of ['a.svg', 'own.text.svg']) {
+    compare('old:/a.svg', 'old:/' + name);
+    const text = await h.next('diff');
+    assert.equal(text.after, '<svg/>');
+    h.result(text);
+    assert.equal((await h.next('message')).text, 'shown');
+  }
+  compare('old:/a.svg', 'old:/b.own.svg');
+  const drawing = await h.next('imageDiff');
+  assert.equal(drawing.after, Buffer.from('<svg/>').toString('base64'));
+  h.result(drawing, undefined, false);
+  assert.equal((await h.next('message')).text, 'Could not open the diff editor');
+  await h.stop(/Error: (Diff requires UTF-8|Could not open the diff editor)/g);
 });

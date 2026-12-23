@@ -24,13 +24,26 @@ const rank = ({ priority }) => {
 };
 
 // Native code draws these. An extension's editor for the same files wins.
+const imageEditor = 'imagePreview.previewEditor';
 const nativeEditors = [
-  { viewType: 'imagePreview.previewEditor', displayName: 'Image Preview',
+  { viewType: imageEditor, displayName: 'Image Preview',
     selector: [{ filenamePattern: '*.{jpg,jpe,jpeg,png,bmp,gif,ico,webp,avif,svg}' }] },
 ];
 function matches(path, editor) {
   return editor.selector?.some(({ filenamePattern: pattern }) =>
     typeof pattern === 'string' && match(pattern, pattern.includes('/') ? path : basename(path), { ignoreCase: true }));
+}
+
+// Whether a comparison shows pictures. Must agree with the window, which
+// decides the same for its own comparisons.
+export function comparesImages(settings, path) {
+  for (const key of ['workbench.diffEditorAssociations', 'workbench.editorAssociations']) {
+    const [rule] = Object.entries(settings.getValue(key) ?? {})
+      .filter(([filenamePattern, id]) => typeof id === 'string' && matches(path, { selector: [{ filenamePattern }] }))
+      .sort(([a], [b]) => b.length - a.length);
+    if (['default', imageEditor].includes(rule?.[1])) return rule[1] === imageEditor;
+  }
+  return matches(path, nativeEditors[0]);
 }
 
 // CustomDocument providers own their bytes. Code - OSS retains the undo/redo

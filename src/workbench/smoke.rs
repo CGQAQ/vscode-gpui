@@ -389,6 +389,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = jupyter_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_IMAGE_DIFFS_PROBE").is_some() {
+        let launch = image_diffs_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_IMAGES_PROBE").is_some() {
         let launch = images_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1674,6 +1678,8 @@ mod guides_probe;
 mod history_probe;
 #[path = "smoke/hovers.rs"]
 mod hovers_probe;
+#[path = "smoke/image_diffs.rs"]
+mod image_diffs_probe;
 #[path = "smoke/images.rs"]
 mod images_probe;
 #[path = "smoke/insets.rs"]
@@ -2407,6 +2413,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_JUPYTER_PROBE").is_some() {
         jupyter_probe::exercise(&view, cx, &root, draw, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_IMAGE_DIFFS_PROBE").is_some() {
+        image_diffs_probe::exercise(&view, cx, &root, draw, modified_click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_IMAGES_PROBE").is_some() {

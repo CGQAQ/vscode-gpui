@@ -180,7 +180,7 @@ const languageModelTools = createLanguageModelTools({ ext, activate, extensions:
 const fileDecorations = createFileDecorations({ ext, send, report });
 const tabs = createTabs({ ext, request });
 const browsers = createBrowserTabs({ ext, request });
-const diff = createDiff({ docs, request });
+const diff = createDiff({ docs, request, configuration });
 
 const custom = createCustomEditors({
   ext, activate, request, send, docs, panels: ui.panels, contributions: customEditors, folders: init.workspace.folders,

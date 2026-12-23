@@ -1,6 +1,7 @@
 //! Compare two selected rows, the older one on the left.
 use super::*;
 use crate::workbench::local_history::{self, Entry, Shown};
+use anyhow::Context as _;
 use std::rc::Rc;
 
 pub(in crate::workbench) const COMPARE: &str = "timeline.compareSelected";
@@ -63,6 +64,52 @@ impl Timeline {
 }
 
 impl Workbench {
+    fn compare_revisions(
+        &mut self,
+        path: PathBuf,
+        revisions: [Revision; 2],
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let id = self.timeline.id;
+        let origin = Origin {
+            timeline: Some(path.clone()),
+            ..Default::default()
+        };
+        let read = cx.background_spawn(async move {
+            let side = |revision: &Revision| {
+                let (_, file) = revision.paths();
+                let uri =
+                    commit_uri(&file, &revision.hash).context("Cannot show this file path.")?;
+                let [_, source] = revision.pictures()?;
+                let title = format!("{} ({})", name(&file), revision.subject);
+                anyhow::Ok((title, uri, source))
+            };
+            let [older, newer] = [side(&revisions[0])?, side(&revisions[1])?];
+            anyhow::Ok(Versions {
+                title: format!("{} ↔ {}", older.0, newer.0),
+                addresses: [older.1, newer.1],
+                sources: [older.2, newer.2],
+                origin,
+            })
+        });
+        cx.spawn_in(w, async move |this, cx| {
+            let versions = read.await;
+            let _ = this.update_in(cx, |app, w, cx| {
+                if app.timeline.id != id || !app.trust.trusted {
+                    return;
+                }
+                match versions {
+                    Ok(versions) => {
+                        app.show_images(versions, Default::default(), w, cx);
+                    }
+                    Err(err) => app.message("error", format!("{} • {err:#}", name(&path)), cx),
+                }
+            });
+        })
+        .detach();
+    }
+
     pub(in crate::workbench) fn compare_timeline(
         &mut self,
         w: &mut Window,
@@ -91,6 +138,11 @@ impl Workbench {
         let Some(path) = self.timeline.path().map(Path::to_owned) else {
             return;
         };
+        if self.compares_images(&path)
+            && let (Version::Commit(older), Version::Commit(newer)) = (&older, &newer)
+        {
+            return self.compare_revisions(path, [older, newer].map(|r| (**r).clone()), w, cx);
+        }
         let store = self.history_for(&path).ok();
         let fallback = self.comparison_encoding(&path);
         let rules = self.diff_rules(&path);

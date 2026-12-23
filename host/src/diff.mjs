@@ -2,10 +2,13 @@ import { constants } from 'node:fs';
 import { open, realpath } from 'node:fs/promises';
 import { basename, isAbsolute } from 'node:path';
 import { URI } from 'vs/base/common/uri.js';
+import { comparesImages } from './custom-editors.mjs';
+import { documentSettings } from './settings.mjs';
 import { targetColumn } from './tabs.mjs';
 import { decodeText } from './text-encoding.mjs';
 
 const limit = 16 * 1024 * 1024;
+const imageLimit = 64 * 1024 * 1024;
 const tooLarge = () => new Error('Diff sources are limited to 16 MiB and 100,000 lines per side');
 const binary = () => new Error('Diff requires UTF-8, BOM-marked Unicode or text matching files.encoding on both sides');
 
@@ -40,7 +43,7 @@ async function local(path) {
   } finally { await file.close(); }
 }
 
-export function createDiff({ docs, request }) {
+export function createDiff({ docs, request, configuration }) {
   const pending = new Set();
   let active;
 
@@ -59,19 +62,39 @@ export function createDiff({ docs, request }) {
     return (await readSource(uri)).text;
   }
 
+  // A picture that only its provider has. The window reads files itself.
+  async function image(uri) {
+    if (uri.scheme === 'file') {
+      if (uri.authority) throw new Error('Diff requires a local file URI');
+      return;
+    }
+    const data = await docs.virtual.read(uri, true);
+    if (data === undefined || data === null) throw new Error('No content for diff source');
+    if (Buffer.byteLength(data) > imageLimit) throw new Error('Pictures in a comparison are limited to 64 MiB per side');
+    return Buffer.from(data).toString('base64');
+  }
+
   async function show([left, right, title, options], valid = () => true) {
     const original = URI.revive(left);
     const modified = URI.revive(right);
     if (!original?.scheme || !modified?.scheme) throw new Error('Diff requires two URIs');
-    const [before, { text: after, encoding: modifiedEncoding }] = await Promise.all([source(original), readSource(modified)]);
+    const pictures = comparesImages(documentSettings(configuration, { path: modified.fsPath }), modified.path);
+    let contents;
+    if (pictures) {
+      const [before, after] = await Promise.all([original, modified].map(image));
+      contents = { type: 'imageDiff', before, after };
+    } else {
+      const [before, { text: after, encoding: modifiedEncoding }] = await Promise.all([source(original), readSource(modified)]);
+      contents = { type: 'diff', before, after, modifiedEncoding };
+    }
     if (!valid()) return;
     const message = {
-      type: 'diff', original: original.toString(), modified: modified.toString(), before, after, modifiedEncoding,
+      ...contents, original: original.toString(), modified: modified.toString(),
       title: title || [original, modified].map(uri => basename(uri.path) || uri.scheme).join(' ↔ '),
       column: targetColumn(Array.isArray(options) ? options[0] : options?.position),
       preserveFocus: !!(Array.isArray(options) ? options[1] : options)?.preserveFocus,
     };
-    pending.add(message);
+    if (!pictures) pending.add(message);
     try {
       if (!(await request(message)).ok) throw new Error('Could not open the diff editor');
     } finally { pending.delete(message); }

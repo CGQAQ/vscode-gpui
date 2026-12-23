@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.438.0
+
+Changed **images are compared side by side**: in Source Control, for commits in the Timeline, with Compare Selected, with `code-gpui --diff`, and when an extension opens a comparison.
+
+Each side has its own zoom. The commands and the status bar are about the side that was used last. Drag the line between the images, or double-click it to put it back in the middle.
+
+New and deleted images show their only version. If Git LFS has not fetched an old version, its side says so.
+
+The setting `workbench.diffEditorAssociations` chooses the editor for comparisons, for example to compare SVG files as text.
+
 ## 0.437.0
 
 PNG, JPEG, GIF, BMP, ICO, WebP, AVIF and SVG files now **open as images**. Animations play. The image is shown whole at first, with squares behind transparent parts, and Code GPUI reads it again when another program changes the file.

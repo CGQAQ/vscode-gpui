@@ -274,6 +274,27 @@ impl Revision {
     }
 }
 
+impl Revision {
+    /// The picture before and after this commit.
+    pub(in crate::workbench) fn pictures(&self) -> Result<[Option<Source>; 2]> {
+        ensure!(
+            crate::workspace::canonicalize(&self.repo)? == self.repo.as_ref()
+                && !fs::symlink_metadata(self.repo.join(".git"))?.is_symlink(),
+            "Git worktree moved"
+        );
+        let read = |hash: &str, path: &Path| {
+            let entry = Self::tree_entry(&self.repo, hash, path)?;
+            read_picture(&self.repo, &self.repo.join(path), entry.as_ref())
+        };
+        let parent = self.parent.as_deref();
+        let before = parent.map(|hash| read(hash, &self.previous));
+        Ok([
+            before.transpose()?.flatten(),
+            read(&self.hash, &self.relative)?,
+        ])
+    }
+}
+
 #[cfg(all(test, unix))]
 #[test]
 fn git_history_parses_raw_paths_separately_from_display_fields() -> Result<()> {

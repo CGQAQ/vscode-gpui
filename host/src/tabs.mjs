@@ -37,6 +37,7 @@ function input({ kind, path, title, viewType, original, modified, uri }) {
 
 // Title context menus target the primary (modified) resource of a diff.
 export function tabResource(tab) {
+  if (tab.kind === 'images') return resource(tab.modified);
   const data = input(tab);
   return data.modified ?? data.uri;
 }

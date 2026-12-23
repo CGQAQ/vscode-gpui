@@ -135,6 +135,10 @@ impl Workbench {
                 let path = (uri.scheme() == "file").then(|| uri.to_file_path().ok())??;
                 Some(workspace::canonicalize(&path).unwrap_or(path))
             }
+            Tab::Images(pair) => {
+                let path = pair.file()?;
+                Some(workspace::canonicalize(&path).unwrap_or(path))
+            }
             tab => tab.path().map(Path::to_owned),
         }
     }

@@ -4842,6 +4842,8 @@ enum Tab {
     /// A file that can't be shown as text.
     Unopened(Box<unopened::Page>),
     Image(Box<media::Page>),
+    /// Two pictures side by side.
+    Images(Box<media::pair::Pair>),
 }
 impl Tab {
     fn editor(&self) -> Option<&Entity<EditorState>> {
@@ -4869,6 +4871,7 @@ impl Tab {
             | Self::Unopened(_)
             | Self::Profiles(_)
             | Self::Image(_)
+            | Self::Images(_)
             | Self::Settings(_) => None,
         }
     }
@@ -4890,6 +4893,7 @@ impl Tab {
             Self::Custom(editor) => &editor.pane.title,
             Self::Unopened(page) => &page.title,
             Self::Image(page) => &page.title,
+            Self::Images(pair) => &pair.title,
         }
     }
     fn dirty(&self) -> bool {

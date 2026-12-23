@@ -4,6 +4,7 @@ use super::*;
 use anyhow::Context as _;
 use comparing::Side;
 use diff::{DiffEditor, Prepared};
+use media::{compare::Versions, viewer::Source};
 
 pub(super) const CLIPBOARD: &str = "workbench.files.action.compareWithClipboard";
 
@@ -81,6 +82,22 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let title = format!("{} ↔ {}", left.name(), right.name());
+        if let (Side::File(before), Side::File(after)) = (&left, &right)
+            && self.compares_images(after)
+            && let (Some(original), Some(modified)) = (left.uri(), right.uri())
+        {
+            let versions = Versions {
+                title,
+                addresses: [original, modified],
+                sources: [before, after].map(|path| Some(Source::File(path.clone()))),
+                origin: Default::default(),
+            };
+            let index = self.show_images(versions, placement, window, cx);
+            if let Some(wait) = &mut self.cli_wait {
+                wait.diff_opened(&self.tabs[index]);
+            }
+            return;
+        }
         let (Some(original), Some(modified), Some(left), Some(right)) = (
             left.uri(),
             right.uri(),

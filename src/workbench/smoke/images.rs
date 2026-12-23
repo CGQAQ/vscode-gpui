@@ -158,7 +158,7 @@ pub(super) async fn exercise(
     };
     // The page of the active picture.
     fn active<'a>(app: &'a Workbench, cx: &'a App) -> Option<&'a Viewer> {
-        app.active_viewer().map(|viewer| viewer.read(cx))
+        app.active_viewer(cx).map(|viewer| viewer.read(cx))
     }
     let title = |app: &Workbench| app.tabs.get(app.active).map(|tab| tab.title().to_owned());
     let place =
@@ -296,7 +296,7 @@ pub(super) async fn exercise(
         active(app, cx).is_some_and(|page| page.size() == Some((8, 8)))
     });
     draw(cx, "");
-    let viewer = view.read_with(cx, |app, _| app.active_viewer().unwrap().clone());
+    let viewer = view.read_with(cx, |app, cx| app.active_viewer(cx).unwrap().clone());
     viewer.update(cx, |viewer, cx| viewer.choose(Scale::Times(20.), cx));
     let seen = look(
         cx,
@@ -428,8 +428,8 @@ pub(super) async fn exercise(
         .unwrap();
     wait_for!(|app: &Workbench, _: &App| app.tabs[app.active].dirty());
     run(cx, media::AS_PREVIEW);
-    view.read_with(cx, |app, _| {
-        assert!(app.tabs[app.active].dirty() && app.active_viewer().is_none());
+    view.read_with(cx, |app, cx| {
+        assert!(app.tabs[app.active].dirty() && app.active_viewer(cx).is_none());
     });
     run(cx, "save");
     wait_for!(|app: &Workbench, _: &App| !app.tabs[app.active].dirty());
@@ -569,6 +569,6 @@ pub(super) async fn exercise(
 
 /// Use the link on the page of a broken picture.
 fn viewer_event(view: &Entity<Workbench>, cx: &mut AsyncApp) {
-    let viewer = view.read_with(cx, |app, _| app.active_viewer().unwrap().clone());
+    let viewer = view.read_with(cx, |app, cx| app.active_viewer(cx).unwrap().clone());
     viewer.update(cx, |_, cx| cx.emit(media::viewer::Event::OpenAsText));
 }

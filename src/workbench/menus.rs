@@ -392,6 +392,7 @@ impl Workbench {
         match self.tabs.get(self.active)? {
             Tab::Virtual(doc) => Some(&doc.uri),
             Tab::Doc(doc) if doc.path.is_none() => doc.address.as_deref()?.to_str(),
+            Tab::Images(pair) => Some(&pair.modified),
             _ => self.diff_uri(),
         }
     }

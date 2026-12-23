@@ -2,10 +2,13 @@
 //! commands. A viewer does the rest.
 use super::*;
 use globset::GlobBuilder;
-use viewer::Viewer;
+use pair::Pair;
+use viewer::{Source, Viewer};
 use zoom::{Scale, View};
 
-mod decode;
+pub(super) mod compare;
+pub(super) mod decode;
+pub(super) mod pair;
 #[cfg(windows)]
 mod system;
 mod tiles;
@@ -124,10 +127,12 @@ impl Workbench {
         (0..self.tabs.len()).find(|&ix| shows(ix))
     }
 
-    /// The picture that commands and the status bar are about.
-    pub(super) fn active_viewer(&self) -> Option<&Entity<Viewer>> {
+    /// The picture that commands and the status bar are about. In a
+    /// comparison this is the side that was used last.
+    pub(super) fn active_viewer<'a>(&'a self, cx: &'a gpui::App) -> Option<&'a Entity<Viewer>> {
         match self.tabs.get(self.active)? {
             Tab::Image(page) => Some(&page.viewer),
+            Tab::Images(pair) => pair.sides.read(cx).viewer(),
             _ => None,
         }
     }
@@ -153,12 +158,14 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> usize {
         self.media.last += 1;
-        let viewer = cx.new(|cx| Viewer::open(path.clone(), view, cx));
+        let viewer = cx.new(|cx| Viewer::open(Source::File(path.clone()), view, cx));
         let id = self.media.last;
         let follow = [
             cx.observe(&viewer, |_, _, cx| cx.notify()),
             cx.subscribe_in(&viewer, w, move |app, _, event, w, cx| {
-                let viewer::Event::OpenAsText = event;
+                if matches!(event, viewer::Event::Used) {
+                    return;
+                }
                 let shows = |tab: &Tab| matches!(tab, Tab::Image(page) if page.id == id);
                 if let Some(ix) = app.tabs.iter().position(shows) {
                     app.image_as_text(ix, w, cx);
@@ -381,7 +388,7 @@ impl Workbench {
             }
             _ => {}
         }
-        let Some(viewer) = self.active_viewer().cloned() else {
+        let Some(viewer) = self.active_viewer(cx).cloned() else {
             return;
         };
         match id {
@@ -396,17 +403,20 @@ impl Workbench {
     }
 
     /// Whether the command palette lists a command.
-    pub(super) fn image_command_listed(&self, id: &str) -> bool {
+    pub(super) fn image_command_listed(&self, id: &str, cx: &gpui::App) -> bool {
         match id {
-            ZOOM_IN | ZOOM_OUT | ZOOM_LEVEL => self.active_viewer().is_some(),
+            ZOOM_IN | ZOOM_OUT | ZOOM_LEVEL => self.active_viewer(cx).is_some(),
             COPY => false,
             AS_TEXT | AS_PREVIEW => self.image_switch() == Some(id),
             _ => true,
         }
     }
 
-    pub(super) fn image_context(&self) -> impl Iterator<Item = (&'static str, bool)> + use<> {
-        let active = matches!(self.tabs.get(self.active), Some(Tab::Image(_)));
+    pub(super) fn image_context(
+        &self,
+        cx: &gpui::App,
+    ) -> impl Iterator<Item = (&'static str, bool)> + use<> {
+        let active = self.active_viewer(cx).is_some();
         [("activeImagePreview", active)].into_iter()
     }
 

@@ -93,6 +93,7 @@ impl Editors {
             let resource = match tab {
                 Tab::Virtual(doc) => doc.uri.clone(),
                 Tab::Diff(diff, _) => diff.modified.clone(),
+                Tab::Images(pair) => pair.modified.clone(),
                 Tab::Extension(page) => page.listing.id.clone(),
                 Tab::Web(view) => view.view_type.clone().unwrap_or_default(),
                 Tab::Browser(page) => page.url.clone(),

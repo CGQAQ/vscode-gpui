@@ -60,8 +60,9 @@ impl Workbench {
             window.focus(&page.browser.focus_handle(cx), cx);
             return;
         }
-        if let Some(viewer) = self.active_viewer() {
-            window.focus(&viewer.focus_handle(cx), cx);
+        if let Some(viewer) = self.active_viewer(cx) {
+            let focus = viewer.focus_handle(cx);
+            window.focus(&focus, cx);
             return;
         }
         #[cfg(any(target_os = "macos", windows))]

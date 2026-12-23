@@ -5,6 +5,7 @@ mod compare;
 use super::*;
 pub(super) use compare::COMPARE;
 use explorer::sections::Section;
+use media::{compare::Versions, pair::Origin};
 use source_control::{Repository, Revision};
 use std::cmp::Reverse;
 
@@ -198,6 +199,7 @@ impl Workbench {
         }
         let path = match self.tabs.get(self.active)? {
             Tab::Diff(diff, _) => diff.timeline_path.as_deref(),
+            Tab::Images(pair) => pair.origin.timeline.as_deref(),
             Tab::Virtual(doc) => doc.history.as_ref().map(|s| s.entry.path.as_path()),
             tab => tab.decoration_path(),
         }?;
@@ -429,10 +431,15 @@ impl Workbench {
     ) {
         let fallback = self.comparison_encoding(&path);
         let rules = self.diff_rules(&path);
+        let pictures = self.compares_images(&path);
         let model = cx.background_spawn(async move {
             let revision = load()?;
+            if pictures {
+                let sources = revision.pictures()?;
+                return anyhow::Ok((revision, Err(sources)));
+            }
             let (a, b) = revision.compare_as(fallback)?;
-            anyhow::Ok((revision, diff::Prepared::with(a, b, rules)))
+            Ok((revision, Ok(diff::Prepared::with(a, b, rules))))
         });
         self.git_diff = Some(cx.spawn_in(w, async move |this, cx| {
             let result = model.await;
@@ -441,7 +448,7 @@ impl Workbench {
                     return;
                 }
                 match result {
-                    Ok((revision, prepared)) => {
+                    Ok((revision, versions)) => {
                         let (old_path, new_path) = revision.paths();
                         let label = if old_path != new_path {
                             format!("{} → {}", name(&old_path), name(&new_path))
@@ -456,7 +463,22 @@ impl Workbench {
                         ) else {
                             return;
                         };
-
+                        let prepared = match versions {
+                            Ok(prepared) => prepared,
+                            Err(sources) => {
+                                let versions = Versions {
+                                    title,
+                                    addresses: [before, after],
+                                    sources,
+                                    origin: Origin {
+                                        timeline: Some(path),
+                                        ..Default::default()
+                                    },
+                                };
+                                app.show_images(versions, Default::default(), w, cx);
+                                return;
+                            }
+                        };
                         let mut editor = diff::DiffEditor::new(title, before, after, prepared);
                         editor.timeline_path = Some(path);
                         let placement = host::Placement {

@@ -11,7 +11,10 @@ pub(super) mod renames;
 mod timeline;
 pub(super) mod tool;
 pub(super) mod tracking;
-use crate::document::{self, Encoding, TextEncoding};
+use crate::{
+    document::{self, Encoding, TextEncoding},
+    workbench::media::{compare, viewer::Source},
+};
 use anyhow::{Context, Result, bail, ensure};
 pub(in crate::workbench) use blame::Blame;
 use std::{
@@ -510,6 +513,23 @@ fn read_encoded_blob(
     text(bytes, fallback)
 }
 
+/// A version of a picture, if there is one.
+fn read_picture(repo: &Path, path: &Path, blob: Option<&Blob>) -> Result<Option<Source>> {
+    let Some(blob) = blob else {
+        return Ok(None);
+    };
+    ensure!(
+        matches!(blob.mode.as_str(), "100644" | "100755"),
+        "Unsupported Git object type"
+    );
+    let bytes = output(
+        git(repo).args(["cat-file", "blob", &blob.oid]),
+        compare::MAX_KEPT,
+    )
+    .context("Cannot read local Git object (64 MiB limit)")?;
+    Ok(Some(Source::Kept(path.into(), bytes.into())))
+}
+
 impl Change {
     fn relative(&self) -> Result<&Path> {
         let relative = self.path.strip_prefix(self.repo.as_ref())?;
@@ -603,6 +623,20 @@ impl Change {
             text(raw, fallback)?
         };
         Ok((indexed, after, encoding))
+    }
+
+    /// Both sides of a changed picture.
+    pub fn pictures(&self) -> Result<[Option<Source>; 2]> {
+        self.relative()?;
+        let read = |blob: &Option<Blob>| read_picture(&self.repo, &self.path, blob.as_ref());
+        if self.staged {
+            return Ok([read(&self.head)?, read(&self.index)?]);
+        }
+        let after = self.status != "D" && self.path.try_exists()?;
+        Ok([
+            read(&self.index)?,
+            after.then(|| Source::File(self.path.clone())),
+        ])
     }
 
     #[cfg(test)]
