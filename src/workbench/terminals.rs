@@ -121,6 +121,9 @@ impl Workbench {
         {
             return true;
         }
+        if self.terminal_tab(key, window, cx) {
+            return true;
+        }
         if key.key == "."
             && key.modifiers == gpui::Modifiers::secondary_key(cx)
             && term.focus_handle(cx).is_focused(window)

@@ -297,15 +297,7 @@ impl Workbench {
                 None => self.focus_secondary(w, cx),
             },
             Part::Primary => self.focus_view(self.sidebar, false, w, cx),
-            Part::Activity => {
-                if !self.parts.activity.selected() {
-                    let sides = self.containers();
-                    let shown = Container::Side(self.sidebar);
-                    let at = sides.iter().find(|side| **side == shown);
-                    self.parts.activity.at = at.map(|side| self.container_id(side));
-                }
-                w.focus(&self.parts.activity.focus, cx);
-            }
+            Part::Activity => w.focus(&self.parts.activity.focus, cx),
             Part::Status => w.focus(&self.parts.status.focus, cx),
         }
     }

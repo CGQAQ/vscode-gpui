@@ -149,7 +149,7 @@ impl Editor {
         Self {
             title,
             search: Search::from_query(query, w, cx),
-            focus: cx.focus_handle(),
+            focus: cx.focus_handle().tab_stop(true),
             last_input: None,
             rows: vec![],
             selected: None,

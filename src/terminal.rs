@@ -434,7 +434,7 @@ impl Terminal {
                     Self::monitor_debug_group(cx);
                 }
             }
-            let focus = cx.focus_handle();
+            let focus = cx.focus_handle().tab_stop(true);
             cx.on_blur(&focus, window, |this, _, cx| this.dismiss_suggestions(cx))
                 .detach();
             Self {
@@ -576,20 +576,27 @@ impl Terminal {
             self.copy(&input::Copy, window, cx);
         } else if clipboard && key == "v" {
             self.paste(&input::Paste, window, cx);
-        } else {
-            let application_cursor = self
-                .session
-                .parser
-                .lock()
-                .unwrap()
-                .screen()
-                .application_cursor();
-            let Some(text) = encode_key(stroke, application_cursor) else {
-                return;
-            };
-            self.typed_input(text, window, cx);
+        } else if !self.type_key(stroke, window, cx) {
+            return;
         }
         cx.stop_propagation();
+    }
+
+    /// Send a key to the shell. False if it means nothing there.
+    pub fn type_key(
+        &mut self,
+        stroke: &gpui::Keystroke,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let parser = self.session.parser.lock().unwrap();
+        let application_cursor = parser.screen().application_cursor();
+        drop(parser);
+        let Some(text) = encode_key(stroke, application_cursor) else {
+            return false;
+        };
+        self.typed_input(text, window, cx);
+        true
     }
 
     fn copy(&mut self, _: &input::Copy, _: &mut Window, cx: &mut Context<Self>) {

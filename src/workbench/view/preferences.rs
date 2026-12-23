@@ -1038,6 +1038,12 @@ const SETTINGS: &[Setting] = &[
         values: &["true", "false"],
     },
     Setting {
+        key: "editor.tabFocusMode",
+        title: "Editor · Tab Focus Mode",
+        help: "Move the focus to the next control with Tab instead of indenting text.",
+        values: &["true", "false"],
+    },
+    Setting {
         key: "editor.trimAutoWhitespace",
         title: "Editor · Trim Auto Whitespace",
         help: "Remove the indentation the editor added to a line if you type nothing there.",

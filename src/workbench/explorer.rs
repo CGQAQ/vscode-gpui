@@ -196,7 +196,7 @@ impl Explorer {
         .detach();
         Self {
             input,
-            focus: cx.focus_handle(),
+            focus: cx.focus_handle().tab_stop(true),
             selection: Default::default(),
             clipboard: None,
             passed: vec![],

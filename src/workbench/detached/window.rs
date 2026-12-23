@@ -330,6 +330,9 @@ impl EditorWindow {
                 });
             }
             frame::FULL_SCREEN => w.toggle_fullscreen(),
+            tab_focus::TOGGLE => {
+                let _ = (self.owner).update(cx, |app, cx| app.toggle_tab_focus(cx));
+            }
             id if frame::handles(id) => {
                 let _ = self
                     .owner

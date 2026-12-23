@@ -289,6 +289,16 @@ impl Workbench {
                 .tooltip(move |w, cx| Tooltip::new(tip).build(w, cx));
             right.push((order, item.into_any_element()));
         };
+        if self.tab_focus.on {
+            push(
+                100.7,
+                "tab-focus-mode",
+                div().child("Tab Moves Focus"),
+                "Let Tab Type Again",
+                tab_focus::TOGGLE,
+                cx,
+            );
+        }
         if let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc) {
             let position = match &self.tabs[self.active] {
                 Tab::Custom(editor) if editor.navigation.is_some() => editor

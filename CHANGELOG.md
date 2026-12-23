@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.364.0
+
+Tab now works in terminals. It reaches the shell, so you can complete file names and commands. Before, it moved the focus out of the terminal.
+
+Tab can also move the focus on purpose. Press Ctrl+M, or ⌃⇧M on macOS, and Tab goes to the next control instead of indenting text. The status bar shows **Tab Moves Focus** while this is on. It works in editors, terminals, notebook cells and separate windows. Set `editor.tabFocusMode` to start this way. The [guide to the window](docs/window.md#let-tab-move-the-focus) has the details.
+
+Lists and views such as Explorer, Outline, Problems and Search can now be reached with Tab. In a file you can't change, Tab always moves the focus.
+
 ## 0.363.0
 
 You can now reach every part of the window by keyboard. F6 moves the focus from the editor to the panel, the side bars, the status bar and the activity bar, and Shift+F6 goes back. Ctrl+0, or ⌘0 on macOS, goes to the primary side bar and opens it if needed.

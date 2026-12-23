@@ -223,7 +223,7 @@ impl Workbench {
             tab: self.tab_goes_on(doc),
             ends_word: place.ends_word(),
             others: self.has_others(),
-            prefix: self.has_prefix(doc, cx),
+            prefix: !self.tab_focus.on && self.has_prefix(doc, cx),
             snippet: doc.snippet.is_some(),
         }
     }

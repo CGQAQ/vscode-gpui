@@ -153,6 +153,7 @@ pub(in crate::workbench) struct Keys {
     readonly: bool,
     selection: bool,
     columns: bool,
+    tab_moves: bool,
     swapped: bool,
     multiple: bool,
     anchor: bool,
@@ -218,6 +219,7 @@ impl Keys {
                 }),
             readonly: provider.is_some_and(|doc| !doc.writable) || wb.active_readonly().is_some(),
             selection: state.is_some_and(|s| !s.selected_range().is_empty()),
+            tab_moves: wb.tab_focus.on,
             columns: tab
                 .and_then(Tab::editor)
                 .is_some_and(|editor| wb.selects_columns(editor)),
@@ -287,6 +289,7 @@ impl Keys {
             "terminalEditorFocus" => self.focus == 2 && self.terminal_editor_focus,
             "editorHasSelection" => self.selection,
             "editorColumnSelection" => self.columns,
+            "editorTabMovesFocus" => self.tab_moves,
             "multiCursorModifier" if self.swapped => return Some("ctrlCmd"),
             "multiCursorModifier" => return Some("altKey"),
             "editorHasMultipleSelections" => self.multiple,

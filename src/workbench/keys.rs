@@ -48,8 +48,8 @@ impl Keys {
         use input::{
             Backspace, Delete, Indent, IndentInline, MoveLeft, MoveRight, Outdent, OutdentInline,
         };
-        area.capture_action(self.handler::<IndentInline>(Workbench::tab))
-            .capture_action(self.handler::<OutdentInline>(Workbench::outdent))
+        area.capture_action(self.handler::<IndentInline>(Workbench::tab_key))
+            .capture_action(self.handler::<OutdentInline>(Workbench::back_tab_key))
             .capture_action(self.handler::<Indent>(Workbench::indent_lines))
             .capture_action(self.handler::<Outdent>(Workbench::outdent))
             .capture_action(self.handler::<Backspace>(Workbench::backspace))

@@ -61,7 +61,7 @@ impl Page {
         let query = cx.new(|cx| {
             InputState::new(window, cx).placeholder("Search commands, shortcuts or @source:user")
         });
-        let focus = cx.focus_handle();
+        let focus = cx.focus_handle().tab_stop(true);
         let subscriptions = vec![
             cx.subscribe(&query, |app, field, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change)

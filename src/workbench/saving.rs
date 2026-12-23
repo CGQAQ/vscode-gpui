@@ -213,6 +213,7 @@ impl Workbench {
         self.outline.configure();
         self.names = tab_names::Names::read(&self.settings);
         self.navigation.read(&self.settings);
+        self.tab_focus.read(&self.settings);
         self.frame.read(&self.settings);
         self.menu_bar.mode = view::menu_bar::Mode::read(&self.settings);
         self.groups.set_focus_recent(

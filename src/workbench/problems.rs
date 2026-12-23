@@ -72,7 +72,7 @@ impl Panel {
         .detach();
         Self {
             query,
-            focus: cx.focus_handle(),
+            focus: cx.focus_handle().tab_stop(true),
             scroll: UniformListScrollHandle::new(),
             filter: Default::default(),
             rows: Default::default(),

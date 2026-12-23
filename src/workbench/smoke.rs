@@ -294,6 +294,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = parts_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_TAB_FOCUS_PROBE").is_some() {
+        let launch = tab_focus_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_TAB_STOPS_PROBE").is_some() {
         let launch = pairs_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1379,6 +1383,8 @@ mod sticky_probe;
 mod stops_probe;
 #[path = "smoke/suggestions.rs"]
 mod suggestions_probe;
+#[path = "smoke/tab_focus.rs"]
+mod tab_focus_probe;
 #[path = "smoke/tabs.rs"]
 mod tabs_probe;
 #[path = "smoke/textmate.rs"]
@@ -1864,6 +1870,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_PARTS_PROBE").is_some() {
         parts_probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_TAB_FOCUS_PROBE").is_some() {
+        tab_focus_probe::exercise(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_TAB_STOPS_PROBE").is_some() {

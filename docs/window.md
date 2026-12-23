@@ -110,6 +110,14 @@ A frame shows what has the focus in the activity bar and the status bar:
 
 Escape in the Command Palette and other lists returns the focus to the part you opened them from.
 
+### Let Tab move the focus
+
+Tab indents text in an editor. Press Ctrl+M, or ⌃⇧M on macOS, and it moves the focus to the next control instead. Shift+Tab goes back. This also works in terminals, notebook cells and separate editor windows. The status bar shows **Tab Moves Focus** until you press the keys again or click that text.
+
+Tab still accepts an open suggestion and goes to the next field of a snippet. In a file you can't change, Tab always moves the focus.
+
+Set `editor.tabFocusMode` to `true` to start each window this way. In your own shortcuts, `editorTabMovesFocus` tells whether the mode is on.
+
 ## Zoom the window
 
 **View: Zoom In** (Ctrl+=) and **View: Zoom Out** (Ctrl+-) resize everything in the window by 20% per step, including extension pages. The status bar shows the level while it differs from `window.zoomLevel`. Click it to reset.

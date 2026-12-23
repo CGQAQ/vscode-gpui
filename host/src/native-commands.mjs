@@ -71,7 +71,7 @@ export const nativeCommands = new Set([
   'workbench.action.toggleFullScreen', 'workbench.action.toggleMenuBar', 'workbench.action.zoomIn',
   'workbench.action.zoomOut', 'workbench.action.zoomReset', 'workbench.action.showAboutDialog',
   'workbench.action.toggleSidebarVisibility', 'workbench.action.togglePanel',
-  'workbench.action.focusNextPart', 'workbench.action.focusPreviousPart', 'workbench.action.focusSideBar',
+  'editor.action.toggleTabFocusMode', 'workbench.action.focusNextPart', 'workbench.action.focusPreviousPart', 'workbench.action.focusSideBar',
   'workbench.action.focusAuxiliaryBar', 'workbench.action.focusPanel', 'workbench.action.focusActivityBar',
   'workbench.action.focusStatusBar', 'workbench.action.focusTitleBar', 'workbench.actions.menubar.focus',
   'workbench.action.navigateLeft', 'workbench.action.navigateRight', 'workbench.action.navigateUp',

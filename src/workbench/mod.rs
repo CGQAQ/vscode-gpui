@@ -115,6 +115,7 @@ mod symbols;
 mod syntax;
 mod syntax_tokens;
 mod tab_copies;
+mod tab_focus;
 mod tab_moves;
 mod tab_names;
 mod tabs;
@@ -1733,6 +1734,15 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("editor.action.fontZoomReset", "Reset Editor Font Size", ""),
     (typing::OVERTYPE, "View: Toggle Overtype/Insert Mode", ""),
     (
+        tab_focus::TOGGLE,
+        "Toggle Tab Key Moves Focus",
+        if cfg!(target_os = "macos") {
+            "ctrl-shift-m"
+        } else {
+            "ctrl-m"
+        },
+    ),
+    (
         "back",
         "Go Back",
         if cfg!(target_os = "macos") {
@@ -2812,6 +2822,7 @@ pub struct Workbench {
     editor_zoom: i8,
     closed_editors: reopen::History,
     navigation: navigation::Navigation,
+    tab_focus: tab_focus::TabFocus,
     frame: frame::Frame,
     menu_bar: view::menu_bar::MenuBar,
     sidebar: Sidebar,
@@ -3011,6 +3022,7 @@ impl Workbench {
             editor_zoom: 0,
             closed_editors: Default::default(),
             navigation: Default::default(),
+            tab_focus: Default::default(),
             frame: Default::default(),
             menu_bar: view::menu_bar::MenuBar::new(cx),
             sidebar: Sidebar::Explorer,
@@ -3601,6 +3613,7 @@ impl Workbench {
             | "editor.action.fontZoomOut"
             | "editor.action.fontZoomReset" => self.zoom_editor(cmd.0, cx),
             typing::OVERTYPE => self.toggle_overtype(cx),
+            tab_focus::TOGGLE => self.toggle_tab_focus(cx),
             id if id == "editor.action.toggleRenderWhitespace"
                 || id.starts_with("editor.action.renderWhitespace.") =>
             {

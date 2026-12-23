@@ -42,7 +42,7 @@ pub(super) struct OpenEditors {
 impl OpenEditors {
     pub fn new(cx: &gpui::App) -> Self {
         Self {
-            focus: cx.focus_handle(),
+            focus: cx.focus_handle().tab_stop(true),
             scroll: UniformListScrollHandle::new(),
             selected: None,
             active: None,

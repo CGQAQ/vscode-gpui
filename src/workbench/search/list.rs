@@ -127,7 +127,7 @@ impl List {
     pub fn new(cx: &mut Context<Workbench>) -> Self {
         Self {
             results: Default::default(),
-            focus: cx.focus_handle(),
+            focus: cx.focus_handle().tab_stop(true),
             scroll: UniformListScrollHandle::new(),
             history: Default::default(),
             tree: None,

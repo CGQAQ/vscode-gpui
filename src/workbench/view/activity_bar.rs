@@ -158,6 +158,14 @@ impl Workbench {
             .on_key_down(cx.listener(Self::activity_key))
             .children(self.compact_menu(window, cx));
         let ring = theme::tint(cx, "focusBorder", 0x0078d4, 0x005fb8);
+        // The keyboard starts on the view that is shown, also after Tab.
+        if self.parts.activity.focus.is_focused(window) && !self.parts.activity.selected() {
+            let shown = Container::Side(self.sidebar);
+            let shown = (self.containers().iter())
+                .find(|container| **container == shown)
+                .map(|container| self.container_id(container));
+            self.parts.activity.at = shown;
+        }
         let items = self.parts.activity.draw(ring, 0., window);
         let views: Vec<_> = (self.containers().into_iter())
             .map(|container| self.activity(container, &items, cx))

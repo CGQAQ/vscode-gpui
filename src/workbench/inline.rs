@@ -360,7 +360,7 @@ impl Workbench {
             return false;
         }
         let action = match key.key.as_str() {
-            "tab" if !key.modifiers.modified() => InlineAction::Commit,
+            "tab" if !key.modifiers.modified() && !self.tab_focus.on => InlineAction::Commit,
             "right" if key.modifiers == Modifiers::secondary_key(cx) => {
                 InlineAction::AcceptNextWord
             }

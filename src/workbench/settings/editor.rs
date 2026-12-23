@@ -175,7 +175,7 @@ impl Page {
             filter,
             input,
             scope: Scope::User,
-            focus: cx.focus_handle(),
+            focus: cx.focus_handle().tab_stop(true),
             language: String::new(),
             groups: vec![],
             rows: vec![],

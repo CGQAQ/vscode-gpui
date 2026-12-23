@@ -76,7 +76,7 @@ impl Timeline {
             context: None,
             #[cfg(feature = "smoke")]
             action_points: BTreeMap::new(),
-            focus: cx.focus_handle(),
+            focus: cx.focus_handle().tab_stop(true),
             #[cfg(feature = "smoke")]
             bounds: Vec::new(),
         }

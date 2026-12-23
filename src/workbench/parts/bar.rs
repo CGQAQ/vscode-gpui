@@ -29,7 +29,7 @@ pub(in crate::workbench) struct Bar {
 impl Bar {
     pub(super) fn new(cx: &App) -> Self {
         Self {
-            focus: cx.focus_handle(),
+            focus: cx.focus_handle().tab_stop(true),
             at: None,
             items: RefCell::default(),
         }

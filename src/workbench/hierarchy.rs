@@ -113,7 +113,7 @@ impl Workbench {
             was_visible: self.sidebar_visible,
             page,
             selected: 0,
-            focus: cx.focus_handle(),
+            focus: cx.focus_handle().tab_stop(true),
             scroll: Default::default(),
         });
         self.show_side(Sidebar::Hierarchy, w, cx);
