@@ -85,6 +85,15 @@ impl Workbench {
         for section in Section::ALL {
             views.push(view(section.title(), "Explorer", Target::Section(section)));
         }
+        for kind in Builtin::ALL {
+            for id in layout.guests(kind).views {
+                views.push(view(
+                    self.view_title(&id),
+                    kind.title(),
+                    Target::Extension(id),
+                ));
+            }
+        }
         views.extend(inside);
         for (id, title) in self.terminal_names() {
             views.push(view(title, "Terminal", Target::Terminal(id)));

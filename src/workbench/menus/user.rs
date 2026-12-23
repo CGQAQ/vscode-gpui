@@ -595,6 +595,7 @@ pub(in crate::workbench) fn alias(id: &str) -> Option<&'static str> {
         "moveFileToTrash" => "explorer.trash",
         "deleteFile" => "explorer.delete",
         "workbench.view.scm" => "scm",
+        "workbench.view.extension.test" => "workbench.view.testing",
         "workbench.view.extensions" => "extensions",
         "workbench.view.debug" => "debug.view",
         "workbench.action.debug.selectDebugConsole" => "debug.selectConsole",

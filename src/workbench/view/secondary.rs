@@ -45,8 +45,8 @@ impl Workbench {
                     })
                     .hover(|s| s.text_color(rgb(colors.bright)))
                     .child(div().min_w_0().truncate().child(title.to_uppercase()))
-                    .when(side == Sidebar::Git && self.scm_count() > 0, |s| {
-                        s.child(count_badge(self.scm_count(), colors))
+                    .when_some(self.side_badge(side), |s, count| {
+                        s.child(count_badge(count, colors))
                     })
                     .tooltip(move |w, cx| Tooltip::new(title).build(w, cx))
                     .on_click(cx.listener(move |app, _, w, cx| app.show_side(side, w, cx))),

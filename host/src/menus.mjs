@@ -4,6 +4,7 @@ import { ContextKeyExpr } from 'vs/platform/contextkey/common/contextkey.js';
 import { containingFolder } from './workspace.mjs';
 import { tabResource } from './tabs.mjs';
 import { codicon, containerPrefix } from './extensions.mjs';
+import { nativeCommands } from './native-commands.mjs';
 import { cellArguments, cellDependencies, cellTables, cellTitle } from './notebook-menus.mjs';
 import { reviewActions, reviewProposals, reviewScope } from './review-menus.mjs';
 import { shortcutKeys } from './shortcut-keys.mjs';
@@ -248,7 +249,7 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
       const visible = mask(view.containerWhen) & mask(view.when);
       palette[id] = (palette[id] & visible) >>> 0;
       if (!visible) continue;
-      if (place) places.set(place, places.get(place) | visible);
+      if (places.has(place)) places.set(place, places.get(place) | visible);
       visibleViews.add(view);
       // Native placement can differ from the manifest without changing
       // the provider or the context keys controlling view availability.
@@ -323,7 +324,7 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
     },
     /** Whether a command opens a container, or the first view of one in the panel. */
     findContainer(id) {
-      if (!id.startsWith(containerPrefix)) return;
+      if (!id.startsWith(containerPrefix) || nativeCommands.has(id)) return;
       const view = [...visibleViews].find(view => containerPrefix + view.container === id);
       if (!view) throw new Error('View container is unavailable: ' + id);
       return view;

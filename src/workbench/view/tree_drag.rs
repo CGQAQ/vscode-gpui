@@ -198,8 +198,14 @@ pub(super) fn target<T: InteractiveElement>(
 impl Workbench {
     /// Whether a view behind an icon of the activity bar takes a drag.
     fn takes(&self, stack: &str, accepts: impl Fn(&[String]) -> bool) -> bool {
-        let shown = self.shown_stack(Side::Primary);
-        if self.sidebar_visible && shown.is_some_and(|shown| shown.id == stack) {
+        let shown = match Builtin::named(stack) {
+            Some(kind) => self.side_visible(kind.sidebar()),
+            None => {
+                let shown = self.shown_stack(Side::Primary);
+                self.sidebar_visible && shown.is_some_and(|shown| shown.id == stack)
+            }
+        };
+        if shown {
             return false;
         }
         (self.trees.iter().map(|(tree, _)| tree))

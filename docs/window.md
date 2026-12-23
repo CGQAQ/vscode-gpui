@@ -130,7 +130,9 @@ You can [move one view to the other side bar](../README.md#move-an-extension-vie
 
 Each view has commands in the Command Palette. **View: Show** followed by the name of the icon opens all of its views. A view says so if its extension provides no data for it.
 
-Views that an extension adds to Explorer, Source Control, Run and Debug, Testing or the panel get their own icon for now, once something opens them. To open one, run its **Show** command or type `view ` and its name in [Quick Open](quick-open.md).
+Views that an extension adds to Explorer, Source Control, Run and Debug or Testing stand below the built-in ones, and most of them start closed. They work like the views above, but you can hide all of them. When you move a built-in container to the other side bar, they go along. You can also move one of them on its own. It returns to its container when you move it back to that side bar.
+
+To open a view, run its **Show** command or type `view ` and its name in [Quick Open](quick-open.md). Views that an extension adds to the panel get an icon of their own for now, once something opens them.
 
 ### Let Tab move the focus
 

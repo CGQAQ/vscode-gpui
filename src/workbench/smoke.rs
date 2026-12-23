@@ -306,6 +306,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = linked_editing_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_BUILTIN_VIEWS_PROBE").is_some() {
+        let launch = builtin_views_probe::launch(&root, &file);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_TAB_FOCUS_PROBE").is_some() {
         let launch = tab_focus_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1301,6 +1305,8 @@ mod automatic_tasks_probe;
 mod brackets_probe;
 #[path = "smoke/browsers.rs"]
 mod browser_probe;
+#[path = "smoke/builtin_views.rs"]
+mod builtin_views_probe;
 #[path = "smoke/bulk.rs"]
 mod bulk_probe;
 #[path = "smoke/cli.rs"]
@@ -1694,6 +1700,14 @@ async fn exercise(
     let drag = |cx: &mut gpui::AsyncApp, x, y, to_x, to_y| {
         drag_with(cx, x, y, to_x, to_y, gpui::Modifiers::default());
     };
+    // The middle of a row in a tree that an extension adds to Explorer.
+    let tree_row = |cx: &mut gpui::AsyncApp, id: &str, row: f32| {
+        draw(cx, "");
+        view.read_with(cx, |app, _| {
+            let top = app.view_locations.panes.bounds.borrow()[id].top();
+            f32::from(top) + explorer::sections::HEADER + (row + 0.5) * explorer::sections::ROW
+        })
+    };
     let modified_click = |cx: &mut gpui::AsyncApp, x, y, click_count, modifiers| {
         use gpui::{MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput, point};
         let position = point(px(x), px(y));
@@ -1900,6 +1914,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_LINKED_EDITING_PROBE").is_some() {
         linked_editing_probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_BUILTIN_VIEWS_PROBE").is_some() {
+        builtin_views_probe::exercise(&view, cx, draw, key, click, drag).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_TAB_FOCUS_PROBE").is_some() {
@@ -8291,10 +8309,8 @@ async fn exercise(
     if std::env::var_os("CODE_GPUI_TREE_SELECTION_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
         view.read_with(cx, |app, _| app.execute("multi.list.focus"));
-        wait_for!(
-            |app: &Workbench, _: &App| matches!(app.sidebar, Sidebar::Views)
-                && app.trees[0].0.rows.len() == 4
-        );
+        wait_for!(|app: &Workbench, _: &App| app.on_screen("multi.list")
+            && app.trees[0].0.rows.len() == 4);
         let toggle = gpui::Modifiers {
             platform: cfg!(target_os = "macos"),
             control: !cfg!(target_os = "macos"),
@@ -8304,11 +8320,12 @@ async fn exercise(
             shift: true,
             ..Default::default()
         };
-        click(cx, 108., 81.);
+        let [first, third, fourth] = [0., 2., 3.].map(|row: f32| tree_row(cx, "multi.list", row));
+        click(cx, 108., first);
         wait_for!(|app: &Workbench, _: &App| app.trees[0].0.selection.len() == 1);
-        modified_click(cx, 108., 125., 1, toggle);
+        modified_click(cx, 108., third, 1, toggle);
         wait_for!(|app: &Workbench, _: &App| app.trees[0].0.selection.len() == 2);
-        modified_click(cx, 108., 147., 1, range);
+        modified_click(cx, 108., fourth, 1, range);
         wait_for!(|app: &Workbench, _: &App| app.trees[0].0.selection.len() == 3);
         draw(cx, "tree-selection");
         let target = view.read_with(cx, |app, _| {
@@ -8333,7 +8350,7 @@ async fn exercise(
             .output
             .iter()
             .any(|s| s.contains(r#"["inspect","C","ACD","ACD",3,1]"#)));
-        modified_click(cx, 108., 81., 1, toggle);
+        modified_click(cx, 108., first, 1, toggle);
         wait_for!(|app: &Workbench, _: &App| app.trees[0].0.selection.len() == 2);
         println!("Verified tree toggle and range selection, change events and command arguments.");
         return;
@@ -8341,10 +8358,8 @@ async fn exercise(
     if std::env::var_os("CODE_GPUI_TREE_MENUS_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
         view.read_with(cx, |app, _| app.execute("tools.list.focus"));
-        wait_for!(
-            |app: &Workbench, _: &App| matches!(app.sidebar, Sidebar::Views)
-                && app.trees[0].0.rows.len() == 3
-        );
+        wait_for!(|app: &Workbench, _: &App| app.on_screen("tools.list")
+            && app.trees[0].0.rows.len() == 3);
         draw(cx, "");
         let (title, item) = view.read_with(cx, |app, _| {
             let tree = &app.trees[0].0;
@@ -8358,10 +8373,11 @@ async fn exercise(
         });
         // Select the first row, click its last inline icon and invoke a
         // nested context action on another row without changing focus.
-        click(cx, 108., 81.);
+        let first = tree_row(cx, "tools.list", 0.);
+        click(cx, 108., first);
         wait_for!(|app: &Workbench, _: &App| app.trees[0].0.selection.len() == 1);
         draw(cx, "tree-actions");
-        click(cx, 282., 81.);
+        click(cx, 282., first);
         wait_for!(|app: &Workbench, _: &App| app
             .output
             .iter()
@@ -8405,21 +8421,23 @@ async fn exercise(
     if std::env::var_os("CODE_GPUI_TREE_DRAG_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
         view.update(cx, |app, _| app.execute("demo.Drag.focus"));
+        // Without the files, there is room below the rows.
+        view.update(cx, |app, _| app.expanded = false);
         wait_for!(
-            |app: &Workbench, _: &App| matches!(app.sidebar, Sidebar::Views)
-                && app.trees[0].0.rows.len() >= 2
+            |app: &Workbench, _: &App| app.on_screen("demo.Drag") && app.trees[0].0.rows.len() >= 2
         );
-        // Two 35px headers precede the 22px rows. Real pointer input
-        // exercises both the row and the empty-space drop targets.
-        drag(cx, 108., 81., 108., 103.);
+        // Real pointer input exercises both the row and the empty-space drop
+        // targets.
+        let [first, second, below] = [0., 1., 8.].map(|row: f32| tree_row(cx, "demo.Drag", row));
+        drag(cx, 108., first, 108., second);
         wait_for!(|app: &Workbench, _: &App| app.trees[0].0.rows[1].label == "Dropped on target");
-        drag(cx, 108., 81., 108., 265.);
+        drag(cx, 108., first, 108., below);
         wait_for!(|app: &Workbench, _: &App| app.trees[0].0.rows[1].label == "Dropped on root");
         // File-manager drops use another GPUI drag type. The extension
         // changes its label only after reading the transferred file bytes.
         let source = root.join("tree file.txt");
         fs::write(&source, "tree file α").unwrap();
-        for (y, expected) in [(103., "File on target"), (265., "File on root")] {
+        for (y, expected) in [(second, "File on target"), (below, "File on root")] {
             use gpui::{ExternalPaths, FileDropEvent, PlatformInput, point};
             let position = point(px(108.), px(y));
             handle
@@ -8449,7 +8467,7 @@ async fn exercise(
                 .unwrap();
             wait_for!(|app: &Workbench, _: &App| app.trees[0].0.rows[1].label == expected);
         }
-        click(cx, 108., 81.);
+        click(cx, 108., first);
         wait_for!(|app: &Workbench, _: &App| app.trees[0].0.rows[0].label == "Opened once");
         println!(
             "Verified tree row and root drops for provider items and OS files, plus click commands."
@@ -9625,7 +9643,7 @@ async fn exercise(
     draw(cx, "palette");
     key(cx, "escape");
     view.update(cx, |app, _| app.execute("gpui.documents.focus"));
-    wait_for!(|a: &Workbench, _: &App| matches!(a.sidebar, Sidebar::Views)
+    wait_for!(|a: &Workbench, _: &App| a.on_screen("gpui.documents")
         && a.trees[0].0.rows.iter().any(|row| row.label == "notes.txt"));
     draw(cx, "tree");
     key(cx, "cmd-shift-e");
@@ -11162,7 +11180,7 @@ async fn exercise(
     wait_for!(|a: &Workbench, _: &App| a.active_file_icons() == Some(""));
     println!("Verified file icon theme selection, persisted settings, active choice and reset.");
     view.read_with(cx, |app, _| app.execute("test.view.focus"));
-    wait_for!(|a: &Workbench, _: &App| matches!(a.sidebar, Sidebar::Views));
+    wait_for!(|a: &Workbench, _: &App| a.view_page("test.view").is_some());
     wait_for!(|a: &Workbench, _: &App| a
         .secondary
         .views
@@ -11176,7 +11194,7 @@ async fn exercise(
         .iter()
         .any(|s| s.contains("Secondary view connected")));
     let secondary_id = view.read_with(cx, |a, _| {
-        assert!(matches!(a.sidebar, Sidebar::Views) && a.sidebar_visible);
+        assert!(a.on_screen("test.view") && a.side_visible(Sidebar::Explorer));
         let pane = a.secondary_pane().unwrap();
         assert_eq!(pane.description.as_deref(), Some("Workspace"));
         assert_eq!(pane.badge.as_ref().unwrap().value, 3);

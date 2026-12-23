@@ -3,7 +3,7 @@
 use super::*;
 use crate::workbench::explorer::sections::HEADER;
 use gpui_kit::component::native_menu::NativeMenu;
-use view_locations::{Loaded, PaneAction, Side, Stack};
+use view_locations::{Builtin, Loaded, PaneAction, Side, Stack};
 
 const MISSING: &str = "There is no data provider registered that can provide view data.";
 
@@ -45,13 +45,19 @@ impl Workbench {
     pub(in crate::workbench) fn stack_menu(&self, stack: &Stack, view: Option<&str>) -> NativeMenu {
         let act = |view: &str, make: fn(String) -> PaneAction| Box::new(make(view.to_owned()));
         let mut menu = NativeMenu::new();
+        // The content of a built-in container always stays.
+        let view = view.filter(|view| stack.views.iter().any(|other| other == view));
+        let kind = Builtin::named(&stack.id);
         if let Some(view) = view {
             let title = format!("Hide '{}'", self.view_title(view));
             menu = menu
                 .menu_with_disabled(title, !self.can_hide(view), act(view, PaneAction::Toggle))
                 .separator();
         }
-        if stack.views.len() > 1 {
+        if kind == Some(Builtin::Explorer) {
+            menu = self.section_choices(menu);
+        }
+        if stack.views.len() > 1 || kind.is_some() {
             for other in &stack.views {
                 let shown = !self.view_locations.hidden(other);
                 menu = menu.menu_with_check(
@@ -71,7 +77,20 @@ impl Workbench {
         menu
     }
 
-    fn pane(
+    pub(super) fn pane(
+        &self,
+        view: &str,
+        open: bool,
+        above: Option<&String>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        self.pane_box(view, open, above, cx)
+            .child(self.pane_header(view, open, cx))
+            .when(open, |s| s.child(self.pane_body(view, cx)))
+    }
+
+    /// The outside of a view. Its upper edge sizes it and the one above.
+    pub(super) fn pane_box(
         &self,
         view: &str,
         open: bool,
@@ -116,12 +135,10 @@ impl Workbench {
                 cx.notify();
             }))
             .child(measure)
-            .child(self.pane_header(view, open, cx))
-            .when(open, |s| s.child(self.pane_body(view, cx)))
             .children(edge)
     }
 
-    fn pane_header(&self, view: &str, open: bool, cx: &mut Context<Self>) -> Div {
+    pub(super) fn pane_header(&self, view: &str, open: bool, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
         let icons = &self.product_icons;
         let arrow = match open {
@@ -232,7 +249,10 @@ impl Workbench {
             "left" if open => self.toggle_pane(view, w, cx),
             "right" if !open => self.toggle_pane(view, w, cx),
             key @ ("up" | "down") => {
-                let shown = self.view_locations.shown(&stack);
+                let mut shown = self.view_locations.shown(&stack);
+                if let Some(kind) = Builtin::named(&stack.id).filter(|k| k.heading().is_some()) {
+                    shown.insert(0, kind.content().to_owned());
+                }
                 let at = shown.iter().position(|other| other == view);
                 let next = at.and_then(|at| match key {
                     "up" => at.checked_sub(1),

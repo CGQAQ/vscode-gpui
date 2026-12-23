@@ -9,6 +9,7 @@ pub(super) use builtins::Builtin;
 use builtins::Builtins;
 mod commands;
 pub(super) use commands::{Choice, FOCUSED, MOVE, Menu, PaneAction, RESET};
+mod guests;
 mod stacks;
 pub(super) use stacks::Stack;
 use stacks::{Panes, Shape};
@@ -129,17 +130,11 @@ impl Locations {
     fn record(&self, id: &str) -> Option<&Record> {
         self.available.iter().find(|record| record.key.id == id)
     }
-    fn current(&self, record: &Record) -> Side {
-        self.moved
-            .iter()
-            .find(|p| p.key == record.key)
-            .map_or(record.original, |p| p.side)
-    }
     fn assign(&mut self, key: Key, side: Side) {
         self.moved.retain(|p| p.key != key);
         if self
             .record(&key.id)
-            .is_some_and(|record| record.key == key && side != record.original)
+            .is_some_and(|record| record.key == key && side != self.usual(record))
         {
             self.moved.push(Placement { key, side });
         }
@@ -305,6 +300,9 @@ impl Workbench {
         for record in &self.view_locations.available {
             self.view_locations.panes.add(&record.key.id, cx);
         }
+        for kind in Builtin::ALL {
+            self.view_locations.panes.add(kind.content(), cx);
+        }
         self.load_pictures(cx);
         self.view_locations.batching = true;
         for glyph in self
@@ -330,8 +328,14 @@ impl Workbench {
                 && self.view_locations.matching(&key, Side::Primary)
             {
                 // A closed bar asks for its views when it opens.
-                self.sidebar = Sidebar::Views;
-                self.view_locations.primary = Some(key.id);
+                if let Some(kind) = self.view_locations.within(&key.id) {
+                    // Earlier versions gave this view an icon of its own.
+                    self.view_locations.collapse(&key.id, false);
+                    self.sidebar = kind.sidebar();
+                } else {
+                    self.sidebar = Sidebar::Views;
+                    self.view_locations.primary = Some(key.id);
+                }
             }
             if let Some(key) = saved.secondary
                 && self.view_locations.matching(&key, Side::Secondary)
@@ -389,6 +393,7 @@ impl Workbench {
 
     fn reconcile_sides(&mut self) {
         let layout = &self.view_locations;
+        let elsewhere = |id: &str| !layout.available(id) || layout.within(id).is_some();
         self.secondary.views = layout
             .available
             .iter()
@@ -397,7 +402,7 @@ impl Workbench {
             .collect();
         if self
             .side_view(Side::Primary)
-            .is_some_and(|id| !layout.available(id) || layout.secondary(id))
+            .is_some_and(|id| elsewhere(id) || layout.secondary(id))
         {
             self.sidebar = layout.primary_or_fallback(Sidebar::Explorer);
         }
@@ -405,7 +410,7 @@ impl Workbench {
             .secondary
             .selected
             .as_deref()
-            .is_some_and(|id| !layout.secondary(id))
+            .is_some_and(|id| elsewhere(id) || !layout.secondary(id))
         {
             self.secondary.selected = None;
         }

@@ -24,16 +24,16 @@ test('containers carry their pictures, and views say where and how they start', 
   assert.deepEqual(containers[0].art, { root: 0, path: 'box.svg' });
   assert.equal(containers[1].art.iconId, 'beaker');
   const shape = ({ viewId, container, collapsed, hidden, size }) =>
-    [viewId, container?.slice(place('').length), !!collapsed, !!hidden, size];
+    [viewId, container?.replace(place(''), ''), !!collapsed, !!hidden, size];
   assert.deepEqual(primary.map(shape), [
     ['box.files', 'tool-box', false, false, 2],
     ['box.page', 'tool-box', true, false, undefined],
     ['box.late', 'tool-box', true, false, undefined],
     ['box.extra', 'tool-box', false, true, undefined],
     ['single.list', 'tool-single', false, false, undefined],
-    // Neither the panel nor Explorer shows views of extensions yet.
+    // The panel does not show views of extensions yet.
     ['below.list', undefined, false, false, undefined],
-    ['box.inside', undefined, true, false, undefined],
+    ['box.inside', 'workbench.view.explorer', true, false, undefined],
   ]);
   const page = primary.find(view => view.viewId === 'box.page');
   assert.deepEqual([page.context, page.art.iconId], ['Web Tools', 'globe']);

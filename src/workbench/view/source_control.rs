@@ -16,6 +16,9 @@ impl Workbench {
                     return;
                 }
                 let mut menu = NativeMenu::new();
+                if let Some(views) = app.guests_menu(Builtin::Git) {
+                    menu = menu.submenu("Views", views).separator();
+                }
                 if app.workspace.project.folders.len() > 1 {
                     menu = menu
                         .menu("Select Repository…", Box::new(Cmd("git.selectRepository")))

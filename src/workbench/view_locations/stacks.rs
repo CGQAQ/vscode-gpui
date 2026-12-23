@@ -91,13 +91,16 @@ impl Locations {
 
     /// The container of a view that is still where its extension put it.
     fn home(&self, record: &Record) -> Option<&host::ViewContainer> {
-        (self.current(record) == record.original)
+        (!self.away(record))
             .then(|| self.container_of(record))
             .flatten()
     }
 
     /// The place of a view: a container, or itself.
     pub fn place(&self, id: &str) -> String {
+        if let Some(container) = self.within(id).and_then(Builtin::container) {
+            return container.to_owned();
+        }
         let home = self.record(id).and_then(|record| self.home(record));
         home.map_or(id, |container| &container.id).to_owned()
     }
@@ -112,8 +115,7 @@ impl Locations {
     }
 
     pub fn moved_away(&self, view: &str) -> bool {
-        self.record(view)
-            .is_some_and(|record| self.current(record) != record.original)
+        self.record(view).is_some_and(|record| self.away(record))
     }
 
     pub fn stacks(&self, side: Side) -> Vec<Stack> {
@@ -130,6 +132,7 @@ impl Locations {
             .collect();
         let alone = (self.available.iter().filter(here))
             .filter(|record| self.home(record).is_none())
+            .filter(|record| self.within(&record.key.id).is_none())
             .map(|record| Stack::alone(&record.key.id));
         stacks.extend(alone);
         stacks
@@ -164,13 +167,13 @@ impl Locations {
         let shape = self.shapes.get(view);
         (shape.and_then(|shape| shape.share).or(usual))
             .filter(|share| share.is_finite() && *share > 0.)
-            .unwrap_or(1.)
+            .unwrap_or_else(|| Builtin::with_content(view).map_or(1., Builtin::share))
     }
 
     /// Views with content. One view alone has no header that could close it.
     pub fn open(&self, stack: &Stack) -> Vec<String> {
         let mut views = self.shown(stack);
-        if views.len() > 1 {
+        if views.len() > 1 || Builtin::named(&stack.id).is_some() {
             views.retain(|view| !self.collapsed(view));
         }
         views
@@ -255,11 +258,15 @@ impl Workbench {
     }
 
     pub(in crate::workbench) fn stack_of(&self, view: &str) -> Stack {
-        let side = match self.view_locations.secondary(view) {
+        let layout = &self.view_locations;
+        if let Some(kind) = (layout.within(view)).or_else(|| Builtin::with_content(view)) {
+            return layout.guests(kind);
+        }
+        let side = match layout.secondary(view) {
             true => Side::Secondary,
             false => Side::Primary,
         };
-        (self.view_locations.stacks(side).into_iter())
+        (layout.stacks(side).into_iter())
             .find(|stack| stack.has(view))
             .unwrap_or_else(|| Stack::alone(view))
     }
@@ -274,7 +281,9 @@ impl Workbench {
             Side::Primary => self.sidebar_visible,
             Side::Secondary => self.secondary.visible,
         };
-        (self.shown_stack(side).filter(|_| visible))
+        let guests = || Some(self.view_locations.guests(self.shown_builtin(side)?));
+        (self.shown_stack(side).or_else(guests))
+            .filter(|_| visible)
             .map(|stack| self.view_locations.open(&stack))
             .unwrap_or_default()
     }
@@ -291,10 +300,11 @@ impl Workbench {
             Some(Loaded::Page(ix)) => Some(&self.views[ix].title),
             None => None,
         };
+        let own = Builtin::with_content(view).and_then(Builtin::heading);
         (loaded.filter(|title| !title.is_empty()))
             .or_else(|| Some(&self.view_locations.contribution(view)?.title))
             .cloned()
-            .unwrap_or_else(|| view.to_owned())
+            .unwrap_or_else(|| own.unwrap_or(view).to_owned())
     }
 
     /// The name of a container, or of the one that a moved view came from.
@@ -302,6 +312,9 @@ impl Workbench {
         let layout = &self.view_locations;
         let context = (layout.contribution(&stack.id)).and_then(|view| view.context.clone());
         context.or_else(|| {
+            if let Some(kind) = layout.came_from(&stack.id) {
+                return Some(kind.title().to_owned());
+            }
             let container = layout
                 .container(&stack.id)
                 .or_else(|| layout.origin(&stack.id));
@@ -377,7 +390,7 @@ impl Workbench {
     }
 
     /// `preserve` leaves the keyboard where it is when the content arrives.
-    fn request_view(&mut self, view: &str, preserve: bool) {
+    pub(super) fn request_view(&mut self, view: &str, preserve: bool) {
         let layout = &mut self.view_locations;
         if layout.failed.contains(view) {
             return;
@@ -437,6 +450,9 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(kind) = Builtin::named(id) {
+            return self.show_side(kind.sidebar(), w, cx);
+        }
         let stack = Side::BOTH
             .into_iter()
             .flat_map(|side| self.view_locations.stacks(side))
@@ -460,6 +476,9 @@ impl Workbench {
         let place = self.view_locations.place(id);
         self.view_locations.recent.insert(place, id.to_owned());
         self.view_locations.panes.add(id, cx);
+        if let Some(kind) = self.view_locations.within(id) {
+            return self.show_guest(kind, id, preserve, w, cx);
+        }
         if secondary {
             self.view_locations.select_secondary(None);
             self.secondary.selected = Some(id.to_owned());
@@ -525,7 +544,11 @@ impl Workbench {
                 let focus = self.view_locations.panes.focus(id);
                 let waits = focus.is_some_and(|focus| focus.body.is_focused(w))
                     || bar.contains_focused(w, cx);
-                let here = self.side_view(side) == Some(id) && self.on_screen(id);
+                let used = match self.view_locations.within(id) {
+                    Some(kind) => self.last_guest(kind),
+                    None => self.side_view(side),
+                };
+                let here = used == Some(id) && self.on_screen(id);
                 if !quiet && !preserve && here && waits {
                     self.focus_extension_view(id, w, cx);
                 }
@@ -570,9 +593,12 @@ impl Workbench {
         cx.notify();
     }
 
-    /// The last view of a stack stays.
+    /// The last view of a stack stays, unless it is below built-in content.
     pub(in crate::workbench) fn can_hide(&self, id: &str) -> bool {
-        self.view_locations.hidden(id) || self.view_locations.shown(&self.stack_of(id)).len() > 1
+        let layout = &self.view_locations;
+        layout.within(id).is_some()
+            || layout.hidden(id)
+            || layout.shown(&self.stack_of(id)).len() > 1
     }
 
     pub(in crate::workbench) fn hide_view(
@@ -619,6 +645,7 @@ impl Workbench {
         if let Some(id) = &focused {
             let place = self.view_locations.place(id);
             self.view_locations.recent.insert(place, id.clone());
+            self.note_guest_focus(id);
             for side in Side::BOTH {
                 let other = self.side_view(side).is_some_and(|view| view != id);
                 if other && self.shown_stack(side).is_some_and(|stack| stack.has(id)) {
@@ -662,6 +689,7 @@ impl Workbench {
             let Some(stack) = stack else { continue };
             let gone = self.side_view(side).is_none_or(|view| {
                 !self.view_locations.available(view)
+                    || self.view_locations.within(view).is_some()
                     || self.view_locations.secondary(view) != (side == Side::Secondary)
             });
             if !gone {

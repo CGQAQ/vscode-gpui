@@ -3271,6 +3271,7 @@ impl Workbench {
             self.sidebar_visible = true;
         }
         self.note_view_focus(secondary);
+        self.load_views();
         self.sync_panels();
         self.focus_view(side, secondary, window, cx);
         if side == Sidebar::Extensions && !self.disable_extensions {

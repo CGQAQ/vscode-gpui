@@ -11,6 +11,8 @@ pub(in crate::workbench) enum PaneAction {
     /// Show or hide it.
     Toggle(String),
     Move(String),
+    /// Return it to the place that its extension chose.
+    Reset(String),
 }
 
 #[derive(Clone)]
@@ -105,18 +107,7 @@ impl Choice {
                 app.show_side(view.sidebar(), w, cx);
             }
             Subject::Extension(key) => {
-                if !app.require_trust(cx) {
-                    return;
-                }
-                let leaving_secondary = app.secondary.selected.as_ref() == Some(&key.id);
-                let before = Side::BOTH.map(|side| app.shown_stack(side));
-                app.view_locations.assign(key.clone(), self.side.other());
-                app.keep_stacks(before);
-                app.reconcile_sides();
-                if leaving_secondary && app.secondary.selected.is_none() {
-                    app.secondary.visible = false;
-                }
-                app.present_view(&key.id, false, w, cx);
+                app.place_view(key.clone(), self.side.other(), w, cx);
             }
         }
     }
@@ -145,6 +136,22 @@ impl Choice {
 }
 
 impl Workbench {
+    fn place_view(&mut self, key: Key, side: Side, w: &mut Window, cx: &mut Context<Self>) {
+        if !self.require_trust(cx) {
+            return;
+        }
+        let id = key.id.clone();
+        let leaving_secondary = self.secondary.selected.as_ref() == Some(&id);
+        let before = Side::BOTH.map(|side| self.shown_stack(side));
+        self.view_locations.assign(key, side);
+        self.keep_stacks(before);
+        self.reconcile_sides();
+        if leaving_secondary && self.secondary.selected.is_none() {
+            self.secondary.visible = false;
+        }
+        self.present_view(&id, false, w, cx);
+    }
+
     pub(in crate::workbench) fn pane_action(
         &mut self,
         action: &PaneAction,
@@ -155,11 +162,25 @@ impl Workbench {
             PaneAction::Toggle(view) if self.view_locations.hidden(view) => {
                 self.present_view(view, false, w, cx);
             }
-            PaneAction::Toggle(view) if self.can_hide(view) => self.hide_view(view, true, cx),
+            PaneAction::Toggle(view) if self.can_hide(view) => {
+                let focused = self.view_locations.panes.focused.as_ref() == Some(view);
+                self.hide_view(view, true, cx);
+                if focused && let Some(kind) = self.view_locations.within(view) {
+                    let secondary = self.view_locations.secondary(view);
+                    self.focus_view(kind.sidebar(), secondary, w, cx);
+                }
+            }
             PaneAction::Toggle(_) => {}
             PaneAction::Move(view) => {
                 if let Some(choice) = self.view_move_choice(view) {
                     choice.relocate(self, w, cx);
+                }
+            }
+            PaneAction::Reset(view) => {
+                let layout = &self.view_locations;
+                if let Some(record) = layout.record(view).filter(|record| layout.away(record)) {
+                    let (key, side) = (record.key.clone(), layout.usual(record));
+                    self.place_view(key, side, w, cx);
                 }
             }
         }
@@ -173,13 +194,12 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let away = self.view_locations.moved_away(view);
         let hidden = self.view_locations.hidden(view);
         let name = view.to_owned();
         match op {
             "toggleVisibility" => self.pane_action(&PaneAction::Toggle(name), w, cx),
             "removeView" if !hidden => self.pane_action(&PaneAction::Toggle(name), w, cx),
-            "resetViewLocation" if away => self.pane_action(&PaneAction::Move(name), w, cx),
+            "resetViewLocation" => self.pane_action(&PaneAction::Reset(name), w, cx),
             _ => {}
         }
     }
@@ -204,9 +224,11 @@ impl Workbench {
 
     fn visible_choices(&self) -> Vec<Choice> {
         let mut result = Vec::new();
+        let guest = |kind| self.view_move_choice(self.last_guest(kind)?);
         if self.sidebar_visible {
             if let Some(view) = self.sidebar.builtin() {
                 result.push(self.builtin_move_choice(view));
+                result.extend(guest(view));
             } else if let Some(choice) = self
                 .side_view(Side::Primary)
                 .and_then(|id| self.view_move_choice(id))
@@ -217,6 +239,7 @@ impl Workbench {
         if self.secondary.visible {
             if let Some(view) = self.secondary_builtin().and_then(Sidebar::builtin) {
                 result.push(self.builtin_move_choice(view));
+                result.extend(guest(view));
             } else if let Some(choice) = self
                 .secondary
                 .selected
@@ -263,6 +286,7 @@ impl Workbench {
             active.show(self, false, w, cx);
             self.view_locations.batching = false;
         }
+        self.load_views();
         self.sync_panels();
         cx.notify();
     }

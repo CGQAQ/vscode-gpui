@@ -23,6 +23,8 @@ impl Workbench {
         let stack = (self.stacks(Side::Primary).into_iter())
             .find(|stack| stack.id == id)
             .unwrap_or_else(|| Stack::alone(id));
+        let origin = layout.came_from(id);
+        let origin = origin.map(|kind| Container::Side(kind.sidebar()));
         let chosen = self.stack_art(id);
         let named = chosen.and_then(|art| icons.glyph(art.icon_id.as_deref(), art.icon));
         let tree = match self.loaded_view(id) {
@@ -35,24 +37,26 @@ impl Workbench {
             (None, Some(menus::TitleArt::Images(images))) => {
                 Art::Picture(toolbar_image(images.clone(), cx))
             }
-            (None, None) if tree => {
-                Art::Glyph(icons.get("folder-opened", icons::FOLDER_OPENED).into())
-            }
-            (None, None) => Art::Glyph(icons.get("preview", icons::PREVIEW).into()),
+            (None, None) => match &origin {
+                Some(origin) => self.container_look(origin, cx).art,
+                None if tree => Art::Glyph(icons.get("folder-opened", icons::FOLDER_OPENED).into()),
+                None => Art::Glyph(icons.get("preview", icons::PREVIEW).into()),
+            },
         };
-        let badges = (stack.views.iter()).filter_map(|view| self.view_badge(view));
-        let title = badges.fold(self.stack_heading(&stack), |title, badge| {
-            match badge.tooltip.as_str() {
-                "" => title,
-                text => format!("{title} - {text}"),
-            }
-        });
         let badge = self.stack_badge(&stack);
         Look {
-            title,
+            title: self.with_badges(self.stack_heading(&stack), &stack),
             art,
             badge: (badge > 0).then_some(badge),
         }
+    }
+
+    fn with_badges(&self, title: String, stack: &Stack) -> String {
+        let badges = (stack.views.iter()).filter_map(|view| self.view_badge(view));
+        badges.fold(title, |title, badge| match badge.tooltip.as_str() {
+            "" => title,
+            text => format!("{title} - {text}"),
+        })
     }
 
     fn container_look(&self, container: &Container, cx: &App) -> Look<'_> {
@@ -98,13 +102,32 @@ impl Workbench {
             Container::Side(Sidebar::Empty | Sidebar::Views) => (String::new(), icons::PREVIEW),
             Container::Views(id) => return self.stack_look(id, cx),
         };
-        let count = self.scm_count();
-        let git = *container == Container::Side(Sidebar::Git);
+        let (title, badge) = match container {
+            Container::Side(side) => (self.side_title(title, *side), self.side_badge(*side)),
+            Container::Views(_) => (title, None),
+        };
         Look {
             title,
             art: Art::Glyph(glyph.into()),
-            badge: (git && count > 0).then_some(count),
+            badge,
         }
+    }
+
+    fn side_title(&self, title: String, side: Sidebar) -> String {
+        match side.builtin() {
+            Some(kind) => self.with_badges(title, &self.view_locations.guests(kind)),
+            None => title,
+        }
+    }
+
+    /// What a built-in container and the views of extensions in it count.
+    pub(in crate::workbench) fn side_badge(&self, side: Sidebar) -> Option<u64> {
+        let guests = self.view_locations.guests(side.builtin()?);
+        let own = match side {
+            Sidebar::Git => self.scm_count(),
+            _ => 0,
+        };
+        Some(own.saturating_add(self.stack_badge(&guests))).filter(|count| *count > 0)
     }
 
     fn activity(
@@ -123,7 +146,11 @@ impl Workbench {
         };
         let id = self.container_id(&container);
         let views = match &container {
-            Container::Side(_) => None,
+            // Only a container with views of extensions takes their drags.
+            Container::Side(side) => (side.builtin())
+                .map(|kind| self.view_locations.guests(kind))
+                .filter(|stack| !stack.views.is_empty())
+                .map(|stack| stack.id),
             Container::Views(id) => Some(id.clone()),
         };
         let art = match art {

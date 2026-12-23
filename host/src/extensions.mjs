@@ -83,6 +83,11 @@ function collectIcons(extensions) {
 }
 
 export const containerPrefix = 'workbench.view.extension.';
+/** The containers of Code itself that take views of extensions. */
+const ownContainers = new Map([
+  ['explorer', 'workbench.view.explorer'], ['scm', 'workbench.view.scm'],
+  ['debug', 'workbench.view.debug'], ['test', containerPrefix + 'test'],
+]);
 
 // Preserve the icon id for product themes, including aliases of the same glyph.
 export function codicon(value) {
@@ -190,8 +195,7 @@ async function loadExtension(root, language) {
       events.add('onView:' + view.id);
       views.set(command, { viewId: view.id, title, tree: view.type !== 'webview', extensionId: id, container, when: view.when,
         context: label(view.contextualTitle) || undefined, icon: view.icon,
-        // These start closed next to the content of Code itself.
-        collapsed: ['explorer', 'scm', 'debug'].includes(container) || view.visibility === 'collapsed' || undefined,
+        collapsed: view.visibility === 'collapsed' || undefined,
         hidden: view.visibility === 'hidden' || undefined,
         // Only the owner of a container shares out its room.
         size: containers.has(container) && view.initialSize > 0 ? Number(view.initialSize) : undefined });
@@ -551,8 +555,13 @@ export async function setup(workspace, roots, report) {
       const container = containers.get(view.container);
       view.containerWhen = container?.when;
       if (container?.location === 'secondarySidebar') view.secondary = true;
-      // The panel has no place for views of extensions yet.
-      view.place = container && container.location !== 'panel' ? container.id : undefined;
+      // The panel has no place for views of extensions yet, and there is no
+      // container for remote ones. A name that nobody knows means Explorer.
+      const known = container || view.container === 'remote';
+      const own = known ? undefined : ownContainers.get(view.container) ?? ownContainers.get('explorer');
+      view.place = container?.location === 'panel' ? undefined : container?.id ?? own;
+      // These start closed below the content of Code itself.
+      if (own && own !== ownContainers.get('test')) view.collapsed = true;
       view.art = artwork(view.icon, entry.rootIndex);
     }
   }

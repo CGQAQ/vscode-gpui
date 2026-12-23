@@ -9,6 +9,7 @@ mod extension;
 mod file_drop;
 mod find_row;
 mod gallery;
+mod guests;
 pub(super) mod guide_layer;
 mod hierarchy_view;
 mod hints;
@@ -58,7 +59,7 @@ use gpui_kit::component::{
     input::{Editor, GutterStyle, Input, Redo, Undo},
     tooltip::Tooltip,
 };
-use view_locations::Side;
+use view_locations::{Builtin, Side};
 
 fn row() -> Div {
     div().flex().flex_row().items_center()
@@ -437,6 +438,15 @@ impl Workbench {
     }
 
     fn side_body(&self, side: Sidebar, cx: &mut Context<Self>) -> (&str, Div) {
+        let (title, body) = self.side_content(side, cx);
+        let body = match side.builtin() {
+            Some(kind) => self.with_guests(kind, body, cx),
+            None => body,
+        };
+        (title, body)
+    }
+
+    fn side_content(&self, side: Sidebar, cx: &mut Context<Self>) -> (&str, Div) {
         match side {
             // `stack_body` draws them for both side bars.
             Sidebar::Views => ("", div()),
@@ -540,13 +550,13 @@ impl Workbench {
                     cx,
                 ))
             })
-            .when(
-                side == Sidebar::Git
-                    && has_folder
-                    && self.trust.trusted
-                    && self.scm.active.is_none(),
-                |s| s.child(self.git_actions_button(cx)),
-            )
+            .when(side == Sidebar::Git, |s| {
+                if has_folder && self.trust.trusted && self.scm.active.is_none() {
+                    s.child(self.git_actions_button(cx))
+                } else {
+                    s.children(self.guests_button(Builtin::Git, cx))
+                }
+            })
             .when(
                 match side {
                     Sidebar::Explorer => has_folder,
@@ -585,6 +595,9 @@ impl Workbench {
                             app.sections_menu(event.position(), w, cx)
                         })),
                 )
+            })
+            .when(matches!(side, Sidebar::Debug | Sidebar::Testing), |s| {
+                s.children((side.builtin()).and_then(|kind| self.guests_button(kind, cx)))
             })
             .when(
                 side == Sidebar::Extensions && !self.disable_extensions,

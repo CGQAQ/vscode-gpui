@@ -1,0 +1,33 @@
+{
+  "publisher": "fixture",
+  "name": "builtin-views",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.90.0" },
+  "main": "extension.cjs",
+  "contributes": {
+    "views": {
+      "explorer": [
+        { "id": "guest.scripts", "name": "Scripts" },
+        { "id": "guest.page", "name": "Page", "type": "webview", "icon": "$(globe)" },
+        { "id": "guest.extra", "name": "Extra", "visibility": "hidden" },
+        { "id": "guest.never", "name": "Never", "when": "guest.unknown" }
+      ],
+      "scm": [{ "id": "guest.branches", "name": "Branches", "initialSize": 3 }],
+      "debug": [{ "id": "guest.points", "name": "Data Points", "visibility": "visible" }],
+      "test": [
+        { "id": "guest.results", "name": "Results" },
+        { "id": "guest.closed", "name": "Closed", "visibility": "collapsed" }
+      ],
+      "nowhere": [{ "id": "guest.lost", "name": "Lost" }],
+      "remote": [{ "id": "guest.remote", "name": "Remote" }]
+    },
+    "menus": {
+      "view/title": [{ "command": "guest.touch", "group": "navigation", "when": "view == guest.scripts" }]
+    },
+    "commands": [
+      { "command": "guest.touch", "title": "Touch", "icon": "$(check)" },
+      { "command": "guest.label", "title": "Label the scripts" },
+      { "command": "guest.report", "title": "Report" }
+    ]
+  }
+}

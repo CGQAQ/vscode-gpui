@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.368.0
+
+Views that an extension adds to Explorer, Source Control, Run and Debug or Testing now stand there, below the built-in ones. Before, each one got an icon of its own in the activity bar after something opened it. Close or open them by their header, drag the edge between them, and hide the ones you don't need.
+
+They go along when you move Explorer or another container to the other side bar. You can also move one of them on its own. The window remembers which ones are open and how large they are. The [guide to the window](docs/window.md#use-the-views-of-extensions) has the details.
+
+In Quick Open, `view ` lists these views under the name of their container. The numbers they report now show on the icon of the container.
+
 ## 0.367.0
 
 Input methods, such as those for Chinese or Japanese, now type at every cursor. Before, starting a word dropped all cursors but one. A word also replaces every selection, and one Undo takes it back everywhere.

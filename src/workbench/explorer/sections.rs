@@ -5,6 +5,7 @@ use super::*;
 use gpui_kit::component::native_menu::NativeMenu;
 use serde::{Deserialize, Serialize};
 use std::fs;
+use view_locations::Builtin;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -249,16 +250,18 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let menu = Section::ALL
-            .into_iter()
-            .fold(NativeMenu::new(), |menu, section| {
-                menu.menu_with_check(
-                    section.title(),
-                    self.sections.shown(section),
-                    Box::new(Cmd(section.toggle())),
-                )
-            });
-        menu.show(position, w, cx);
+        let views = self.view_locations.guests(Builtin::Explorer);
+        self.stack_menu(&views, None).show(position, w, cx);
+    }
+
+    pub(in crate::workbench) fn section_choices(&self, menu: NativeMenu) -> NativeMenu {
+        Section::ALL.into_iter().fold(menu, |menu, section| {
+            menu.menu_with_check(
+                section.title(),
+                self.sections.shown(section),
+                Box::new(Cmd(section.toggle())),
+            )
+        })
     }
 }
 

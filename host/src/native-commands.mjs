@@ -111,6 +111,7 @@ export const nativeCommands = new Set([
   'search.action.excludeFileTypeFromSearch', 'search.action.expandRecursively', 'search.action.focusActiveEditor',
   'search.action.revealInSideBar', 'search.action.cancel', 'filesExplorer.findInWorkspace',
   'workbench.view.explorer', 'workbench.view.search', 'workbench.view.extensions', 'workbench.view.debug', 'workbench.view.testing',
+  'workbench.view.extension.test',
   'workbench.actions.view.problems', 'workbench.action.editor.changeLanguageMode',
   'workbench.action.terminal.new', 'workbench.action.terminal.toggleTerminal', 'workbench.action.terminal.split',
   'workbench.action.terminal.unsplit', 'workbench.action.terminal.focusNextPane', 'workbench.action.terminal.focusPreviousPane',
