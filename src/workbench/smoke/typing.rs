@@ -166,6 +166,13 @@ pub(super) async fn run(
         })
     };
 
+    // The ruler marks the cursor in the color that `painted` looks for.
+    view.update(cx, |app, cx| {
+        let name = "editor.hideCursorInOverviewRuler";
+        app.write_preference(false, name, json!(true), cx).unwrap();
+        app.apply_settings(cx);
+    });
+
     // The first key starts the extension and is the first one it reads.
     wait_until!(view, cx, |app: &Workbench, _: &App| app
         .typing

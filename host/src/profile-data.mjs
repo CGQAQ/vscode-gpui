@@ -9,7 +9,9 @@ import { appendShortcuts, decodeShortcuts, encodeShortcuts, shortcutRows } from 
 // No free-form strings, environment, paths, executable settings or workspaces.
 const toggles = new Set([
   'editor.insertSpaces', 'editor.detectIndentation', 'editor.comments.insertSpace',
-  'editor.comments.ignoreEmptyLines', 'editor.mouseWheelZoom', 'terminal.integrated.mouseWheelZoom',
+  'editor.comments.ignoreEmptyLines', 'editor.scrollBeyondLastLine', 'editor.smoothScrolling', 'editor.scrollPredominantAxis',
+  'editor.scrollbar.scrollByPage', 'editor.scrollbar.ignoreHorizontalScrollbarInContentHeight', 'editor.overviewRulerBorder',
+  'editor.hideCursorInOverviewRuler', 'workbench.list.smoothScrolling', 'terminal.integrated.smoothScrolling', 'editor.mouseWheelZoom', 'terminal.integrated.mouseWheelZoom',
   'terminal.integrated.fontLigatures.enabled', 'editor.guides.indentation', 'editor.guides.highlightActiveBracketPair',
   'editor.bracketPairColorization.enabled', 'editor.bracketPairColorization.independentColorPoolPerBracketType',
   'editor.occurrencesHighlightFromAllProviders', 'editor.formatOnSave', 'editor.formatOnPaste',
@@ -64,6 +66,11 @@ const toggles = new Set([
   'outline.showTypeParameters',
 ]);
 const ranges = new Map([
+  ['editor.cursorSurroundingLines', [0, 1000]], ['editor.padding.top', [0, 1000]], ['editor.padding.bottom', [0, 1000]],
+  ['editor.scrollbar.verticalScrollbarSize', [0, 1000]], ['editor.scrollbar.horizontalScrollbarSize', [0, 1000]],
+  ...['editor', 'workbench.list', 'terminal.integrated'].flatMap(group => [
+    [group + '.mouseWheelScrollSensitivity', [-100, 100]], [group + '.fastScrollSensitivity', [0, 100]],
+  ]),
   ['editor.fontSize', [6, 100]], ['editor.codeLensFontSize', [0, 100]], ['terminal.integrated.fontSize', [6, 100]],
   ['debug.console.fontSize', [1, 100]], ['debug.console.lineHeight', [0, 100]], ['scm.inputFontSize', [6, 100]],
   ['notebook.output.fontSize', [0, 100]], ['notebook.output.lineHeight', [0, 100]],
@@ -133,6 +140,8 @@ const variants = new Map([
   ['search.collapseResults', ['auto', 'alwaysCollapse', 'alwaysExpand']],
   ['search.actionsPosition', ['auto', 'right']],
   ['explorer.confirmUndo', ['verbose', 'default', 'light']],
+  ['editor.cursorSurroundingLinesStyle', ['default', 'all']],
+  ['editor.scrollbar.vertical', ['auto', 'visible', 'hidden']], ['editor.scrollbar.horizontal', ['auto', 'visible', 'hidden']],
   ['workbench.list.defaultFindMode', ['highlight', 'filter']],
   ['workbench.list.defaultFindMatchType', ['fuzzy', 'contiguous']],
   ['workbench.list.typeNavigationMode', ['automatic', 'trigger']],

@@ -768,6 +768,10 @@ When you scroll through a long block, the editor keeps the enclosing declaration
 
 **View: Toggle Editor Sticky Scroll** changes `editor.stickyScroll.enabled`. Local files use document symbols first, then folding ranges and indentation. You can set `editor.stickyScroll.defaultModel` to `foldingProviderModel` or `indentationModel` to start with a different source. Untitled and provider text editors use the available folding ranges or indentation. The default limit is five lines. Set `editor.stickyScroll.maxLineCount` from 1 to 20, subject to a quarter of the visible editor height. Set `editor.stickyScroll.scrollWithEditor` to false to keep the left edge fixed during horizontal scrolling.
 
+## Choose how editors scroll
+
+Hold Alt while you turn the mouse wheel to scroll faster. The [scrolling guide](docs/scrolling.md) shows how to change the speed, animate scrolling, keep lines visible around the cursor, and set up scroll bars. Lists and terminals have their own speed.
+
 ## Adjust editor text and line numbers
 
 Open Settings and search for **Font Family**, **Font Size**, **Line Height**, or **Line Numbers**. The [fonts guide](docs/fonts.md) shows how to choose a font, weight and ligatures, also for terminals and notebooks. Text editors use 13 px type by default. A line height of 0 chooses automatic spacing. A value between 0 and 8 is a multiple of the font size, and 8 or more sets a pixel height. Font size and spacing also apply to notebook cell editors. Use **View → Increase Editor Font Size**, **Decrease Editor Font Size**, or **Reset Editor Font Size** to resize only the text of this window's editors. With `editor.mouseWheelZoom` you can also hold Ctrl or Command and turn the mouse wheel. To resize everything, [zoom the window](docs/window.md#zoom-the-window).

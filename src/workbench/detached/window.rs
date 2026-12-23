@@ -1,6 +1,9 @@
 use super::*;
 use gpui::{App, WeakEntity, div, rgb};
-use gpui_kit::component::input::{self, Editor};
+use gpui_kit::component::{
+    Sizable,
+    input::{self, Editor},
+};
 
 pub(super) struct EditorWindow {
     owner: WeakEntity<Workbench>,
@@ -17,6 +20,9 @@ pub(super) struct EditorWindow {
     font: gpui::Font,
     /// Set if the wheel can change the text size.
     wheel: Option<std::rc::Rc<std::cell::Cell<f32>>>,
+    space: Option<scrolling::Space>,
+    turns: scrolling::Wheel,
+    motion: scrolling::Motion,
     wrap: bool,
     path: Option<PathBuf>,
     /// The zoom of the main window. Drawing must not read the owner, since
@@ -122,6 +128,9 @@ impl EditorWindow {
             },
             font: gpui::font(fonts::mono(cx)),
             wheel: None,
+            space: None,
+            turns: Default::default(),
+            motion: Default::default(),
             wrap: false,
             path: None,
             zoom: 0.,
@@ -205,6 +214,13 @@ impl EditorWindow {
         let wheel = app.settings.at(path, "editor.mouseWheelZoom", language) == true;
         if self.wheel.is_some() != wheel {
             self.wheel = wheel.then(Default::default);
+            w.refresh();
+        }
+        let space = Some(app.settings.space(path, language));
+        let turns = app.settings.editor_wheel(path, language);
+        if self.space != space || self.turns != turns {
+            self.space = space;
+            self.turns = turns;
             w.refresh();
         }
         let guides = Some(app.settings.guides(path, language, Some(doc.indent)));
@@ -359,11 +375,14 @@ impl Render for EditorWindow {
                     .on_click(cx.listener(move |view, _, w, cx| view.command(&Cmd(id), w, cx))),
             );
         }
-        root.child(bar).child(
+        // This window has one editor, so its wheel applies everywhere.
+        let root = root.child(self.motion.start(self.turns)).child(bar);
+        root.child(
             div()
                 .relative()
                 .flex_1()
                 .min_h_0()
+                .pt(px(self.space.map_or(0., |space| space.top)))
                 .capture_action(cx.listener(|view, action: &input::Enter, w, cx| {
                     if action.secondary {
                         cx.propagate();
@@ -377,11 +396,15 @@ impl Render for EditorWindow {
                 .capture_action(cx.listener(|view, _: &input::Backspace, w, cx| {
                     view.take_key(Workbench::backspace, w, cx);
                 }))
+                .children(self.space.map(|space| {
+                    scrolling::prepare(input, space, self.metrics.height, &self.motion)
+                }))
                 .child(
                     Editor::new(input)
                         .readonly(self.readonly)
                         .appearance(false)
                         .bordered(false)
+                        .xsmall()
                         .size_full()
                         .text_color(rgb(colors.editor_text))
                         .font(self.font.clone())
@@ -407,5 +430,6 @@ impl Render for EditorWindow {
                     })
                 })),
         )
+        .child(self.motion.finish())
     }
 }

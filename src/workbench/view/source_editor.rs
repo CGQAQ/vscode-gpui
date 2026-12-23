@@ -4,7 +4,10 @@ use document::LineNumbers;
 use gpui::{TextAlign, TextStyle, canvas, point};
 use gpui_kit::{
     base::input::EditorLineNumberRenderer,
-    component::input::{self, RopeExt},
+    component::{
+        Sizable,
+        input::{self, RopeExt},
+    },
 };
 
 pub(super) const GAP: f32 = 10.;
@@ -90,6 +93,8 @@ impl Workbench {
             })
             .appearance(false)
             .bordered(false)
+            // Without space of its own above and below the text.
+            .xsmall()
             .size_full()
             .text_color(rgb(colors.editor_text))
             .font(letters.font.clone())
@@ -103,6 +108,7 @@ impl Workbench {
             None => self.virtual_cursor(state),
         };
         let cursor = self.cursor_shape(path, language, chosen);
+        let space = self.settings.space(path, language);
         let typed = state.clone();
         let content = div()
             .capture_action(cx.listener(move |app, action: &input::Enter, window, cx| {
@@ -133,7 +139,20 @@ impl Workbench {
             .size_full()
             .when(review.is_some(), |s| s.pl(px(comment_gutter::WIDTH)))
             .children(cursor_layer::hide_native(state, cursor))
-            .child(editor)
+            .child(
+                div()
+                    .relative()
+                    .size_full()
+                    .pt(px(space.top))
+                    .child(scrolling::prepare(
+                        state,
+                        space,
+                        metrics.height,
+                        &self.motion,
+                    ))
+                    .child(editor),
+            )
+            .child(self.motion.area(self.settings.editor_wheel(path, language)))
             .children(self.typing_layer(state, cx))
             .children(review)
             .children(self.comment_layer(state, cx))

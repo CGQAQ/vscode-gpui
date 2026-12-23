@@ -5,7 +5,7 @@ use gpui::{App, Font, FontFallbacks, FontFeatures, FontStyle, FontWeight, px};
 use std::{collections::HashMap, sync::Arc};
 
 mod preferences;
-pub(super) use preferences::preferences;
+pub(super) use preferences::{Row, preferences, typed};
 
 /// Those that are always behind the chosen ones.
 const DEFAULT: &[&str] = if cfg!(target_os = "macos") {

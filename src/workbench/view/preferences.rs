@@ -1186,6 +1186,78 @@ const SETTINGS: &[Setting] = &[
         values: &["false", "true"],
     },
     Setting {
+        key: "editor.scrollBeyondLastLine",
+        title: "Editor · Scroll Beyond Last Line",
+        help: "Let the last line move up to the top of the editor.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "editor.smoothScrolling",
+        title: "Editor · Smooth Scrolling",
+        help: "Animate scrolling with the mouse wheel and with commands.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "editor.scrollPredominantAxis",
+        title: "Editor · Scroll Predominant Axis",
+        help: "Scroll in one direction only when a trackpad moves in two.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "editor.cursorSurroundingLinesStyle",
+        title: "Editor · Cursor Surrounding Lines Style",
+        help: "Choose all to keep the surrounding lines visible after a click, too.",
+        values: &["default", "all"],
+    },
+    Setting {
+        key: "editor.scrollbar.vertical",
+        title: "Editor · Vertical Scrollbar",
+        help: "Show the vertical scroll bar when it is needed, always, or never.",
+        values: &["auto", "visible", "hidden"],
+    },
+    Setting {
+        key: "editor.scrollbar.horizontal",
+        title: "Editor · Horizontal Scrollbar",
+        help: "Show the horizontal scroll bar when it is needed, always, or never.",
+        values: &["auto", "visible", "hidden"],
+    },
+    Setting {
+        key: "editor.scrollbar.scrollByPage",
+        title: "Editor · Scrollbar Scroll By Page",
+        help: "Scroll by a page on a click beside the slider, not to that place.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "editor.scrollbar.ignoreHorizontalScrollbarInContentHeight",
+        title: "Editor · Ignore Horizontal Scrollbar In Content Height",
+        help: "Let the horizontal scroll bar cover the last line.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "editor.overviewRulerBorder",
+        title: "Editor · Overview Ruler Border",
+        help: "Draw a line around the marks beside the scroll bar.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "editor.hideCursorInOverviewRuler",
+        title: "Editor · Hide Cursor In Overview Ruler",
+        help: "Do not mark the cursor beside the scroll bar.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "workbench.list.smoothScrolling",
+        title: "Workbench · List Smooth Scrolling",
+        help: "Animate scrolling lists and trees with the mouse wheel.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "terminal.integrated.smoothScrolling",
+        title: "Terminal · Smooth Scrolling",
+        help: "Animate scrolling terminals with the mouse wheel.",
+        values: &["false", "true"],
+    },
+    Setting {
         key: "editor.mouseWheelZoom",
         title: "Editor · Mouse Wheel Zoom",
         help: "Change the text size with the mouse wheel while holding Ctrl or Cmd.",
@@ -1682,6 +1754,7 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
         })
         .chain(terminals::profiles::preferences())
         .chain(fonts::preferences())
+        .chain(scrolling::preferences())
 }
 
 #[test]

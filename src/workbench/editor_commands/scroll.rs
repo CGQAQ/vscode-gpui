@@ -1,5 +1,4 @@
-//! `editorScroll` and its fixed variants. GPUI scrolls at once, so there is
-//! no smooth animation to wait for.
+//! `editorScroll` and its fixed variants.
 use super::super::*;
 use gpui::px;
 use gpui_kit::component::input::RopeExt;
@@ -132,14 +131,14 @@ impl Workbench {
         let Some(line) = state.line_height().filter(|h| *h > px(0.)) else {
             return false;
         };
+        let (path, language) = match tab {
+            Tab::Virtual(doc) => (None, doc.language.clone()),
+            tab => (
+                tab.path().map(Path::to_owned),
+                tab.doc().map_or("", |doc| doc.language()).to_owned(),
+            ),
+        };
         if scroll.unit == Unit::Column {
-            let (path, language) = match tab {
-                Tab::Virtual(doc) => (None, doc.language.clone()),
-                tab => (
-                    tab.path().map(Path::to_owned),
-                    tab.doc().map_or("", |doc| doc.language()).to_owned(),
-                ),
-            };
             let letters = self.letters(path.as_deref(), &language, cx);
             let step = letters.width('n', window) * scroll.value as f32;
             let mut offset = state.scroll_offset();
@@ -158,7 +157,9 @@ impl Workbench {
         } else {
             lines
         };
-        let top = -state.scroll_y_f64() / line;
+        let now = state.scroll_y_f64();
+        // A second key continues from where the first one leads.
+        let top = -self.motion.target(&editor, now).unwrap_or(now) / line;
         let first = shown(top, height, rows).start;
         let view = View {
             first: if mapped {
@@ -183,9 +184,16 @@ impl Workbench {
             let rows = shown(target, height, rows);
             self.clamp_cursor(rows, scroll.select, from_host, window, cx);
         }
+        let wheel = self.settings.editor_wheel(path.as_deref(), &language);
+        let smooth = wheel.is_smooth(cx);
         editor.update(cx, |state, cx| {
-            state.set_scroll_y_f64(-target * line, cx);
+            // A cursor that moved would show itself at once.
+            let offset = if smooth { now } else { -target * line };
+            state.set_scroll_y_f64(offset, cx);
         });
+        if smooth {
+            self.motion.reach(&editor, -target * line, window, cx);
+        }
         true
     }
 }

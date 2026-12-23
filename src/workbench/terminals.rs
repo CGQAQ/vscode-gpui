@@ -321,14 +321,18 @@ impl Workbench {
         Some(&self.terminals.panes.get(&id)?.terminal)
     }
 
-    pub(super) fn terminal_zoom(&self, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
-        let on = self.settings.get("terminal.integrated.mouseWheelZoom", "") == true;
-        on.then(|| {
+    /// What the wheel does over a terminal.
+    pub(super) fn terminal_wheel(&self, cx: &Context<Self>) -> [Option<gpui::AnyElement>; 2] {
+        let area = self.motion.area(self.settings.terminal_wheel());
+        let zooms = self.settings.get("terminal.integrated.mouseWheelZoom", "") == true;
+        let zoom = zooms.then(|| {
             let owner = cx.weak_entity();
             typography::wheel_zoom(self.wheel_rest.clone(), move |steps, cx| {
                 let _ = owner.update(cx, |app, cx| app.zoom_terminals(Some(steps), cx));
             })
-        })
+            .into_any_element()
+        });
+        [Some(area.into_any_element()), zoom]
     }
 
     pub(super) fn terminal_view(&self, cx: &mut Context<Self>) -> Div {
@@ -361,7 +365,7 @@ impl Workbench {
                         }
                     }))
                     .child(self.terminals.panes[&id].terminal.clone())
-                    .children(self.terminal_zoom(cx)),
+                    .children(self.terminal_wheel(cx).into_iter().flatten()),
             );
         }
         let mut offset = 0.;

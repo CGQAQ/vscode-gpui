@@ -4,7 +4,7 @@ use host::Preference;
 
 /// The key, a title, help, the usual value and its limits. Without limits it
 /// is text.
-type Row = (
+pub(in crate::workbench) type Row = (
     &'static str,
     &'static str,
     &'static str,
@@ -151,8 +151,12 @@ fn rows() -> Vec<Row> {
 }
 
 pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
-    rows()
-        .into_iter()
+    typed(rows())
+}
+
+/// Settings for which a text or number is typed.
+pub(in crate::workbench) fn typed(rows: Vec<Row>) -> impl Iterator<Item = Preference> {
+    rows.into_iter()
         .map(|(key, title, help, default, limits)| Preference {
             key: key.into(),
             title: title.into(),

@@ -381,6 +381,21 @@ export async function setup(workspace, roots, report) {
     codeLensFontFamily: '', codeLensFontSize: 0,
   };
   for (const [key, value] of Object.entries(fonts)) defaults['editor.' + key] = value;
+  const scrolling = {
+    scrollBeyondLastLine: true, smoothScrolling: false, scrollPredominantAxis: true,
+    mouseWheelScrollSensitivity: 1, fastScrollSensitivity: 5,
+    cursorSurroundingLines: 0, cursorSurroundingLinesStyle: 'default', 'padding.top': 0, 'padding.bottom': 0,
+    'scrollbar.vertical': 'auto', 'scrollbar.horizontal': 'auto',
+    'scrollbar.verticalScrollbarSize': 14, 'scrollbar.horizontalScrollbarSize': 12,
+    'scrollbar.scrollByPage': false, 'scrollbar.ignoreHorizontalScrollbarInContentHeight': false,
+    overviewRulerBorder: true, hideCursorInOverviewRuler: false,
+  };
+  for (const [key, value] of Object.entries(scrolling)) defaults['editor.' + key] = value;
+  for (const group of ['workbench.list.', 'terminal.integrated.']) {
+    Object.assign(defaults, {
+      [group + 'mouseWheelScrollSensitivity']: 1, [group + 'fastScrollSensitivity']: 5, [group + 'smoothScrolling']: false,
+    });
+  }
   Object.assign(defaults, {
     'terminal.integrated.fontFamily': '', 'terminal.integrated.fontSize': 13, 'terminal.integrated.lineHeight': 1,
     'terminal.integrated.fontWeight': 'normal', 'terminal.integrated.fontWeightBold': 'bold',
@@ -450,7 +465,7 @@ export async function setup(workspace, roots, report) {
   const resourceKeys = new Set([
     ...Object.keys(saving), ...Object.keys(outline).filter(key => /^outline\.(show|collapse)/.test(key)),
     ...Object.keys(minimap).map(key => 'editor.minimap.' + key),
-    ...Object.keys({ ...typing, ...cursor, ...suggesting, ...brackets, ...fonts }).map(key => 'editor.' + key),
+    ...Object.keys({ ...typing, ...cursor, ...suggesting, ...brackets, ...fonts, ...scrolling }).map(key => 'editor.' + key),
     'editor.stickyScroll.enabled', 'editor.stickyScroll.defaultModel',
     'editor.stickyScroll.maxLineCount', 'editor.stickyScroll.scrollWithEditor',
     'editor.fontSize', 'editor.lineHeight', 'editor.lineNumbers', 'editor.renderWhitespace', 'editor.rulers',

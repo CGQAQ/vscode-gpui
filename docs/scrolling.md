@@ -1,0 +1,54 @@
+# Scrolling
+
+Choose how fast editors, lists and terminals scroll, and how much space stays around your text and cursor. Open Settings and search for **scroll**.
+
+## Mouse wheel
+
+Hold Alt while you turn the wheel to scroll five times as fast. Editors, lists and terminals each have three settings:
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `editor.mouseWheelScrollSensitivity` | `1` | Multiplies the distance. A negative number reverses the direction. |
+| `editor.fastScrollSensitivity` | `5` | Multiplies it again while you hold Alt |
+| `editor.smoothScrolling` | `false` | Animates the wheel and the scroll commands |
+
+For lists and trees, the names start with `workbench.list.`. For terminals, they start with `terminal.integrated.`.
+
+A trackpad scrolls editors in one direction at a time. Set `editor.scrollPredominantAxis` to `false` to move diagonally.
+
+There is no animation if your system asks for reduced motion.
+
+## Space around the cursor
+
+`editor.cursorSurroundingLines` keeps that many lines visible above and below the cursor. A click does not move the text. Set `editor.cursorSurroundingLinesStyle` to `all` to keep the lines visible after a click, too.
+
+While Sticky Scroll is on, there are always enough lines for its headers.
+
+## Space around the text
+
+The last line can move up to the top of the editor. Set `editor.scrollBeyondLastLine` to `false` to stop when it reaches the bottom.
+
+`editor.padding.top` and `editor.padding.bottom` add space in pixels. The space at the top stays there while you scroll. The space at the bottom is rounded up to whole lines, and it matters only if the editor does not scroll beyond the last line.
+
+## Scroll bars
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `editor.scrollbar.vertical`, `horizontal` | `auto` | `visible` always shows the bar, `hidden` never does |
+| `editor.scrollbar.verticalScrollbarSize` | `14` | Width in pixels |
+| `editor.scrollbar.horizontalScrollbarSize` | `12` | Height in pixels |
+| `editor.scrollbar.scrollByPage` | `false` | A click beside the slider scrolls by a page, not to that place |
+| `editor.scrollbar.ignoreHorizontalScrollbarInContentHeight` | `false` | Lets the horizontal bar cover the last line |
+| `editor.overviewRulerBorder` | `true` | Draws a line around the marks beside the text |
+| `editor.hideCursorInOverviewRuler` | `false` | Removes the mark of the cursor there |
+
+Themes choose the colors with `scrollbarSlider.background`, `scrollbarSlider.hoverBackground`, `scrollbarSlider.activeBackground` and `editorOverviewRuler.border`.
+
+All `editor` settings can differ by language.
+
+## Limits
+
+- Moving the cursor out of view scrolls at once, also with `editor.smoothScrolling`.
+- Notebook cells and comparisons do not use the settings for space and scroll bars. Over them, the wheel follows the settings for lists.
+- Web pages that extensions show scroll by themselves.
+- `editor.scrollBeyondLastColumn` and `editor.scrollOnMiddleClick` have no effect.

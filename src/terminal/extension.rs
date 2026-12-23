@@ -151,6 +151,18 @@ impl Terminal {
         self.bounds
     }
 
+    /// Show text as if the shell had written it.
+    #[cfg(feature = "smoke")]
+    pub fn print(&self, text: &str) {
+        self.session.parser.lock().unwrap().process(text.as_bytes());
+    }
+
+    /// How many rows the view is above the newest one.
+    #[cfg(feature = "smoke")]
+    pub fn scrolled(&self) -> usize {
+        self.session.parser.lock().unwrap().screen().scrollback()
+    }
+
     #[cfg(feature = "smoke")]
     pub fn contents(&self) -> String {
         self.session.parser.lock().unwrap().screen().contents()

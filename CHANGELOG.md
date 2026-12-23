@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.355.0
+
+Set how fast editors, lists and terminals scroll. Hold Alt to scroll five times as fast, or turn on smooth scrolling. A trackpad now scrolls editors in one direction at a time. The [scrolling guide](docs/scrolling.md) lists all settings.
+
+The last line of a file can now move up to the top of the editor. Set `editor.scrollBeyondLastLine` to `false` to stop at the bottom. You can keep lines visible around the cursor and add space above and below the text.
+
+Scroll bars of editors now look like those of VS Code and use the colors of the theme. They show where the cursor is. Choose their size, hide them, or let a click beside the slider scroll by a page.
+
 ## 0.354.0
 
 Choose the font of your code. `editor.fontFamily` takes a list of names, and the first one that is installed is used. Set a weight, turn on ligatures, or give a language a font of its own. The [fonts guide](docs/fonts.md) lists all settings.

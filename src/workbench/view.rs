@@ -1715,7 +1715,7 @@ impl Workbench {
             Tab::Notebook(book) => area.child(book.render(self, width, cx)),
             Tab::Terminal(page) => area
                 .children(self.editor_terminal(page).cloned())
-                .children(self.terminal_zoom(cx)),
+                .children(self.terminal_wheel(cx).into_iter().flatten()),
             Tab::Browser(page) => {
                 let mut bar = row()
                     .flex_shrink_0()
@@ -2984,6 +2984,7 @@ impl Render for Workbench {
                 "Workbench"
             })
             .child(self.selection_input.end_gestures())
+            .child(self.motion.start(self.settings.list_wheel()))
             .bg(rgb(colors.chrome))
             .text_size(px(13.))
             .text_color(rgb(colors.text))
@@ -3233,5 +3234,6 @@ impl Render for Workbench {
                     })
                 },
             )
+            .child(self.motion.finish())
     }
 }

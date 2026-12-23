@@ -92,6 +92,7 @@ mod review;
 mod routing;
 mod saving;
 mod scm_gutter;
+mod scrolling;
 mod search;
 mod search_editor;
 mod secondary;
@@ -2775,6 +2776,7 @@ pub struct Workbench {
     cursor_blink: view::cursor_layer::Blink,
     /// What a trackpad moved that is not yet a step of zoom.
     wheel_rest: std::rc::Rc<std::cell::Cell<f32>>,
+    motion: scrolling::Motion,
     // Set while the workbench itself sends a key to an editor.
     sends_key: std::rc::Rc<std::cell::Cell<bool>>,
     problems: Vec<host::Problem>,
@@ -2965,6 +2967,7 @@ impl Workbench {
             typing: Default::default(),
             cursor_blink: Default::default(),
             wheel_rest: Default::default(),
+            motion: Default::default(),
             line_break: None,
             sends_key: Default::default(),
             problems: vec![],
