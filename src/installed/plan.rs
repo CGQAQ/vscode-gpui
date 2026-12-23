@@ -99,6 +99,7 @@ pub struct Plan {
     previous: BTreeMap<String, String>,
     previous_hashes: BTreeMap<String, String>,
     offline: Option<offline::Guard>,
+    roots: usize,
     bytes: u64,
 }
 
@@ -113,6 +114,26 @@ impl Plan {
     ) -> Result<Self> {
         let mut plan = Self::capture(dir, installed, session)?;
         plan.add_root(package, source, selection)?;
+        Ok(plan)
+    }
+
+    /// Several files that the user chose, with one review for all of them.
+    pub fn files(
+        dir: &Path,
+        installed: &[PathBuf],
+        session: BTreeSet<String>,
+        packages: Vec<(Staged, String)>,
+    ) -> Result<Self> {
+        let mut plan = Self::capture(dir, installed, session)?;
+        for (package, source) in packages {
+            ensure!(
+                !plan.graph.contains_key(&identity(&package.id)?),
+                "Two of these files contain {}. Select one of them.",
+                package.id
+            );
+            plan.add_root(package, source, None)?;
+        }
+        ensure!(plan.roots > 0, "Select a VSIX file");
         Ok(plan)
     }
 
@@ -132,6 +153,7 @@ impl Plan {
             previous: Default::default(),
             previous_hashes: Default::default(),
             offline: None,
+            roots: 0,
             bytes: 0,
         };
         plan.check()?;
@@ -167,7 +189,13 @@ impl Plan {
             let hash = profiles::digest(&self.path(&package.id), io::sink())?;
             self.previous_hashes.insert(package.id.clone(), hash);
         }
+        self.roots += 1;
         self.add(package, source)
+    }
+
+    /// How many packages the user asked for, without their requirements.
+    pub fn roots(&self) -> usize {
+        self.roots
     }
 
     pub fn previous(&self) -> Option<&str> {
@@ -601,6 +629,42 @@ mod tests {
             stage(tmp.path(), "root", old, &[])?.install()?;
             assert!(plan(tmp.path(), &[]).is_err());
         }
+        Ok(())
+    }
+
+    #[test]
+    fn several_files_are_reviewed_and_installed_together() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let dir = dir.path();
+        drop(lock(dir)?);
+        stage(dir, "old", "1.0.0", &[])?.install()?;
+        let installed = list(dir)?;
+        let files = |names: &[(&str, &str, &[&str])]| {
+            let packages = names
+                .iter()
+                .map(|(name, version, deps)| {
+                    Ok((stage(dir, name, version, deps)?, "file".to_owned()))
+                })
+                .collect::<Result<_>>()?;
+            Plan::files(dir, &installed, Default::default(), packages)
+        };
+        let error = |names: &[(&str, &str, &[&str])]| files(names).err().unwrap().to_string();
+        assert!(error(&[]).contains("Select a VSIX file"));
+        let twice = error(&[("new", "2.0.0", &[]), ("new", "3.0.0", &[])]);
+        assert!(
+            twice.contains("Two of these files contain local.new"),
+            "{twice}"
+        );
+        // One of the files brings what the other one needs.
+        let mut plan = files(&[("new", "1.0.0", &["local.old"]), ("old", "1.1.0", &[])])?;
+        assert_eq!((plan.roots(), plan.update_count()), (2, 1));
+        assert!(plan.missing()?.is_empty());
+        assert!(plan.summary().contains("local.old 1.0.0 → 1.1.0"));
+        assert_eq!(plan.commit(|_, _| true)?.len(), 2);
+        assert_eq!(
+            details::manifest(&dir.join("local.old.vsix"))?.version,
+            "1.1.0"
+        );
         Ok(())
     }
 

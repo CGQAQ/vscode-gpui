@@ -12,6 +12,8 @@ pub(super) enum Picker {
     Versions(Box<installs::VersionMenu>),
     Rollback(Box<installs::RollbackMenu>),
     ExtensionProfiles(Vec<String>),
+    /// IDs and names of installed extensions, to choose another version.
+    Installed(Vec<(String, String)>),
     NewExtensionProfile(bool),
     Transfer(Box<explorer::Review>),
     Repositories(Vec<usize>),
@@ -156,6 +158,7 @@ impl Picker {
             Self::LocalHistory(_) => "Search local history by file or date to compare and restore",
             Self::Versions(menu) => &menu.prompt,
             Self::Rollback(menu) => &menu.prompt,
+            Self::Installed(_) => "Select Extension",
             Self::ExtensionProfiles(_) => "Select an extension profile for this workspace",
             Self::NewExtensionProfile(_) => "Enter a new extension profile name",
             Self::Recent => "Search recently opened files, folders and workspaces",
@@ -414,6 +417,11 @@ impl Workbench {
                             "Named profile"
                         },
                     );
+                }
+            }
+            Picker::Installed(items) => {
+                for (index, (id, name)) in items.iter().enumerate() {
+                    add(index, name, id);
                 }
             }
             Picker::LocalHistory(entries) => {
@@ -810,6 +818,11 @@ impl Workbench {
             Picker::Versions(menu) => {
                 if let Some(index) = item {
                     menu.choose(self, index, query.to_string(), window, cx);
+                }
+            }
+            Picker::Installed(items) => {
+                if let Some((id, _)) = item.and_then(|index| items.get(index)) {
+                    self.versions_of(id, window, cx);
                 }
             }
             Picker::ExtensionProfiles(names) => {

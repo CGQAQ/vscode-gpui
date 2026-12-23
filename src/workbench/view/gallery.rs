@@ -264,8 +264,7 @@ impl Workbench {
                 .into_any_element()
         };
         let listing = item.clone();
-        row()
-            .id(SharedString::from(format!("listing-{}", item.id)))
+        Self::row_with_menu(format!("listing-{}", item.id), &item.id, cx)
             .cursor_pointer()
             .when(self.previewing(&item.id, false), |s| {
                 s.bg(rgb(colors.selected))
@@ -331,6 +330,18 @@ impl Workbench {
                             .child(action),
                     ),
             )
+    }
+
+    /// A row whose right click opens the menu of its extension.
+    fn row_with_menu(name: String, id: &str, cx: &mut Context<Self>) -> Stateful<Div> {
+        let id = id.to_owned();
+        row().id(SharedString::from(name)).on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
+                cx.stop_propagation();
+                app.extension_menu(&id, event.position, w, cx);
+            }),
+        )
     }
 
     fn local_extension_row(
@@ -432,8 +443,7 @@ impl Workbench {
             }
             _ => icon(icons::EXTENSIONS, 28., colors.sidebar_text).into_any_element(),
         };
-        row()
-            .id(SharedString::from(format!("local-extension-{id}")))
+        Self::row_with_menu(format!("local-extension-{id}"), id, cx)
             .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
             .cursor_pointer()
             .when(self.previewing(id, true), |s| s.bg(rgb(colors.selected)))
@@ -462,8 +472,7 @@ impl Workbench {
         let colors = theme::palette(cx);
         let id = id.to_owned();
         let tooltip = format!("Look up {id} on Open VSX");
-        row()
-            .id(SharedString::from(format!("recommended-{id}")))
+        Self::row_with_menu(format!("recommended-{id}"), &id, cx)
             .h(px(26.))
             .px(px(12.))
             .gap(px(8.))

@@ -587,10 +587,15 @@ async function execute(id, args = [], current) {
   // An extension that registers the same name takes its place.
   if (nativeCommands.has(id) && !commands.has(id)) {
     // A URI computes its file path only when someone asks for it.
-    const uri = typeof args[0]?.scheme === 'string' && typeof args[0].path === 'string' ? URI.revive(args[0]) : undefined;
-    const arg = uri ? { scheme: uri.scheme, path: uri.path, fsPath: uri.fsPath } : args[0];
+    const revive = value => typeof value?.scheme === 'string' && typeof value.path === 'string' ? URI.revive(value) : undefined;
+    const plain = value => {
+      const uri = revive(value);
+      return uri ? { scheme: uri.scheme, path: uri.path, fsPath: uri.fsPath } : value;
+    };
+    const arg = Array.isArray(args[0]) ? args[0].map(plain) : plain(args[0]);
     const { ok } = await request({ type: 'nativeCommand', id, arg });
-    if (!ok && uri) throw new Error('Cannot run ' + id + ' for ' + uri.toString(true));
+    const uris = [args[0]].flat().map(revive).filter(Boolean);
+    if (!ok && uris.length) throw new Error('Cannot run ' + id + ' for ' + uris.map(uri => uri.toString(true)).join(', '));
     return;
   }
   await activate('onCommand:' + id);

@@ -264,7 +264,7 @@ impl Workbench {
         cx.notify();
     }
 
-    fn reveal_in_system(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+    pub(super) fn reveal_in_system(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         // Desktop checks must not open windows of other programs.
         #[cfg(feature = "smoke")]
         if services::smoke_test() {

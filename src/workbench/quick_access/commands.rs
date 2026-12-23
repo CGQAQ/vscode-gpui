@@ -149,6 +149,10 @@ impl Workbench {
             || file_commands::hidden(id)
             || id.starts_with("extensions.sort.")
             || (id == gallery::commands::CLEAR && self.gallery.blank)
+            || (matches!(
+                id,
+                gallery::manage::ENABLE_HERE | gallery::manage::DISABLE_HERE
+            ) && self.gallery.profile.name().is_some())
             || tree_find::handles(id)
             || finder::is_local(id)
             || (id == finder::GO_TO && self.active_finder(cx).is_none())

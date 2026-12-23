@@ -44,6 +44,27 @@ test('extensions discover and run every native editor command with its arguments
   await h.stop();
 });
 
+test('a native command gets one URI or a list of them with their file paths', async t => {
+  const { h, run } = await setup(t);
+  const command = 'workbench.extensions.command.installFromVSIX';
+  const uri = name => ({ $mid: 1, scheme: 'file', path: '/packages/' + name });
+  const plain = name => ({ scheme: 'file', path: '/packages/' + name, fsPath: resolve('/packages/' + name).replace(/^[A-Z]:/i, '') });
+  run(command, [uri('one.vsix'), uri('two.vsix')]);
+  const several = await h.next('nativeCommand');
+  assert.deepEqual([several.id, several.arg], [command, [plain('one.vsix'), plain('two.vsix')]]);
+  h.result(several);
+  assert.deepEqual(await h.message(), { ok: true });
+  run(command, uri('one.vsix'));
+  const one = await h.next('nativeCommand');
+  assert.deepEqual(one.arg, plain('one.vsix'));
+  h.result(one);
+  assert.deepEqual(await h.message(), { ok: true });
+  run(command, [uri('one.vsix'), uri('two.vsix')]);
+  h.result(await h.next('nativeCommand'), undefined, false);
+  assert.match((await h.message()).error, /Cannot run .* for file:.*one\.vsix, file:.*two\.vsix/);
+  await h.stop();
+});
+
 test('an editor command follows text typed while its request was on the way', async t => {
   const { h, doc, run } = await setup(t);
   h.send(doc);

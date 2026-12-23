@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.381.0
+
+**Extensions: Enable All Extensions** and **Extensions: Disable All Installed Extensions** change every extension of a workspace or profile after one question, with one restart.
+
+**Extensions: Install from VSIX…** takes several files at once and shows one review for all of them. You can also select VSIX files in Explorer, right-click them and choose **Install Extension VSIX**.
+
+Right-click an extension in the Extensions view to install it, choose another version, enable, disable or uninstall it, or copy its details, ID or link. **Extensions: Install Specific Version of Extension…** does the same from the command palette for an installed extension.
+
+**Developer: Restart Extension Host** and **Developer: Open Extensions Folder** are new. Extensions can run all of these commands, and can pass one or more files to `workbench.extensions.command.installFromVSIX`. You still confirm every installation.
+
 ## 0.380.0
 
 Terminals now have the commands of VS Code, with the same keys. Scroll by line, page or command, select what a command printed, or clear the screen. Delete a word, or jump to either end of the line you type. The new [terminal guide](docs/terminal.md) lists them all.

@@ -967,7 +967,7 @@ impl Workbench {
         let pick = cx.prompt_for_paths(PathPromptOptions {
             files,
             directories: !files,
-            multiple: matches!(kind, "open" | "folder" | "addFolder"),
+            multiple: matches!(kind, "open" | "folder" | "addFolder" | "install"),
             prompt: None,
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -988,6 +988,10 @@ impl Workbench {
                 });
                 return;
             }
+            if kind == "install" {
+                let _ = this.update_in(cx, |this,window,cx| this.install_files(paths,window,cx));
+                return;
+            }
             for path in paths {
                 if matches!(kind,"load"|"vsix") {
                     let Ok(reply) = cx.update(|window,cx| {
@@ -1006,7 +1010,6 @@ impl Workbench {
                     "open"=>{this.open_file(&path,None,window,cx);}
                     "openEncoding"=>this.pick(Picker::Encoding(encoding::Menu::open(path)),window,cx),
                     "openNotebook"=>this.open_notebook(&path,window,cx),
-                    "install"=>this.install_vsix(path,window,cx),
                     _=>{
                         let path=workspace::canonicalize(&path).unwrap_or(path);
                         let count = this.extension_paths.len();

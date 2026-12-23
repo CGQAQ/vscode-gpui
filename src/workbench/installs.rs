@@ -21,20 +21,30 @@ pub(super) struct PendingInstall {
 }
 
 impl Workbench {
-    pub(super) fn install_vsix(
+    /// Install one or more VSIX files after one review.
+    pub(super) fn install_files(
         &mut self,
-        path: PathBuf,
+        paths: Vec<PathBuf>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.install_package(
-            name(&path),
+        let label = match &paths[..] {
+            [] => return self.message("info", "Select a VSIX file first.", cx),
+            [path] => name(path),
+            _ => format!("{} VSIX files", paths.len()),
+        };
+        self.prepare_install(
+            label,
             None,
-            move |dir| {
-                Ok((
-                    installed::stage(&path, dir)?,
-                    format!("Local VSIX file {:?}.", name(&path)),
-                ))
+            move |dir, installed, session| {
+                let packages = paths.iter().map(|path| {
+                    let source = format!("Local VSIX file {:?}.", name(path));
+                    let package = installed::stage(path, dir)
+                        .with_context(|| format!("Cannot read {:?}", name(path)))?;
+                    Ok((package, source))
+                });
+                let packages = packages.collect::<Result<_>>()?;
+                Plan::files(dir, installed, session, packages).map(Some)
             },
             window,
             cx,
@@ -301,6 +311,9 @@ impl Workbench {
                         "Update"
                     };
                     (format!("{verb} {} from {version} to {} offline?", root.id, root.version), verb)
+                } else if plan.roots() > plan.update_count().max(1) {
+                    let count = plan.roots();
+                    (format!("Trust and install {count} extensions?"), "Install All")
                 } else if plan.update_count() > 1 {
                     let count = plan.update_count();
                     let title = if named {
@@ -545,6 +558,16 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
+        self.set_extensions_enabled(&[(path.to_owned(), before)], enabled, w, cx)
+    }
+
+    pub(super) fn set_extensions_enabled(
+        &mut self,
+        files: &[(PathBuf, Option<document::Stamp>)],
+        enabled: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
         if self.disable_extensions
             || self.gallery.installing.is_some()
             || !self.can_restart_host(cx)
@@ -555,30 +578,37 @@ impl Workbench {
         let active = self.gallery.profile.clone();
         let _binding = active.lock(&workspace)?;
         let (dir, _lock) = active.lock_dir(&workspace)?;
-        let id = path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .context("Invalid extension name")?;
+        let mut ids = vec![];
+        for (path, before) in files {
+            let id = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .context("Invalid extension name")?;
+            ensure!(
+                path.parent() == Some(&dir)
+                    && self.installed_package(id) == Some(path)
+                    && path.symlink_metadata()?.is_file()
+                    && before.is_some()
+                    && *before == document::Stamp::read(path)
+                    && self.explicitly_disabled(id) == enabled,
+                "Installed extensions changed. Reopen this workspace."
+            );
+            ids.push(id);
+        }
         ensure!(
-            path.parent() == Some(&dir)
-                && self.installed_package(id).map(PathBuf::as_path) == Some(path)
-                && installed::list(&dir)? == self.installed
-                && path.symlink_metadata()?.is_file()
-                && before.is_some()
-                && before == document::Stamp::read(path)
-                && self.explicitly_disabled(id) == enabled,
+            installed::list(&dir)? == self.installed,
             "Installed extensions changed. Reopen this workspace."
         );
-        let next = installed::enablement::change(&dir, &self.gallery.disabled, id, enabled)?;
+        let next = installed::enablement::change_all(&dir, &self.gallery.disabled, &ids, enabled)?;
         let approval = active.with_disabled(&next);
         if let Err(error) = active.replace(&workspace, &approval) {
-            installed::enablement::change(&dir, &next, id, !enabled)?;
+            installed::enablement::change_all(&dir, &next, &ids, !enabled)?;
             return Err(error);
         }
         self.gallery.profile = approval;
         if !self.start_host(w, cx) {
             // Synchronous launch failure leaves the old host running.
-            installed::enablement::change(&dir, &next, id, !enabled)?;
+            installed::enablement::change_all(&dir, &next, &ids, !enabled)?;
             self.gallery.profile.replace(&workspace, &active)?;
             self.gallery.profile = active;
         }

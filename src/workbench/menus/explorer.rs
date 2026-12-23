@@ -207,6 +207,10 @@ impl Workbench {
             if self.host.is_some() {
                 items.add("navigation", 19, "Open With…", Cmd(file::OPEN_WITH));
             }
+            if gallery::manage::is_vsix(path) {
+                let title = "Install Extension VSIX";
+                items.add("extensions", 0, title, Cmd(gallery::manage::FILES));
+            }
             let timeline = ExplorerAction::Timeline(path.to_owned());
             items.add("4_timeline", 1, "Open Timeline", timeline);
             if chosen.len() == 2 {

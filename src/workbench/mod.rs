@@ -2826,6 +2826,41 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     (gallery::commands::REFRESH, "Extensions: Refresh", ""),
     (
+        gallery::manage::ENABLE_ALL,
+        "Extensions: Enable All Extensions",
+        "",
+    ),
+    (
+        gallery::manage::ENABLE_HERE,
+        "Extensions: Enable All Extensions for this Workspace",
+        "",
+    ),
+    (
+        gallery::manage::DISABLE_ALL,
+        "Extensions: Disable All Installed Extensions",
+        "",
+    ),
+    (
+        gallery::manage::DISABLE_HERE,
+        "Extensions: Disable All Installed Extensions for this Workspace",
+        "",
+    ),
+    (
+        gallery::manage::VERSION,
+        "Extensions: Install Specific Version of Extension…",
+        "",
+    ),
+    (
+        gallery::manage::FOLDER,
+        "Developer: Open Extensions Folder",
+        "",
+    ),
+    (
+        gallery::manage::RESTART,
+        "Developer: Restart Extension Host",
+        "",
+    ),
+    (
         gallery::commands::POPULAR,
         "Extensions: Show Popular Extensions",
         "",

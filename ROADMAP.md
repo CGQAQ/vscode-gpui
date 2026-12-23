@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.380.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.381.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -36,7 +36,7 @@ The protocol totals above say what an extension can call. They don't cover every
 <!-- parity:start -->
 | Code OSS 1.150.0 | Known by name | Missing |
 | --- | ---: | ---: |
-| Commands | 807/1587 (50.9%) | 780 |
+| Commands | 820/1587 (51.7%) | 767 |
 | Settings | 460/905 (50.8%) | 445 |
 <!-- parity:end -->
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.381** · [Change many extensions at once](docs/extensions.md#install-enable-and-disable), install several VSIX files after one review, or choose a version.
 - [x] **0.380** · [Use the terminal like in VS Code](docs/terminal.md): move by command, run a recent one again, and send text from an editor.
 - [x] **0.379** · [Use every kind of breakpoint](docs/debugging.md): inside a line, waiting for another one, or with a condition from one input.
 - [x] **0.378** · [Work in notebooks with the keyboard](docs/notebooks.md#work-with-the-keyboard): move, copy, split and join cells, fold sections, and undo each step.

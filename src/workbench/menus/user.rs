@@ -634,6 +634,8 @@ pub(in crate::workbench) fn alias(id: &str) -> Option<&'static str> {
         "editor.action.rename" => "renameSymbol",
         "editor.action.quickFix" => "codeAction",
 
+        "workbench.extensions.action.installVSIX" => "install",
+        "workbench.extensions.action.installExtensionFromLocation" => "load",
         "workbench.action.openSettings" | "workbench.action.openSettings2" => "settings",
         PROFILE_IMPORT => PROFILE_IMPORT,
         PROFILE_EXPORT => PROFILE_EXPORT,

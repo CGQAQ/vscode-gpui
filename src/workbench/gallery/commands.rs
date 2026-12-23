@@ -57,12 +57,13 @@ pub(in crate::workbench) struct SearchCategory(&'static str);
 
 pub(in crate::workbench) fn handles(id: &str) -> bool {
     matches!(id, FOCUS | CLEAR | REFRESH | updates::CHECK)
+        || manage::handles(id)
         || SEARCHES.iter().any(|(own, _, _)| *own == id)
         || SORT.iter().any(|(own, _)| *own == id)
 }
 
 pub(in crate::workbench) fn takes_argument(id: &str) -> bool {
-    matches!(id, SEARCH | FOR_LANGUAGE | WITH_IDS)
+    matches!(id, SEARCH | FOR_LANGUAGE | WITH_IDS) || manage::takes_argument(id)
 }
 
 /// The search that an extension asked for.
@@ -113,6 +114,7 @@ impl Workbench {
             return self.search_for_extensions(&text, window, cx);
         }
         match id {
+            id if manage::handles(id) => self.manage_extensions(id, window, cx),
             updates::CHECK => self.check_extension_updates(window, cx),
             REFRESH => {
                 self.refresh_recommendations(cx);
@@ -130,6 +132,9 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if manage::takes_argument(id) {
+            return self.manage_request(id, arg, window, cx);
+        }
         let Some(text) = asked(id, arg) else {
             return false;
         };

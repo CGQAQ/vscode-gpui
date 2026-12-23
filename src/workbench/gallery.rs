@@ -1,5 +1,6 @@
 pub(super) mod commands;
 mod filter;
+pub(super) mod manage;
 pub(super) mod query;
 mod recommendations;
 pub(super) mod suggest;

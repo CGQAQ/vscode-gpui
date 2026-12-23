@@ -26,16 +26,22 @@ pub fn read(dir: &Path) -> Result<Disabled> {
 }
 
 pub fn change(dir: &Path, before: &Disabled, id: &str, enabled: bool) -> Result<Disabled> {
-    let id = plan::identity(id)?;
+    change_all(dir, before, &[id], enabled)
+}
+
+pub fn change_all(dir: &Path, before: &Disabled, ids: &[&str], enabled: bool) -> Result<Disabled> {
     ensure!(
         read(dir)? == *before,
         "Extension preferences changed. Reopen this workspace."
     );
     let mut next = before.clone();
-    if enabled {
-        next.remove(&id);
-    } else {
-        next.insert(id);
+    for id in ids {
+        let id = plan::identity(id)?;
+        if enabled {
+            next.remove(&id);
+        } else {
+            next.insert(id);
+        }
     }
     if next != *before {
         let mut tmp = NamedTempFile::new_in(dir)?;
@@ -69,7 +75,12 @@ mod tests {
         assert!(change(dir, &first, "../../outside", true).is_err());
         let both = change(dir, &first, "other.ext", false)?;
         let one = change(dir, &both, "SAMPLE.demo", true)?;
-        assert_eq!(one.into_iter().collect::<Vec<_>>(), ["other.ext"]);
+        assert_eq!(one.iter().collect::<Vec<_>>(), ["other.ext"]);
+        let all = change_all(dir, &one, &["c.d", "A.b"], false)?;
+        assert_eq!(all.iter().collect::<Vec<_>>(), ["a.b", "c.d", "other.ext"]);
+        assert!(change_all(dir, &all, &["a.b", "../x"], true).is_err());
+        assert_eq!(read(dir)?, all);
+        assert_eq!(change_all(dir, &all, &["a.b", "c.d"], true)?, one);
         assert!(list(dir)?.is_empty());
         fs::write(dir.join(FILE), "broken")?;
         assert!(read(dir).is_err());

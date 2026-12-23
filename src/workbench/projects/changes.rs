@@ -307,6 +307,7 @@ impl Workbench {
                     | Picker::GitStashes(_)
                     | Picker::Versions(_)
                     | Picker::ExtensionProfiles(_)
+                    | Picker::Installed(_)
                     | Picker::NewExtensionProfile(_)
                     | Picker::Branches { .. }
             )
