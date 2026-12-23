@@ -1,10 +1,26 @@
 //! Extension output is a stream, not a list of lines. Keep offsets in the
 //! extension's byte space even after adding prefixes or trimming old chunks.
+mod entries;
+mod files;
+mod levels;
+mod logs;
 use super::*;
+use gpui::{App, HighlightStyle, rgba};
+use gpui_kit::component::input::{TextDecoration, TextDecorationCollection};
 use host::OutputChannel;
+use levels::Defaults;
+pub(super) use logs::*;
+use std::ops::Range;
+
+pub(super) type Memory = entries::Filter;
 
 const MAX_BYTES: usize = 1024 * 1024;
 const MAX_CHUNKS: usize = 10_000;
+/// A log from a file is there to be read, so more of it stays.
+const MAX_IMPORT: u64 = 20 * 1024 * 1024;
+pub(super) const INFO: usize = 3;
+pub(super) const WARNING: usize = 4;
+pub(super) const ERROR: usize = 5;
 pub(super) const LEVELS: [&str; 6] = ["Off", "Trace", "Debug", "Info", "Warning", "Error"];
 
 #[derive(Default)]
@@ -14,12 +30,24 @@ pub(super) struct Channel {
     language: Option<String>,
     pub level: Option<usize>,
     pub hidden: bool,
+    /// Made by the user, out of other logs or from files.
+    user: bool,
+    /// The logs that show together in this one. Nothing stands for the log
+    /// of the app.
+    sources: Vec<Option<String>>,
+    /// Logs that show together keep their text. This one starts after a time.
+    since: Option<String>,
+    file: Option<PathBuf>,
     chunks: VecDeque<(u64, String)>,
     bytes: usize,
     minimum: u64,
 }
 
 impl Channel {
+    pub(super) fn is_log(&self) -> bool {
+        self.level.is_some() || self.user
+    }
+
     fn drop_first(&mut self) {
         if let Some((_, text)) = self.chunks.pop_front() {
             self.bytes -= text.len();
@@ -36,6 +64,10 @@ impl Channel {
         while self.bytes + text.len() > MAX_BYTES || self.chunks.len() >= MAX_CHUNKS {
             self.drop_first();
         }
+        self.push(offset, text);
+    }
+
+    fn push(&mut self, offset: u64, text: String) {
         self.bytes += text.len();
         self.chunks.push_back((offset, text));
     }
@@ -51,6 +83,14 @@ impl Channel {
         }
     }
 
+    fn clear(&mut self) {
+        self.chunks.clear();
+        self.bytes = 0;
+        if !self.sources.is_empty() {
+            self.since = Some(entries::now());
+        }
+    }
+
     pub(super) fn text(&self) -> String {
         let mut text = String::with_capacity(self.bytes);
         for (_, s) in &self.chunks {
@@ -60,16 +100,90 @@ impl Channel {
     }
 }
 
-#[derive(Default)]
 pub(super) struct Channels {
     pub items: BTreeMap<String, Channel>,
+    /// What the app says itself.
+    own: Channel,
     pub selected: Option<String>,
     visible: Option<String>,
     pub editor: Option<Entity<EditorState>>,
     pub dirty: bool,
     pub locked: bool,
+    pub query: Entity<InputState>,
+    filter: entries::Filter,
+    marks: Option<TextDecorationCollection>,
+    /// Where the app put the cursor. Elsewhere the user did.
+    placed: Range<usize>,
+    files: Option<files::Files>,
+    defaults: Defaults,
+    /// The level of logs without one of their own.
+    base: usize,
+    /// The logs in the list with checkboxes.
+    picking: Vec<Option<String>>,
+    made: usize,
 }
+
 impl Channels {
+    pub fn new(w: &mut Window, cx: &mut Context<Workbench>) -> Self {
+        let query = cx.new(|cx| {
+            InputState::new(w, cx).placeholder("Filter (e.g. text, !excludeText, text1,text2)")
+        });
+        cx.subscribe_in(&query, w, |app, field, event: &InputEvent, _, cx| {
+            if matches!(event, InputEvent::Change) {
+                app.channels.filter.text = field.read(cx).value().to_string();
+                app.channels.dirty = true;
+                cx.notify();
+            }
+        })
+        .detach();
+        // A check without a profile of its own must not write to the real one.
+        let own = !services::smoke_test() || std::env::var_os("CODE_GPUI_DATA_DIR").is_some();
+        let profile = settings::profile().ok().filter(|_| own);
+        let files = profile.as_deref().map(files::Files::new);
+        let defaults = profile.as_deref().map(Defaults::read).unwrap_or_default();
+        let base = defaults.level(None);
+        Self {
+            items: Default::default(),
+            own: Channel {
+                label: "Code GPUI".to_owned(),
+                language: Some("log".to_owned()),
+                level: Some(base),
+                file: files.as_ref().map(|files| files.folder.join("window.log")),
+                ..Default::default()
+            },
+            selected: None,
+            visible: None,
+            editor: None,
+            dirty: false,
+            locked: false,
+            query,
+            filter: Default::default(),
+            marks: None,
+            placed: 0..0,
+            files,
+            defaults,
+            base,
+            picking: vec![],
+            made: 0,
+        }
+    }
+
+    /// The channels of extensions go away with them.
+    pub fn host_stopped(&mut self) {
+        self.items.retain(|_, channel| channel.user);
+        self.visible = None;
+        self.dirty = true;
+        if self.active().is_none() {
+            self.selected = None;
+            self.editor = None;
+        }
+    }
+
+    /// Where extensions keep their logs.
+    pub fn extension_logs(&self) -> Option<PathBuf> {
+        self.files.as_ref().map(files::Files::extensions)
+    }
+
     pub fn listed(&self, id: &str) -> Option<&Channel> {
         self.items.get(id).filter(|ch| !ch.hidden)
     }
@@ -77,8 +191,86 @@ impl Channels {
     pub fn active(&self) -> Option<&Channel> {
         self.listed(self.selected.as_ref()?)
     }
+
+    /// The channel that shows, which is the log of the app without another.
+    fn shown(&self) -> &Channel {
+        self.active().unwrap_or(&self.own)
+    }
+
+    fn find(&self, id: Option<&str>) -> Option<&Channel> {
+        match id {
+            Some(id) => self.items.get(id),
+            None => Some(&self.own),
+        }
+    }
+
     pub fn label(&self) -> &str {
-        self.active().map_or("Code GPUI", |channel| &channel.label)
+        &self.shown().label
+    }
+
+    /// Several logs have the level of the one that tells most.
+    fn level_of(&self, channel: &Channel) -> Option<usize> {
+        if channel.sources.is_empty() {
+            return channel.level;
+        }
+        let sources = channel.sources.iter();
+        (sources.filter_map(|id| self.find(id.as_deref())?.level)).min()
+    }
+
+    pub fn level(&self) -> Option<usize> {
+        self.level_of(self.shown())
+    }
+
+    /// Whether messages can be told apart by their level.
+    pub fn is_log(&self) -> bool {
+        self.shown().is_log()
+    }
+
+    pub fn hidden_levels(&self) -> [bool; 5] {
+        self.filter.hidden
+    }
+
+    fn text_of(&self, id: Option<&str>) -> String {
+        let Some(channel) = self.find(id) else {
+            return String::new();
+        };
+        if channel.sources.is_empty() {
+            return channel.text();
+        }
+        let since = channel.since.as_deref();
+        self.merged(&channel.sources, since)
+    }
+
+    fn merged(&self, ids: &[Option<String>], since: Option<&str>) -> String {
+        let logs: Vec<_> = (ids.iter())
+            .filter_map(|id| self.find(id.as_deref()))
+            .map(|log| (log.label.clone(), log.text()))
+            .collect();
+        let logs = logs
+            .iter()
+            .map(|(name, text)| (name.as_str(), text.as_str()));
+        entries::merge(logs, since)
+    }
+
+    /// The view has to change when this channel is in it.
+    fn touch(&mut self, id: Option<&str>) {
+        let sources = &self.shown().sources;
+        let inside = sources.iter().any(|source| source.as_deref() == id);
+        self.dirty |= inside || self.selected.as_deref() == id;
+    }
+
+    /// Add a message of the app to its log.
+    pub fn say(&mut self, level: usize, text: &str) {
+        let least = self.own.level.unwrap_or(INFO);
+        if least == 0 || level < least {
+            return;
+        }
+        let line = entries::line(level, text);
+        if let (Some(files), Some(path)) = (&self.files, &self.own.file) {
+            files.append(path, line.clone());
+        }
+        self.own.append(0, line);
+        self.touch(None);
     }
 }
 
@@ -96,14 +288,11 @@ impl Workbench {
         {
             return;
         }
-        let focused = self
-            .channels
-            .editor
-            .as_ref()
-            .is_some_and(|editor| editor.focus_handle(cx).is_focused(window));
+        let focused = self.output_focused(window, cx);
         if id != self.channels.selected {
             self.channels.selected = id;
             self.channels.editor = None;
+            self.channels.locked = false;
         }
         self.bottom = Bottom::Output;
         self.bottom_visible = true;
@@ -115,10 +304,16 @@ impl Workbench {
         cx.notify();
     }
 
+    fn output_focused(&self, window: &Window, cx: &App) -> bool {
+        let editor = self.channels.editor.as_ref();
+        editor.is_some_and(|editor| editor.focus_handle(cx).is_focused(window))
+    }
+
     pub(super) fn sync_output(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let open = self.bottom_visible && self.bottom == Bottom::Output;
         let showing = if open {
-            self.channels.selected.clone()
+            let channel = self.channels.selected.clone();
+            channel.filter(|id| !self.channels.items[id].user)
         } else {
             None
         };
@@ -130,15 +325,9 @@ impl Workbench {
             return;
         }
         self.channels.dirty = false;
-        let content = match self.channels.active() {
-            Some(channel) => channel.text(),
-            None => self
-                .output
-                .iter()
-                .map(String::as_str)
-                .collect::<Vec<_>>()
-                .join("\n"),
-        };
+        let text = self.channels.text_of(self.channels.selected.as_deref());
+        let log = self.channels.is_log();
+        let (content, found) = self.channels.filter.apply(text, log);
         let len = content.len();
         if let Some(editor) = &self.channels.editor {
             editor.update(cx, |s, cx| {
@@ -152,23 +341,72 @@ impl Workbench {
                 } else {
                     s.set_selected_range(len..len, cx);
                 }
+                self.channels.placed = s.selected_range();
             });
         } else {
-            let language = self
-                .channels
-                .active()
-                .and_then(|ch| ch.language.as_deref())
-                .unwrap_or("plaintext");
-            self.channels.editor = Some(cx.new(|cx| {
+            let language = self.channels.shown().language.as_deref();
+            let language = document::highlighter(language.unwrap_or("plaintext")).to_owned();
+            let editor = cx.new(|cx| {
                 let mut state = EditorState::new(window, cx)
-                    .language(document::highlighter(language).to_owned())
+                    .language(language)
                     .soft_wrap(true)
                     .line_number(false)
                     .default_value(content);
                 state.set_readonly(true, cx);
                 state.set_selected_range(len..len, cx);
                 state
-            }));
+            });
+            cx.observe(&editor, Self::output_cursor_moved).detach();
+            self.channels.placed = len..len;
+            self.channels.marks = None;
+            self.channels.editor = Some(editor);
+        }
+        self.mark_output(found, cx);
+    }
+
+    /// Show the words of the filter like matches of a search.
+    fn mark_output(&mut self, found: Vec<Range<usize>>, cx: &mut Context<Self>) {
+        let Some(editor) = &self.channels.editor else {
+            return;
+        };
+        if found.is_empty() && self.channels.marks.is_none() {
+            return;
+        }
+        let key = "editor.findMatchHighlightBackground";
+        let color = theme::ink(cx, key, 0xea5c0055, 0xea5c0055);
+        let style = HighlightStyle {
+            background_color: Some(rgba(color).into()),
+            ..Default::default()
+        };
+        let found = found.into_iter();
+        let found: Vec<_> = found.map(|at| TextDecoration::new(at, style)).collect();
+        let marks = self.channels.marks.get_or_insert_with(|| {
+            editor.update(cx, |state, cx| {
+                state.create_decorations_collection(vec![], cx)
+            })
+        });
+        marks.set(found, cx);
+    }
+
+    /// Going to a line stops the scrolling, and going to the last one starts
+    /// it again.
+    fn output_cursor_moved(&mut self, editor: Entity<EditorState>, cx: &mut Context<Self>) {
+        if self.channels.editor.as_ref() != Some(&editor) {
+            return;
+        }
+        let state = editor.read(cx);
+        let selection = state.selected_range();
+        if self.channels.placed == selection {
+            return;
+        }
+        let text = state.text();
+        let line = |offset| Pos::at(text, offset).line;
+        let last = line(state.cursor()) == line(text.len());
+        self.channels.placed = selection;
+        let smart = self.settings.get("output.smartScroll.enabled", "") != false;
+        if smart && self.channels.locked == last {
+            self.channels.locked = !last;
+            cx.notify();
         }
     }
 
@@ -186,25 +424,33 @@ impl Workbench {
                 self.pick(Picker::OutputChannels(entries), window, cx);
             }
             "workbench.output.action.clearOutput" => {
-                if let Some(key) = &self.channels.selected {
-                    if let Some(channel) = self.channels.items.get_mut(key) {
-                        channel.chunks.clear();
-                        channel.bytes = 0;
+                match &self.channels.selected {
+                    Some(key) => {
+                        if let Some(channel) = self.channels.items.get_mut(key) {
+                            channel.clear();
+                        }
                     }
-                } else {
-                    self.output.clear()
+                    None => {
+                        self.channels.own.clear();
+                        self.output.clear()
+                    }
                 }
                 self.channels.dirty = true;
             }
-            "output.level" => {
-                if let Some(key) = &self.channels.selected
-                    && self.channels.active().is_some_and(|ch| ch.level.is_some())
+            "output.lock" => {
+                self.channels.locked = !self.channels.locked;
+                if !self.channels.locked
+                    && let Some(editor) = &self.channels.editor
                 {
-                    self.pick(Picker::LogLevel(key.clone()), window, cx)
+                    let end = editor.update(cx, |state, cx| {
+                        let end = state.text().len();
+                        state.set_selected_range(end..end, cx);
+                        end
+                    });
+                    self.channels.placed = end..end;
                 }
             }
-            "output.lock" => self.channels.locked = !self.channels.locked,
-            _ => return,
+            _ => return self.log_command(id, window, cx),
         }
         cx.notify();
     }
@@ -228,6 +474,12 @@ impl Workbench {
                 level,
                 hidden,
             } => {
+                let taken = |path: &Path| {
+                    let mut others = self.channels.items.iter();
+                    others.any(|(key, other)| *key != id && other.file.as_deref() == Some(path))
+                };
+                let files = self.channels.files.as_ref();
+                let file = files.map(|files| files.path(&extension, &label, taken));
                 self.channels.items.insert(
                     id,
                     Channel {
@@ -236,6 +488,7 @@ impl Workbench {
                         language,
                         level,
                         hidden,
+                        file,
                         ..Default::default()
                     },
                 );
@@ -249,12 +502,7 @@ impl Workbench {
                     && self.channels.selected.as_ref() == Some(&id)
                 {
                     self.bottom_visible = false;
-                    if self
-                        .channels
-                        .editor
-                        .as_ref()
-                        .is_some_and(|e| e.focus_handle(cx).is_focused(window))
-                    {
+                    if self.output_focused(window, cx) {
                         self.focus_editor(window, cx);
                     }
                 }
@@ -274,23 +522,16 @@ impl Workbench {
                 } else if let Some(channel) = self.channels.items.get_mut(id) {
                     channel.hidden = true;
                 }
-                if self.channels.selected.as_ref() == Some(id) {
-                    let focused = self
-                        .channels
-                        .editor
-                        .as_ref()
-                        .is_some_and(|e| e.focus_handle(cx).is_focused(window));
-                    self.channels.selected = None;
-                    self.channels.editor = None;
-                    if focused && self.bottom_visible && self.bottom == Bottom::Output {
-                        self.choose_output(None, false, window, cx);
-                    }
-                }
+                self.leave_output(id, window, cx);
             }
             OutputChannel::Truncate { id, till } => {
                 if let Some(channel) = self.channels.items.get_mut(&id) {
                     channel.truncate(till);
-                    self.channels.dirty |= self.channels.selected.as_ref() == Some(&id);
+                    if let (Some(files), Some(path)) = (&self.channels.files, &channel.file) {
+                        files.empty(path);
+                        files.append(path, channel.text());
+                    }
+                    self.channels.touch(Some(&id));
                 }
             }
             OutputChannel::Level { id, level } => {
@@ -309,17 +550,46 @@ impl Workbench {
         if membership_changed
             && matches!(
                 self.picker,
-                Some(Picker::OutputChannels(_) | Picker::LogLevel(_))
+                Some(Picker::OutputChannels(_) | Picker::Logs(_))
             )
         {
             self.filter(cx);
         }
     }
+
+    /// Show the log of the app instead of a channel that is gone.
+    fn leave_output(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.channels.selected.as_deref() != Some(id) {
+            return;
+        }
+        let focused = self.output_focused(window, cx);
+        self.channels.selected = None;
+        self.channels.editor = None;
+        if focused && self.bottom_visible && self.bottom == Bottom::Output {
+            self.choose_output(None, false, window, cx);
+        }
+    }
+
     pub(super) fn append_output(&mut self, id: String, offset: u64, text: String) {
         if let Some(channel) = self.channels.items.get_mut(&id) {
+            if let (Some(files), Some(path)) = (&self.channels.files, &channel.file) {
+                files.append(path, text.clone());
+            }
             channel.append(offset, text);
-            self.channels.dirty |= self.channels.selected.as_ref() == Some(&id);
+            self.channels.touch(Some(&id));
         }
+    }
+
+    pub(super) fn output_memory(&self) -> Memory {
+        self.channels.filter.clone()
+    }
+
+    pub(super) fn recall_output(&mut self, filter: Memory, w: &mut Window, cx: &mut Context<Self>) {
+        let text = filter.text.clone();
+        self.channels.filter = filter;
+        self.channels.dirty = true;
+        let query = self.channels.query.clone();
+        query.update(cx, |field, cx| field.set_value(text, w, cx));
     }
 }
 

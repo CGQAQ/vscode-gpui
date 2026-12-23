@@ -216,6 +216,7 @@ impl Workbench {
             self.builtin_languages(),
             window.is_window_active(),
             self.activity.active(),
+            self.channels.extension_logs().as_deref(),
         ) {
             Ok(pair) => pair,
             Err(err) => {
@@ -381,7 +382,7 @@ impl Workbench {
         self.trees.clear();
         self.status.clear();
         self.language_status.replace(0, vec![]);
-        self.channels = Default::default();
+        self.channels.host_stopped();
         for i in (0..self.tabs.len()).rev() {
             if let Tab::Virtual(doc) = &self.tabs[i]
                 && doc.dirty()

@@ -29,6 +29,7 @@ pub(super) mod menu_bar;
 mod notice;
 mod open_editors_view;
 mod outline_view;
+mod output_view;
 mod panel;
 mod peek_view;
 pub(super) mod pointer;
@@ -1946,10 +1947,7 @@ impl Workbench {
                         })),
                 )
                 .when_some(
-                    self.channels
-                        .active()
-                        .and_then(|c| c.level)
-                        .and_then(|i| output::LEVELS.get(i)),
+                    (self.channels.level()).and_then(|level| output::LEVELS.get(level)),
                     |s, level| {
                         s.child(
                             row()
@@ -2052,24 +2050,7 @@ impl Workbench {
             Bottom::Tasks => self.tasks_view(cx).into_any_element(),
             Bottom::Debug => self.debug_console(layout.panel[1], cx).into_any_element(),
             Bottom::Comments => self.comments_panel(cx).into_any_element(),
-            Bottom::Output => div()
-                .id("output-body")
-                .px(px(18.))
-                .size_full()
-                .when_some(self.channels.editor.as_ref(), |s, editor| {
-                    s.child(
-                        Editor::new(editor)
-                            .readonly(true)
-                            .appearance(false)
-                            .bordered(false)
-                            .size_full()
-                            .font_family(fonts::mono(cx))
-                            .text_color(rgb(colors.text))
-                            .text_size(px(12.))
-                            .line_height(px(18.)),
-                    )
-                })
-                .into_any_element(),
+            Bottom::Output => self.output_panel(cx).into_any_element(),
             Bottom::Problems => self.problems_panel(cx).into_any_element(),
         };
         self.panel_frame(layout, strip, body, cx)

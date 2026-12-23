@@ -1815,6 +1815,36 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     ("output.level", "Output: Set Log Level…", ""),
     ("output.lock", "Output: Toggle Auto Scrolling", ""),
+    (output::FOCUS, "Output: Focus on Output View", ""),
+    (output::EDITOR, "Output: Open Output in Editor", ""),
+    (output::WINDOW, "Output: Open Output in New Window", ""),
+    (output::SAVE, "Output: Save Output As…", ""),
+    (output::ADD, "Output: Add Compound Log…", ""),
+    (output::REMOVE, "Output: Remove Output…", ""),
+    (output::THIS_DEFAULT, "Output: Set Log Level As Default", ""),
+    (output::CLEAR, "Output: Clear Filter Text", ""),
+    (output::TOGGLES[0], "Output: Toggle Trace", ""),
+    (output::TOGGLES[1], "Output: Toggle Debug", ""),
+    (output::TOGGLES[2], "Output: Toggle Info", ""),
+    (output::TOGGLES[3], "Output: Toggle Warnings", ""),
+    (output::TOGGLES[4], "Output: Toggle Errors", ""),
+    (output::SHOW, "Developer: Show Logs…", ""),
+    (output::OPEN, "Developer: Open Log…", ""),
+    (output::EXPORT, "Developer: Export Logs…", ""),
+    (output::IMPORT, "Developer: Import Log…", ""),
+    (output::LEVEL, "Developer: Set Log Level…", ""),
+    (output::DEFAULT, "Developer: Set Default Log Level", ""),
+    (output::FOLDER, "Developer: Open Logs Folder", ""),
+    (
+        output::EXTENSIONS,
+        "Developer: Open Extension Logs Folder",
+        "",
+    ),
+    (
+        output::SESSION,
+        "Developer: Open Window Log File (Session)…",
+        "",
+    ),
     (tasks::MANAGE, "Tasks: Manage Automatic Tasks", ""),
     (tasks::CONFIGURE, "Tasks: Configure Task", ""),
     (
@@ -4505,7 +4535,7 @@ impl Workbench {
             status: Default::default(),
             language_status: view::language_status::LanguageStatus::load(),
             output: Default::default(),
-            channels: Default::default(),
+            channels: output::Channels::new(window, cx),
             toast: None,
             toast_task: None,
         };
@@ -4583,7 +4613,11 @@ impl Workbench {
     }
 
     fn log(&mut self, text: String) {
-        self.channels.dirty |= self.channels.selected.is_none();
+        self.log_as(output::INFO, text);
+    }
+
+    fn log_as(&mut self, level: usize, text: String) {
+        self.channels.say(level, &text);
         for line in text.lines() {
             if self.output.len() >= 1000 {
                 self.output.pop_front();
@@ -4594,7 +4628,12 @@ impl Workbench {
 
     fn message(&mut self, level: &str, text: impl Into<String>, cx: &mut Context<Self>) {
         let text = text.into();
-        self.log(text.clone());
+        let importance = match level {
+            "error" => output::ERROR,
+            "warn" => output::WARNING,
+            _ => output::INFO,
+        };
+        self.log_as(importance, text.clone());
         if level != "error" && self.zen_option("silentNotifications") {
             cx.notify();
             return;
@@ -5005,8 +5044,8 @@ impl Workbench {
             "output" => self.show_bottom(Bottom::Output, window, cx),
             "workbench.action.showOutputChannels"
             | "workbench.output.action.clearOutput"
-            | "output.level"
             | "output.lock" => self.output_command(cmd.0, window, cx),
+            id if output::handles(id) => self.output_command(id, window, cx),
             id if problems::handles(id) => self.problem_command(id, window, cx),
             "workbench.panel.comments" => self.show_bottom(Bottom::Comments, window, cx),
             "workbench.action.addFileComment" => {

@@ -1,13 +1,19 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { resolve } from 'node:path';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { launch, project } from './helpers.mjs';
 
-async function setup(t, logger = false) {
+async function setup(t, logger = false, levels) {
   const p = project(t);
+  p.env = { CODE_GPUI_LOGS_DIR: join(p.dir, 'logs') };
+  if (levels) {
+    mkdirSync(join(p.dir, 'state'));
+    writeFileSync(join(p.dir, 'state', 'log-levels.json'), JSON.stringify(levels));
+  }
   if (logger) {
     p.preload = './test/proxy-probe.mjs';
-    p.env = { CODE_GPUI_TEST_PROXY: 'MainThreadLogger' };
+    p.env.CODE_GPUI_TEST_PROXY = 'MainThreadLogger';
   }
   const h = await launch(t, p, resolve('test/output-fixture'));
   const invoke = (index, ...calls) => h.send({ type: 'command', id: 'test.output', args: [index, calls] });
@@ -18,7 +24,7 @@ async function setup(t, logger = false) {
   for (let i = 0; i < 3; i++) registered[i] = await event();
   assert.ok(registered.every(item => item.op === 'register' && item.extension === 'test.output'));
   const [build, tools, diagnostics] = ['Build', 'Tools', 'Diagnostics'].map(label => registered.find(item => item.label === label));
-  return { h, invoke, event, append, build, tools, diagnostics };
+  return { p, h, invoke, event, append, build, tools, diagnostics };
 }
 
 test('registered loggers retain offsets and history across visibility changes and duplicate registration', async t => {
@@ -87,6 +93,41 @@ test('log channels use their upstream id and honor per-channel log level changes
   assert.match((await append()).text, /\[trace\] visible/);
   invoke(2, ['dispose']);
   assert.deepEqual(await event(), { type:'outputChannel', op:'dispose', id });
+  await h.stop();
+});
+
+test('logs start with the levels of the profile and are written in the time of the computer', async t => {
+  const levels = { default: 'error', extensions: { 'Test.Output': 'debug', 'other.one': 'loud' } };
+  const { p, h, invoke, append, diagnostics } = await setup(t, false, levels);
+  assert.equal(diagnostics.level, 2);
+  invoke(2, ['trace', 'skip'], ['debug', 'kept']);
+  const { text } = await append();
+  const [, day, time] = text.match(/^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d\.\d{3}) \[debug\] kept\n$/);
+  assert.ok(Math.abs(new Date(day + 'T' + time) - Date.now()) < 60_000);
+  invoke('folder');
+  assert.equal(await h.message(), join(p.dir, 'logs', 'test.output'));
+  await h.stop();
+});
+
+test('a level for all logs leaves the ones alone that have their own', async t => {
+  const { h, invoke, event, append, diagnostics: { id, level } } = await setup(t, false, { default: 'warning' });
+  assert.equal(level, 4);
+  h.send({ type: 'outputLevel', level: 2 });
+  assert.deepEqual(await event(), { type: 'outputChannel', op: 'level', id, level: 2 });
+  invoke(2, ['level']);
+  assert.match((await append()).text, /\[info\] level 2\n$/);
+  h.send({ type: 'outputLevel', id, level: 1 });
+  assert.equal((await event()).level, 1);
+  h.send({ type: 'outputLevel', level: 9 });
+  h.send({ type: 'outputLevel', level: 5 });
+  invoke(2, ['level']);
+  assert.match((await append()).text, /\[info\] level 1\n$/);
+  // The level of all others is no own level.
+  h.send({ type: 'outputLevel', id, level: 5 });
+  assert.equal((await event()).level, 5);
+  h.send({ type: 'outputLevel', level: 3 });
+  assert.equal((await event()).level, 3);
+  assert.ok(!h.pendingTypes().includes('outputChannel'));
   await h.stop();
 });
 

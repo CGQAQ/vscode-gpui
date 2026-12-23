@@ -55,6 +55,7 @@ impl Workbench {
             id if notebook::handles(id) && arg.is_object() => {
                 return self.cell_call(id, arg, w, cx);
             }
+            id if self.log_command_with(id, arg, w, cx) => return true,
             id if editor_walk::handles(id) => {
                 self.walk_editors(id, arg, w, cx);
                 return true;

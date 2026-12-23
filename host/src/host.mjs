@@ -156,7 +156,7 @@ const docs = createDocuments({ comments: syntax, lookup, languageStatus, applyNo
   saveAsPrompt: target => ui.saveAsPrompt(target),
   openLink: (uri, beside, token) => openers.open(uri, undefined, { allowContributedOpeners: true, openToSide: beside }, token),
   workspace: init.workspace, ext, request, send, languages, activate, report, execute, snippetFiles, configuration });
-const ui = createUI({ ext, request, send, flushOutput, log, workspace: init.workspace, execute, dispatch,
+const ui = createUI({ ext, request, send, flushOutput, log, logLevel: init.logLevel, workspace: init.workspace, execute, dispatch,
   provided: id => trees.provided(id), extensions: init.extensions.allExtensions });
 const browserNetwork = createBrowserNetwork({ ext, ui, trusted: () => trust.service.$requestWorkspaceTrust() });
 const tunnels = createTunnels({ browserNetwork, ext, request, send, log, ui, configuration,
@@ -592,7 +592,9 @@ async function execute(id, args = [], current) {
       const uri = revive(value);
       return uri ? { scheme: uri.scheme, path: uri.path, fsPath: uri.fsPath } : value;
     };
-    const arg = Array.isArray(args[0]) ? args[0].map(plain) : plain(args[0]);
+    // A path to write to can be a field of the first argument.
+    const inside = value => revive(value?.outputPath) ? { ...value, outputPath: plain(value.outputPath) } : plain(value);
+    const arg = Array.isArray(args[0]) ? args[0].map(plain) : inside(args[0]);
     const { ok } = await request({ type: 'nativeCommand', id, arg });
     const uris = [args[0]].flat().map(revive).filter(Boolean);
     if (!ok && uris.length) throw new Error('Cannot run ' + id + ' for ' + uris.map(uri => uri.toString(true)).join(', '));

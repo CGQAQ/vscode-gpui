@@ -230,6 +230,7 @@ impl Contributions {
                     || wb.peek_key(&event.keystroke, window, cx)
                     || wb.extension_key(&event.keystroke, window, cx)
                     || wb.problem_key(&event.keystroke, window, cx)
+                    || wb.output_key(&event.keystroke, window, cx)
                     // Input's own arrow keys run before view key listeners.
                     || wb.search_editor_key(&event.keystroke, window, cx)
                     || wb.console_cycle_key(&event.keystroke, window, cx)

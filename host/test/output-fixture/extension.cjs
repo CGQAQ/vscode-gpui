@@ -7,6 +7,7 @@ exports.activate = context => {
   ];
   context.subscriptions.push(...channels, commands.registerCommand('test.output', (index, calls) => {
     if (index === 'logger') return runLogger(calls);
+    if (index === 'folder') return window.showInformationMessage(JSON.stringify(context.logUri.fsPath));
     for (const [method, ...args] of calls) {
       if (method === 'level') channels[index].info('level ' + channels[index].logLevel);
       else channels[index][method](...args);

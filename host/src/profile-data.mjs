@@ -87,7 +87,7 @@ const toggles = new Set([
   'diffEditor.hideUnchangedRegions.enabled', 'diffEditor.renderIndicators', 'diffEditor.renderMarginRevertIcon',
   'diffEditor.renderGutterMenu', 'diffEditor.experimental.showMoves', 'diffEditor.experimental.showEmptyDecorations',
   'workbench.localHistory.enabled',
-  'problems.visibility', 'problems.autoReveal', 'problems.showCurrentInStatus', 'outline.icons', 'outline.problems.enabled', 'outline.problems.colors', 'outline.problems.badges',
+  'problems.visibility', 'problems.autoReveal', 'problems.showCurrentInStatus', 'output.smartScroll.enabled', 'outline.icons', 'outline.problems.enabled', 'outline.problems.colors', 'outline.problems.badges',
   'outline.showFiles', 'outline.showModules', 'outline.showNamespaces', 'outline.showPackages',
   'outline.showClasses', 'outline.showMethods', 'outline.showProperties', 'outline.showFields',
   'outline.showConstructors', 'outline.showEnums', 'outline.showInterfaces', 'outline.showFunctions',

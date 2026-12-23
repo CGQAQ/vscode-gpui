@@ -193,6 +193,7 @@ pub(in crate::workbench) struct Keys {
     panel_maximized: bool,
     editors: bool,
     problems: &'static str,
+    output: Option<&'static str>,
     watching: bool,
     can_watch: bool,
     timeline_pair: bool,
@@ -285,6 +286,7 @@ impl Keys {
                 .chain(wb.part_context(window, cx))
                 .chain(wb.search_context(window, cx))
                 .chain(wb.problem_context(window, cx))
+                .chain(wb.output_context(window, cx))
                 .chain(wb.comparison_context())
                 .chain(wb.quick_diff_context())
                 .chain(wb.peek_context(window, cx))
@@ -316,6 +318,7 @@ impl Keys {
                 true => "table",
                 false => "tree",
             },
+            output: wb.output_level(),
             watching: wb.testing.watching,
             can_watch: wb.testing.can_watch,
             timeline_pair: wb.timeline.comparable(),
@@ -417,6 +420,7 @@ impl Keys {
             "panelMaximized" => self.panel_maximized,
             "mainEditorAreaVisible" => self.editors,
             "problemsViewMode" => return Some(self.problems),
+            "activeLogOutput.level" => return self.output,
             "testing.isContinuousModeOn" => self.watching,
             "testing.supportsContinuousRun" => self.can_watch,
             "timelineCanCompareSelection" => self.timeline_pair,
@@ -791,6 +795,8 @@ pub(in crate::workbench) fn alias(id: &str) -> Option<&'static str> {
         | "workbench.panel.markers.view"
         | "workbench.panel.markers.view.focus" => "workbench.action.problems.focus",
         "workbench.action.output.toggleOutput" => "output",
+        "workbench.panel.output" => output::FOCUS,
+        "workbench.output.action.toggleAutoScroll" => "output.lock",
         _ => return None,
     })
 }

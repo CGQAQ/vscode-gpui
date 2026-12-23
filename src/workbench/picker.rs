@@ -44,7 +44,7 @@ pub(super) enum Picker {
     TaskConfig(Box<tasks::Config>),
     FolderTasks(tasks::FolderMenu),
     OutputChannels(Vec<Option<String>>),
-    LogLevel(String),
+    Logs(output::Menu),
     Layout(arrangement::customize::Menu),
     Themes,
     IconThemes {
@@ -139,7 +139,7 @@ impl Picker {
             Self::FolderTasks(_) => "Folder-open tasks · Each command requires separate approval",
             Self::DebugConsoles(_) => "Select Debug Console",
             Self::OutputChannels(_) => "Show Output Channel",
-            Self::LogLevel(_) => "Set Log Level",
+            Self::Logs(menu) => menu.title(),
             Self::Layout(_) => "Select what to show, and where",
             Self::IconThemes {
                 kind: file_icons::Kind::Product,
@@ -303,7 +303,7 @@ impl Workbench {
                 self.clear_masked_input(window, cx);
                 if let Some(live) = input.options.live {
                     self.quick_event(live, "hide", Value::Null);
-                } else {
+                } else if !output::is_pick(request_id) {
                     self.reply(request_id, false, Value::Null);
                 }
             }
@@ -614,11 +614,9 @@ impl Workbench {
                     }
                 }
             }
-            Picker::LogLevel(id) => {
-                if let Some(ch) = self.channels.listed(id) {
-                    for (ix, level) in output::LEVELS.iter().enumerate() {
-                        add(ix, level, if ch.level == Some(ix) { "✓" } else { "" });
-                    }
+            Picker::Logs(menu) => {
+                for (ix, name, detail) in self.channels.menu_rows(menu) {
+                    add(ix, &name, &detail);
                 }
             }
             Picker::Themes => {
@@ -1018,12 +1016,9 @@ impl Workbench {
                     self.choose_output(entry.clone(), false, window, cx)
                 }
             }
-            Picker::LogLevel(id) => {
-                if let Some(level) = item
-                    && self.channels.listed(&id).is_some()
-                {
-                    self.send(json!({"type":"outputLevel","id":id,"level":level}));
-                    self.show_bottom(Bottom::Output, window, cx);
+            Picker::Logs(menu) => {
+                if let Some(row) = item {
+                    self.choose_log(menu, row, window, cx);
                 }
             }
             Picker::Themes => {
@@ -1095,7 +1090,9 @@ impl Workbench {
                     self.reply(request_id, true, json!(name));
                 } else if let Some(checked) = checked {
                     // An accepted empty list is different from dismissing the picker.
-                    self.reply(request_id, true, json!(checked));
+                    if !self.picked_logs(request_id, &checked, window, cx) {
+                        self.reply(request_id, true, json!(checked));
+                    }
                 } else if items.is_none() {
                     self.reply(request_id, true, json!(query.as_ref()));
                 } else {

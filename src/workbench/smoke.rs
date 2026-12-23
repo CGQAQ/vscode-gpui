@@ -493,6 +493,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = problem_views::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_OUTPUT_VIEWS_PROBE").is_some() {
+        let launch = output_views::launch(&root, &file);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_REPLACEMENT_PROBE").is_some() {
         let launch = replacement_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
@@ -1516,6 +1520,8 @@ mod multi_highlight_probe;
 mod notebook_cells_probe;
 #[path = "smoke/offline_rollback.rs"]
 mod offline_rollback;
+#[path = "smoke/output_views.rs"]
+mod output_views;
 #[path = "smoke/pairs.rs"]
 mod pairs_probe;
 #[path = "smoke/panel_icon.rs"]
@@ -2273,6 +2279,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_PROBLEM_VIEWS_PROBE").is_some() {
         problem_views::exercise(&view, cx, &root, draw, key, modified_click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_OUTPUT_VIEWS_PROBE").is_some() {
+        output_views::exercise(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_REPLACEMENT_PROBE").is_some() {

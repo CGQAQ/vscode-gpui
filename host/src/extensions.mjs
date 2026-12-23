@@ -222,6 +222,16 @@ function artwork(value, root) {
   return codicon(value) ?? (file && root >= 0 ? { root, path: value } : undefined);
 }
 
+// The levels that logs start with. The app writes this file.
+function logLevels(dataDir) {
+  let saved;
+  try { saved = read(join(dataDir, 'log-levels.json')); } catch { /* All logs have the usual level. */ }
+  const number = name => ['off', 'trace', 'debug', 'info', 'warning', 'error'].indexOf(name);
+  const base = number(saved?.default);
+  const own = Object.entries(saved?.extensions ?? {}).map(([id, name]) => [id, number(name)]);
+  return { base: base < 0 ? 3 : base, extensions: own.filter(([, level]) => level >= 0) };
+}
+
 export async function setup(workspace, roots, report) {
   const appLanguage = hostLanguage();
   const builtins = [];
@@ -352,6 +362,7 @@ export async function setup(workspace, roots, report) {
     'problems.visibility': true, 'problems.defaultViewMode': 'tree', 'problems.autoReveal': true,
     'problems.sortOrder': 'severity', 'problems.showCurrentInStatus': false,
   });
+  defaults['output.smartScroll.enabled'] = true;
   defaults['files.enableTrash'] = true;
   defaults['terminal.explorerKind'] = 'integrated';
   defaults['terminal.sourceControlRepositoriesKind'] = 'integrated';
@@ -648,6 +659,8 @@ export async function setup(workspace, roots, report) {
   const storage = join(dataDir, 'state', id);
   const global = join(dataDir, 'state', 'global');
   for (const path of [storage, global]) mkdirSync(path, { recursive: true, mode: 0o700 });
+  const levels = logLevels(dataDir);
+  const logs = process.env.CODE_GPUI_LOGS_DIR || join(dataDir, 'logs', id);
   const stateFile = (shared, extension) => join(shared ? global : storage, hash(extension) + '.json');
   Object.assign(defaults, networkDefaults);
   const settings = createSettings(layout, dataDir, defaults, resourceKeys, report);
@@ -693,7 +706,7 @@ export async function setup(workspace, roots, report) {
       environment: {
         appName: 'Code GPUI', appHost: 'desktop', appLanguage, appUriScheme: 'code-gpui',
         appRoot: URI.file(import.meta.dirname), isExtensionDevelopmentDebug: false,
-        isExtensionTelemetryLoggingOnly: true,
+        isExtensionTelemetryLoggingOnly: true, extensionLogLevel: levels.extensions,
         globalStorageHome: URI.file(join(dataDir, 'globalStorage')),
         workspaceStorageHome: URI.file(join(dataDir, 'workspaceStorage')),
       },
@@ -703,7 +716,7 @@ export async function setup(workspace, roots, report) {
         myExtensions: allExtensions.map(ext => ext.identifier),
       },
       telemetryInfo: { sessionId: randomUUID(), machineId: '', sqmId: '', devDeviceId: '', firstSessionDate: '' },
-      logLevel: 3, loggers: [], logsLocation: URI.file(join(dataDir, 'logs', id)),
+      logLevel: levels.base, loggers: [], logsLocation: URI.file(logs),
       autoStart: true, remote: { isRemote: false, connectionData: null },
       consoleForward: { includeStack: false, logNative: false }, uiKind: 1,
     },

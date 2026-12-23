@@ -148,6 +148,8 @@ struct Snapshot {
     problems: problems::Memory,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     repository_order: Option<source_control::repositories::Order>,
+    #[serde(default)]
+    output: output::Memory,
     sidebar: bool,
     primary_width: f32,
     #[serde(default)]
@@ -583,6 +585,7 @@ impl Workbench {
             changes: self.changes.memory(),
             problems: self.problem_memory(),
             repository_order: self.repositories.order,
+            output: self.output_memory(),
             sidebar: self.zen.before.map_or(self.sidebar_visible, |s| s.sidebar),
             primary_width: self.sidebar_width,
             centered: centered::Mode {
@@ -687,6 +690,7 @@ impl Workbench {
         self.repositories.order = state.repository_order;
         self.fill_message(w, cx);
         self.recall_problems(state.problems, w, cx);
+        self.recall_output(state.output, w, cx);
         self.sidebar_visible = state.sidebar;
         self.centered = state.centered;
         self.frame.restore_zoom(state.zoom);
@@ -1744,6 +1748,7 @@ mod tests {
             changes: Default::default(),
             problems: Default::default(),
             repository_order: None,
+            output: Default::default(),
             sidebar: true,
             primary_width: 280.,
             centered: Default::default(),

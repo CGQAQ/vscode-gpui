@@ -1075,7 +1075,9 @@ The terminal follows theme changes without restarting the shell. Themes can set 
 
 ## Output channels
 
-Press **⇧⌘U** to toggle Output. Use the channel name in the panel header or run **Output: Show Output Channels…** to switch between Code GPUI messages and extension output. Each channel has separate scrollback. Copy text from the read-only editor, clear the current channel or lock scrolling while inspecting an earlier line. Click the log level next to a log channel’s name to change the events it receives.
+Press **⇧⌘U** on macOS or **Ctrl+Shift+U** on Windows to toggle Output. Use the channel name in the panel header or run **Output: Show Output Channels…** to switch between Code GPUI messages and extension output.
+
+The [guide to Output](docs/output.md) explains how to filter a channel by words and levels, show several logs as one, open and save log files, and choose how much a log tells.
 
 ## Extension status items
 

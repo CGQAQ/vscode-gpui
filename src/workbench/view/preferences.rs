@@ -446,6 +446,12 @@ const SETTINGS: &[Setting] = &[
         help: "Show the problem at the cursor in the status bar.",
         values: &["true", "false"],
     },
+    Setting {
+        key: "output.smartScroll.enabled",
+        title: "Output · Smart Scroll: Enabled",
+        help: "Stop scrolling when you click a line above the last one, and go on when you click the last one.",
+        values: &["true", "false"],
+    },
     outline_kind!("outline.showFiles", "Files"),
     outline_kind!("outline.showModules", "Modules"),
     outline_kind!("outline.showNamespaces", "Namespaces"),

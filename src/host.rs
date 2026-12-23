@@ -2056,6 +2056,7 @@ impl Host {
         builtins: BuiltinLanguages,
         focused: bool,
         active: bool,
+        logs: Option<&Path>,
     ) -> Result<(Self, async_channel::Receiver<Event>)> {
         let exe = env::current_exe()?;
         let dir = exe.parent().unwrap();
@@ -2157,6 +2158,10 @@ impl Host {
                 command.env("CODE_GPUI_WORKSPACE_FILE", file);
             }
         }
+        match logs {
+            Some(folder) => command.env("CODE_GPUI_LOGS_DIR", folder),
+            None => command.env_remove("CODE_GPUI_LOGS_DIR"),
+        };
         // The UI smoke test changes the preferred theme. Keep its settings
         // inside the disposable project unless the runner supplies a test store.
         #[cfg(feature = "smoke")]

@@ -8,9 +8,18 @@ export const outputCommands = new Map([
   ['workbench.output.action.clearOutput', 'clearActive'],
 ]);
 
+// The time as VS Code writes it into its logs.
+function now() {
+  const date = new Date();
+  const two = value => String(value).padStart(2, '0');
+  return date.getFullYear() + '-' + two(date.getMonth() + 1) + '-' + two(date.getDate()) + ' '
+    + [date.getHours(), date.getMinutes(), date.getSeconds()].map(two).join(':') + '.' + String(date.getMilliseconds()).padStart(3, '0');
+}
+
 // Regular output channels register through MainThreadOutputService. Log
 // channels register only through the logger and already have an upstream id.
-export function createOutput({ ext, send, flushOutput, log }) {
+// Loggers without a level of their own have the one of `base`.
+export function createOutput({ ext, send, flushOutput, log, base = LogLevel.Info }) {
   const byResource = new Map();
   const byId = new Map();
   let next = 0;
@@ -24,6 +33,11 @@ export function createOutput({ ext, send, flushOutput, log }) {
     byResource.delete(key(channel.resource));
     byId.delete(id);
     notify('dispose', { id });
+  }
+
+  function setLevel(channel, level) {
+    channel.level = level;
+    notify('level', { id: channel.id, level });
   }
 
   function visibility(channel, visible) {
@@ -43,8 +57,9 @@ export function createOutput({ ext, send, flushOutput, log }) {
     if (!id) {
       do { id = 'output:' + ++next; } while (byId.has(id));
     }
-    const level = logger && (logger.logLevel === 'always' ? LogLevel.Trace : logger.logLevel ?? LogLevel.Info);
-    const item = { id, resource, logger: !!logger, hidden: !!logger?.hidden, level, offset: 0 };
+    const level = logger && (logger.logLevel === 'always' ? LogLevel.Trace : logger.logLevel ?? base);
+    const own = logger?.logLevel !== undefined;
+    const item = { id, resource, logger: !!logger, hidden: !!logger?.hidden, level, own, offset: 0 };
     byResource.set(key(resource), item);
     byId.set(id, item);
     notify('register', { id, label, extension, language, level, hidden: item.hidden || undefined });
@@ -61,13 +76,21 @@ export function createOutput({ ext, send, flushOutput, log }) {
         const channel = byId.get(id);
         return ext.ExtHostOutputService.$setVisibleChannel(channel && !channel.hidden ? id : null);
       },
+      // Without a channel this is about all loggers that have no own level.
       async outputLevel({ id, level }) {
+        if (!Number.isInteger(level) || level < LogLevel.Off || level > LogLevel.Error) return;
+        if (id === undefined) {
+          base = level;
+          await ext.ExtHostLogLevelServiceShape.$setLogLevel(level);
+          for (const channel of byId.values()) if (channel.logger && !channel.own) setLevel(channel, level);
+          return;
+        }
         const channel = byId.get(id);
-        if (!channel?.logger || channel.hidden || !Number.isInteger(level) || level < LogLevel.Off || level > LogLevel.Error) return;
+        if (!channel?.logger || channel.hidden) return;
         await ext.ExtHostLogLevelServiceShape.$setLogLevel(level, channel.resource);
         if (byId.get(id) === channel) {
-          channel.level = level;
-          notify('level', { id, level });
+          channel.own = level !== base;
+          setLevel(channel, level);
         }
       },
     },
@@ -117,7 +140,7 @@ export function createOutput({ ext, send, flushOutput, log }) {
             const offset = channel.offset;
             channel.offset += Buffer.byteLength(text);
             const value = channel.logger
-              ? new Date().toISOString() + ' [' + LogLevel[level].toLowerCase() + '] ' + text + '\n'
+              ? now() + ' [' + LogLevel[level].toLowerCase() + '] ' + text + '\n'
               : text;
             if (value) send({ type: 'channelAppend', id: channel.id, offset, text: value });
           }

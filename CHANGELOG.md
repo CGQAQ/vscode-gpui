@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.397.0
+
+Output has a filter. Type words to find, separate them with commas, and put `!` before words that you do not want to see. In a log you can also hide messages by level. A window remembers its filter.
+
+**Output: Add Compound Log…** shows several logs as one, in the order of time. **Developer: Import Log…** does the same with log files from elsewhere, and **Output: Remove Output…** takes such a channel away again.
+
+Logs are files now. Open one in an editor, where new messages keep appearing, or in a window of its own. Save a channel, export several logs as one file, or open the folder with the logs. The logs of the last 10 starts stay.
+
+The messages of the app are a log too, with times and levels. **Developer: Set Log Level…** sets the level of one log or of all, and **Set As Default** keeps it for the next start.
+
+Output stops scrolling when you click a line above the last one and goes on when you click the last line. Turn this off with `output.smartScroll.enabled`.
+
+There is a new [guide to Output](docs/output.md).
+
 ## 0.396.0
 
 When a file can't be shown as text, its tab now says why and offers what helps. Before, you got a message and no tab.

@@ -438,6 +438,8 @@ export const probes = [
     'Verified notebook toolbar status clicks, overflow, active cell enablement and command context.'],
   ['extensions', 'OUTPUT', 'smoke.rs',
     'Verified isolated output channels, focus, read-only selection, replacement, clear, hide, disposal and log levels.'],
+  ['extensions', 'OUTPUT_VIEWS', 'smoke/output_views.rs',
+    'Verified log files, filters by word and level, levels and their defaults, compound logs, smart scrolling, export, import and the logs of this start.'],
   ['extensions', 'PACK', 'smoke.rs',
     'Verified a reviewed pack, member registration, skipped nested pack and local Extension Info.'],
   ['extensions', 'PANEL_ICON', 'smoke/panel_icon.rs',
