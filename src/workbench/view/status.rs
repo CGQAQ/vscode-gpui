@@ -149,6 +149,20 @@ impl Workbench {
                         .into_any_element(),
                 ));
             }
+            if self.typing.overtype {
+                right.push((
+                    100.45,
+                    div()
+                        .id("editor-input-mode")
+                        .child("OVR")
+                        .cursor_pointer()
+                        .tooltip(|w, cx| Tooltip::new("Enable Insert Mode").build(w, cx))
+                        .on_click(
+                            cx.listener(|app, _, w, cx| app.command(&Cmd(typing::OVERTYPE), w, cx)),
+                        )
+                        .into_any_element(),
+                ));
+            }
             right.push((
                 100.4,
                 div()

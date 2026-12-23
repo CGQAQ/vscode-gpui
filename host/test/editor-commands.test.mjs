@@ -60,6 +60,24 @@ test('an editor command follows text typed while its request was on the way', as
   await h.stop();
 });
 
+test('a burst of commands reaches the editor in order, each for the current text', async t => {
+  const { h, doc, run } = await setup(t);
+  h.send(doc);
+  const list = [...'abcdef'].map(text => ['type', { text }]);
+  list.splice(3, 0, ['cursorMove', { to: 'left' }], ['editor.action.selectToBracket', {}]);
+  for (const args of list) run(...args);
+  let version = doc.version;
+  for (const [command] of list) {
+    const event = await h.next('editorCommand');
+    // Nothing else may be on its way while this one changes the text.
+    assert.ok(!h.pendingTypes().includes('editorCommand'));
+    assert.deepEqual([event.command, event.version], [command, version]);
+    h.send({ ...doc, version: ++version, text: doc.text + version });
+    h.result(event);
+  }
+  await h.stop();
+});
+
 test('workbench commands and editors without a document take the native route', async t => {
   const { h, run } = await setup(t);
   const filter = { query: 'needle', isRegex: true, filesToInclude: 'src/**' };

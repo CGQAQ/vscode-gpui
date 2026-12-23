@@ -39,16 +39,16 @@ struct Mark {
     tab: bool,
 }
 
-struct Layout {
-    clip: Bounds<Pixels>,
+pub(super) struct Layout {
+    pub(super) clip: Bounds<Pixels>,
     origin: Pixels,
-    cell: Pixels,
+    pub(super) cell: Pixels,
     column: Pixels,
-    height: Pixels,
+    pub(super) height: Pixels,
 }
 
 impl Layout {
-    fn new(editor: &EditorState, font: f32, window: &Window, cx: &App) -> Option<Self> {
+    pub(super) fn new(editor: &EditorState, font: f32, window: &Window, cx: &App) -> Option<Self> {
         let viewport = editor.input_bounds();
         let offset = editor.text_origin_offset()?;
         if offset >= viewport.size.width {

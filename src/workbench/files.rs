@@ -389,6 +389,7 @@ impl Workbench {
         }
         let text = saved.text.clone();
         let line_numbers = self.settings.line_numbers(path.as_deref(), lang);
+        let cursor_style = self.settings.cursor_style(path.as_deref(), lang);
         let indent_defaults = self.settings.indentation(path.as_deref(), lang);
         let indent = indent_defaults.resolve(&text);
         let editor = cx.new(|cx| {
@@ -532,6 +533,8 @@ impl Workbench {
             indent_defaults,
             line_numbers,
             default_line_numbers: line_numbers,
+            cursor_style,
+            default_cursor_style: cursor_style,
             output_encoding: None,
             crlf: saved.crlf,
             eol_history: Default::default(),

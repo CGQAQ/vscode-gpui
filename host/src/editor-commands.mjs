@@ -36,19 +36,41 @@ export function editorArguments(id, args) {
   return value;
 }
 
-/** Run a command on the native editor that currently shows the document. */
-export async function editorCommand(id, args, { active, request }) {
-  const value = editorArguments(id, args);
-  // The user may type while an extension's request is on its way. Native
-  // sends the newer text first, so one more attempt sees the current version.
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const doc = active();
-    if (!doc?.path && !doc?.uri) return request({ type: 'nativeCommand', id, arg: value });
-    const { version } = doc;
-    const { ok } = await request({
-      type: 'editorCommand', command: id, args: value, path: doc.path, tabId: doc.tabId,
-      uri: doc.uri?.toString(), model: doc.model, version,
+/** Fields that tell native which text a command was meant for. */
+export const editorTarget = doc => ({
+  path: doc.path, tabId: doc.tabId, uri: doc.uri?.toString(), model: doc.model, version: doc.version,
+});
+
+/**
+ * Commands on the native editor run one after another, as in Code OSS. A key
+ * sent before the last one has been typed would otherwise name an old version.
+ */
+export function createEditorCommands({ active, request }) {
+  let last = Promise.resolve();
+  function run(message) {
+    const turn = last.then(async () => {
+      // The user may type while an extension's request is on its way. Native
+      // sends the newer text first, so another attempt sees the current version.
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const doc = active();
+        const version = doc?.version;
+        const event = message(doc?.path || doc?.uri ? doc : undefined);
+        if (!event) return;
+        const { ok } = await request(event);
+        if (ok || !version || (active() === doc && doc.version === version)) return;
+      }
     });
-    if (ok || (active() === doc && doc.version === version)) return;
+    last = turn.catch(() => {});
+    return turn;
   }
+  return {
+    run,
+    /** Run a command on the native editor that currently shows the document. */
+    async command(id, args) {
+      const value = editorArguments(id, args);
+      return run(doc => doc
+        ? { type: 'editorCommand', command: id, args: value, ...editorTarget(doc) }
+        : { type: 'nativeCommand', id, arg: value });
+    },
+  };
 }

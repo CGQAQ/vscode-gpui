@@ -9,6 +9,14 @@ struct Setting {
 }
 
 // The first entry is the built-in default.
+const CURSORS: &[&str] = &[
+    "line",
+    "line-thin",
+    "block",
+    "block-outline",
+    "underline",
+    "underline-thin",
+];
 const SETTINGS: &[Setting] = &[
     Setting {
         key: "files.autoSave",
@@ -230,6 +238,43 @@ const SETTINGS: &[Setting] = &[
         key: "editor.useTabStops",
         title: "Editor · Use Tab Stops",
         help: "Remove a whole indentation step with Backspace in front of a line’s text.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "editor.cursorStyle",
+        title: "Editor · Cursor Style",
+        help: "The shape of the cursor. An extension can choose another one.",
+        values: CURSORS,
+    },
+    Setting {
+        key: "editor.cursorWidth",
+        title: "Editor · Cursor Width",
+        help: "The width of a line cursor in pixels. 0 is the usual width.",
+        values: &["0", "2", "3", "4"],
+    },
+    Setting {
+        key: "editor.cursorBlinking",
+        title: "Editor · Cursor Blinking",
+        help: "Choose solid for a cursor that does not blink.",
+        values: &["blink", "solid"],
+    },
+    Setting {
+        key: "editor.overtypeCursorStyle",
+        title: "Editor · Overtype Cursor Style",
+        help: "The shape of the cursor while new text replaces old text.",
+        values: &[
+            "block",
+            "block-outline",
+            "underline",
+            "underline-thin",
+            "line",
+            "line-thin",
+        ],
+    },
+    Setting {
+        key: "editor.overtypeOnPaste",
+        title: "Editor · Overtype On Paste",
+        help: "Replace existing text when you paste in overtype mode.",
         values: &["true", "false"],
     },
     Setting {

@@ -2,7 +2,7 @@
 //! selections. Byte offsets throughout; the first selection is the active one.
 use super::Ranges;
 use std::{ops::Range, sync::LazyLock};
-use unicode_segmentation::GraphemeCursor;
+use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
 #[derive(Debug, Default, PartialEq)]
 pub(in crate::workbench) struct Change {
@@ -156,6 +156,27 @@ pub(super) fn insert(spans: Vec<(Range<usize>, String)>, after: bool) -> Change 
     Change { edits, ranges }
 }
 
+/// Let new text replace what follows it on the line, one character for each
+/// new one. A selection counts as the first of them.
+pub(in crate::workbench) fn overtype(text: &str, spans: &mut [(Range<usize>, String)]) {
+    let mut starts = spans.iter().map(|(r, _)| r.start).collect::<Vec<_>>();
+    starts.sort_unstable();
+    for (range, typed) in spans {
+        let count = typed.graphemes(true).count();
+        let count = count.saturating_sub(usize::from(range.start < range.end));
+        let rest = &text[range.end..line(text, range.end).end];
+        let rest = rest.strip_suffix('\r').unwrap_or(rest);
+        let end = rest
+            .grapheme_indices(true)
+            .nth(count)
+            .map_or(rest.len(), |(at, _)| at);
+        // The next cursor on the line keeps its own place.
+        let next = starts.iter().find(|&&at| at > range.start);
+        let limit = next.map_or(text.len(), |&at| at.max(range.end));
+        range.end = (range.end + end).min(limit);
+    }
+}
+
 /// Insert text at every cursor. Text copied from as many places goes back one
 /// piece per cursor, and a copied whole line goes above the caret's line.
 pub(super) fn paste(
@@ -164,6 +185,7 @@ pub(super) fn paste(
     paste: &str,
     each: &[String],
     whole_line: bool,
+    over: bool,
 ) -> Change {
     let whole_line = whole_line && paste.find('\n') == Some(paste.len().wrapping_sub(1));
     let mut order = (0..ranges.len()).collect::<Vec<_>>();
@@ -193,6 +215,9 @@ pub(super) fn paste(
         } else {
             (range.clone(), paste.to_owned())
         };
+    }
+    if over && !whole_line {
+        overtype(text, &mut spans);
     }
     let mut change = insert(spans, true);
     for ((range, _), inside) in change.ranges.iter_mut().zip(inside) {
@@ -407,6 +432,36 @@ fn step_value(text: &str, ranges: &Ranges, up: bool) -> Change {
 mod tests {
     use super::*;
 
+    #[test]
+    fn overtyping_covers_one_character_for_each_new_one() {
+        let over = |text: &str, ranges: &[(usize, usize)], typed: &str| {
+            let mut spans = ranges
+                .iter()
+                .map(|&(start, end)| (start..end, typed.to_owned()))
+                .collect::<Vec<_>>();
+            overtype(text, &mut spans);
+            spans
+                .into_iter()
+                .map(|(range, _)| (range.start, range.end))
+                .collect::<Vec<_>>()
+        };
+        let text = "one\ntwo\r\n👨‍👩‍👧x";
+        assert_eq!(over(text, &[(0, 0)], "a"), [(0, 1)]);
+        assert_eq!(over(text, &[(1, 1)], "日本"), [(1, 3)]);
+        // The end of the line stays, with either ending.
+        assert_eq!(over(text, &[(2, 2)], "abc"), [(2, 3)]);
+        assert_eq!(over(text, &[(3, 3)], "a"), [(3, 3)]);
+        assert_eq!(over(text, &[(6, 6)], "a\nb"), [(6, 7)]);
+        // A selection counts as one character.
+        assert_eq!(over(text, &[(0, 2)], "a"), [(0, 2)]);
+        assert_eq!(over(text, &[(0, 2)], "ab"), [(0, 3)]);
+        assert_eq!(over(text, &[(1, 5)], "abc"), [(1, 7)]);
+        // An emoji is one character, and cursors do not cover each other.
+        assert_eq!(over(text, &[(9, 9)], "a"), [(9, text.len() - 1)]);
+        assert_eq!(over(text, &[(1, 1), (0, 0)], "ab"), [(1, 3), (0, 1)]);
+        assert_eq!(over(text, &[(0, 0)], ""), [(0, 0)]);
+    }
+
     // `|` is a caret; `[` and `]` surround a selection. The first is active.
     fn parse(marked: &str) -> (String, Ranges) {
         let (mut text, mut ranges, mut open) = (String::new(), Ranges::new(), None);
@@ -530,7 +585,7 @@ mod tests {
         let run = |marked: &str, new: &str, each: &[&str], line| {
             let (text, ranges) = parse(marked);
             let each = each.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-            let change = paste(&text, &ranges, new, &each, line);
+            let change = paste(&text, &ranges, new, &each, line, false);
             show(&write(&text, &change), &change.ranges)
         };
         assert_eq!(run("a|b", "x\ny", &[], false), "ax\ny|b");

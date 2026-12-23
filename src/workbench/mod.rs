@@ -98,6 +98,7 @@ mod tasks;
 mod terminals;
 mod timeline;
 mod trust;
+mod typing;
 mod typography;
 mod view;
 mod view_locations;
@@ -1112,6 +1113,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("editor.action.fontZoomIn", "Increase Editor Font Size", ""),
     ("editor.action.fontZoomOut", "Decrease Editor Font Size", ""),
     ("editor.action.fontZoomReset", "Reset Editor Font Size", ""),
+    (typing::OVERTYPE, "View: Toggle Overtype/Insert Mode", ""),
     ("back", "Go Back", "ctrl--"),
     ("forward", "Go Forward", "ctrl-shift--"),
     (
@@ -1905,6 +1907,8 @@ pub struct Workbench {
     language_rules: auto_indent::Languages,
     // The editor and caret of a line break whose change is still to come.
     line_break: Option<(gpui::EntityId, usize)>,
+    typing: typing::Typing,
+    cursor_blink: view::cursor_layer::Blink,
     // Set while the workbench itself sends a key to an editor.
     sends_key: std::rc::Rc<std::cell::Cell<bool>>,
     problems: Vec<host::Problem>,
@@ -2081,6 +2085,8 @@ impl Workbench {
             comment_syntax: Default::default(),
             bracket_pairs: Default::default(),
             language_rules: Default::default(),
+            typing: Default::default(),
+            cursor_blink: Default::default(),
             line_break: None,
             sends_key: Default::default(),
             problems: vec![],
@@ -2597,6 +2603,7 @@ impl Workbench {
             "editor.action.fontZoomIn"
             | "editor.action.fontZoomOut"
             | "editor.action.fontZoomReset" => self.zoom_editor(cmd.0, cx),
+            typing::OVERTYPE => self.toggle_overtype(cx),
             id if id == "editor.action.toggleRenderWhitespace"
                 || id.starts_with("editor.action.renderWhitespace.") =>
             {

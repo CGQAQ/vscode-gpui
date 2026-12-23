@@ -287,6 +287,43 @@ test('native line-number modes round-trip through editor options without resetti
   await h.stop();
 });
 
+test('native cursor styles round-trip through editor options', async t => {
+  const p = project(t);
+  const h = await run(t, p, context => {
+    const events = [];
+    const styles = v.TextEditorCursorStyle;
+    context.subscriptions.push(
+      v.window.onDidChangeTextEditorOptions(event => events.push(styles[event.options.cursorStyle])),
+      v.commands.registerCommand('test.cursor', name => {
+        const editor = v.window.activeTextEditor;
+        if (name) editor.options = { cursorStyle: styles[name] };
+        return v.window.showInformationMessage(JSON.stringify([styles[editor.options.cursorStyle], events.splice(0)]));
+      }),
+    );
+    return v.window.showInformationMessage('"ready"');
+  });
+  assert.equal(await h.message(), 'ready');
+  const ask = async (...args) => {
+    h.send({ type: 'command', id: 'test.cursor', args });
+    return h.message();
+  };
+  const { path } = p;
+  const doc = { type: 'document', path, version: 1, active: true, text: 'a', languageId: 'plaintext', dirty: false };
+  const options = { type: 'editorOptions', path, version: 1 };
+  h.send({ ...doc, cursorStyle: 5 });
+  assert.deepEqual(await ask(), ['BlockOutline', []]);
+  h.send({ ...options, cursorStyle: 6 });
+  h.send({ ...options, cursorStyle: 9 });
+  assert.deepEqual(await ask(), ['UnderlineThin', ['UnderlineThin']]);
+  assert.deepEqual(await ask('Block'), ['Block', []]);
+  assert.deepEqual(await h.next('editorOptions'), { ...options, options: { cursorStyle: 2 } });
+  // A later snapshot keeps the style that native confirmed.
+  h.send({ ...options, cursorStyle: 2 });
+  h.send({ ...doc, version: 2, text: 'ab' });
+  assert.deepEqual(await ask(), ['Block', ['Block']]);
+  await h.stop();
+});
+
 test('per-file indentation stays in sync with VS Code, formatter options and native commands', async t => {
   const p = project(t);
   const h = await launch(t, p, resolve('test/editor-options-fixture'));

@@ -1,7 +1,7 @@
 //! Built-in text editor commands from Code OSS that work on the active editor.
 //! Shortcuts, the command palette and extensions share this one entry point,
 //! and extensions may read the result as soon as the command returns.
-mod edits;
+pub(super) mod edits;
 mod scroll;
 mod words;
 
@@ -30,6 +30,7 @@ const KEYS: &[(&str, &str, &str)] = &[
     ("deleteWordPartRight", "ctrl-alt-delete", ""),
     ("lineBreakInsert", "ctrl-o", ""),
     ("editor.action.transposeLetters", "ctrl-t", ""),
+    (typing::OVERTYPE, "cmd-alt-o", "insert"),
     ("scrollLineUp", "ctrl-pageup", "ctrl-up"),
     ("scrollLineDown", "ctrl-pagedown", "ctrl-down"),
     ("scrollPageUp", "cmd-pageup", "alt-pageup"),
@@ -315,6 +316,9 @@ impl Workbench {
             _ => return false,
         };
         let state = editor.read(cx);
+        if !from_host && !state.is_composing() && self.extension_command(&editor, id, args) {
+            return true;
+        }
         if state.is_composing()
             || state.value() != text
             || action.edits() && !(writable && state.is_editable())
@@ -388,9 +392,11 @@ impl Workbench {
                         continue;
                     }
                     let old = document::Before::editor(editor.read(cx));
-                    editor.update(cx, |state, cx| {
-                        state.replace_text_in_range(None, part, w, cx);
-                    });
+                    if !self.overtype(&editor, part, w, cx) {
+                        editor.update(cx, |state, cx| {
+                            state.replace_text_in_range(None, part, w, cx);
+                        });
+                    }
                     let mut chars = part.chars();
                     if let (Some(typed), None) = (chars.next(), chars.next()) {
                         let new = editor.read(cx).value();
@@ -451,6 +457,7 @@ impl Workbench {
                     &paste.replace("\r\n", "\n"),
                     &each,
                     whole_line,
+                    self.overtypes_paste(&editor, cx),
                 )
             }
             Action::Compose {
@@ -737,7 +744,8 @@ mod tests {
             gpui::OperatingSystem::Linux,
         ] {
             for (id, _) in keys(os) {
-                assert!(handles(id) && source.contains(&format!("'{id}'")), "{id}");
+                let here = handles(id) && source.contains(&format!("'{id}'"));
+                assert!(here || id == typing::OVERTYPE, "{id}");
             }
         }
     }

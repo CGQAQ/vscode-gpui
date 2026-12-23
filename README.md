@@ -721,6 +721,12 @@ Select some text and type a bracket or quote to surround it. To indent existing 
 
 Search Settings for **Auto Indent**, **Auto Closing** or **Auto Surround** to change this. Set `editor.autoIndent` to `keep` to copy the line above, or to `none` to start every line at the margin.
 
+## Type over existing text
+
+Press **Insert** on Windows and Linux or **⌘⌥O** on macOS to switch to overtype mode. Each character you type then replaces the next one, up to the end of the line. The status bar shows **OVR**. Click it or press the key again to go back. Pasting replaces text too, unless you set `editor.overtypeOnPaste` to `false`. **Enter** and new pairs such as `()` still insert.
+
+The cursor becomes a block in overtype mode. Search Settings for **Cursor** to choose another shape, a wider line or a cursor that does not blink. A [separate window](#move-a-file-into-another-window) keeps the usual cursor and always inserts.
+
 ## Navigate with the minimap
 
 Text editors show a minimap on the right. Click to center a section, drag the shaded viewport or scroll over the strip. Each split scrolls independently. Run **View: Toggle Minimap** or press **⌘K Shift+M** on macOS or **Ctrl+K Shift+M** on Windows.

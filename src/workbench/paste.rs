@@ -1,7 +1,7 @@
 //! Automatic paste is an editor gesture, separate from clipboard access via
 //! extension commands. Permission lives only for this extension host session.
 use super::*;
-use gpui::ClipboardItem;
+use gpui::{App, ClipboardItem};
 use ring::rand::{SecureRandom, SystemRandom};
 
 pub(super) fn copy_id(item: &ClipboardItem) -> Option<&str> {
@@ -185,6 +185,19 @@ impl Workbench {
         }
     }
 
+    pub(super) fn clipboard_text(&self, cx: &App) -> Option<String> {
+        self.clipboard_item(cx)?.text()
+    }
+
+    // Desktop checks must not touch what the user copied.
+    fn clipboard_item(&self, cx: &App) -> Option<ClipboardItem> {
+        #[cfg(feature = "smoke")]
+        if services::smoke_test() {
+            return self.extension_paste.clipboard.clone();
+        }
+        cx.read_from_clipboard()
+    }
+
     pub(super) fn automatic_paste(
         &self,
         target: gpui::EntityId,
@@ -200,19 +213,9 @@ impl Workbench {
         };
         let ((anchor, active_position), secondary) =
             crate::document::selections(doc.editor.read(cx));
-        let item = if services::smoke_test() {
-            #[cfg(feature = "smoke")]
-            {
-                paste.clipboard.clone()
-            }
-            #[cfg(not(feature = "smoke"))]
-            {
-                None
-            }
-        } else {
-            cx.read_from_clipboard()
+        let Some(item) = self.clipboard_item(cx) else {
+            return false;
         };
-        let Some(item) = item else { return false };
         let id = copy_id(&item);
         if id.is_none() && !paste.support.plain {
             return false;

@@ -27,6 +27,8 @@ const BRACKETS: &str = "editor.autoClosingBrackets";
 const QUOTES: &str = "editor.autoClosingQuotes";
 const COMMENTS: &str = "editor.autoClosingComments";
 const DEFINED: &str = "languageDefined";
+/// What may follow a new pair when a language does not say.
+const CLOSE_BEFORE: &str = ";:.,=}])>";
 
 #[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
 enum Strategy {
@@ -233,14 +235,14 @@ fn lines_of(model: &Model, range: &Range<usize>) -> Range<usize> {
 }
 
 /// The document an editor shows, as far as typing depends on it.
-struct Target {
-    path: Option<PathBuf>,
-    language: String,
+pub(super) struct Target {
+    pub(super) path: Option<PathBuf>,
+    pub(super) language: String,
     indent: Indent,
 }
 
 impl Workbench {
-    fn typing_target(&self, editor: &Entity<EditorState>) -> Option<Target> {
+    pub(super) fn typing_target(&self, editor: &Entity<EditorState>) -> Option<Target> {
         let doc = |doc: &Document| Target {
             path: doc.path.clone(),
             language: doc.language().to_owned(),
@@ -638,6 +640,45 @@ impl Workbench {
             .or_else(|| line_commands::comment_syntax(language))
     }
 
+    /// Whether the editor adds the other half of a pair at every caret.
+    pub(super) fn closes_pair(
+        &self,
+        target: &Target,
+        text: &str,
+        ranges: &Ranges,
+        typed: &str,
+    ) -> bool {
+        let (_, pairs, before) = self.language_rules.pairs(&target.language);
+        let comment = self
+            .comments_of(&target.language)
+            .and_then(|c| c.block.as_ref())
+            .map(|[open, _]| open.as_str());
+        let allowed = before.as_deref().unwrap_or(CLOSE_BEFORE);
+        pairs.iter().any(|pair| {
+            let Some(head) = pair.open.strip_suffix(typed).filter(|_| !typed.is_empty()) else {
+                return false;
+            };
+            let mode = self
+                .settings
+                .at(
+                    target.path.as_deref(),
+                    pair_setting(pair, comment),
+                    &target.language,
+                )
+                .as_str()
+                .unwrap_or(DEFINED);
+            mode != "never"
+                && ranges.iter().all(|(range, _)| {
+                    text[..range.start].ends_with(head)
+                        && text[range.end..].chars().next().is_none_or(|next| {
+                            next.is_whitespace()
+                                || mode == "always"
+                                || mode != "beforeWhitespace" && allowed.contains(next)
+                        })
+                })
+        })
+    }
+
     /// Give the editor each language's pairs, as the settings allow them.
     pub(super) fn refresh_closing_pairs(&self, cx: &mut App) {
         let mut languages = self
@@ -837,6 +878,16 @@ fn replaced(old: &str, ranges: &Ranges, typed: char, new: &str, carets: &Ranges)
     })
 }
 
+fn pair_setting(pair: &host::ClosingPair, comment: Option<&str>) -> &'static str {
+    if pair.open.ends_with(is_quote) {
+        QUOTES
+    } else if comment.is_some_and(|open| pair.open.contains(open)) {
+        COMMENTS
+    } else {
+        BRACKETS
+    }
+}
+
 fn closing_pairs(
     languages: &Languages,
     language: &str,
@@ -855,13 +906,7 @@ fn closing_pairs(
         }) {
             continue;
         }
-        let mode = setting(if pair.open.ends_with(is_quote) {
-            QUOTES
-        } else if comment.is_some_and(|open| pair.open.contains(open)) {
-            COMMENTS
-        } else {
-            BRACKETS
-        });
+        let mode = setting(pair_setting(pair, comment));
         let rank = match mode.as_str() {
             "never" => continue,
             "beforeWhitespace" => 0,
@@ -891,7 +936,7 @@ fn closing_pairs(
     match strictest {
         Some(0) => config.auto_close_before(""),
         Some(2) => config.auto_close_before((' '..='~').collect::<String>()),
-        _ => config.auto_close_before(before.unwrap_or_else(|| ";:.,=}])>".into())),
+        _ => config.auto_close_before(before.unwrap_or_else(|| CLOSE_BEFORE.into())),
     }
 }
 

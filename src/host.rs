@@ -1063,6 +1063,16 @@ pub enum Event {
         #[serde(default)]
         rules: std::collections::BTreeMap<String, LanguageRules>,
     },
+    /// Editor commands that an extension registered over the built-in ones.
+    TypingOverrides {
+        ids: Vec<String>,
+    },
+    /// The cursor of an untitled or provider editor. Files use EditorOptions.
+    CursorStyle {
+        uri: String,
+        model: u64,
+        style: Value,
+    },
     LanguageRules {
         language_id: String,
         rules: Option<Box<LanguageRules>>,

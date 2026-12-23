@@ -291,7 +291,8 @@ export async function setup(workspace, roots, report) {
   defaults['editor.detectIndentation'] = true;
   const typing = { autoIndent: 'full', autoClosingBrackets: 'languageDefined', autoClosingQuotes: 'languageDefined',
     autoClosingComments: 'languageDefined', autoSurround: 'languageDefined', useTabStops: true };
-  for (const [key, value] of Object.entries(typing)) defaults['editor.' + key] = value;
+  const cursor = { cursorStyle: 'line', cursorWidth: 0, cursorBlinking: 'blink', overtypeCursorStyle: 'block', overtypeOnPaste: true };
+  for (const [key, value] of Object.entries({ ...typing, ...cursor })) defaults['editor.' + key] = value;
   defaults['editor.fontSize'] = 13;
   defaults['editor.guides.indentation'] = true;
   defaults['editor.stickyScroll.enabled'] = true;
@@ -321,7 +322,7 @@ export async function setup(workspace, roots, report) {
   defaults['debug.console.closeOnEnd'] = false;
   const resourceKeys = new Set([
     ...Object.keys(minimap).map(key => 'editor.minimap.' + key),
-    ...Object.keys(typing).map(key => 'editor.' + key),
+    ...Object.keys({ ...typing, ...cursor }).map(key => 'editor.' + key),
     'editor.stickyScroll.enabled', 'editor.stickyScroll.defaultModel',
     'editor.stickyScroll.maxLineCount', 'editor.stickyScroll.scrollWithEditor',
     'editor.fontSize', 'editor.lineHeight', 'editor.lineNumbers', 'editor.renderWhitespace', 'editor.rulers',

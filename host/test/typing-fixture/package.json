@@ -1,0 +1,16 @@
+{
+  "publisher": "test", "name": "typing-fixture", "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "main": "extension.cjs",
+  "activationEvents": ["onCommand:type"],
+  "contributes": {
+    "commands": [
+      { "command": "typing.escape", "title": "Leave Insert Mode" },
+      { "command": "typing.log", "title": "Show Typed Text" },
+      { "command": "typing.stop", "title": "Stop Reading Keys" }
+    ],
+    "keybindings": [
+      { "command": "typing.escape", "key": "escape", "when": "editorTextFocus && typing.insert" }
+    ]
+  }
+}

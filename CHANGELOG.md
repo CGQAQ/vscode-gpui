@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.342.0
+
+Let an extension read what you type, as Vim extensions do. Keys, Enter, input methods, cut and paste go to an extension that registers those commands, and it can pass them on to the editor. It can also change the cursor to a block, an underline or an outline in any text editor of the main window. This is tested with a small modal editing extension, not yet with a published one.
+
+Add overtype mode. Press Insert on Windows and Linux or Cmd+Option+O on macOS to replace text as you type or paste. Choose the shape, width and blinking of the cursor with `editor.cursorStyle`, `editor.overtypeCursorStyle`, `editor.cursorWidth` and `editor.cursorBlinking`.
+
+Fix two problems the test extension ran into. `TextEditorEdit.delete` was refused, so extensions could not delete a range through `editor.edit`. When an extension sent several editor commands at once, the fourth and later ones could be dropped. They now run in order.
+
 ## 0.341.0
 
 Indent new lines the way VS Code does. Enter, typed closing brackets, moved lines and inserted lines follow the rules in each language's configuration, including those an extension declares or registers. Pressing Enter at the start of an indented line no longer adds its indentation twice. Tab on a blank line goes to the block's indentation, and Backspace in front of the text removes one step.

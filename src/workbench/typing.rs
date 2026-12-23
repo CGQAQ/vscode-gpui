@@ -1,0 +1,505 @@
+//! Typed text on its way to an editor. An extension can take it over, as Vim
+//! emulation does, and overtype mode replaces the text in front of the caret.
+use super::*;
+use editor_commands::edits;
+use gpui::{
+    App, Bounds, ClipboardItem, ElementInputHandler, EntityInputHandler, InputHandler, Pixels,
+    Point, TextInputConfiguration, UTF16Selection, WeakEntity,
+};
+use gpui_kit::component::input::{self, RopeExt};
+use std::{collections::HashSet, ops::Range};
+
+pub(super) const OVERTYPE: &str = "editor.action.toggleOvertypeInsertMode";
+
+/// Commands with their arguments, in the form the host runs them.
+type Commands = Vec<(&'static str, Value)>;
+
+#[derive(Default)]
+pub(super) struct Typing {
+    /// Built-in commands that an extension registered itself.
+    overrides: HashSet<String>,
+    pub overtype: bool,
+}
+
+impl Typing {
+    pub(super) fn set(&mut self, ids: Vec<String>) {
+        self.overrides = ids.into_iter().collect();
+    }
+
+    pub(super) fn is_overridden(&self, id: &str) -> bool {
+        self.overrides.contains(id)
+    }
+
+    fn intercepts(&self) -> bool {
+        self.overtype || self.is_overridden("type")
+    }
+}
+
+/// Text for an extension. Code OSS brackets composed text with two more
+/// commands and replaces characters around the caret with one of its own.
+fn commands(text: &str, caret: usize, replaced: Option<Range<usize>>, composed: bool) -> Commands {
+    if composed {
+        let mut commands = vec![("compositionStart", json!({}))];
+        if !text.is_empty() {
+            commands.push(("type", json!({"text":text})));
+        }
+        commands.push(("compositionEnd", json!({})));
+        return commands;
+    }
+    match replaced {
+        Some(range) if range.end == caret => vec![(
+            "replacePreviousChar",
+            json!({"text":text,"replaceCharCnt":caret.saturating_sub(range.start)}),
+        )],
+        Some(range) => vec![(
+            "compositionType",
+            json!({"text":text,"replacePrevCharCnt":caret.saturating_sub(range.start),
+                "replaceNextCharCnt":range.end.saturating_sub(caret),"positionDelta":0}),
+        )],
+        None if text.is_empty() => vec![],
+        None => vec![("type", json!({"text":text}))],
+    }
+}
+
+impl Workbench {
+    /// Whether an extension reads what is typed here. Extensions only know the
+    /// selection of the active editor in the main window.
+    fn is_read(&self, editor: &Entity<EditorState>, id: &str) -> bool {
+        self.typing.is_overridden(id)
+            && self.host.is_some()
+            && self.tabs.get(self.active).and_then(Tab::editor) == Some(editor)
+    }
+
+    /// Run a shortcut's typing command where its new owner is.
+    pub(super) fn extension_command(
+        &self,
+        editor: &Entity<EditorState>,
+        id: &str,
+        args: &Value,
+    ) -> bool {
+        let read = self.is_read(editor, id);
+        if read {
+            let args = if args.is_null() { &json!({}) } else { args };
+            self.send(json!({"type":"typed","commands":[(id, args)]}));
+        }
+        read
+    }
+
+    /// Send typed text to the extension that asked for it. False means the
+    /// editor should insert the text as usual.
+    fn extension_typed(
+        &mut self,
+        editor: &Entity<EditorState>,
+        commands: Commands,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.is_read(editor, "type") {
+            return false;
+        }
+        if commands.is_empty() {
+            return true;
+        }
+        self.selection_input.key(editor.entity_id(), cx);
+        self.send(json!({"type":"typed","commands":commands}));
+        true
+    }
+
+    /// Enter types a line break unless an extension wants to see it.
+    pub(super) fn extension_enter(
+        &mut self,
+        editor: &Entity<EditorState>,
+        w: &Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        editor.focus_handle(cx).is_focused(w)
+            && !editor.read(cx).is_composing()
+            && self.extension_typed(editor, commands("\n", 0, None, false), cx)
+    }
+
+    fn clipboard_editor(
+        &self,
+        target: gpui::EntityId,
+        w: &Window,
+        cx: &App,
+    ) -> Option<Entity<EditorState>> {
+        let editor = self.tabs.get(self.active).and_then(Tab::editor)?;
+        (editor.entity_id() == target
+            && editor.focus_handle(cx).is_focused(w)
+            && !editor.read(cx).is_composing())
+        .then(|| editor.clone())
+    }
+
+    /// Copy the selection and let an extension's own command remove it.
+    pub(super) fn extension_cut(
+        &mut self,
+        target: gpui::EntityId,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(editor) = self
+            .clipboard_editor(target, w, cx)
+            .filter(|editor| self.is_read(editor, "cut"))
+        else {
+            return false;
+        };
+        self.send_key(&editor.focus_handle(cx), &input::Copy, w, cx);
+        self.extension_command(&editor, "cut", &Value::Null)
+    }
+
+    /// Paste through an extension's own command, or over the existing text.
+    pub(super) fn take_paste(
+        &mut self,
+        target: gpui::EntityId,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(editor) = self.clipboard_editor(target, w, cx) else {
+            return false;
+        };
+        if !self.is_read(&editor, "paste") && !self.overtypes_paste(&editor, cx) {
+            return false;
+        }
+        let Some(text) = self.clipboard_text(cx).filter(|text| !text.is_empty()) else {
+            return false;
+        };
+        let args = json!({"text":text,"pasteOnNewLine":false,"multicursorText":null,"mode":null});
+        self.editor_command("paste", &args, false, w, cx)
+    }
+
+    fn overtypes(&self, editor: &Entity<EditorState>, cx: &App) -> bool {
+        self.typing.overtype && editor.read(cx).is_editable()
+    }
+
+    /// Replace the characters after each caret. False leaves the text to the
+    /// editor, which still inserts pairs in overtype mode.
+    pub(super) fn overtype(
+        &mut self,
+        editor: &Entity<EditorState>,
+        typed: &str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.overtypes(editor, cx) || matches!(typed, "" | "\n" | "\r" | "\r\n") {
+            return false;
+        }
+        let Some(target) = self.typing_target(editor) else {
+            return false;
+        };
+        let state = editor.read(cx);
+        let text = state.value();
+        let carets = state.selections();
+        let mut chars = typed.chars();
+        let surrounds = match (chars.next(), chars.next()) {
+            (Some(c), None) => self
+                .language_rules
+                .get(&target.language)
+                .closing_for(c)
+                .is_some(),
+            _ => false,
+        };
+        if surrounds && carets.iter().any(|(range, _)| !range.is_empty())
+            || self.closes_pair(&target, &text, &carets, typed)
+        {
+            return false;
+        }
+        let mut spans = carets
+            .into_iter()
+            .map(|(range, _)| (range, typed.to_owned()))
+            .collect::<Vec<_>>();
+        edits::overtype(&text, &mut spans);
+        editor.update(cx, |state, cx| {
+            if let [(range, _)] = spans.as_slice() {
+                let rope = state.text();
+                let range = rope.offset_to_offset_utf16(range.start)
+                    ..rope.offset_to_offset_utf16(range.end);
+                state.replace_text_in_range(Some(range), typed, w, cx);
+            } else {
+                let ranges = spans.into_iter().map(|(range, _)| (range, false)).collect();
+                state.set_selections(ranges, cx);
+                state.replace_text_in_range(None, typed, w, cx);
+            }
+        });
+        true
+    }
+
+    /// Overtype mode covers pasted text as well, unless a setting says not to.
+    pub(super) fn overtypes_paste(&self, editor: &Entity<EditorState>, cx: &App) -> bool {
+        self.overtypes(editor, cx)
+            && self.typing_target(editor).is_some_and(|target| {
+                let path = target.path.as_deref();
+                self.settings
+                    .at(path, "editor.overtypeOnPaste", &target.language)
+                    != false
+            })
+    }
+
+    pub(super) fn toggle_overtype(&mut self, cx: &mut Context<Self>) {
+        self.typing.overtype = !self.typing.overtype;
+        cx.notify();
+    }
+}
+
+/// Stands in front of the editor's own input handler, so all text the
+/// platform produces passes here: keys, dead keys and input methods alike.
+struct Interceptor {
+    editor: Entity<EditorState>,
+    inner: ElementInputHandler<EditorState>,
+    owner: WeakEntity<Workbench>,
+}
+
+/// Text input for one editor, by way of an extension or overtype mode.
+pub(super) fn interceptor(
+    editor: &Entity<EditorState>,
+    owner: WeakEntity<Workbench>,
+    bounds: Bounds<Pixels>,
+) -> impl InputHandler + use<> {
+    Interceptor {
+        inner: ElementInputHandler::new(bounds, editor.clone()),
+        editor: editor.clone(),
+        owner,
+    }
+}
+
+impl Interceptor {
+    fn is_read(&self, cx: &App) -> bool {
+        self.owner
+            .read_with(cx, |app, _| app.is_read(&self.editor, "type"))
+            .unwrap_or(false)
+    }
+
+    /// Take back the text an input method shows while it is composing.
+    fn end_preview(&mut self, w: &mut Window, cx: &mut App) -> Option<String> {
+        let range = self.inner.marked_text_range(w, cx)?;
+        let text = self.inner.text_for_range(range, &mut None, w, cx);
+        self.inner
+            .replace_and_mark_text_in_range(None, "", None, w, cx);
+        self.inner.unmark_text(w, cx);
+        text
+    }
+
+    fn overtypes(&self, cx: &App) -> bool {
+        self.owner
+            .read_with(cx, |app, cx| app.overtypes(&self.editor, cx))
+            .unwrap_or(false)
+    }
+
+    fn overtype(&self, text: &str, w: &mut Window, cx: &mut App) -> bool {
+        self.owner
+            .update(cx, |app, cx| app.overtype(&self.editor, text, w, cx))
+            .unwrap_or(false)
+    }
+
+    fn send(&self, commands: Commands, cx: &mut App) -> bool {
+        self.owner
+            .update(cx, |app, cx| {
+                app.extension_typed(&self.editor, commands, cx)
+            })
+            .unwrap_or(false)
+    }
+}
+
+impl InputHandler for Interceptor {
+    fn replace_text_in_range(
+        &mut self,
+        range: Option<Range<usize>>,
+        text: &str,
+        w: &mut Window,
+        cx: &mut App,
+    ) {
+        if self.is_read(cx) {
+            let composed = self.end_preview(w, cx).is_some();
+            let caret = self
+                .inner
+                .selected_text_range(false, w, cx)
+                .map(|selection| selection.range);
+            let replaced = range.clone().filter(|range| Some(range) != caret.as_ref());
+            let caret = caret.map_or(0, |range| range.end);
+            if self.send(commands(text, caret, replaced, composed), cx) {
+                return;
+            }
+        } else if self.overtypes(cx) {
+            let composed = self.end_preview(w, cx).is_some();
+            if (composed || range.is_none()) && self.overtype(text, w, cx) {
+                return;
+            }
+            let range = range.filter(|_| !composed);
+            return self.inner.replace_text_in_range(range, text, w, cx);
+        }
+        self.inner.replace_text_in_range(range, text, w, cx);
+    }
+
+    fn replace_and_mark_text_in_range(
+        &mut self,
+        range: Option<Range<usize>>,
+        text: &str,
+        selected: Option<Range<usize>>,
+        w: &mut Window,
+        cx: &mut App,
+    ) {
+        // Composing replaces the selection and drops other carets, but only
+        // the extension knows what the final text is meant to do.
+        if self.is_read(cx) && self.inner.marked_text_range(w, cx).is_none() {
+            let selections = self.editor.read(cx).selections();
+            if !matches!(selections.as_slice(), [(range, _)] if range.is_empty()) {
+                return;
+            }
+        }
+        self.inner
+            .replace_and_mark_text_in_range(range, text, selected, w, cx);
+    }
+
+    fn unmark_text(&mut self, w: &mut Window, cx: &mut App) {
+        let read = self.is_read(cx);
+        if (read || self.overtypes(cx))
+            && let Some(text) = self.end_preview(w, cx)
+        {
+            if read {
+                self.send(commands(&text, 0, None, true), cx);
+            } else if !self.overtype(&text, w, cx) {
+                self.inner.replace_text_in_range(None, &text, w, cx);
+            }
+            return;
+        }
+        self.inner.unmark_text(w, cx);
+    }
+
+    fn selected_text_range(
+        &mut self,
+        ignore_disabled: bool,
+        w: &mut Window,
+        cx: &mut App,
+    ) -> Option<UTF16Selection> {
+        self.inner.selected_text_range(ignore_disabled, w, cx)
+    }
+
+    fn marked_text_range(&mut self, w: &mut Window, cx: &mut App) -> Option<Range<usize>> {
+        self.inner.marked_text_range(w, cx)
+    }
+
+    fn text_for_range(
+        &mut self,
+        range: Range<usize>,
+        adjusted: &mut Option<Range<usize>>,
+        w: &mut Window,
+        cx: &mut App,
+    ) -> Option<String> {
+        self.inner.text_for_range(range, adjusted, w, cx)
+    }
+
+    fn paste(&mut self, item: ClipboardItem, w: &mut Window, cx: &mut App) {
+        self.inner.paste(item, w, cx);
+    }
+
+    fn bounds_for_range(
+        &mut self,
+        range: Range<usize>,
+        w: &mut Window,
+        cx: &mut App,
+    ) -> Option<Bounds<Pixels>> {
+        self.inner.bounds_for_range(range, w, cx)
+    }
+
+    fn selection_bounds_for_range(
+        &mut self,
+        range: Range<usize>,
+        w: &mut Window,
+        cx: &mut App,
+    ) -> Vec<Bounds<Pixels>> {
+        self.inner.selection_bounds_for_range(range, w, cx)
+    }
+
+    fn character_index_for_point(
+        &mut self,
+        point: Point<Pixels>,
+        w: &mut Window,
+        cx: &mut App,
+    ) -> Option<usize> {
+        self.inner.character_index_for_point(point, w, cx)
+    }
+
+    fn set_selected_text_range(&mut self, range: Range<usize>, w: &mut Window, cx: &mut App) {
+        self.inner.set_selected_text_range(range, w, cx);
+    }
+
+    fn element_bounds(&mut self, w: &mut Window, cx: &mut App) -> Option<Bounds<Pixels>> {
+        self.inner.element_bounds(w, cx)
+    }
+
+    fn text_length_utf16(&mut self, w: &mut Window, cx: &mut App) -> Option<usize> {
+        self.inner.text_length_utf16(w, cx)
+    }
+
+    fn accepts_text_input(&mut self, w: &mut Window, cx: &mut App) -> bool {
+        self.inner.accepts_text_input(w, cx)
+    }
+
+    fn prefers_ime_for_printable_keys(&mut self, w: &mut Window, cx: &mut App) -> bool {
+        self.inner.prefers_ime_for_printable_keys(w, cx)
+    }
+
+    fn text_input_configuration(&mut self, w: &mut Window, cx: &mut App) -> TextInputConfiguration {
+        self.inner.text_input_configuration(w, cx)
+    }
+
+    fn text_input_editable_range(&mut self, w: &mut Window, cx: &mut App) -> Option<Range<usize>> {
+        self.inner.text_input_editable_range(w, cx)
+    }
+}
+
+impl Workbench {
+    /// Paint nothing, but take over text input after the editor asked for it.
+    /// GPUI gives the platform the handler that was registered last.
+    pub(super) fn typing_layer(
+        &self,
+        state: &Entity<EditorState>,
+        cx: &Context<Self>,
+    ) -> Option<impl IntoElement + use<>> {
+        if !self.typing.intercepts() {
+            return None;
+        }
+        let (editor, owner) = (state.clone(), cx.weak_entity());
+        Some(
+            gpui::canvas(
+                |_, _, _| (),
+                move |bounds, _, w, cx| {
+                    let bounds = editor.read(cx).text_bounds().unwrap_or(bounds);
+                    let handler = interceptor(&editor, owner, bounds);
+                    w.handle_input(&editor.focus_handle(cx), handler, cx);
+                },
+            )
+            .absolute()
+            .size_0(),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn typed_text_becomes_the_commands_of_code_oss() {
+        let run = |text, caret, replaced, composed| {
+            json!(commands(text, caret, replaced, composed)).to_string()
+        };
+        assert_eq!(run("a", 3, None, false), r#"[["type",{"text":"a"}]]"#);
+        assert_eq!(run("", 3, None, false), "[]");
+        assert_eq!(
+            run("é", 3, None, true),
+            r#"[["compositionStart",{}],["type",{"text":"é"}],["compositionEnd",{}]]"#
+        );
+        assert_eq!(
+            run("", 3, None, true),
+            r#"[["compositionStart",{}],["compositionEnd",{}]]"#
+        );
+        // An accent menu replaces the letter before the caret.
+        assert_eq!(
+            run("é", 3, Some(2..3), false),
+            r#"[["replacePreviousChar",{"text":"é","replaceCharCnt":1}]]"#
+        );
+        assert_eq!(
+            run("the", 3, Some(1..5), false),
+            r#"[["compositionType",{"text":"the","replacePrevCharCnt":2,"replaceNextCharCnt":2,"positionDelta":0}]]"#
+        );
+    }
+}

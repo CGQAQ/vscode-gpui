@@ -25,6 +25,38 @@ pub enum LineNumbers {
     Interval = 3,
 }
 
+// Numeric values are the VS Code TextEditorCursorStyle wire format.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum CursorStyle {
+    #[default]
+    Line = 1,
+    Block = 2,
+    Underline = 3,
+    LineThin = 4,
+    BlockOutline = 5,
+    UnderlineThin = 6,
+}
+
+impl CursorStyle {
+    /// Read a setting's name or an extension's number.
+    pub fn parse(value: &serde_json::Value) -> Option<Self> {
+        let names = [
+            ("line", Self::Line),
+            ("block", Self::Block),
+            ("underline", Self::Underline),
+            ("line-thin", Self::LineThin),
+            ("block-outline", Self::BlockOutline),
+            ("underline-thin", Self::UnderlineThin),
+        ];
+        let found = match value {
+            serde_json::Value::String(name) => names.iter().find(|(key, _)| key == name),
+            value => names.get(value.as_u64()?.checked_sub(1)? as usize),
+        };
+        found.map(|(_, style)| *style)
+    }
+}
+
 pub struct Document {
     // The view id stays with the tab while the undo-owning editor follows focus.
     pub view_id: u64,
@@ -46,6 +78,8 @@ pub struct Document {
     pub indent_defaults: indentation::Defaults,
     pub line_numbers: LineNumbers,
     pub default_line_numbers: LineNumbers,
+    pub cursor_style: CursorStyle,
+    pub default_cursor_style: CursorStyle,
     pub disk_warning: bool,
     pub mode: Option<String>,
     pub text: SharedString,
@@ -87,7 +121,7 @@ impl Document {
         serde_json::json!({
             "type":"document","path":self.path,"tabId":self.tab_id(),"languageId":self.language(),"explicitLanguage":self.mode.is_some(),"version":self.version,
             "dirty":self.dirty(),"crlf":self.crlf,"text":self.wire_text(),"active":active,
-            "encoding":self.format().id(), "indentation":self.indent,"lineNumbers":self.line_numbers as u8,
+            "encoding":self.format().id(), "indentation":self.indent,"lineNumbers":self.line_numbers as u8,"cursorStyle":self.cursor_style as u8,
             "anchor":self.selection.0,"activePosition":self.selection.1, "secondary": self.secondary
         })
     }
@@ -469,6 +503,9 @@ mod tests {
         fs::write(&path, "one")?;
         let first = read(&path)?;
         assert_eq!(first.stamp, Stamp::read(&path));
+        // Windows has no file number to compare, only a clock with coarse ticks.
+        #[cfg(windows)]
+        std::thread::sleep(std::time::Duration::from_millis(20));
         let second = save(&path, "two", &first, false)?;
         assert_eq!(second.stamp, Stamp::read(&path));
         assert_ne!(first.stamp, second.stamp);

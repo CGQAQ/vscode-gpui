@@ -26,6 +26,7 @@ pub(super) struct ProviderTab {
     selection: (Pos, Pos),
     secondary: Vec<(Pos, Pos)>,
     pub marks: document::Marks,
+    pub cursor_style: Option<document::CursorStyle>,
     _observer: gpui::Subscription,
 }
 
@@ -309,6 +310,7 @@ impl Workbench {
                 })
             });
             self.tabs.push(Tab::Virtual(Box::new(ProviderTab {
+                cursor_style: None,
                 draft,
                 debug_session,
                 debug_lines,

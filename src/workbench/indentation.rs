@@ -73,6 +73,11 @@ impl Document {
             self.default_line_numbers = numbers;
             self.apply_line_numbers(numbers, host, cx);
         }
+        let cursor = settings.cursor_style(self.path.as_deref(), self.language());
+        if cursor != self.default_cursor_style {
+            self.default_cursor_style = cursor;
+            self.apply_cursor_style(cursor, host, cx);
+        }
         let defaults = settings.indentation(self.path.as_deref(), self.language());
         if self.indent_defaults != defaults {
             self.indent_defaults = defaults;
@@ -311,6 +316,9 @@ impl Workbench {
         }
         if let Some(numbers) = typography::line_number_option(&options["lineNumbers"]) {
             doc.apply_line_numbers(numbers, self.host.as_ref(), cx);
+        }
+        if let Some(cursor) = document::CursorStyle::parse(&options["cursorStyle"]) {
+            doc.apply_cursor_style(cursor, self.host.as_ref(), cx);
         }
         let mut style = doc.indent;
         if options["tabSize"] == "auto" || options["insertSpaces"] == "auto" {

@@ -1,6 +1,8 @@
 // The pinned editor's core cursor commands have no command-palette entries.
 // Word and word-part movements take no arguments, including the two
 // legacy cursorWordPartStartLeft aliases registered by Code - OSS.
+import { editorTarget } from './editor-commands.mjs';
+
 const directions = [
   'Left', 'Right', 'Up', 'Down', 'PageUp', 'PageDown', 'Home', 'End', 'LineStart', 'LineEnd', 'Top', 'Bottom',
   'WordLeft', 'WordRight', 'WordStartLeft', 'WordStartRight', 'WordEndLeft', 'WordEndRight',
@@ -30,7 +32,7 @@ export function cursorMoveArgs(options) {
 
 // Unknown destinations are no-ops. Unknown units and zero distances use the
 // editor's defaults. Only copy recognized primitive fields across the bridge.
-export async function moveCursor(id, options, doc, request) {
+export async function moveCursor(id, options, editor) {
   const arg = key => options != null && Object.hasOwn(options, key) ? options[key] : undefined;
   const args = {};
   function copy(key, type) {
@@ -58,9 +60,8 @@ export async function moveCursor(id, options, doc, request) {
   } else if (id === 'cursorEnd' || id === 'cursorEndSelect') {
     copy('sticky', 'boolean');
   }
-  if (doc?.path || doc?.uri) await request({
-    type: 'editorCommand', command: id, path: doc.path, tabId: doc.tabId,
-    uri: doc.uri?.toString(), model: doc.model, version: doc.version,
+  await editor.run(doc => doc && {
+    type: 'editorCommand', command: id, ...editorTarget(doc),
     args: Object.keys(args).length ? args : undefined,
   });
 }

@@ -1,5 +1,6 @@
 pub(super) mod comment_gutter;
 mod comment_threads_view;
+pub(super) mod cursor_layer;
 mod debug;
 mod extension;
 mod file_drop;
@@ -2156,12 +2157,18 @@ impl Workbench {
                         ))
                         .capture_action(cx.listener(
                             move |app, _: &gpui_kit::component::input::Cut, window, cx| {
-                                app.prepare_copy(target, true, window, cx);
+                                if app.extension_cut(target, window, cx) {
+                                    cx.stop_propagation();
+                                } else {
+                                    app.prepare_copy(target, true, window, cx);
+                                }
                             },
                         ))
                         .capture_action(cx.listener(
                             move |app, _: &gpui_kit::component::input::Paste, window, cx| {
-                                if app.automatic_paste(target, window, cx) {
+                                if app.automatic_paste(target, window, cx)
+                                    || app.take_paste(target, window, cx)
+                                {
                                     cx.stop_propagation();
                                 } else {
                                     cx.propagate();

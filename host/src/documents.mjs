@@ -49,9 +49,13 @@ const options = {
 function lineNumberStyle(value, previous = options.lineNumbers) {
   return Number.isInteger(value) && value >= 0 && value <= 3 ? value : previous;
 }
-function editorOptions({ indentation: style, lineNumbers = options.lineNumbers }) {
-  if (!style) return { ...options, lineNumbers };
-  return { ...options, lineNumbers, tabSize: style.tabSize, insertSpaces: style.insertSpaces,
+// VS Code TextEditorCursorStyle: Line, Block, Underline and their thin or outlined forms.
+function cursorStyle(value, previous = options.cursorStyle) {
+  return Number.isInteger(value) && value >= 1 && value <= 6 ? value : previous;
+}
+function editorOptions({ indentation: style, lineNumbers = options.lineNumbers, cursorStyle = options.cursorStyle }) {
+  if (!style) return { ...options, lineNumbers, cursorStyle };
+  return { ...options, lineNumbers, cursorStyle, tabSize: style.tabSize, insertSpaces: style.insertSpaces,
     indentSize: style.indentSize ?? style.tabSize, originalIndentSize: style.indentSize ?? 'tabSize' };
 }
 
@@ -175,7 +179,9 @@ export function change(before, after) {
 function composeEdits(source, edits, endOfLine, path, snippetContext, currentCrlf) {
   const positions = new EditPositions(source);
   let size = 0, stops, deadline;
-  const replacements = edits.map(({ range, text = '', eol, template, insertAsSnippet, keepWhitespace, reversed }, cursorIndex) => {
+  const replacements = edits.map(({ range, text, eol, template, insertAsSnippet, keepWhitespace, reversed }, cursorIndex) => {
+    // TextEditorEdit.delete sends null and an end-of-line edit has no text.
+    text ??= '';
     if (eol !== undefined) endOfLine = eol;
     const start = positions.offset(range.startLineNumber, range.startColumn);
     const end = positions.offset(range.endLineNumber, range.endColumn);
@@ -529,7 +535,8 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
     const next = editorOptions(doc);
     const old = editorOptions(prev);
     if (next.tabSize === old.tabSize && next.insertSpaces === old.insertSpaces
-      && next.originalIndentSize === old.originalIndentSize && next.lineNumbers === old.lineNumbers) return;
+      && next.originalIndentSize === old.originalIndentSize && next.lineNumbers === old.lineNumbers
+      && next.cursorStyle === old.cursorStyle) return;
     for (const id of visible.keys()) {
       if (editorDocument(id)?.path === doc.path) {
         await ext.ExtHostEditors.$acceptEditorPropertiesChanged(id, { options: next, selections: null, visibleRanges: null });
@@ -558,6 +565,7 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
     event.crlf ??= text.includes('\r\n');
     event.indentation ??= prev?.indentation;
     event.lineNumbers = lineNumberStyle(event.lineNumbers, prev?.lineNumbers);
+    event.cursorStyle = cursorStyle(event.cursorStyle, prev?.cursorStyle);
     const languageId = event.explicitLanguage ? event.languageId
       : prev?.languageId ?? detectMode(path, text) ?? event.languageId;
     if (languageId !== event.languageId) {
@@ -938,12 +946,13 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
     activeFile: () => docs.get(active)?.path,
     events: {
       document, diffDocument: diffDocuments.stage, selection: acceptSelection, visibleRanges: acceptVisibleRanges,
-      async editorOptions({ path, version, indentation, lineNumbers }) {
+      async editorOptions({ path, version, indentation, lineNumbers, cursorStyle: cursor }) {
         const doc = docs.get(path);
         if (!doc || doc.version !== version) return;
         const previous = { ...doc };
         doc.indentation = indentation ?? doc.indentation;
         doc.lineNumbers = lineNumberStyle(lineNumbers, doc.lineNumbers);
+        doc.cursorStyle = cursorStyle(cursor, doc.cursorStyle);
         await updateEditorOptions(doc, previous);
       },
       virtualChanged: virtual.changed,
@@ -1008,7 +1017,9 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
         ...decorations.services,
         $trySetOptions(id, options) {
           const target = fileTarget(id);
-          if (target) send({ type: 'editorOptions', ...target, version: docs.get(target.path).version, options });
+          if (target) return send({ type: 'editorOptions', ...target, version: docs.get(target.path).version, options });
+          const doc = visible.has(id) && virtualEditor(id);
+          if (doc && options.cursorStyle) send({ type: 'cursorStyle', uri: doc.uri.toString(), model: doc.model, style: options.cursorStyle });
         },
         $tryApplyEdits: editEditor,
         $tryInsertSnippet(id, version, template, ranges, options) {

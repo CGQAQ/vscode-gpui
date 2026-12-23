@@ -31,6 +31,9 @@ exports.activate = context => {
         return { same: editor.document === doc, column: editor.viewColumn, ...state() };
       }
       case 'append': return window.activeTextEditor.edit(e => e.insert(doc.lineAt(doc.lineCount - 1).range.end, arg));
+      case 'cursor':
+        window.activeTextEditor.options = { cursorStyle: arg };
+        return window.activeTextEditor.options.cursorStyle;
       case 'info': return state();
       case 'save': return doc.save();
       case 'saveToFile': return (await workspace.save(doc.uri))?.fsPath ?? null;

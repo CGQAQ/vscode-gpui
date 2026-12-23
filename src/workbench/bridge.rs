@@ -335,6 +335,7 @@ impl Workbench {
         self.bracket_pairs.clear();
         self.language_rules.set(Default::default());
         self.refresh_closing_pairs(cx);
+        self.typing.set(Vec::new());
         self.contributions.set(None, cx);
         self.contributed_themes.clear();
         self.refresh_color_themes(None, cx);
@@ -730,6 +731,18 @@ impl Workbench {
                     self.comment_syntax.remove(&language_id);
                 }
                 self.refresh_closing_pairs(cx);
+            }
+            Event::TypingOverrides { ids } => {
+                self.typing.set(ids);
+                cx.notify();
+            }
+            Event::CursorStyle { uri, model, style } => {
+                for tab in &mut self.tabs {
+                    if let Tab::Virtual(doc) = tab && doc.uri == uri && doc.model == model {
+                        doc.cursor_style = document::CursorStyle::parse(&style);
+                    }
+                }
+                cx.notify();
             }
             Event::LanguageRules { language_id, rules } => {
                 self.language_rules

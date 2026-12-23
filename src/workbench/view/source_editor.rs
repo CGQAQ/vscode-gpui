@@ -99,10 +99,18 @@ impl Workbench {
             .gutter_style(built_in);
         let target = state.entity_id();
         let review = self.comment_gutter(state, cx);
+        let chosen = match local {
+            Some(doc) => Some(doc.cursor_style),
+            None => self.virtual_cursor(state),
+        };
+        let cursor = self.cursor_shape(path, language, chosen);
         let typed = state.clone();
         let content = div()
             .capture_action(cx.listener(move |app, action: &input::Enter, window, cx| {
-                if action.secondary || !app.enter_key(&typed, window, cx) {
+                if action.secondary
+                    || !app.extension_enter(&typed, window, cx)
+                        && !app.enter_key(&typed, window, cx)
+                {
                     cx.propagate();
                 } else {
                     cx.stop_propagation();
@@ -125,7 +133,9 @@ impl Workbench {
             .relative()
             .size_full()
             .when(review.is_some(), |s| s.pl(px(comment_gutter::WIDTH)))
+            .children(cursor_layer::hide_native(state, cursor))
             .child(editor)
+            .children(self.typing_layer(state, cx))
             .children(review)
             .children(self.comment_layer(state, cx))
             .children(self.inset_layer(state, cx))
@@ -135,6 +145,12 @@ impl Workbench {
                 self.settings
                     .guides(path, language, local.map(|doc| doc.indent)),
                 self.selection_anchor(state),
+            ))
+            .children(cursor_layer::layer(
+                state,
+                cursor,
+                metrics.font,
+                &self.cursor_blink,
             ));
         let sticky = self.sticky_layer(state, mode, metrics.font, folding, cx);
         if matches!(mode, LineNumbers::On | LineNumbers::Off) {

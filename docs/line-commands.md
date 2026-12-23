@@ -99,14 +99,32 @@ await vscode.commands.executeCommand('editorScroll', { to: 'down', by: 'halfPage
 await vscode.commands.executeCommand('revealLine', { lineNumber: 119, at: 'top' })
 ```
 
-An extension cannot replace `type` yet, so Vim-style extensions do not work.
+## Extensions that read what you type
+
+An extension can register `type`, `replacePreviousChar`, `compositionType`, `compositionStart`, `compositionEnd`, `paste` or `cut` itself, as Vim extensions do. Keys, input methods and Enter then go to the extension instead of the editor. It calls the same name with `default:` in front to insert the text.
+
+```js
+vscode.commands.registerCommand('type', args => {
+  if (insertMode) return vscode.commands.executeCommand('default:type', args)
+  return runNormalModeKey(args.text)
+})
+```
+
+- An extension with the activation event `onCommand:type` starts on the first key and receives it.
+- Keys arrive in order, and the next one does not wait for the extension to finish. Commands that change the editor run one after another, each on the text left by the one before.
+- With a selection or several cursors, unfinished input method text is not shown. The extension receives the finished text.
+- Set `editor.options.cursorStyle` to show a block, underline or outline cursor. This works in files, untitled documents and documents from a provider.
+- Extensions only see the main window. Typing in a separate window goes straight to its editor.
+
+This is tested with a small modal editing extension. No published Vim extension has been tried yet.
 
 ## Verification
 
-Run `cargo test --locked --offline -- line_commands auto_indent` from the project root. After building the extension host, run `node --test test/multi-cursor.test.mjs test/language-rules.test.mjs` from `host/`. The desktop probe uses a disposable workspace and a test extension.
+Run `cargo test --locked --offline -- line_commands auto_indent typing` from the project root. After building the extension host, run `node --test test/multi-cursor.test.mjs test/language-rules.test.mjs test/typing.test.mjs` from `host/`. The desktop probe uses a disposable workspace and a test extension.
 
 ```sh
 CODE_GPUI_LINE_COMMANDS_PROBE=1 cargo run --features smoke -- --smoke-test
 CODE_GPUI_EDITOR_COMMANDS_PROBE=1 cargo run --features smoke -- --smoke-test
 CODE_GPUI_AUTO_INDENT_PROBE=1 cargo run --features smoke -- --smoke-test
+CODE_GPUI_TYPING_PROBE=1 cargo run --features smoke -- --smoke-test
 ```

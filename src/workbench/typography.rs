@@ -1,7 +1,8 @@
 //! Zoom is a window preference over scoped editor settings. It never rewrites
 //! settings.json, changes document contents, or requires rebuilding an editor.
 use super::*;
-use document::LineNumbers;
+use document::{CursorStyle, LineNumbers};
+use gpui::App;
 
 #[derive(Debug, PartialEq, Clone, Copy)]
 pub(super) struct Metrics {
@@ -57,7 +58,29 @@ pub(super) fn line_number_option(option: &Value) -> Option<LineNumbers> {
     }
 }
 
+impl settings::Settings {
+    pub(super) fn cursor_style(&self, path: Option<&Path>, language: &str) -> CursorStyle {
+        CursorStyle::parse(self.at(path, "editor.cursorStyle", language)).unwrap_or_default()
+    }
+}
+
 impl Document {
+    pub(super) fn apply_cursor_style(
+        &mut self,
+        style: CursorStyle,
+        host: Option<&Host>,
+        cx: &mut Context<Workbench>,
+    ) {
+        if self.cursor_style == style {
+            return;
+        }
+        self.cursor_style = style;
+        if let (Some(host), Some(path)) = (host, &self.path) {
+            host.send(json!({"type":"editorOptions", "path":path, "version":self.version, "cursorStyle":style as u8}));
+        }
+        cx.notify();
+    }
+
     pub(super) fn apply_line_numbers(
         &mut self,
         numbers: LineNumbers,
@@ -78,6 +101,27 @@ impl Document {
 impl Workbench {
     pub(super) fn metrics(&self, path: Option<&Path>, language: &str) -> Metrics {
         self.settings.metrics(path, language, self.editor_zoom)
+    }
+
+    /// The cursor an extension chose for an untitled or provider editor.
+    pub(super) fn virtual_cursor(&self, editor: &Entity<EditorState>) -> Option<CursorStyle> {
+        self.tabs.iter().find_map(|tab| match tab {
+            Tab::Virtual(doc) if doc.editor == *editor => doc.cursor_style,
+            _ => None,
+        })
+    }
+
+    /// GPUI has one blink setting for every cursor in the application.
+    pub(super) fn refresh_blinking(&self, cx: &mut App) {
+        use gpui_kit::{base::input::CursorBlink, component::Theme};
+        let blink = if self.settings.get("editor.cursorBlinking", "") == "solid" {
+            CursorBlink::steady()
+        } else {
+            CursorBlink::default()
+        };
+        if Theme::global(cx).cursor_blink != blink {
+            Theme::global_mut(cx).cursor_blink = blink;
+        }
     }
 
     pub(super) fn zoom_editor(&mut self, command: &str, cx: &mut Context<Self>) {

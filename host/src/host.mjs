@@ -53,7 +53,8 @@ import { createWorkspaceIdentity } from './workspace-identity.mjs';
 import { workspaceTrust } from './workspace-trust.mjs';
 import { workspaceNetwork } from './network.mjs';
 import { createProxyAuth } from './proxy-auth.mjs';
-import { editorCommand, editorCommands } from './editor-commands.mjs';
+import { createEditorCommands, editorCommands, editorTarget } from './editor-commands.mjs';
+import { createTyping } from './typing.mjs';
 import { nativeCommands } from './native-commands.mjs';
 import { workspaceSaves } from './workspace-save.mjs';
 import { workspaceEncodings } from './workspace-encodings.mjs';
@@ -252,6 +253,11 @@ ExtHostApiCommands.register({
 });
 const commands = new Set();
 const declared = contributedCommands.map(command => command.id);
+const editor = createEditorCommands({ active: docs.activeDocument, request });
+const typing = createTyping({
+  extensions: init.extensions.allExtensions, commands, activate, execute: (id, args) => execute(id, [args]),
+  contributed: (id, args) => ext.ExtHostCommands.$executeContributedCommand(id, args), send,
+});
 const acceptSuggestion = new Map([
   ['acceptSelectedSuggestion', false], ['acceptSelectedSuggestionOnEnter', false],
   ['acceptAlternativeSelectedSuggestion', true],
@@ -466,28 +472,20 @@ async function execute(id, args = [], current) {
     return;
   }
   if (indentationCommands.has(id)) {
-    const doc = docs.activeDocument();
-    if (doc?.path) await request({ type: 'indentation', command: id, path: doc.path, version: doc.version });
-    return;
+    return editor.run(doc => doc?.path && { type: 'indentation', command: id, path: doc.path, version: doc.version });
   }
-  if (movementCommands.has(id)) return moveCursor(id, args[0], docs.activeDocument(), request);
+  if (movementCommands.has(id)) return moveCursor(id, args[0], editor);
   if (cursorCommands.has(id)) {
-    const doc = docs.activeDocument();
-    if (doc?.path || doc?.uri) await request({
-      type: 'multiCursor', command: id, path: doc.path, uri: doc.uri?.toString(), model: doc.model, version: doc.version,
-    });
-    return;
+    return editor.run(doc => doc && { type: 'multiCursor', command: id, ...editorTarget(doc), tabId: undefined });
   }
   if (id === 'tab' || lineCommands.has(id)) {
-    const doc = docs.activeDocument();
-    if (doc?.path || doc?.uri) await request({
-      type: 'editorCommand', command: id, path: doc.path, uri: doc.uri?.toString(), model: doc.model, version: doc.version,
+    return editor.run(doc => doc && {
+      type: 'editorCommand', command: id, ...editorTarget(doc),
       excludeBrackets: id === 'editor.action.selectToBracket' && args[0]?.selectBrackets === false || undefined,
       autoSave: id === 'editor.action.trimTrailingWhitespace' && args[0]?.reason === 'auto-save',
     });
-    return;
   }
-  if (editorCommands.has(id)) return void await editorCommand(id, args[0], { active: docs.activeDocument, request });
+  if (editorCommands.has(id) && !typing.owns(id)) return editor.command(id, args[0]);
   if (id === 'workbench.action.files.saveAll') return void await saves.$saveAll(true);
   if (id === 'workbench.action.quickOpen') {
     return send({ type: 'quickOpen', query: typeof args[0] === 'string' ? args[0] : '' });
@@ -631,8 +629,8 @@ const services = {
   MainThreadProfileContentHandlers: profiles.service,
   MainThreadGitExtension: gitExtension.service,
   MainThreadCommands: {
-    $registerCommand(id) { commands.add(id); },
-    $unregisterCommand(id) { commands.delete(id); },
+    $registerCommand(id) { commands.add(id); typing.registered(id); },
+    $unregisterCommand(id) { commands.delete(id); typing.registered(id); },
     $getCommands: () => [...new Set([...commands, ...declared, '_workbench.downloadResource', ...runtime.commands.keys(), ...outputCommands.keys(), ...inlineActions.keys(), ...acceptSuggestion.keys(),
       ...timelineCommands, ...providerCommands, ...reviews.commands.keys(), ...notebooks.commands.keys(), 'workbench.action.selectProductIconTheme', '_workbench.pickWorkspaceFolder',
       ...tasks.commands.keys(), ...testing.commands.keys(), 'scm.openChanges', 'workbench.action.editor.nextChange', 'workbench.action.editor.previousChange',
@@ -734,6 +732,7 @@ send({ type: 'ready', extensions: info, inactive, builtinCommands, preferences, 
   rules: syntax.snapshot('rules') });
 menus.refresh();
 themes.publish();
+typing.publish();
 
 const pending = new Set();
 function dispatch(task) {
@@ -816,6 +815,7 @@ const events = {
     if (id === shareCommand) return dispatch(share.share(true));
     dispatch(execute(id, resourceUri ? [URI.parse(resourceUri, true)] : resource ? [URI.file(resource)] : args));
   },
+  typed(event) { dispatch(typing.typed(event)); },
   explorerMenu: menus.explorer,
   dropFiles(event) { dispatch(docs.drop(event)); },
   prepareCopy: docs.prepareCopy, clearCopy: docs.clearCopy,

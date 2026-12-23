@@ -187,7 +187,7 @@ impl Rules {
     }
 
     /// What goes after a selection when this character is typed over it.
-    pub(super) fn closing_for(&self, typed: char) -> Option<&str> {
+    pub(in crate::workbench) fn closing_for(&self, typed: char) -> Option<&str> {
         let pair = self
             .surround
             .iter()

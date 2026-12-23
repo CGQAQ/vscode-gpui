@@ -25,7 +25,7 @@ export const nativeCommands = new Set([
   'editor.action.showHover', 'editor.action.revealDefinition',
   'editor.action.revealDeclaration', 'editor.action.goToDeclaration', 'editor.action.goToTypeDefinition',
   'editor.action.goToImplementation', 'editor.action.goToReferences', 'editor.action.rename', 'editor.action.quickFix',
-  'editor.action.toggleWordWrap', 'editor.debug.action.toggleBreakpoint',
+  'editor.action.toggleWordWrap', 'editor.action.toggleOvertypeInsertMode', 'editor.debug.action.toggleBreakpoint',
   'workbench.debug.viewlet.action.addWatchExpression', 'workbench.debug.viewlet.action.removeAllWatchExpressions',
   'workbench.debug.viewlet.action.addFunctionBreakpointAction',
   'workbench.action.debug.pause', 'workbench.action.debug.stepOver', 'workbench.action.debug.stepInto',

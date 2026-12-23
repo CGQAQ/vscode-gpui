@@ -824,6 +824,9 @@ pub(crate) fn run(cx: &mut App) {
     if std::env::var_os("CODE_GPUI_AUTO_INDENT_PROBE").is_some() {
         auto_indent_probe::prepare(&root, &mut launch);
     }
+    if std::env::var_os("CODE_GPUI_TYPING_PROBE").is_some() {
+        typing_probe::prepare(&root, &mut launch);
+    }
     if std::env::var_os("CODE_GPUI_FOLDING_PROBE").is_some() {
         launch
             .extensions
@@ -1254,6 +1257,8 @@ mod search_editor_probe;
 mod sticky_probe;
 #[path = "smoke/textmate.rs"]
 mod textmate_probe;
+#[path = "smoke/typing.rs"]
+mod typing_probe;
 #[path = "smoke/typography.rs"]
 mod typography_probe;
 #[path = "smoke/versions.rs"]
@@ -1910,6 +1915,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_AUTO_INDENT_PROBE").is_some() {
         auto_indent_probe::run(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_TYPING_PROBE").is_some() {
+        typing_probe::run(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_EDITOR_COMMANDS_PROBE").is_some() {
