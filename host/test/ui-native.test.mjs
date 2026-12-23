@@ -85,7 +85,7 @@ test('open and save dialogs use local URIs, folder flags, multiple selection and
   assert.deepEqual(open, {
     type: 'fileDialog', requestId: open.requestId, operation: 'open',
     files: true, directories: true, multiple: true, defaultPath: root, filters,
-    title: 'Pick scripts', label: 'Import',
+    title: 'Pick scripts', label: 'Import', types: ['js', 'd.ts'],
   });
   h.result(open, [file, other, root]);
   assert.deepEqual(await h.message(), [file, other, root]);

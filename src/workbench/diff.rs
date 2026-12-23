@@ -245,6 +245,10 @@ impl DiffEditor {
         }
     }
 
+    pub(super) fn shows(&self, uri: &str) -> bool {
+        self.original == uri || self.modified == uri
+    }
+
     /// Whether the automatic layout has one column at this width.
     fn narrow(&self) -> bool {
         f32::from(self.state.width.get()) <= self.state.options.get().breakpoint

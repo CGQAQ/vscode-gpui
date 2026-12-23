@@ -1,6 +1,7 @@
 //! Project files and window-level folder changes.
 mod changes;
 use super::*;
+use crate::workbench::file_dialogs::{Ask, Kind};
 use anyhow::{Context as _, Result, ensure};
 pub(super) use changes::FolderChanges;
 use workspace::Project;
@@ -59,14 +60,18 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let dir = project
-            .file
-            .as_deref()
-            .and_then(Path::parent)
-            .unwrap_or(&self.workspace.root);
-        let dialog = cx.prompt_for_new_path(dir, Some("Project.code-workspace"));
+        let folder = project.file.as_deref().and_then(Path::parent);
+        let folder = folder.map_or_else(|| self.workspace_folder(), Path::to_owned);
+        let ask = Ask {
+            label: Some("Save".into()),
+            types: vec!["code-workspace".into()],
+            ..Ask::new(Kind::Save, folder)
+                .title("Save Workspace")
+                .name("Project.code-workspace")
+        };
+        let dialog = self.ask_path(ask, w, cx);
         cx.spawn_in(w, async move |this, cx| {
-            let Ok(Ok(Some(path))) = dialog.await else {
+            let Some(path) = dialog.await else {
                 return;
             };
             let _ = this.update_in(cx, |app, w, cx| {

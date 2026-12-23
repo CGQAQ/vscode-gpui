@@ -136,7 +136,7 @@ impl Workbench {
         }
     }
 
-    fn chosen_files(&self, w: &Window) -> Vec<PathBuf> {
+    pub(super) fn chosen_files(&self, w: &Window) -> Vec<PathBuf> {
         if let Some(editors) = self.chosen_editors(w) {
             let paths = editors.iter().filter_map(|ix| self.tabs[*ix].path());
             return paths.map(Path::to_owned).collect();
@@ -160,6 +160,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let paths = match id {
+            SELECT | COMPARE | COMPARE_BOTH => return self.compare_command(id, named, w, cx),
             FOCUS => {
                 self.show_side(Sidebar::Explorer, w, cx);
                 self.expanded = true;
@@ -211,29 +212,10 @@ impl Workbench {
                 self.show_in_tree(&first, true);
                 w.focus(&self.explorer.focus, cx);
             }
-            SELECT if !first.is_dir() => {
-                let text = format!("Selected “{}” for comparison.", name(&first));
-                self.explorer.compared = Some(first);
-                self.message("info", text, cx);
-            }
-            COMPARE if !first.is_dir() => match self.explorer.compared.clone() {
-                Some(other) => self.compare_files(other, first, w, cx),
-                None => self.message("info", "Select a file for comparison first.", cx),
-            },
-            COMPARE_BOTH => {
-                let [left, right] = &paths[..] else {
-                    return self.message("info", "Select two files in Explorer first.", cx);
-                };
-                if left.is_dir() || right.is_dir() {
-                    return self.message("info", "Only files can be compared.", cx);
-                }
-                self.compare_files(left.clone(), right.clone(), w, cx);
-            }
             COMPARE_WITH => {
                 self.pick(Picker::CompareFile(first), w, cx);
                 self.index_quick_files(cx);
             }
-            SELECT | COMPARE => self.message("info", "Only files can be compared.", cx),
             SHELL => {
                 let mut opened = vec![];
                 for folder in paths.iter().filter_map(|path| holder(path)) {

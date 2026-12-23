@@ -300,11 +300,12 @@ impl Workbench {
             }
             menu = menu.separator();
         }
-        if tab.path().is_some() {
-            if tab.dirty() && matches!(tab, Tab::Doc(_) | Tab::Linked(_)) {
+        if self.can_compare(ix) {
+            let saved = tab.path().is_some();
+            if saved && tab.dirty() && matches!(tab, Tab::Doc(_) | Tab::Linked(_)) {
                 menu = run(menu, "Compare with Saved", "compareSaved");
             }
-            if self.explorer.compared.is_some() {
+            if self.comparing.first.is_some() {
                 menu = file(menu, "Compare with Selected", file_commands::COMPARE);
             }
             menu = file(menu, "Select for Compare", file_commands::SELECT).separator();

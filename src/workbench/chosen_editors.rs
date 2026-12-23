@@ -146,7 +146,7 @@ impl Workbench {
             }
             menu = menu.separator();
         }
-        if editors.len() == 2 && files == 2 {
+        if editors.len() == 2 && editors.iter().all(|ix| self.can_compare(*ix)) {
             menu = item(menu, "Compare Selected", file_commands::COMPARE_BOTH).separator();
         }
         item(menu, "Close", "close")

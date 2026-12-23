@@ -23,6 +23,12 @@ Press **Alt+F5** and **Shift+Alt+F5**, or use the arrows in the header. **F7** a
 
 A click chooses the side that commands work with. Its name in the header stands out. **Diff Editor: Switch Side** goes to the other one, and **Open Active Diff Side** (Ctrl+K Shift+O) opens its file. When both sides are files, **Compare: Swap Left and Right Editor Side** exchanges them.
 
+## Compare texts without files
+
+**File: Compare New Untitled Text Files** opens two empty documents and their comparison beside them. Paste or type a text into each one. The comparison follows a moment later.
+
+For documents that are open already, use their menus under **Open Editors** in Explorer. Choose **Select for Compare** in the first one, then **Compare with Selected** in the other. One of them can be a file.
+
 ## Leave out what does not matter
 
 Spaces and tabs at the start and end of lines do not count as a change. Click **Show Leading/Trailing Whitespace Differences** in the header, or set `diffEditor.ignoreTrimWhitespace` to `false`, to see them. If only such changes exist, the comparison says so and has a link that shows them.
@@ -56,7 +62,7 @@ Set `diffEditor.renderGutterMenu` to `false` to have the button only in two colu
 
 ## Limits
 
-- You cannot type in a comparison. Open the file to edit it.
+- You cannot type in a comparison. Open the file or the untitled document to edit it.
 - Comparisons do not have code lenses or syntax colors.
 - Each side can have up to 16 MB and 100,000 lines, whatever `diffEditor.maxFileSize` says.
 - Git can stage single hunks and lines only while the file is saved.

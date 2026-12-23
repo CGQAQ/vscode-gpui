@@ -7,7 +7,7 @@ use gpui::{App, Keystroke};
 pub(super) mod commands;
 pub(super) mod files;
 pub(super) mod fuzzy;
-mod history;
+pub(super) mod history;
 pub(super) mod keys;
 mod lines;
 mod preview;
@@ -628,6 +628,9 @@ impl Workbench {
 
     /// The buttons at the end of a row.
     pub(super) fn quick_buttons(&self, choice: &Choice) -> Vec<Button> {
+        if matches!(self.picker, Some(Picker::NewFile(_))) {
+            return vec![Button::Keys];
+        }
         let Some(mode) = self.quick_mode() else {
             return vec![];
         };
@@ -673,7 +676,14 @@ impl Workbench {
                 self.filter(cx);
             }
             (Button::Keys, _) => {
-                if let Some(id) = self.palette_id(choice.index, cx) {
+                let id = match &self.picker {
+                    Some(Picker::NewFile(menu)) => {
+                        let typed = self.query.read(cx).value();
+                        menu.chosen(choice.index, &typed).map(|(id, _)| id)
+                    }
+                    _ => self.palette_id(choice.index, cx),
+                };
+                if let Some(id) = id {
                     self.dismiss(w, cx);
                     self.configure_keys(&id, w, cx);
                 }
@@ -855,6 +865,9 @@ impl Workbench {
 
     /// Escape brings back what was in the editor before the previews.
     pub(super) fn leave_quick(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.path_back(cx) {
+            return;
+        }
         let place = self.quick.preview.take();
         self.dismiss(w, cx);
         if let Some(place) = place {

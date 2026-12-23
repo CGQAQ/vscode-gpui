@@ -7,6 +7,7 @@ import { extUri, extUriIgnorePathCase } from 'vs/base/common/resources.js';
 import { FileChangeType, FileOperation, FileSystemProviderCapabilities } from 'vs/platform/files/common/files.js';
 import { parseWatcherPatterns } from 'vs/platform/files/common/watcher.js';
 import { containingFolder } from './workspace.mjs';
+import { matcher, watchedPaths } from './watched-paths.mjs';
 
 // Only successful workbench actions produce workspace.onDid*Files. Raw
 // filesystem notifications below independently feed createFileSystemWatcher.
@@ -167,14 +168,15 @@ export function providerWatchers({ ext, activate, handleFor, capabilities }) {
 
 // String globs already subscribe to the workspace in ExtHostFileSystemEventService.
 // Watch outside folders separately and let the upstream dispatcher filter globs.
-export function createWatchers({ folders, ext, log, virtual }) {
+export function createWatchers({ folders, ext, log, virtual, configuration }) {
   const roots = new Map(), watches = new Map();
-  function start(folder, recursive, session) {
+  function start(folder, { recursive, session, owner, excludes = [], includes = [] }) {
+    const excluded = matcher(folder, excludes), included = matcher(folder, includes);
     const started = Date.now();
     const pending = new Map();
     const created = new Set();
     let timer, closed = false;
-    const isOwner = path => session !== undefined || containingFolder(folders, path)?.uri.fsPath === folder;
+    const isOwner = path => session !== undefined || (containingFolder(folders, path)?.uri.fsPath ?? owner) === owner;
     function flush() {
       timer = undefined;
       if (closed) return;
@@ -198,9 +200,9 @@ export function createWatchers({ folders, ext, log, virtual }) {
       ext.ExtHostFileSystemEventService.$onFileEvent(events).catch(log);
     }
     const onEvent = (kind, name) => {
-      if (closed || !name || /(^|\/)\.git(\/|$)/.test(name)) return;
+      if (closed || !name) return;
       const path = join(folder, name);
-      if (!isOwner(path)) return;
+      if (!isOwner(path) || excluded(path) || (includes.length && !included(path))) return;
       if (pending.get(path) !== 'rename') pending.set(path, kind);
       timer ??= setTimeout(() => {
         try { flush(); } catch (error) { log(error); }
@@ -223,21 +225,32 @@ export function createWatchers({ folders, ext, log, virtual }) {
   }
   function bindSession(session, entry) {
     if (!entry.path) return; // Extension providers manage non-file sessions.
-    if (containingFolder(folders, entry.path)) {
+    // Inside of the workspace, a session only adds what files.watcherExclude leaves out.
+    const adds = !entry.recursive && entry.includes.length;
+    if (containingFolder(folders, entry.path) && !adds) {
       entry.dispose?.();
       entry.dispose = undefined;
     } else {
-      entry.dispose ??= start(entry.path, entry.recursive, session);
+      entry.dispose ??= start(entry.path, { ...entry, session });
     }
+  }
+  function startRoot(owner) {
+    const { excludes, includes } = watchedPaths(configuration, owner);
+    const key = JSON.stringify([excludes, includes]);
+    const last = roots.get(owner);
+    if (last?.key === key) return;
+    last?.dispose();
+    const stops = [owner, ...includes].map(path => start(path, { recursive: true, owner, excludes }));
+    roots.set(owner, { key, dispose() { for (const stop of stops) stop(); } });
   }
   function rebind() {
     const paths = new Set(folders.map(folder => folder.uri.fsPath));
-    for (const [path, dispose] of roots) {
+    for (const [path, root] of roots) {
       if (paths.has(path)) continue;
-      dispose();
+      root.dispose();
       roots.delete(path);
     }
-    for (const path of paths) if (!roots.has(path)) roots.set(path, start(path, true));
+    for (const path of paths) startRoot(path);
     for (const [session, entry] of watches) bindSession(session, entry);
   }
   rebind();
@@ -245,7 +258,8 @@ export function createWatchers({ folders, ext, log, virtual }) {
     $watch(_id, session, resource, options) {
       const uri = URI.revive(resource);
       watches.get(session)?.dispose?.();
-      const entry = uri.scheme === 'file' ? { path: uri.fsPath, recursive: !!options.recursive }
+      const { recursive, excludes, includes } = options;
+      const entry = uri.scheme === 'file' ? { path: uri.fsPath, recursive: !!recursive, excludes: excludes ?? [], includes: includes ?? [] }
         : { dispose: virtual.watch(session, uri, options, log) };
       watches.set(session, entry);
       bindSession(session, entry);
@@ -258,7 +272,7 @@ export function createWatchers({ folders, ext, log, virtual }) {
   return {
     service, rebind,
     shutdown() {
-      for (const dispose of roots.values()) dispose();
+      for (const root of roots.values()) root.dispose();
       for (const entry of watches.values()) entry.dispose?.();
       roots.clear();
       watches.clear();

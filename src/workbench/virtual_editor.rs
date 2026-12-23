@@ -1,6 +1,7 @@
 //! Provider resources are keyed by the complete URI. Keeping this separate
 //! from Document prevents a provider path entering file saves or recovery.
 use super::*;
+use crate::workbench::file_dialogs::{Ask, Kind};
 
 /// Documents of the editor itself. The host counts its own from one.
 pub(super) const NATIVE: u64 = 0;
@@ -723,9 +724,12 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let editor = doc.editor.clone();
-        let prompt = cx.prompt_for_new_path(&self.workspace.root, Some(&doc.title));
+        let ask = Ask::new(Kind::Save, self.file_folder())
+            .title("Save As")
+            .name(&doc.title);
+        let prompt = self.ask_path(ask, w, cx);
         cx.spawn_in(w, async move |this, cx| {
-            if let Ok(Ok(Some(path))) = prompt.await {
+            if let Some(path) = prompt.await {
                 let _ = this.update_in(cx, |app, w, cx| {
                     let Some(Tab::Virtual(doc)) =
                         app.tabs.iter().find(|t| t.editor() == Some(&editor))
@@ -737,7 +741,8 @@ impl Workbench {
                         app.message("error", "The destination is open in another tab.", cx);
                         return;
                     }
-                    match document::save_eol(&path, &text, &Default::default(), true, doc.crlf) {
+                    let (saved, format) = Default::default();
+                    match document::save_as(&path, &text, &saved, doc.crlf, format) {
                         Ok(_) => {
                             app.workspace.refresh();
                             app.open_encoded(

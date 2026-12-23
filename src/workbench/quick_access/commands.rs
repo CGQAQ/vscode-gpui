@@ -70,7 +70,11 @@ fn arrange(typed: &str, entries: &[(&str, &str)], used: &[String]) -> Vec<(usize
 }
 
 impl Workbench {
-    pub(super) fn remember_palette_focus(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::workbench) fn remember_palette_focus(
+        &mut self,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let focus = self.binding_focus(w, cx);
         self.contributions.palette_focus = focus;
         self.contributions.palette_keys = menus::user::Keys::new(self, focus, w, cx);
@@ -159,6 +163,7 @@ impl Workbench {
                 gallery::manage::ENABLE_HERE | gallery::manage::DISABLE_HERE
             ) && self.gallery.profile.name().is_some())
             || !self.recommend_available(id)
+            || id == new_file::CREATE
             || tree_find::handles(id)
             || finder::is_local(id)
             || (id == finder::GO_TO && self.active_finder(cx).is_none())
@@ -284,7 +289,7 @@ impl Workbench {
     }
 
     /// Change what all windows share. Without a profile it stays here.
-    pub(super) fn change_stored(
+    pub(in crate::workbench) fn change_stored(
         &mut self,
         change: impl Fn(&mut history::Stored),
         cx: &mut Context<Self>,

@@ -100,7 +100,7 @@ impl DiffEditor {
 }
 
 impl Workbench {
-    pub(super) fn comparison(&self, version: u64) -> Option<&DiffEditor> {
+    pub(in crate::workbench) fn comparison(&self, version: u64) -> Option<&DiffEditor> {
         self.tabs.iter().find_map(|tab| match tab {
             Tab::Diff(diff, _) if diff.version == version => Some(&**diff),
             _ => None,
@@ -129,7 +129,7 @@ impl Workbench {
 
     /// Exchange a comparison in its tab. It gets a new version, because a
     /// version always means the same text to extensions.
-    pub(super) fn replace_comparison(&mut self, version: u64, mut next: DiffEditor) {
+    pub(in crate::workbench) fn replace_comparison(&mut self, version: u64, mut next: DiffEditor) {
         self.version += 1;
         next.version = self.version;
         for tab in &mut self.tabs {

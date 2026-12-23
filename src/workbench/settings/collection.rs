@@ -119,6 +119,10 @@ fn safe_key(item: &Preference, key: &str) -> bool {
     {
         return false;
     }
+    // Absolute paths and any pattern are fine here.
+    if item.owner.is_empty() && item.key == "files.watcherExclude" {
+        return true;
+    }
     // Built-in exclusion values are booleans. A path can legitimately
     // contain a directory named "headers" or "secrets".
     if exclude_map(item) {

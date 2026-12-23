@@ -3,7 +3,7 @@
 //! as a shortcut or the command palette, including any question it asks.
 use super::*;
 
-fn native(id: &str) -> Option<&'static str> {
+pub(super) fn native(id: &str) -> Option<&'static str> {
     menus::native_id(id).or_else(|| COMMANDS.iter().find(|entry| entry.0 == id).map(|e| e.0))
 }
 
@@ -51,6 +51,10 @@ impl Workbench {
             }
             id if search_editor::opens(id) => {
                 self.open_search_with(id, arg, w, cx);
+                return true;
+            }
+            new_file::CREATE => {
+                self.create_new_file(arg, w, cx);
                 return true;
             }
             id if file_commands::handles(id) => {

@@ -2,6 +2,7 @@
 //! actions, so displaying or closing a diff never writes either resource.
 use super::*;
 use anyhow::Context as _;
+use comparing::Side;
 use diff::{DiffEditor, Prepared};
 
 pub(super) const CLIPBOARD: &str = "workbench.files.action.compareWithClipboard";
@@ -14,14 +15,14 @@ fn check_source(text: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-struct LocalSource {
+pub(super) struct LocalSource {
     path: PathBuf,
     buffer: Option<(SharedString, document::TextEncoding)>,
     fallback: document::Encoding,
 }
 
 impl LocalSource {
-    fn read(self) -> anyhow::Result<(String, document::TextEncoding)> {
+    pub fn read(self) -> anyhow::Result<(String, document::TextEncoding)> {
         let (text, encoding) = if let Some(buffer) = self.buffer {
             buffer
         } else {
@@ -45,25 +46,52 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let capture = |path: PathBuf| LocalSource {
-            buffer: self
-                .index(&path)
-                .and_then(|ix| self.tabs[ix].doc())
-                .map(|doc| (doc.text.clone(), doc.format())),
-            fallback: self.comparison_encoding(&path),
-            path,
+        let placement = host::Placement {
+            preview: Some(false),
+            ..Default::default()
         };
-        let title = format!("{} ↔ {}", name(&left), name(&right));
-        let (Ok(original), Ok(modified)) = (
-            url::Url::from_file_path(&left),
-            url::Url::from_file_path(&right),
+        self.compare_sides(Side::File(left), Side::File(right), placement, window, cx);
+    }
+
+    /// The text of a side as it is now.
+    pub(super) fn source(&self, side: &Side) -> Option<LocalSource> {
+        let text = |doc: &Document| (doc.text.clone(), doc.format());
+        Some(match side {
+            Side::File(path) => LocalSource {
+                buffer: (self.index(path))
+                    .and_then(|ix| self.tabs[ix].doc())
+                    .map(text),
+                fallback: self.comparison_encoding(path),
+                path: path.clone(),
+            },
+            Side::Draft(name) => LocalSource {
+                buffer: Some(text(self.draft(name)?)),
+                fallback: Default::default(),
+                path: name.into(),
+            },
+        })
+    }
+
+    pub(super) fn compare_sides(
+        &mut self,
+        left: Side,
+        right: Side,
+        placement: host::Placement,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let title = format!("{} ↔ {}", left.name(), right.name());
+        let (Some(original), Some(modified), Some(left), Some(right)) = (
+            left.uri(),
+            right.uri(),
+            self.source(&left),
+            self.source(&right),
         ) else {
             self.cli_wait = None;
             return self.message("error", "Cannot compare these file paths.", cx);
         };
-        let (left, right) = (capture(left), capture(right));
         let active = self.tabs.get(self.active).map(Tab::tab_id);
-        let rules = self.diff_options(modified.as_str()).rules;
+        let rules = self.diff_options(&modified).rules;
         let task = cx.background_spawn(async move {
             let (before, _) = left.read()?;
             let (after, encoding) = right.read()?;
@@ -79,12 +107,11 @@ impl Workbench {
                         return this.message("error", format!("{err:#}"), cx);
                     }
                 };
-                let mut editor = DiffEditor::new(title, original.into(), modified.into(), prepared);
+                let mut editor = DiffEditor::new(title, original, modified, prepared);
                 editor.encoding = encoding;
                 let placement = host::Placement {
-                    preview: Some(false),
                     background: this.tabs.get(this.active).map(Tab::tab_id) != active,
-                    ..Default::default()
+                    ..placement
                 };
                 let index = this.show_diff(editor, placement, window, cx);
                 if let Some(wait) = &mut this.cli_wait {

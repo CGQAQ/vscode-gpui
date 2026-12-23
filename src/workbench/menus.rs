@@ -142,6 +142,10 @@ pub(super) struct Contributions {
 }
 
 impl Contributions {
+    pub(super) fn menus(&self) -> Option<&Menus> {
+        self.state.as_ref()
+    }
+
     #[cfg(feature = "smoke")]
     pub(super) fn has_user_keys(&self) -> bool {
         !self.user.is_empty()
@@ -370,7 +374,7 @@ impl Workbench {
 
     // Each bit represents one combination of focus, dirty state and selection.
     // Keep the bit order in sync with host/src/menus.mjs.
-    fn menu_mask(&self, focus: u16, cx: &App) -> u32 {
+    pub(super) fn menu_mask(&self, focus: u16, cx: &App) -> u32 {
         let Some(state) = &self.contributions.state else {
             return 0;
         };

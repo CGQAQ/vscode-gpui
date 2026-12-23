@@ -93,6 +93,8 @@ pub struct Stored {
     pub zero_offset: bool,
     /// The list is in the middle of the window.
     pub centered: bool,
+    /// The simple file dialog leaves out names like `.git`.
+    pub hide_dots: bool,
 }
 
 pub fn stored(dir: &Path) -> Result<Stored> {

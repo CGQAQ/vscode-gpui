@@ -374,6 +374,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = settings::probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_FILE_DIALOGS_PROBE").is_some() {
+        let launch = file_dialogs_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_TAB_FOCUS_PROBE").is_some() {
         let launch = tab_focus_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1524,6 +1528,8 @@ mod extension_filters_probe;
 mod extension_profiles;
 #[path = "smoke/extension_recommendations.rs"]
 mod extension_recommendations_probe;
+#[path = "smoke/file_dialogs.rs"]
+mod file_dialogs_probe;
 #[path = "smoke/find.rs"]
 mod find_probe;
 #[path = "smoke/fonts.rs"]
@@ -2237,6 +2243,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_SETTINGS_COMMANDS_PROBE").is_some() {
         settings_commands_probe::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_FILE_DIALOGS_PROBE").is_some() {
+        file_dialogs_probe::exercise(&view, cx, &root, draw, key, click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_TAB_FOCUS_PROBE").is_some() {

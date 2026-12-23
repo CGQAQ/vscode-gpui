@@ -81,6 +81,8 @@ export function createNativeUI({ ext, request, send }) {
     const save = operation === 'save';
     const directories = !save && !!options.canSelectFolders;
     const label = save ? options.saveLabel : options.openLabel;
+    const filters = fileFilters(options.filters);
+    const types = Object.values(filters).flat();
     const event = {
       type: 'fileDialog', operation,
       files: !directories || !!options.canSelectFiles, directories,
@@ -88,7 +90,8 @@ export function createNativeUI({ ext, request, send }) {
       defaultPath: defaultPath(options.defaultUri),
       title: typeof options.title === 'string' ? options.title : undefined,
       label: typeof label === 'string' ? label : undefined,
-      filters: fileFilters(options.filters),
+      // The first ending goes to names without one.
+      filters, types: types.includes('*') ? [] : types.map(type => type.toLowerCase()),
     };
     const { ok, value } = await prompt(event);
     if (!ok) return;

@@ -68,6 +68,7 @@ fn preferences() -> MenuItem {
 fn file(mac: bool) -> Menu {
     let mut items = vec![
         item("New Text File", "new"),
+        item("New File…", new_file::LIST),
         item("New Window", windows::NEW),
         line(),
         item("Open File…", "open"),

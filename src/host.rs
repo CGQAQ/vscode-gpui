@@ -541,6 +541,9 @@ pub struct Menus {
     pub palette: std::collections::BTreeMap<String, u32>,
     pub editor: Vec<MenuEntry>,
     pub title: Vec<MenuEntry>,
+    /// What extensions add to "New File…".
+    #[serde(default)]
+    pub create: Vec<MenuEntry>,
     pub bindings: Vec<Binding>,
 }
 
@@ -717,6 +720,8 @@ pub struct FileDialog {
     pub default_path: Option<PathBuf>,
     pub title: Option<String>,
     pub label: Option<String>,
+    #[serde(default)]
+    pub types: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]

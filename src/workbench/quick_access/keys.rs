@@ -240,6 +240,9 @@ impl Workbench {
             }
             _ => return false,
         }
+        if !matches!(id, "quickInput.accept" | "quickInput.hide") {
+            self.path_moved(w, cx);
+        }
         true
     }
 }

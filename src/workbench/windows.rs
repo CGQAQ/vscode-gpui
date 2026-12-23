@@ -7,6 +7,7 @@ mod store;
 
 use super::placement::{Mode, Placement};
 use super::*;
+use crate::workbench::file_dialogs::{Ask, Kind};
 use anyhow::{Context as _, Result};
 use gpui::{
     AnyWindowHandle, App, Bounds, Global, TaskExt as _, TitlebarOptions, WeakEntity, WindowBounds,
@@ -772,14 +773,13 @@ impl Workbench {
     }
 
     pub(super) fn pick_folders(&mut self, place: Place, w: &mut Window, cx: &mut Context<Self>) {
-        let pick = cx.prompt_for_paths(gpui::PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: true,
-            prompt: None,
-        });
+        let ask = Ask {
+            many: true,
+            ..Ask::new(Kind::Folder, self.folder_folder()).title("Open Folder")
+        };
+        let pick = self.ask_paths(ask, w, cx);
         cx.spawn_in(w, async move |this, cx| {
-            let Ok(Ok(Some(paths))) = pick.await else {
+            let Some(paths) = pick.await else {
                 return;
             };
             let _ = this.update_in(cx, |app, w, cx| {

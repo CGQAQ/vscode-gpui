@@ -283,6 +283,9 @@ impl Workbench {
             TabAction::File(_, command) => {
                 if let Some(path) = self.tabs[ix].path().map(Path::to_owned) {
                     self.file_command(command, Some(path), w, cx);
+                } else {
+                    self.activate(ix, w, cx);
+                    self.file_command(command, None, w, cx);
                 }
             }
             TabAction::Pin(_, pinned) => self.pin_tab(ix, *pinned, cx),

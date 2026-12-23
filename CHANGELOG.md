@@ -1,5 +1,21 @@
 # Milestones
 
+## 0.410.0
+
+**File > New File…** lists everything that you can create: a text file, and the kinds that extensions add. You can also type a name such as `notes.md` and choose its folder.
+
+Set `files.simpleDialog.enable` to choose files and folders in a list inside the window instead of the dialog of the system. Type a path, go up with `..`, or hide names that start with a dot. The list asks before it replaces a file or creates a folder.
+
+**Save As** can now replace an existing file. Before, this failed after you had confirmed it. Local History keeps the replaced text.
+
+**File: Compare New Untitled Text Files** opens two empty documents and their comparison. Paste a text into each one, and the comparison follows. You can also compare documents without a file through their menu under Open Editors.
+
+`files.dialog.defaultPath` is the folder where dialogs start when nothing is open.
+
+Leave large folders out of the search for changes with `files.watcherExclude`, or add linked ones with `files.watcherInclude`.
+
+The [guide to opening files](docs/opening.md) has the details.
+
 ## 0.409.0
 
 You can now close a merge and go on with it later. When you close one that you have changed, choose **Save** or **Save with Conflicts**. This writes the result into the file, and Git keeps the conflict. When you open the merge editor again, it starts with that text.

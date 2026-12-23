@@ -217,7 +217,7 @@ impl Workbench {
             if chosen.len() == 2 {
                 items.add("3_compare", 30, "Compare Selected", Cmd(file::COMPARE_BOTH));
             } else {
-                if self.explorer.compared.is_some() {
+                if self.comparing.first.is_some() {
                     items.add("3_compare", 20, "Compare with Selected", Cmd(file::COMPARE));
                 }
                 items.add("3_compare", 30, "Select for Compare", Cmd(file::SELECT));

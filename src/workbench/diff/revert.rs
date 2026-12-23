@@ -42,17 +42,20 @@ impl DiffEditor {
     /// This comparison with another text on the right.
     fn updated(&self, new: Arc<Source>) -> Self {
         let state = &self.state;
-        let model = Arc::new(Model::with(
-            state.old.clone(),
-            new.clone(),
-            state.options.get().rules,
-        ));
+        let rules = state.options.get().rules;
+        self.renewed(Prepared(Model::with(state.old.clone(), new, rules)))
+    }
+
+    /// This comparison with other texts, at the same place.
+    pub(in crate::workbench) fn renewed(&self, Prepared(model): Prepared) -> Self {
+        let state = &self.state;
+        let model = Arc::new(model);
         let regions = state.regions.borrow();
         let next = State {
             viewport: Cell::new(state.viewport.get()),
             rows: RefCell::new(state.rows.borrow().clone()),
-            old: state.old.clone(),
-            new,
+            old: model.old.clone(),
+            new: model.new.clone(),
             model: RefCell::new(state.model()),
             wanted: Cell::new(None),
             options: state.options.clone(),

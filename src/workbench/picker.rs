@@ -59,6 +59,9 @@ pub(super) enum Picker {
     Files,
     /// Text in all files.
     Text,
+    /// Choose files and folders without the dialog of the system.
+    Path(Box<file_dialogs::simple::Dialog>),
+    NewFile(new_file::Menu),
     Views(Vec<quick_access::views::View>),
     Terminals(Vec<quick_access::views::View>),
     Extensions,
@@ -166,6 +169,8 @@ impl Picker {
             Self::Commands => "Type the name of a command to run",
             Self::Files => "Search files by name (append : to go to line or @ to go to symbol)",
             Self::Text => "Search for text in your workspace files",
+            Self::Path(_) => "Folder path",
+            Self::NewFile(_) => "Select File Type or Enter File Name...",
             Self::Views(_) => "Type the name of a view, output channel or terminal to open",
             Self::Terminals(_) => "Type the name of a terminal to open",
             Self::Extensions => "Type the name of an extension to install or search",
@@ -375,6 +380,11 @@ impl Workbench {
             self.choice_scroll.scroll_to_item(0, ScrollStrategy::Top);
             cx.notify();
             return;
+        }
+        match picker {
+            Picker::Path(_) => return self.list_paths(cx),
+            Picker::NewFile(_) => return self.list_new_files(cx),
+            _ => {}
         }
         if self.filter_match(cx) || self.filter_quick(cx) || self.filter_layout(cx) {
             return;
@@ -836,7 +846,7 @@ impl Workbench {
         {
             return;
         }
-        if self.accept_live_input(ix, cx) {
+        if self.accept_live_input(ix, cx) || self.path_chosen(ix, window, cx) {
             return;
         }
         if self.choose_quick(ix, how, window, cx) || self.choose_layout(ix, window, cx) {
@@ -1020,6 +1030,11 @@ impl Workbench {
                     }
                 }
             }
+            Picker::NewFile(menu) => {
+                if let Some(chosen) = item.and_then(|at| menu.chosen(at, &query)) {
+                    self.choose_new_file(chosen, window, cx);
+                }
+            }
             Picker::IconThemes { kind, items, .. } => {
                 if let Some(choice) = item.and_then(|i| items.get(i)) {
                     self.select_icon_theme(kind, choice, cx);
@@ -1072,6 +1087,7 @@ impl Workbench {
             Picker::Files
             | Picker::Line
             | Picker::Text
+            | Picker::Path(_)
             | Picker::Views(_)
             | Picker::Terminals(_)
             | Picker::Extensions

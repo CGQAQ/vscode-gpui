@@ -196,6 +196,10 @@ impl Workbench {
             let slots = count + usize::from(self.rename_session().is_some());
             let step = if previous { slots - 1 } else { 1 };
             let header = |ix: usize| self.choices.get(ix).is_some_and(|row| row.header);
+            if !previous {
+                // Without a selection, start with the first row.
+                self.selected = self.selected.min(slots - 1);
+            }
             for _ in 0..slots {
                 self.selected = (self.selected + step) % slots;
                 if !header(self.selected) {

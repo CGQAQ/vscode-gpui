@@ -9,6 +9,7 @@ mod chosen_editors;
 pub(crate) mod clipboard;
 mod closing;
 pub(crate) mod code_actions;
+mod comparing;
 mod completions;
 mod control_letters;
 mod coverage;
@@ -42,7 +43,9 @@ mod eol;
 pub(crate) mod explorer;
 mod file_commands;
 mod file_decorations;
+mod file_dialogs;
 mod file_icons;
+mod file_settings;
 mod files;
 pub(crate) mod finder;
 mod folding;
@@ -84,6 +87,7 @@ mod native_commands;
 mod navigation;
 #[cfg(target_os = "macos")]
 mod negotiate;
+mod new_file;
 mod notebook;
 mod open_editors;
 mod outline;
@@ -944,6 +948,16 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("gotoSymbol", "Go to Symbol in Editor…", "cmd-shift-o"),
     ("showAllSymbols", "Go to Symbol in Workspace…", "cmd-t"),
     ("new", "File: New Untitled Text File", "cmd-n"),
+    (new_file::CREATE, "Create File", ""),
+    (
+        new_file::LIST,
+        "Create: New File...",
+        if cfg!(target_os = "macos") {
+            "cmd-alt-ctrl-n"
+        } else {
+            "ctrl-alt-super-n"
+        },
+    ),
     ("open", "File: Open File…", "cmd-o"),
     ("openEncoding", "File: Open File with Encoding…", ""),
     (encoding::COMMAND, "Change File Encoding", ""),
@@ -1766,6 +1780,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (file_commands::SELECT, "File: Select for Compare", ""),
     (file_commands::COMPARE, "File: Compare with Selected", ""),
     (file_commands::COMPARE_BOTH, "File: Compare Selected", ""),
+    (
+        comparing::UNTITLED,
+        "File: Compare New Untitled Text Files",
+        "",
+    ),
     (
         file_commands::COMPARE_WITH,
         "File: Compare Active File With…",
@@ -4457,6 +4476,7 @@ pub struct Workbench {
     editor_zoom: i8,
     closed_editors: reopen::History,
     kept_undo: kept_undo::Closed,
+    comparing: comparing::State,
     unopened: unopened::State,
     navigation: navigation::Navigation,
     tab_focus: tab_focus::TabFocus,
@@ -4683,6 +4703,7 @@ impl Workbench {
             editor_zoom: 0,
             closed_editors: Default::default(),
             kept_undo: Default::default(),
+            comparing: Default::default(),
             unopened: Default::default(),
             navigation: Default::default(),
             tab_focus: Default::default(),
@@ -5136,6 +5157,9 @@ impl Workbench {
                 self.smart_select(cmd.0 == "shrinkSelection", cx)
             }
             "new" => self.new_file(window, cx),
+            comparing::UNTITLED => self.compare_new_files(window, cx),
+            new_file::LIST => self.show_new_files(window, cx),
+            new_file::CREATE => self.create_new_file(&Value::Null, window, cx),
             "newNotebook" | "openNotebook" | "asNotebook" | "runCell" | "addCode"
             | "addMarkdown" | "deleteCell" | "selectAllCells" => {
                 self.notebook_command(cmd.0, window, cx)

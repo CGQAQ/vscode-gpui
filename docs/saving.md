@@ -31,7 +31,7 @@ Configure `editor.codeActionsOnSave`, for example `{"source.fixAll": "explicit"}
 
 **Save without Formatting** writes the text exactly as it is. Press ⌘K S, or Ctrl+K Ctrl+Shift+S on Windows.
 
-**Save As** formats the new file once it exists, because its name and folder can select another language or other settings.
+**Save As** formats the new file once it exists, because its name and folder can select another language or other settings. If you choose a file that exists, the dialog asks before it replaces that file. Local History keeps the replaced text.
 
 ## Save automatically
 

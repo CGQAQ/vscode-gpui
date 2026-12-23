@@ -81,6 +81,10 @@ impl Stamps {
     pub fn changed(&self) -> bool {
         self.0.iter().any(|(path, seen)| modified(path) != *seen)
     }
+
+    pub fn retain(&mut self, watched: impl Fn(&Path) -> bool) {
+        self.0.retain(|path, _| watched(path));
+    }
 }
 
 /// Which folders and nests are open, as kept between sessions.

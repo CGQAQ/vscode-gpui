@@ -379,6 +379,22 @@ pub enum Existing {
     Anything,
 }
 
+/// Save a text as a file that the user picked. The dialog asks before it
+/// picks a file that exists.
+pub fn save_as(
+    path: &Path,
+    text: &str,
+    saved: &FileContents,
+    crlf: bool,
+    format: TextEncoding,
+) -> Result<FileContents> {
+    let existing = match path.is_file() {
+        true => Existing::Anything,
+        false => Existing::Nothing,
+    };
+    save_with_format(path, text, saved, existing, crlf, format)
+}
+
 /// Another program changed the file since the editor last read it.
 #[derive(Debug)]
 pub struct Conflict;

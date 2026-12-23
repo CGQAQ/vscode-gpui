@@ -189,10 +189,16 @@ const SETTINGS: &[Setting] = &[
         values: &["1024", "1", "4", "8"],
     },
     Setting {
-        key: "workbench.editor.defaultBinaryEditor",
-        title: "Workbench · Editor: Default Binary Editor",
-        help: "The editor for files that are not text, by its ID. Use default for the text editor. Leave it empty to choose each time.",
-        values: &[],
+        key: "files.simpleDialog.enable",
+        title: "Files · Simple Dialog: Enable",
+        help: "Choose files and folders in a list inside the window instead of the dialog of the system.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "files.simpleDialog.selectInitialPath",
+        title: "Files · Simple Dialog: Select Initial Path",
+        help: "Select the path that the simple dialog starts with, so that typing replaces it. With auto this depends on editor.accessibilitySupport.",
+        values: &["auto", "on", "off"],
     },
     Setting {
         key: "files.readonlyInclude",
@@ -2896,6 +2902,7 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
                 scope: if setting.key == "editor.codeActions.triggerOnFocusChange"
                     || setting.key == "files.participants.timeout"
                     || setting.key == "files.enableTrash"
+                    || setting.key.starts_with("files.simpleDialog.")
                 {
                     "window"
                 } else if setting.key == crate::workbench::gallery::updates::AUTO {
@@ -2918,6 +2925,7 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
                 ..Default::default()
             }
         })
+        .chain(file_settings::preferences())
         .chain(terminals::profiles::preferences())
         .chain(terminals::preferences::preferences())
         .chain(fonts::preferences())

@@ -32,6 +32,7 @@ mod open_editors_view;
 mod outline_view;
 mod output_view;
 mod panel;
+mod path_dialog;
 mod peek_view;
 pub(super) mod pointer;
 pub(super) mod preferences;
@@ -2154,7 +2155,7 @@ impl Workbench {
             .occlude()
             .children(webview_cutout(cx))
             .when(
-                !matches!(picker, Picker::Layout(_))
+                !matches!(picker, Picker::Layout(_) | Picker::Path(_))
                     && !picker
                         .input()
                         .is_some_and(|input| input.options.ignore_focus_out),
@@ -2173,6 +2174,16 @@ impl Workbench {
             && let Some(title) = menu.title()
         {
             picker_view = picker_view.child(div().pb(px(6.)).child(title));
+        }
+        if let Picker::NewFile(_) = picker {
+            picker_view = picker_view.child(div().pb(px(6.)).child("New File..."));
+        }
+        let paths = match picker {
+            Picker::Path(dialog) => Some(dialog),
+            _ => None,
+        };
+        if let Some(dialog) = paths {
+            picker_view = picker_view.child(self.path_header(dialog, cx));
         }
         if let Picker::Extension { title, input, .. } = picker
             && (title.is_some() || input.options.busy || !input.options.buttons.is_empty())
@@ -2252,8 +2263,12 @@ impl Workbench {
                         .bordered(false)
                         .focus_bordered(false)
                         .h(px(28.)),
-                ),
+                )
+                .children(paths.map(|dialog| self.path_accept(dialog, cx))),
         );
+        if let Some(note) = paths.and_then(|dialog| self.path_note(dialog, cx)) {
+            picker_view = picker_view.child(note);
+        }
         if let Some(input) = picker.input() {
             if let Some(prompt) = &input.options.prompt {
                 picker_view =

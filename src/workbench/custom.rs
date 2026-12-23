@@ -1,6 +1,7 @@
 //! A CustomTextEditorProvider renders the same GPUI document through a webview.
 //! A CustomEditorProvider owns its separate model and receives save/history RPCs.
 use super::*;
+use crate::workbench::file_dialogs::{Ask, Kind};
 use gpui::{Div, div, px};
 use gpui_kit::component::input::{Editor, Redo, Undo};
 
@@ -254,12 +255,13 @@ impl Workbench {
             return;
         };
         let id = editor.pane.id.clone();
-        let prompt = cx.prompt_for_new_path(
-            editor.path.parent().unwrap_or(&self.workspace.root),
-            editor.path.file_name().and_then(|name| name.to_str()),
-        );
+        let folder = editor.path.parent().unwrap_or(&self.workspace.root);
+        let ask = Ask::new(Kind::Save, folder.to_owned())
+            .title("Save As")
+            .name(&name(&editor.path));
+        let prompt = self.ask_path(ask, window, cx);
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(path))) = prompt.await {
+            if let Some(path) = prompt.await {
                 let _ = this.update(cx, |app, cx| {
                     if let Some(ix) = app.panel_index(&id)
                         && let Err(e) = app.save_binary_as(ix, path)

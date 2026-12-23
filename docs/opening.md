@@ -1,5 +1,26 @@
 # Open files
 
+## Create a file
+
+**File > New File…** lists what you can create: a text file, and the kinds that extensions add. Type a name such as `notes.md` to create a file with that name. A dialog then asks for the folder.
+
+## Where dialogs start
+
+Dialogs for files start in the folder of the last file that you used, then in the workspace. When nothing is open, they start in the folder of `files.dialog.defaultPath`, or in your home folder. This setting works only in user settings.
+
+When you open files, the dialog of the system decides itself where it starts. Only the one for saving gets the folder. The list in the window always starts there.
+
+## Choose files without the dialog of the system
+
+Set `files.simpleDialog.enable` to `true` to choose files and folders in a list inside the window.
+
+- Type the start of a name to select it, and press Enter to open the folder or choose the file. You can also paste a whole path.
+- The first row, `..`, goes up one folder. `~` goes to your home folder.
+- The button with the eye hides names that start with a dot. This stays until you change it back.
+- If you save over an existing file, the list asks first. Press Enter for yes or Esc for no.
+
+The path at the start is not selected, so you can type a name right away. Set `files.simpleDialog.selectInitialPath` to `on` to select it. The list chooses one file or folder at a time.
+
 ## Files that can't be shown
 
 When a file can't be shown as text, its tab says why and offers what helps:

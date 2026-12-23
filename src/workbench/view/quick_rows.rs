@@ -20,6 +20,9 @@ impl Workbench {
             let ix = editors.resolve(choice.index, self)?;
             return Some(self.tab_icon(&self.tabs[ix], cx));
         }
+        if let Some(Picker::Path(dialog)) = &self.picker {
+            return self.path_icon(dialog, choice.index, cx);
+        }
         if choice.glyph.is_some() || !self.quick_mode().is_some_and(|mode| mode.has_rows()) {
             return None;
         }

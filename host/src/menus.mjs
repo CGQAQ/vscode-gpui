@@ -208,7 +208,7 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
     const enabled = id => id === 'workbench.action.share' && setting(configuration, 'workbench.experimental.share.enabled') === false
       ? 0 : mask(enablement.get(id));
     function build(name, parents = [], evaluate = mask) {
-      const title = ['editor/title', 'notebook/toolbar', cellTitle].includes(parents[0] ?? name);
+      const title = ['editor/title', 'notebook/toolbar', cellTitle, 'file/newFile'].includes(parents[0] ?? name);
       if (parents.includes(name) || parents.length >= 8) return [];
       const items = [];
       for (const entry of menus.get(name) ?? []) {
@@ -301,7 +301,7 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
     } else notebook = undefined;
     send({
       type: 'menus', notebook, panel: state.panel, tab: menus.has('editor/title/context'), openEditors: menus.has('openEditors/context'), explorer: menus.has('explorer/context'), path: provider ? undefined : path, virtualUri,
-      diffUri, palette, editor: build('editor/context'), title: currentTitle,
+      diffUri, palette, editor: build('editor/context'), title: currentTitle, create: build('file/newFile'),
       bindings: bindings.map(({ id, key, args, when, owner }) => ({
         id, key, args, owner, when: typeof when === 'string' ? when : undefined,
         enabled: (mask(when) & enabled(id)) >>> 0,

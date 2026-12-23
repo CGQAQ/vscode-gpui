@@ -1,6 +1,7 @@
 //! UI requests are answered on the originating host connection, even when
 //! the user reloads extensions while a system dialog is open.
 use super::*;
+use crate::workbench::file_dialogs::{Ask, Kind};
 use gpui::PromptButton;
 
 struct MessageActions {
@@ -185,62 +186,53 @@ impl Workbench {
         let Some(host) = &self.host else { return };
         let sender = host.sender.clone();
         let id = dialog.request_id;
-        if smoke_test() {
-            self.reply(id, false, Value::Null);
-            return;
-        }
-        match dialog.operation.as_str() {
-            "open" if dialog.files || dialog.directories => {
-                let picker = cx.prompt_for_paths(PathPromptOptions {
-                    files: dialog.files,
-                    directories: dialog.directories,
-                    multiple: dialog.multiple,
-                    prompt: dialog.label.or(dialog.title).map(Into::into),
-                });
-                cx.spawn_in(window, async move |_, _| {
-                    let paths = picker
-                        .await
-                        .ok()
-                        .and_then(Result::ok)
-                        .flatten()
-                        .map(|paths| {
-                            paths
-                                .into_iter()
-                                .map(workspace::normalize)
-                                .collect::<Vec<_>>()
-                        });
-                    let _ = sender.send(
-                        json!({"type":"result","requestId":id,"ok":paths.is_some(),"value":paths}),
-                    );
-                })
-                .detach();
+        let save = dialog.operation == "save";
+        let kind = match (dialog.files, dialog.directories) {
+            _ if save => Kind::Save,
+            _ if dialog.operation != "open" => return self.reply(id, false, Value::Null),
+            (true, true) => Kind::Either,
+            (true, false) => Kind::File,
+            (false, true) => Kind::Folder,
+            _ => return self.reply(id, false, Value::Null),
+        };
+        let start = dialog.default_path.unwrap_or_else(|| match kind {
+            Kind::Folder => self.folder_folder(),
+            _ => self.file_folder(),
+        });
+        let (folder, name) = match start.parent() {
+            Some(folder) if !start.is_dir() => {
+                let name = start.file_name().map(|name| name.to_string_lossy().into());
+                (folder.to_owned(), name)
             }
-            "save" => {
-                let default = dialog.default_path.as_ref().unwrap_or(&self.workspace.root);
-                let (directory, name) = if default.is_dir() {
-                    (default.as_path(), None)
-                } else {
-                    (
-                        default.parent().unwrap_or(&self.workspace.root),
-                        default.file_name().and_then(|s| s.to_str()),
-                    )
-                };
-                let picker = cx.prompt_for_new_path(directory, name);
-                cx.spawn_in(window, async move |_, _| {
-                    let path = picker
-                        .await
-                        .ok()
-                        .and_then(Result::ok)
-                        .flatten()
-                        .map(workspace::normalize);
-                    let _ = sender.send(
-                        json!({"type":"result","requestId":id,"ok":path.is_some(),"value":path}),
-                    );
-                })
-                .detach();
-            }
-            _ => self.reply(id, false, Value::Null),
-        }
+            _ => (start, None),
+        };
+        let label = match self.simple_dialogs() {
+            true => dialog.label,
+            // The dialog of the system has no room for a title.
+            false => dialog.label.or(dialog.title.clone()),
+        };
+        let ask = Ask {
+            many: dialog.multiple,
+            title: dialog.title,
+            label,
+            name,
+            types: dialog.types,
+            ..Ask::new(kind, folder)
+        };
+        let picker = self.ask_paths(ask, window, cx);
+        cx.spawn_in(window, async move |_, _| {
+            let paths = picker.await.map(|paths| {
+                let paths = paths.into_iter().map(workspace::normalize);
+                paths.collect::<Vec<_>>()
+            });
+            let ok = paths.is_some();
+            let value = match paths {
+                Some(paths) if save => json!(paths.first()),
+                paths => json!(paths),
+            };
+            let _ = sender.send(json!({"type":"result","requestId":id,"ok":ok,"value":value}));
+        })
+        .detach();
     }
 }
 

@@ -1,6 +1,7 @@
 //! A .code-search file owns a disk snapshot, independent of the source
 //! documents. Its contents are never published as an editable text document.
 use super::*;
+use crate::workbench::file_dialogs::{Ask, Kind};
 use anyhow::{Context as _, Result, ensure};
 
 impl Editor {
@@ -153,18 +154,17 @@ impl Workbench {
             return;
         };
         let (id, generation) = (page.id(), page.search.generation);
-        let root = page
-            .path()
-            .and_then(Path::parent)
-            .unwrap_or(&self.workspace.root);
+        let folder = page.path().and_then(Path::parent);
+        let folder = folder.map_or_else(|| self.file_folder(), Path::to_owned);
         let title = if page.path().is_some() {
             &page.title
         } else {
             "Search.code-search"
         };
-        let prompt = cx.prompt_for_new_path(root, Some(title));
+        let ask = Ask::new(Kind::Save, folder).title("Save As").name(title);
+        let prompt = self.ask_path(ask, w, cx);
         cx.spawn_in(w, async move |this, cx| {
-            let Ok(Ok(Some(path))) = prompt.await else {
+            let Some(path) = prompt.await else {
                 return;
             };
             let _ = this.update_in(cx, |app, w, cx| {

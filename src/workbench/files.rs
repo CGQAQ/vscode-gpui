@@ -1,4 +1,5 @@
 use super::*;
+use crate::workbench::file_dialogs::{Ask, Kind};
 use anyhow::{Context as _, Result, ensure};
 
 impl Workbench {
@@ -662,6 +663,7 @@ impl Workbench {
         let old = std::mem::replace(&mut doc.text, text);
         self.publish_change(ix, &spans, window, cx);
         self.merge_edited(ix, is_replayed, cx);
+        self.draft_changed(ix, window, cx);
         self.names_edited(ix, &old, &edits, is_replayed, window, cx);
         self.edited_line_ends(ix, is_replayed, window, cx);
     }
@@ -793,26 +795,24 @@ impl Workbench {
         if missing && let Some(folder) = path.parent() {
             std::fs::create_dir_all(folder)?;
         }
-        let existing = if renamed || missing {
+        let existing = if missing {
             document::Existing::Nothing
         } else {
             existing
         };
         // Local History keeps the version that this save replaces.
-        let replaced = (existing == document::Existing::Anything)
+        let replaced = (renamed || existing == document::Existing::Anything)
             .then(|| document::read_as(&path, None, doc.saved.format().fallback()).ok())
             .flatten();
-        let saved = document::save_with_format(
-            &path,
-            &doc.text,
-            &doc.saved,
-            existing,
-            doc.crlf,
-            doc.format(),
-        )?;
+        let (text, crlf, format) = (&doc.text, doc.crlf, doc.format());
+        let saved = if renamed {
+            document::save_as(&path, text, &doc.saved, crlf, format)?
+        } else {
+            document::save_with_format(&path, text, &doc.saved, existing, crlf, format)?
+        };
         let history = if record {
-            let previous = replaced.as_ref().unwrap_or(&doc.saved);
-            self.history_saved(&path, (!renamed).then_some(previous), &saved)
+            let previous = replaced.as_ref().or((!renamed).then_some(&doc.saved));
+            self.history_saved(&path, previous, &saved)
         } else {
             Ok(())
         };
@@ -945,14 +945,14 @@ impl Workbench {
             return;
         };
         let editor = doc.editor.clone();
-        let root = doc
-            .path
-            .as_deref()
-            .and_then(Path::parent)
-            .unwrap_or(&self.workspace.root);
-        let prompt = cx.prompt_for_new_path(root, Some(&doc.title));
+        let folder = doc.path.as_deref().and_then(Path::parent);
+        let folder = folder.map_or_else(|| self.file_folder(), Path::to_owned);
+        let ask = Ask::new(Kind::Save, folder)
+            .title("Save As")
+            .name(&doc.title);
+        let prompt = self.ask_path(ask, window, cx);
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(path))) = prompt.await {
+            if let Some(path) = prompt.await {
                 let _ = this.update_in(cx, |this, window, cx| {
                     if let Some(ix) = this.editor_index(&editor) {
                         match this.save(ix, Some(path), window, cx) {
@@ -991,14 +991,32 @@ impl Workbench {
             kind,
             "open" | "openEncoding" | "openWorkspace" | "vsix" | "openNotebook" | "install"
         );
-        let pick = cx.prompt_for_paths(PathPromptOptions {
-            files,
-            directories: !files,
-            multiple: matches!(kind, "open" | "folder" | "addFolder" | "install"),
-            prompt: None,
-        });
+        let (title, folder) = match kind {
+            "folder" => ("Open Folder", self.folder_folder()),
+            "addFolder" => ("Add Folder to Workspace", self.folder_folder()),
+            "openWorkspace" => ("Open Workspace from File", self.workspace_folder()),
+            "vsix" | "install" => ("Install from VSIX", self.file_folder()),
+            "load" => ("Install Extension from Location", self.folder_folder()),
+            _ => ("Open File", self.file_folder()),
+        };
+        let types = match kind {
+            "openWorkspace" => vec!["code-workspace".into()],
+            "vsix" | "install" => vec!["vsix".into()],
+            _ => vec![],
+        };
+        let ask = Ask {
+            many: matches!(kind, "open" | "folder" | "addFolder" | "install"),
+            label: match kind {
+                "addFolder" => Some("Add".into()),
+                "vsix" | "install" => Some("Install".into()),
+                _ => None,
+            },
+            types,
+            ..Ask::new(if files { Kind::File } else { Kind::Folder }, folder).title(title)
+        };
+        let pick = self.ask_paths(ask, window, cx);
         cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(paths))) = pick.await else { return };
+            let Some(paths) = pick.await else { return };
             if matches!(kind, "folder" | "openWorkspace" | "addFolder") {
                 let _ = this.update_in(cx, |this,window,cx| {
                     if kind != "addFolder" {

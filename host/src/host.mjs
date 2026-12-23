@@ -623,7 +623,7 @@ const proxyAuth = createProxyAuth({
   configuration, network, ui, request, cancelProxy, trusted: () => trust.service.$requestWorkspaceTrust(),
 });
 const downloads = createDownloads({ ui, trusted: uri => trust.service.$isResourceTrusted(uri) });
-const watchers = createWatchers({ folders: init.workspace.folders, ext, log, virtual: docs.virtual });
+const watchers = createWatchers({ folders: init.workspace.folders, ext, log, virtual: docs.virtual, configuration });
 const folderChanges = createWorkspaceFolders({
   workspace: init.workspace, ready: workspaceReady.promise, request, send, ext, trust,
   refresh() {
@@ -750,6 +750,7 @@ rpc.set(MainContext.MainThreadDataChannels, dataChannels.service);
 // the workbench has opened its first document.
 await tabs.initialize();
 settings.start(ext.ExtHostConfiguration, () => {
+  watchers.rebind();
   proxyAuth.revoke();
   dataChannels.refresh();
   terminals.refreshCompletions();

@@ -212,6 +212,9 @@ impl Workbench {
         if let Some(Picker::Extension { input, .. }) = &mut self.picker {
             input.options.active = None;
         }
+        if self.path_typed(window, cx) {
+            return;
+        }
         self.input_changed(cx);
         let query = self.query.read(cx).value();
         if let Some(live) = self.live_input() {

@@ -139,6 +139,16 @@ Pasting cut files moves them. You review the names only if one is taken. Moving 
 
 You can paste files copied in another program, or drop them on a folder. Drop a folder on a workspace root to copy it or add it to the workspace. Existing files are replaced only after a review. A single dropped file opens unless `explorer.autoOpenDroppedFile` is `false`. `explorer.confirmPasteNative` controls the question before a paste.
 
+## Changes by other programs
+
+Explorer and extensions notice when other programs change something in the workspace. Large folders with build results can slow this down. Leave them out with `files.watcherExclude`, which takes paths and patterns:
+
+```json
+"files.watcherExclude": { "out": true, "**/target/**": true }
+```
+
+Files that are open in an editor are still checked. Folders that are links to another place are not watched for extensions. Add them to the list `files.watcherInclude` to change that.
+
 ## Commands for a file
 
 Right-click a file, a folder or a tab, or use these shortcuts. Outside of Explorer they apply to the active editor’s file.
@@ -154,7 +164,7 @@ Right-click a file, a folder or a tab, or use these shortcuts. Outside of Explor
 | Open Active Editor in New Empty Workspace | Ctrl+K O | ⌘K O or Ctrl+K O |
 | Open New External Terminal | Ctrl+Shift+C | ⇧⌘C or Ctrl+Shift+C |
 
-- **Select for Compare**, then **Compare with Selected** on another file opens a comparison. With two files selected, choose **Compare Selected**. **File: Compare Active File With…** asks for the other file.
+- **Select for Compare**, then **Compare with Selected** on another file opens a comparison. With two files selected, choose **Compare Selected**. **File: Compare Active File With…** asks for the other file. Documents without a file have these commands in their menu under **Open Editors**.
 - **Open in Integrated Terminal** starts a terminal in the folder. Set `terminal.explorerKind` to `external` or `both` to offer the system’s terminal. Name another program with `terminal.external.windowsExec`, `terminal.external.osxExec` or `terminal.external.linuxExec`.
 - `explorer.copyPathSeparator` and `explorer.copyRelativePathSeparator` choose between `/` and `\` in copied paths.
 
@@ -162,4 +172,4 @@ Commands that extensions add stand in the same groups and order as in VS Code. E
 
 ## Not available yet
 
-Extension views, Source Control and other trees have no search field for names. Two untitled files cannot be compared. **Outline** does not show notebooks or comparisons, and symbols cannot be dragged out of it.
+Extension views, Source Control and other trees have no search field for names. **Outline** does not show notebooks or comparisons, and symbols cannot be dragged out of it.

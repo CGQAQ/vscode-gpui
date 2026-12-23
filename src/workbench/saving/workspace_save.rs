@@ -1,6 +1,7 @@
 //! Save As requests from extensions. Only the native picker supplies paths.
 //! Re-find the original model after every await, even for inactive editors.
 use super::*;
+use crate::workbench::file_dialogs::{Ask, Kind};
 use anyhow::{Context as _, ensure};
 use host::SaveTarget;
 
@@ -103,8 +104,7 @@ impl Workbench {
             version: tab.doc().map(|d| d.version),
             folder: path
                 .and_then(Path::parent)
-                .unwrap_or(&self.workspace.root)
-                .to_owned(),
+                .map_or_else(|| self.file_folder(), Path::to_owned),
             title,
         }
     }
@@ -126,13 +126,13 @@ impl Workbench {
         cx.spawn_in(window, async move |this, cx| {
             let mut value = None;
             for (target, source) in sources {
-                let picker = this.update(cx, |app, cx| {
+                let picker = this.update_in(cx, |app, w, cx| {
                     if !same_host(app, &sender)
                         || !app.tabs.iter().any(|t| source.current(&target, t))
                     {
                         return None;
                     }
-                    Some(app.workspace_destination(&source, cx))
+                    Some(app.workspace_destination(&source, w, cx))
                 });
                 let Ok(Some(picker)) = picker else {
                     value = None;
@@ -206,16 +206,19 @@ impl Workbench {
     fn workspace_destination(
         &mut self,
         source: &Source,
+        w: &mut Window,
         cx: &mut Context<Self>,
     ) -> std::pin::Pin<Box<dyn Future<Output = Option<PathBuf>>>> {
         #[cfg(feature = "smoke")]
-        if services::smoke_test() {
+        if services::smoke_test() && !self.simple_dialogs() {
             return Box::pin(std::future::ready(
                 self.saves.destinations.pop_front().flatten(),
             ));
         }
-        let prompt = cx.prompt_for_new_path(&source.folder, Some(&source.title));
-        Box::pin(async move { prompt.await.ok()?.ok()? })
+        let ask = Ask::new(Kind::Save, source.folder.clone())
+            .title("Save As")
+            .name(&source.title);
+        self.ask_path(ask, w, cx)
     }
 
     fn save_workspace_target(
@@ -252,14 +255,7 @@ impl Workbench {
                 let format = document::TextEncoding::parse(&draft.encoding)
                     .context("Unknown untitled document encoding")?;
                 let crlf = doc.crlf;
-                let saved = document::save_with_format(
-                    &path,
-                    &doc.text,
-                    &Default::default(),
-                    document::Existing::Nothing,
-                    crlf,
-                    format,
-                )?;
+                let saved = document::save_as(&path, &doc.text, &Default::default(), crlf, format)?;
                 let (anchor, active) = doc.current(cx);
                 self.add_doc(Some(path.clone()), saved, w, cx);
                 self.tabs[ix] = self.tabs.pop().unwrap();
@@ -282,7 +278,8 @@ impl Workbench {
                 cx.notify();
                 return Ok(json!({"path":path}));
             }
-            document::save_eol(&path, &doc.text, &Default::default(), true, doc.crlf)?;
+            let format = Default::default();
+            document::save_as(&path, &doc.text, &Default::default(), doc.crlf, format)?;
             self.workspace.refresh();
             if self.active == ix {
                 self.open_encoded(

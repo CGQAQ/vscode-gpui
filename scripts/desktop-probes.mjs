@@ -316,6 +316,8 @@ export const probes = [
     'Verified definitions and references below a line, their list, preview, keys, mouse and size, F12 through several places, the settings, and extensions that show places.'],
   ['editor', 'UNOPENED', 'smoke/unopened.rs',
     'Verified pages for missing, large and binary files, folders and other encodings, their buttons and settings, and undo steps of a file that was closed.'],
+  ['editor', 'FILE_DIALOGS', 'smoke/file_dialogs.rs',
+    'Verified the simple file dialog with its questions, messages and dot files, New File entries of an extension and typed names, and a comparison of two new documents that follows the typing.'],
   ['editor', 'TAB_FOCUS', 'smoke/tab_focus.rs',
     'Verified Tab that moves the focus out of editors, cells, separate windows and terminals, its setting, and Tab in a shell.'],
   ['editor', 'CONTROL_LETTERS', 'smoke/control_letters.rs',

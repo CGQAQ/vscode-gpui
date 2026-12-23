@@ -582,6 +582,9 @@ export async function setup(workspace, roots, report) {
     'files.readonlyExclude': {}, 'files.readonlyFromPermissions': false, 'editor.formatOnSave': false,
     'files.restoreUndoStack': true, 'workbench.editorLargeFileConfirmation': 1024,
     'workbench.editor.defaultBinaryEditor': '',
+    'files.simpleDialog.enable': false, 'files.simpleDialog.selectInitialPath': 'auto', 'files.watcherInclude': [],
+    'files.watcherExclude': Object.fromEntries(['', '*/'].flatMap(start =>
+      ['.git/objects', '.git/subtree-cache', '.hg/store'].map(folder => [`${start}${folder}/**`, true]))),
     'editor.formatOnSaveMode': 'file', 'editor.codeActionsOnSave': {},
   };
   Object.assign(defaults, saving);

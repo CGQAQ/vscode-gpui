@@ -40,8 +40,6 @@ pub(super) struct Explorer {
     pub typed: type_ahead::TypeAhead,
     /// The name was accepted because the keyboard went elsewhere. Stay there.
     left: bool,
-    /// The file that others are compared with.
-    pub compared: Option<PathBuf>,
     /// What desktop checks would show in other programs.
     #[cfg(feature = "smoke")]
     pub shown: Vec<PathBuf>,
@@ -205,7 +203,6 @@ impl Explorer {
             trashing: None,
             typed: Default::default(),
             left: false,
-            compared: None,
             #[cfg(feature = "smoke")]
             shown: vec![],
             sequence: 0,
