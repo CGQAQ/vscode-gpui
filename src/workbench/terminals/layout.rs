@@ -20,6 +20,8 @@ impl Id {
 pub(super) struct Slot {
     pub id: Id,
     pub width: f32,
+    /// Selected when another group took over.
+    last: bool,
 }
 
 #[derive(Default)]
@@ -55,7 +57,11 @@ impl Layout {
 
     // Extension createTerminal does not itself imply show().
     pub fn open(&mut self, id: Id, parent: Option<Id>) {
-        let slot = Slot { id, width: 1. };
+        let slot = Slot {
+            id,
+            width: 1.,
+            last: false,
+        };
         if let Some((index, i)) = parent.and_then(|id| self.location(id)) {
             let group = &mut self.groups[index];
             group.insert(i + 1, slot);
@@ -102,6 +108,55 @@ impl Layout {
             let offset = if previous { group.len() - 1 } else { 1 };
             self.selected = Some(group[(i + offset) % group.len()].id);
         }
+    }
+
+    /// Go to the next or previous group, starting over at either end.
+    pub fn turn(&mut self, previous: bool) {
+        let Some((index, i)) = self.selected.and_then(|id| self.location(id)) else {
+            return;
+        };
+        for (n, slot) in self.groups[index].iter_mut().enumerate() {
+            slot.last = n == i;
+        }
+        let count = self.groups.len();
+        let group = &self.groups[(index + if previous { count - 1 } else { 1 }) % count];
+        let slot = group.iter().find(|slot| slot.last).unwrap_or(&group[0]);
+        self.selected = Some(slot.id);
+    }
+
+    pub fn ids(&self) -> impl Iterator<Item = Id> {
+        self.groups.iter().flatten().map(|slot| slot.id)
+    }
+
+    /// Terminals that have a group for themselves.
+    pub fn alone(&self) -> impl Iterator<Item = Id> {
+        let groups = self.groups.iter().filter(|group| group.len() == 1);
+        groups.map(|group| group[0].id)
+    }
+
+    /// Put a terminal next to another one.
+    pub fn join(&mut self, id: Id, parent: Id) {
+        if id != parent && self.contains(id) && self.contains(parent) {
+            let selected = self.selected;
+            self.remove(id);
+            self.open(id, Some(parent));
+            self.selected = selected;
+        }
+    }
+
+    /// Move the right border of the selected pane. The last pane has none, so
+    /// there it is the left one.
+    pub fn nudge(&mut self, left: bool, step: f32, minimum: f32) {
+        let Some((index, i)) = self.selected.and_then(|id| self.location(id)) else {
+            return;
+        };
+        let group = &self.groups[index];
+        if group.len() < 2 {
+            return;
+        }
+        let i = i.min(group.len() - 2);
+        let width = group[i].width + if left { -step } else { step };
+        self.resize(group[i].id, group[i + 1].id, width, minimum);
     }
 
     pub fn resize(&mut self, left: Id, right: Id, width: f32, minimum: f32) {
@@ -154,6 +209,55 @@ mod tests {
         layout.remove(Shell(1));
         assert!(layout.visible().is_empty());
         assert_eq!(layout.selected, None);
+    }
+
+    #[test]
+    fn groups_take_turns_and_keep_their_selected_pane() {
+        let mut layout = Layout::default();
+        layout.turn(false);
+        layout.open(Shell(1), None);
+        layout.open(Shell(2), Some(Shell(1)));
+        layout.open(Shell(3), None);
+        layout.open(Shell(4), None);
+        layout.selected = Some(Shell(2));
+        layout.turn(false);
+        assert_eq!(layout.selected, Some(Shell(3)));
+        layout.turn(true);
+        assert_eq!(layout.selected, Some(Shell(2)));
+        layout.turn(true);
+        assert_eq!(layout.selected, Some(Shell(4)));
+        assert_eq!(layout.alone().collect::<Vec<_>>(), [Shell(3), Shell(4)]);
+        layout.join(Shell(3), Shell(4));
+        assert_eq!(layout.selected, Some(Shell(4)));
+        let ids = |layout: &Layout| layout.ids().collect::<Vec<_>>();
+        assert_eq!(ids(&layout), [Shell(1), Shell(2), Shell(4), Shell(3)]);
+        assert_eq!(layout.groups.len(), 2);
+        layout.join(Shell(4), Shell(4));
+        layout.join(Shell(9), Shell(4));
+        assert_eq!(ids(&layout).len(), 4);
+    }
+
+    #[test]
+    fn keys_move_the_border_after_a_pane_or_before_the_last_one() {
+        let mut layout = Layout::default();
+        layout.open(Shell(1), None);
+        layout.selected = Some(Shell(1));
+        layout.nudge(false, 0.1, 0.1);
+        assert_eq!(layout.visible()[0].width, 1.);
+        layout.open(Shell(2), Some(Shell(1)));
+        let widths = |layout: &Layout| {
+            let slots = layout.visible().iter();
+            slots
+                .map(|slot| (slot.width * 10.).round())
+                .collect::<Vec<_>>()
+        };
+        layout.nudge(false, 0.1, 0.1);
+        assert_eq!(widths(&layout), [6., 4.]);
+        layout.selected = Some(Shell(2));
+        layout.nudge(true, 0.2, 0.1);
+        assert_eq!(widths(&layout), [4., 6.]);
+        layout.nudge(true, 0.9, 0.1);
+        assert_eq!(widths(&layout), [1., 9.]);
     }
 
     #[test]

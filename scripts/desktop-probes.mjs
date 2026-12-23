@@ -339,6 +339,8 @@ export const probes = [
     'Verified terminal Find over scrollback, navigation, case, live output and independent split input.'],
   ['terminals', 'TERMINAL_FIXES', 'smoke.rs',
     'Verified terminal quick fixes from a real Bash execution, shortcut, command arguments and insertion.'],
+  ['terminals', 'TERMINAL_COMMANDS', 'smoke/terminal_commands.rs',
+    'Verified terminal commands that scroll, select, copy, clear, send, rename, join, resize and list what ran, with their keys.'],
   ['terminals', 'TERMINAL_SPLIT', 'smoke.rs',
     'Verified split terminal layout, drag resizing, pointer and keyboard focus, host cleanup and shell lifetime.'],
   ['terminals', 'EDITOR_TERMINAL', 'terminals/editor/probe.rs',

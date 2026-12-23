@@ -60,8 +60,9 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::Subscription {
+        let told = cx.observe(term, |app, term, cx| app.keep_history(&term, cx));
         let focus = term.focus_handle(cx);
-        cx.on_focus(&focus.clone(), w, move |app, w, cx| {
+        let focused = cx.on_focus(&focus.clone(), w, move |app, w, cx| {
             // A command may select a different view before this callback runs.
             if !focus.is_focused(w) {
                 return;
@@ -90,7 +91,8 @@ impl Workbench {
             }
             app.sync_terminal_selection();
             cx.notify();
-        })
+        });
+        gpui::Subscription::join(focused, told)
     }
 
     // Both presentations may be visible while the picker temporarily owns

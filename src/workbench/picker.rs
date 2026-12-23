@@ -31,6 +31,7 @@ pub(super) enum Picker {
     Lookalikes(lookalikes::Menu),
     TerminalFolder(terminals::Destination),
     TerminalProfile(Box<terminals::profiles::Menu>),
+    Terminal(Box<terminals::commands::Menu>),
     ViewLocation(Box<view_locations::Menu>),
     DebugConsoles(Vec<(String, String, String)>),
     TaskRuns(tasks::Menu),
@@ -122,6 +123,7 @@ impl Picker {
             Self::Lookalikes(_) => lookalikes::Menu::TITLE,
             Self::Modes(_) => "Select Language Mode",
             Self::TerminalProfile(menu) => menu.prompt(),
+            Self::Terminal(menu) => menu.prompt(),
             Self::ViewLocation(menu) => menu.prompt(),
             Self::TerminalFolder(_) => "Select the working directory for the new terminal",
             Self::Themes => "Select Color Theme",
@@ -273,6 +275,11 @@ impl Workbench {
         match self.picker.take() {
             Some(Picker::Transfer(_)) => {
                 window.focus(&self.explorer.focus, cx);
+                cx.notify();
+                return;
+            }
+            Some(Picker::Terminal(_)) => {
+                self.focus_again(window, cx);
                 cx.notify();
                 return;
             }
@@ -518,6 +525,14 @@ impl Workbench {
                 }
             }
             Picker::TerminalProfile(menu) => menu.choices(add),
+            Picker::Terminal(menu) => {
+                menu.choices(add);
+                if query.is_empty() {
+                    for row in &mut list {
+                        row.group = menu.group(row.index).map(Into::into);
+                    }
+                }
+            }
             Picker::ViewLocation(menu) => menu.choices(add),
             Picker::TerminalFolder(_) => {
                 let project = &self.workspace.project;
@@ -876,6 +891,7 @@ impl Workbench {
                 }
             }
             Picker::TerminalProfile(menu) => menu.submit(item, self, window, cx),
+            Picker::Terminal(menu) => menu.submit(item, &query, how.side, self, window, cx),
             Picker::ViewLocation(menu) => menu.submit(item, self, window, cx),
             Picker::TerminalFolder(destination) => {
                 if let Some(index) = item {
@@ -913,14 +929,13 @@ impl Workbench {
                         self.record_command(&id, cx);
                     }
                     if let Some((id, _, _)) = COMMANDS.get(i) {
-                        if (matches!(*id, group_sizing::BIGGER | group_sizing::SMALLER)
+                        if matches!(*id, group_sizing::BIGGER | group_sizing::SMALLER)
                             || panel_position::handles(id)
                             || arrangement::handles(id)
-                            || parts::handles(id))
-                            && let Some(focus) =
-                                self.parts.previous.take().and_then(|f| f.upgrade())
+                            || parts::handles(id)
+                            || terminals::commands::handles(id)
                         {
-                            window.focus(&focus, cx);
+                            self.focus_again(window, cx);
                         }
                         self.command(&Cmd(id), window, cx)
                     } else if let Some((cmd, _)) = self.palette_entries(cx).nth(i - COMMANDS.len())

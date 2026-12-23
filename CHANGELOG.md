@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.380.0
+
+Terminals now have the commands of VS Code, with the same keys. Scroll by line, page or command, select what a command printed, or clear the screen. Delete a word, or jump to either end of the line you type. The new [terminal guide](docs/terminal.md) lists them all.
+
+**Run Recent Command** (Ctrl+Alt+R) lists what you ran in this terminal and in earlier sessions, and what is in your shell's own history. Enter runs a command again, and Alt+Enter lets you change it first. **Go to Recent Directory** does the same for folders.
+
+**Run Selected Text In Active Terminal** sends the selection or the current line to the shell, and **Run Active File In Active Terminal** starts the file. With **Send Sequence**, a key of your own can send any text, including variables such as `${relativeFile}`.
+
+You can now rename and relaunch a terminal, resize its pane by keyboard, join terminals side by side, go to one by its number, and close all at once.
+
+Ctrl+C now reaches the shell on Windows and Linux, so it interrupts a program. On Windows it copies while text is selected.
+
+A selection in a terminal now stays with its text while you scroll. Copied lines have no spaces at their end, and a line that went on in the next row is one line again.
+
 ## 0.379.0
 
 Breakpoints can now wait for another one. Choose **Debug: Add Triggered Breakpoint…**, pick the breakpoint that has to be hit first, and the program runs past the new one until then. The [guide to breakpoints](docs/debugging.md) has the details.

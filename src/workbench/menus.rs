@@ -232,6 +232,7 @@ impl Contributions {
                     || wb.search_editor_key(&event.keystroke, window, cx)
                     || wb.console_cycle_key(&event.keystroke, window, cx)
                     || wb.terminal_key(&event.keystroke, window, cx)
+                    || wb.terminal_shortcut(&event.keystroke, window, cx)
                 {
                     wb.zen.escape = None;
                     window.prevent_default();
@@ -424,7 +425,10 @@ impl Workbench {
             return String::new();
         };
         let same = |strokes: &[KeybindingKeystroke]| strokes == keys;
-        if bindings.matched(ctx, same).is_some() || bindings.blocked(ctx, same).is_some() {
+        if bindings.matched(ctx, same).is_some()
+            || bindings.blocked(ctx, same).is_some()
+            || bindings.takes_away(ctx, id, same)
+        {
             return String::new();
         }
         key_label(&keys, os)
@@ -1112,6 +1116,10 @@ impl Workbench {
                         window,
                         cx,
                     );
+                } else if custom
+                    && let Some(arg) = &arg
+                    && self.run_terminal_command(&id, arg, window, cx)
+                {
                 } else if custom && let Some(&(native, _, _)) = COMMANDS.iter().find(|e| e.0 == id)
                 {
                     self.command(&Cmd(native), window, cx);

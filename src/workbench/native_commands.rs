@@ -39,6 +39,7 @@ impl Workbench {
                 self.show_settings(query, w, cx);
                 return true;
             }
+            id if self.run_terminal_command(id, arg, w, cx) => return true,
             id if file_commands::handles(id) => {
                 let path = file_commands::named(arg);
                 if path.is_none() && arg["scheme"].is_string() {
@@ -90,7 +91,7 @@ impl Workbench {
 
     /// Extensions fill in the search fields. Fields they leave out stay as
     /// the user had them, except the search text itself.
-    fn find_in_files(&mut self, arg: &Value, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn find_in_files(&mut self, arg: &Value, w: &mut Window, cx: &mut Context<Self>) {
         let search = &mut self.search;
         for (key, input) in [
             ("query", &search.query),

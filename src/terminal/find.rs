@@ -47,6 +47,10 @@ impl Find {
         self.matches.highlight(screen.scrollback(), row, col)
     }
 
+    pub(super) fn is_visible(&self) -> bool {
+        self.visible
+    }
+
     fn status(&self, cx: &App) -> String {
         if self.invalid {
             "Invalid regex".into()
@@ -127,20 +131,14 @@ impl Terminal {
         let mut refresh = opening;
         match action {
             "focusFind" => {
-                let (a, b) = (self.selection.start, self.selection.end);
-                if a < b {
-                    let text = self
-                        .session
-                        .parser
-                        .lock()
-                        .unwrap()
-                        .screen()
-                        .contents_between(a.0, a.1, b.0, b.1);
-                    if !text.is_empty() && !text.contains(['\n', '\r']) {
-                        find.query.update(cx, |q, cx| q.set_value(text, window, cx));
-                        refresh = true;
-                        self.selection = (0, 0)..(0, 0);
-                    }
+                let mut buffer = self.session.parser.lock().unwrap();
+                if let Some(text) = buffer.selected()
+                    && !text.is_empty()
+                    && !text.contains(['\n', '\r'])
+                {
+                    buffer.clear_selection();
+                    find.query.update(cx, |q, cx| q.set_value(text, window, cx));
+                    refresh = true;
                 }
             }
             "findNext" | "findPrevious" => {
@@ -153,7 +151,7 @@ impl Terminal {
                     find.matches
                         .reveal(self.session.parser.lock().unwrap().screen_mut());
                 }
-                self.selection = (0, 0)..(0, 0);
+                self.session.parser.lock().unwrap().clear_selection();
             }
             _ => {
                 let toggle = match action {

@@ -40,15 +40,16 @@ impl Terminal {
     ) -> anyhow::Result<Entity<Self>> {
         let cwd = workspace.join(&config.cwd);
         let size = PtySize::default();
+        let mut kind = Shell::default();
         let (mut session, changed) = if config.custom {
             // An extension pseudoterminal has no underlying shell or PTY. Feed
             // its output into the same VT parser used by the local session.
             let (input, _) = mpsc::channel();
-            let parser = Arc::new(Mutex::new(Parser::new_with_callbacks(
+            let parser = Arc::new(Mutex::new(Buffer::new(
                 size.rows,
                 size.cols,
-                3000,
-                Replies(input.clone(), Default::default()),
+                HISTORY,
+                input.clone(),
             )));
             (
                 Session {
@@ -69,6 +70,7 @@ impl Terminal {
                 let default = std::env::var_os("SHELL").unwrap_or_else(|| "/bin/sh".into());
                 default.into()
             });
+            kind = Shell::named(Path::new(&shell), cfg!(windows));
             let integration = config.integration.as_ref().filter(|_| !config.strict);
             let mut command = CommandBuilder::new(integration.map_or(&shell, |i| &i.shell));
             command.args(integration.map_or(&config.args, |i| &i.args));
@@ -97,7 +99,9 @@ impl Terminal {
         if let Some(text) = &config.message {
             session.parser.lock().unwrap().process(text.as_bytes());
         }
-        Ok(Self::from_session(None, session, changed, window, cx))
+        let terminal = Self::from_session(None, session, changed, window, cx);
+        terminal.update(cx, |term, _| term.shell = kind);
+        Ok(terminal)
     }
 
     pub fn pid(&self) -> Option<u32> {
@@ -140,12 +144,7 @@ impl Terminal {
         }
     }
 
-    /// The size of one letter, and where the rows are.
-    #[cfg(feature = "smoke")]
-    pub fn cell(&self) -> gpui::Size<gpui::Pixels> {
-        self.look.cell
-    }
-
+    /// Where the rows are.
     #[cfg(feature = "smoke")]
     pub fn area(&self) -> gpui::Bounds<gpui::Pixels> {
         self.bounds

@@ -1,14 +1,20 @@
 //! A PTY running the user's shell, drawn as styled rows in the GPUI workbench.
 //! Local and extension-owned terminals share the VT renderer. Hiding a
 //! terminal preserves its session. A virtual terminal never spawns a shell.
+mod actions;
+mod buffer;
 mod debug;
 mod extension;
 mod find;
 mod links;
+mod marks;
 mod suggest;
+pub use actions::{Shell, sequence};
 pub use extension::TerminalEvent;
+pub use marks::Command;
 
-use crate::theme::terminal::Colors;
+use crate::{theme::terminal::Colors, workbench::clipboard};
+use buffer::{Buffer, HISTORY, Spot};
 use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, Entity, FocusHandle, Focusable, Font,
     FontStyle, FontWeight, HighlightStyle, KeyDownEvent, Keystroke, MouseButton, MouseDownEvent,
@@ -22,13 +28,13 @@ use std::{
     ops::Range,
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, MutexGuard,
         atomic::{AtomicBool, Ordering},
         mpsc,
     },
     thread,
 };
-use vt100::{Parser, Screen};
+use vt100::Screen;
 
 /// Its font and the size of one cell.
 #[derive(Clone, PartialEq)]
@@ -57,11 +63,20 @@ impl Look {
     }
 }
 
-struct Replies(mpsc::Sender<String>, suggest::Prompt);
+struct Replies {
+    input: mpsc::Sender<String>,
+    prompt: suggest::Prompt,
+    marks: marks::Marks,
+}
 
 impl vt100::Callbacks for Replies {
     fn unhandled_osc(&mut self, screen: &mut Screen, params: &[&[u8]]) {
-        self.1.osc(screen, params);
+        // Rows count from the newest ones here, wherever someone scrolled to.
+        let view = screen.scrollback();
+        screen.set_scrollback(0);
+        self.prompt.osc(screen, params);
+        self.marks.osc(screen, params);
+        screen.set_scrollback(view);
     }
 
     // Cursor position queries are common during shell prompt initialization.
@@ -75,7 +90,14 @@ impl vt100::Callbacks for Replies {
     ) {
         if prefix.is_none() && suffix == 'n' && params == [&[6_u16]] {
             let (row, col) = screen.cursor_position();
-            let _ = self.0.send(format!("\x1b[{};{}R", row + 1, col + 1));
+            let _ = self.input.send(format!("\x1b[{};{}R", row + 1, col + 1));
+        } else if prefix.is_none()
+            && suffix == 'J'
+            && params == [&[3_u16]]
+            && !screen.alternate_screen()
+        {
+            buffer::forget(screen);
+            self.marks.forgot = true;
         }
     }
 }
@@ -152,7 +174,7 @@ struct Session {
     master: Option<Master>,
     child: Option<Box<dyn Child + Send + Sync>>,
     input: mpsc::Sender<String>,
-    parser: Arc<Mutex<Parser<Replies>>>,
+    parser: Arc<Mutex<Buffer>>,
 }
 
 impl Session {
@@ -198,11 +220,11 @@ impl Session {
         };
 
         let (input, keys) = mpsc::channel::<String>();
-        let parser = Arc::new(Mutex::new(Parser::new_with_callbacks(
+        let parser = Arc::new(Mutex::new(Buffer::new(
             size.rows,
             size.cols,
-            3000,
-            Replies(input.clone(), Default::default()),
+            HISTORY,
+            input.clone(),
         )));
         let changed = Self::pump(
             pair.slave,
@@ -232,7 +254,7 @@ impl Session {
         mut reader: Box<dyn Read + Send>,
         mut writer: Box<dyn Write + Send>,
         keys: mpsc::Receiver<String>,
-        output: Arc<Mutex<Parser<Replies>>>,
+        output: Arc<Mutex<Buffer>>,
         stream: OutputStream,
     ) -> async_channel::Receiver<Vec<u8>> {
         let (invalidate, changed) = async_channel::bounded(if stream.enabled() { 32 } else { 1 });
@@ -351,13 +373,18 @@ impl gpui::EventEmitter<Restart> for Terminal {}
 
 pub struct Terminal {
     restart_dir: Option<PathBuf>,
+    shell: Shell,
     focus: FocusHandle,
     session: Session,
+    /// Counts the shells that ran here. The end of an earlier one can be
+    /// noticed after the next one began.
+    turn: usize,
     bounds: Bounds<Pixels>,
     look: Look,
     scroll_remainder: f32,
-    anchor: Option<Position>,
-    selection: Range<Position>,
+    /// Where the mouse began to select.
+    anchor: Option<Spot>,
+    walk: marks::Walk,
     links: links::Links,
     suggest: suggest::Suggest,
     find: Option<find::Find>,
@@ -371,15 +398,13 @@ impl Terminal {
         window: &mut Window,
         cx: &mut App,
     ) -> anyhow::Result<Entity<Self>> {
+        let shell = Shell::of(&command);
         let (session, changed) =
             Session::spawn(root, PtySize::default(), command, OutputStream::Private)?;
-        Ok(Self::from_session(
-            Some(root.to_owned()),
-            session,
-            Some(changed),
-            window,
-            cx,
-        ))
+        let terminal =
+            Self::from_session(Some(root.to_owned()), session, Some(changed), window, cx);
+        terminal.update(cx, |term, _| term.shell = shell);
+        Ok(terminal)
     }
 
     pub fn restart(
@@ -393,11 +418,15 @@ impl Terminal {
         if self.session.child.is_some() {
             return Ok(());
         }
+        let shell = Shell::of(&command);
         let (session, changed) = Session::spawn(root, self.size(), command, OutputStream::Private)?;
         self.session = session;
+        self.turn += 1;
+        self.shell = shell;
+        self.anchor = None;
+        self.walk = Default::default();
         self.refresh_find(true, cx);
-        Self::watch(changed, cx);
-        self.selection = (0, 0)..(0, 0);
+        Self::watch(changed, self.turn, cx);
         cx.notify();
         Ok(())
     }
@@ -428,7 +457,7 @@ impl Terminal {
         let look = Look::new(font, FontWeight::BOLD, 13., 1., cx);
         cx.new(|cx| {
             if let Some(changed) = changed {
-                Self::watch(changed, cx);
+                Self::watch(changed, 0, cx);
                 #[cfg(unix)]
                 if session.is_debug() {
                     Self::monitor_debug_group(cx);
@@ -439,14 +468,16 @@ impl Terminal {
                 .detach();
             Self {
                 restart_dir,
+                shell: Shell::default(),
                 focus,
                 suggest: Default::default(),
                 session,
+                turn: 0,
                 bounds: Bounds::default(),
                 look,
                 scroll_remainder: 0.,
                 anchor: None,
-                selection: (0, 0)..(0, 0),
+                walk: Default::default(),
                 links: links::Links::default(),
                 find: None,
                 bright_bold: true,
@@ -454,11 +485,14 @@ impl Terminal {
         })
     }
 
-    fn watch(changed: async_channel::Receiver<Vec<u8>>, cx: &mut Context<Self>) {
+    fn watch(changed: async_channel::Receiver<Vec<u8>>, turn: usize, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             while let Ok(data) = changed.recv().await {
                 if this
                     .update(cx, |this, cx| {
+                        if this.turn != turn {
+                            return;
+                        }
                         this.refresh_find(false, cx);
                         this.validate_suggestions(cx);
                         if !data.is_empty() && this.session.stream.enabled() {
@@ -476,6 +510,9 @@ impl Terminal {
             // and report the real exit status before starting dependencies.
             loop {
                 let waiting = this.update(cx, |this, cx| {
+                    if this.turn != turn {
+                        return false;
+                    }
                     // Explicit cancellation owns the child until the process
                     // has been reaped. EOF can arrive before that completes.
                     if this.session.task && this.session.child.is_none() {
@@ -541,15 +578,19 @@ impl Terminal {
             columns: size.cols,
         });
         parser.screen_mut().set_size(size.rows, size.cols);
+        parser.clear_selection();
         drop(parser);
         self.dismiss_suggestions(cx);
         self.refresh_find(false, cx);
-        self.selection = (0, 0)..(0, 0);
         self.anchor = None;
         let weak = cx.weak_entity();
         window.on_next_frame(move |_, cx| {
             let _ = weak.update(cx, |_, cx| cx.notify());
         });
+    }
+
+    fn buffer(&self) -> MutexGuard<'_, Buffer> {
+        self.session.parser.lock().unwrap()
     }
 
     fn position(&self, point: Point<Pixels>) -> Position {
@@ -560,11 +601,14 @@ impl Terminal {
         (row, col)
     }
 
+    fn spot(&self, point: Point<Pixels>) -> Spot {
+        let (row, col) = self.position(point);
+        (self.buffer().view() + u64::from(row), col)
+    }
+
     fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let stroke = &event.keystroke;
         let key = stroke.key.as_str();
-        let m = stroke.modifiers;
-        let clipboard = m.platform || m.control && m.shift;
         if self.restart_dir.is_some() && self.session.child.is_none() && key == "enter" {
             // A restart is a new launch. Revalidate the profile, folder and
             // trust in the workbench instead of replaying stale commands.
@@ -572,11 +616,7 @@ impl Terminal {
             cx.stop_propagation();
             return;
         }
-        if clipboard && key == "c" {
-            self.copy(&input::Copy, window, cx);
-        } else if clipboard && key == "v" {
-            self.paste(&input::Paste, window, cx);
-        } else if !self.type_key(stroke, window, cx) {
+        if !self.type_key(stroke, window, cx) {
             return;
         }
         cx.stop_propagation();
@@ -600,40 +640,17 @@ impl Terminal {
     }
 
     fn copy(&mut self, _: &input::Copy, _: &mut Window, cx: &mut Context<Self>) {
-        if !self.selection.is_empty() {
-            let (a, b) = (self.selection.start, self.selection.end);
-            let text = self
-                .session
-                .parser
-                .lock()
-                .unwrap()
-                .screen()
-                .contents_between(a.0, a.1, b.0, b.1);
-            cx.write_to_clipboard(ClipboardItem::new_string(text));
-        }
+        self.copy_selection(cx);
     }
 
     fn paste(&mut self, _: &input::Paste, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-            let bracketed = self
-                .session
-                .parser
-                .lock()
-                .unwrap()
-                .screen()
-                .bracketed_paste();
-            self.send(paste(text, bracketed), cx);
-        }
+        self.paste_clipboard(cx);
     }
 
     fn send(&mut self, text: String, cx: &mut Context<Self>) {
         self.dismiss_suggestions(cx);
-        self.session
-            .parser
-            .lock()
-            .unwrap()
-            .screen_mut()
-            .set_scrollback(0);
+        self.walk = Default::default();
+        self.buffer().typed(&text);
         if self.session.master.is_some() {
             if self.restart_dir.is_none() && !self.session.task {
                 // Invalidate extension fixes without forwarding typed secrets.
@@ -643,7 +660,6 @@ impl Terminal {
         } else {
             cx.emit(TerminalEvent::Input(text));
         }
-        self.selection = (0, 0)..(0, 0);
         cx.notify();
     }
 
@@ -657,7 +673,7 @@ impl Terminal {
             let mut parser = self.session.parser.lock().unwrap();
             let screen = parser.screen_mut();
             screen.set_scrollback(screen.scrollback().saturating_add_signed(delta));
-            self.selection = (0, 0)..(0, 0);
+            drop(parser);
             cx.notify();
         }
         cx.stop_propagation();
@@ -680,15 +696,18 @@ impl Render for Terminal {
         let show_cursor = !closed && !screen.hide_cursor() && screen.scrollback() == 0 && focused;
         let cursor = show_cursor.then(|| screen.cursor_position());
         let active = self.links.hover.and_then(|at| self.links.at(screen, at));
+        let picked = parser.picked();
+        let marked = self.marked_row(&parser, cx);
+        let paint = Paint {
+            colors,
+            focused,
+            cursor,
+            link: active.map(|(_, span)| span),
+            picked,
+        };
         let rows = (0..screen.size().0).map(|row| {
-            div().h(self.look.cell.height).child(self.render_row(
-                &colors,
-                screen,
-                row,
-                cursor,
-                focused,
-                active.map(|(_, span)| span),
-            ))
+            let row = self.render_row(screen, row, &paint);
+            div().h(self.look.cell.height).child(row)
         });
         let surface = div()
             .size_full()
@@ -739,16 +758,16 @@ impl Render for Terminal {
                     }
                     this.hover_links(None, cx);
                     window.focus(&this.focus, cx);
-                    let at = this.position(e.position);
+                    let at = this.spot(e.position);
                     this.anchor = Some(at);
-                    this.selection = at..at;
+                    this.buffer().selection = at..at;
                     cx.notify();
                 }),
             )
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
                 if let Some(a) = this.anchor {
-                    let b = this.position(e.position);
-                    this.selection = a.min(b)..a.max(b);
+                    let b = this.spot(e.position);
+                    this.buffer().selection = a.min(b)..a.max(b);
                     cx.notify();
                 } else if this.links.enabled {
                     this.hover_links(this.link_position(e.position), cx);
@@ -763,6 +782,7 @@ impl Render for Terminal {
                 cx.listener(|this, _, _, _| this.anchor = None),
             )
             .child(div().size_full().overflow_hidden().children(rows))
+            .children(marked)
             .when(closed, |el| {
                 el.child(
                     div()
@@ -850,16 +870,18 @@ fn encode_key(stroke: &Keystroke, application_cursor: bool) -> Option<String> {
     Some(bytes.to_owned())
 }
 
+/// What is drawn on top of the text.
+struct Paint<'a> {
+    colors: Colors,
+    focused: bool,
+    cursor: Option<Position>,
+    link: Option<&'a std::ops::RangeInclusive<Position>>,
+    picked: buffer::Picked,
+}
+
 impl Terminal {
-    fn render_row(
-        &self,
-        colors: &Colors,
-        screen: &Screen,
-        row: u16,
-        cursor: Option<Position>,
-        focused: bool,
-        link: Option<&std::ops::RangeInclusive<Position>>,
-    ) -> StyledText {
+    fn render_row(&self, screen: &Screen, row: u16, paint: &Paint) -> StyledText {
+        let colors = &paint.colors;
         let mut text = String::new();
         let mut runs: Vec<(Range<usize>, HighlightStyle)> = Vec::new();
         for col in 0..screen.size().1 {
@@ -880,10 +902,10 @@ impl Terminal {
             if cell.inverse() {
                 std::mem::swap(&mut fg, &mut bg);
             }
-            if cursor == Some((row, col)) {
+            if paint.cursor == Some((row, col)) {
                 (fg, bg) = colors.cursor;
-            } else if self.selection.contains(&(row, col)) {
-                (fg, bg) = colors.selection(fg, bg, focused);
+            } else if paint.picked.contains(row, col) {
+                (fg, bg) = colors.selection(fg, bg, paint.focused);
             } else if let Some(current) = self
                 .find
                 .as_ref()
@@ -897,7 +919,7 @@ impl Terminal {
                 font_weight: cell.bold().then_some(self.look.bold),
                 font_style: cell.italic().then_some(FontStyle::Italic),
                 underline: (cell.underline()
-                    || link.is_some_and(|span| span.contains(&(row, col))))
+                    || paint.link.is_some_and(|span| span.contains(&(row, col))))
                 .then_some(UnderlineStyle {
                     thickness: px(1.),
                     ..Default::default()
@@ -985,12 +1007,7 @@ mod tests {
         drop(child);
 
         let (input, keys) = mpsc::channel();
-        let parser = Arc::new(Mutex::new(Parser::new_with_callbacks(
-            size.rows,
-            size.cols,
-            0,
-            Replies(input, Default::default()),
-        )));
+        let parser = Arc::new(Mutex::new(Buffer::new(size.rows, size.cols, 0, input)));
         let changed = Session::pump(
             pair.slave,
             pair.master.try_clone_reader().unwrap(),
@@ -1020,12 +1037,7 @@ mod tests {
         let stream = OutputStream::Events(Arc::new(AtomicBool::new(false)));
         let pair = native_pty_system().openpty(PtySize::default()).unwrap();
         let (input, keys) = mpsc::channel();
-        let parser = Arc::new(Mutex::new(Parser::new_with_callbacks(
-            24,
-            80,
-            0,
-            Replies(input, Default::default()),
-        )));
+        let parser = Arc::new(Mutex::new(Buffer::new(24, 80, 0, input)));
         // Pace the reader explicitly, independent of shell and TTY settings.
         let (reader, mut child) = UnixStream::pair().unwrap();
         let changed = Session::pump(
@@ -1106,7 +1118,7 @@ mod tests {
     #[test]
     fn responds_to_cursor_queries_and_maps_ansi_colors() {
         let (input, keys) = mpsc::channel();
-        let mut parser = Parser::new_with_callbacks(4, 40, 10, Replies(input, Default::default()));
+        let mut parser = Buffer::new(4, 40, 10, input);
         parser.process(b"\x1b[38;5;196mred\x1b[0m\r\n> \x1b[6n");
         assert_eq!(keys.try_recv().unwrap(), "\x1b[2;3R");
         let screen = parser.screen();

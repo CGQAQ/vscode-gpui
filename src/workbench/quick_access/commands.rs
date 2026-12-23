@@ -81,7 +81,9 @@ impl Workbench {
         let mut entries = vec![];
         for (index, (id, title, key)) in COMMANDS.iter().enumerate() {
             if let Some(title) = self.palette_title(id, title, cx) {
-                let key = notebook::key_of(id, cx).unwrap_or(key);
+                let key = (self.terminal_palette_key(id, cx))
+                    .or_else(|| notebook::key_of(id, cx))
+                    .unwrap_or(key);
                 let keys = self.palette_shortcut(id, key, cx);
                 entries.push(Entry {
                     index,
@@ -134,7 +136,7 @@ impl Workbench {
     }
 
     /// The name in the palette, or nothing while the command makes no sense.
-    fn palette_title(&self, id: &str, title: &'static str, cx: &gpui::App) -> Option<&'static str> {
+    fn palette_title(&self, id: &str, title: &'static str, cx: &App) -> Option<&'static str> {
         let tab = self.tabs.get(self.active);
         let diff = matches!(tab, Some(Tab::Diff(..)));
         let hidden = (search_editor::in_editor(id) && !matches!(tab, Some(Tab::Search(_))))
@@ -154,6 +156,7 @@ impl Workbench {
             || id.starts_with("workbench.statusBar.")
             || keys::list_only(id)
             || completions::keys::list_only(id)
+            || self.terminal_command_hidden(id, cx)
             || id == linked_editing::CANCEL
             || hovers::keys::card_only(id)
             || (code_actions::handles(id) && !self.code_actions.allows(id))

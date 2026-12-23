@@ -175,6 +175,7 @@ impl Terminal {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vt100::Parser;
 
     fn link(start_index: usize, length: usize) -> Link {
         Link {

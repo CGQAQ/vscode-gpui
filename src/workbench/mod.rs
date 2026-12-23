@@ -5,7 +5,7 @@ mod brackets;
 mod bridge;
 mod browsers;
 mod centered;
-mod clipboard;
+pub(crate) mod clipboard;
 mod closing;
 pub(crate) mod code_actions;
 mod completions;
@@ -1711,6 +1711,297 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (
         "workbench.action.terminal.toggleFindRegex",
         "Terminal: Toggle Find Regular Expression",
+        "",
+    ),
+    (
+        "workbench.action.terminal.focus",
+        "Terminal: Focus Terminal",
+        "",
+    ),
+    (
+        "workbench.action.terminal.focusNext",
+        "Terminal: Focus Next Terminal Group",
+        "",
+    ),
+    (
+        "workbench.action.terminal.focusPrevious",
+        "Terminal: Focus Previous Terminal Group",
+        "",
+    ),
+    (
+        "workbench.action.terminal.focusAtIndex1",
+        "Terminal: Focus Terminal 1",
+        "",
+    ),
+    (
+        "workbench.action.terminal.focusAtIndex2",
+        "Terminal: Focus Terminal 2",
+        "",
+    ),
+    (
+        "workbench.action.terminal.focusAtIndex3",
+        "Terminal: Focus Terminal 3",
+        "",
+    ),
+    (
+        "workbench.action.terminal.focusAtIndex4",
+        "Terminal: Focus Terminal 4",
+        "",
+    ),
+    (
+        "workbench.action.terminal.focusAtIndex5",
+        "Terminal: Focus Terminal 5",
+        "",
+    ),
+    (
+        "workbench.action.terminal.focusAtIndex6",
+        "Terminal: Focus Terminal 6",
+        "",
+    ),
+    (
+        "workbench.action.terminal.focusAtIndex7",
+        "Terminal: Focus Terminal 7",
+        "",
+    ),
+    (
+        "workbench.action.terminal.focusAtIndex8",
+        "Terminal: Focus Terminal 8",
+        "",
+    ),
+    (
+        "workbench.action.terminal.focusAtIndex9",
+        "Terminal: Focus Terminal 9",
+        "",
+    ),
+    (
+        "workbench.action.terminal.resizePaneLeft",
+        "Terminal: Resize Terminal Left",
+        "",
+    ),
+    (
+        "workbench.action.terminal.resizePaneRight",
+        "Terminal: Resize Terminal Right",
+        "",
+    ),
+    (
+        "workbench.action.terminal.resizePaneUp",
+        "Terminal: Resize Terminal Up",
+        "",
+    ),
+    (
+        "workbench.action.terminal.resizePaneDown",
+        "Terminal: Resize Terminal Down",
+        "",
+    ),
+    (
+        "workbench.action.terminal.killAll",
+        "Terminal: Kill All Terminals",
+        "",
+    ),
+    (
+        "workbench.action.terminal.relaunch",
+        "Terminal: Relaunch Active Terminal",
+        "",
+    ),
+    (
+        "workbench.action.terminal.newWithCwd",
+        "Terminal: Create New Terminal Starting in a Custom Working Directory",
+        "",
+    ),
+    (
+        "workbench.action.terminal.newInActiveWorkspace",
+        "Terminal: Create New Terminal (In Active Workspace)",
+        "",
+    ),
+    (
+        "workbench.action.terminal.splitInActiveWorkspace",
+        "Terminal: Split Terminal (In Active Workspace)",
+        "",
+    ),
+    (
+        "workbench.action.terminal.join",
+        "Terminal: Join Terminals...",
+        "",
+    ),
+    (
+        "workbench.action.terminal.rename",
+        "Terminal: Rename...",
+        "",
+    ),
+    (
+        "workbench.action.terminal.renameWithArg",
+        "Terminal: Rename the Currently Active Terminal",
+        "",
+    ),
+    (
+        "workbench.action.terminal.openSettings",
+        "Terminal: Configure Terminal Settings",
+        "",
+    ),
+    (
+        "workbench.action.terminal.sendSequence",
+        "Terminal: Send Sequence",
+        "",
+    ),
+    (
+        "workbench.action.terminal.runSelectedText",
+        "Terminal: Run Selected Text In Active Terminal",
+        "",
+    ),
+    (
+        "workbench.action.terminal.runActiveFile",
+        "Terminal: Run Active File In Active Terminal",
+        "",
+    ),
+    (
+        "workbench.action.terminal.runRecentCommand",
+        "Terminal: Run Recent Command...",
+        "",
+    ),
+    (
+        "workbench.action.terminal.goToRecentDirectory",
+        "Terminal: Go to Recent Directory...",
+        "",
+    ),
+    (
+        "workbench.action.terminal.clearPreviousSessionHistory",
+        "Terminal: Clear Previous Session History",
+        "",
+    ),
+    (
+        "workbench.action.terminal.copyLastCommand",
+        "Terminal: Copy Last Command",
+        "",
+    ),
+    (
+        "workbench.action.terminal.copyLastCommandOutput",
+        "Terminal: Copy Last Command Output",
+        "",
+    ),
+    (
+        "workbench.action.terminal.copyLastCommandAndLastCommandOutput",
+        "Terminal: Copy Last Command and Output",
+        "",
+    ),
+    (
+        "workbench.action.terminal.copySelection",
+        "Terminal: Copy Selection",
+        "",
+    ),
+    (
+        "workbench.action.terminal.copyAndClearSelection",
+        "Terminal: Copy and Clear Selection",
+        "",
+    ),
+    (
+        "workbench.action.terminal.paste",
+        "Terminal: Paste into Active Terminal",
+        "",
+    ),
+    (
+        "workbench.action.terminal.pasteSelection",
+        "Terminal: Paste Selection into Active Terminal",
+        "",
+    ),
+    (
+        "workbench.action.terminal.searchWorkspace",
+        "Terminal: Search Workspace",
+        "",
+    ),
+    (
+        "workbench.action.terminal.selectAll",
+        "Terminal: Select All",
+        "",
+    ),
+    (
+        "workbench.action.terminal.clearSelection",
+        "Terminal: Clear Selection",
+        "",
+    ),
+    ("workbench.action.terminal.clear", "Terminal: Clear", ""),
+    (
+        "workbench.action.terminal.scrollUp",
+        "Terminal: Scroll Up (Line)",
+        "",
+    ),
+    (
+        "workbench.action.terminal.scrollDown",
+        "Terminal: Scroll Down (Line)",
+        "",
+    ),
+    (
+        "workbench.action.terminal.scrollUpPage",
+        "Terminal: Scroll Up (Page)",
+        "",
+    ),
+    (
+        "workbench.action.terminal.scrollDownPage",
+        "Terminal: Scroll Down (Page)",
+        "",
+    ),
+    (
+        "workbench.action.terminal.scrollToTop",
+        "Terminal: Scroll to Top",
+        "",
+    ),
+    (
+        "workbench.action.terminal.scrollToBottom",
+        "Terminal: Scroll to Bottom",
+        "",
+    ),
+    (
+        "workbench.action.terminal.scrollToPreviousCommand",
+        "Terminal: Scroll to Previous Command",
+        "",
+    ),
+    (
+        "workbench.action.terminal.scrollToNextCommand",
+        "Terminal: Scroll to Next Command",
+        "",
+    ),
+    (
+        "workbench.action.terminal.selectToPreviousCommand",
+        "Terminal: Select to Previous Command",
+        "",
+    ),
+    (
+        "workbench.action.terminal.selectToNextCommand",
+        "Terminal: Select to Next Command",
+        "",
+    ),
+    (
+        "workbench.action.terminal.selectToPreviousLine",
+        "Terminal: Select to Previous Line",
+        "",
+    ),
+    (
+        "workbench.action.terminal.selectToNextLine",
+        "Terminal: Select to Next Line",
+        "",
+    ),
+    (
+        "workbench.action.terminal.deleteWordLeft",
+        "Terminal: Delete Word Left",
+        "",
+    ),
+    (
+        "workbench.action.terminal.deleteWordRight",
+        "Terminal: Delete Word Right",
+        "",
+    ),
+    (
+        "workbench.action.terminal.deleteToLineStart",
+        "Terminal: Delete To Line Start",
+        "",
+    ),
+    (
+        "workbench.action.terminal.moveToLineStart",
+        "Terminal: Move To Line Start",
+        "",
+    ),
+    (
+        "workbench.action.terminal.moveToLineEnd",
+        "Terminal: Move To Line End",
         "",
     ),
     (terminals::ZOOM_IN, "Terminal: Increase Font Size", ""),

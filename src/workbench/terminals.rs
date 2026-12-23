@@ -7,10 +7,14 @@ use crate::{
 };
 use base64::prelude::*;
 use gpui::{Div, MouseButton, MouseDownEvent, div, px, relative, rgb};
+pub(super) mod commands;
 mod debug;
 pub(super) mod editor;
+mod history;
+pub(super) mod keys;
 mod layout;
 pub(super) mod profiles;
+mod variables;
 pub(super) use layout::Id;
 
 pub(super) const ZOOM_IN: &str = "workbench.action.terminal.fontZoomIn";
@@ -168,7 +172,9 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.editor_terminal_command(command, window, cx) {
+        if self.run_terminal_command(command, &Value::Null, window, cx)
+            || self.editor_terminal_command(command, window, cx)
+        {
             return;
         }
         if command == "workbench.action.terminal.split" {
@@ -487,9 +493,12 @@ impl Workbench {
     }
 
     pub(super) fn close_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(id) = self.terminals.layout.selected else {
-            return;
-        };
+        if let Some(id) = self.terminals.layout.selected {
+            self.kill_terminal(id, window, cx);
+        }
+    }
+
+    fn kill_terminal(&mut self, id: Id, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(host) = id.host() {
             self.send(json!({"type":"terminal","id":host,"op":"close"}));
             // Keep the task subscription alive through the native exit event.

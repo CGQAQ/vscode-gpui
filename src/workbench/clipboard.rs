@@ -210,7 +210,7 @@ struct Fake(Option<ClipboardItem>);
 #[cfg(feature = "smoke")]
 impl gpui::Global for Fake {}
 
-pub(super) fn put(item: ClipboardItem, cx: &mut App) {
+pub(crate) fn put(item: ClipboardItem, cx: &mut App) {
     #[cfg(feature = "smoke")]
     if services::smoke_test() {
         cx.set_global(Fake(Some(item)));
@@ -219,7 +219,7 @@ pub(super) fn put(item: ClipboardItem, cx: &mut App) {
     cx.write_to_clipboard(item);
 }
 
-pub(super) fn get(cx: &App) -> Option<ClipboardItem> {
+pub(crate) fn get(cx: &App) -> Option<ClipboardItem> {
     #[cfg(feature = "smoke")]
     if services::smoke_test() {
         return cx.try_global::<Fake>()?.0.clone();

@@ -162,6 +162,12 @@ pub(super) struct Suggest {
     debounce: Option<gpui::Task<()>>,
 }
 
+impl Suggest {
+    pub fn is_visible(&self) -> bool {
+        !self.items.is_empty()
+    }
+}
+
 impl Terminal {
     pub fn set_completion_providers(
         &mut self,
@@ -189,7 +195,12 @@ impl Terminal {
 
     fn prompt_line(&self) -> Option<Line> {
         let parser = self.session.parser.lock().unwrap();
-        parser.callbacks().1.line(parser.screen())
+        parser.callbacks().prompt.line(parser.screen())
+    }
+
+    /// What is typed at the prompt, if the shell tells where it begins.
+    pub(super) fn typed_text(&self) -> Option<String> {
+        self.prompt_line().map(|line| line.text)
     }
 
     pub(super) fn validate_suggestions(&mut self, cx: &mut Context<Self>) {
@@ -317,7 +328,7 @@ impl Terminal {
         }
         let text = self.suggest.items.get(index).and_then(|item| {
             let parser = self.session.parser.lock().unwrap();
-            let line = parser.callbacks().1.line(parser.screen())?;
+            let line = parser.callbacks().prompt.line(parser.screen())?;
             if self.suggest.line.as_ref() != Some(&line) {
                 return None;
             }
@@ -490,13 +501,13 @@ impl Terminal {
 mod tests {
     use super::*;
 
-    fn parser(width: u16) -> Parser<Replies> {
+    fn parser(width: u16) -> Buffer {
         let (input, _) = mpsc::channel();
-        Parser::new_with_callbacks(5, width, 50, Replies(input, Prompt::default()))
+        Buffer::new(5, width, 50, input)
     }
 
-    fn line(parser: &Parser<Replies>) -> Option<Line> {
-        parser.callbacks().1.line(parser.screen())
+    fn line(parser: &Buffer) -> Option<Line> {
+        parser.callbacks().prompt.line(parser.screen())
     }
 
     #[test]

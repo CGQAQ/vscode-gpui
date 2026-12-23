@@ -1,0 +1,78 @@
+# Use the terminal
+
+These commands are in the Command Palette under **Terminal**. The keys work while a terminal has the keyboard. You can change or remove each key in the keyboard shortcuts editor. A key that you remove goes to the shell.
+
+## Move through the output
+
+| Command | Windows | Linux | macOS |
+| --- | --- | --- | --- |
+| Scroll Up (Line), Scroll Down (Line) | Ctrl+Alt+PageUp, Ctrl+Alt+PageDown | | ⌥⌘PageUp, ⌥⌘PageDown |
+| Scroll Up (Page), Scroll Down (Page) | Shift+PageUp, Shift+PageDown | the same | PageUp, PageDown |
+| Scroll to Top, Scroll to Bottom | Ctrl+Home, Ctrl+End | Shift+Home, Shift+End | ⌘Home, ⌘End |
+| Scroll to Previous Command, Scroll to Next Command | Ctrl+Up, Ctrl+Down | the same | ⌘↑, ⌘↓ |
+
+What you look at stays in place while new output arrives. A program that uses the whole screen, such as an editor, gets the scroll keys itself.
+
+A bar marks the command you went to. Shells with [shell integration](#shells-that-tell-about-their-commands) tell where their commands are. In all others, the lines where you pressed Enter count.
+
+## Select, copy and paste
+
+| Command | Windows | Linux | macOS |
+| --- | --- | --- | --- |
+| Copy Selection | Ctrl+Shift+C | the same | ⌘C |
+| Copy and Clear Selection | Ctrl+C | | |
+| Paste into Active Terminal | Ctrl+V, Ctrl+Shift+V | Ctrl+Shift+V | ⌘V |
+| Paste Selection into Active Terminal | | Shift+Insert | |
+| Select All | | | ⌘A |
+| Clear Selection | Escape | the same | the same |
+| Select to Previous Command, Select to Next Command | Ctrl+Shift+Up, Ctrl+Shift+Down | the same | ⇧⌘↑, ⇧⌘↓ |
+| Search Workspace | Ctrl+Shift+F | the same | ⇧⌘F |
+| Clear | | | ⌘K |
+
+On Windows, Ctrl+C copies only while something is selected. Otherwise it interrupts the program. In PowerShell, Ctrl+V goes to the shell, which then pastes by itself.
+
+A selection stays with its text while you scroll. Copied lines have no spaces at their end, and a line that went on in the next row is one line again. **Select to Previous Line** and **Select to Next Line** have no keys.
+
+**Clear** removes everything but the prompt. On Windows, the prompt stays in its row.
+
+## Edit the command line
+
+Ctrl+Backspace and Ctrl+Delete remove a word, and Alt with an arrow key moves by word in many shells. On macOS these are ⌥⌫, ⌥⌦ and ⌥←, ⌥→. There, ⌘⌫ removes everything before the cursor, and ⌘← and ⌘→ go to both ends of the line. In a split terminal on Windows and Linux, Alt with an arrow key goes to the next pane instead.
+
+**Send Sequence** sends any text to the shell. Write `\n`, `\r`, or `\x1b` for a character by its number. For a key of your own, add the text to `keybindings.json`:
+
+```json
+{
+  "key": "ctrl+shift+t",
+  "command": "workbench.action.terminal.sendSequence",
+  "args": { "text": "npm test -- ${relativeFile}\u000d" },
+  "when": "terminalFocus"
+}
+```
+
+Variables such as `${file}`, `${workspaceFolder}`, `${selectedText}` and `${env:NAME}` work here.
+
+## Run text and files from an editor
+
+**Run Selected Text In Active Terminal** runs the selection, or the line of the cursor. **Run Active File In Active Terminal** starts the file, with its path written the way your shell needs it. The editor keeps the keyboard. If there is no terminal, a new one opens.
+
+## Run a command again
+
+**Run Recent Command** (Ctrl+Alt+R) lists the commands of this terminal, then those of earlier sessions, then the history of the shell itself. Enter runs one again. With Alt+Enter you can change it first. **Go to Recent Directory** (Ctrl+G on Windows and Linux) does the same for folders.
+
+**Copy Last Command**, **Copy Last Command Output** and **Copy Last Command and Output** put them on the clipboard. **Clear Previous Session History** forgets the commands and folders of earlier sessions. It leaves the history of the shell alone.
+
+Code GPUI keeps the last 100 commands and folders in your user data.
+
+### Shells that tell about their commands
+
+These lists need to know which commands ran. A shell can tell with shell integration, which writes hidden marks around each prompt. Code GPUI reads the marks of VS Code (`OSC 633`), the older `OSC 133` and the folder in `OSC 9;9`. It does not set this up in your own shells. Add the integration script of VS Code or one like it to your shell's start file. Without the marks, **Run Recent Command** still shows the history file of Bash, Zsh, Fish and PowerShell.
+
+## Names, groups and panes
+
+- **Rename** gives the terminal another name. For a key of your own, use `workbench.action.terminal.renameWithArg` with `"args": { "name": "Server" }`.
+- **Focus Next Terminal Group** and **Focus Previous Terminal Group** are Ctrl+PageDown and Ctrl+PageUp, or ⇧⌘] and ⇧⌘[. The commands `workbench.action.terminal.focusAtIndex1` to `focusAtIndex9` go to one by its number.
+- **Join Terminals** puts another terminal next to this one.
+- **Resize Terminal Left, Right, Up** and **Down** move the edge of a pane or of the panel. The keys are ⌃⌘ with an arrow key on macOS, and Ctrl+Shift+Left and Ctrl+Shift+Right on Linux.
+- **Relaunch Active Terminal** stops the shell and starts it again with your current settings. **Kill All Terminals** closes every terminal, also those in editors.
+- **Create New Terminal Starting in a Custom Working Directory** takes the folder from a key: `"args": { "cwd": "${fileDirname}" }`.

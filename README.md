@@ -254,6 +254,10 @@ In user settings, configure `terminal.integrated.profiles.osx`, `terminal.integr
 
 Use an absolute executable path, a command on PATH or a list of fallback paths. Arguments are literal strings in an array. Use a string for an environment value or `null` to remove it. Paths support `${userHome}`, `${env:NAME}` and a leading `~/`. Workspace and folder settings cannot choose shell commands or environments. Restricted Mode uses the system shell without these overrides.
 
+## Use a terminal
+
+The [terminal guide](docs/terminal.md) lists the commands and their keys: scroll, select and copy, run a recent command again, run text and files from an editor, rename and join terminals.
+
 ## Use a terminal in an editor
 
 Run **Terminal: Create New Terminal in Editor Area** or **Terminal: Create New Terminal in Editor Area to the Side**. To keep a running process, use **Terminal: Move Terminal into Editor Area** from the panel or **Terminal: Move Terminal into Panel** from its tab. The process, scrollback and input stay with the same terminal.

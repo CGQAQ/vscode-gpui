@@ -195,6 +195,7 @@ pub(in crate::workbench) struct Keys {
     debug_console: bool,
     point_type: &'static str,
     terminal_editor: bool,
+    terminals: terminals::commands::Keys,
     terminal_editor_focus: bool,
     quick: quick_access::keys::Context,
     notebook: Option<notebook::State>,
@@ -303,6 +304,7 @@ impl Keys {
             step_back: wb.debug.supports_step_back,
             debug_console: wb.console_focused(window, cx),
             point_type: wb.debug.chosen_type(),
+            terminals: wb.terminal_keys(window, cx),
             terminal_editor: matches!(tab, Some(Tab::Terminal(_))),
             terminal_editor_focus: matches!(tab,Some(Tab::Terminal(page)) if wb.editor_terminal(page).is_some_and(|t| t.focus_handle(cx).is_focused(window))),
             notebook,
@@ -323,6 +325,9 @@ impl Keys {
             return Some(value);
         }
         if let Some(value) = notebook::State::get(self.notebook.as_ref(), key) {
+            return Some(value);
+        }
+        if let Some(value) = self.terminals.get(key) {
             return Some(value);
         }
         let yes = match key {
