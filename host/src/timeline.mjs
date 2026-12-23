@@ -78,9 +78,11 @@ export function createTimeline({ ext, send, activate, execute, dispatch, log, me
         const key = ++sequence;
         const action = command?.id ? key : undefined;
         const icon = item.themeIcon && codicon('$(' + item.themeIcon.id + ')');
-        const data = { key, label: title, description, tooltip, timestamp: item.timestamp, action, ...icon };
+        const resource = item.resourceUri && URI.revive(item.resourceUri);
+        const data = { key, label: title, description, tooltip, timestamp: item.timestamp, action,
+          comparable: !!resource, ...icon };
         state.entries.set(item.handle, { command, data, state, handle: item.handle, source: id,
-          contextValue: item.contextValue, resource: !!item.resourceUri });
+          contextValue: item.contextValue, resource });
       }
       const next = result?.cursor;
       if (typeof next === 'string' && next && !state.cursors.has(next) && state.cursors.size < MAX && state.entries.size < MAX) {
@@ -130,6 +132,17 @@ export function createTimeline({ ext, send, activate, execute, dispatch, log, me
     const state = current.sources.get(id);
     if (state) dispatch(load(state));
   }
+  // Two rows as [older, newer] with the versions that their URIs show.
+  function compare(keys) {
+    if (!Array.isArray(keys) || keys.length !== 2) return;
+    const all = [...current.sources.values()].flatMap(state => state.refreshing ? [] : [...state.entries.values()]);
+    const pair = keys.map(key => all.find(entry => entry.data.key === key));
+    if (!pair.every(entry => entry?.resource)) return;
+    const title = pair.map(({ resource, data }) => `${basename(resource)} (${data.label})`).join(' ↔ ');
+    const valid = () => pair.every(({ state, handle }, i) =>
+      !state.refreshing && current?.sources.get(state.provider.id) === state && state.entries.get(handle) === pair[i]);
+    dispatch(execute('vscode.diff', [...pair.map(entry => entry.resource), title], valid));
+  }
   function clear() {
     clearTimeout(timer);
     timer = undefined;
@@ -173,6 +186,7 @@ export function createTimeline({ ext, send, activate, execute, dispatch, log, me
         current.menu?.update(event);
         return refreshMenus();
       }
+      if (op === 'compare') return compare(event.keys);
       if (op === 'refresh' || op === 'more') publish();
       for (const state of current.sources.values()) {
         if (op === 'refresh') dispatch(load(state, false, TimelineTriggerKind.Invoke));

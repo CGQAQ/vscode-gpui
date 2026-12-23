@@ -107,23 +107,30 @@ pub(super) async fn exercise(
             app.picker,
             Some(Picker::LocalHistory(_))
         ) && app.choices.len()
-            == 2
-            && app.choices[1].detail.contains("Before save")
-            && app.choices[1].detail.contains(&original_name)
-            && app.choices[1].detail.contains("history-renamed.txt")
-            && app.choices[1].detail.contains("history-moved")
-            && app.choices[1].title.contains("history-bulk"));
-        if !deleted {
+            == 1
+            && app.choices[0].title == "history-renamed.txt"
+            && app.choices[0].detail.contains("history-bulk"));
+        key(cx, "enter");
+        // The file was saved, renamed and moved twice, and then restored.
+        let count = if deleted { 6 } else { 5 };
+        wait_until!(view, cx, |app: &Workbench, _: &App| {
+            app.choices.len() == count
+                && app.choices[count - 1].title == "Before Save"
+                && app.choices[count - 1].detail.contains(&original_name)
+                && app.choices[count - 1].detail.contains("history-moved")
+                && app.choices[count - 5].title == "File Moved"
+                && app.choices[count - 3].title == "File Renamed"
+        });
+        // The oldest text, or the last one before it was restored.
+        for _ in 0..if deleted { 1 } else { count - 1 } {
             key(cx, "down");
         }
         key(cx, "enter");
-        wait_until!(
-            view,
-            cx,
-            |app: &Workbench, _: &App| matches!(app.tabs.get(app.active),
-            Some(Tab::Diff(editor, _)) if editor.history.as_ref().is_some_and(|r| r.exists() != deleted)
-                && editor.local_document().is_none())
-        );
+        wait_until!(view, cx, |app: &Workbench, _: &App| {
+            app.shown_history().is_some_and(|shown| {
+                shown.entry.label() == if deleted { "File Moved" } else { "Before Save" }
+            }) && matches!(app.tabs[app.active], Tab::Virtual(_)) == deleted
+        });
         if deleted {
             assert!(!file.exists());
         } else {

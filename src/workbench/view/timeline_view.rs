@@ -16,6 +16,36 @@ fn age(now: i64, timestamp: i64) -> String {
 }
 
 impl Workbench {
+    /// The box for another name, in place of the row.
+    fn local_name(&self, index: usize, cx: &mut Context<Self>) -> Stateful<Div> {
+        let colors = theme::palette(cx);
+        let glyph = icons::drawn(local_history::GLYPH);
+        let glyph = self.product_icons.get("circle-outline", glyph);
+        list_row(index, true, colors)
+            .pl(px(12.))
+            .child(icon(glyph, 15., colors.dim))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .h(px(22.))
+                    .ml(px(-4.))
+                    .px(px(3.))
+                    .overflow_hidden()
+                    .bg(rgb(colors.editor))
+                    .border_1()
+                    .border_color(rgb(colors.accent))
+                    .child(
+                        Input::new(&self.local_history.input)
+                            .appearance(false)
+                            .bordered(false)
+                            .size_full()
+                            .px_0()
+                            .text_size(px(12.)),
+                    ),
+            )
+    }
+
     pub(super) fn timeline_view(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let state = &self.timeline;
         let section = Section::Timeline;
@@ -53,6 +83,7 @@ impl Workbench {
                     "Refresh Timeline",
                     cx,
                 ))
+                .children(self.timeline_overflow(cx))
             });
         let fill = self.section_fills(section);
         let mut section = self.section_box(section, cx).child(header);
@@ -95,7 +126,16 @@ impl Workbench {
                 } else if state.label().is_none() {
                     status.child("The active editor cannot provide timeline information.")
                 } else {
-                    status.child("No timeline entries")
+                    let local = self.history_available(local_history::CREATE);
+                    let text = div().flex_1().min_w_0().whitespace_normal();
+                    status
+                        .h_auto()
+                        .py(px(3.))
+                        .child(text.child(if local && !state.workspace() {
+                            "Local History will track recent changes as you save them unless the file has been excluded or is too large."
+                        } else {
+                            "No timeline information was provided."
+                        }))
                 });
             }
         }
@@ -124,8 +164,30 @@ impl Workbench {
         let state = &self.timeline;
         let entry = state.rows.get(index)?;
         let colors = theme::palette(cx);
+        if let Row::Local(entry) = entry
+            && self
+                .local_history
+                .edit
+                .as_ref()
+                .is_some_and(|edit| edit.same(entry))
+        {
+            return Some(self.local_name(index, cx));
+        }
         let svg;
+        let label;
+        let none = String::new();
         let (title, detail, tooltip, glyph, clickable) = match entry {
+            Row::Local(entry) => {
+                label = entry.label().to_owned();
+                (
+                    &label,
+                    &none,
+                    entry.tooltip(),
+                    self.product_icons
+                        .get("circle-outline", icons::drawn(local_history::GLYPH)),
+                    true,
+                )
+            }
             Row::Commit(commit) => {
                 let tip = format!(
                     "{} • {} • {} • {} • Git {}",
@@ -189,8 +251,10 @@ impl Workbench {
                         .child(age(now, entry.timestamp())),
                 )
                 .map(|row| match entry {
-                    Row::Provider(item) => self.timeline_row_actions(row, item.key, selected, cx),
-                    _ => row,
+                    Row::Provider(item) => {
+                        self.timeline_row_actions(row, index, item.key, selected, cx)
+                    }
+                    _ => self.timeline_row_menu(row, index, cx),
                 })
                 .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
                 .on_click(cx.listener(move |app, event, w, cx| {

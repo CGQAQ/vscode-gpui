@@ -477,21 +477,17 @@ pub(super) fn install_for(cx: &mut App, port: Option<u16>) {
                     .unwrap()
             }
             (None, 0 | 1)
-                if text == "Restore this local history entry?"
+                if text == "Do you want to restore the contents of 'history-renamed.txt'?"
                     && std::env::var_os("CODE_GPUI_HISTORY_PROBE").is_some() =>
             {
-                assert!(detail.is_some_and(|d| {
-                    d.lines().next().is_some_and(|p| {
-                        Path::new(p).ends_with("hello-world/history-bulk/history-renamed.txt")
-                    })
-                }));
+                assert_eq!(detail, Some("Restoring will discard any unsaved changes."));
                 buttons
                     .iter()
                     .position(|b| *b == PromptButton::new("Restore"))
                     .unwrap()
             }
             (None, 2)
-                if text == "Delete all local history for this workspace?"
+                if text == "Do you want to delete all entries of all files in local history?"
                     && std::env::var_os("CODE_GPUI_HISTORY_PROBE").is_some() =>
             {
                 buttons

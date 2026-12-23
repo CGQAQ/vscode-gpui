@@ -1064,6 +1064,7 @@ impl Workbench {
             && (quick || self.contributions.shortcuts.is_empty())
             && self.contributions.user.is_empty())
             || self.explorer.edit.is_some()
+            || self.local_history.edit.is_some()
         {
             self.contributions.pending = None;
             return false;

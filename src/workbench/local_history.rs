@@ -1,16 +1,40 @@
 //! Native, opt-out history for text saves, file moves and individual deletions.
 //! Keep both sides of a comparison private until the user commits a restore.
+mod menu;
+mod open;
+mod settings;
 mod store;
 use super::*;
 use anyhow::{Result, ensure};
-use std::rc::Rc;
-pub(super) use store::single_file;
-pub(super) use store::{Entry, Review};
-use store::{Event, Store};
+#[cfg(feature = "smoke")]
+pub(super) use menu::HistoryCommand;
+pub(super) use menu::{Menu, context_menu, handles};
+pub(super) use open::{Shown, With, bar, is_entry, plain, uri};
+pub(super) use settings::preferences;
+use std::{cell::Cell, rc::Rc};
+pub(super) use store::{Entry, single_file};
+use store::{Event, Limits, Review, Store};
 
 pub(super) const FIND: &str = "workbench.action.localHistory.restoreViaPicker";
 pub(super) const RESTORE: &str = "workbench.action.localHistory.restore";
+pub(super) const RESTORE_SHOWN: &str = "workbench.action.localHistory.restoreViaEditor";
+pub(super) const CREATE: &str = "workbench.action.localHistory.create";
 pub(super) const CLEAR: &str = "workbench.action.localHistory.deleteAll";
+/// Codicon circle-outline.
+pub(super) const GLYPH: char = '\u{eabc}';
+
+/// What the window knows about its entries.
+pub(super) struct Memory {
+    /// Another number after every change of the entries.
+    pub revision: Cell<u64>,
+    /// The entry of Select for Compare.
+    pub compared: Option<Entry>,
+    /// The entry that gets a new name in the Timeline.
+    pub edit: Option<Entry>,
+    pub input: Entity<InputState>,
+    /// The entry that opens now. Another one takes its place.
+    opening: Option<gpui::Task<()>>,
+}
 
 pub(super) struct ResourceHistory {
     moves: Result<Option<store::Moves>>,
@@ -18,18 +42,35 @@ pub(super) struct ResourceHistory {
 }
 
 impl Entry {
-    pub(super) fn description(&self) -> String {
-        let action = match self.event {
-            Event::BeforeSave => "Before save",
-            Event::Saved => "Saved",
+    /// The name that the user gave, or what happened.
+    pub(super) fn label(&self) -> &str {
+        if let Some(name) = &self.name {
+            return name;
+        }
+        match self.event {
+            Event::BeforeSave => "Before Save",
+            Event::Saved => "File Saved",
             Event::Replaced => "Search and Replace",
-            Event::Deleted => "Before deletion",
-            Event::BeforeRestore => "Before restore",
-        };
+            Event::Deleted => "Before Deletion",
+            Event::BeforeRestore => "Before Restore",
+            Event::Created => "Local History Entry",
+            Event::Restored => "File Restored",
+            Event::Moved => "File Moved",
+            Event::Renamed => "File Renamed",
+        }
+    }
+
+    pub(super) fn date(&self) -> String {
         let time = jiff::Timestamp::from_millisecond(self.time)
             .unwrap_or_default()
             .to_zoned(jiff::tz::TimeZone::system());
-        format!("{} · {action}", time.strftime("%Y-%m-%d %H:%M:%S"))
+        time.strftime("%B %-d, %Y at %-I:%M %p").to_string()
+    }
+
+    pub(super) fn tooltip(&self) -> String {
+        let note = self.note.as_ref().map(|note| format!(" ({note})"));
+        let (date, label) = (self.date(), self.label());
+        format!("{date} • {label}{}", note.unwrap_or_default())
     }
 }
 
@@ -55,6 +96,32 @@ impl Workbench {
         self.workspace_history()
     }
 
+    /// The store with the limits for one file.
+    pub(super) fn history_for(&self, path: &Path) -> Result<Store> {
+        let mut store = self.history_store()?;
+        store.limits = self.history_limits(path);
+        Ok(store)
+    }
+
+    fn history_limits(&self, path: &Path) -> Limits {
+        let number = |key: &str, usual: f64| {
+            let value = self.settings.at(Some(path), key, "").as_f64();
+            value.unwrap_or(usual).max(0.)
+        };
+        let window = number("workbench.localHistory.mergeWindow", 10.);
+        Limits {
+            file: number("workbench.localHistory.maxFileEntries", 50.) as usize,
+            merge: (window * 1000.) as i64,
+            ..Default::default()
+        }
+    }
+
+    /// Lists and the Timeline read the entries again.
+    pub(super) fn history_changed(&self) {
+        let revision = &self.local_history.revision;
+        revision.set(revision.get().wrapping_add(1));
+    }
+
     // Deleting previously recorded versions must still work after opting out.
     pub(super) fn clear_history(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let (versions, store) = match self.workspace_history().and_then(|s| Ok((s.list()?, s))) {
@@ -65,12 +132,12 @@ impl Workbench {
             return self.message("info", "This workspace has no local history.", cx);
         }
         let detail = format!(
-            "This permanently deletes {} saved versions for this workspace. Files on disk and Git history will stay unchanged.",
+            "This action is irreversible!\n{} entries of this workspace are deleted. The files stay as they are.",
             versions.len()
         );
         let confirm = w.prompt(
             PromptLevel::Warning,
-            "Delete all local history for this workspace?",
+            "Do you want to delete all entries of all files in local history?",
             Some(&detail),
             &["Cancel", "Delete All"],
             cx,
@@ -86,6 +153,8 @@ impl Workbench {
                 if let Err(err) = result {
                     return app.message("warn", err.to_string(), cx);
                 }
+                app.local_history.compared = None;
+                app.history_changed();
                 app.close_history(w, cx);
                 app.message("info", "Deleted local history for this workspace.", cx);
             });
@@ -99,7 +168,12 @@ impl Workbench {
             self.choices.clear();
         }
         for ix in (0..self.tabs.len()).rev() {
-            if matches!(&self.tabs[ix], Tab::Diff(diff, _) if diff.history.is_some()) {
+            let shown = match &self.tabs[ix] {
+                Tab::Diff(diff, _) => is_entry(&diff.original) || is_entry(&diff.modified),
+                Tab::Virtual(doc) => is_entry(&doc.uri),
+                _ => false,
+            };
+            if shown {
                 self.remove(ix, w, cx);
             }
         }
@@ -124,14 +198,13 @@ impl Workbench {
 
     fn history_size_allowed(&self, path: &Path, size: usize) -> bool {
         let key = "workbench.localHistory.maxFileSize";
-        [
+        let layers = [
             &self.settings.user[key],
             &self.settings.workspace[key],
             self.settings.at(Some(path), key, ""),
-        ]
-        .into_iter()
-        .filter_map(Value::as_u64)
-        .all(|limit| size as u64 <= limit.saturating_mul(1024))
+        ];
+        let limit = layers.into_iter().filter_map(Value::as_f64);
+        size as f64 <= limit.reduce(f64::min).unwrap_or(256.) * 1024.
     }
 
     // This runs only after a successful save. A failed history write cannot
@@ -149,7 +222,7 @@ impl Workbench {
         {
             return Ok(());
         }
-        let Ok(store) = self.history_store() else {
+        let Ok(store) = self.history_for(path) else {
             return Ok(());
         };
         let mut versions = vec![];
@@ -163,17 +236,16 @@ impl Workbench {
             false => Event::Saved,
         };
         versions.push((event, new.original.as_ref()));
-        store.record(path, &versions)
+        store.record(path, &versions)?;
+        self.history_changed();
+        Ok(())
     }
 
     #[cfg(feature = "smoke")]
     pub(super) fn history_texts(&self, path: &Path) -> Result<Vec<String>> {
-        let store = self.history_store()?;
-        let entries = store.list()?.into_iter();
-        entries
-            .filter(|entry| entry.path == path)
-            .map(|entry| Ok(store.review(entry)?.2))
-            .collect()
+        let store = self.history_for(path)?;
+        let entries = store.entries(path)?;
+        entries.iter().map(|entry| store.contents(entry)).collect()
     }
 
     pub(super) fn deleted_snapshot(&self, path: &Path, stamp: document::Stamp) -> Option<String> {
@@ -190,10 +262,12 @@ impl Workbench {
         if let Some(text) = snapshot
             && self.history_enabled(path)
             && self.history_size_allowed(path, text.len())
-            && let Ok(store) = self.history_store()
-            && let Err(err) = store.record(path, &[(Event::Deleted, &text)])
+            && let Ok(store) = self.history_for(path)
         {
-            self.log(format!("Could not add local history entry. {err}"));
+            if let Err(err) = store.record(path, &[(Event::Deleted, &text)]) {
+                self.log(format!("Could not add local history entry. {err}"));
+            }
+            self.history_changed();
         }
     }
 
@@ -242,12 +316,17 @@ impl Workbench {
         let result = plan.and_then(|plan| {
             let Some(plan) = plan else { return Ok(0) };
             let mut policy = std::collections::HashMap::new();
-            self.history_store()?.finish_moves(plan, |path, size| {
+            let store = self.history_store()?;
+            let pairs = plan.pairs();
+            let left = store.finish_moves(plan, |path, size| {
                 *policy
                     .entry(path.to_owned())
                     .or_insert_with(|| self.history_enabled(path))
                     && self.history_size_allowed(path, size)
-            })
+            })?;
+            self.history_changed();
+            store.mark_moves(&pairs, |path| self.history_limits(path).file)?;
+            Ok(left)
         });
         match result {
             Ok(0) => {}
@@ -258,229 +337,7 @@ impl Workbench {
         }
     }
 
-    fn history_visible(&self, entry: &Entry) -> bool {
+    pub(super) fn history_visible(&self, entry: &Entry) -> bool {
         entry.locations().all(|p| self.history_enabled(p))
-    }
-
-    pub(super) fn find_history(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        match self.history_store().and_then(|store| store.list()) {
-            Err(err) => self.message("warn", err.to_string(), cx),
-            Ok(mut entries) => {
-                entries.retain(|e| self.history_visible(e));
-                if entries.is_empty() {
-                    return self.message(
-                        "info",
-                        "No local history yet. Save a workspace text file to record an entry.",
-                        cx,
-                    );
-                }
-                self.pick(Picker::LocalHistory(entries), w, cx);
-            }
-        }
-    }
-
-    pub(super) fn preview_history(&mut self, entry: Entry, w: &mut Window, cx: &mut Context<Self>) {
-        if !self.history_visible(&entry) {
-            return;
-        }
-        let store = match self.history_store() {
-            Ok(store) => store,
-            Err(err) => return self.message("warn", err.to_string(), cx),
-        };
-        let revision = self.folder_changes.revision;
-        let active = self.tabs.get(self.active).map(Tab::tab_id);
-        let rules = self.diff_rules(&entry.path);
-        let task = cx.background_spawn(async move {
-            let (review, before, saved) = store.review(entry)?;
-            anyhow::Ok((review, diff::Prepared::with(before, saved, rules)))
-        });
-        cx.spawn_in(w, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update_in(cx, |app, w, cx| {
-                let Ok(current) = app.history_store() else {
-                    return;
-                };
-                if revision != app.folder_changes.revision {
-                    return;
-                }
-                let (review, model) = match result {
-                    Ok(pair) => pair,
-                    Err(err) => {
-                        return app.message(
-                            "warn",
-                            format!("Cannot review local history. {err}"),
-                            cx,
-                        );
-                    }
-                };
-                let file = &review.entry.path;
-                if !app.history_visible(&review.entry) || !current.contains(&review) {
-                    return;
-                }
-                // Neither URI resolves through the file service or exposes history
-                // bytes as a live document to extensions.
-                let title = format!("{} · Local History", name(file));
-                let mut editor = diff::DiffEditor::new(
-                    title,
-                    format!("code-gpui-history:/disk/{}", app.version),
-                    format!("code-gpui-history:/entry/{}", app.version),
-                    model,
-                );
-                editor.history = Some(Rc::new(review));
-                let placement = host::Placement {
-                    preview: Some(false),
-                    background: app.tabs.get(app.active).map(Tab::tab_id) != active,
-                    ..Default::default()
-                };
-                app.show_diff(editor, placement, w, cx);
-            });
-        })
-        .detach();
-    }
-
-    fn history_review(&self, version: Option<u64>) -> Option<Rc<Review>> {
-        let Tab::Diff(editor, _) = self.tabs.get(self.active)? else {
-            return None;
-        };
-        if version.is_some_and(|v| v != editor.version) {
-            return None;
-        }
-        editor.history.clone()
-    }
-
-    fn restore_ready(&self, entry: &Entry, cx: &gpui::App) -> Result<Store> {
-        let path = &entry.path;
-        let store = self.history_store()?;
-        ensure!(
-            self.history_visible(entry),
-            "Local history is disabled for this file."
-        );
-        ensure!(
-            !self.folder_changes.pending
-                && !self.explorer.busy()
-                && !self.search.applying
-                && !self.changing_files(),
-            "Finish pending file operations before restoring."
-        );
-        ensure!(
-            self.notebook_index(path).is_none(),
-            "Close the notebook before restoring."
-        );
-        for tab in self.tabs.iter().filter(|tab| tab.path() == Some(path)) {
-            let stable = matches!(tab, Tab::Doc(_) | Tab::Linked(_))
-                && !tab.dirty()
-                && tab.editor().is_some_and(|editor| {
-                    let state = editor.read(cx);
-                    !state.is_composing()
-                        && self
-                            .index(path)
-                            .and_then(|ix| self.tabs[ix].doc())
-                            .is_some_and(|doc| doc.text == state.value())
-                });
-            ensure!(
-                stable,
-                "Save or close all editors for this file before restoring."
-            );
-        }
-        Ok(store)
-    }
-
-    pub(super) fn ask_restore(
-        &mut self,
-        version: Option<u64>,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(review) = self.history_review(version) else {
-            return self.message("info", "Select a local history comparison first.", cx);
-        };
-        let path = &review.entry.path;
-        match self.restore_ready(&review.entry, cx) {
-            Err(err) => return self.message("warn", err.to_string(), cx),
-            Ok(store) if !store.contains(&review) => {
-                return self.message(
-                    "warn",
-                    "History entry moved or expired. Review it again.",
-                    cx,
-                );
-            }
-            Ok(_) => {}
-        }
-        if review.unchanged {
-            return self.message("info", "This entry already matches the file on disk.", cx);
-        }
-        let action = if review.exists() {
-            "Replace the current file. Its previous contents will be kept in local history."
-        } else {
-            "Recreate the deleted file at the path shown above."
-        };
-        let detail = format!(
-            "{}\n{} · {}\n{action}",
-            path.display(),
-            review.entry.description(),
-            review.format
-        );
-        let ask = w.prompt(
-            PromptLevel::Warning,
-            "Restore this local history entry?",
-            Some(&detail),
-            &["Cancel", "Restore"],
-            cx,
-        );
-        cx.spawn_in(w, async move |this, cx| {
-            if !matches!(ask.await, Ok(1)) {
-                return;
-            }
-            let _ = this.update_in(cx, |app, w, cx| {
-                if let Err(err) = app.commit_restore(&review, w, cx) {
-                    app.message("warn", format!("File not restored. {err}"), cx);
-                }
-            });
-        })
-        .detach();
-    }
-
-    fn commit_restore(
-        &mut self,
-        review: &Rc<Review>,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Result<()> {
-        ensure!(
-            self.history_review(None)
-                .is_some_and(|r| Rc::ptr_eq(&r, review)),
-            "Comparison changed. Review again."
-        );
-        let path = &review.entry.path;
-        ensure!(
-            self.history_size_allowed(path, review.current_size()),
-            "The current file exceeds your local history limit. Increase the limit before restoring."
-        );
-        let saved = self.restore_ready(&review.entry, cx)?.restore(review)?;
-        self.workspace.refresh();
-        self.workspace.reveal(path);
-        if let Some(ix) = self.index(path) {
-            self.cancel_save(path);
-            self.reload_encoded(ix, saved, w, cx);
-        }
-        self.remove(self.active, w, cx);
-        self.open_file_as(
-            path,
-            None,
-            false,
-            host::Placement {
-                preview: Some(false),
-                ..Default::default()
-            },
-            w,
-            cx,
-        );
-        self.refresh_git(cx);
-        self.message(
-            "info",
-            format!("Restored {} from local history.", name(path)),
-            cx,
-        );
-        Ok(())
     }
 }

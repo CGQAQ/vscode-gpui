@@ -488,6 +488,8 @@ export async function setup(workspace, roots, report) {
     'experimental.showMoves': false, 'experimental.showEmptyDecorations': true,
   };
   for (const [key, value] of Object.entries(comparing)) defaults['diffEditor.' + key] = value;
+  const versions = { enabled: true, maxFileSize: 256, maxFileEntries: 50, exclude: {}, mergeWindow: 10 };
+  for (const [key, value] of Object.entries(versions)) defaults['workbench.localHistory.' + key] = value;
   for (const [key, value] of Object.entries({ ...scrolling, ...lines, ...selecting, ...finding, ...copying, ...letters, ...going })) defaults['editor.' + key] = value;
   for (const group of ['workbench.list.', 'terminal.integrated.']) {
     Object.assign(defaults, {
@@ -596,6 +598,7 @@ export async function setup(workspace, roots, report) {
     ...Object.keys(minimap).map(key => 'editor.minimap.' + key),
     ...Object.keys({ ...typing, ...cursor, ...suggesting, ...hovering, ...brackets, ...fonts, ...scrolling, ...lines, ...selecting, ...copying, ...letters, ...going }).map(key => 'editor.' + key),
     ...Object.keys(comparing).map(key => 'diffEditor.' + key),
+    ...Object.keys(versions).map(key => 'workbench.localHistory.' + key),
     'editor.stickyScroll.enabled', 'editor.stickyScroll.defaultModel',
     'editor.stickyScroll.maxLineCount', 'editor.stickyScroll.scrollWithEditor',
     'editor.fontSize', 'editor.lineHeight', 'editor.lineNumbers', 'editor.renderWhitespace', 'editor.rulers',

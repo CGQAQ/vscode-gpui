@@ -201,6 +201,7 @@ impl Workbench {
     /// Lists from which several things can be opened one after the other.
     fn stays_open(&self) -> bool {
         matches!(self.quick_mode(), Some(Mode::Files | Mode::Text))
+            || matches!(&self.picker, Some(Picker::LocalHistory(menu)) if menu.stays_open())
     }
 
     pub(super) fn list_command(

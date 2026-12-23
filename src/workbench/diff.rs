@@ -74,7 +74,7 @@ pub(super) struct DiffEditor {
     pub git: Option<(std::path::PathBuf, bool)>,
     pub timeline_path: Option<std::path::PathBuf>,
     pub merge_labels: Option<(&'static str, &'static str)>,
-    pub history: Option<Rc<super::local_history::Review>>,
+    pub history: Option<Rc<super::local_history::Shown>>,
     pub partial: Option<super::source_control::PartialReview>,
     state: Rc<State>,
 }

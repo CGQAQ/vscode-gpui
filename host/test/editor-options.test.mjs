@@ -299,6 +299,31 @@ test('settings for finding in an editor have the defaults of VS Code', async t =
   await h.stop();
 });
 
+test('local history has the settings and commands of VS Code', async t => {
+  const expected = { enabled: true, maxFileSize: 256, maxFileEntries: 50, exclude: {}, mergeWindow: 10 };
+  const p = project(t);
+  mkdirSync(join(p.root, '.vscode'));
+  writeFileSync(join(p.root, '.vscode', 'settings.json'), JSON.stringify({ 'workbench.localHistory.mergeWindow': 3 }));
+  writeFileSync(join(p.dir, 'names.json'), JSON.stringify(Object.keys(expected)));
+  const h = await run(t, p, async context => {
+    const names = require(context.asAbsolutePath('names.json'));
+    const config = v.workspace.getConfiguration('workbench.localHistory', v.workspace.workspaceFolders[0].uri);
+    const defaults = Object.fromEntries(names.map(name => [name, config.inspect(name).defaultValue]));
+    const ids = ['create', 'restoreViaPicker', 'restoreViaEditor', 'compareWithFile', 'compareWithPrevious',
+      'compareWithSelected', 'selectForCompare', 'open', 'restore', 'revealInOS', 'rename', 'delete', 'deleteAll']
+      .map(name => 'workbench.action.localHistory.' + name);
+    const commands = new Set(await v.commands.getCommands());
+    await v.commands.executeCommand('workbench.action.localHistory.create');
+    await v.window.showInformationMessage(JSON.stringify({ defaults, window: config.get('mergeWindow'),
+      missing: [...ids, 'timeline.compareSelected'].filter(id => !commands.has(id)) }));
+  });
+  const request = await h.next('nativeCommand');
+  assert.equal(request.id, 'workbench.action.localHistory.create');
+  h.result(request);
+  assert.deepEqual(await h.message(), { defaults: expected, window: 3, missing: [] });
+  await h.stop();
+});
+
 test('selection and mouse settings have the defaults of VS Code and two native commands', async t => {
   const expected = {
     multiCursorModifier: 'alt', multiCursorLimit: 10000, columnSelection: false, dragAndDrop: true,

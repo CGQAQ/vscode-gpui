@@ -260,4 +260,12 @@ export const nativeCommands = new Set([
   'workbench.scm.action.focusNextResourceGroup', 'workbench.scm.action.focusPreviousResourceGroup',
   'scm.acceptInput', 'scm.clearInput', 'scm.clearValidation', 'scm.viewNextCommit', 'scm.viewPreviousCommit',
   'scm.forceViewNextCommit', 'scm.forceViewPreviousCommit',
+  'timeline.compareSelected',
+  'workbench.action.localHistory.create', 'workbench.action.localHistory.restoreViaPicker',
+  'workbench.action.localHistory.restoreViaEditor', 'workbench.action.localHistory.compareWithFile',
+  'workbench.action.localHistory.compareWithPrevious', 'workbench.action.localHistory.compareWithSelected',
+  'workbench.action.localHistory.selectForCompare', 'workbench.action.localHistory.open',
+  'workbench.action.localHistory.restore', 'workbench.action.localHistory.revealInOS',
+  'workbench.action.localHistory.rename', 'workbench.action.localHistory.delete',
+  'workbench.action.localHistory.deleteAll',
 ]);

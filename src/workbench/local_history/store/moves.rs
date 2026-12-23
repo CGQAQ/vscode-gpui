@@ -1,7 +1,9 @@
 //! Only follow completed, exclusive filesystem moves. Moving the private
 //! index never moves, copies or rewrites a snapshot or the working file.
 use super::*;
-use std::collections::HashSet;
+
+/// How many earlier places of a file are known.
+const MAX_ORIGINS: usize = 16;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Origin {
@@ -43,10 +45,11 @@ impl Entry {
         let hash = |s: &str| s.len() == 64 && s.bytes().all(|c| c.is_ascii_hexdigit());
         hash(&self.digest)
             && hash(self.blob())
+            && self.name.as_deref().is_none_or(named)
             && self
                 .moved
                 .as_ref()
-                .is_none_or(|o| (1..=PER_FILE).contains(&o.paths.len()))
+                .is_none_or(|o| (1..=MAX_ORIGINS).contains(&o.paths.len()))
             && self.locations().all(|path| {
                 store
                     .project
@@ -71,7 +74,7 @@ impl Entry {
             paths: Vec::new(),
         });
         if !origin.paths.contains(&self.path) {
-            if origin.paths.len() >= PER_FILE {
+            if origin.paths.len() >= MAX_ORIGINS {
                 return false;
             }
             origin.paths.push(self.path.clone());
@@ -89,7 +92,71 @@ pub(in crate::workbench) struct Moves {
     reused: HashSet<PathBuf>,
 }
 
+impl Moves {
+    pub(in crate::workbench) fn pairs(&self) -> Vec<(PathBuf, PathBuf)> {
+        let pairs = self.files.iter();
+        pairs
+            .map(|(from, (to, _))| (from.clone(), to.clone()))
+            .collect()
+    }
+}
+
 impl Store {
+    /// Add an entry to each file that took its history along. It tells where
+    /// the file was before.
+    pub(in crate::workbench) fn mark_moves(
+        &self,
+        pairs: &[(PathBuf, PathBuf)],
+        limit: impl Fn(&Path) -> usize,
+    ) -> Result<()> {
+        let previous = self.list()?;
+        let mut rows = previous.clone();
+        let time = jiff::Timestamp::now().as_millisecond();
+        for (from, to) in pairs {
+            let Ok(Some(current)) = read(to, MAX_BYTES) else {
+                continue;
+            };
+            let digest = digest(to, &current.text);
+            // The text is there already, so this needs no new one.
+            let Some(row) = previous
+                .iter()
+                .find(|row| &row.path == to && row.digest == digest && row.former().contains(from))
+            else {
+                continue;
+            };
+            let event = if from.parent() == to.parent() {
+                Event::Renamed
+            } else {
+                Event::Moved
+            };
+            rows.insert(
+                0,
+                Entry {
+                    time,
+                    event,
+                    name: None,
+                    note: Some(from.display().to_string()),
+                    ..row.clone()
+                },
+            );
+        }
+        if rows == previous {
+            return Ok(());
+        }
+        let mut counts = HashMap::new();
+        rows.retain(|row| {
+            if !pairs.iter().any(|(_, to)| &row.path == to) {
+                return true;
+            }
+            let count = counts.entry(row.path.clone()).or_insert(0usize);
+            *count += 1;
+            *count <= limit(&row.path)
+        });
+        rows.truncate(self.limits.total);
+        self.write_index(&rows)?;
+        self.sweep(&previous, &rows)
+    }
+
     // Inspect only the bounded history index, never enumerate a moved tree.
     // Capture after any extension participant has returned and before the
     // exclusive filesystem rename. A canceled operation drops this plan.
@@ -240,7 +307,7 @@ impl Store {
             .iter()
             .zip(&mut rows)
             .rev()
-            .find(|(old, row)| old.path != row.path && counts[&row.path] > PER_FILE)
+            .find(|(old, row)| old.path != row.path && counts[&row.path] > self.limits.file)
         {
             *counts.entry(row.path.clone()).or_default() -= 1;
             *counts.entry(old.path.clone()).or_default() += 1;

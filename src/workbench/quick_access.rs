@@ -226,6 +226,14 @@ fn stored() -> anyhow::Result<history::Stored> {
 }
 
 impl Quick {
+    /// Files that were open, newest first.
+    pub fn recent_files(&self) -> impl Iterator<Item = &std::path::Path> {
+        self.opened.iter().filter_map(|visit| match visit {
+            history::Visit::File(path) => Some(path.as_path()),
+            history::Visit::Tab(_) => None,
+        })
+    }
+
     pub fn load() -> Self {
         Self {
             stored: stored().unwrap_or_default(),
@@ -859,6 +867,9 @@ impl Workbench {
     pub(super) fn click_beside(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let key = "workbench.quickOpen.closeOnFocusLost";
         let extension = matches!(self.picker, Some(Picker::Extension { .. }));
+        if matches!(&self.picker, Some(Picker::LocalHistory(menu)) if menu.is_input()) {
+            return;
+        }
         if extension || self.settings.get(key, "") != false {
             self.dismiss(w, cx);
         }

@@ -71,12 +71,8 @@ fn control(
 
 impl DiffEditor {
     fn left_label(&self) -> &'static str {
-        if let Some(history) = &self.history {
-            if history.exists() {
-                "On disk"
-            } else {
-                "Deleted"
-            }
+        if crate::workbench::local_history::is_entry(&self.original) {
+            "Local History"
         } else if let Some((left, _)) = self.merge_labels {
             left
         } else if self.original.starts_with("code-gpui-ours:") {
@@ -92,7 +88,8 @@ impl DiffEditor {
         match &self.git {
             Some((_, true)) => "Index",
             Some((_, false)) => "Working Tree",
-            None if self.history.is_some() => "Local History",
+            None if crate::workbench::local_history::is_entry(&self.modified) => "Local History",
+            None if self.history.is_some() => "Current File",
             None => self.merge_labels.map_or("Modified", |(_, right)| right),
         }
     }
@@ -249,37 +246,8 @@ impl DiffEditor {
         key: usize,
         cx: &mut Context<Workbench>,
     ) -> Option<Div> {
-        let history = self.history.as_ref()?;
-        let version = self.version;
-        let bar = row()
-            .h(px(32.))
-            .flex_shrink_0()
-            .px(px(12.))
-            .gap(px(8.))
-            .text_size(px(12.))
-            .border_b_1()
-            .border_color(rgb(colors.border))
-            .child(
-                div()
-                    .min_w_0()
-                    .flex_1()
-                    .truncate()
-                    .text_color(rgb(colors.dim))
-                    .child(format!(
-                        "{} · {}",
-                        history.entry.description(),
-                        history.format
-                    )),
-            );
-        Some(if history.unchanged {
-            bar.child("Current version")
-        } else {
-            bar.child(
-                link(("restore-history", key), "Restore…", colors).on_click(
-                    cx.listener(move |app, _, w, cx| app.ask_restore(Some(version), w, cx)),
-                ),
-            )
-        })
+        let shown = self.history.as_ref()?;
+        Some(crate::workbench::local_history::bar(shown, key, colors, cx))
     }
 
     /// Why a comparison is not as exact as others.

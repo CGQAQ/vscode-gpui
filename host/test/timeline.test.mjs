@@ -106,6 +106,23 @@ test('a failed provider cannot suppress another provider or its commands', async
   assert.match(await h.stop(), /Timeline provider fail failed: provider stopped/);
 });
 
+test('two rows with resources are compared, the older one first', async t => {
+  const { h, cmd, send, next, p } = await open(t);
+  writeFileSync(join(p.root, 'snapshot.txt'), 'saved');
+  cmd('pair');
+  const { items } = await next(s => s.items.length === 3);
+  assert.deepEqual(items.map(item => item.comparable), [true, true, false]);
+  const [newer, older, bare] = items.map(item => item.key);
+  // Nothing happens without two rows that have a resource.
+  for (const keys of [undefined, [older], [bare, newer], [older, -1]]) send('compare', { keys });
+  send('compare', { keys: [older, newer] });
+  const diff = await h.next('diff');
+  assert.deepEqual([diff.before, diff.after, diff.title],
+    ['saved', 'source', `snapshot.txt (Older) ↔ test.js (${items[0].label})`]);
+  h.result(diff);
+  await h.stop();
+});
+
 test('activation rechecks a disposed timeline command before invocation', async t => {
   const { h, cmd, send, next } = await open(t, p => {
     writeFileSync(join(p.dir, 'package.json'), JSON.stringify({

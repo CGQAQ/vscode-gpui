@@ -158,6 +158,8 @@ impl Workbench {
             || (id == finder::GO_TO && self.active_finder(cx).is_none())
             || lookalikes::handles(id)
             || list_commands::handles(id)
+            || (id == timeline::COMPARE && !self.timeline.comparable())
+            || (local_history::handles(id) && !self.history_available(id))
             || id.starts_with("workbench.statusBar.")
             || keys::list_only(id)
             || completions::keys::list_only(id)

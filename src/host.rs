@@ -1083,6 +1083,9 @@ pub struct TimelineItem {
     pub action: Option<u64>,
     pub icon: Option<char>,
     pub icon_id: Option<String>,
+    /// It is a version of a file that can be opened.
+    #[serde(default)]
+    pub comparable: bool,
 }
 
 #[derive(Debug, Deserialize)]

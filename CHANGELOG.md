@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.389.0
+
+The Timeline in Explorer now lists the local history of the active file: each save, with the text from before the first one. Click an entry to compare it with the file. Changes can be taken back in this comparison, one by one.
+
+Right-click an entry to compare it with the one before or with any other entry, to open it alone, to restore it, to show it on disk, or to rename or delete it. Hold Ctrl and click to select several. **Local History: Create Entry** keeps the saved text of a file under a name of your choice.
+
+All of this is also in the Command Palette under **Local History**. The commands show a list of entries to choose from. Before, there was one long list of all versions, and you could only compare and restore.
+
+Select two rows of the Timeline and choose **Compare Selected** to see what changed between them. This works for entries, for commits and for rows of extensions that have a resource.
+
+Each file now keeps 50 entries instead of 16, and a workspace up to 2,000 instead of 128. Saves within 10 seconds become one entry. The settings `workbench.localHistory.maxFileEntries` and `workbench.localHistory.mergeWindow` change this. All five settings of local history are now in Settings. The [guide to local history](docs/local-history.md) lists them.
+
 ## 0.388.0
 
 Use the trees of extensions with the keyboard: move, open and close rows, select several of them, scroll, or type the first letters of a name. A border shows the row that you are on.

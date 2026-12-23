@@ -1,5 +1,13 @@
 use super::*;
 
+const PER_FILE: usize = 16;
+const MAX_ENTRIES: usize = 128;
+const LIMITS: Limits = Limits {
+    file: PER_FILE,
+    total: MAX_ENTRIES,
+    merge: 0,
+};
+
 fn fixture() -> Result<(tempfile::TempDir, Store, PathBuf)> {
     let temp = tempfile::tempdir()?;
     let root = workspace::canonicalize(temp.path())?;
@@ -11,6 +19,7 @@ fn fixture() -> Result<(tempfile::TempDir, Store, PathBuf)> {
         Store {
             project: Project::single(folder),
             dir: root.join("data/history"),
+            limits: LIMITS,
         },
         path,
     ))
@@ -110,6 +119,7 @@ fn before_and_after_images_survive_reopen_and_restore_exact_bytes() -> Result<()
     let store = Store {
         project: store.project.clone(),
         dir: store.dir.clone(),
+        limits: LIMITS,
     };
     let mut entries = store.list()?;
     assert_eq!(entries.len(), 2);
@@ -241,6 +251,7 @@ fn symlink_replacement_of_parent_target_and_storage_is_blocked() -> Result<()> {
     let other = Store {
         project: store.project.clone(),
         dir: alias,
+        limits: LIMITS,
     };
     assert!(other.list().is_err());
     Ok(())
@@ -321,15 +332,12 @@ fn rename_and_folder_move_keep_private_blobs_original_names_and_exact_restore() 
         );
     }
     let (review, before, saved) = store.review(entries[1].clone())?;
+    let format = store.format(&review.entry, &saved);
     assert_eq!(before, "two");
     assert_eq!(saved, original);
-    assert!(review.format.contains("untracked notes.txt"));
-    assert!(review.format.contains("second.txt"));
-    assert!(
-        !review
-            .format
-            .contains(&store.project.folders[0].path.display().to_string())
-    );
+    assert!(format.contains("untracked notes.txt"));
+    assert!(format.contains("second.txt"));
+    assert!(!format.contains(&store.project.folders[0].path.display().to_string()));
     store.restore(&review)?;
     assert_eq!(fs::read_to_string(&target)?, original);
     assert_eq!(store.list()?.len(), 2);
@@ -685,5 +693,155 @@ fn workspace_edit_keeps_the_replaced_files_prior_contents_and_follows_only_survi
     assert_eq!(store.selected(&after[0])?, "replaced");
     assert_eq!(store.selected(&after[1])?, "live");
     assert_eq!(fs::read_to_string(&backups[0].path)?, "replaced");
+    Ok(())
+}
+
+fn named_entry(store: &Store, path: &Path, name: &str, text: &str) -> Result<bool> {
+    store.add(
+        path,
+        &[Version {
+            event: Event::Created,
+            name: Some(name),
+            text,
+        }],
+    )
+}
+
+#[test]
+fn entries_can_be_named_renamed_and_deleted_one_by_one() -> Result<()> {
+    let (_temp, store, path) = fixture()?;
+    fs::write(&path, "one")?;
+    store.record(&path, &[(Event::Saved, "one")])?;
+    // A named entry is kept even when nothing changed since the last one.
+    assert!(named_entry(&store, &path, "Before the cleanup", "one")?);
+    assert!(named_entry(&store, &path, "Later", "two")?);
+    assert!(!named_entry(
+        &store,
+        &path.with_file_name(".env"),
+        "No",
+        "x"
+    )?);
+    for bad in ["", "two\nlines", &"x".repeat(MAX_NAME + 1)] {
+        assert!(named_entry(&store, &path, bad, "x").is_err());
+    }
+    let rows = store.entries(&path)?;
+    let names = rows.iter().map(|r| r.name.as_deref()).collect::<Vec<_>>();
+    assert_eq!(names, [Some("Later"), Some("Before the cleanup"), None]);
+    let (review, _, _) = store.review(rows[2].clone())?;
+    let renamed = store.rename(&rows[2], "First")?;
+    assert_eq!(renamed.name.as_deref(), Some("First"));
+    assert_eq!((renamed.time, renamed.event), (rows[2].time, Event::Saved));
+    // An open comparison still belongs to the renamed entry.
+    assert!(store.contains(&review) && store.rename(&renamed, "").is_err());
+    assert_eq!(store.delete(&rows[1..2])?, 1);
+    assert_eq!(store.contents(&renamed)?, "one");
+    assert_eq!(store.delete(&rows[1..2])?, 0);
+    assert_eq!(store.delete(&rows)?, 2);
+    assert_eq!(fs::read_dir(&store.dir)?.count(), 0);
+    assert_eq!(fs::read_to_string(path)?, "one");
+    Ok(())
+}
+
+#[test]
+fn quick_saves_become_one_entry_but_texts_from_before_a_change_stay() -> Result<()> {
+    let (_temp, mut store, path) = fixture()?;
+    store.limits.merge = 60_000;
+    let save = |old: &str, new: &str| {
+        store.record(&path, &[(Event::BeforeSave, old), (Event::Saved, new)])
+    };
+    save("disk", "a")?;
+    save("a", "ab")?;
+    save("ab", "abc")?;
+    let texts = || -> Result<Vec<_>> {
+        let rows = store.entries(&path)?;
+        rows.iter().map(|row| store.contents(row)).collect()
+    };
+    assert_eq!(texts()?, ["abc", "disk"]);
+    assert_eq!(fs::read_dir(&store.dir)?.count(), 3);
+    // Another program changed the file between two saves.
+    save("outside", "abcd")?;
+    assert_eq!(texts()?, ["abcd", "outside", "abc", "disk"]);
+    store.record(&path, &[(Event::Replaced, "x")])?;
+    named_entry(&store, &path, "One", "y")?;
+    named_entry(&store, &path, "Two", "y")?;
+    named_entry(&store, &path, "Two", "z")?;
+    assert_eq!(texts()?[..4], ["z", "y", "x", "abcd"]);
+    let slow = store.entries(&path)?;
+    store.record(&path.with_file_name("other"), &[(Event::Saved, "z")])?;
+    assert_eq!(store.entries(&path)?, slow);
+    Ok(())
+}
+
+#[test]
+fn limits_apply_to_the_saved_file_only() -> Result<()> {
+    let (_temp, mut store, path) = fixture()?;
+    let other = path.with_file_name("other");
+    for n in 0..5 {
+        store.record(&path, &[(Event::Saved, &n.to_string())])?;
+        store.record(&other, &[(Event::Saved, &n.to_string())])?;
+    }
+    store.limits.file = 2;
+    assert_eq!(store.entries(&path)?.len(), 2);
+    assert_eq!(store.list()?.len(), 10);
+    store.record(&path, &[(Event::Saved, "new")])?;
+    assert_eq!(store.list()?.len(), 7);
+    store.limits.file = 0;
+    store.record(&path, &[(Event::Saved, "none")])?;
+    assert!(store.entries(&path)?.is_empty());
+    assert_eq!(store.list()?.len(), 5);
+    assert_eq!(fs::read_dir(&store.dir)?.count(), 6);
+    Ok(())
+}
+
+#[test]
+fn moved_files_tell_where_they_were() -> Result<()> {
+    let (_temp, store, source) = fixture()?;
+    fs::write(&source, "live")?;
+    store.record(
+        &source,
+        &[(Event::BeforeSave, "old"), (Event::Saved, "live")],
+    )?;
+    let step = |from: &Path, to: &Path| -> Result<Vec<Entry>> {
+        let plan = store.plan_moves(&[(from, to)], |_| true)?.unwrap();
+        let pairs = plan.pairs();
+        fs::rename(from, to)?;
+        assert_eq!(store.finish_moves(plan, |_, _| true)?, 0);
+        store.mark_moves(&pairs, |_| PER_FILE)?;
+        store.entries(to)
+    };
+    let renamed = source.with_file_name("new name.txt");
+    let rows = step(&source, &renamed)?;
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0].event, Event::Renamed);
+    assert_eq!(rows[0].note.as_deref(), source.to_str());
+    assert_eq!(store.contents(&rows[0])?, "live");
+    let folder = source.with_file_name("folder");
+    fs::create_dir(&folder)?;
+    let moved = folder.join("new name.txt");
+    let rows = step(&renamed, &moved)?;
+    assert_eq!((rows.len(), rows[0].event), (4, Event::Moved));
+    // Back to a place where it was before.
+    let rows = step(&moved, &renamed)?;
+    assert_eq!((rows.len(), rows[0].event), (5, Event::Moved));
+    assert_eq!(fs::read_dir(&store.dir)?.count(), 3);
+    assert_eq!(store.contents(&rows[4])?, "old");
+    assert!(store.mark_moves(&[(moved, renamed.clone())], |_| 2).is_ok());
+    assert_eq!(store.entries(&renamed)?.len(), 2);
+    Ok(())
+}
+
+#[test]
+fn contents_of_a_file_can_be_read_after_its_folder_is_gone() -> Result<()> {
+    let (_temp, store, path) = fixture()?;
+    let folder = path.with_file_name("folder");
+    let file = folder.join("notes.txt");
+    fs::create_dir(&folder)?;
+    store.record(&file, &[(Event::Deleted, "kept")])?;
+    fs::remove_dir(&folder)?;
+    let entry = store.entries(&file)?.remove(0);
+    assert_eq!(store.contents(&entry)?, "kept");
+    assert!(store.review(entry.clone()).is_err());
+    store.delete(std::slice::from_ref(&entry))?;
+    assert!(store.contents(&entry).is_err());
     Ok(())
 }

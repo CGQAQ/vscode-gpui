@@ -2499,6 +2499,7 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
         .chain(scm_gutter::preferences())
         .chain(notebook::preferences())
         .chain(crate::workbench::source_control::change_preferences())
+        .chain(local_history::preferences())
 }
 
 #[test]

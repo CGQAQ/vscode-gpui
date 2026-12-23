@@ -1352,6 +1352,10 @@ impl Workbench {
                 cx,
             )),
             Tab::Virtual(doc) => area
+                .children(doc.history.as_ref().map(|shown| {
+                    let key = doc.editor.entity_id().as_u64() as usize;
+                    local_history::bar(shown, key, colors, cx)
+                }))
                 .child(
                     row()
                         .h(px(23.))
@@ -2175,6 +2179,11 @@ impl Workbench {
         if let Picker::Breakpoint(edit) = picker {
             picker_view = picker_view.child(div().pb(px(6.)).child(edit.title()));
         }
+        if let Picker::LocalHistory(menu) = picker
+            && let Some(title) = menu.title()
+        {
+            picker_view = picker_view.child(div().pb(px(6.)).child(title));
+        }
         if let Picker::Extension { title, input, .. } = picker
             && (title.is_some() || input.options.busy || !input.options.buttons.is_empty())
         {
@@ -2431,6 +2440,7 @@ impl Workbench {
                 | Picker::Debug(_)
                 | Picker::Extension { items: None, .. }
         ) && !matches!(picker, Picker::TaskConfig(menu) if menu.is_input())
+            && !matches!(picker, Picker::LocalHistory(menu) if menu.is_input())
         {
             let message = match picker {
                 Picker::Branches { list: None, .. } => "Reading local branches…",
@@ -2587,6 +2597,7 @@ impl Render for Workbench {
                 cx.listener(|app, tab: &panel::Activate, w, cx| app.show_bottom(tab.0, w, cx)),
             )
             .on_action(cx.listener(Self::run_timeline_menu))
+            .on_action(cx.listener(Self::run_history_menu))
             .on_action(cx.listener(Self::run_scm_compare))
             .on_action(
                 cx.listener(|app, action: &secondary::ViewAction, _, _| app.execute(&action.0)),

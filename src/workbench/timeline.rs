@@ -1,7 +1,9 @@
 //! One Timeline follows the visible Explorer. Never mix a late provider page
 //! or a background Git read into a newer file or workspace.
 pub(super) mod actions;
+mod compare;
 use super::*;
+pub(super) use compare::COMPARE;
 use explorer::sections::Section;
 use source_control::{Repository, Revision};
 use std::cmp::Reverse;
@@ -18,6 +20,15 @@ enum Target {
 pub(super) enum Row {
     Provider(host::TimelineItem),
     Commit(Revision),
+    Local(local_history::Entry),
+}
+
+/// Finds a row again when the rows around it changed.
+#[derive(PartialEq)]
+enum Id {
+    Provider(u64),
+    Commit(String),
+    Local(String),
 }
 
 impl Row {
@@ -25,6 +36,15 @@ impl Row {
         match self {
             Self::Commit(c) => c.timestamp,
             Self::Provider(p) => p.timestamp,
+            Self::Local(entry) => entry.time,
+        }
+    }
+
+    fn id(&self) -> Id {
+        match self {
+            Self::Commit(c) => Id::Commit(c.hash.clone()),
+            Self::Provider(p) => Id::Provider(p.key),
+            Self::Local(entry) => Id::Local(entry.id()),
         }
     }
 }
@@ -34,6 +54,9 @@ pub(super) struct Timeline {
     id: u64,
     host: bool,
     git_task: Option<Task<()>>,
+    /// Which local entries are shown, or being read.
+    local: Option<u64>,
+    local_task: Option<Task<()>>,
     limit: usize,
     git_more: bool,
     provider_more: bool,
@@ -62,6 +85,8 @@ impl Timeline {
             host: false,
             version: 0,
             git_task: None,
+            local: None,
+            local_task: None,
             limit: PAGE,
             git_more: false,
             provider_more: false,
@@ -97,6 +122,10 @@ impl Timeline {
         })
     }
 
+    pub fn workspace(&self) -> bool {
+        self.target == Some(Target::Workspace)
+    }
+
     pub fn pinned(&self) -> bool {
         self.pinned.is_some()
     }
@@ -109,10 +138,17 @@ impl Timeline {
         self.git_more || self.provider_more
     }
 
-    fn changed(&mut self) {
+    /// Replace rows. The others stay selected.
+    fn change(&mut self, change: impl FnOnce(&mut Vec<Row>)) {
+        let before = self.rows.iter().map(Row::id).collect::<Vec<_>>();
+        change(&mut self.rows);
         self.version += 1;
-        self.selection = Default::default();
         self.rows.sort_by_key(|r| Reverse(r.timestamp()));
+        let place = |&ix: &usize| {
+            let id = before.get(ix)?;
+            self.rows.iter().position(|row| row.id() == *id)
+        };
+        self.selection = self.selection.map(place);
     }
 
     pub fn receive(
@@ -129,9 +165,26 @@ impl Timeline {
         self.menus = menus;
         self.loading = loading;
         self.provider_more = more;
-        self.rows.retain(|row| matches!(row, Row::Commit(_)));
-        self.rows.extend(items.into_iter().map(Row::Provider));
-        self.changed();
+        self.change(|rows| {
+            rows.retain(|row| !matches!(row, Row::Provider(_)));
+            rows.extend(items.into_iter().map(Row::Provider));
+        });
+    }
+
+    pub fn has(&self, entry: &local_history::Entry) -> bool {
+        self.position(entry).is_some()
+    }
+
+    fn position(&self, entry: &local_history::Entry) -> Option<usize> {
+        self.rows
+            .iter()
+            .position(|row| matches!(row, Row::Local(other) if other.same(entry)))
+    }
+
+    pub fn reveal(&self, entry: &local_history::Entry) {
+        if let Some(index) = self.position(entry) {
+            self.scroll.scroll_to_item(index, ScrollStrategy::Nearest);
+        }
     }
 }
 
@@ -145,6 +198,7 @@ impl Workbench {
         }
         let path = match self.tabs.get(self.active)? {
             Tab::Diff(diff, _) => diff.timeline_path.as_deref(),
+            Tab::Virtual(doc) => doc.history.as_ref().map(|s| s.entry.path.as_path()),
             tab => tab.decoration_path(),
         }?;
         Some(Target::File(path.to_owned()))
@@ -155,6 +209,10 @@ impl Workbench {
         let host = self.host.is_some();
         let state = &mut self.timeline;
         if state.target == target && state.host == host {
+            if state.local != Some(self.local_history.revision.get()) {
+                self.load_local_history(cx);
+            }
+            let state = &mut self.timeline;
             let end = state.scroll.is_scrolled_to_end() == Some(true);
             let load = end && !state.at_end && state.more();
             state.at_end = end;
@@ -173,6 +231,8 @@ impl Workbench {
         state.context = None;
         state.menus = None;
         state.git_task = None;
+        state.local = None;
+        state.local_task = None;
         state.at_end = false;
         state.page = self
             .settings
@@ -188,6 +248,34 @@ impl Workbench {
             "path":state.path(), "pageSize":state.page, "pinned":state.pinned(), "forWorkspace":matches!(state.target, Some(Target::Workspace))});
         self.send(observe);
         self.load_file_history(cx);
+        self.load_local_history(cx);
+    }
+
+    fn load_local_history(&mut self, cx: &mut Context<Self>) {
+        let revision = self.local_history.revision.get();
+        self.timeline.local = Some(revision);
+        let Some(path) = self.timeline.path().map(Path::to_owned) else {
+            return;
+        };
+        let store = self.history_for(&path).ok();
+        let id = self.timeline.id;
+        self.timeline.local_task = Some(cx.spawn(async move |this, cx| {
+            let read = async move { store.and_then(|store| store.entries(&path).ok()) };
+            let entries = cx.background_spawn(read).await;
+            let _ = this.update(cx, |app, cx| {
+                if app.timeline.id != id || app.timeline.local != Some(revision) {
+                    return;
+                }
+                let mut entries = entries.unwrap_or_default();
+                entries.retain(|entry| app.history_visible(entry));
+                app.timeline.local_task = None;
+                app.timeline.change(|rows| {
+                    rows.retain(|row| !matches!(row, Row::Local(_)));
+                    rows.extend(entries.into_iter().map(Row::Local));
+                });
+                cx.notify();
+            });
+        }));
     }
 
     fn load_file_history(&mut self, cx: &mut Context<Self>) {
@@ -221,9 +309,10 @@ impl Workbench {
                 state.git_task = None;
                 state.git_more = history.len() > limit && limit < MAX_COMMITS;
                 history.truncate(limit);
-                state.rows.retain(|row| matches!(row, Row::Provider(_)));
-                state.rows.extend(history.into_iter().map(Row::Commit));
-                state.changed();
+                state.change(|rows| {
+                    rows.retain(|row| !matches!(row, Row::Commit(_)));
+                    rows.extend(history.into_iter().map(Row::Commit));
+                });
                 cx.notify();
             });
         }));
@@ -307,6 +396,10 @@ impl Workbench {
                 return;
             }
             Row::Commit(revision) => revision.clone(),
+            Row::Local(entry) => {
+                let entry = entry.clone();
+                return self.open_history(entry, local_history::With::File, false, w, cx);
+            }
         };
         let Some(path) = self.timeline.path().map(Path::to_owned) else {
             return;
@@ -354,17 +447,10 @@ impl Workbench {
                             name(&new_path)
                         };
                         let title = format!("{label} ({})", &revision.hash[..8]);
-                        let resource = |file: &Path, hash: &str| {
-                            let uri = url::Url::from_file_path(file).ok()?;
-                            Some(format!(
-                                "{}?{}",
-                                uri.as_str().replacen("file:", "code-gpui-commit:", 1),
-                                hash
-                            ))
-                        };
+                        let parent = revision.parent.as_deref().unwrap_or("empty");
                         let (Some(before), Some(after)) = (
-                            resource(&old_path, revision.parent.as_deref().unwrap_or("empty")),
-                            resource(&new_path, &revision.hash),
+                            compare::commit_uri(&old_path, parent),
+                            compare::commit_uri(&new_path, &revision.hash),
                         ) else {
                             return;
                         };

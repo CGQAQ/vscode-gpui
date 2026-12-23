@@ -82,6 +82,7 @@ const toggles = new Set([
   'diffEditor.renderSideBySide', 'diffEditor.useInlineViewWhenSpaceIsLimited', 'diffEditor.ignoreTrimWhitespace',
   'diffEditor.hideUnchangedRegions.enabled', 'diffEditor.renderIndicators', 'diffEditor.renderMarginRevertIcon',
   'diffEditor.renderGutterMenu', 'diffEditor.experimental.showMoves', 'diffEditor.experimental.showEmptyDecorations',
+  'workbench.localHistory.enabled',
   'problems.visibility', 'outline.icons', 'outline.problems.enabled', 'outline.problems.colors', 'outline.problems.badges',
   'outline.showFiles', 'outline.showModules', 'outline.showNamespaces', 'outline.showPackages',
   'outline.showClasses', 'outline.showMethods', 'outline.showProperties', 'outline.showFields',
@@ -115,6 +116,8 @@ const ranges = new Map([
   ['editor.occurrencesHighlightDelay', [0, 10000]], ['editor.wordWrapColumn', [1, 1000]],
   ['diffEditor.renderSideBySideInlineBreakpoint', [0, 2147483647]], ['diffEditor.maxComputationTime', [0, 2147483647]],
   ['diffEditor.maxFileSize', [0, 2147483647]],
+  ['workbench.localHistory.maxFileSize', [1, 2147483647]], ['workbench.localHistory.maxFileEntries', [0, 2147483647]],
+  ['workbench.localHistory.mergeWindow', [1, 2147483647]],
   ...['contextLineCount', 'minimumLineCount', 'revealLineCount'].map(name =>
     ['diffEditor.hideUnchangedRegions.' + name, [1, 2147483647]]),
   ['editor.hover.delay', [0, 10000]], ['editor.hover.hidingDelay', [0, 600000]],

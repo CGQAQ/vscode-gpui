@@ -420,6 +420,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = suggestions_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_LOCAL_HISTORY_PROBE").is_some() {
+        let launch = local_history_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_SEARCH_VIEW_PROBE").is_some() {
         let launch = search_view::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1460,6 +1464,8 @@ mod lines_probe;
 mod linked_editing_probe;
 #[path = "smoke/lists.rs"]
 mod lists_probe;
+#[path = "smoke/local_history.rs"]
+mod local_history_probe;
 #[path = "smoke/lookalikes.rs"]
 mod lookalikes_probe;
 #[path = "smoke/minimap.rs"]
@@ -2151,6 +2157,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_SUGGESTIONS_PROBE").is_some() {
         suggestions_probe::exercise(&view, cx, draw, key, drag, click_count).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_LOCAL_HISTORY_PROBE").is_some() {
+        local_history_probe::exercise(&view, cx, &root, draw, key, modified_click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_SEARCH_VIEW_PROBE").is_some() {

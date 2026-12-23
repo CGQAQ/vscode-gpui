@@ -27,6 +27,8 @@ pub(super) struct ProviderTab {
     secondary: Vec<(Pos, Pos)>,
     pub marks: document::Marks,
     pub cursor_style: Option<document::CursorStyle>,
+    /// This is an entry of the local history and not from an extension.
+    pub history: Option<std::rc::Rc<local_history::Shown>>,
     _observer: gpui::Subscription,
 }
 
@@ -192,6 +194,7 @@ impl Workbench {
             }
             return;
         }
+        let own = model == 0 && local_history::is_entry(&uri);
         let crlf = crlf.unwrap_or_else(|| text.contains("\r\n"));
         let text: SharedString = text.replace("\r\n", "\n").into();
         let existing = self
@@ -233,7 +236,7 @@ impl Workbench {
                 super::multi_cursor::set(&doc.editor, (a, b), &doc.secondary, cx);
             }
             // A change event never reopens, repositions or activates an editor.
-            if request_id.is_none() {
+            if request_id.is_none() && !own {
                 self.virtual_selection(ix, cx);
                 self.sync_tabs();
                 return;
@@ -246,7 +249,7 @@ impl Workbench {
             }
             ix
         } else {
-            if request_id.is_none() {
+            if request_id.is_none() && !own {
                 return;
             }
             let mut history = document::EolHistory::default();
@@ -356,6 +359,7 @@ impl Workbench {
                 selection: Default::default(),
                 secondary: Vec::new(),
                 marks: Default::default(),
+                history: None,
                 _observer: observer,
             })));
             self.tabs.len() - 1

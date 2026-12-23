@@ -46,6 +46,19 @@ impl Selection {
         self.focus = Some(index);
     }
 
+    /// The same selection when every row is somewhere else.
+    pub(super) fn map(&self, place: impl Fn(&usize) -> Option<usize>) -> Self {
+        Self {
+            focus: self.focus.as_ref().and_then(&place),
+            anchor: self.anchor.as_ref().and_then(&place),
+            indices: self.indices.iter().filter_map(&place).collect(),
+        }
+    }
+
+    pub(super) fn indices(&self) -> impl Iterator<Item = usize> {
+        self.indices.iter().copied()
+    }
+
     // Native Git rows count towards the selection size without exposing
     // anything from the repository to extensions.
     fn keys(&self, rows: &[Row]) -> Vec<Option<u64>> {
@@ -110,7 +123,8 @@ impl TimelineMenus {
         let (group, reserved) = if key.is_some() {
             ("inline", 140.)
         } else {
-            ("navigation", 155.)
+            // The title keeps room for the button with more actions.
+            ("navigation", 178.)
         };
         let slots = ((width - reserved) / 23.).clamp(0., 3.) as usize;
         let mut primary = Vec::new();
@@ -131,14 +145,6 @@ impl TimelineMenus {
         }
         if primary.is_empty() && context.is_empty() {
             return None;
-        }
-        // Leave room for the title overflow button in narrow sidebars.
-        if key.is_none()
-            && !context.is_empty()
-            && primary.len() == slots
-            && let Some(last) = primary.pop()
-        {
-            context.insert(0, last);
         }
         Some(Actions {
             primary,

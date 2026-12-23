@@ -187,6 +187,7 @@ impl Workbench {
 
     pub(super) fn apply_settings(&mut self, cx: &mut Context<Self>) {
         self.saves.settings += 1;
+        self.history_changed();
         self.refresh_preferences(cx);
         self.brackets.forget_rules();
         self.refresh_blinking(cx);

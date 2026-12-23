@@ -401,7 +401,8 @@ impl Workbench {
                 );
             } else if matches!(self.tabs[i], Tab::Custom(_)) {
                 self.detach_custom(i, window, cx);
-            } else if matches!(self.tabs[i], Tab::Web(_) | Tab::Virtual(_))
+            } else if matches!(&self.tabs[i], Tab::Web(_))
+                || matches!(&self.tabs[i], Tab::Virtual(doc) if doc.history.is_none())
                 || matches!(&self.tabs[i], Tab::Diff(editor, _) if editor.git.is_none() && editor.history.is_none() && !editor.original.starts_with("code-gpui-"))
             {
                 self.remove(i, window, cx);

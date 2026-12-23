@@ -1,10 +1,16 @@
 use super::*;
-use timeline::actions::Actions;
+use gpui_kit::component::native_menu::NativeMenu;
+use timeline::{Row, actions::Actions};
+
+fn compare(menu: NativeMenu) -> NativeMenu {
+    menu.menu("Compare Selected", Box::new(Cmd(timeline::COMPARE)))
+}
 
 impl Workbench {
     pub(super) fn timeline_row_actions(
         &self,
         mut row: Stateful<Div>,
+        index: usize,
         key: u64,
         selected: bool,
         cx: &mut Context<Self>,
@@ -13,9 +19,11 @@ impl Workbench {
             .timeline
             .actions(Some(key), self.side_width(Sidebar::Explorer))
         else {
-            return row;
+            return self.timeline_row_menu(row, index, cx);
         };
-        if !actions.context.is_empty() {
+        if actions.context.is_empty() {
+            row = self.timeline_row_menu(row, index, cx);
+        } else {
             let token = actions.token.to_owned();
             row = row.on_mouse_down(
                 MouseButton::Right,
@@ -26,7 +34,11 @@ impl Workbench {
                         .actions(Some(key), app.side_width(Sidebar::Explorer))
                         && actions.token == token
                     {
-                        actions.menu().show(event.position, w, cx);
+                        let mut menu = actions.menu();
+                        if app.timeline.comparable_at(index) {
+                            menu = compare(menu.separator());
+                        }
+                        menu.show(event.position, w, cx);
                     }
                 }),
             );
@@ -39,6 +51,78 @@ impl Workbench {
                 .when(!selected, |s| {
                     s.invisible().group_hover("timeline-row", |s| s.visible())
                 }),
+        )
+    }
+
+    /// The menu of rows that do not come from extensions.
+    pub(super) fn timeline_row_menu(
+        &self,
+        row: Stateful<Div>,
+        index: usize,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        row.on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
+                cx.stop_propagation();
+                let state = &app.timeline;
+                let comparable = state.comparable_at(index);
+                let mut menu = NativeMenu::new();
+                if let Some(Row::Local(entry)) = state.rows.get(index) {
+                    let mut entries = state.selected_entries();
+                    if !state.selection.contains(index) {
+                        entries = vec![entry.clone()];
+                    }
+                    let compared = app.local_history.compared.is_some();
+                    menu = local_history::context_menu(entries, compared);
+                    if comparable {
+                        menu = menu.separator();
+                    }
+                } else if !comparable {
+                    return;
+                }
+                if comparable {
+                    menu = compare(menu);
+                }
+                menu.show(event.position, w, cx);
+            }),
+        )
+    }
+
+    /// The actions of the title that have no button.
+    fn timeline_menu(&self) -> Option<NativeMenu> {
+        let mut menu = None;
+        if let Some(actions) = self
+            .timeline
+            .actions(None, self.side_width(Sidebar::Explorer))
+            && !actions.context.is_empty()
+        {
+            menu = Some(actions.menu());
+        }
+        if self.history_available(local_history::FIND) {
+            menu = Some(
+                menu.map_or_else(NativeMenu::new, NativeMenu::separator)
+                    .menu(
+                        "Local History: Find Entry to Restore...",
+                        Box::new(Cmd(local_history::FIND)),
+                    ),
+            );
+        }
+        menu
+    }
+
+    pub(super) fn timeline_overflow(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        self.timeline_menu()?;
+        let glyph = self.product_icons.get("ellipsis", icons::ELLIPSIS);
+        Some(
+            tool_button("timeline-overflow", "More Timeline Actions", cx)
+                .child(icon(glyph, 16., theme::palette(cx).sidebar_text))
+                .on_click(cx.listener(|app, _, w, cx| {
+                    cx.stop_propagation();
+                    if let Some(menu) = app.timeline_menu() {
+                        menu.show(w.mouse_position(), w, cx);
+                    }
+                })),
         )
     }
 
@@ -70,25 +154,6 @@ impl Workbench {
                         cx.stop_propagation();
                         if enabled {
                             app.run_timeline_menu(&command, w, cx);
-                        }
-                    })),
-            );
-        }
-        if key.is_none() && !actions.context.is_empty() {
-            buttons = buttons.child(
-                tool_button("timeline-overflow", "More Timeline Actions", cx)
-                    .child(icon(
-                        self.product_icons.get("ellipsis", icons::ELLIPSIS),
-                        16.,
-                        colors.sidebar_text,
-                    ))
-                    .on_click(cx.listener(|app, _, w, cx| {
-                        cx.stop_propagation();
-                        if let Some(actions) = app
-                            .timeline
-                            .actions(None, app.side_width(Sidebar::Explorer))
-                        {
-                            actions.menu().show(w.mouse_position(), w, cx);
                         }
                     })),
             );

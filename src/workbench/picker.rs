@@ -8,7 +8,7 @@ pub(super) enum Picker {
     Editors(editor_switch::Editors),
     Recent,
     Windows(Vec<windows::WindowItem>),
-    LocalHistory(Vec<local_history::Entry>),
+    LocalHistory(Box<local_history::Menu>),
     Versions(Box<installs::VersionMenu>),
     Rollback(Box<installs::RollbackMenu>),
     ExtensionProfiles(Vec<String>),
@@ -155,7 +155,7 @@ impl Picker {
             Self::CompareFile(_) => "Select a file to compare with",
             Self::Editors(editors) => editors.prompt(),
             Self::Transfer(review) => review.prompt(),
-            Self::LocalHistory(_) => "Search local history by file or date to compare and restore",
+            Self::LocalHistory(menu) => menu.prompt(),
             Self::Versions(menu) => &menu.prompt,
             Self::Rollback(menu) => &menu.prompt,
             Self::Installed(_) => "Select Extension",
@@ -424,17 +424,7 @@ impl Workbench {
                     add(index, name, id);
                 }
             }
-            Picker::LocalHistory(entries) => {
-                for (index, entry) in entries.iter().enumerate() {
-                    let path = self.workspace.project.relative(&entry.path);
-                    let detail = format!(
-                        "{}{}",
-                        entry.description(),
-                        entry.former_label(&self.workspace.project)
-                    );
-                    add(index, &path.to_string_lossy(), &detail);
-                }
-            }
+            Picker::LocalHistory(menu) => menu.choices(&self.workspace.project, add),
             Picker::Recent => {
                 for (index, entry) in cx.global::<recent::List>().0.iter().enumerate() {
                     add(index, &entry.label(), &entry.detail());
@@ -697,10 +687,16 @@ impl Workbench {
                 picker,
                 Picker::Editors(_)
                     | Picker::TaskConfig(_)
+                    | Picker::LocalHistory(_)
                     | Picker::FolderTasks(_)
                     | Picker::Extension { .. }
             ) {
                 list.truncate(200);
+            }
+        }
+        if let Picker::LocalHistory(menu) = picker {
+            for choice in &mut list {
+                choice.glyph = menu.glyph();
             }
         }
         self.choices = list;
@@ -781,6 +777,9 @@ impl Workbench {
         if self.choose_quick(ix, how, window, cx) || self.choose_layout(ix, window, cx) {
             return;
         }
+        if how.background && matches!(self.picker, Some(Picker::LocalHistory(_))) {
+            return self.open_history_aside(ix, window, cx);
+        }
         let item = self.choices.get(ix).map(|choice| choice.index);
         let query = self.query.read(cx).value();
         if item.is_none()
@@ -850,11 +849,7 @@ impl Workbench {
                     cx,
                 );
             }
-            Picker::LocalHistory(entries) => {
-                if let Some(entry) = item.and_then(|index| entries.get(index)) {
-                    self.preview_history(entry.clone(), window, cx);
-                }
-            }
+            Picker::LocalHistory(menu) => menu.submit(item, &query, self, window, cx),
             Picker::Recent => {
                 if let Some(entry) = item
                     .and_then(|index| cx.global::<recent::List>().0.get(index))
@@ -1090,6 +1085,7 @@ impl Workbench {
             || self.list_shortcut(event, window, cx)
             || self.hierarchy_key(event, window, cx)
             || self.explorer_key(event, window, cx)
+            || self.history_key(event, window, cx)
             || self.open_editors_key(event, window, cx)
             || self.outline_key(event, window, cx)
             || self.changes_key(event, window, cx)

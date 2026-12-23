@@ -883,10 +883,56 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     (
         local_history::RESTORE,
-        "Local History: Restore Entry...",
+        "Local History: Restore Contents...",
         "",
     ),
-    (local_history::CLEAR, "Local History: Delete All...", ""),
+    (local_history::CREATE, "Local History: Create Entry", ""),
+    (
+        "workbench.action.localHistory.compareWithFile",
+        "Local History: Compare with File...",
+        "",
+    ),
+    (
+        "workbench.action.localHistory.compareWithPrevious",
+        "Local History: Compare with Previous...",
+        "",
+    ),
+    (
+        "workbench.action.localHistory.selectForCompare",
+        "Local History: Select for Compare...",
+        "",
+    ),
+    (
+        "workbench.action.localHistory.compareWithSelected",
+        "Local History: Compare with Selected...",
+        "",
+    ),
+    (
+        "workbench.action.localHistory.open",
+        "Local History: Show Contents...",
+        "",
+    ),
+    (
+        local_history::RESTORE_SHOWN,
+        "Local History: Restore Shown Entry",
+        "",
+    ),
+    (
+        "workbench.action.localHistory.revealInOS",
+        "Local History: Show Entry on Disk...",
+        "",
+    ),
+    (
+        "workbench.action.localHistory.rename",
+        "Local History: Rename Entry...",
+        "",
+    ),
+    (
+        "workbench.action.localHistory.delete",
+        "Local History: Delete Entry...",
+        "",
+    ),
+    (local_history::CLEAR, "Local History: Delete All", ""),
     ("recent", "File: Open Recent…", "ctrl-r"),
     ("clearRecent", "File: Clear Recently Opened", ""),
     ("addFolder", "File: Add Folder to Workspace…", ""),
@@ -1621,6 +1667,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Timeline: Toggle Pin",
         "",
     ),
+    (timeline::COMPARE, "Timeline: Compare Selected", ""),
     ("problems", "View: Show Problems", "cmd-shift-m"),
     (problems::FILTER, "Problems: Focus Filter", ""),
     (problems::RESET, "Problems: Clear All Filters", ""),
@@ -4061,6 +4108,7 @@ pub struct Workbench {
     open_editors: open_editors::OpenEditors,
     outline: outline::Outline,
     timeline: timeline::Timeline,
+    local_history: local_history::Memory,
     contributions: menus::Contributions,
     contributed_themes: Vec<theme::ColorTheme>,
     themes: Vec<theme::ColorTheme>,
@@ -4276,6 +4324,7 @@ impl Workbench {
             open_editors: open_editors::OpenEditors::new(cx),
             outline: outline::Outline::new(window, cx),
             timeline: timeline::Timeline::new(cx),
+            local_history: local_history::Memory::new(window, cx),
             contributions: menus::Contributions::new(window, cx),
             contributed_themes: Vec::new(),
             themes: theme::builtins(),
@@ -4588,9 +4637,7 @@ impl Workbench {
             "workbench.action.clearCommandHistory" => self.clear_quick_history(true, window, cx),
             "workbench.action.clearEditorHistory" => self.clear_quick_history(false, window, cx),
             "workbench.action.clearEditorHistoryWithoutConfirm" => self.quick.opened.clear(),
-            local_history::FIND => self.find_history(window, cx),
-            local_history::RESTORE => self.ask_restore(None, window, cx),
-            local_history::CLEAR => self.clear_history(window, cx),
+            id if local_history::handles(id) => self.history_command(id, window, cx),
             "recent" => self.choose_recent(window, cx),
             "clearRecent" => self.clear_recent(window, cx),
             "expandSelection" | "shrinkSelection" => {
@@ -4753,6 +4800,7 @@ impl Workbench {
             | "timeline.refresh"
             | "timeline.focus"
             | "timeline.toggleFollowActiveEditor") => self.timeline_command(id, None, window, cx),
+            timeline::COMPARE => self.compare_timeline(window, cx),
             "refresh" => self.refresh_side(self.focused_side(), cx),
             "secondary" => self.set_secondary(!self.secondary.visible, window, cx),
             view_locations::MOVE | view_locations::FOCUSED | view_locations::RESET => {

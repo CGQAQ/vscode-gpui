@@ -19,8 +19,7 @@ fn same(a: &str, b: &str) -> bool {
 impl DiffEditor {
     /// Whether the modified side is a file as it is now.
     pub(in crate::workbench) fn writable(&self) -> bool {
-        self.history.is_none()
-            && self.merge_labels.is_none()
+        self.merge_labels.is_none()
             && !matches!(self.git, Some((_, true)))
             && self.local_document().is_some()
     }
@@ -81,7 +80,7 @@ impl DiffEditor {
             git: self.git.clone(),
             timeline_path: self.timeline_path.clone(),
             merge_labels: self.merge_labels,
-            history: None,
+            history: self.history.clone(),
             // Git needs a saved file.
             partial: None,
             state: Rc::new(next),

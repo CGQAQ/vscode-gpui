@@ -9,7 +9,7 @@ use anyhow::{Context as _, Result, ensure};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs,
     io::{ErrorKind, Read, Write},
     path::{Component, Path, PathBuf},
@@ -18,10 +18,30 @@ use tempfile::NamedTempFile;
 mod moves;
 pub(in crate::workbench) use moves::Moves;
 
-const MAX_BYTES: usize = 256 * 1024;
-const PER_FILE: usize = 16;
-const MAX_ENTRIES: usize = 128;
-const MAX_INDEX: usize = 1024 * 1024;
+/// What a comparison can show. The setting for the size is smaller.
+const MAX_BYTES: usize = 16 * 1024 * 1024;
+const MAX_ENTRIES: usize = 2000;
+const MAX_INDEX: usize = 8 * 1024 * 1024;
+const MAX_NAME: usize = 1000;
+
+/// How much is kept, from the settings for one file.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Limits {
+    pub file: usize,
+    pub total: usize,
+    /// Entries of one kind that are this close together become one.
+    pub merge: i64,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            file: MAX_ENTRIES,
+            total: MAX_ENTRIES,
+            merge: 0,
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub(super) enum Event {
@@ -30,16 +50,77 @@ pub(super) enum Event {
     Replaced,
     Deleted,
     BeforeRestore,
+    Created,
+    Restored,
+    Moved,
+    Renamed,
+}
+
+impl Event {
+    /// Entries that only keep a text. The same text twice is one of them.
+    fn plain(self) -> bool {
+        !matches!(
+            self,
+            Self::Created | Self::Restored | Self::Moved | Self::Renamed
+        )
+    }
+
+    /// The text from before a change must survive the next change.
+    fn merges(self) -> bool {
+        !matches!(self, Self::BeforeSave | Self::BeforeRestore | Self::Deleted)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(in crate::workbench) struct Entry {
     pub(in crate::workbench) path: PathBuf,
-    pub(super) time: i64,
+    pub(in crate::workbench) time: i64,
     pub(super) event: Event,
+    /// The name that the user gave.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) name: Option<String>,
+    /// Where a moved file came from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) note: Option<String>,
     digest: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     moved: Option<moves::Origin>,
+}
+
+impl Entry {
+    /// The same version, whatever its name is now.
+    pub(in crate::workbench) fn same(&self, other: &Self) -> bool {
+        self.time == other.time
+            && self.event == other.event
+            && self.digest == other.digest
+            && self.path == other.path
+            && self.moved == other.moved
+    }
+
+    #[cfg(test)]
+    pub(super) fn sample(path: &Path, time: i64) -> Self {
+        Self {
+            path: path.to_owned(),
+            time,
+            event: Event::Saved,
+            name: None,
+            note: None,
+            digest: digest(path, "text"),
+            moved: None,
+        }
+    }
+
+    /// Tells entries of one file apart in an address.
+    pub(in crate::workbench) fn id(&self) -> String {
+        format!("{}-{}", self.time, &self.digest[..12])
+    }
+}
+
+/// A text to keep.
+pub(super) struct Version<'a> {
+    pub event: Event,
+    pub name: Option<&'a str>,
+    pub text: &'a str,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -55,7 +136,6 @@ pub(in crate::workbench) struct Review {
     parent_id: PathBuf,
     current: Option<Disk>,
     pub(in crate::workbench) unchanged: bool,
-    pub(in crate::workbench) format: String,
 }
 
 impl Review {
@@ -68,9 +148,10 @@ impl Review {
     }
 }
 
-pub(super) struct Store {
+pub(in crate::workbench) struct Store {
     project: Project,
     dir: PathBuf,
+    pub(super) limits: Limits,
 }
 
 pub(super) fn excluded(root: &Path, path: &Path, rules: &serde_json::Value) -> bool {
@@ -168,6 +249,10 @@ fn eligible(text: &str) -> bool {
         && text.bytes().filter(|b| *b == b'\n').count() < 100_000
 }
 
+fn named(name: &str) -> bool {
+    !name.is_empty() && name.len() <= MAX_NAME && !name.chars().any(char::is_control)
+}
+
 fn digest(path: &Path, data: &str) -> String {
     let mut hash = Sha256::new();
     hash.update(path.as_os_str().as_encoded_bytes());
@@ -260,6 +345,7 @@ impl Store {
         Ok(Self {
             dir,
             project: project.clone(),
+            limits: Limits::default(),
         })
     }
 
@@ -349,7 +435,7 @@ impl Store {
         );
         // Only clear files referenced by the confirmed, validated index. A
         // version can occur more than once and share the same immutable blob.
-        let mut removed = std::collections::HashSet::new();
+        let mut removed = HashSet::new();
         for entry in versions {
             if removed.insert(entry.blob()) {
                 let blob = self.dir.join(entry.blob());
@@ -363,20 +449,37 @@ impl Store {
     }
 
     pub(super) fn record(&self, path: &Path, versions: &[(Event, &str)]) -> Result<()> {
-        if self.validate(path).is_err() || versions.iter().any(|(_, text)| !eligible(text)) {
-            return Ok(());
+        let versions = versions.iter().map(|&(event, text)| Version {
+            event,
+            name: None,
+            text,
+        });
+        self.add(path, &versions.collect::<Vec<_>>()).map(|_| ())
+    }
+
+    /// False when this file or text is never kept.
+    pub(super) fn add(&self, path: &Path, versions: &[Version]) -> Result<bool> {
+        if self.validate(path).is_err() || versions.iter().any(|v| !eligible(v.text)) {
+            return Ok(false);
         }
+        ensure!(
+            versions.iter().filter_map(|v| v.name).all(named),
+            "This name is too long or has control characters."
+        );
         regular(path)?;
         self.prepare(true)?;
         let previous = self.list()?;
         let mut rows = previous.clone();
         let mut pending = Vec::new();
-        for &(event, data) in versions {
+        for &Version {
+            event,
+            name,
+            text: data,
+        } in versions
+        {
             let digest = digest(path, data);
-            let duplicate = rows
-                .iter()
-                .find(|r| r.path == path)
-                .filter(|r| r.digest == digest);
+            let last = rows.iter().position(|r| r.path == path);
+            let duplicate = last.map(|ix| &rows[ix]).filter(|r| r.digest == digest);
             if let Some(entry) = duplicate {
                 ensure!(entry.matches(data), "Corrupted local history entry");
             }
@@ -396,36 +499,59 @@ impl Store {
             }
             // Even a consecutive duplicate may be the only backup of the
             // file we are about to replace. Verify or repair its blob first.
-            if duplicate.is_some() {
+            if duplicate.is_some() && event.plain() {
                 continue;
+            }
+            let time = jiff::Timestamp::now().as_millisecond();
+            if let Some(ix) = last
+                && self.limits.merge > 0
+                && event.merges()
+                && rows[ix].event == event
+                && rows[ix].name.as_deref() == name
+                && time.saturating_sub(rows[ix].time) <= self.limits.merge
+            {
+                rows.remove(ix);
             }
             rows.insert(
                 0,
                 Entry {
                     path: path.to_owned(),
-                    time: jiff::Timestamp::now().as_millisecond(),
+                    time,
                     event,
+                    name: name.map(str::to_owned),
+                    note: None,
                     digest,
                     moved: None,
                 },
             );
         }
         if previous == rows {
-            return Ok(());
+            return Ok(true);
         }
-        let mut counts = HashMap::new();
+        let mut count = 0;
         rows.retain(|r| {
-            let count = counts.entry(r.path.clone()).or_insert(0usize);
-            *count += 1;
-            *count <= PER_FILE
+            count += usize::from(r.path == path);
+            r.path != path || count <= self.limits.file
         });
-        rows.truncate(MAX_ENTRIES);
+        rows.truncate(self.limits.total);
+        // A text of this call can be merged or dropped again right away.
+        let kept = rows.iter().map(Entry::blob).collect::<HashSet<_>>();
         self.write_index(&rows)?;
         for mut blob in pending {
-            blob.disable_cleanup(true);
+            let used = blob.file_name().and_then(|name| name.to_str());
+            if used.is_some_and(|name| kept.contains(name)) {
+                blob.disable_cleanup(true);
+            }
         }
+        self.sweep(&previous, &rows)?;
+        Ok(true)
+    }
+
+    /// Remove the texts that no entry uses any more.
+    fn sweep(&self, previous: &[Entry], rows: &[Entry]) -> Result<()> {
+        let mut seen = rows.iter().map(Entry::blob).collect::<HashSet<_>>();
         for old in previous {
-            if !rows.iter().any(|r| r.blob() == old.blob()) {
+            if seen.insert(old.blob()) {
                 let file = self.dir.join(old.blob());
                 if regular(&file)?.is_some() {
                     fs::remove_file(file)?;
@@ -433,6 +559,59 @@ impl Store {
             }
         }
         Ok(())
+    }
+
+    /// The entries of one file, newest first.
+    pub(in crate::workbench) fn entries(&self, path: &Path) -> Result<Vec<Entry>> {
+        let mut rows = self.list()?;
+        rows.retain(|r| r.path == path);
+        rows.sort_by_key(|r| std::cmp::Reverse(r.time));
+        rows.truncate(self.limits.file);
+        Ok(rows)
+    }
+
+    pub(super) fn rename(&self, entry: &Entry, name: &str) -> Result<Entry> {
+        ensure!(
+            named(name),
+            "This name is too long or has control characters."
+        );
+        let mut rows = self.list()?;
+        let row = rows
+            .iter_mut()
+            .find(|r| r.same(entry))
+            .context("History entry expired. Choose another.")?;
+        row.name = Some(name.to_owned());
+        let renamed = row.clone();
+        self.write_index(&rows)?;
+        Ok(renamed)
+    }
+
+    /// Delete entries that the user confirmed. Others stay as they are.
+    pub(super) fn delete(&self, entries: &[Entry]) -> Result<usize> {
+        let previous = self.list()?;
+        let mut rows = previous.clone();
+        rows.retain(|row| !entries.iter().any(|entry| entry.same(row)));
+        let count = previous.len() - rows.len();
+        if count == 0 {
+            return Ok(0);
+        }
+        if rows.is_empty() {
+            fs::remove_file(self.dir.join("entries.json"))?;
+        } else {
+            self.write_index(&rows)?;
+        }
+        self.sweep(&previous, &rows)?;
+        Ok(count)
+    }
+
+    /// The text of an entry. Its file and folder may be gone.
+    pub(in crate::workbench) fn contents(&self, entry: &Entry) -> Result<String> {
+        self.validate_name(&entry.path)?;
+        ensure!(
+            self.list()?.iter().any(|row| row.same(entry)),
+            "History entry expired. Choose another."
+        );
+        self.snapshot(entry)
     }
 
     fn write_index(&self, rows: &[Entry]) -> Result<()> {
@@ -450,39 +629,8 @@ impl Store {
         (old.stamp == expected && eligible(&old.text)).then_some(old.text)
     }
 
-    fn selected(&self, entry: &Entry) -> Result<String> {
-        self.validate(&entry.path)?;
-        ensure!(
-            self.list()?.contains(entry),
-            "History entry expired. Choose another."
-        );
-        self.snapshot(entry)
-    }
-
-    fn snapshot(&self, entry: &Entry) -> Result<String> {
-        let saved = read(&self.dir.join(entry.blob()), MAX_BYTES)?
-            .context("Missing history entry")?
-            .text;
-        ensure!(
-            eligible(&saved) && entry.matches(&saved),
-            "Corrupted local history entry"
-        );
-        Ok(saved)
-    }
-
-    pub(super) fn contains(&self, review: &Review) -> bool {
-        self.dir == review.dir
-            && self
-                .list()
-                .is_ok_and(|entries| entries.contains(&review.entry))
-    }
-
-    pub(super) fn review(&self, entry: Entry) -> Result<(Review, String, String)> {
-        let saved = self.selected(&entry)?;
-        let parent_id = parent_id(&entry.path)?;
-        let current = read(&entry.path, MAX_BYTES)?;
-        let before = current.as_ref().map(|d| d.text.clone()).unwrap_or_default();
-        ensure!(eligible(&before), "Cannot compare this file");
+    /// How an entry was stored and where its file was before.
+    pub(super) fn format(&self, entry: &Entry, saved: &str) -> String {
         let encoding = if saved.starts_with('\u{feff}') {
             "UTF-8 BOM"
         } else {
@@ -497,14 +645,63 @@ impl Store {
         } else {
             " · Mixed line endings"
         };
+        format!(
+            "{encoding}{eol} · {} bytes{}",
+            saved.len(),
+            entry.former_label(&self.project)
+        )
+    }
+
+    /// The text of a file as it is on disk.
+    pub(super) fn current(&self, path: &Path) -> Result<String> {
+        self.validate(path)?;
+        let file = read(path, MAX_BYTES)?.context("The file does not exist.")?;
+        Ok(file.text)
+    }
+
+    /// The private file with the text of an entry.
+    pub(super) fn location(&self, entry: &Entry) -> Result<PathBuf> {
+        self.contents(entry)?;
+        Ok(self.dir.join(entry.blob()))
+    }
+
+    pub(super) fn belongs_to(&self, other: &Self) -> bool {
+        self.dir == other.dir
+    }
+
+    fn selected(&self, entry: &Entry) -> Result<String> {
+        self.validate(&entry.path)?;
+        self.contents(entry)
+    }
+
+    fn snapshot(&self, entry: &Entry) -> Result<String> {
+        let saved = read(&self.dir.join(entry.blob()), MAX_BYTES)?
+            .context("Missing history entry")?
+            .text;
+        ensure!(
+            eligible(&saved) && entry.matches(&saved),
+            "Corrupted local history entry"
+        );
+        Ok(saved)
+    }
+
+    #[cfg(test)]
+    fn contains(&self, review: &Review) -> bool {
+        self.dir == review.dir
+            && self
+                .list()
+                .is_ok_and(|entries| entries.iter().any(|row| row.same(&review.entry)))
+    }
+
+    pub(super) fn review(&self, entry: Entry) -> Result<(Review, String, String)> {
+        let saved = self.selected(&entry)?;
+        let parent_id = parent_id(&entry.path)?;
+        let current = read(&entry.path, MAX_BYTES)?;
+        let before = current.as_ref().map(|d| d.text.clone()).unwrap_or_default();
+        ensure!(eligible(&before), "Cannot compare this file");
         Ok((
             Review {
                 unchanged: current.is_some() && saved == before,
-                format: format!(
-                    "{encoding}{eol} · {} bytes{}",
-                    saved.len(),
-                    entry.former_label(&self.project)
-                ),
                 parent_id,
                 entry,
                 dir: self.dir.clone(),
