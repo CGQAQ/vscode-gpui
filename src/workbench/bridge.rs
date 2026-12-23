@@ -134,6 +134,7 @@ impl Workbench {
                 "CODE_GPUI_NOTEBOOK_FILES_PROBE",
                 "CODE_GPUI_NOTEBOOK_FIND_PROBE",
                 "CODE_GPUI_NOTEBOOK_FORMAT_PROBE",
+                "CODE_GPUI_NOTEBOOK_OUTLINE_PROBE",
             ]
             .iter()
             .any(|probe| enabled("codeGPUI.notebooks.enabled", probe)),
@@ -1451,6 +1452,7 @@ impl Workbench {
                 if let Some(Picker::DocumentSymbols {
                     session: current,
                     panel,
+                    book: None,
                     path: file,
                     version: requested,
                     items: results,

@@ -4644,6 +4644,25 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Notebook: Run Cells In Section",
         "",
     ),
+    ("notebook.section.runSingleCell", "Run Cell", ""),
+    ("notebook.section.foldSection", "Fold Section", ""),
+    ("notebook.section.expandSection", "Expand Section", ""),
+    (
+        "notebook.outline.toggleShowMarkdownHeadersOnly",
+        "Markdown Headers Only",
+        "",
+    ),
+    ("notebook.outline.toggleCodeCells", "Code Cells", ""),
+    (
+        "notebook.outline.toggleCodeCellSymbols",
+        "Code Cell Symbols",
+        "",
+    ),
+    (
+        "notebook.action.toggleNotebookStickyScroll",
+        "View: Toggle Notebook Sticky Scroll",
+        "",
+    ),
     ("notebook.execute", "Notebook: Run All", ""),
     (
         "notebook.renderAllMarkdownCells",

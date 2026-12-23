@@ -73,6 +73,8 @@ pub(super) enum Picker {
     },
     DocumentSymbols {
         panel: Option<String>,
+        /// The notebook, if the symbols are entries of its outline.
+        book: Option<String>,
         session: u64,
         path: PathBuf,
         version: u64,
@@ -996,8 +998,15 @@ impl Workbench {
                 version,
                 items,
                 panel,
+                book,
                 session,
             } => {
+                if let Some(book) = &book {
+                    if let Some(symbol) = item.and_then(|i| items.as_ref()?.get(i)) {
+                        self.show_entry(book, symbol, true, window, cx);
+                    }
+                    return;
+                }
                 if let Some(id) = &panel {
                     self.send(
                         json!({"type":"customNavigation","op":"release","id":id,"state":session}),

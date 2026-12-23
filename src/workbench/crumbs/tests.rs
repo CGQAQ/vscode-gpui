@@ -34,7 +34,7 @@ fn parts_follow_the_cursor_and_the_settings() {
             user: settings,
             ..Default::default()
         };
-        let options = Options::read(&read, &path, "typescript");
+        let options = Options::read(&read, &path, "typescript", false);
         let at = Pos { line, character: 0 };
         names(&tree, &parts(&project, &path, &options, &tree, at)).join(" ")
     };

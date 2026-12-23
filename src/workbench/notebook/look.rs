@@ -123,6 +123,7 @@ impl Notebook {
         if self.cells.is_empty() || how == Reveal::No {
             return;
         }
+        self.sticky.keep(index);
         let view = self.scroll.bounds();
         let cell = self.scroll.bounds_for_item(index);
         if let Some(cell) = cell.filter(|_| how == Reveal::FirstLine) {

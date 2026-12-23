@@ -41,6 +41,8 @@ pub(super) struct Options {
     /// The button beside an output for its menu.
     pub output_button: bool,
     pub asks_to_delete: bool,
+    /// Whether headings that stay in view are indented by their level.
+    pub indents_headings: bool,
 }
 
 impl settings::Settings {
@@ -99,6 +101,7 @@ impl settings::Settings {
             short_errors: get("notebook.output.minimalErrorRendering") == true,
             output_button: get("notebook.consolidatedOutputButton") != false,
             asks_to_delete: get("notebook.confirmDeleteRunningCell") != false,
+            indents_headings: get("notebook.stickyScroll.mode") != "flat",
         }
     }
 }

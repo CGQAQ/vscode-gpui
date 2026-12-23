@@ -105,6 +105,13 @@ pub struct CellText {
     pub spans: Vec<crate::document::Span>,
 }
 
+/// The symbols in a cell with code.
+#[derive(Debug, Deserialize)]
+pub struct CellSymbols {
+    pub handle: u64,
+    pub items: Vec<super::Symbol>,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct Splice {
     pub index: usize,
@@ -221,6 +228,9 @@ pub enum Action {
         #[serde(default)]
         data: String,
         name: Option<String>,
+    },
+    Symbols {
+        cells: Vec<CellSymbols>,
     },
     /// Something changed that no cell shows.
     Dirty,

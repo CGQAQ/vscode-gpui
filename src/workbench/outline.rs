@@ -82,10 +82,14 @@ pub(super) struct Options {
     pub badges: bool,
     start_open: bool,
     hidden: [bool; KINDS.len()],
+    /// In a notebook, other settings choose what is shown.
+    cells: Option<notebook::Shown>,
 }
 
 impl Options {
-    fn read(settings: &settings::Settings, path: Option<&Path>, language: &str) -> Self {
+    fn read(settings: &settings::Settings, target: &Target) -> Self {
+        let (path, language) = (Some(target.path.as_path()), &target.language);
+        let book = target.book.is_some();
         let on = |key: &str| settings.at(path, key, language) != false;
         let problems = on("problems.visibility") && on("outline.problems.enabled");
         Self {
@@ -94,10 +98,14 @@ impl Options {
             badges: problems && on("outline.problems.badges"),
             start_open: settings.at(path, "outline.collapseItems", language) != "alwaysCollapse",
             hidden: KINDS.map(|kind| !on(kind)),
+            cells: book.then(|| notebook::Shown::read(settings, path)),
         }
     }
 
     fn hides(&self, kind: u32) -> bool {
+        if let Some(cells) = self.cells {
+            return cells.hides(kind);
+        }
         self.hidden.get(kind as usize).copied().unwrap_or_default()
     }
 }
@@ -107,6 +115,8 @@ struct Target {
     path: PathBuf,
     language: String,
     version: u64,
+    /// The notebook that the entries belong to.
+    book: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -209,6 +219,11 @@ impl Outline {
 
     pub fn file(&self) -> Option<&Path> {
         self.target.as_ref().map(|target| target.path.as_path())
+    }
+
+    /// The notebook that the view shows.
+    pub fn book(&self) -> Option<&str> {
+        self.target.as_ref()?.book.as_deref()
     }
 
     /// Settings may have changed.
@@ -327,12 +342,21 @@ impl Workbench {
     fn outline_target(&self) -> Option<Target> {
         let doc = match self.tabs.get(self.active)? {
             Tab::Doc(_) | Tab::Linked(_) | Tab::Virtual(_) => self.text_of(self.active)?,
+            Tab::Notebook(book) => {
+                return Some(Target {
+                    path: book.outline_path(),
+                    language: String::new(),
+                    version: book.outline_version(),
+                    book: Some(book.id.clone()),
+                });
+            }
             _ => return None,
         };
         Some(Target {
             path: doc.key()?.to_owned(),
             language: doc.language().to_owned(),
             version: doc.version,
+            book: None,
         })
     }
 
@@ -366,7 +390,7 @@ impl Workbench {
         };
         let options = view.options.get_or_insert_with(|| {
             view.stale = true;
-            Options::read(&self.settings, Some(&target.path), &target.language)
+            Options::read(&self.settings, target)
         });
         if view.stale {
             let options = *options;
@@ -375,14 +399,17 @@ impl Workbench {
             } else {
                 Default::default()
             };
-            let problems = self
-                .problems
-                .iter()
-                .filter(|p| p.path == target.path && p.applies_to_version(target.version))
-                .filter(|p| matches!(p.severity.as_str(), "error" | "warn"));
+            let problems =
+                (self.problems.iter()).filter(|p| matches!(p.severity.as_str(), "error" | "warn"));
             let place = |line, character| Pos { line, character };
-            view.tree.set_troubles(
+            let troubles = if let Some(Tab::Notebook(book)) = self.tabs.get(self.active) {
+                // They belong to the cell, also if it shows its symbols.
+                let cell = |p: &host::Problem| Some((book.outline_cell(p)?, p.severity == "error"));
+                let cells = problems.filter_map(cell);
+                cells.map(|(at, error)| (at, at, error)).collect()
+            } else {
                 problems
+                    .filter(|p| p.path == target.path && p.applies_to_version(target.version))
                     .map(|p| {
                         (
                             place(p.line, p.character),
@@ -390,8 +417,9 @@ impl Workbench {
                             p.severity == "error",
                         )
                     })
-                    .collect(),
-            );
+                    .collect()
+            };
+            view.tree.set_troubles(troubles);
             view.rebuild(&options, query.trim(), fuzzy);
         }
         self.follow_cursor(cx);
@@ -402,6 +430,17 @@ impl Workbench {
         view.session += 1;
         view.task = None;
         let observed = std::mem::take(&mut view.observing);
+        if view.book().is_some() {
+            if let Some(Tab::Notebook(book)) = self.tabs.get(self.active) {
+                view.tree = Tree::new(book.outline_entries());
+            }
+            view.status = Status::Ready;
+            view.stale = true;
+            if observed {
+                self.send(json!({"type":"dismissOutline"}));
+            }
+            return;
+        }
         if view.target.is_none() || !view.host {
             view.status = Status::Nothing;
             if observed {
@@ -464,13 +503,17 @@ impl Workbench {
     }
 
     fn follow_cursor(&mut self, cx: &mut Context<Self>) {
-        let editor = self.tabs.get(self.active).and_then(Tab::editor);
-        let (true, Some(editor)) = (self.outline.memory.follow_cursor, editor) else {
+        let at = match self.tabs.get(self.active) {
+            Some(Tab::Notebook(book)) => Some(book.outline_position()),
+            tab => tab.and_then(Tab::editor).map(|editor| {
+                let editor = editor.read(cx);
+                Pos::at(editor.text(), editor.cursor())
+            }),
+        };
+        let (true, Some(at)) = (self.outline.memory.follow_cursor, at) else {
             self.outline.followed = None;
             return;
         };
-        let editor = editor.read(cx);
-        let at = Pos::at(editor.text(), editor.cursor());
         let view = &mut self.outline;
         if view.followed.replace((at, view.revision)) == Some((at, view.revision)) {
             return;
@@ -559,6 +602,14 @@ impl Workbench {
         };
         if view.revision != revision {
             return;
+        }
+        if let Some(book) = target.book.clone() {
+            let symbol = view.tree.item(found.item).symbol.clone();
+            view.select(row);
+            if whole {
+                self.keep_preview(self.active, cx);
+            }
+            return self.show_entry(&book, &symbol, whole, w, cx);
         }
         let path = target.path.clone();
         let symbol = &view.tree.item(found.item).symbol;

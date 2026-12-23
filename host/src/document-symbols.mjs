@@ -97,6 +97,7 @@ function flatten(roots, text, includeBody = false) {
 export function createDocumentSymbols({ ext, docs, active, activate, providers, send }) {
   const registry = new Map();
   let pending;
+  const listeners = [];
   // Visible editors observe outlines independently of the navigation picker.
   // A split may continue to be visible after its sibling takes focus. The
   // Outline view observes one more, with every symbol in it, and so do the
@@ -226,15 +227,20 @@ export function createDocumentSymbols({ ext, docs, active, activate, providers, 
     });
   }
 
+  function changed() {
+    refreshOutlines();
+    for (const listener of listeners) listener();
+  }
+
   return {
     services: {
       $registerDocumentSymbolProvider(handle, selector) {
         registry.set(handle, selector);
-        refreshOutlines();
+        changed();
       },
     },
     unregister(handle) {
-      if (registry.delete(handle)) refreshOutlines();
+      if (registry.delete(handle)) changed();
       pending?.queries.get(handle)?.cancel();
     },
     request, cancel, observe, removeOutline,
@@ -245,6 +251,8 @@ export function createDocumentSymbols({ ext, docs, active, activate, providers, 
         if (!freshOutline(state)) removeOutline(state.event);
       }
     },
+    inCell: async doc => outline(await query(doc), doc.text),
+    onChange(listener) { listeners.push(listener); },
     async execute(resource) {
       const uri = URI.revive(resource);
       const doc = docs.at(uri);

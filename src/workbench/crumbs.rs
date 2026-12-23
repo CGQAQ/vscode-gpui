@@ -108,10 +108,12 @@ pub(super) struct Options {
     symbols: Shown,
     sort: Sort,
     hidden: [bool; outline::KINDS.len()],
+    /// In a notebook, other settings choose what is shown.
+    cells: Option<notebook::Shown>,
 }
 
 impl Options {
-    fn read(settings: &settings::Settings, path: &Path, language: &str) -> Self {
+    fn read(settings: &settings::Settings, path: &Path, language: &str, book: bool) -> Self {
         let get = |key: &str| settings.at(Some(path), key, language);
         Self {
             enabled: get(ENABLED) != false,
@@ -125,12 +127,31 @@ impl Options {
             },
             hidden: outline::KINDS
                 .map(|kind| get(&kind.replacen("outline", "breadcrumbs", 1)) == false),
+            cells: book.then(|| notebook::Shown::read(settings, Some(path))),
         }
     }
 
+    /// Whether a kind ends the way to the cursor.
     fn hides(&self, kind: u32) -> bool {
+        if let Some(cells) = self.cells {
+            return cells.hides_in_crumbs(kind);
+        }
         self.hidden.get(kind as usize).copied().unwrap_or_default()
     }
+}
+
+/// What an editor shows.
+struct Subject {
+    path: PathBuf,
+    language: String,
+    version: u64,
+    book: bool,
+}
+
+/// Where an editor was before a list showed other places in it.
+enum Before {
+    Text(linked::Position),
+    Cells(notebook::Before),
 }
 
 /// The folders from the top down, and the file.
@@ -241,7 +262,7 @@ pub(super) struct List {
     /// The row that the editor shows.
     shown: Option<usize>,
     /// Where the editor was before it showed a row.
-    before: Option<linked::Position>,
+    before: Option<Before>,
     typed: TypeAhead,
     pub scroll: UniformListScrollHandle,
 }
@@ -318,13 +339,22 @@ impl Crumbs {
 }
 
 impl Workbench {
-    fn crumb_target(&self, group: usize) -> Option<(usize, &Document)> {
+    fn crumb_target(&self, group: usize) -> Option<(usize, Subject)> {
         if self.groups.maximized() && self.groups.focused() != group {
             return None;
         }
         let ix = self.groups.selected(group)?;
         let doc = match self.tabs.get(ix)? {
             Tab::Doc(_) | Tab::Linked(_) | Tab::Virtual(_) => self.text_of(ix)?,
+            Tab::Notebook(book) => {
+                let subject = Subject {
+                    path: book.path.clone()?,
+                    language: String::new(),
+                    version: book.outline_version(),
+                    book: true,
+                };
+                return Some((ix, subject));
+            }
             _ => return None,
         };
         let is_new = document::scheme(doc.key()?) == Some("untitled");
@@ -332,19 +362,30 @@ impl Workbench {
             return None;
         }
         // A merge says in its own headers what it shows.
-        self.merge_for(doc).is_none().then_some((ix, doc))
+        let subject = Subject {
+            path: doc.key()?.to_owned(),
+            language: doc.language().to_owned(),
+            version: doc.version,
+            book: false,
+        };
+        self.merge_for(doc).is_none().then_some((ix, subject))
     }
 
     /// Called for each frame, so that no change of an editor is missed.
     pub(super) fn sync_crumbs(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let mut old = std::mem::take(&mut self.crumbs.panes);
         self.crumbs.room = w.viewport_size();
+        let mut renewed = None;
         for group in 0..self.groups.len() {
-            let Some((ix, doc)) = self.crumb_target(group) else {
+            let Some((ix, subject)) = self.crumb_target(group) else {
                 continue;
             };
-            let path = doc.key().map(Path::to_owned).unwrap_or_default();
-            let (language, version) = (doc.language().to_owned(), doc.version);
+            let Subject {
+                path,
+                language,
+                version,
+                book,
+            } = subject;
             let same =
                 |pane: &Pane| pane.group == group && pane.path == path && pane.language == language;
             let mut pane = match old.iter().position(same) {
@@ -366,9 +407,9 @@ impl Workbench {
                     }
                 }
             };
-            let options = *pane
-                .options
-                .get_or_insert_with(|| Options::read(&self.settings, &pane.path, &pane.language));
+            let options = *pane.options.get_or_insert_with(|| {
+                Options::read(&self.settings, &pane.path, &pane.language, book)
+            });
             let wanted = options.enabled && options.symbols != Shown::Nothing;
             if !wanted {
                 pane.version = None;
@@ -376,6 +417,12 @@ impl Workbench {
                 pane.tree = Tree::default();
                 if std::mem::take(&mut pane.observing) {
                     self.send(json!({"type":"dismissCrumbs", "session":pane.session}));
+                }
+            } else if let Tab::Notebook(book) = &self.tabs[ix] {
+                if pane.version != Some(version) {
+                    pane.version = Some(version);
+                    pane.tree = Tree::new(book.outline_entries());
+                    renewed = Some(group);
                 }
             } else if self.host.is_some() && pane.version != Some(version) {
                 // Wait until typing pauses, and pass over files on the way.
@@ -394,15 +441,24 @@ impl Workbench {
         for pane in old.iter().filter(|pane| pane.observing) {
             self.send(json!({"type":"dismissCrumbs", "session":pane.session}));
         }
+        if let Some(group) = renewed {
+            self.forget_symbol_rows(group, cx);
+        }
         self.sync_crumb_list(w, cx);
     }
 
     fn set_parts(&self, ix: usize, pane: &mut Pane, cx: &App) {
-        let (Some(editor), Some(options)) = (self.tabs[ix].editor(), &pane.options) else {
+        let Some(options) = &pane.options else {
             return;
         };
-        let editor = editor.read(cx);
-        let at = Pos::at(editor.text(), editor.cursor());
+        let at = match &self.tabs[ix] {
+            Tab::Notebook(book) => book.outline_position(),
+            tab => {
+                let Some(editor) = tab.editor() else { return };
+                let editor = editor.read(cx);
+                Pos::at(editor.text(), editor.cursor())
+            }
+        };
         let project = &self.workspace.project;
         let next = parts(project, &pane.path, options, &pane.tree, at);
         if next != pane.parts {
@@ -443,13 +499,17 @@ impl Workbench {
             self.set_parts(ix, &mut pane, cx);
         }
         self.crumbs.panes.push(pane);
-        // The rows of a list stand for symbols that are gone.
+        self.forget_symbol_rows(group, cx);
+        cx.notify();
+    }
+
+    /// The rows of a list stand for symbols that are gone.
+    fn forget_symbol_rows(&mut self, group: usize, cx: &mut Context<Self>) {
         let list = self.crumbs.list.as_ref();
         if list.is_some_and(|list| list.group == group && matches!(list.rows, Rows::Symbols { .. }))
         {
             self.close_crumb_list(true, cx);
         }
-        cx.notify();
     }
 
     /// The list belongs to one file and to the keyboard. The editor shows the
@@ -483,18 +543,26 @@ impl Workbench {
         let (Rows::Symbols { rows, .. }, Some(row)) = (&list.rows, list.selected) else {
             return;
         };
-        let editor = self.tabs.get(self.active).and_then(Tab::editor).cloned();
-        let (Some(row), Some(editor)) = (
-            rows.get(row).filter(|_| list.shown != list.selected),
-            editor,
-        ) else {
+        let Some(row) = rows.get(row).filter(|_| list.shown != list.selected) else {
             return;
         };
         let symbol = &pane.tree.item(row.item).symbol;
+        if let Some(Tab::Notebook(book)) = self.tabs.get(self.active) {
+            let (id, symbol) = (book.id.clone(), symbol.clone());
+            let before = self.book_place().map(Before::Cells);
+            if let Some(list) = &mut self.crumbs.list {
+                list.before = list.before.take().or(before);
+                list.shown = list.selected;
+            }
+            return self.point_at_entry(&id, &symbol, cx);
+        }
+        let Some(editor) = self.tabs.get(self.active).and_then(Tab::editor).cloned() else {
+            return;
+        };
         let (start, end) = (symbol.start, symbol.end);
         let version = pane.version.unwrap_or_default();
         if let Some(list) = &mut self.crumbs.list {
-            let position = || linked::Position::capture(editor.read(cx));
+            let position = || Before::Text(linked::Position::capture(editor.read(cx)));
             list.before.get_or_insert_with(position);
             list.shown = list.selected;
         }
@@ -514,6 +582,12 @@ impl Workbench {
             return;
         };
         self.found.marks.point_away();
+        self.point_away_from_cells();
+        let before = match before {
+            Before::Text(before) => before,
+            Before::Cells(before) if back => return self.return_to_book(&before),
+            Before::Cells(_) => return,
+        };
         let tab = self.groups.selected(list.group).filter(|_| back);
         if let Some(editor) = tab.and_then(|ix| self.tabs[ix].editor()) {
             editor.clone().update(cx, |editor, cx| {
@@ -547,7 +621,10 @@ impl Workbench {
                     query: "",
                     fuzzy: false,
                     filter: false,
-                    hidden: &|kind| options.hides(kind),
+                    hidden: &|kind| match options.cells {
+                        Some(cells) => cells.hides(kind),
+                        None => options.hides(kind),
+                    },
                     turned: open,
                     start_open: false,
                 });
@@ -722,9 +799,9 @@ impl Workbench {
                 let Some((pane, row)) = pane.zip(rows.get(row)) else {
                     return;
                 };
-                let start = pane.tree.item(row.item).symbol.start;
+                let symbol = pane.tree.item(row.item).symbol.clone();
                 self.leave_crumbs(side, w, cx);
-                self.show_crumb_symbol(start, side, w, cx);
+                self.show_crumb_symbol(&symbol, side, w, cx);
             }
         }
     }
@@ -749,11 +826,16 @@ impl Workbench {
 
     fn show_crumb_symbol(
         &mut self,
-        start: Pos,
+        symbol: &host::Symbol,
         side: bool,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(Tab::Notebook(book)) = self.tabs.get(self.active) {
+            let id = book.id.clone();
+            return self.show_entry(&id, symbol, true, w, cx);
+        }
+        let start = symbol.start;
         let Some(path) = self.active_key().map(Path::to_owned) else {
             return;
         };
@@ -787,9 +869,9 @@ impl Workbench {
                 self.open_crumb_file(&path, false, false, w, cx);
             }
             Some(Part::Symbol(ix)) => {
-                let start = pane.tree.item(*ix).symbol.start;
+                let symbol = pane.tree.item(*ix).symbol.clone();
                 self.leave_crumbs(false, w, cx);
-                self.show_crumb_symbol(start, false, w, cx);
+                self.show_crumb_symbol(&symbol, false, w, cx);
             }
             _ => {}
         }

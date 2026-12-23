@@ -180,6 +180,16 @@ pub fn filter() -> &'static [u8] {
         std::sync::LazyLock::new(|| codicon('\u{eaf1}').unwrap());
     &FILTER
 }
+pub fn play() -> &'static [u8] {
+    static PLAY: std::sync::LazyLock<Vec<u8>> =
+        std::sync::LazyLock::new(|| codicon('\u{eb2c}').unwrap());
+    &PLAY
+}
+pub fn sync() -> &'static [u8] {
+    static SYNC: std::sync::LazyLock<Vec<u8>> =
+        std::sync::LazyLock::new(|| codicon('\u{ea77}').unwrap());
+    &SYNC
+}
 pub fn list_filter() -> &'static [u8] {
     static FILTER: std::sync::LazyLock<Vec<u8>> =
         std::sync::LazyLock::new(|| codicon('\u{eb83}').unwrap());

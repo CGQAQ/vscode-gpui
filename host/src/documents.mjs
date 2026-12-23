@@ -1084,7 +1084,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     },
     formatting, format: formatting.format,
     /** What cells of notebooks share with documents. */
-    forCells: { docs, formatting, applyEdits, editTransaction, saveActions, runActions: saves.runActions },
+    forCells: { docs, formatting, applyEdits, editTransaction, saveActions, runActions: saves.runActions, symbols: documentSymbols },
     focusLost: () => saves.focusLost(active),
     hasSelection() {
       const { anchor, activePosition } = texts.get(editorKey(active)) ?? {};

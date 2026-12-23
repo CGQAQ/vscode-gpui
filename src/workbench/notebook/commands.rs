@@ -105,7 +105,7 @@ impl Notebook {
     }
 
     /// Select a cell in the list. A Markdown cell shows its text formatted.
-    fn show_in_list(&mut self, index: usize) {
+    pub(super) fn show_in_list(&mut self, index: usize) {
         self.choose(index);
         self.in_text = false;
         if let Some(cell) = self.cells.get_mut(index) {
@@ -147,7 +147,7 @@ impl Notebook {
             .clone()
     }
 
-    fn code_of(&self, cells: impl IntoIterator<Item = usize>) -> Vec<u64> {
+    pub(super) fn code_of(&self, cells: impl IntoIterator<Item = usize>) -> Vec<u64> {
         let cells = cells.into_iter().map(|index| &self.cells[index]);
         let idle = cells.filter(|cell| !cell.markup && !cell.running);
         idle.map(|cell| cell.handle).collect()
@@ -614,7 +614,7 @@ impl Workbench {
         cx.notify();
     }
 
-    fn run_cells(&mut self, ix: usize, handles: Vec<u64>, cx: &mut Context<Self>) {
+    pub(super) fn run_cells(&mut self, ix: usize, handles: Vec<u64>, cx: &mut Context<Self>) {
         let Some(Tab::Notebook(book)) = self.tabs.get(ix) else {
             return;
         };

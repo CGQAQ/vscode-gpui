@@ -854,7 +854,10 @@ impl Workbench {
         if let Some(place) = self.quick.preview.take() {
             match returns {
                 true => self.return_to(place, w, cx),
-                false => self.found.marks.point_away(),
+                false => {
+                    self.found.marks.point_away();
+                    self.point_away_from_cells();
+                }
             }
         }
     }

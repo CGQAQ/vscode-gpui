@@ -150,6 +150,13 @@ impl Notebook {
             0x3a3d4166,
             0xb4b4b44d,
         );
+        let pointed = crate::theme::ink(
+            cx,
+            "notebook.symbolHighlightBackground",
+            0xffffff0b,
+            0xfdff0033,
+        );
+        let headings = self.headings_view(options.indents_headings, cx);
         let list = div()
             .id(SharedString::from(self.id.clone()))
             .track_scroll(&self.scroll)
@@ -437,6 +444,9 @@ impl Notebook {
                         find.is_some_and(|find| find.has_in_scope(handle)),
                         |frame| frame.bg(gpui::rgba(searched)),
                     )
+                    .when(self.outline.pointed == Some(handle), |frame| {
+                        frame.bg(gpui::rgba(pointed))
+                    })
                     .pl(px(12.))
                     .child(tools)
                     .child(text_box)
@@ -496,6 +506,7 @@ impl Notebook {
                     .flex_col()
                     .flex_1()
                     .min_h_0()
+                    .children(headings)
                     .child(list)
                     .children(app.find_box(self, width, cx)),
             )
@@ -503,6 +514,7 @@ impl Notebook {
                 move |app, _: Vec<gpui::Bounds<gpui::Pixels>>, w, cx| {
                     app.sync_notebook_viewport(&notebook);
                     app.sync_cells(&notebook, w, cx);
+                    app.sync_headings(&notebook, w, cx);
                 },
             ))
     }

@@ -81,6 +81,48 @@ fn rows() -> Vec<Row> {
             on(),
         ),
         (
+            "notebook.outline.showMarkdownHeadersOnly",
+            "Notebook · Outline Show Markdown Headers Only",
+            "Leave out Markdown cells without a heading in the Outline view and in the lists of breadcrumbs.",
+            on(),
+        ),
+        (
+            "notebook.outline.showCodeCells",
+            "Notebook · Outline Show Code Cells",
+            "Show cells with code in the Outline view and in the lists of breadcrumbs.",
+            off(),
+        ),
+        (
+            "notebook.outline.showCodeCellSymbols",
+            "Notebook · Outline Show Code Cell Symbols",
+            "Show the symbols in code cells too. This needs notebook.outline.showCodeCells.",
+            on(),
+        ),
+        (
+            "notebook.breadcrumbs.showCodeCells",
+            "Notebook · Breadcrumbs Show Code Cells",
+            "Show the selected cell in the breadcrumbs if it has code.",
+            on(),
+        ),
+        (
+            "notebook.gotoSymbols.showAllSymbols",
+            "Notebook · Goto Symbols Show All Symbols",
+            "Go to Symbol offers the symbols in code cells, not only the cells.",
+            on(),
+        ),
+        (
+            "notebook.stickyScroll.enabled",
+            "Notebook · Sticky Scroll Enabled",
+            "Keep the headings of a section at the top while you scroll through its cells.",
+            off(),
+        ),
+        (
+            "notebook.stickyScroll.mode",
+            "Notebook · Sticky Scroll Mode",
+            "Whether headings at the top are indented by their level or flat.",
+            vec![json!("indented"), json!("flat")],
+        ),
+        (
             "notebook.formatOnSave.enabled",
             "Notebook · Format On Save",
             "Format the cells of a notebook before it is saved.",

@@ -445,6 +445,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = notebook_format_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_NOTEBOOK_OUTLINE_PROBE").is_some() {
+        let launch = notebook_outline_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_UNOPENED_PROBE").is_some() {
         let launch = unopened_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1872,6 +1876,8 @@ mod notebook_files_probe;
 mod notebook_find_probe;
 #[path = "smoke/notebook_format.rs"]
 mod notebook_format_probe;
+#[path = "smoke/notebook_outline.rs"]
+mod notebook_outline_probe;
 #[path = "smoke/notifications.rs"]
 mod notifications_probe;
 #[path = "smoke/npm_scripts.rs"]
@@ -2661,6 +2667,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_FORMAT_PROBE").is_some() {
         notebook_format_probe::exercise(&view, cx, &root, draw).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_NOTEBOOK_OUTLINE_PROBE").is_some() {
+        notebook_outline_probe::exercise(&view, cx, &root, draw, key, modified_click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_UNOPENED_PROBE").is_some() {
@@ -9097,8 +9107,9 @@ async fn exercise(
             book.id.clone()
         });
         draw(cx, "notebook-toolbar");
-        // The status group is anchored to the trailing edge of the editor.
-        click(cx, 1156., 88.);
+        // The status group is anchored to the trailing edge of the editor,
+        // below the breadcrumbs.
+        click(cx, 1156., 110.);
         wait_for!(|app: &Workbench, _: &App| app
             .output
             .iter()

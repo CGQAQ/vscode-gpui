@@ -202,6 +202,7 @@ impl Workbench {
         book.in_text = true;
         book.unfold_to(index);
         book.scroll.scroll_to_item(index);
+        book.sticky.keep(index);
         book.focus(&self.focus, w, cx);
         let mut events = book.look_events();
         events.push(book.selection_event());

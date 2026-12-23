@@ -173,4 +173,4 @@ Commands that extensions add stand in the same groups and order as in VS Code. E
 
 ## Not available yet
 
-Extension views, Source Control and other trees have no search field for names. **Outline** does not show notebooks or comparisons, and symbols cannot be dragged out of it.
+Extension views, Source Control and other trees have no search field for names. **Outline** does not show comparisons, and symbols cannot be dragged out of it.

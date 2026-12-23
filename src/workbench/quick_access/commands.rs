@@ -221,7 +221,9 @@ impl Workbench {
             || !self.image_command_listed(id, cx)
             || !self.sizing_available(id)
             || !self.layout_available(id)
-            || (notebook::handles(id) && !matches!(tab, Some(Tab::Notebook(_))))
+            || (notebook::handles(id)
+                && id != notebook::STICKY
+                && !matches!(tab, Some(Tab::Notebook(_))))
             || notebook::is_local(id)
             || notebook::is_listed_elsewhere(id)
             || self.hides_settings_command(id)

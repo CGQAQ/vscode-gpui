@@ -7,6 +7,7 @@ pub struct Place {
     tab: String,
     path: Option<PathBuf>,
     position: Option<linked::Position>,
+    cells: Option<notebook::Before>,
     /// Tabs that only the list opened.
     opened: Vec<String>,
 }
@@ -43,6 +44,8 @@ impl State {
 /// What the selected row stands for.
 enum Target {
     Here(Pos, Pos),
+    /// An entry in the outline of a notebook.
+    Cell(String, host::Symbol),
     File(text::Place),
 }
 
@@ -62,12 +65,16 @@ impl Workbench {
                 panel: None,
                 items: Some(items),
                 path,
+                book,
                 ..
             }) => {
                 // The first symbol of a new list is no reason to scroll.
                 let text = self.query.read(cx).value();
                 let asked = self.selected > 0 || !self.quick_term(&text).is_empty();
                 let symbol = items.get(choice.index)?;
+                if let Some(book) = book {
+                    return asked.then(|| Target::Cell(book.clone(), symbol.clone()));
+                }
                 (asked && self.active_key() == Some(path))
                     .then_some(Target::Here(symbol.start, symbol.end))
             }
@@ -92,6 +99,10 @@ impl Workbench {
             Some(Target::Here(start, end)) => {
                 self.begin_preview(cx);
                 self.point_in_editor(self.active, start, end, cx);
+            }
+            Some(Target::Cell(book, symbol)) => {
+                self.begin_preview(cx);
+                self.point_at_entry(&book, &symbol, cx);
             }
             Some(Target::File(hit)) => {
                 // Holding an arrow key does not open every file on the way.
@@ -120,6 +131,7 @@ impl Workbench {
             tab: tab.map(Tab::tab_id).unwrap_or_default(),
             path: tab.and_then(Tab::reopens).map(Path::to_owned),
             position: editor.map(|editor| linked::Position::capture(editor.read(cx))),
+            cells: self.book_place(),
             opened: vec![],
         });
     }
@@ -186,6 +198,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         self.found.marks.point_away();
+        self.point_away_from_cells();
         let Some(place) = self.quick.preview.take() else {
             return;
         };
@@ -204,6 +217,9 @@ impl Workbench {
     pub(super) fn return_to(&mut self, place: Place, w: &mut Window, cx: &mut Context<Self>) {
         self.quick.preview.returning = true;
         self.found.marks.point_away();
+        if let Some(cells) = &place.cells {
+            self.return_to_book(cells);
+        }
         let back = self.tabs.iter().position(|tab| tab.tab_id() == place.tab);
         let again = back.is_none();
         if let Some(ix) = back {

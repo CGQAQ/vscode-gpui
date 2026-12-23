@@ -18,7 +18,7 @@ pub(super) fn handles(id: &str) -> bool {
     matches!(id, FORMAT | FORMAT_CELL | COMMENT | INDENTATION) || is_listed_elsewhere(id)
 }
 
-pub(in crate::workbench) fn is_listed_elsewhere(id: &str) -> bool {
+pub(super) fn is_listed_elsewhere(id: &str) -> bool {
     id.starts_with(INDENTING) && (id.contains("ndent") || id.ends_with("TabDisplaySize"))
 }
 

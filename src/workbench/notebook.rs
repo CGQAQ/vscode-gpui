@@ -12,6 +12,7 @@ mod links;
 mod look;
 mod opening;
 mod options;
+mod outline;
 mod outputs;
 mod parts;
 mod pictures;
@@ -21,6 +22,7 @@ mod preview;
 mod renderer;
 mod selection;
 mod status;
+mod sticky;
 mod text;
 mod texts;
 use selection::Selection;
@@ -32,8 +34,10 @@ pub(super) use find::Filter;
 pub(super) use find::is_local;
 pub use keys::bind;
 pub(super) use keys::{Pressed, key_of, listed};
+pub(super) use outline::{Before, SectionAction, Shown};
 pub(super) use preferences::preferences;
-pub(super) use texts::{INDENTATION, is_listed_elsewhere};
+pub(super) use sticky::TOGGLE as STICKY;
+pub(super) use texts::INDENTATION;
 
 use super::*;
 use crate::host::notebook::{Action, Address, Cell as CellData, Edit, Kernel, NotebookEvent};
@@ -98,11 +102,19 @@ pub(super) struct Notebook {
     /// The output that a command is for, and its cell.
     picked: Option<(u64, String)>,
     scroll: ScrollHandle,
+    outline: outline::Outline,
+    sticky: sticky::Sticky,
     viewport: Option<std::ops::Range<usize>>,
     pub(super) revision: u64,
     saving_as: Option<PathBuf>,
     saving: Option<bool>, // whether to close after a successful save
     disconnected: bool,
+}
+
+/// Commands that the palette leaves out, as in VS Code. Their lists and menus
+/// offer them.
+pub(super) fn is_listed_elsewhere(id: &str) -> bool {
+    texts::is_listed_elsewhere(id) || outline::is_in_menus(id)
 }
 
 impl Notebook {
@@ -397,6 +409,9 @@ impl Workbench {
             }
             command if self.cell_output_command(command) => {}
             command if texts::handles(command) => self.text_command(command, window, cx),
+            command if outline::handles(command) => {
+                self.outline_book_command(command, window, cx);
+            }
             _ => self.cell_action(command, None, window, cx),
         }
     }
@@ -737,6 +752,8 @@ impl Workbench {
                 last_failed: None,
                 picked: None,
                 scroll,
+                outline: Default::default(),
+                sticky: Default::default(),
                 viewport: None,
                 revision,
                 dirty,
@@ -795,6 +812,7 @@ impl Workbench {
                 book.unfold_to(index);
                 if !book.cells.is_empty() {
                     book.scroll.scroll_to_item(index);
+                    book.sticky.keep(index);
                 }
                 if select {
                     let in_list = book.list.as_ref().is_some_and(|f| f.is_focused(window));
@@ -812,6 +830,7 @@ impl Workbench {
                 cx.notify();
                 return;
             }
+            Action::Symbols { cells } => return self.receive_cell_symbols(&id, cells, cx),
             Action::Status {
                 index,
                 handle,
@@ -1000,6 +1019,8 @@ mod tests {
             saving: Some(true),
             saving_as: None,
             disconnected: false,
+            outline: Default::default(),
+            sticky: Default::default(),
         };
         book.changed();
         assert!(!book.saved(1, true));

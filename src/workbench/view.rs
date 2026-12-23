@@ -1480,7 +1480,9 @@ impl Workbench {
                 area.child(crumbs)
                     .child(div().flex_1().min_h_0().child(editor.view(page, cx)))
             }
-            Tab::Notebook(book) => area.child(book.render(self, width, cx)),
+            Tab::Notebook(book) => area
+                .children(self.crumbs_view(group, &book.title, vec![], cx))
+                .child(book.render(self, width, cx)),
             Tab::Terminal(page) => area
                 .children(self.editor_terminal(page).cloned())
                 .children(self.terminal_wheel(cx).into_iter().flatten()),
@@ -2582,6 +2584,7 @@ impl Render for Workbench {
         self.sync_lookalikes(cx);
         self.sync_control_letters(cx);
         self.sync_line_ends(window, cx);
+        self.sync_book_outlines(cx);
         self.sync_crumbs(window, cx);
         self.sync_search_marks(cx);
         self.sync_walked_problem(cx);
@@ -2671,6 +2674,7 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::find_by_action))
             .on_action(cx.listener(Self::tab_action))
             .on_action(cx.listener(Self::group_action))
+            .on_action(cx.listener(Self::section_action))
             .on_action(cx.listener(Self::terminal_tab_action))
             .on_action(cx.listener(Self::sign_action))
             .on_action(cx.listener(Self::edit_point))

@@ -68,6 +68,18 @@ pub(super) fn sections(levels: &[Option<u8>]) -> Vec<Range<usize>> {
         .collect()
 }
 
+/// The headings of a section and of those inside it, up to a depth.
+fn inside(sections: &[Range<usize>], own: &Range<usize>, depth: usize) -> Vec<usize> {
+    let within = |a: &Range<usize>, b: &Range<usize>| a.start >= b.start && a.end <= b.end;
+    let inner: Vec<_> = sections
+        .iter()
+        .filter(|section| within(section, own))
+        .collect();
+    let deep = |section: &Range<usize>| inner.iter().filter(|other| within(section, other)).count();
+    let wanted = inner.iter().filter(|section| deep(section) <= depth.max(1));
+    wanted.map(|section| section.start).collect()
+}
+
 impl Notebook {
     fn sections(&self) -> Vec<Range<usize>> {
         sections(&self.cells.iter().map(|cell| cell.level).collect::<Vec<_>>())
@@ -151,6 +163,24 @@ impl Notebook {
         Some(section.start)
     }
 
+    /// Fold or unfold the section of a heading. As in VS Code, a lower heading
+    /// takes more of the sections inside with it.
+    pub(super) fn fold_down(&mut self, index: usize, fold: bool) {
+        let sections = self.sections();
+        let Some(own) = sections.iter().find(|section| section.start == index) else {
+            return;
+        };
+        let level = self.cells[index].level.map_or(1, usize::from);
+        for start in inside(&sections, own, level) {
+            let handle = self.cells[start].handle;
+            if fold {
+                self.folded.insert(handle);
+            } else {
+                self.folded.remove(&handle);
+            }
+        }
+    }
+
     /// Unfold what hides a cell.
     pub(super) fn unfold_to(&mut self, index: usize) {
         for section in self.sections() {
@@ -186,6 +216,18 @@ mod tests {
         ] {
             assert_eq!(level(text), expected, "{text:?}");
         }
+    }
+
+    #[test]
+    fn a_section_has_others_inside_up_to_a_depth() {
+        let levels = [2, 0, 3, 0, 4, 0, 5, 0, 2, 0].map(|level| (level > 0).then_some(level));
+        let sections = sections(&levels);
+        let of = |ix: usize, depth| inside(&sections, &sections[ix], depth);
+        assert_eq!(of(0, 1), [0]);
+        assert_eq!(of(0, 2), [0, 2]);
+        assert_eq!(of(0, 3), [0, 2, 4]);
+        assert_eq!(of(1, 9), [2, 4, 6]);
+        assert_eq!(of(4, 2), [8]);
     }
 
     #[test]

@@ -4,6 +4,8 @@ use crate::workbench::{
     outline::{self, Status},
     tree_find::Place,
 };
+use crate::{host, workbench::notebook::SectionAction};
+use gpui_kit::component::native_menu::NativeMenu;
 
 impl host::Symbol {
     /// Kinds without a color of their own look like other text.
@@ -53,7 +55,20 @@ impl Workbench {
         let header = self
             .section_header(section, None, &state.focus, Some(rows), cx)
             .when(self.section_tools(section), |s| {
-                s.when(ready && !state.tree.is_empty(), |s| {
+                s.when(state.book().is_some(), |s| {
+                    s.child(
+                        tool_button("outline-filter", "Filter Entries", cx)
+                            .child(icon(
+                                self.product_icons.get("filter", icons::filter()),
+                                16.,
+                                theme::palette(cx).text,
+                            ))
+                            .on_click(cx.listener(|app, event: &gpui::ClickEvent, w, cx| {
+                                app.outline_filter_menu(event.position(), w, cx)
+                            })),
+                    )
+                })
+                .when(ready && !state.tree.is_empty(), |s| {
                     s.child(tool(command, glyph, tip, cx))
                 })
                 .child(
@@ -105,7 +120,10 @@ impl Workbench {
             Status::Nothing => Some("The active editor cannot provide outline information.".into()),
             Status::Loading(true) => Some(format!("Loading document symbols for “{file}”…")),
             Status::Loading(false) => Some(String::new()),
-            Status::Ready if state.tree.is_empty() => {
+            Status::Ready
+                if state.tree.is_empty()
+                    || (state.book().is_some() && state.rows.is_empty() && !state.find.open) =>
+            {
                 Some(format!("No symbols found in document “{file}”"))
             }
             Status::Ready if state.rows.is_empty() && state.find.open => {
@@ -133,6 +151,66 @@ impl Workbench {
             )
             .size_full()
             .track_scroll(&state.scroll),
+        )
+    }
+
+    /// The buttons that a row for a cell shows under the mouse.
+    fn entry_tools(
+        &self,
+        symbol: &host::Symbol,
+        index: usize,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        let Some(Tab::Notebook(book)) = self.tabs.get(self.active) else {
+            return None;
+        };
+        let (cell, run, folded) = book.entry_actions(symbol)?;
+        let id = book.id.clone();
+        let colors = theme::palette(cx);
+        let title = match folded {
+            Some(_) => "Run Cells In Section",
+            None => "Run Cell",
+        };
+        let action = SectionAction(id.clone(), cell, run);
+        let run = tool_button(("run-entry", index), title, cx)
+            .size(px(20.))
+            .child(icon(
+                self.product_icons.get("notebook-execute", icons::play()),
+                15.,
+                colors.sidebar_text,
+            ))
+            .on_click(cx.listener(move |app, _, w, cx| {
+                cx.stop_propagation();
+                app.section_action(&action, w, cx);
+            }));
+        let more = folded.map(|folded| {
+            let (title, command) = match folded {
+                true => ("Expand Section", "notebook.section.expandSection"),
+                false => ("Fold Section", "notebook.section.foldSection"),
+            };
+            let action = SectionAction(id, cell, command);
+            tool_button(("more-entry", index), "Views and More Actions…", cx)
+                .size(px(20.))
+                .child(icon(
+                    self.product_icons.get("ellipsis", icons::ELLIPSIS),
+                    15.,
+                    colors.sidebar_text,
+                ))
+                .on_click(cx.listener(move |_, event: &gpui::ClickEvent, w, cx| {
+                    cx.stop_propagation();
+                    NativeMenu::new()
+                        .menu(title, Box::new(action.clone()))
+                        .show(event.position(), w, cx);
+                }))
+        });
+        let tools = row().absolute().right_0().top_0().h_full().px(px(4.));
+        Some(
+            tools
+                .bg(rgb(colors.hover))
+                .child(run)
+                .children(more)
+                .invisible()
+                .group_hover("outline-row", |s| s.visible()),
         )
     }
 
@@ -179,6 +257,11 @@ impl Workbench {
             };
             label(text).flex_shrink_0().text_color(rgb(color))
         });
+        let runs = match self.tabs.get(self.active) {
+            Some(Tab::Notebook(book)) => book.entry_runs(symbol),
+            _ => false,
+        };
+        let tools = self.entry_tools(symbol, index, cx);
         let title = format!("{} ({})", symbol.name, symbol.kind_label().to_lowercase());
         let problems = match problem {
             Some((0, _)) => Some("Contains elements with problems".to_owned()),
@@ -192,6 +275,8 @@ impl Workbench {
         };
         Some(
             list_row(index, state.selected() == Some(index), colors)
+                .group("outline-row")
+                .relative()
                 .h(px(ROW))
                 .pl(px(10. + 12. * found.depth as f32))
                 .text_color(rgb(text))
@@ -200,7 +285,10 @@ impl Workbench {
                     None => s.child(div().w(px(16.)).flex_shrink_0()),
                 })
                 .when(options.icons, |s| {
-                    let glyph = symbol.glyph().unwrap_or(icons::INFO);
+                    let glyph = match runs {
+                        true => self.product_icons.get("sync", icons::sync()),
+                        false => symbol.glyph().unwrap_or(icons::INFO),
+                    };
                     s.child(icon(glyph, 16., symbol.color(colors.sidebar_text, cx)))
                 })
                 .child(
@@ -220,6 +308,7 @@ impl Workbench {
                         .children(symbol.detail.clone()),
                 )
                 .children(badge)
+                .children(tools)
                 .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
                 .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
                     let side = event.modifiers().secondary(cx) || event.modifiers().alt;

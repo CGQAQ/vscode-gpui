@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.470.0
+
+**Outline** lists the headings of a notebook. Its filter button adds Markdown cells without a heading, cells with code, and the symbols in them. Entries take the color of errors and warnings, and a cell that runs has another icon.
+
+Notebooks have breadcrumbs: the headings above the selected cell, and the cell itself if it has code.
+
+**Go to Symbol in Editor** (Ctrl+Shift+O) lists the cells of a notebook and the symbols in them.
+
+**View: Toggle Notebook Sticky Scroll** keeps the headings of a section at the top while you scroll.
+
+Run or fold a whole section from its heading in **Outline** or at the top.
+
 ## 0.469.0
 
 In terminals with shell integration, a **sign beside each command** shows how it ended. Rest the mouse on it to see when it ran, how long it took and its exit code. Click it to run the command again, or to copy the command or its output.

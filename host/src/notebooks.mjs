@@ -5,6 +5,7 @@ import { cellChanges } from './notebook-cells.mjs';
 import { notebookEdits } from './notebook-edits.mjs';
 import { createNotebookFormatting } from './notebook-formatting.mjs';
 import { createNotebookIndentation } from './notebook-indentation.mjs';
+import { createNotebookSymbols } from './notebook-symbols.mjs';
 import { createTextChanges } from './notebook-texts.mjs';
 import { cellTitle } from './notebook-menus.mjs';
 import { createNotebookKernels } from './notebook-kernels.mjs';
@@ -650,6 +651,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
 
   async function close(book) {
     book.closed = true;
+    symbols.forget(book);
     runtime.close(book);
     status.sync(book);
     const next = new Set(visible);
@@ -725,6 +727,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
   const texts = createTextChanges({ ...features, byUri, cellDocument, request, edit });
   const applyEdits = notebookEdits({ status, byUri, notify, request, selection, single, acceptSelections, documents, clean, toModel, describe, renderers, richBudget });
   const formatting = createNotebookFormatting({ features, configuration, activate, send, texts });
+  const symbols = createNotebookSymbols({ symbols: features.symbols, about: formatting.about, notify });
   const indent = createNotebookIndentation({ configuration, request, saveSetting, texts, about: formatting.about });
 
   /** What the menu of an output does. The workbench has the text of an
@@ -830,6 +833,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
         case 'interrupt': return dispatch(runtime.interrupt(book));
         case 'run': return dispatch(run(book, event));
         case 'format': return dispatch(formatting.format(book));
+        case 'symbols': return dispatch(symbols.ask(book, event));
         case 'indent': return dispatch(indent(book, event.command));
         case 'cancel':
           return cancel(book, batch(book, event).map(({ cell }) => cell));

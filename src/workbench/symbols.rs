@@ -3,7 +3,8 @@ use super::*;
 
 // Code OSS SymbolKind order and Codicon glyphs. Cache the outlines as rows
 // are recycled on every keystroke and while scrolling.
-const KINDS: [(&str, char); 26] = [
+// Outlines of notebooks add the last three.
+const KINDS: [(&str, char); 29] = [
     ("File", '\u{eb60}'),
     ("Module", '\u{ea8b}'),
     ("Namespace", '\u{ea8b}'),
@@ -30,6 +31,9 @@ const KINDS: [(&str, char); 26] = [
     ("Event", '\u{ea86}'),
     ("Operator", '\u{eb64}'),
     ("Type Parameter", '\u{ea92}'),
+    ("Heading", '\u{eb1d}'),
+    ("Markdown Cell", '\u{eb1d}'),
+    ("Code Cell", '\u{eac4}'),
 ];
 
 impl host::Symbol {
@@ -140,6 +144,9 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if matches!(self.tabs.get(self.active), Some(Tab::Notebook(_))) {
+            return self.book_symbols(query, window, cx);
+        }
         let doc = self.tabs.get(self.active).and_then(Tab::text);
         let Some((path, version)) = doc
             .and_then(|doc| Some((doc.key()?.to_owned(), doc.version)))
@@ -183,6 +190,7 @@ impl Workbench {
             Picker::DocumentSymbols {
                 session,
                 panel,
+                book: None,
                 path,
                 version,
                 items: None,

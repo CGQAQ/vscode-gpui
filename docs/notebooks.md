@@ -148,6 +148,20 @@ If both kinds of Markdown are on, the app searches the one that a cell shows. A 
 
 Press **Ctrl+H** (⌥⌘F) to replace. Only the source of cells can change, so **Replace** does nothing on a match in formatted text or an output. **Replace All** needs all matches to be in the source. Turn off the other filters for that. **Undo** in the list takes back all replacements at once.
 
+## Headings and symbols
+
+**Outline** in Explorer lists the headings of a notebook. Its filter button adds Markdown cells without a heading, cells with code, and the symbols in these cells if an extension provides them. Click an entry to show its cell. Double-click to go there with the keyboard as well.
+
+Point at a heading to run all cells of its section, or to fold the section with the **…** button. Point at a cell with code to run it. While a cell runs, its icon changes. Errors and warnings color the entry of their cell and the headings above it, as [in files](explorer.md#outline).
+
+The [breadcrumbs](breadcrumbs.md) show the headings above the selected cell, and the cell itself if it has code. Their lists have the same entries as **Outline**. While you choose one, the notebook scrolls to it. **Escape** goes back.
+
+**Go to Symbol in Editor** (Ctrl+Shift+O, or ⌘⇧O on macOS) lists all cells and the symbols in code cells. Type to filter them.
+
+**View: Toggle Notebook Sticky Scroll** keeps the headings of a section at the top while you scroll through its cells. Click a heading to go to it, or the arrow in front of it to fold the section. Right-click it to run the section.
+
+The symbols of at most 50 code cells are shown.
+
 ## Languages in cells
 
 Cells have the features of their language, like files. You see problems, colors, inlay hints, code lenses, links and brackets in every cell on the page. In the text of a cell, use the keys and the right-click menu that you know from files: suggestions, parameters, hovers, definitions, references, renaming, quick fixes and formatting. HTML names in two tags can change together.
@@ -157,7 +171,7 @@ Cells have the features of their language, like files. You see problems, colors,
 - References open in a list instead of a view below the line.
 - JavaScript, TypeScript, CSS, HTML and JSON work without an extension. Each cell stands alone for them: a name from another cell is unknown, and **Problems** has only mistakes in the syntax of JavaScript and TypeScript. Extensions for a notebook language can connect the cells.
 
-Commands that move, sort, join or comment lines work in the text of a cell, and so does **Ctrl+D** to select the next occurrence. Cells don't fold, and **Outline** does not show their symbols.
+Commands that move, sort, join or comment lines work in the text of a cell, and so does **Ctrl+D** to select the next occurrence. Cells don't fold.
 
 ## Format cells
 
@@ -200,6 +214,13 @@ A heading starts a section, which goes on to the next heading of the same or a h
 | `notebook.displayOrder` | `[]` | Which form of an output to show if it has several, such as `["text/plain"]` |
 | `notebook.confirmDeleteRunningCell` | `true` | Ask before a running cell is deleted |
 | `notebook.find.filters` | all `true` | Where a search looks at first: `markupSource`, `markupPreview`, `codeSource` and `codeOutput` |
+| `notebook.outline.showMarkdownHeadersOnly` | `true` | Leave out Markdown cells without a heading in **Outline** and in the lists of breadcrumbs |
+| `notebook.outline.showCodeCells` | `false` | Show cells with code there |
+| `notebook.outline.showCodeCellSymbols` | `true` | Show the symbols in these cells too |
+| `notebook.breadcrumbs.showCodeCells` | `true` | Show the selected cell in the breadcrumbs if it has code |
+| `notebook.gotoSymbols.showAllSymbols` | `true` | **Go to Symbol in Editor** offers the symbols in code cells, not only the cells |
+| `notebook.stickyScroll.enabled` | `false` | Keep the headings of a section at the top |
+| `notebook.stickyScroll.mode` | `indented` | Whether these headings are `indented` by their level or `flat` |
 | `notebook.defaultFormatter` | `null` | The ID of the extension that formats whole notebooks, if several can |
 | `notebook.formatOnSave.enabled` | `false` | Format the cells before a notebook is saved |
 | `notebook.formatOnCellExecution` | `false` | Format a cell before it runs |
