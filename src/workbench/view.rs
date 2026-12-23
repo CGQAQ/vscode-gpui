@@ -68,6 +68,7 @@ mod timeline_actions;
 mod timeline_view;
 mod tree_actions;
 mod tree_drag;
+mod tree_row;
 mod unopened_view;
 pub(super) mod viewport;
 mod webview_find;
@@ -767,7 +768,8 @@ impl Workbench {
                                     cx.stop_propagation();
                                     this.send(check.clone());
                                 }))))
-                            .child(div().truncate().child(item.label.clone()))
+                            .children(this.tree_picture(item, cx))
+                            .child(div().truncate().child(tree_row::name(item, cx)))
                             .when_some(item.description.clone(), |s,d| s.child(div().text_color(rgb(colors.dim)).truncate().child(d)))
                             .when_some(item.tooltip.clone(), |s,t| s.tooltip(move |w,cx| Tooltip::new(t.clone()).build(w,cx)))
                             .map(|s| this.tree_row_actions(s, tree, row, cx))

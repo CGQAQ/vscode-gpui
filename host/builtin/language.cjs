@@ -67,10 +67,14 @@ function client(context, options) {
   return function request(doc, method, params, token) {
     const { version, languageId } = doc;
     if (disposed || jobs.length >= 128) return Promise.resolve();
+    // Suggestions still fit after another letter. They need the text from
+    // before it, which their position belongs to.
+    const lasting = method === 'complete' && snapshot(doc, method, params, options);
     return new Promise(resolve => {
       jobs.push({
-        resolve, snapshot: () => snapshot(doc, method, params, options),
-        valid: () => !doc.isClosed && doc.version === version && doc.languageId === languageId && !token?.isCancellationRequested,
+        resolve, snapshot: () => lasting || snapshot(doc, method, params, options),
+        valid: () => !doc.isClosed && (lasting || doc.version === version) && doc.languageId === languageId &&
+          !token?.isCancellationRequested,
       });
       pump();
     });

@@ -179,6 +179,10 @@ impl Workbench {
             return self.close_with_conflicts(false, cx);
         }
         let Some(merge) = self.active_merge() else {
+            // In other editors the built-in extension has these names.
+            if id.starts_with("merge-conflict.") {
+                self.send(json!({"type":"command","id":id,"args":[]}));
+            }
             return;
         };
         match id {

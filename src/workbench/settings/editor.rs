@@ -377,7 +377,10 @@ impl Workbench {
         let value = if draft.reset {
             None
         } else if let Some(list) = &draft.collection {
-            let live = scope.current(&draft.project, &files, dirty)?;
+            let live = Settings {
+                defaults: self.settings.defaults.clone(),
+                ..scope.current(&draft.project, &files, dirty)?
+            };
             list.finish(item, &live, &draft.scope, &draft.language, &draft.project)?
         } else if !item.choices.is_empty() {
             let choice = item.choices.get(draft.index).context("Choose a value.")?;

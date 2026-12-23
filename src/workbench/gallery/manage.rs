@@ -288,6 +288,14 @@ impl Workbench {
                 .menu_with_disabled("Install Specific Version…", busy, action(Step::Versions))
                 .menu_with_disabled("Uninstall", busy, action(Step::Uninstall))
                 .separator();
+        } else if self.is_bundled(id) {
+            let toggle = match self.explicitly_disabled(id) {
+                true => "Enable",
+                false => "Disable",
+            };
+            menu = menu
+                .menu_with_disabled(toggle, busy, action(Step::Toggle))
+                .separator();
         } else if listed && !self.is_loaded(id) {
             menu = menu
                 .menu_with_disabled("Install", busy, action(Step::Install))

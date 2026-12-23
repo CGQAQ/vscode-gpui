@@ -13,6 +13,7 @@ import { createLanguage } from './language.mjs';
 import { createVirtualDocuments } from './virtual-documents.mjs';
 import { createTexts, isUntitled, keyOf, resourceOf } from './texts.mjs';
 import { createDiffDocuments } from './diff-documents.mjs';
+import { createQuietDocuments } from './quiet-documents.mjs';
 import { createDecorations } from './decorations.mjs';
 import { EditPositions } from './text-edits.mjs';
 import { describedChanges, trackedSpans } from './tracked-edits.mjs';
@@ -250,7 +251,12 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   confirm, setFormatters, updateSetting }) {
   const { folders } = workspace;
   const docs = new Map();
-  const diffDocuments = createDiffDocuments({ docs, add: addDocument, update: updateDocument });
+  const quiet = createQuietDocuments({
+    known: path => docs.has(path) || !!diffDocuments.get(path), add: addDocument, update: updateDocument, language: activateLanguage, encodingAt: path => encodingAt(path),
+    announce: delta => ext.ExtHostDocumentsAndEditors.$acceptDocumentsAndEditorsDelta(delta),
+    inWorkspace: path => !!containingFolder(folders, path), log: error => console.error(error),
+  });
+  const diffDocuments = createDiffDocuments({ docs, quiet, add: addDocument, update: updateDocument });
   const snippetContext = (positions, path, ...offsets) => {
     const { languageId, indentation } = texts.get(path) ?? {}, context = positions.snippetContext(path, ...offsets);
     const currentWord = lookup.word(languageId, context.currentLine, context.column)?.word;
@@ -285,7 +291,17 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     extensions, update: updateSetting, confirm, setFormatters, languageStatus: languageStatus.service,
   });
   const workspaceSymbols = createWorkspaceSymbols({ ext, activate, send });
-  const context = { ext, docs: texts, active: () => editorKey(active), activate, providers, send, configuration };
+  // Providers can also be asked about files that no editor shows.
+  const readable = { ...texts, get: key => texts.get(key) ?? quiet.get(key), has: key => !!readable.get(key),
+    at: uri => uri?.scheme && readable.get(keyOf(URI.revive(uri))) };
+  async function readDocument(resource) {
+    const uri = URI.revive(resource);
+    if (uri.scheme !== 'file') return open(uri);
+    const path = filePath(uri);
+    await quiet.open(path);
+    return path;
+  }
+  const context = { ext, docs: readable, active: () => editorKey(active), activate, providers, send, configuration };
   const documentSymbols = createDocumentSymbols(context);
   const selectionRanges = createSelectionRanges(context);
   const documentColors = createDocumentColors({ ...context, configuration });
@@ -478,7 +494,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
       for (const id of editors) {
         if (!positions.has(id)) pendingViewports.delete(fileViews.get(id) ?? diffViews.get(id) ?? virtualEditor(id));
       }
-      layout = { selected, positions, paths, retained, hasVisibleEditors: groups.some(group => group.active >= 0) };
+      layout = { selected, positions, paths, retained };
     } else {
       // Older workbenches drive normal editor visibility via document/blur.
       if (!layout && tabs[index]?.kind !== 'diff' && !active?.startsWith('diff:') && !virtualEditor(selected) && !virtualEditor(active)) {
@@ -616,6 +632,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     // Change listeners can call setDecorations (or edit) before the upstream
     // notification resolves. Their coordinates belong to this new snapshot.
     const snapshot = diffDocuments.take(path);
+    const silent = quiet.take(path);
     docs.set(path, event);
     if (prev) completions.changed(path, () => modelChanges(prev, event, spans));
     if (changedLanguage && path === active) {
@@ -623,9 +640,14 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
       formatting.refresh();
     }
     invalidateQueries();
-    if (!prev && (!snapshot || snapshot.version >= version)) {
+    const same = silent?.version === version && silent.text === text && silent.crlf === event.crlf;
+    if (silent && (same || silent.version < version)) {
+      // What an extension has read is shown now. It stays the same document.
+      await updateDocument(uri, silent, event, spans);
+      await focus(event.active ? change.id : activeEditor);
+    } else if (!prev && (!snapshot || snapshot.version >= version)) {
       const delta = { addedDocuments: [addDocument(event)] };
-      if (snapshot) delta.removedDocuments = [uri];
+      if (snapshot || silent) delta.removedDocuments = [uri];
       await focus(event.active ? change.id : activeEditor, delta);
     } else {
       // Promote a cached comparison in place using the native open result.
@@ -697,6 +719,10 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
 
   async function open(resource, show = false, options) {
     if (!show && !ownKey(resource)) return keyOf(await virtual.open(resource));
+    if (show && options?.selection && !options.background) {
+      await showTextDocument(resource, options);
+      return keyOf(URI.revive(resource));
+    }
     return (await openFile(resource, show, options)).path;
   }
 
@@ -834,6 +860,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
 
   async function save(path = active) {
     if (saves.participant() || diffDocuments.get(path)) return false;
+    if (quiet.get(path)) return true;
     if (virtualEditor(path)) return virtual.save(virtualEditor(path));
     if (isUntitled(path)) return !!docs.has(path) && (await saveAsPrompt({ kind: 'text', path, version: docs.get(path).version })).ok;
     return !!path && !path.startsWith('diff:') && (await request({ type: 'saveRequest', path })).ok;
@@ -851,6 +878,17 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     docs, versions, active, folders, request, send, ext, filePath, editTransaction, encodingAt, participantTimeout,
   });
 
+  // A file without an editor is changed from what is on the disk. That has to
+  // be what the extension has read, so its version isn't needed any more.
+  async function settle(edits) {
+    const paths = edits.filter(e => e.textEdit && e.versionId != null && e.resource?.scheme === 'file').map(e => filePath(e.resource));
+    await quiet.changed([...new Set(paths)]);
+    return edits.map(e => {
+      const doc = e.textEdit && e.versionId != null && e.resource?.scheme === 'file' && quiet.get(filePath(e.resource));
+      return doc?.version === e.versionId ? { ...e, versionId: undefined } : e;
+    });
+  }
+
   async function fromDisk(path) {
     const meta = await stat(path);
     if (!meta.isFile() || meta.size > 16 * 1024 * 1024) throw new Error('Not an editable text file');
@@ -858,7 +896,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   }
 
   const applySequence = editSequences({
-    docs, virtual, diffDocuments, fromDisk, editTransaction, request, participant: () => saves.participant(),
+    docs, virtual, diffDocuments, settle, fromDisk, editTransaction, request, participant: () => saves.participant(),
   });
 
   const refactorPreview = createRefactorPreview({ docs, virtual, folders, fromDisk, request, send });
@@ -892,6 +930,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   // versions and disk snapshots again before changing the first buffer.
   async function makeEdits(edits, versions, guard, { title, reviewed }) {
     if (!edits.length) return true;
+    edits = await settle(edits);
     // A comparison is not an unopened disk file. Reject even unversioned
     // text edits instead of applying stale coordinates to the disk contents.
     if (edits.some(e => e.textEdit && e.resource?.scheme === 'file' && diffDocuments.get(filePath(e.resource)))) return false;
@@ -973,7 +1012,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     language, cancelLookup, invalidateLookup, services, unregister, hierarchies, renameSuggestions, linkedEditing, api, runApi,
     actionProviders, apiQueries, hovers, codeActions, editorFeatures, placeTexts,
   } = createLanguage({
-    ...context, request, execute, open, applyEdits, background, workspaceSymbols, formatting, edit, selections, sameSelections, lookup, fromDisk, snippetFiles, opens, readText: virtual.read,
+    ...context, request, execute, readDocument, applyEdits, background, workspaceSymbols, formatting, edit, selections, sameSelections, lookup, fromDisk, snippetFiles, opens, readText: virtual.read,
   });
   const transfers = createTransferEdits({ folders, ...context, request, applyEdits, selections, sameSelections, endpoints, versionsOfDocuments });
   queries.push(apiQueries, transfers, renameSuggestions, codeActions, editorFeatures);
@@ -988,7 +1027,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     prepareCopy: transfers.prepareCopy, clearCopy: transfers.clearCopy,
     paste: transfers.paste, drop: transfers.drop, automaticPaste: transfers.automaticPaste,
     activeDocument: () => docs.get(active) ?? virtualEditor(active), speechTarget,
-    virtual, show, showTextDocument, text: path => docs.get(path)?.text,
+    virtual, quiet, show, showTextDocument, text: path => docs.get(path)?.text,
     encodingAt,
     openFiles: () => new Map([...docs].filter(([id]) => !isUntitled(id)).map(([path, doc]) => [path, doc.text])),
     editorDocument, visibleEditors: () => visible, diffTab: id => diffViews.get(id), diffDocument: diffDocuments.get,
@@ -1071,11 +1110,12 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
         $tryCreateDocument: options => virtual.createDraft(options),
         async $tryOpenDocument(uri, options) {
           if (uri.scheme !== 'file') return ownKey(uri) ? uri : virtual.open(uri, options);
-          // showTextDocument(uri) first asks for the model without column
-          // information. Preserve the pane selection even when an empty
-          // group has focus and only its neighbours contain visible editors.
           const encoding = openEncoding(options?.encoding);
-          return URI.file(await open(uri, false, { encoding, background: encoding !== undefined || layout?.hasVisibleEditors }));
+          const path = filePath(uri);
+          // The window reads a file in another encoding than its usual one.
+          if (encoding === undefined) await quiet.open(path);
+          else await open(uri, false, { encoding, background: true });
+          return URI.file(path);
         },
         $trySaveDocument: uri => save(keyOf(URI.revive(uri))),
       },

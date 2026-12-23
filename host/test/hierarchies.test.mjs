@@ -34,12 +34,8 @@ test('public hierarchy commands preserve item identity, edges, multiple roots an
 
 test('sessions from distinct providers stay independent, expire and are dropped on disposal', async t => {
   const { h, other } = await setup(t);
+  writeFileSync(other.path, other.text);
   h.command('hierarchy.sessions');
-  const open = await h.next('open');
-  assert.equal(open.path, other.path);
-  assert.equal(open.background, true);
-  h.send({ ...other, active: false });
-  h.result(open);
   assert.deepEqual(await h.message(), ['javascript caller', 'plaintext caller', 0, 1, 0, 0]);
   await h.stop();
 });

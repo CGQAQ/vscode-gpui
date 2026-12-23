@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { launch, project } from './helpers.mjs';
@@ -107,18 +108,15 @@ test('Provider queries and delayed cache release leave an existing native sessio
   await h.stop();
 });
 
-test('an unopened file is requested in the background and preserves the active editor session', async t => {
+test('an unopened file is read without an editor and preserves the active editor session', async t => {
   const { h, doc } = await setup(t);
   h.send({ type: 'complete', path: doc.path, version: 1, position, anchor: position, session: 8 });
   const { items } = await h.next('completions');
   const { id } = items.find(item => item.label === 'beta');
+  writeFileSync(resolve(doc.path, '../background.js'), doc.text);
   h.send({ type: 'command', id: 'test.completionApi', args: [{ name: 'background.js', at: [0, 0] }] });
-  const open = await h.next('open');
-  assert.equal(open.background, true);
-  assert.equal(open.path, resolve(doc.path, '../background.js'));
-  h.send({ ...doc, path: open.path, active: false });
-  h.result(open);
   assert.deepEqual(labels(await h.message()), ['fallback', 'foobar', '🐈']);
+  assert.ok(!h.pendingTypes().includes('open'));
   h.send({ type: 'acceptCompletion', session: 8, id, version: 1, position });
   const edit = await h.next('completionEdit');
   assert.equal(edit.session, 8);

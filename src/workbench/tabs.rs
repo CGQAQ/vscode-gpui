@@ -586,6 +586,9 @@ impl Workbench {
             self.active as i64
         };
         let mut snapshot = json!({"type":"tabs","active":active,"focused":self.groups.focused(),"tabs":tabs,"groups":self.groups.snapshot()});
+        if self.active_merge().is_some() {
+            snapshot["mergeEditor"] = true.into();
+        }
         if self.last_tabs.as_ref() != Some(&snapshot) {
             self.sync_browser_tabs();
             // Reopening a hidden view creates a fresh TextEditor even if

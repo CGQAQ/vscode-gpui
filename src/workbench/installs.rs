@@ -560,17 +560,21 @@ impl Workbench {
         {
             return;
         }
-        let Some(path) = self.installed_package(id).cloned() else {
+        let path = self.installed_package(id).cloned();
+        if path.is_none() && !self.is_bundled(id) {
             return;
-        };
+        }
         let enabled = self.explicitly_disabled(id);
         let action = if enabled { "Enable" } else { "Disable" };
-        let detail = if enabled {
+        let detail = if path.is_none() {
+            "This extension belongs to the editor. The extension host will restart and close its panels and terminals."
+        } else if enabled {
             "This extension and any extensions that require it can run as your user. The extension host will restart and close its panels and terminals."
         } else {
             "The package and settings will stay installed. Extensions that require it will also stop loading. The extension host will restart and close its panels and terminals."
         };
-        let before = document::Stamp::read(&path);
+        let before = path.as_deref().and_then(document::Stamp::read);
+        let bundled = id.to_owned();
         let revision = self.folder_changes.revision;
         let profile = self.gallery.profile.clone();
         let prompt = window.prompt(
@@ -588,7 +592,11 @@ impl Workbench {
                 if app.folder_changes.revision != revision || app.gallery.profile != profile {
                     return;
                 }
-                if let Err(e) = app.set_extension_enabled(&path, before, enabled, w, cx) {
+                let result = match &path {
+                    Some(path) => app.set_extension_enabled(path, before, enabled, w, cx),
+                    None => app.change_enablement(&[], &[&bundled], enabled, w, cx),
+                };
+                if let Err(e) = result {
                     app.message(
                         "error",
                         format!("Could not change extension status. {e:#}"),
@@ -618,6 +626,18 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
+        self.change_enablement(files, &[], enabled, w, cx)
+    }
+
+    /// Turn installed packages and extensions of the editor on or off.
+    pub(super) fn change_enablement(
+        &mut self,
+        files: &[(PathBuf, Option<document::Stamp>)],
+        bundled: &[&str],
+        enabled: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
         if self.disable_extensions
             || self.gallery.installing.is_some()
             || !self.can_restart_host(cx)
@@ -627,8 +647,18 @@ impl Workbench {
         let workspace = self.workspace.project.profile()?;
         let active = self.gallery.profile.clone();
         let _binding = active.lock(&workspace)?;
+        if active.name().is_none() {
+            // Nothing may ever have been installed here.
+            std::fs::create_dir_all(&workspace)?;
+        }
         let (dir, _lock) = active.lock_dir(&workspace)?;
-        let mut ids = vec![];
+        let mut ids = bundled.to_vec();
+        for id in bundled {
+            ensure!(
+                self.is_bundled(id) && self.explicitly_disabled(id) == enabled,
+                "The list of extensions changed. Try again."
+            );
+        }
         for (path, before) in files {
             let id = path
                 .file_stem()

@@ -11,7 +11,7 @@ export function singleTextResource(edits) {
   return uri;
 }
 
-export function editSequences({ docs, virtual, diffDocuments, fromDisk, editTransaction, request, participant }) {
+export function editSequences({ docs, virtual, diffDocuments, settle, fromDisk, editTransaction, request, participant }) {
   return async function applySequence(steps) {
     try {
       const uri = singleTextResource(steps.flatMap(({ edit }) => edit.edits));
@@ -20,6 +20,7 @@ export function editSequences({ docs, virtual, diffDocuments, fromDisk, editTran
       const local = uri.scheme === 'file' || docs.has(key);
       if (local && (uri.query || uri.fragment || diffDocuments.get(key))) return false;
       const doc = local ? docs.get(key) : virtual.get(key);
+      steps = await Promise.all(steps.map(async step => ({ ...step, edit: { ...step.edit, edits: await settle(step.edit.edits) } })));
       if (!local && (!doc?.writable || (!doc.displayed && !doc.draft))) return false;
       if (steps[0].edit.edits.some(e => e.versionId != null && e.versionId !== doc?.version)) return false;
       const disk = doc ? undefined : await fromDisk(key);

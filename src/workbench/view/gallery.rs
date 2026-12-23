@@ -402,40 +402,40 @@ impl Workbench {
                     })),
             );
         }
-        if let Some(package) = package.cloned() {
+        let package = package.cloned();
+        if package.is_some() || self.is_bundled(id) {
             let id = id.to_owned();
             let label = if self.explicitly_disabled(&id) {
                 "Enable"
             } else {
                 "Disable"
             };
-            details = details
-                .child(
-                    div()
-                        .id("toggle-extension")
-                        .flex_shrink_0()
-                        .cursor_pointer()
-                        .text_color(rgb(colors.link))
-                        .hover(|s| s.underline())
-                        .child(label)
-                        .on_click(cx.listener(move |app, _, w, cx| {
-                            cx.stop_propagation();
-                            app.request_enablement(&id, w, cx)
-                        })),
-                )
-                .child(
-                    div()
-                        .id("uninstall")
-                        .flex_shrink_0()
-                        .cursor_pointer()
-                        .text_color(rgb(colors.link))
-                        .hover(|s| s.underline())
-                        .child("Uninstall")
-                        .on_click(cx.listener(move |app, _, w, cx| {
-                            cx.stop_propagation();
-                            app.uninstall_vsix(package.clone(), w, cx)
-                        })),
-                );
+            details = details.child(
+                div()
+                    .id("toggle-extension")
+                    .flex_shrink_0()
+                    .cursor_pointer()
+                    .text_color(rgb(colors.link))
+                    .hover(|s| s.underline())
+                    .child(label)
+                    .on_click(cx.listener(move |app, _, w, cx| {
+                        cx.stop_propagation();
+                        app.request_enablement(&id, w, cx)
+                    })),
+            );
+            details = details.children(package.map(|package| {
+                div()
+                    .id("uninstall")
+                    .flex_shrink_0()
+                    .cursor_pointer()
+                    .text_color(rgb(colors.link))
+                    .hover(|s| s.underline())
+                    .child("Uninstall")
+                    .on_click(cx.listener(move |app, _, w, cx| {
+                        cx.stop_propagation();
+                        app.uninstall_vsix(package.clone(), w, cx)
+                    }))
+            }));
         }
         let logo = match self.tabs.get(self.active) {
             Some(Tab::Extension(page)) if self.previewing(id, true) => {

@@ -228,10 +228,16 @@ impl Inherited {
         if matches!(scope, Scope::Folder(_)) {
             scopes.push(scope.clone());
         }
-        let layers: Vec<_> = scopes
+        let files = scopes
             .iter()
-            .map(|s| s.layer(settings).filter(|_| s.supports(item, "")))
+            .map(|s| s.layer(settings).filter(|_| s.supports(item, "")));
+        let layers: Vec<_> = std::iter::once(Some(&settings.defaults))
+            .chain(files)
             .collect();
+        let named = |index: usize| match index {
+            0 => "Default".to_string(),
+            _ => scopes[index - 1].label(project),
+        };
         let mut entries = Vec::new();
         // Search overlays its own rules on top of all files.exclude rules,
         // including settings in the scope being edited.
@@ -241,11 +247,7 @@ impl Inherited {
             entries.push((0, &file_defaults, "Default · files.exclude".to_string()));
             for (index, layer) in layers.iter().enumerate() {
                 if let Some(value) = layer.and_then(|v| v.get("files.exclude")) {
-                    entries.push((
-                        0,
-                        value,
-                        format!("{} · files.exclude", scopes[index].label(project)),
-                    ));
+                    entries.push((0, value, format!("{} · files.exclude", named(index))));
                 }
             }
         }
@@ -258,8 +260,8 @@ impl Inherited {
             language::tag(language)
         };
         language::visit(&layers, &item.key, language, |rank, index, tag, value| {
-            if scopes[index] != *scope || tag != target {
-                let mut source = scopes[index].label(project);
+            if index == 0 || scopes[index - 1] != *scope || tag != target {
+                let mut source = named(index);
                 if !tag.is_empty() {
                     source.push(' ');
                     source.push_str(tag);

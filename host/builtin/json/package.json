@@ -16,6 +16,10 @@
         "filenamePatterns": ["tsconfig.*.json", "jsconfig.*.json", "**/.vscode/*.json", "**/.code-gpui/snippets/*.json"]
       }
     ],
+    "configurationDefaults": {
+      "[json]": { "editor.quickSuggestions": { "strings": true }, "editor.suggest.insertMode": "replace" },
+      "[jsonc]": { "editor.quickSuggestions": { "strings": true }, "editor.suggest.insertMode": "replace" }
+    },
     "configuration": {
       "scope": "resource",
       "properties": {

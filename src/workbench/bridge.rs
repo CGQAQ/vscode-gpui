@@ -99,7 +99,8 @@ impl Workbench {
                     "CODE_GPUI_TYPESCRIPT_PROJECTS_PROBE",
                 ),
             json: enabled("codeGPUI.json.enabled", "CODE_GPUI_JSON_PROBE")
-                || enabled("codeGPUI.json.enabled", "CODE_GPUI_TEXTS_PROBE"),
+                || enabled("codeGPUI.json.enabled", "CODE_GPUI_TEXTS_PROBE")
+                || enabled("codeGPUI.json.enabled", "CODE_GPUI_EXTENSION_EDITING_PROBE"),
             css: enabled("codeGPUI.css.enabled", "CODE_GPUI_CSS_PROBE")
                 || enabled("codeGPUI.css.enabled", "CODE_GPUI_EMMET_PROBE")
                 || enabled("codeGPUI.css.enabled", "CODE_GPUI_EXTENSION_FILTERS_PROBE"),
@@ -119,6 +120,7 @@ impl Workbench {
                 || enabled("codeGPUI.html.enabled", "CODE_GPUI_LINKED_EDITING_PROBE")
                 || enabled("codeGPUI.html.enabled", "CODE_GPUI_TEXTS_PROBE"),
             notebooks: enabled("codeGPUI.notebooks.enabled", "CODE_GPUI_JUPYTER_PROBE"),
+            bundled: self.bundled_extensions(),
         }
     }
 
@@ -842,6 +844,7 @@ impl Workbench {
                 builtins,
                 builtin_commands,
                 preferences,
+                setting_defaults,
                 inactive,
                 languages,
                 locale,
@@ -877,6 +880,10 @@ impl Workbench {
                 self.extensions = extensions;
                 self.builtin_commands = builtin_commands;
                 self.set_contributed_preferences(preferences,cx);
+                if self.settings.defaults != setting_defaults {
+                    self.settings.defaults = setting_defaults;
+                    self.apply_settings(cx);
+                }
                 if matches!(self.picker, Some(Picker::Commands)) {
                     self.filter(cx)
                 }

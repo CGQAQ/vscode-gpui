@@ -666,8 +666,6 @@ impl Workbench {
                     "definition",
                     "references",
                     "gotoSymbol",
-                    "editor.showCallHierarchy",
-                    "editor.showTypeHierarchy",
                     "editor.action.linkedEditing",
                     "renameSymbol",
                     "codeAction",
@@ -706,6 +704,14 @@ impl Workbench {
                             .menu(
                                 "Peek References",
                                 Box::new(Cmd("editor.action.referenceSearch.trigger")),
+                            )
+                            .menu(
+                                "Peek Call Hierarchy",
+                                Box::new(Cmd("editor.showCallHierarchy")),
+                            )
+                            .menu(
+                                "Peek Type Hierarchy",
+                                Box::new(Cmd("editor.showTypeHierarchy")),
                             ),
                     )
                     .separator();

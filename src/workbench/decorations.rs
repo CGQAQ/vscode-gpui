@@ -1,16 +1,22 @@
 //! Extension decorations use separate GPUI collections from breakpoints and diagnostics.
 use super::{Document, EditorState, Pos, Tab, Workbench, document, theme};
 use gpui::{
-    App, Context, Entity, FontStyle, FontWeight, HighlightStyle, Hsla, StrikethroughStyle,
-    UnderlineStyle, WeakEntity, px, rgba,
+    App, Context, Entity, EntityId, FontStyle, FontWeight, HighlightStyle, Hsla,
+    StrikethroughStyle, UnderlineStyle, WeakEntity, px, rgba,
 };
 use gpui_kit::component::input::{
     GutterDecoration, GutterDecorationCollection, LineDecoration, LineDecorationCollection,
     LineDecorationProvider, OverviewRulerDecoration, OverviewRulerDecorationCollection, Rope,
     RopeExt, TextDecoration, TextDecorationCollection,
 };
+use lsp_types::{InlayHint, InlayHintLabel, Position};
 use serde::Deserialize;
-use std::{collections::BTreeMap, ops::Range, path::PathBuf, rc::Rc};
+use std::{
+    collections::{BTreeMap, HashMap},
+    ops::Range,
+    path::PathBuf,
+    rc::Rc,
+};
 
 #[derive(Debug, Deserialize)]
 #[serde(
@@ -31,6 +37,9 @@ pub(crate) enum Update {
         path: PathBuf,
         version: u64,
         ranges: Vec<[usize; 4]>,
+        /// What some of the ranges say themselves.
+        #[serde(default)]
+        notes: Vec<(usize, OwnNotes)>,
     },
     Dispose {
         key: String,
@@ -53,6 +62,50 @@ pub(crate) struct Style {
     strike: bool,
     italic: bool,
     bold: bool,
+    #[serde(flatten)]
+    notes: Notes,
+}
+
+/// Text that is shown beside a range and does not belong to the file.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub(crate) struct Notes {
+    before: Option<String>,
+    after: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub(crate) struct OwnNotes {
+    dark: Notes,
+    light: Notes,
+}
+
+fn is_light(cx: &App) -> bool {
+    let kind = &cx.global::<theme::Active>().kind;
+    matches!(kind.as_str(), "light" | "hcLight")
+}
+
+/// The colors of conflicts follow the ones of their first lines.
+fn conflict_color(name: &str, theme: Option<&theme::ColorTheme>) -> Option<Hsla> {
+    let key = (name.strip_prefix("merge."))
+        .or_else(|| name.strip_prefix("editorOverviewRuler."))
+        .filter(|key| key.contains("Content") || key.ends_with("HeaderBackground"))?;
+    let (side, usual) = [
+        ("current", "#40c8ae80"),
+        ("incoming", "#40a6ff80"),
+        ("common", "#60606066"),
+    ]
+    .into_iter()
+    .find(|(side, _)| key.starts_with(side))?;
+    let header = theme
+        .and_then(|t| t.colors.get(&format!("merge.{side}HeaderBackground")))
+        .map_or(usual, String::as_str);
+    let header = Hsla::from(rgba(theme::rgba(header)?));
+    Some(if key.ends_with("ContentBackground") {
+        header.opacity(0.4)
+    } else {
+        header
+    })
 }
 
 pub(super) fn color(value: &str, theme: Option<&theme::ColorTheme>) -> Option<Hsla> {
@@ -68,9 +121,15 @@ pub(super) fn color(value: &str, theme: Option<&theme::ColorTheme>) -> Option<Hs
         "editorWarning.foreground" => "#cca700",
         "editorError.foreground" => "#f14c4c",
         "editor.selectionBackground" | "editor.rangeHighlightBackground" => "#3794ff40",
+        "editor.findMatchHighlightBackground" | "editor.symbolHighlightBackground" => "#ea5c0055",
+        "editor.selectionHighlightBackground" | "editor.hoverHighlightBackground" => "#add6ff26",
+        "editor.wordHighlightBackground" | "editor.wordHighlightTextBackground" => "#57575760",
+        "editor.wordHighlightStrongBackground" => "#0e639c60",
         _ => value,
     };
-    let hex = value.strip_prefix('#')?;
+    let Some(hex) = value.strip_prefix('#') else {
+        return conflict_color(value, theme);
+    };
     let n = u32::from_str_radix(hex, 16).ok()?;
     match hex.len() {
         6 => Some(rgba((n << 8) | 255).into()),
@@ -152,12 +211,21 @@ struct Kind {
     light: Style,
 }
 
+impl Kind {
+    fn speaks(&self) -> bool {
+        [&self.dark, &self.light]
+            .iter()
+            .any(|style| style.notes != Notes::default())
+    }
+}
+
 #[derive(Default)]
 struct Layer {
     text: Option<TextDecorationCollection>,
     gutter: Option<GutterDecorationCollection>,
     ruler: Option<OverviewRulerDecorationCollection>,
     lines: Option<(LineDecorationCollection, Hsla)>,
+    notes: Rc<[(usize, OwnNotes)]>,
 }
 
 impl Layer {
@@ -222,6 +290,32 @@ impl Decorations {
             .and_then(|owner| owner.layers.get(key))
             .map(|layer| layer.ranges(cx))
             .unwrap_or_default()
+    }
+
+    /// The texts beside the ranges of an editor, with their places.
+    pub(super) fn notes(&self, editor: EntityId, cx: &App) -> Vec<(usize, String)> {
+        let owner = (self.editors.iter()).find(|(handle, _)| handle.entity_id() == editor);
+        let light = is_light(cx);
+        let mut places = vec![];
+        for (key, layer) in owner.into_iter().flat_map(|(_, owner)| &owner.layers) {
+            let kind = &self.kinds[key];
+            let usual = if light { &kind.light } else { &kind.dark };
+            if layer.notes.is_empty() && usual.notes == Notes::default() {
+                continue;
+            }
+            let own: HashMap<_, _> = layer.notes.iter().map(|(at, own)| (*at, own)).collect();
+            for (index, range) in layer.ranges(cx).into_iter().enumerate() {
+                let own = own
+                    .get(&index)
+                    .map(|own| if light { &own.light } else { &own.dark });
+                let text = |note: fn(&Notes) -> Option<&String>| {
+                    own.and_then(note).or_else(|| note(&usual.notes)).cloned()
+                };
+                places.extend(text(|n| n.before.as_ref()).map(|text| (range.start, text)));
+                places.extend(text(|n| n.after.as_ref()).map(|text| (range.end, text)));
+            }
+        }
+        places
     }
 
     pub(super) fn edited(&self, doc: &Document, cx: &mut App) {
@@ -297,7 +391,7 @@ impl Decorations {
             let marks = owner
                 .layers
                 .iter()
-                .map(|(key, layer)| (key.clone(), layer.ranges(cx)))
+                .map(|(key, layer)| (key.clone(), layer.ranges(cx), layer.notes.clone()))
                 .collect::<Vec<_>>();
             owner.reset(cx);
             Some((
@@ -313,9 +407,12 @@ impl Decorations {
             let owner = self.editors.entry(editor.downgrade()).or_default();
             owner.tab_id = tab_id;
             owner.path = path;
-            for (key, ranges) in marks {
+            for (key, ranges, notes) in marks {
                 let kind = &self.kinds[&key];
-                owner.paint(editor, key, kind, ranges, themes, cx);
+                owner.paint(editor, key.clone(), kind, ranges, themes, cx);
+                if let Some(layer) = owner.layers.get_mut(&key) {
+                    layer.notes = notes;
+                }
             }
         }
     }
@@ -367,13 +464,17 @@ impl EditorLayers {
         themes: &[theme::ColorTheme],
         cx: &mut App,
     ) {
+        // The same ranges at other places keep what they say.
+        let notes = (self.layers.get(&key))
+            .filter(|layer| !layer.notes.is_empty() && layer.ranges(cx).len() == ranges.len())
+            .map(|layer| layer.notes.clone());
         self.remove(&key, cx);
         if ranges.is_empty() {
             return;
         }
         let active = cx.global::<theme::Active>();
         let current = themes.iter().find(|t| t.id == active.id);
-        let style = if matches!(active.kind.as_str(), "light" | "hcLight") {
+        let style = if is_light(cx) {
             &kind.light
         } else {
             &kind.dark
@@ -398,7 +499,10 @@ impl EditorLayers {
             }),
             ..Default::default()
         };
-        let mut layer = Layer::default();
+        let mut layer = Layer {
+            notes: notes.unwrap_or_default(),
+            ..Layer::default()
+        };
         if highlight != HighlightStyle::default() {
             let marks = ranges
                 .iter()
@@ -452,6 +556,34 @@ impl EditorLayers {
 }
 
 impl Workbench {
+    /// Texts beside ranges take room in the line like the hints of a language.
+    pub(super) fn decoration_hints(
+        &self,
+        editor: EntityId,
+        text: &Rope,
+        cx: &App,
+    ) -> Vec<InlayHint> {
+        let notes = self.decorations.notes(editor, cx).into_iter();
+        notes
+            .filter(|(at, _)| *at <= text.len())
+            .map(|(at, label)| {
+                let point = text.offset_to_point(at);
+                let row = text.slice_line(point.row);
+                let column = row.byte_to_char_idx(point.column.min(row.len()));
+                InlayHint {
+                    position: Position::new(point.row as u32, column as u32),
+                    label: InlayHintLabel::String(label),
+                    tooltip: None,
+                    padding_left: None,
+                    padding_right: None,
+                    kind: None,
+                    text_edits: None,
+                    data: None,
+                }
+            })
+            .collect()
+    }
+
     pub(super) fn refresh_decorations(&mut self, cx: &mut Context<Self>) {
         for (handle, owner) in &mut self.decorations.editors {
             let Some(editor) = handle.upgrade() else {
@@ -511,6 +643,7 @@ impl Workbench {
                 path,
                 version,
                 ranges,
+                notes,
             } => {
                 // Clearing has no coordinates. A late clear after typing must still
                 // remove this editor's old layer, even if the version has advanced.
@@ -521,6 +654,10 @@ impl Workbench {
                         .filter(|e| e.matches(&path, tab_id.as_deref()))
                     {
                         owner.remove(&key, cx);
+                    }
+                    let speaks = (decorations.kinds.get(&key)).is_some_and(Kind::speaks);
+                    if speaks && let Some(ix) = self.index(&path) {
+                        self.refresh_hints(ix, cx);
                     }
                     return;
                 }
@@ -547,9 +684,16 @@ impl Workbench {
                     return;
                 };
                 let text = editor.read(cx).text();
-                let marks = ranges
-                    .into_iter()
-                    .filter_map(|r| bytes(r, text, kind.whole))
+                let mut kept = vec![];
+                let marks: Vec<_> = (ranges.into_iter().enumerate())
+                    .filter_map(|(index, r)| Some((index, bytes(r, text, kind.whole)?)))
+                    .map(|(index, range)| {
+                        kept.push(index);
+                        range
+                    })
+                    .collect();
+                let notes: Vec<_> = (notes.into_iter())
+                    .filter_map(|(at, own)| Some((kept.binary_search(&at).ok()?, own)))
                     .collect();
                 let owner = decorations.editors.entry(editor.downgrade()).or_default();
                 let view = tab.tab_id();
@@ -558,8 +702,22 @@ impl Workbench {
                     owner.path = path;
                     owner.tab_id = view;
                 }
-                owner.paint(editor, key, kind, marks, &self.themes, cx);
+                let had = owner.layers.get(&key).is_some_and(|l| !l.notes.is_empty());
+                let has = !notes.is_empty();
+                owner.paint(editor, key.clone(), kind, marks, &self.themes, cx);
+                if let Some(layer) = owner.layers.get_mut(&key) {
+                    layer.notes = notes.into();
+                }
+                if had || has || kind.speaks() {
+                    editor.clone().update(cx, |state, cx| state.refresh(cx));
+                }
             }
+        }
+    }
+
+    fn refresh_hints(&self, ix: usize, cx: &mut Context<Self>) {
+        if let Some(doc) = self.tabs[ix].doc() {
+            doc.editor.update(cx, |state, cx| state.refresh(cx));
         }
     }
 }
@@ -608,5 +766,49 @@ mod tests {
         theme.colors.insert(token.clone(), "#aa1122".into());
         assert_eq!(color(&token, Some(&theme)), Some(rgba(0xaa1122ff).into()));
         assert_eq!(color("url(https://invalid.example/image)", None), None);
+    }
+
+    #[test]
+    fn conflicts_have_the_colors_of_their_first_lines() {
+        let header = color("merge.currentHeaderBackground", None).unwrap();
+        assert_eq!(header, rgba(0x40c8ae80).into());
+        let content = color("merge.currentContentBackground", None).unwrap();
+        assert_eq!(content, header.opacity(0.4));
+        let mark = "editorOverviewRuler.incomingContentForeground";
+        assert_eq!(color(mark, None), Some(rgba(0x40a6ff80).into()));
+
+        let mut theme = theme::builtins().remove(0);
+        let own = ("merge.currentHeaderBackground", "#11223344");
+        theme.colors.insert(own.0.into(), own.1.into());
+        let content = color("merge.currentContentBackground", Some(&theme));
+        let expected = Hsla::from(rgba(0x11223344)).opacity(0.4);
+        assert_eq!(content, Some(expected));
+        assert_eq!(color("merge.border", None), None);
+    }
+
+    #[test]
+    fn text_beside_ranges_is_known_for_kinds_and_single_ranges() {
+        let kind: Update = serde_json::from_value(json!({
+            "kind": "register", "key": "a", "whole": true,
+            "light": {}, "dark": { "after": " (Current Change)" }
+        }))
+        .unwrap();
+        let Update::Register { dark, light, .. } = kind else {
+            panic!("unexpected registration")
+        };
+        assert_eq!(dark.notes.after.as_deref(), Some(" (Current Change)"));
+        assert_eq!(light.notes, Notes::default());
+
+        let set: Update = serde_json::from_value(json!({
+            "kind": "set", "key": "a", "path": "a.rs", "version": 1, "editor": null,
+            "ranges": [[0, 0, 0, 1], [1, 0, 1, 1]],
+            "notes": [[1, { "dark": { "before": "x" }, "light": {} }]]
+        }))
+        .unwrap();
+        let Update::Set { notes, .. } = set else {
+            panic!("unexpected update")
+        };
+        assert_eq!(notes[0].0, 1);
+        assert_eq!(notes[0].1.dark.before.as_deref(), Some("x"));
     }
 }

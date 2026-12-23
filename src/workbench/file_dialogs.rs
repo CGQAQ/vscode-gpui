@@ -300,7 +300,7 @@ mod tests {
         let with = |user: Value, workspace: Value| settings::Settings {
             user,
             workspace,
-            folders: vec![],
+            ..Default::default()
         };
         let setting = |path: &Path| json!({ "files.dialog.defaultPath": path });
         let own = setting(folder.path());

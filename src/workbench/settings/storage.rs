@@ -258,13 +258,13 @@ impl Scope {
         if matches!(self, Self::Folder(_)) {
             scopes.push(self.clone());
         }
-        let layers = scopes
-            .iter()
-            .map(|scope| {
-                scope
-                    .layer(settings)
-                    .filter(|_| scope.supports(preference, ""))
-            })
+        let files = scopes.iter().map(|scope| {
+            scope
+                .layer(settings)
+                .filter(|_| scope.supports(preference, ""))
+        });
+        let layers = std::iter::once(Some(&settings.defaults))
+            .chain(files)
             .collect::<Vec<_>>();
         let language = if self.supports(preference, language) {
             language
@@ -272,7 +272,10 @@ impl Scope {
             ""
         };
         if let Some((i, tag, value)) = language::resolve(&layers, &preference.key, language) {
-            let mut label = scopes[i].label(project);
+            let mut label = match i {
+                0 => "Default".into(),
+                _ => scopes[i - 1].label(project),
+            };
             if !tag.is_empty() {
                 label.push(' ');
                 label.push_str(tag);
@@ -592,6 +595,7 @@ mod tests {
             user: json!({"demo.width":2,"[rust]":{"demo.width":5}}),
             workspace: json!({"demo.width":3}),
             folders: vec![(root.clone(), json!({"demo.width":7}))],
+            ..Default::default()
         };
         let mut schema = host::Preference {
             key: "demo.width".into(),
@@ -620,6 +624,19 @@ mod tests {
         schema.scope = "machine".into();
         assert!(!Scope::Workspace.supports(&schema, ""));
         assert_eq!(resolved(&settings, "", &schema).0, json!(2));
+
+        // An extension may give a language another default.
+        settings = Settings {
+            defaults: json!({"[rust]":{"demo.width":8}}),
+            ..Default::default()
+        };
+        schema.scope = "language-overridable".into();
+        assert_eq!(
+            resolved(&settings, "go", &schema),
+            (json!(1), "Default".into())
+        );
+        let changed = (json!(8), "Default [rust]".into());
+        assert_eq!(resolved(&settings, "rust", &schema), changed);
         Ok(())
     }
 }

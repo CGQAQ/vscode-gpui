@@ -15,7 +15,7 @@ These filters list what is on your computer. They send nothing.
 | `@installed` | Packages of this workspace or profile. Words after it also search the descriptions |
 | `@enabled` | Extensions that are loaded, including those you opened for this session |
 | `@disabled` | Extensions that you disabled, or that need a disabled one |
-| `@builtin` | Extensions that are part of the editor |
+| `@builtin` | Extensions that are [part of the editor](built-in-extensions.md) |
 | `@outdated` | Extensions with a newer version, after a check for updates |
 | `@recentlyUpdated` | Packages that replaced another version within the last week |
 | `@updates` | The two lists above |

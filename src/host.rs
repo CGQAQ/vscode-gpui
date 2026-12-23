@@ -811,12 +811,31 @@ pub struct TreeRow {
     pub resource: bool,
     pub handle: String,
     pub label: String,
+    /// Parts of the label that stand out, in UTF-16 units.
+    #[serde(default)]
+    pub highlights: Vec<[usize; 2]>,
+    pub icon: Option<TreeIcon>,
     pub description: Option<String>,
     pub tooltip: Option<String>,
     pub depth: u32,
     pub branch: bool,
     pub expanded: bool,
     pub checked: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TreeIcon {
+    Glyph {
+        id: String,
+        icon: char,
+        color: Option<String>,
+    },
+    /// The file icon theme knows how these look.
+    File(PathBuf),
+    Folder(PathBuf),
+    /// For light and dark themes.
+    Picture([PathBuf; 2]),
 }
 
 #[derive(Debug, Deserialize)]
@@ -1476,6 +1495,9 @@ pub enum Event {
         builtin_commands: Vec<Contribution>,
         #[serde(default)]
         preferences: Vec<Preference>,
+        /// Settings with another default, also in blocks for languages.
+        #[serde(default)]
+        setting_defaults: Value,
         inactive: Vec<Extension>,
         languages: Vec<String>,
         #[serde(default)]
@@ -2204,6 +2226,8 @@ pub struct BuiltinLanguages {
     pub markdown: bool,
     pub emmet: bool,
     pub notebooks: bool,
+    /// Names of the small extensions, or a star for all of them.
+    pub bundled: &'static str,
 }
 
 pub struct Host {
@@ -2333,6 +2357,7 @@ impl Host {
             "CODE_GPUI_BUILTIN_NOTEBOOKS",
             if builtins.notebooks { "1" } else { "0" },
         );
+        command.env("CODE_GPUI_BUILTIN_EXTENSIONS", builtins.bundled);
         let root = &workspace.root;
         command
             .env_remove("CODE_GPUI_WORKSPACE_FOLDERS")

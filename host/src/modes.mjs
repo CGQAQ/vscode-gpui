@@ -1,3 +1,5 @@
+import { extname } from 'node:path';
+import languages from './file-languages.json' with { type: 'json' };
 import { URI } from 'vs/base/common/uri.js';
 import {
   getLanguageIds, registerConfiguredLanguageAssociation, registerPlatformLanguageAssociation,
@@ -33,4 +35,10 @@ export function registerModes(extensions, configuration, languages, report) {
 export function detectMode(path, text) {
   const [id] = getLanguageIds(URI.file(path), text.slice(0, 1024).split(/\r?\n/, 1)[0]);
   if (id && id !== 'unknown') return id;
+}
+
+/** The language of a file that no editor has opened. */
+export function languageOf(path, text) {
+  const extension = extname(path).slice(1).toLowerCase();
+  return detectMode(path, text) ?? (Object.hasOwn(languages, extension) ? languages[extension] : 'plaintext');
 }

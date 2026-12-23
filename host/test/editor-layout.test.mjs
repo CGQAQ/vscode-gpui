@@ -355,19 +355,15 @@ test('opening a background model preserves empty group focus until the extension
   const document = { type: 'document', languageId: 'javascript', active: false, version: 1, dirty: false };
   h.send(snapshot);
   h.send({ ...document, path: left.path, text: 'left' });
-  // test.open calls openTextDocument(test.js), then showTextDocument(document).
+  // test.open calls openTextDocument(test.js), which only reads the file, then showTextDocument(document).
   h.command('test.open');
-  const preload = await h.next('open');
-  assert.equal(preload.path, p.path);
-  assert.equal(preload.background, true);
-  h.send({ ...document, path: p.path, text: 'source' });
-  h.result(preload);
   const show = await h.next('open');
   assert.equal(show.path, p.path);
   assert.equal(show.background, undefined);
   h.command('test.layoutFocus');
   assert.deepEqual(await h.message(), { focused: 2, editor: null, groups: [['left.js'], []] });
   h.send({ ...snapshot, active: 1, tabs: [left, right], groups: [visible, { id: 2, indices: [1], active: 1 }] });
+  h.send({ ...document, path: p.path, text: 'source' });
   h.result(show);
   assert.equal(await h.message(), 'source');
   h.command('test.layoutFocus');

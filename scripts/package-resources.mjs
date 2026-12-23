@@ -1,11 +1,11 @@
 // The extension loader, built-in workers and Emmet resolve files relative to
 // Resources/host. Ship only these files, never the checkout's cache or tests.
-import { constants, copyFileSync, lstatSync, mkdirSync, readFileSync } from 'node:fs';
+import { constants, copyFileSync, lstatSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { version as codeOSS } from '../host/code-oss.mjs';
 
 export const hostFiles = [
-  'package.json', 'package-lock.json', 'dist/host.mjs',
+  'package.json', 'package-lock.json', 'dist/host.mjs', 'dist/product.json',
   ...['emmet', 'typescript', 'markdown'].flatMap(name =>
     ['extension.cjs', 'package.json', 'package.nls.json'].map(file => 'dist/' + name + '/' + file)),
   ...['index.js', 'pre.js', 'markdown.css', 'highlight.css', 'preview-dark.svg', 'preview-light.svg'].map(file =>
@@ -21,8 +21,11 @@ export const hostFiles = [
   ...['json', 'css', 'html', 'markdown'].map(name => 'builtin/' + name + '/service.mjs'),
   'builtin/css/settings.cjs', 'builtin/css/worker.mjs',
   'builtin/html/embedded.mjs', 'builtin/html/javascript.mjs', 'builtin/html/regions.mjs',
-  'builtin/git/provider.cjs',
+  'builtin/git/provider.cjs', 'builtin/json/contributed.cjs',
 ];
+
+// The build fills these with extensions and schemas of VS Code.
+export const hostFolders = ['dist/extensions', 'dist/schemas'];
 
 export const licenses = {
   'host/CODE-OSS-LICENSE.txt': 'CODE-OSS-LICENSE.txt',
@@ -36,6 +39,16 @@ export function copyAsset(source, destination) {
   if (!info.isFile() || !info.size) throw new Error('Expected a regular nonempty file at ' + source);
   mkdirSync(dirname(destination), { recursive: true });
   copyFileSync(source, destination, constants.COPYFILE_EXCL);
+}
+
+function copyFolder(source, destination) {
+  const entries = readdirSync(source, { withFileTypes: true });
+  if (!entries.length) throw new Error('Expected files in ' + source);
+  for (const { name } of entries) {
+    const from = join(source, name), to = join(destination, name);
+    if (lstatSync(from).isDirectory()) copyFolder(from, to);
+    else copyAsset(from, to);
+  }
 }
 
 export function checkHost(host) {
@@ -54,6 +67,7 @@ export function checkHost(host) {
 export function stageResources(repo, resources, nodeLicense) {
   const host = join(resources, 'host');
   for (const file of hostFiles) copyAsset(join(repo, 'host', file), join(host, file));
+  for (const folder of hostFolders) copyFolder(join(repo, 'host', folder), join(host, folder));
   const notices = join(resources, 'Notices');
   for (const [source, license] of Object.entries(licenses)) {
     copyAsset(join(repo, source), join(notices, license));

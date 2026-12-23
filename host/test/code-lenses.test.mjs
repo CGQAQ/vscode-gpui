@@ -126,13 +126,11 @@ test('language-specific CodeLens settings leave background extension queries ena
   });
   assert.deepEqual(await lenses(1), []);
   const other = { ...doc, path: resolve(doc.path, '..', 'other', 'lenses.js'), active: false };
+  mkdirSync(resolve(other.path, '..'));
+  writeFileSync(other.path, sample);
   api(1, other.path);
-  const open = await h.next('open');
-  assert.equal(open.path, other.path);
-  assert.equal(open.background, true);
-  h.send(other);
-  h.result(open);
   assert.deepEqual(await h.message(), [eager, resolved]);
+  assert.ok(!h.pendingTypes().includes('open'));
   await h.stop();
 });
 

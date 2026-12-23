@@ -239,6 +239,7 @@ impl Workbench {
             {
                 self.start_host(w, cx);
             }
+            self.start_host_soon(w, cx);
         } else {
             self.git_task = None;
             self.git_diff = None;

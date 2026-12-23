@@ -413,6 +413,19 @@ pub(crate) fn run(cx: &mut App) {
         let launch = signals_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_CONFLICT_ACTIONS_PROBE").is_some() {
+        answers::install(cx);
+        let launch = conflict_actions_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
+    if std::env::var_os("CODE_GPUI_EXTENSION_EDITING_PROBE").is_some() {
+        let launch = extension_editing_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
+    if std::env::var_os("CODE_GPUI_REFERENCES_VIEW_PROBE").is_some() {
+        let launch = references_view_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_TAB_FOCUS_PROBE").is_some() {
         let launch = tab_focus_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1579,6 +1592,8 @@ mod comparisons_probe;
 mod composing_probe;
 #[path = "smoke/task_config.rs"]
 mod configure_task_probe;
+#[path = "smoke/conflict_actions.rs"]
+mod conflict_actions_probe;
 #[path = "smoke/control_letters.rs"]
 mod control_letters_probe;
 #[path = "smoke/copying.rs"]
@@ -1623,6 +1638,8 @@ mod explorer_views;
 mod extension_checks_probe;
 #[path = "smoke/extension_commands.rs"]
 mod extension_commands_probe;
+#[path = "smoke/extension_editing.rs"]
+mod extension_editing_probe;
 #[path = "smoke/extension_filters.rs"]
 mod extension_filters_probe;
 #[path = "smoke/extension_profiles.rs"]
@@ -1713,6 +1730,8 @@ mod quick_access_probe;
 mod quick_diff_probe;
 #[path = "smoke/refactor_preview.rs"]
 mod refactor_preview;
+#[path = "smoke/references_view.rs"]
+mod references_view_probe;
 #[path = "smoke/replacement.rs"]
 mod replacement_probe;
 #[path = "smoke/repositories.rs"]
@@ -2410,6 +2429,18 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_SIGNALS_PROBE").is_some() {
         signals_probe::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_CONFLICT_ACTIONS_PROBE").is_some() {
+        conflict_actions_probe::exercise(&root, &view, cx, draw, key, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_EXTENSION_EDITING_PROBE").is_some() {
+        extension_editing_probe::exercise(&root, &view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_REFERENCES_VIEW_PROBE").is_some() {
+        references_view_probe::exercise(&view, cx, draw, key, click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_TAB_FOCUS_PROBE").is_some() {

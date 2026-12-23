@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { launch, project } from './helpers.mjs';
@@ -13,15 +14,8 @@ async function setup(t) {
     h.send({ type: 'command', id: 'test.providers', args: [options] });
     return h.message();
   }
-  async function background() {
-    const request = await h.next('open');
-    assert.equal(request.path, join(p.root, 'other.js'));
-    assert.equal(request.background, true);
-    h.send({ ...doc, path: request.path, text: 'var value = 1;\r\n', active: false });
-    h.result(request);
-    return request.path;
-  }
-  return { h, doc, run, background };
+  writeFileSync(join(p.root, 'other.js'), 'var value = 1;\r\n');
+  return { h, doc, run };
 }
 
 test('Code action queries preserve selections, kind hierarchy, diagnostics, resolve budget and private command arguments', async t => {
@@ -75,12 +69,10 @@ test('Exclusive providers delegate through recursive API commands and locations 
 });
 
 test('Structural diff receives typed changes from provider-backed and background files', async t => {
-  const { h, run, background } = await setup(t);
+  const { h, run } = await setup(t);
   const expected = ['file', true, 3, 12, '2', false, true];
   assert.deepEqual(await run({ mode: 'diff' }), expected);
-  h.send({ type: 'command', id: 'test.providers', args: [{ mode: 'diff', other: true }] });
-  await background();
-  assert.deepEqual(await h.message(), expected);
+  assert.deepEqual(await run({ mode: 'diff', other: true }), expected);
   await h.stop();
 });
 

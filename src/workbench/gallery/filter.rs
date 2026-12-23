@@ -21,7 +21,9 @@ impl Workbench {
             Filter::RecentlyUpdated => self.recently_updated(id),
             Filter::Updates => self.newer_version(id).is_some() || self.recently_updated(id),
             Filter::Disabled => self.disabled_reason(id).is_some(),
-            Filter::Enabled => self.is_loaded(id) || self.is_builtin(id),
+            Filter::Enabled => {
+                self.is_loaded(id) || self.is_builtin(id) && !self.explicitly_disabled(id)
+            }
             // Nothing of an extension runs in Restricted Mode.
             Filter::Unsupported | Filter::Builtin => true,
         }
@@ -37,17 +39,20 @@ impl Workbench {
             // Only an order was typed.
             filters = &[Filter::Installed];
         }
-        let builtin = filters.contains(&Filter::Builtin);
-        let mut ids: Vec<&str> = if builtin {
+        let mut ids: Vec<&str> = if filters.contains(&Filter::Builtin) {
             let builtins = self.gallery.builtins.iter();
             builtins.map(|ext| ext.id.as_str()).collect()
         } else {
             let loaded = self.extensions.iter().chain(&self.gallery.inactive);
             let session = loaded.map(|ext| ext.id.as_str());
+            // The ones that belong to the editor are only listed when they are off.
+            let off = filters.contains(&Filter::Disabled);
+            let builtins = self.gallery.builtins.iter().filter(|_| off);
             let packages = self.installed.iter();
             packages
                 .filter_map(|path| path.file_stem()?.to_str())
                 .chain(session.filter(|id| !self.is_installed(id)))
+                .chain(builtins.map(|ext| ext.id.as_str()))
                 .collect()
         };
         ids.retain(|id| {

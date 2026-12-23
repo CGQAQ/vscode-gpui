@@ -87,7 +87,7 @@ impl Saves {
 
 impl Workbench {
     pub(super) fn reload_settings(&mut self, cx: &mut Context<Self>) {
-        self.settings = Default::default();
+        let defaults = std::mem::take(&mut self.settings).defaults;
         match self
             .user_files()
             .and_then(|files| Settings::read(&files, &self.workspace.project, self.trust.trusted))
@@ -95,6 +95,7 @@ impl Workbench {
             Ok(settings) => self.settings = settings,
             Err(e) => self.message("warn", format!("Settings ignored. {e:#}"), cx),
         }
+        self.settings.defaults = defaults;
         self.apply_settings(cx);
     }
 
@@ -170,7 +171,11 @@ impl Workbench {
                     match updated {
                         _ if revision != (app.folder_changes.revision, app.profiles.revision) => {}
                         Some(Ok(settings)) if app.trust.trusted == trusted => {
-                            app.settings = settings;
+                            let defaults = std::mem::take(&mut app.settings.defaults);
+                            app.settings = Settings {
+                                defaults,
+                                ..settings
+                            };
                             app.apply_settings(cx);
                         }
                         Some(Err(e)) => {

@@ -439,6 +439,11 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
         && JSON.stringify([c.commands, c.menus, c.keybindings, c.views, c.viewsWelcome]).includes('FormattingProvider'));
       if (asksForFormatters) refresh();
     },
+    setMergeEditor(active) {
+      if (active === !!custom.get('isMergeEditor')) return;
+      custom.set('isMergeEditor', active);
+      refresh();
+    },
     setContext(key, value) {
       if (typeof key !== 'string') return;
       if (value == null) custom.delete(key);

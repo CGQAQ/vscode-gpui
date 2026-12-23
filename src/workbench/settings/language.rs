@@ -212,6 +212,7 @@ mod tests {
                     "editor.tabSize": 2, "[go][java]": {"editor.tabSize": 8}
                 }),
             )],
+            ..Default::default()
         };
         let folder = Scope::Folder(root.clone());
         for (id, width, source) in [

@@ -174,12 +174,8 @@ test('unsupported encodings fall back to a normal open with the detected encodin
   const { p, h, openEncoded } = await setup(t);
   for (const invalid of ['unknown-encoding', 42]) {
     const path = join(p.root, invalid + '.txt');
+    writeFileSync(path, Buffer.from('\ufeffdetected', 'utf16le').swap16());
     openEncoded(path, [invalid]);
-    const request = await h.next('open');
-    assert.deepEqual(request, { type: 'open', path, requestId: request.requestId });
-    h.send({ type: 'document', path, version: 1, languageId: 'plaintext',
-      text: 'detected', dirty: false, active: false, encoding: 'utf16be' });
-    h.result(request);
     const doc = await h.message();
     assert.equal(doc.encoding, 'utf16be');
     assert.equal(doc.text, 'detected');

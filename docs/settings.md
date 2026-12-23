@@ -52,3 +52,9 @@ The documents with defaults are read-only. Run the command again to update them 
 Run **Preferences: Open Keyboard Shortcuts (JSON)** and place the cursor between two rules. Press Ctrl+K Ctrl+K on Windows and Linux or ⌘K ⌘K on macOS, or click **Define Keybinding** in the lower right corner. Press the keys for the shortcut and then Enter. Escape clears the keys, and a second Escape closes the box.
 
 The new rule goes next to the cursor. Type the command, press Tab, and type the condition.
+
+## Defaults of extensions
+
+An extension can change the default of a setting, for everything or for some languages. For example, the built-in JSON support shows suggestions while you type in a string. Settings shows the changed default. What you set yourself wins, but a default for a language only gives way to a setting for that language, such as one in a `"[json]"` block.
+
+Extensions can't change the defaults of settings that count for the whole computer or that protect you, such as `http.proxy` and those that start with `security.`.

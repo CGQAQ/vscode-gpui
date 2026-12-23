@@ -40,8 +40,15 @@ const providerCommands = new Map([
   ['_executeWorkspaceSymbolProvider', 'workspaceSymbols'],
 ]);
 
+// The names under which conditions ask for ways to get from one place to another.
+const placeKeys = {
+  definition: 'editorHasDefinitionProvider', declaration: 'editorHasDeclarationProvider',
+  typeDefinition: 'editorHasTypeDefinitionProvider', implementation: 'editorHasImplementationProvider',
+  references: 'editorHasReferenceProvider', renameSymbol: 'editorHasRenameProvider',
+};
+
 export function createLanguage({
-  ext, docs, activate, send, request, execute, open, applyEdits, providers, background,
+  ext, docs, activate, send, request, execute, readDocument, applyEdits, providers, background,
   workspaceSymbols, formatting, active, configuration, edit, selections, sameSelections, lookup: words, fromDisk, snippetFiles, opens, readText,
 }) {
   const api = new Map(providerCommands);
@@ -50,7 +57,7 @@ export function createLanguage({
     api.set(id + '_recursive', api.get(id));
   }
   // Some providers implement a family of commands that share registration.
-  const hierarchies = createHierarchies({ ext, docs, activate, providers, active, open, send });
+  const hierarchies = createHierarchies({ ext, docs, activate, providers, active, readDocument, send, changed: () => featuresChanged() });
   const editorProviders = createEditorProviders({
     ext, docs, activate, providers, active, configuration, edit, request, send, inlayHints: background.inlayHints,
   });
@@ -67,7 +74,7 @@ export function createLanguage({
     const registry = registries[name] = new Map();
     return (handle, selector) => {
       registry.set(handle, selector);
-      if (name === 'hover' || name === 'codeAction') featuresChanged();
+      if (name === 'hover' || name === 'codeAction' || name in placeKeys) featuresChanged();
     };
   };
   const hovers = createHovers({ features, send });
@@ -158,7 +165,7 @@ export function createLanguage({
 
   const actionProviders = { selectors: registries.codeAction, kinds: actionKinds, resolve: resolveAction };
   const apiQueries = createProviderCommands({
-    features, docs, providers, registries, activate, open, configuration,
+    features, docs, providers, registries, activate, readDocument, configuration,
     query, renameEdits, prepareRename, actionProviders,
   });
 
@@ -171,10 +178,8 @@ export function createLanguage({
     const [resource] = args;
     const provider = families[feature];
     if (provider) {
-      // Querying another file must not take focus from an active editor,
-      // dismiss its popup or change its current selection.
       const uri = id === '_executeColorPresentationProvider' ? args[1]?.uri : resource;
-      await open(uri, false, { background: !!active() });
+      await readDocument(uri);
       return provider.api ? provider.execute(id, ...args) : provider.execute(...args);
     }
     return apiQueries.execute(feature, args, id.endsWith('_recursive'));
@@ -193,11 +198,13 @@ export function createLanguage({
       editorHasCodeActionsProvider: actions.length > 0,
       supportedCodeAction: actions.flatMap(handle => actionKinds.get(handle) ?? []).join(' '),
     };
-    supported = { key, contexts };
-    const changed = Object.keys(contexts).filter(name => contexts[name] !== (previous[name] ?? (name === 'supportedCodeAction' ? '' : false)));
+    const places = Object.entries(placeKeys).map(([name, key]) => [key, !!doc && providers(registries[name], doc).length > 0]);
+    const all = { ...contexts, ...Object.fromEntries(places), ...hierarchies.contexts(doc) };
+    supported = { key, contexts: all };
+    const changed = Object.keys(all).filter(name => all[name] !== (previous[name] ?? (name === 'supportedCodeAction' ? '' : false)));
     if (!changed.length) return;
-    send({ type: 'editorFeatures', contexts });
-    for (const name of changed) execute('setContext', [name, contexts[name]]).catch(console.warn);
+    if (changed.some(name => name in contexts)) send({ type: 'editorFeatures', contexts });
+    for (const name of changed) execute('setContext', [name, all[name]]).catch(console.warn);
   }
   function featuresChanged() {
     changes++;

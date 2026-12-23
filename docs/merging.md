@@ -1,6 +1,6 @@
 # Resolve conflicts in the merge editor
 
-The merge editor shows the two versions of a file next to each other and the result below them. It opens for a conflicted text file in Source Control, with **Git: Open Merge Editor**, and for `code-gpui --merge`.
+The merge editor shows the two versions of a file next to each other and the result below them. It opens for a conflicted text file in Source Control, with **Git: Open Merge Editor**, and for `code-gpui --merge`. A file with conflict markers also has [actions of its own](built-in-extensions.md#conflicts-in-a-file).
 
 Shortcuts are for Windows unless noted. On macOS use **⌘** for **Ctrl**.
 

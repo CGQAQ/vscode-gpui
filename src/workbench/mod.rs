@@ -4,6 +4,7 @@ mod auto_indent;
 mod brackets;
 mod bridge;
 mod browsers;
+mod bundled;
 mod centered;
 mod chosen_editors;
 pub(crate) mod clipboard;
@@ -3977,14 +3978,14 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     (
         "editor.showCallHierarchy",
-        "Show Call Hierarchy",
+        "Peek Call Hierarchy",
         if cfg!(windows) {
             "alt-shift-h"
         } else {
             "ctrl-shift-h"
         },
     ),
-    ("editor.showTypeHierarchy", "Show Type Hierarchy", ""),
+    ("editor.showTypeHierarchy", "Peek Type Hierarchy", ""),
     ("editor.showIncomingCalls", "Show Incoming Calls", ""),
     ("editor.showOutgoingCalls", "Show Outgoing Calls", ""),
     ("editor.showSupertypes", "Show Supertypes", ""),
@@ -5375,6 +5376,7 @@ impl Workbench {
         {
             this.start_host(window, cx);
         }
+        this.start_host_soon(window, cx);
         this.title(window);
         this.cli_wait = reply.map(|reply| wait::Wait::new(&launch.files, reply));
         if launch.files.is_empty() {

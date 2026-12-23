@@ -997,6 +997,7 @@ pub(super) async fn split_editor(
                     path: path.clone(),
                     version,
                     ranges: vec![range],
+                    notes: vec![],
                 },
                 cx,
             );

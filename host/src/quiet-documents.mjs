@@ -1,0 +1,91 @@
+import { watchFile, unwatchFile } from 'node:fs';
+import { readFile, stat } from 'node:fs/promises';
+import { URI } from 'vs/base/common/uri.js';
+import { languageOf } from './modes.mjs';
+import { decodeText } from './text-encoding.mjs';
+
+// Files that extensions read through openTextDocument. No editor opens for
+// them, and like in Code - OSS they are let go after a while.
+const life = 3 * 60_000, most = 50, limit = 16 * 1024 * 1024;
+
+export function createQuietDocuments({ known, add, update, announce, language, encodingAt, inWorkspace, log }) {
+  const held = new Map(), opening = new Map();
+  const uriOf = path => URI.file(path);
+
+  async function read(path) {
+    const meta = await stat(path);
+    if (!meta.isFile()) throw new Error('It is not a file');
+    if (meta.size > limit) throw new Error('The file is too large');
+    const bytes = await readFile(path);
+    if (bytes.subarray(0, 512).includes(0) && ![0xff, 0xfe].includes(bytes[0])) {
+      throw new Error('File seems to be binary and cannot be opened as text');
+    }
+    let text, encoding;
+    try {
+      ({ text, encoding } = decodeText(bytes, encodingAt(path)));
+    } catch (error) {
+      if (!(error instanceof TypeError)) throw error;
+      // Bytes that don't fit are shown as signs, and can't be written back.
+      text = new TextDecoder().decode(bytes);
+    }
+    return { path, text, dirty: false, crlf: text.includes('\r\n'), encoding: encoding ?? 'utf8' };
+  }
+
+  function take(path) {
+    const entry = held.get(path);
+    if (!entry) return;
+    clearTimeout(entry.timer);
+    if (entry.outside) unwatchFile(path, entry.outside);
+    held.delete(path);
+    return entry.doc;
+  }
+
+  function release(path) {
+    if (take(path)) announce({ removedDocuments: [uriOf(path)] }).catch(log);
+  }
+
+  function keep(path, doc) {
+    const timer = setTimeout(release, life, path);
+    timer.unref();
+    const entry = { doc, timer };
+    if (!inWorkspace(path)) {
+      entry.outside = () => refresh(path).catch(log);
+      watchFile(path, { interval: 2000, persistent: false }, entry.outside);
+    }
+    held.set(path, entry);
+    if (held.size > most) release(held.keys().next().value);
+  }
+
+  async function load(path) {
+    const doc = await read(path).catch(error => {
+      throw new Error('cannot open ' + uriOf(path) + '. Detail: ' + error.message);
+    });
+    // An editor or another caller can be faster.
+    if (known(path) || held.has(path)) return;
+    Object.assign(doc, { version: 1, languageId: languageOf(path, doc.text) });
+    keep(path, doc);
+    await announce({ addedDocuments: [add(doc)] });
+    language(doc.languageId);
+  }
+
+  async function open(path) {
+    if (known(path) || held.has(path)) return;
+    if (!opening.has(path)) opening.set(path, load(path).finally(() => opening.delete(path)));
+    return opening.get(path);
+  }
+
+  // A deleted file keeps its last text until the document goes.
+  async function refresh(path) {
+    const entry = held.get(path);
+    const next = entry && await read(path).catch(() => undefined);
+    if (!next || held.get(path) !== entry || (next.text === entry.doc.text && next.crlf === entry.doc.crlf)) return;
+    const prev = entry.doc;
+    entry.doc = { ...prev, ...next, version: prev.version + 1 };
+    await update(uriOf(path), prev, entry.doc);
+  }
+
+  return {
+    open, take, refresh, get: path => held.get(path)?.doc,
+    changed: paths => Promise.all(paths.filter(path => held.has(path)).map(refresh)),
+  };
+}

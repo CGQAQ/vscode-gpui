@@ -1,7 +1,7 @@
 // Each job has a fresh schema registry and workspace boundary. Reusing the
 // worker amortizes module loading without caching stale or cross-folder data.
 import { serve } from '../worker.mjs';
-import { constants, closeSync, fstatSync, lstatSync, openSync, readSync } from 'node:fs';
+import { constants, closeSync, fstatSync, lstatSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ClientCapabilities, CompletionItemKind, getLanguageService } from 'vscode-json-languageservice';
@@ -42,13 +42,36 @@ function readSchema(file, root, opened) {
   } finally { closeSync(fd); }
 }
 
-function schemaOptions({ root, folders, opened, schemas }, dependencies) {
+// The build makes these from VS Code's own declarations. One that isn't there
+// describes something that this editor doesn't have, and allows everything.
+const declared = new Map();
+function declaredSchema(name) {
+  if (!declared.has(name)) {
+    let text = '{}';
+    try {
+      if (/^[a-z-]+$/.test(name)) text = readFileSync(join(import.meta.dirname, '../../dist/schemas', name + '.json'), 'utf8');
+    } catch { /* As above. */ }
+    declared.set(name, text);
+  }
+  return declared.get(name);
+}
+
+function extensionSchema(file) {
+  if (statSync(file).size > 8 * limit) throw new Error('Expected a JSON schema up to 4 MiB.');
+  return readFileSync(file, 'utf8');
+}
+
+function schemaOptions({ root, folders, opened, schemas, contributed }, dependencies) {
   const base = root ? pathToFileURL(root + sep).href : 'gpui://json/';
   function resolveRelativePath(ref, resource) {
     return new URL(ref, resource).href;
   }
   async function schemaRequestService(uri) {
     const url = new URL(uri);
+    if (url.protocol === 'vscode:' && url.host === 'schemas') return declaredSchema(url.pathname.slice(1));
+    if (url.protocol === 'file:' && !url.host && contributed.roots.some(folder => within(folder, fileURLToPath(url)))) {
+      return extensionSchema(fileURLToPath(url));
+    }
     if (!root || url.protocol !== 'file:' || url.host || url.search) {
       throw new Error('Only local workspace schemas are enabled.');
     }
@@ -62,7 +85,7 @@ function schemaOptions({ root, folders, opened, schemas }, dependencies) {
     dependencies.add(file);
     return readSchema(file, root, opened);
   }
-  const associations = [];
+  const associations = [...contributed.schemas];
   for (const [i, item] of schemas.entries()) {
     if (!item || !Array.isArray(item.fileMatch) || !item.fileMatch.every(s => typeof s === 'string')) continue;
     if (!item.url && !item.schema) continue;

@@ -168,7 +168,7 @@ export function providerWatchers({ ext, activate, handleFor, capabilities }) {
 
 // String globs already subscribe to the workspace in ExtHostFileSystemEventService.
 // Watch outside folders separately and let the upstream dispatcher filter globs.
-export function createWatchers({ folders, ext, log, virtual, configuration }) {
+export function createWatchers({ folders, ext, log, virtual, quiet, configuration }) {
   const roots = new Map(), watches = new Map();
   function start(folder, { recursive, session, owner, excludes = [], includes = [] }) {
     const excluded = matcher(folder, excludes), included = matcher(folder, includes);
@@ -197,7 +197,9 @@ export function createWatchers({ folders, ext, log, virtual, configuration }) {
         }
       }
       pending.clear();
-      ext.ExtHostFileSystemEventService.$onFileEvent(events).catch(log);
+      // Listeners read these files, so documents without an editor come first.
+      quiet.changed(events.changed.concat(events.created).map(uri => uri.fsPath))
+        .then(() => ext.ExtHostFileSystemEventService.$onFileEvent(events)).catch(log);
     }
     const add = (kind, path) => {
       if (closed || !isOwner(path)) return;

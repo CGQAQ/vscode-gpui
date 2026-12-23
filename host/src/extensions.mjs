@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { URI } from 'vs/base/common/uri.js';
@@ -14,6 +14,7 @@ import { bundleDirectory, hostLanguage, packageMessages } from './localization.m
 import { registerModes } from './modes.mjs';
 import { networkDefaults } from './network.mjs';
 import { createSettings } from './settings.mjs';
+import { changedDefaults } from './default-settings.mjs';
 import { collectSettings } from './setting-contributions.mjs';
 import { createStorage } from './extension-storage.mjs';
 import { welcomeContents } from './views-welcome.mjs';
@@ -217,6 +218,14 @@ async function loadExtension(root, language) {
       categories: many(manifest.categories).filter(name => typeof name === 'string'), commands } };
 }
 
+/** The extensions that build-extensions.mjs made: all of them for `*`, or those with these names. */
+function bundledExtensions(names) {
+  const dir = resolve(import.meta.dirname, 'extensions');
+  if (!names || !existsSync(dir)) return [];
+  const wanted = names.split(',');
+  return readdirSync(dir).filter(name => names === '*' || wanted.includes(name)).map(name => join(dir, name));
+}
+
 /** The picture of a container or a view: a codicon or a file of the extension. */
 function artwork(value, root) {
   const file = typeof value === 'string' && value.length <= 512 && /\.(svg|png)$/i.test(value);
@@ -245,6 +254,7 @@ export async function setup(workspace, roots, report) {
   if (process.env.CODE_GPUI_BUILTIN_NOTEBOOKS === '1') {
     builtins.push(...['ipynb', 'notebook-renderers'].map(name => resolve(import.meta.dirname, 'notebooks', name)));
   }
+  builtins.push(...bundledExtensions(process.env.CODE_GPUI_BUILTIN_EXTENSIONS));
   roots = [...builtins, ...roots];
   const candidates = [];
   const activationEvents = Object.create(null);
@@ -295,10 +305,18 @@ export async function setup(workspace, roots, report) {
   }
   const inactive = [];
   const extensions = [];
+  const off = [];
   let activeRoot = 0;
   for (const item of candidates) {
-    if (!item.description.isBuiltin) {
-      const id = item.info.id.toLowerCase();
+    const id = item.info.id.toLowerCase();
+    if (item.description.isBuiltin) {
+      // The list of built-in extensions keeps the ones that are turned off.
+      if (disabled.includes(id)) {
+        delete activationEvents[id];
+        off.push(item);
+        continue;
+      }
+    } else {
       // Report the original launch slot for staged VSIX validation. Native
       // icon lookups instead index only the compacted list of active roots.
       item.info.root = item.rootIndex;
@@ -788,6 +806,8 @@ export async function setup(workspace, roots, report) {
   const logs = process.env.CODE_GPUI_LOGS_DIR || join(dataDir, 'logs', id);
   const stateFile = (shared, extension) => join(shared ? global : storage, hash(extension) + '.json');
   Object.assign(defaults, networkDefaults);
+  const settingDefaults = changedDefaults(extensions.map(entry => entry.description), defaults);
+  Object.assign(defaults, settingDefaults);
   const settings = createSettings(layout, dataDir, defaults, {
     resourceKeys, applicationScope, userFile: process.env.CODE_GPUI_USER_SETTINGS,
   }, report);
@@ -818,7 +838,7 @@ export async function setup(workspace, roots, report) {
     // Only user extensions participate in install validation and the session list.
     inactive,
     info: extensions.filter(entry => !entry.description.isBuiltin).map(entry => entry.info),
-    builtins: extensions.filter(entry => entry.description.isBuiltin)
+    builtins: [...extensions.filter(entry => entry.description.isBuiltin), ...off]
       .map(entry => ({ ...entry.info, commands: [], path: entry.description.extensionLocation.fsPath })),
     builtinCommands: extensions.filter(entry => entry.description.isBuiltin).flatMap(entry => entry.info.commands),
     customEditors: extensions.flatMap(entry => entry.customEditors),
@@ -826,7 +846,7 @@ export async function setup(workspace, roots, report) {
     welcome: extensions.flatMap(entry => entry.welcome),
     viewActions, icons,
     languages,
-    configuration: settings.configuration, settings, preferences: collectSettings(extensions, defaults),
+    configuration: settings.configuration, settings, settingDefaults, preferences: collectSettings(extensions, defaults),
     storage: storageService, profileStorage, dataDir,
     init: {
       version: CODE_OSS_VERSION, quality: 'stable', parentPid: process.ppid,

@@ -1,11 +1,14 @@
 const v = require('vscode');
 const { join } = require('node:path');
 const registerLanguage = require('../language.cjs');
+const contributedSchemas = require('./contributed.cjs');
 
 const folderOf = uri => v.workspace.getWorkspaceFolder(uri)?.uri.fsPath;
 const config = doc => v.workspace.getConfiguration('json', doc.uri);
 
+let contributed;
 function snapshot(doc, method) {
+  contributed ??= contributedSchemas(v.extensions.all);
   const root = folderOf(doc.uri);
   const folders = v.workspace.workspaceFolders?.map(folder => folder.uri.fsPath) ?? [];
   const schemas = config(doc).get('schemas');
@@ -22,7 +25,7 @@ function snapshot(doc, method) {
     }
   }
   return {
-    root, folders, opened,
+    root, folders, opened, contributed,
     schemas: Array.isArray(schemas) ? JSON.parse(JSON.stringify(schemas.slice(0, 128))) : [],
   };
 }

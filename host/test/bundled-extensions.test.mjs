@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { launch, project } from './helpers.mjs';
+
+const names = ['extension-editing', 'git-base', 'merge-conflict', 'references-view', 'search-result'];
+
+test('the small extensions of VS Code have their own names, titles and manifests', async t => {
+  const p = project(t);
+  p.env = { CODE_GPUI_BUILTIN_EXTENSIONS: '*' };
+  const h = await launch(t, p);
+  assert.deepEqual(h.ready.extensions, []);
+  assert.deepEqual(h.ready.builtins.map(e => e.id).sort(), names.map(name => 'vscode.' + name));
+  for (const builtin of h.ready.builtins) {
+    assert.ok(builtin.name && !builtin.name.includes('%') && !builtin.description.includes('%'), builtin.id);
+    const manifest = JSON.parse(readFileSync(join(builtin.path, 'package.json'), 'utf8'));
+    assert.equal(manifest.aiKey, undefined);
+    assert.ok(manifest.icon && existsSync(join(builtin.path, manifest.icon)), builtin.id + ' has a picture');
+    assert.ok(existsSync(join(builtin.path, manifest.main)), builtin.id);
+  }
+  const titles = new Map(h.ready.builtinCommands.map(({ id, title }) => [id, title]));
+  assert.equal(titles.get('merge-conflict.accept.all-current'), 'Merge Conflict: Accept All Current');
+  assert.equal(titles.get('references-view.findReferences'), 'References: Find All References');
+  await h.stop();
+});
+
+test('one built-in extension can be turned off and stays in the list', async t => {
+  const p = project(t);
+  p.env = { CODE_GPUI_BUILTIN_EXTENSIONS: 'merge-conflict,git-base', CODE_GPUI_DISABLED_EXTENSIONS: '["vscode.merge-conflict"]' };
+  const h = await launch(t, p);
+  assert.deepEqual(h.ready.builtins.map(e => e.id).sort(), ['vscode.git-base', 'vscode.merge-conflict']);
+  assert.deepEqual(h.ready.inactive, []);
+  assert.ok(!h.ready.builtinCommands.some(({ id }) => id.startsWith('merge-conflict.')));
+  await h.stop();
+});
+
+test('commit messages, ignore files and saved searches have their languages, colors, folds, links and symbols', async t => {
+  const p = project(t);
+  p.env = { CODE_GPUI_BUILTIN_EXTENSIONS: 'git-base,search-result' };
+  const h = await launch(t, p);
+  let version = 0, session = 0;
+  const pos = (line, character) => ({ line, character });
+  async function open(name, text, languageId) {
+    const path = join(p.root, name);
+    h.send({
+      type: 'document', path, version: ++version, languageId: 'plaintext', text, dirty: false, active: true,
+      anchor: pos(0, 0), activePosition: pos(0, 0),
+    });
+    assert.equal((await h.next('mode')).languageId, languageId);
+    return { path, version };
+  }
+  async function ask(doc, type, reply = type, extra = {}) {
+    h.send({ type, session: ++session, ...doc, ...extra });
+    return h.next(reply);
+  }
+
+  const lines = ['Fix it', '', '# Please enter a message.', '# Changes to be committed:', '#\tmodified:   a.txt', 'diff --git a/a.txt b/a.txt', '+x'];
+  const message = await open('COMMIT_EDITMSG', lines.join('\n'), 'git-commit');
+  const { items } = await ask(message, 'foldingRanges');
+  assert.deepEqual(items.map(({ start, end }) => [start, end]), [[2, 5], [5, 7]]);
+  const colors = await ask(message, 'semanticTokens', 'semanticTokens', { start: pos(0, 0), end: pos(6, 2) });
+  assert.ok(colors.data.length, 'The grammar has colors for comments.');
+
+  await open('.gitignore', '# built\ntarget/\n', 'ignore');
+
+  writeFileSync(join(p.root, 'a.txt'), 'greet print\n');
+  const search = await open('old.code-search', '# Query: greet\n\n1 result - 1 file\n\na.txt:\n  1: greet print\n', 'search-result');
+  const symbols = await ask(search, 'documentSymbols');
+  assert.deepEqual(symbols.items.map(item => item.name), ['a.txt']);
+  const links = await ask(search, 'documentLinks');
+  assert.deepEqual(links.items.map(item => item.start.line), [4]);
+  await h.stop();
+});

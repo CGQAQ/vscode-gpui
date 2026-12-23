@@ -202,6 +202,7 @@ fn fixed_properties_follow_language_precedence_without_copying_opaque_or_inherit
             folder,
             json!({"demo.layout":{"width":8},"[rust]":{"demo.layout":{"width":9,"old":"private"}}}),
         )],
+        ..Default::default()
     };
     let finish = |map: &Collection, settings: &Settings| {
         map.finish(&item, settings, &scope, "rust", &project())

@@ -136,7 +136,7 @@ function request(message, token) {
 const [workspaceArg, ...roots] = process.argv.slice(2);
 if (!workspaceArg) throw new Error('Expected a workspace path followed by extension roots');
 const workspace = resolve(workspaceArg);
-const { info, inactive, builtins, builtinCommands, preferences, views, containers, welcome, viewActions, icons, customEditors, init, configuration, languages, storage, settings, profileStorage, dataDir } = await setup(workspace, roots, report);
+const { info, inactive, builtins, builtinCommands, preferences, settingDefaults, views, containers, welcome, viewActions, icons, customEditors, init, configuration, languages, storage, settings, profileStorage, dataDir } = await setup(workspace, roots, report);
 
 const toMain = new Emitter();
 const toHost = new Emitter();
@@ -471,7 +471,11 @@ async function execute(id, args = [], current) {
   if (id === 'scm.openChanges') return scm.action({ op: 'compare' });
   if (testing.commands.has(id)) return testing.action({ op: testing.commands.get(id), args });
   if (inlineActions.has(id)) return send({ type: 'inlineAction', action: inlineActions.get(id) });
-  if (locationCommands.has(id)) return showLocations(id, args, request, docs.opens, docs.placeTexts);
+  if (locationCommands.has(id)) {
+    // The view with references shows them itself when the setting says so.
+    await activate('onCommand:' + id);
+    if (!commands.has(id)) return showLocations(id, args, request, docs.opens, docs.placeTexts);
+  }
   if (identity.commands.some(command => command.id === id)) return identity.run(id);
   if (id === shareCommand) return share.share(false);
   if (docs.snippetCommands.has(id)) return docs.snippetCommands.get(id)(args[0]);
@@ -652,7 +656,7 @@ const proxyAuth = createProxyAuth({
   configuration, network, ui, request, cancelProxy, trusted: () => trust.service.$requestWorkspaceTrust(),
 });
 const downloads = createDownloads({ ui, trusted: uri => trust.service.$isResourceTrusted(uri) });
-const watchers = createWatchers({ folders: init.workspace.folders, ext, log, virtual: docs.virtual, configuration });
+const watchers = createWatchers({ folders: init.workspace.folders, ext, log, virtual: docs.virtual, quiet: docs.quiet, configuration });
 const folderChanges = createWorkspaceFolders({
   workspace: init.workspace, ready: workspaceReady.promise, request, send, ext, trust,
   refresh() {
@@ -808,7 +812,7 @@ lookup.publish();
 await ext.ExtHostWorkspace.$initializeWorkspace(sharedWorkspace(init.workspace), 1, true);
 workspaceReady.resolve();
 power.start();
-send({ type: 'ready', extensions: info, inactive, builtins, builtinCommands, preferences, icons, languages: [...languages],
+send({ type: 'ready', extensions: info, inactive, builtins, builtinCommands, preferences, settingDefaults, icons, languages: [...languages],
   comments: syntax.snapshot('comments'), brackets: syntax.snapshot('brackets'),
   rules: syntax.snapshot('rules'), locale: hostLanguage() });
 menus.refresh();
@@ -859,6 +863,7 @@ const events = {
     if (!downloads.cancel(event.id) && !profiles.cancelProgress(event.id)) return ui.events.cancelProgress(event);
   },
   async tabs(event) {
+    menus.setMergeEditor(!!event.mergeEditor);
     await tabs.sync(event);
     await diff.sync(event);
     await notebooks.syncEditors(event);

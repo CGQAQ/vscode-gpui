@@ -1,13 +1,12 @@
-import { extname, isAbsolute, normalize } from 'node:path';
+import { isAbsolute, normalize } from 'node:path';
 import { URI } from 'vs/base/common/uri.js';
-import languages from './file-languages.json' with { type: 'json' };
-import { detectMode } from './modes.mjs';
+import { languageOf } from './modes.mjs';
 import { openEncoding } from './text-encoding.mjs';
 
 // A file comparison can outlive every normal editor for its modified side.
 // Keep the immutable snapshots outside the live model map used by edits,
 // file opens, saves, search and the next vscode.diff request.
-export function createDiffDocuments({ docs, add, update }) {
+export function createDiffDocuments({ docs, quiet, add, update }) {
   const pending = new Map();
   const retained = new Map();
   const models = new Map();
@@ -22,10 +21,8 @@ export function createDiffDocuments({ docs, add, update }) {
     const path = uri.fsPath;
     if (uri.authority || uri.query || uri.fragment || path.includes('\0') || !isAbsolute(path) || normalize(path) !== path
       || URI.file(path).toString() !== uri.toString()) return;
-    const extension = extname(path).slice(1).toLowerCase();
-    const fallback = Object.hasOwn(languages, extension) ? languages[extension] : 'plaintext';
     pending.set(tabId, {
-      modified, path, uri, version, text, languageId: detectMode(path, text) ?? fallback,
+      modified, path, uri, version, text, languageId: languageOf(path, text),
       dirty: false, crlf: text.includes('\r\n'), encoding: openEncoding(encoding) ?? 'utf8',
     });
   }
@@ -34,6 +31,7 @@ export function createDiffDocuments({ docs, add, update }) {
     const snapshot = retained.get(path);
     if (!snapshot || docs.has(path) || models.has(path)) return;
     models.set(path, snapshot);
+    if (quiet.take(path)) (delta.removedDocuments ??= []).push(snapshot.uri);
     (delta.addedDocuments ??= []).push(add(snapshot, true));
   }
 

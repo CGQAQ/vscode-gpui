@@ -1,0 +1,8 @@
+{
+  "publisher": "gpui",
+  "name": "references-test",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "main": "./extension.cjs",
+  "activationEvents": ["onLanguage:plaintext"]
+}

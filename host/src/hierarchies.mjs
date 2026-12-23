@@ -104,7 +104,7 @@ function rows(items) {
 }
 
 export function createHierarchies(context) {
-  const { ext, docs, activate, providers, active, open, send } = context;
+  const { ext, docs, activate, providers, active, readDocument, send, changed } = context;
   let view, pending;
   let latest = 0;
   const calls = hierarchy(ext.ExtHostLanguageFeatures, 'Call', [
@@ -218,9 +218,19 @@ export function createHierarchies(context) {
   return {
     browse, dismiss,
     services: {
-      $registerCallHierarchyProvider(handle, selector) { calls.registry.set(handle, selector); },
-      $registerTypeHierarchyProvider(handle, selector) { types.registry.set(handle, selector); },
+      $registerCallHierarchyProvider(handle, selector) {
+        calls.registry.set(handle, selector);
+        changed();
+      },
+      $registerTypeHierarchyProvider(handle, selector) {
+        types.registry.set(handle, selector);
+        changed();
+      },
     },
+    contexts: doc => ({
+      editorHasCallHierarchyProvider: !!doc && providers(calls.registry, doc).length > 0,
+      editorHasTypeHierarchyProvider: !!doc && providers(types.registry, doc).length > 0,
+    }),
     unregister(handle) {
       const current = view?.kind.owns(handle, view.first);
       calls.unregister(handle);
@@ -237,7 +247,7 @@ export function createHierarchies(context) {
       if (!native && hierarchyCommands.includes(id)) return send({ type: 'hierarchyCommand', id });
       const invocation = native ? ++latest : undefined;
       if (native) dismiss();
-      const path = native ? active() : await open(resource, false, { background: !!active() });
+      const path = native ? active() : await readDocument(resource);
       const doc = docs.get(path);
       if (!doc) {
         if (native) return send({ type: 'message', level: 'info', text: 'Open a saved text file first.' });

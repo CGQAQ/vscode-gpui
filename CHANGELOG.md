@@ -1,5 +1,23 @@
 # Milestones
 
+## 0.436.0
+
+Code GPUI now comes with some of the small extensions of VS Code. They are listed with `@builtin`, load when they are needed, and can be turned off one by one. The new [guide](docs/built-in-extensions.md) describes them.
+
+Files with conflict markers show both sides in color, in any editor. Actions above each conflict accept the current change, the incoming one or both, or compare them. **Merge Conflict** in the Command Palette has more, such as **Next Conflict** and **Accept All Incoming**.
+
+**Find All References** (Shift+Alt+F12) and **Show Call Hierarchy** (Shift+Alt+H) list their results in a view of the side bar. It has a history, and F4 goes to the next place. **Types: Show Type Hierarchy** does the same for classes. The lists below the line are still there, as **Peek References**, **Peek Call Hierarchy** and **Peek Type Hierarchy**.
+
+The manifest of an extension has suggestions, descriptions and checks for everything that VS Code allows in it. Color themes, icon themes and language configurations have them too. Extensions can bring JSON schemas for their own files.
+
+Commit messages, `git-rebase-todo`, `.gitignore` and saved searches have colors and links.
+
+Extensions can change the default of a setting, also for one language, with `configurationDefaults`. Settings shows such values as "Default".
+
+Trees of extensions show icons and highlighted text. Extensions can put text before or after a decorated range, and can read files without opening a tab for each of them.
+
+Suggestions in JSON, CSS and HTML also appear when you type fast.
+
 ## 0.435.0
 
 Paste an address over a selected word in a Markdown file to make a link of it. Pasted pictures become files next to the document and appear as images. Copied image, video and audio files work the same way, and other files become links. `markdown.copyFiles.destination` chooses the folder and the name.

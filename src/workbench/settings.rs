@@ -25,6 +25,8 @@ use crate::jsonc::{jsonc, stripped};
 
 #[derive(Clone, Default)]
 pub(super) struct Settings {
+    /// Other defaults that extensions bring. The files don't have them.
+    pub defaults: Value,
     pub user: Value,
     pub workspace: Value,
     pub folders: Vec<(PathBuf, Value)>,
@@ -78,6 +80,7 @@ impl Settings {
             user,
             workspace,
             folders,
+            ..Self::default()
         })
     }
 
@@ -99,7 +102,12 @@ impl Settings {
             .and_then(|p| self.folders.iter().find(|(dir, _)| p.starts_with(dir)))
             .map(|(_, v)| v);
         language::resolve(
-            &[Some(&self.user), Some(&self.workspace), folder],
+            &[
+                Some(&self.defaults),
+                Some(&self.user),
+                Some(&self.workspace),
+                folder,
+            ],
             key,
             language,
         )
@@ -112,8 +120,8 @@ impl Settings {
         let folder = path
             .and_then(|p| self.folders.iter().find(|(dir, _)| p.starts_with(dir)))
             .map(|(_, v)| v);
-        [Some(&self.user), Some(&self.workspace), folder]
-            .into_iter()
+        let layers = [&self.defaults, &self.user, &self.workspace];
+        (layers.into_iter().map(Some).chain([folder]))
             .flatten()
             .filter_map(|layer| layer.get(key)?.as_object())
             .flat_map(|rules| rules.clone())
@@ -217,10 +225,30 @@ mod tests {
         let s = Settings {
             user: json!({"files.autoSave":"off","[rust]":{"files.autoSave":"onFocusChange"}}),
             workspace: json!({"files.autoSave":"afterDelay"}),
-            folders: vec![],
+            ..Settings::default()
         };
         assert_eq!(s.get("files.autoSave", "rust"), "onFocusChange");
         assert_eq!(s.get("files.autoSave", "go"), "afterDelay");
+    }
+
+    #[test]
+    fn defaults_of_extensions_come_before_all_files() {
+        let mut s = Settings {
+            defaults: json!({"a.size":1,"a.list":{"x":1,"y":1},"[json]":{"a.size":2}}),
+            ..Settings::default()
+        };
+        assert_eq!(s.get("a.size", "rust"), 1);
+        assert_eq!(s.get("a.size", "json"), 2);
+        // A default for one language wins over a general setting.
+        s.user = json!({"a.size":3,"a.list":{"y":2}});
+        assert_eq!(s.get("a.size", "rust"), 3);
+        assert_eq!(s.get("a.size", "json"), 2);
+        assert_eq!(
+            Value::Object(s.merged(None, "a.list")),
+            json!({"x":1,"y":2})
+        );
+        s.workspace = json!({"[json]":{"a.size":4}});
+        assert_eq!(s.get("a.size", "json"), 4);
     }
 }
 

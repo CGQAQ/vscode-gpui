@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { version as codeOSS } from '../host/code-oss.mjs';
-import { hostFiles, licenses, stageResources } from './package-resources.mjs';
+import { hostFiles, hostFolders, licenses, stageResources } from './package-resources.mjs';
 import { checkPE, publish, seal, verify } from './windows-bundle.mjs';
 
 const repo = resolve(import.meta.dirname, '..');
@@ -42,6 +42,7 @@ function fixture(t) {
     // Check the shared allowlist against source-controlled assets.
     put(join(source, 'host', name), name.startsWith('dist/') ? 'fixture' : readFileSync(join(repo, 'host', name)));
   }
+  for (const folder of hostFolders) put(join(source, 'host', folder, 'sample/files/a.json'), folder);
   for (const file of Object.keys(licenses)) {
     put(join(source, file), file.startsWith('host/dist/') ? 'fixture' : readFileSync(join(repo, file)));
   }
@@ -74,6 +75,7 @@ test('the native relative layout includes the pinned host, built-ins, dependenci
     const subpath = join(file.parentPath, file.name).slice(join(repo, 'host').length);
     assert.ok(readFileSync(join(host, subpath)).length);
   }
+  for (const folder of hostFolders) assert.equal(readFileSync(join(host, folder, 'sample/files/a.json'), 'utf8'), folder);
   assert.equal(readFileSync(join(output, 'Resources/Notices/Node-LICENSE.txt'), 'utf8'), 'Node license');
   publish(dist, root => assemble(root, arm64));
   assert.equal(verify(output).arch, 'arm64');

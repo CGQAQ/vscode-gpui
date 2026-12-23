@@ -27,6 +27,7 @@ test('styles are registered once and only supported colors and markers cross the
   assert.equal(line.dark.overview, '#33aabbff');
   assert.equal(line.dark.background, '#1e784033');
   assert.equal(line.light.background, 'diffEditor.insertedLineBackground');
+  assert.deepEqual([line.dark.before, line.light.before, line.dark.after], ['note', 'note', undefined]);
   assert.equal(emphasis.kind, 'register');
   assert.equal(emphasis.dark.foreground, '#ff0000ff');
   assert.equal(emphasis.light.foreground, '#123456ff');
@@ -37,7 +38,8 @@ test('styles are registered once and only supported colors and markers cross the
   assert.deepEqual(await next(), { ...base, key: line.key, ranges: [[1, 0, 1, 0], [2, 0, 2, 1]] });
   run('rich');
   const rich = await next();
-  assert.deepEqual(rich, { ...base, key: emphasis.key, ranges: [[0, 2, 0, 4]] });
+  assert.deepEqual(rich, { ...base, key: emphasis.key, ranges: [[0, 2, 0, 4]],
+    notes: [[0, { dark: { after: '    two lines' }, light: { after: 'light' } }]] });
   assert.doesNotMatch(JSON.stringify([line, emphasis, rich]), /invalid\.example|unsupported/);
   run('replace');
   assert.deepEqual(await next(), { ...base, key: emphasis.key, ranges: [[2, 0, 2, 1]] });

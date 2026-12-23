@@ -151,6 +151,24 @@ impl Workbench {
                 ))
                 .into_any_element();
         }
+        if self.is_bundled(&listing.id) && self.gallery.installing.is_none() {
+            let id = listing.id.clone();
+            let label = if self.explicitly_disabled(&id) {
+                "Enable"
+            } else {
+                "Disable"
+            };
+            let state = self.disabled_reason(&id).unwrap_or("Built-in".into());
+            return row()
+                .gap(px(8.))
+                .child(
+                    action(label, colors).on_click(
+                        cx.listener(move |app, _, w, cx| app.request_enablement(&id, w, cx)),
+                    ),
+                )
+                .child(div().text_color(rgb(colors.dim)).child(state))
+                .into_any_element();
+        }
         if self.is_loaded(&listing.id) || page.local {
             let label = if self.is_loaded(&listing.id) {
                 "Loaded for this session"

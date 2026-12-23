@@ -85,13 +85,13 @@ async function provideActions(features, providers, handles, uri, range, only, co
 }
 
 export function createProviderCommands({
-  features, docs, providers, registries, activate, open, configuration,
+  features, docs, providers, registries, activate, readDocument, configuration,
   query, renameEdits, prepareRename, actionProviders,
 }) {
   const pending = new Set();
   async function snapshot(resource) {
     const uri = URI.revive(resource);
-    await open(uri, false, { background: true });
+    await readDocument(uri);
     const read = () => docs.at(uri);
     const doc = { ...read(), uri };
     const fresh = () => {

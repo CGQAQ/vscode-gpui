@@ -59,12 +59,9 @@ test('public color queries in a background file preserve typed presentations, ed
   const { h, doc, wait } = await setup(t);
   await wait(1);
   const path = resolve(doc.path, '../other/colors.js');
+  mkdirSync(resolve(path, '..'));
+  writeFileSync(path, '/*🐈*/' + sample);
   h.send({ type: 'command', id: 'test.colorApi', args: [path] });
-  const open = await h.next('open');
-  assert.equal(open.path, path);
-  assert.equal(open.background, true);
-  h.send({ ...doc, path, active: false, text: '/*🐈*/' + sample });
-  h.result(open);
   assert.deepEqual(await h.message(), {
     count: 2, typed: true, labels: ['rgba(1,0.4,0.2,1)', 'orange'],
     replacement: 'rgba(1,0.4,0.2,1)', start: 24, extra: '// palette\n', active: doc.path,
