@@ -67,8 +67,9 @@ test('Insert Snippet lists prefixless entries and replaces a reversed selection'
   const pick = await h.next('pick');
   assert.equal(pick.title, 'Insert Snippet');
   assert.ok(pick.items.some(i => i.label === 'Wrap'));
-  const chosen = pick.items.find(i => i.label === 'Log a named value');
-  assert.match(chosen.description, /logpair/);
+  const chosen = pick.items.find(i => i.label === 'logpair');
+  assert.deepEqual([chosen.description, chosen.detail, chosen.group],
+    ['Log a named value', 'Log a variable alongside its name.', 'JavaScript Snippets']);
   h.result(pick, chosen.handle);
   const edit = await h.next('edit');
   assert.equal(edit.text, '🧪 ' + expected + '!');
@@ -96,7 +97,7 @@ test('the catalog respects the document language and a named snippet can overrid
   const { h, insert, suggest } = await setup(t, '', pos(0), pos(0), 'rust');
   assert.deepEqual(await suggest(), []);
   h.command(action);
-  assert.match((await h.next('message')).text, /No extension snippets available for rust/);
+  assert.match((await h.next('message')).text, /No snippets available for rust/);
   insert({ langId: 'javascript', name: 'Log a named value' });
   const edit = await h.next('edit');
   assert.equal(edit.text, expected);

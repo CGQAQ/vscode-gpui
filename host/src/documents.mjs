@@ -30,7 +30,8 @@ import { createDocumentSymbols } from './document-symbols.mjs';
 import { createSignatures } from './signatures.mjs';
 import { createInlineCompletions } from './inline-completions.mjs';
 import { createCompletions } from './completions.mjs';
-import { absoluteTabstops, expandFragments, expandSnippet } from './snippets.mjs';
+import { absoluteTabstops, asWritten, expandFragments, expandSnippet } from './snippets.mjs';
+import { createSnippetCommands } from './snippet-commands.mjs';
 import { tabResource, targetColumn } from './tabs.mjs';
 import { URI } from 'vs/base/common/uri.js';
 import { TextEditorSelectionSource } from 'vs/platform/editor/common/editor.js';
@@ -190,7 +191,7 @@ function composeEdits(source, edits, endOfLine, path, snippetContext, currentCrl
     if (end < start) throw new Error('Invalid extension edit range');
     if (template !== undefined) {
       const context = snippetContext(positions, path, start, end, reversed ? start : end);
-      if (keepWhitespace) context.indent = '';
+      if (keepWhitespace) Object.assign(context, asWritten);
       context.cursorIndex = cursorIndex;
       // A multi-cursor insertion shares one deadline across its transforms.
       deadline ??= performance.now() + 100;
@@ -213,7 +214,7 @@ function composeEdits(source, edits, endOfLine, path, snippetContext, currentCrl
     chunks.push(source.slice(cursor, start));
     if (insertAsSnippet) {
       const context = snippetContext(positions, path, start, end);
-      if (keepWhitespace) context.indent = '';
+      if (keepWhitespace) Object.assign(context, asWritten);
       context.cursorIndex = cursorIndex;
       fragments.push({ template: text, context, before: chunks.join('') });
       chunks.length = 0;
@@ -247,9 +248,9 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   const docs = new Map();
   const diffDocuments = createDiffDocuments({ docs, add: addDocument, update: updateDocument });
   const snippetContext = (positions, path, ...offsets) => {
-    const languageId = docs.get(path)?.languageId, context = positions.snippetContext(path, ...offsets);
+    const { languageId, indentation } = docs.get(path) ?? {}, context = positions.snippetContext(path, ...offsets);
     const currentWord = lookup.word(languageId, context.currentLine, context.column)?.word;
-    return { ...context, currentWord, workspace, languageId, comments: comments.get(languageId) };
+    return { ...context, currentWord, workspace, languageId, indentation, comments: comments.get(languageId) };
   };
   const editTransaction = (source, edits, eol, path, currentCrlf, tracking) =>
     composeEdits(source, edits, eol, path, snippetContext, currentCrlf, tracking);
@@ -757,45 +758,18 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     };
   }
 
-  async function insertSnippet(options) {
-    const doc = docs.get(active);
-    if (!doc) return;
-    const editor = activeEditor;
-    const { path, version, text, languageId } = doc;
-    const before = selections(doc);
-    const current = () => {
-      const next = docs.get(active);
-      if (editor !== activeEditor || next?.path !== path || next.version !== version || next.text !== text || next.languageId !== languageId) return false;
-      return sameSelections(before, selections(next));
-    };
-    let template = options?.snippet;
-    if (typeof template !== 'string') {
-      const language = typeof options?.langId === 'string' ? options.langId : languageId;
-      const snippets = await snippetFiles(language, path);
-      if (!current()) return;
-      if (typeof options?.name === 'string') {
-        template = snippets.find(item => item.name === options.name)?.body;
-      } else {
-        if (!snippets.length) {
-          return send({ type: 'message', level: 'info', text: 'No extension snippets available for ' + language + '.' });
-        }
-        const items = snippets.map(({ name, prefix, source }, handle) => ({
-          handle, label: name, description: [prefix, source].filter(Boolean).join(' · '),
-        }));
-        const { ok, value } = await request({ type: 'pick', title: 'Insert Snippet', placeholder: 'Select a snippet', items });
-        if (!ok || !Number.isInteger(value) || !current()) return;
-        template = snippets[value]?.body;
-      }
-    }
-    if (typeof template !== 'string') return;
-    // Range normalizes reversed selections. Never apply an old picker choice
-    // to a newer selection, even if the file version is unchanged.
-    return editEditor(editor, version, before.map(s => ({
-      reversed: s.positionLineNumber < s.selectionStartLineNumber ||
-        (s.positionLineNumber === s.selectionStartLineNumber && s.positionColumn < s.selectionStartColumn),
-      range: new Range(s.selectionStartLineNumber, s.selectionStartColumn, s.positionLineNumber, s.positionColumn), template,
-    })));
+  async function setLanguage(path, languageId) {
+    const doc = docs.get(path);
+    if (!doc || !languages.has(languageId)) throw new Error('Unknown document or language');
+    if (doc.languageId === languageId) return;
+    await document({ ...doc, active: path === active, languageId, explicitLanguage: true });
+    send({ type: 'mode', path, languageId, version: doc.version });
   }
+
+  const snippetCommands = createSnippetCommands({
+    docs, languages, selections, sameSelections, snippetFiles, request, send, editEditor, setLanguage,
+    focused: () => ({ path: active, editor: activeEditor }),
+  });
 
   function providers(registry, doc, recursive = false) {
     const uri = doc.uri ?? URI.file(doc.path);
@@ -925,7 +899,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     language, cancelLookup, invalidateLookup, services, unregister, hierarchies, renameSuggestions, linkedEditing, api, runApi,
     actionProviders, apiQueries, hovers, codeActions, editorFeatures,
   } = createLanguage({
-    ...context, request, execute, open, virtual, applyEdits, background, workspaceSymbols, formatting, edit, selections, sameSelections, lookup, fromDisk,
+    ...context, request, execute, open, virtual, applyEdits, background, workspaceSymbols, formatting, edit, selections, sameSelections, lookup, fromDisk, snippetFiles,
   });
   const transfers = createTransferEdits({ folders, ...context, request, applyEdits, selections, sameSelections, endpoints, versionsOfDocuments });
   queries.push(apiQueries, transfers, renameSuggestions, codeActions, editorFeatures);
@@ -963,7 +937,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     documentColors,
     semanticTokens,
     folding, codeLenses,
-    selectionRanges, inlayHints, documentHighlights, documentLinks, insertSnippet, language, cancelLookup, hovers, codeActions, hierarchies, renameSuggestions, linkedEditing, api, runApi,
+    selectionRanges, inlayHints, documentHighlights, documentLinks, snippetCommands, language, cancelLookup, hovers, codeActions, hierarchies, renameSuggestions, linkedEditing, api, runApi,
     cancelQueries() {
       cancelLookup();
       saves.shutdown();
@@ -1013,12 +987,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
       MainThreadLanguages: {
         async $changeLanguage(resource, languageId) {
           if (resource.scheme === 'untitled') return virtual.setDraftLanguage(URI.revive(resource), languageId);
-          const path = filePath(resource);
-          const doc = docs.get(path);
-          if (!doc || !languages.has(languageId)) throw new Error('Unknown document or language');
-          if (doc.languageId === languageId) return;
-          await document({ ...doc, active: path === active, languageId, explicitLanguage: true });
-          send({ type: 'mode', path, languageId, version: doc.version });
+          return setLanguage(filePath(resource), languageId);
         },
         ...languageStatus.service,
         ...createSyntaxTokens({

@@ -425,6 +425,24 @@ test('merges have two settings and commands of VS Code', async t => {
   await h.stop();
 });
 
+test('extensions know the setting and the commands of snippets', async t => {
+  const p = project(t);
+  const h = await run(t, p, async () => {
+    const ids = ['workbench.action.openSnippets', 'workbench.action.populateFileFromSnippet',
+      'editor.action.surroundWithSnippet', 'editor.action.showSnippets', 'editor.action.insertSnippet'];
+    const commands = new Set(await v.commands.getCommands());
+    const missing = ids.filter(id => !commands.has(id));
+    const enabled = v.workspace.getConfiguration('editor').inspect('snippets.codeActions.enabled').defaultValue;
+    await v.window.showInformationMessage(JSON.stringify({ missing, enabled }));
+    await v.commands.executeCommand('workbench.action.openSnippets');
+  });
+  assert.deepEqual(await h.message(), { missing: [], enabled: true });
+  const request = await h.next('nativeCommand');
+  assert.equal(request.id, 'workbench.action.openSnippets');
+  h.result(request);
+  await h.stop();
+});
+
 test('selection and mouse settings have the defaults of VS Code and two native commands', async t => {
   const expected = {
     multiCursorModifier: 'alt', multiCursorLimit: 10000, columnSelection: false, dragAndDrop: true,

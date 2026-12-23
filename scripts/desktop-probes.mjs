@@ -121,6 +121,8 @@ export const probes = [
     'Verified extension-created drafts, background edits, editor edits, cancellation and UTF-16 Save As.'],
   ['editor', 'VISIBLE_RANGES', 'smoke/layout.rs',
     'Verified editor visible ranges, folded rows, UTF-16 endpoints, independent split scrolling and viewport change events.'],
+  ['editor', 'SNIPPET_FILES', 'smoke/snippet_files.rs',
+    'Verified own snippet files, snippets around a selection and in Quick Fix, and files that start with a snippet.'],
   ['editor', 'WORKSPACE_SNIPPET', 'smoke.rs',
     'Verified multi-file snippets, transformed variables, linked edits, Tab and unsaved buffers.'],
   ['editor', 'EDITOR_NAVIGATION', 'smoke/editor_navigation.rs',

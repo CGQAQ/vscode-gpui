@@ -116,6 +116,14 @@ impl Workbench {
         {
             return true;
         }
+        let saved = |doc: &Document| doc.path.is_some();
+        if self.trust.trusted
+            && !self.disable_extensions
+            && self.tabs.iter().filter_map(Tab::doc).any(saved)
+            && self.has_own_snippets()
+        {
+            return true;
+        }
         self.tabs.iter().filter_map(Tab::doc).any(|doc| {
             let Some(path) = doc.path.as_deref() else {
                 return false;

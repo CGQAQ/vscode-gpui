@@ -80,6 +80,7 @@ const toggles = new Set([
   'editor.suggest.filterGraceful',
   'editor.suggest.matchOnWordStartOnly', 'editor.suggest.localityBonus', 'editor.suggest.shareSuggestSelections',
   'editor.suggest.snippetsPreventQuickSuggestions', 'editor.suggest.reopenOnDelete', 'editor.suggest.preview',
+  'editor.snippets.codeActions.enabled',
   'editor.suggest.showIcons', 'editor.suggest.showStatusBar', 'editor.suggest.showInlineDetails',
   'editor.hover.sticky', 'editor.hover.above', 'editor.hover.showLongLineWarning', 'editor.inlayHints.padding',
   'editor.codeActionWidget.showHeaders', 'editor.codeActionWidget.includeNearbyQuickFixes',

@@ -34,6 +34,7 @@ test('menu conditions use platform keys, config, editor state and live setContex
   assert.equal(initial.bindings[1].owner, 'gpui.test-menus');
   assert.equal(initial.bindings[1].when, 'editorTextFocus && !editorReadonly');
   assert.equal(initial.bindings[3].enabled, 0xc000c);
+  await h.next('menus'); // snippets offer code actions
   h.command('menus.enable');
   await h.next('menus'); // languages set
   const active = await h.next('menus');

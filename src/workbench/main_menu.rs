@@ -52,6 +52,7 @@ fn preferences() -> MenuItem {
             ),
             item("Keyboard Shortcuts (JSON)…", "keybindings"),
             item("Tasks (JSON)…", tasks::USER),
+            item("Snippets…", snippet_files::OPEN),
             line(),
             item("Color Theme…", "theme"),
             item("File Icon Theme…", "workbench.action.selectIconTheme"),

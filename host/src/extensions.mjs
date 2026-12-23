@@ -622,6 +622,7 @@ export async function setup(workspace, roots, report) {
     quickSuggestions: { other: 'offWhenInlineCompletions', comments: 'off', strings: 'off' }, quickSuggestionsDelay: 10,
     suggestOnTriggerCharacters: true, acceptSuggestionOnEnter: 'on', acceptSuggestionOnCommitCharacter: true,
     suggestSelection: 'first', suggestFontSize: 0, suggestLineHeight: 0, tabCompletion: 'off', snippetSuggestions: 'inline',
+    'snippets.codeActions.enabled': true,
     wordBasedSuggestions: 'offWithInlineSuggestions', 'parameterHints.enabled': true, 'parameterHints.cycle': true,
     'inlineSuggest.enabled': true, 'inlineSuggest.showToolbar': 'onHover', 'inlineSuggest.suppressSuggestions': false,
     'inlineSuggest.minShowDelay': 0, 'inlineSuggest.suppressInSnippetMode': true,
@@ -753,7 +754,7 @@ export async function setup(workspace, roots, report) {
     viewActions, icons,
     languages,
     configuration: settings.configuration, settings, preferences: collectSettings(extensions, defaults),
-    storage: storageService, profileStorage,
+    storage: storageService, profileStorage, dataDir,
     init: {
       version: CODE_OSS_VERSION, quality: 'stable', parentPid: process.ppid,
       environment: {

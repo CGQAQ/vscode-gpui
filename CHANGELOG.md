@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.414.0
+
+Write your own snippets. **Snippets: Configure Snippets** opens or creates a file for one language, for all your projects or for the folder. A new file explains the format. Save it and the snippets work right away, also without any extension.
+
+**Snippets: Surround with Snippet…** puts a snippet around the selected text. **Snippets: Fill File with Snippet** starts a file with one and sets its language. Quick Fix offers both. Turn that off with `editor.snippets.codeActions.enabled`.
+
+**Snippets: Insert Snippet** groups the list into your snippets, those of the folder and those of each extension, and it searches descriptions too.
+
+Snippets now use the indentation of your file. Before, a snippet written with tabs left tabs in files that use spaces.
+
+The [snippets guide](docs/snippets.md) explains all of it.
+
 ## 0.413.0
 
 With two or more terminals, a list beside them shows each one with its icon and name, as in VS Code. Click a row to look at a terminal and double-click to type there. Rows split and stop terminals, and the keyboard works in the list: press Ctrl+Shift+\ or ⇧⌘\ to go there.

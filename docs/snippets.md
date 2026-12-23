@@ -1,0 +1,46 @@
+# Snippets
+
+A snippet is a piece of text with fields to fill in. Extensions bring some, and you can write your own. Snippets work in saved files. In Restricted Mode there are none.
+
+## Write your own
+
+Run **Snippets: Configure Snippets** from the Command Palette, or choose **Snippets…** under **Preferences**. The list shows the files that exist and the ones you can create:
+
+| File | Its snippets work in |
+| --- | --- |
+| A language, such as **Rust** | Files of this language |
+| **New Global Snippets file...** | All your projects. `scope` can limit a snippet to some languages |
+| **New Snippets file for 'folder'...** | This folder. The file is in `.vscode`, so you can share it with your team |
+
+A new file explains the format. Here is one that logs the selected text:
+
+```json
+{
+  "Log": {
+    "scope": "javascript,typescript",
+    "prefix": "mylog",
+    "body": "console.log($TM_SELECTED_TEXT$1);",
+    "description": "Log a value"
+  }
+}
+```
+
+Save the file and the snippet works right away. Type its `prefix` to find it in the [suggestions](suggestions.md). Indent the lines of `body` with `\t`. The snippet gets the indentation of your file, with tabs or spaces.
+
+Use `include` and `exclude` to offer a snippet only in files with certain names, for example `"include": "*.test.js"`.
+
+## Insert a snippet
+
+Run **Snippets: Insert Snippet** to see all snippets for the file. Your own come first, then those of the folder and of extensions. You can search for the prefix, the name or the description.
+
+## Surround a selection
+
+Select some text and run **Snippets: Surround with Snippet…**. The list has the snippets that use `$TM_SELECTED_TEXT` or `$SELECTION`. The text you selected moves into the snippet.
+
+**Quick Fix** (Ctrl+., on macOS ⌘.) offers the same snippets for a selection. If there are more than four, choose **More...** for the whole list.
+
+## Start a file with a snippet
+
+Add `"isFileTemplate": true` to a snippet to use it for whole files. **Snippets: Fill File with Snippet** replaces the text of the file with it and sets the language. A snippet for several languages is in the list once for each. **Ctrl+Z** brings the old text back. In an empty file, Quick Fix offers these snippets too.
+
+Set `editor.snippets.codeActions.enabled` to `false` to keep snippets out of Quick Fix. The commands still work.

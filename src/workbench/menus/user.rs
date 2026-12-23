@@ -728,6 +728,7 @@ pub(in crate::workbench) fn alias(id: &str) -> Option<&'static str> {
         "workbench.action.openWorkspaceSettingsFile" => "settings.workspace",
         "workbench.action.openGlobalKeybindingsFile" => "keybindings",
         shortcuts::OPEN => shortcuts::OPEN,
+        "editor.action.showSnippets" => snippet_files::INSERT,
         "workbench.action.files.newUntitledFile" => "new",
         "workbench.action.files.openFile" => "open",
         "workbench.action.files.openFolder" => "folder",

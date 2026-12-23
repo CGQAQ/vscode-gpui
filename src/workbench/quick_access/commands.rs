@@ -172,6 +172,7 @@ impl Workbench {
             || (id == timeline::COMPARE && !self.timeline.comparable())
             || (local_history::handles(id) && !self.history_available(id))
             || (crumbs::handles(id) && !self.offers_crumbs(id))
+            || !self.snippets_available(id)
             || id.starts_with("workbench.statusBar.")
             || keys::list_only(id)
             || completions::keys::list_only(id)

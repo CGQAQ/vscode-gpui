@@ -299,6 +299,15 @@ fn severity(level: &str) -> gpui::Svg {
     icon(glyph, 15., color)
 }
 
+/// What is wrong with the text in the field above.
+fn remark(level: &str, text: String) -> Div {
+    row()
+        .gap(px(6.))
+        .pt(px(5.))
+        .child(severity(level))
+        .child(div().flex_1().min_w_0().text_size(px(12.)).child(text))
+}
+
 impl Workbench {
     fn titlebar(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
         let colors = theme::palette(cx);
@@ -2271,16 +2280,13 @@ impl Workbench {
                     2 => "warn",
                     _ => "info",
                 };
-                picker_view = picker_view.child(
-                    row().gap(px(6.)).pt(px(5.)).child(severity(level)).child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_size(px(12.))
-                            .child(result.message.clone()),
-                    ),
-                );
+                picker_view = picker_view.child(remark(level, result.message.clone()));
             }
+        }
+        if let Picker::SnippetFiles(menu) = picker
+            && let Some(mistake) = menu.shown_mistake(&self.query.read(cx).value())
+        {
+            picker_view = picker_view.child(remark("error", mistake));
         }
         if height > 0. {
             picker_view = picker_view.child(
@@ -2437,6 +2443,7 @@ impl Workbench {
                 | Picker::Extension { items: None, .. }
         ) && !matches!(picker, Picker::TaskConfig(menu) if menu.is_input())
             && !matches!(picker, Picker::LocalHistory(menu) if menu.is_input())
+            && !matches!(picker, Picker::SnippetFiles(menu) if menu.is_input())
         {
             let message = match picker {
                 Picker::Branches { list: None, .. } => "Reading local branches…",

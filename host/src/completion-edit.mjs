@@ -3,7 +3,7 @@
 import { PositionOffsetTransformer } from 'vs/editor/common/core/text/positionToOffset.js';
 import { CompletionItemInsertTextRule as Rule } from 'vs/editor/common/languages.js';
 import { SnippetParser } from 'vs/editor/contrib/snippet/browser/snippetParser.js';
-import { absoluteTabstops, expandSnippet } from './snippets.mjs';
+import { absoluteTabstops, asWritten, expandSnippet } from './snippets.mjs';
 import { EditPositions } from './text-edits.mjs';
 
 const maxEdits = 2000;
@@ -47,7 +47,7 @@ export function completionEdit({ text: source, path, selections, item, before, a
     const context = {
       ...snippetContext(positions, path, start, start, caret), selectedText: source.slice(...selected), cursorIndex, clipboard, deadline,
     };
-    if (rules & Rule.KeepWhitespace) context.indent = '';
+    if (rules & Rule.KeepWhitespace) Object.assign(context, asWritten);
     return { start, end, cursorIndex, ...expandSnippet(template, context) };
   });
   const moved = selections[0][1].character - asked.character;

@@ -142,7 +142,7 @@ impl Workbench {
             DEFAULTS => self.show_default_settings(w, cx),
             DEFAULT_KEYS => self.show_default_keys(w, cx),
             LANGUAGE => {
-                let mut ids = self.known_modes();
+                let mut ids = self.languages();
                 ids.sort_by_cached_key(|id| picker::mode_name(id).to_lowercase());
                 self.pick(Picker::Settings(Box::new(Menu::Language(ids))), w, cx);
             }

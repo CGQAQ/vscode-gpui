@@ -591,6 +591,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = search_editor_options_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_SNIPPET_FILES_PROBE").is_some() {
+        let launch = snippet_files_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_SEARCH_EDITOR_PROBE").is_some() {
         let launch = search_editor_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
@@ -1638,6 +1642,8 @@ mod search_view;
 mod selecting_probe;
 #[path = "smoke/settings_commands.rs"]
 mod settings_commands_probe;
+#[path = "smoke/snippet_files.rs"]
+mod snippet_files_probe;
 #[path = "smoke/snooze.rs"]
 mod snooze_probe;
 #[path = "smoke/sticky.rs"]
@@ -2459,6 +2465,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_SEARCH_EDITOR_OPTIONS_PROBE").is_some() {
         search_editor_options_probe::exercise(&view, cx, &root, draw, key, click_count).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_SNIPPET_FILES_PROBE").is_some() {
+        snippet_files_probe::exercise(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_SEARCH_EDITOR_PROBE").is_some() {
@@ -10652,7 +10662,7 @@ async fn exercise(
         |a: &Workbench, _: &App| matches!(a.picker, Some(Picker::Extension { .. }))
             && a.choices
                 .first()
-                .is_some_and(|c| c.title == "Log a named value")
+                .is_some_and(|c| c.title == "logpair" && c.detail == "Log a named value")
     );
     draw(cx, "snippet-picker");
     key(cx, "enter");

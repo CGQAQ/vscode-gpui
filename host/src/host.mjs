@@ -135,7 +135,7 @@ function request(message, token) {
 const [workspaceArg, ...roots] = process.argv.slice(2);
 if (!workspaceArg) throw new Error('Expected a workspace path followed by extension roots');
 const workspace = resolve(workspaceArg);
-const { info, inactive, builtins, builtinCommands, preferences, views, containers, welcome, viewActions, icons, customEditors, init, configuration, languages, storage, settings, profileStorage } = await setup(workspace, roots, report);
+const { info, inactive, builtins, builtinCommands, preferences, views, containers, welcome, viewActions, icons, customEditors, init, configuration, languages, storage, settings, profileStorage, dataDir } = await setup(workspace, roots, report);
 
 const toMain = new Emitter();
 const toHost = new Emitter();
@@ -145,7 +145,9 @@ const rpc = new RPCProtocol({
 const ext = Object.fromEntries(Object.entries(ExtHostContext).map(([name, id]) => [name, rpc.getProxy(id)]));
 const activate = name => ext.ExtHostExtensionService.$activateByEvent(name, 0);
 const runtime = createExtensionRuntime({ extensions: init.extensions.allExtensions, ext, request, send, report });
-const snippetFiles = createSnippetFiles(init.extensions.allExtensions);
+const snippetFiles = createSnippetFiles(init.extensions.allExtensions, {
+  home: join(dataDir, 'snippets'), folders: () => init.workspace.folders.map(folder => folder.uri.fsPath),
+});
 const languageStatus = createLanguageStatus({ send, dispatch, execute });
 const syntax = await createLanguageSyntax(init.extensions.allExtensions, languages, send, language => lookup.changed(language));
 const lookup = createLanguageLookup(syntax, ext.ExtHostLanguageFeatures);
@@ -462,7 +464,7 @@ async function execute(id, args = [], current) {
   if (locationCommands.has(id)) return showLocations(id, args, request);
   if (identity.commands.some(command => command.id === id)) return identity.run(id);
   if (id === shareCommand) return share.share(false);
-  if (id === 'editor.action.insertSnippet') return docs.insertSnippet(args[0]);
+  if (docs.snippetCommands.has(id)) return docs.snippetCommands.get(id)(args[0]);
   if (id === 'editor.action.pasteAs' || id === 'editor.action.pasteAsText') {
     const plain = id === 'editor.action.pasteAsText';
     return docs.paste(() => ui.readForPaste(plain), plain, args[0]);
@@ -692,7 +694,7 @@ const services = {
       ...lineCommands, ...editorCommands, ...nativeCommands, 'workbench.action.files.saveAll', 'tab', 'workbench.action.quickOpen',
       ...debug.commands.keys(), 'workbench.action.gotoSymbol', 'workbench.action.showAllSymbols', 'workbench.action.reopenClosedEditor',
       'workbench.action.closeAuxiliaryBar', 'workbench.action.toggleAuxiliaryBar', ...layoutCommands, 'editor.action.triggerSuggest',
-      'editor.action.insertSnippet', 'editor.action.triggerParameterHints'])],
+      ...docs.snippetCommands.keys(), 'editor.action.triggerParameterHints'])],
     $fireCommandActivationEvent: id => activate('onCommand:' + id),
     $executeCommand: (id, args) => execute(id, args?.value ?? args),
   },

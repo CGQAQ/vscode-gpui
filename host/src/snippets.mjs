@@ -1,5 +1,6 @@
 import syntax from './comment-syntax.json' with { type: 'json' };
 import { basename, dirname, parse, relative } from 'node:path';
+import { normalizeIndentation } from 'vs/editor/common/core/misc/indentation.js';
 import { Placeholder, TextmateSnippet, Variable } from 'vs/editor/contrib/snippet/browser/snippetParser.js';
 import {
   RandomBasedVariableResolver, TimeBasedVariableResolver, WorkspaceBasedVariableResolver,
@@ -9,6 +10,9 @@ import { CheckedParser, describeTransform, padLines, replaceMatches, timedRender
 
 const lf = text => text.replace(/\r\n|\r/g, '\n');
 const maxBytes = 16 * 1024 * 1024;
+
+/** Added to a context, it keeps the whitespace of the template. */
+export const asWritten = { indent: '', indentation: undefined };
 
 // The parser clones linked defaults before returning. Count the cloned
 // markers as they are attached, so recursive references cannot build an
@@ -88,7 +92,7 @@ export function expandFragments(fragments) {
 }
 
 function renderSnippet(snippet, boundaries) {
-  let selection, values, indent, workspace;
+  let selection, values, indent, indentation, workspace;
   const time = new TimeBasedVariableResolver();
   const random = new RandomBasedVariableResolver();
   const defaults = new Map();
@@ -115,9 +119,18 @@ function renderSnippet(snippet, boundaries) {
   }
 
   let offset = 0, bytes = 0, valid = true, final = false;
-  let whitespace = '', leading = true;
-  function append(value, padding) {
-    if (padding) value = padLines(value, padding, maxBytes - bytes);
+  let whitespace = '', leading = true, last;
+  // The template can use tabs. The file gets its own indentation.
+  function indented(value) {
+    value = padLines(value, indent, maxBytes - bytes);
+    if (!indentation) return value;
+    const { tabSize, indentSize, insertSpaces } = indentation;
+    const first = !offset || last === '\n' ? 0 : 1;
+    return value.split('\n').map((line, i) =>
+      i < first ? line : normalizeIndentation(line, indentSize ?? tabSize, insertSpaces)).join('\n');
+  }
+
+  function append(value) {
     bytes += Buffer.byteLength(value);
     if (bytes > maxBytes) throw new Error('Expanded snippet exceeds 16 MiB');
     const lineStart = value.lastIndexOf('\n') + 1;
@@ -132,6 +145,7 @@ function renderSnippet(snippet, boundaries) {
     }
     parts.push(value);
     offset += value.length;
+    last = value.at(-1) ?? last;
   }
 
   // Render once, recording UTF-16 spans after all substitutions and
@@ -177,7 +191,7 @@ function renderSnippet(snippet, boundaries) {
       return;
     }
     const first = parts.length;
-    if (marker.len()) append(marker.toString(), indent);
+    if (marker.len()) append(indented(marker.toString()));
     for (const child of marker.children) render(child, nested || marker instanceof Placeholder);
     if (valid && stop?.index) defaults.set(stop.index, parts.slice(first).join(''));
     if (stop) stop.end = offset;
@@ -188,6 +202,7 @@ function renderSnippet(snippet, boundaries) {
       const { before, context } = fragment;
       if (before) append(lf(before));
       indent = context.indent ?? '';
+      indentation = context.indentation;
       whitespace = indent;
       leading = true;
       selection = context.selectedText ? lf(context.selectedText) : undefined;

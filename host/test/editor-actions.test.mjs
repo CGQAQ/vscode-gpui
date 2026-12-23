@@ -15,6 +15,7 @@ async function fixture(t) {
     type: 'editorTitleCommand', command: 'actions.' + name, groupId: 2, resource, mask, ...changes,
   });
   const { title } = await h.next('menus');
+  await h.next('menus'); // snippets offer code actions
   return { h, p, doc, title, click };
 }
 
@@ -87,6 +88,7 @@ test('lazy command activation can hide a pending editor action', async t => {
   await h.next('menus');
   h.send({ type: 'document', path: p.path, active: true, version: 1, languageId: 'javascript', text: 'sample' });
   assert.equal((await h.next('menus')).title[0].id, 'lazy.run');
+  await h.next('menus'); // snippets offer code actions
   h.send({ type: 'editorTitleCommand', command: 'lazy.run', groupId: 1, mask: 1, resource: p.path });
   assert.deepEqual((await h.next('menus')).title, []);
   h.command('lazy.done');

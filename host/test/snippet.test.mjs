@@ -191,6 +191,26 @@ test('workspace snippets keep per-range indentation and cursor variables, with o
   await h.stop();
 });
 
+test('a snippet gets the indentation of the file, and its fields move with it', async t => {
+  const text = '    run();', template = '\tif ($1) {\n\t\t$TM_SELECTED_TEXT\n  \t}$0';
+  const { h, root } = await setup(t, text, pos(0, 10), pos(0, 4));
+  const path = resolve(root, 'snippets.js');
+  for (const [indentation, expected, first] of [
+    [{ tabSize: 4, insertSpaces: true, indentSize: null }, '        if () {\n            run();\n        }', 12],
+    [{ tabSize: 8, insertSpaces: true, indentSize: 2 }, '      if () {\n        run();\n        }', 10],
+    [{ tabSize: 4, insertSpaces: false, indentSize: null }, '    \tif () {\n\t\t\trun();\n\t\t}', 9],
+  ]) {
+    h.send({ type: 'document', path, text, version: 1, active: true, languageId: 'javascript',
+      activePosition: pos(0, 10), anchor: pos(0, 4), dirty: false, indentation });
+    h.send({ type: 'command', id: 'test.insertTemplate', args: [template] });
+    const edit = await h.next('edit');
+    assert.equal(edit.text, expected);
+    assert.deepEqual(edit.tabstops, [stop(1, first), stop(0, expected.length)]);
+    h.result(edit, false);
+  }
+  await h.stop();
+});
+
 test('TextEditor snippets transform filenames, conditionals and escaped literals with linked tabstops', async t => {
   const { h, insert } = await setup(t, '', pos(0, 0), pos(0, 0), 'foo-bar.js');
   const edit = await insert('${1:${TM_FILENAME/(.*)\\.(js)$/${1:/pascalcase}${2:+File}/}} $1 ' +

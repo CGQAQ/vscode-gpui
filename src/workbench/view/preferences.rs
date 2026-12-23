@@ -2264,6 +2264,12 @@ const SETTINGS: &[Setting] = &[
         values: &["inline", "top", "bottom", "none"],
     },
     Setting {
+        key: "editor.snippets.codeActions.enabled",
+        title: "Editor · Snippets: Code Actions",
+        help: "Offer snippets in Quick Fix: to put around selected text, or to start an empty file with.",
+        values: &["true", "false"],
+    },
+    Setting {
         key: "editor.wordBasedSuggestions",
         title: "Editor · Word Based Suggestions",
         help: "Suggest words from open files if no extension has suggestions.",

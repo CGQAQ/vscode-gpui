@@ -135,6 +135,7 @@ mod signatures;
 mod smart_select;
 #[cfg(feature = "smoke")]
 pub(crate) mod smoke;
+mod snippet_files;
 mod source_control;
 mod startup;
 mod sticky;
@@ -3926,6 +3927,15 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Notebook: Expand All Cell Outputs",
         "",
     ),
+    ("insertSnippet", "Snippets: Expand Name", ""),
+    (snippet_files::INSERT, "Snippets: Insert Snippet", ""),
+    (
+        snippet_files::SURROUND,
+        "Snippets: Surround with Snippet…",
+        "",
+    ),
+    (snippet_files::FILL, "Snippets: Fill File with Snippet", ""),
+    (snippet_files::OPEN, "Snippets: Configure Snippets", ""),
     (
         "notebook.cell.toggleOutputs",
         "Notebook: Toggle Outputs",
@@ -5544,18 +5554,10 @@ impl Workbench {
             id if completions::keys::handles(id) => {
                 self.suggest_command(id, &Value::Null, window, cx);
             }
-            "editor.action.insertSnippet" => {
-                if self.active_path().is_some() && self.host.is_some() {
-                    self.cancel_completion(cx);
-                    self.execute("editor.action.insertSnippet");
-                } else {
-                    self.message(
-                        "info",
-                        "Open a saved document and load a snippet extension first.",
-                        cx,
-                    );
-                }
+            snippet_files::INSERT | snippet_files::SURROUND | snippet_files::FILL => {
+                self.choose_snippet(cmd.0, cx)
             }
+            snippet_files::OPEN => self.configure_snippets(window, cx),
             "format" | "formatSelection" | "formatChanges" => {
                 if let Some(path) = self.active_path()
                     && self.host.is_some()

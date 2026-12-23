@@ -113,7 +113,7 @@ export const nativeCommands = new Set([
   'workbench.action.openWorkspace', 'workbench.action.addRootFolder', 'workbench.action.saveWorkspaceAs',
   'workbench.action.openSettings', 'workbench.action.openSettings2', 'workbench.action.openSettingsJson',
   'workbench.action.openWorkspaceSettingsFile', 'workbench.action.openGlobalKeybindings',
-  'workbench.action.openGlobalKeybindingsFile', 'workbench.action.selectIconTheme',
+  'workbench.action.openGlobalKeybindingsFile', 'workbench.action.openSnippets', 'workbench.action.selectIconTheme',
   'workbench.action.newWindow', 'workbench.action.closeWindow', 'workbench.action.closeFolder',
   'workbench.action.closeOtherWindows', 'workbench.action.reloadWindow',
   'workbench.action.reloadWindowWithExtensionsDisabled', 'workbench.action.switchWindow',

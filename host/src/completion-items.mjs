@@ -105,8 +105,8 @@ export function createSuggestionSources({ features, docs, providers, registry, s
   const provider = new SnippetCompletionProvider(
     { getLanguageName: languageId => languageId },
     { getSnippets: async (languageId, { path }) => (await snippetFiles(languageId, path)).filter(snippet => snippet.prefix)
-      .map(({ name, prefix, body, description, source }) => ({
-        name, prefix, prefixLow: prefix.toLowerCase(), codeSnippet: body, description, source, snippetSource: SnippetSource.Extension,
+      .map(({ name, prefix, body, description, source, kind = SnippetSource.Extension }) => ({
+        name, prefix, prefixLow: prefix.toLowerCase(), codeSnippet: body, description, source, snippetSource: kind,
       })) },
     configurations,
   );

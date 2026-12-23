@@ -100,6 +100,7 @@ test('a definition can be in a file that is not open', async t => {
 
 test('problems tell their code, a page about it, and related places', async t => {
   const { h, doc } = await setup(t, 'abc\n  one\n');
+  await h.next('editorFeatures'); // snippets
   await h.next('editorFeatures');
   h.command('hovers.problem');
   const { items: [problem, plain] } = await h.next('diagnostics');
@@ -112,14 +113,14 @@ test('problems tell their code, a page about it, and related places', async t =>
 
 test('conditions know what the active editor can do', async t => {
   const { h, doc } = await setup(t, 'abc\n');
+  const snippets = { editorHasHoverProvider: false, editorHasCodeActionsProvider: true, supportedCodeAction: 'refactor.surround' };
+  assert.deepEqual((await h.next('editorFeatures')).contexts, snippets);
   const { contexts } = await h.next('editorFeatures');
   assert.deepEqual(contexts, {
-    editorHasHoverProvider: true, editorHasCodeActionsProvider: true, supportedCodeAction: 'quickfix refactor source other',
+    editorHasHoverProvider: true, editorHasCodeActionsProvider: true, supportedCodeAction: 'quickfix refactor source other refactor.surround',
   });
   h.send({ ...doc, path: doc.path.replace('test.js', 'other.bin'), languageId: 'unknown' });
-  assert.deepEqual((await h.next('editorFeatures')).contexts, {
-    editorHasHoverProvider: false, editorHasCodeActionsProvider: false, supportedCodeAction: '',
-  });
+  assert.deepEqual((await h.next('editorFeatures')).contexts, snippets);
   await h.stop();
 });
 

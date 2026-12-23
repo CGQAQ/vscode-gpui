@@ -9,6 +9,7 @@ pub(super) enum Picker {
     Recent,
     Windows(Vec<windows::WindowItem>),
     LocalHistory(Box<local_history::Menu>),
+    SnippetFiles(Box<snippet_files::Menu>),
     Versions(Box<installs::VersionMenu>),
     Rollback(Box<installs::RollbackMenu>),
     ExtensionProfiles(Vec<String>),
@@ -181,6 +182,7 @@ impl Picker {
             Self::Editors(editors) => editors.prompt(),
             Self::Transfer(review) => review.prompt(),
             Self::LocalHistory(menu) => menu.prompt(),
+            Self::SnippetFiles(menu) => menu.prompt(),
             Self::Versions(menu) => &menu.prompt,
             Self::Rollback(menu) => &menu.prompt,
             Self::Installed(_) => "Select Extension",
@@ -465,6 +467,7 @@ impl Workbench {
                 }
             }
             Picker::LocalHistory(menu) => menu.choices(&self.workspace.project, add),
+            Picker::SnippetFiles(menu) => menu.choices(add),
             Picker::Recent => {
                 for (index, entry) in cx.global::<recent::List>().0.iter().enumerate() {
                     add(index, &entry.label(), &entry.detail());
@@ -751,10 +754,18 @@ impl Workbench {
                 Picker::Editors(_)
                     | Picker::TaskConfig(_)
                     | Picker::LocalHistory(_)
+                    | Picker::SnippetFiles(_)
                     | Picker::FolderTasks(_)
                     | Picker::Extension { .. }
             ) {
                 list.truncate(200);
+            }
+        }
+        if let Picker::SnippetFiles(menu) = picker
+            && query.is_empty()
+        {
+            for choice in &mut list {
+                choice.group = menu.group(choice.index).map(Into::into);
             }
         }
         if let Picker::LocalHistory(menu) = picker {
@@ -883,6 +894,11 @@ impl Workbench {
         {
             return;
         }
+        if let Some(Picker::SnippetFiles(menu)) = &mut self.picker
+            && !menu.accepts(&query)
+        {
+            return cx.notify();
+        }
         self.settle_preview(self.chosen_file().as_deref(), window, cx);
         let Some(picker) = self.picker.take() else {
             return;
@@ -939,6 +955,7 @@ impl Workbench {
                 );
             }
             Picker::LocalHistory(menu) => menu.submit(item, &query, self, window, cx),
+            Picker::SnippetFiles(menu) => self.submit_snippet_file(*menu, item, &query, window, cx),
             Picker::Recent => {
                 if let Some(entry) = item
                     .and_then(|index| cx.global::<recent::List>().0.get(index))
@@ -1285,11 +1302,11 @@ impl Workbench {
         if tab.and_then(Tab::doc).is_none() && self.focused_cell().is_none() {
             return;
         }
-        let modes = self.known_modes();
+        let modes = self.languages();
         self.pick(Picker::Modes(modes), window, cx);
     }
 
-    pub(super) fn known_modes(&self) -> Vec<String> {
+    pub(super) fn languages(&self) -> Vec<String> {
         let mut modes = self.modes.clone();
         if modes.is_empty() {
             modes = "plaintext javascript typescript javascriptreact typescriptreact json jsonc rust toml python markdown css scss less html yaml shellscript go c cpp java ruby sql xml swift"

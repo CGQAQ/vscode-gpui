@@ -11,6 +11,7 @@ import { createHierarchies } from './hierarchies.mjs';
 import { createEditorProviders } from './editor-providers.mjs';
 import { createCodeActions } from './code-actions.mjs';
 import { createHovers, definitionHover, hoverPart } from './hovers.mjs';
+import { provider as snippetActions, withSnippetActions } from './snippet-actions.mjs';
 
 const none = CancellationToken.None;
 const asPosition = p => ({ lineNumber: p.line + 1, column: p.character + 1 });
@@ -40,7 +41,7 @@ const providerCommands = new Map([
 
 export function createLanguage({
   ext, docs, activate, send, request, execute, open, virtual, applyEdits, providers, background,
-  workspaceSymbols, formatting, active, configuration, edit, selections, sameSelections, lookup: words, fromDisk,
+  workspaceSymbols, formatting, active, configuration, edit, selections, sameSelections, lookup: words, fromDisk, snippetFiles,
 }) {
   const api = new Map(providerCommands);
   for (const name of ['Hover', 'Definition', 'Declaration', 'TypeDefinition', 'Implementation', 'Reference']) {
@@ -56,7 +57,7 @@ export function createLanguage({
   for (const [name, provider] of Object.entries(families)) {
     for (const id of provider.api ?? []) api.set(id, name);
   }
-  const features = ext.ExtHostLanguageFeatures;
+  const features = withSnippetActions(ext.ExtHostLanguageFeatures, { docs, snippetFiles, configuration });
   const registries = {};
   const prepareRename = new Set();
   const resolveAction = new Set();
@@ -202,6 +203,8 @@ export function createLanguage({
     setTimeout(publish).unref();
   }
   const editorFeatures = { invalidate: publish, cancel() {}, unregister: featuresChanged };
+  registries.codeAction.set(snippetActions.handle, snippetActions.selector);
+  actionKinds.set(snippetActions.handle, snippetActions.kinds);
 
   async function definitionPart(doc, uri, pos, token) {
     const results = await query('definition', providers(registries.definition, doc), uri, pos, token);

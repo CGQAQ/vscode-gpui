@@ -1,10 +1,14 @@
-// Load declarative extension snippets without activating any extension code.
+// Load the snippets of extensions, without activating any of their code, and
+// those of the user and the workspace.
 import { readContribution } from './contribution-file.mjs';
 import { basename, isAbsolute, join } from 'node:path';
 import { match } from 'vs/base/common/glob.js';
 import { parse } from 'vs/base/common/json.js';
+import { SnippetSource } from 'vs/workbench/contrib/snippets/browser/snippetsFile.js';
+import { createOwnSnippets } from './own-snippets.mjs';
 
 const TOTAL_LIMIT = 16 * 1024 * 1024;
+const allowance = () => ({ input: TOTAL_LIMIT, output: TOTAL_LIMIT, count: 10_000 });
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const valid = (value, limit) => typeof value === 'string' && value.isWellFormed() &&
   !value.includes('\0') && Buffer.byteLength(value) <= limit;
@@ -67,7 +71,8 @@ async function load(file, budget) {
   if (!content) return [];
   const errors = [];
   const data = parse(content, errors, { allowTrailingComma: true });
-  if (errors.length || !isObject(data)) return [];
+  // What can be read of an own file still works while the rest is written.
+  if ((errors.length && !file.kind) || !isObject(data)) return [];
   const items = [];
   for (const [name, entry] of templates(data)) {
     if (!budget.count) break;
@@ -92,7 +97,8 @@ async function load(file, budget) {
       if (!budget.count || size > budget.output) continue;
       budget.output -= size;
       budget.count--;
-      items.push({ scopes, include, exclude, snippet: { name, prefix, body, description, source: file.source } });
+      items.push({ scopes, include, exclude, snippet: { name, prefix, body, description, source: file.source,
+        ...(file.kind && { kind: file.kind }), ...(entry.isFileTemplate && { isFileTemplate: true }) } });
     }
   }
   return items;
@@ -105,24 +111,45 @@ function matches(scopes, language) {
   return false;
 }
 
-export function createSnippetFiles(extensions) {
-  const files = contributions(extensions);
-  const budget = { input: TOTAL_LIMIT, output: TOTAL_LIMIT, count: 10_000 };
-  return async (languageId, path = '') => {
-    if (!valid(languageId, 128) || !languageId) return [];
+const order = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+const rank = ({ kind = SnippetSource.Extension }) => kind;
+
+/**
+ * Finds the snippets for a language. `own` names the folder of the user's
+ * snippets and the folders of the workspace.
+ */
+export function createSnippetFiles(extensions, own) {
+  const contributed = contributions(extensions);
+  const budget = allowance();
+  const ownFiles = own && createOwnSnippets(own, file => load(file, allowance()));
+
+  // The snippets that fit a file, of all languages or those that `accepts`.
+  async function find(path, accepts, visit) {
     const filename = basename(path);
     const matchesFile = pattern => match(pattern, pattern.includes('/') ? path : filename, { ignoreCase: true });
     const result = [];
-    for (const file of files.values()) {
-      if (!file.global && !matches(file.languages, languageId)) continue;
+    for (const file of [...await ownFiles?.() ?? [], ...contributed.values()]) {
+      if (!file.global && !accepts(file.languages)) continue;
       // A missing, malformed or inaccessible contribution affects only its own file.
       file.loaded ??= load(file, budget).catch(() => []);
       for (const { scopes, include, exclude, snippet } of await file.loaded) {
-        if (scopes.length && !matches(scopes, languageId)) continue;
+        if (scopes.length && !accepts(scopes)) continue;
         if (exclude.some(matchesFile) || (include.length && !include.some(matchesFile))) continue;
-        result.push({ ...snippet });
+        result.push(...visit(snippet, file.global ? scopes : [...file.languages]));
       }
     }
-    return result.sort((a, b) => a.source.localeCompare(b.source) || a.name.localeCompare(b.name));
+    return result.sort((a, b) => rank(a) - rank(b) || order(a.source, b.source) || order(a.name, b.name));
+  }
+
+  async function get(languageId, path = '') {
+    if (!valid(languageId, 128) || !languageId) return [];
+    return find(path, languages => matches(languages, languageId), snippet => [{ ...snippet }]);
+  }
+  // What a file can start with, once for each language of a snippet.
+  get.templates = async (path = '') => {
+    const all = await find(path, () => true, (snippet, languages) => !snippet.isFileTemplate ? []
+      : (languages.length ? languages : ['']).map(language => ({ ...snippet, language })));
+    return all.sort((a, b) => order(a.language, b.language));
   };
+  return get;
 }

@@ -3,6 +3,7 @@
   "c": "c",
   "cc": "cpp",
   "cjs": "javascript",
+  "code-snippets": "jsonc",
   "code-workspace": "jsonc",
   "cpp": "cpp",
   "css": "css",
