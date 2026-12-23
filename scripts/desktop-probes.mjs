@@ -338,6 +338,8 @@ export const probes = [
     'Verified tag names that change together while typing, their undo steps, suggestions, input methods, the command and Escape.'],
   ['editor', 'PEEK', 'smoke/peek.rs',
     'Verified definitions and references below a line, their list, preview, keys, mouse and size, F12 through several places, the settings, and extensions that show places.'],
+  ['editor', 'IMAGES', 'smoke/images.rs',
+    'Verified pictures of each format, their zoom, scrolling, squares, copies and changes on disk, drawings as text, and other editors for them.'],
   ['editor', 'UNOPENED', 'smoke/unopened.rs',
     'Verified pages for missing, large and binary files, folders and other encodings, their buttons and settings, and undo steps of a file that was closed.'],
   ['editor', 'FILE_DIALOGS', 'smoke/file_dialogs.rs',

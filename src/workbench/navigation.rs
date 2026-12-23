@@ -133,6 +133,7 @@ impl Tab {
             Self::Notebook(book) => book.path.as_deref(),
             Self::Search(page) => page.path(),
             Self::Unopened(page) => Some(&page.path),
+            Self::Image(page) => Some(&page.path),
             _ => None,
         }
     }

@@ -15,7 +15,7 @@ impl Workbench {
     pub(super) fn editor_type_available(&self) -> bool {
         let tab = self.tabs.get(self.active);
         let kind = match tab {
-            Some(Tab::Doc(_) | Tab::Linked(_) | Tab::Custom(_)) => true,
+            Some(Tab::Doc(_) | Tab::Linked(_) | Tab::Custom(_) | Tab::Image(_)) => true,
             Some(Tab::Unopened(page)) => {
                 matches!(page.why, unopened::Why::Binary | unopened::Why::Encoding)
             }
@@ -47,6 +47,9 @@ impl Workbench {
         event["path"] = json!(tab.path());
         if let Tab::Unopened(page) = tab {
             event["readError"] = page.why.text().into();
+        } else if matches!(tab, Tab::Image(_)) {
+            event["readError"] = media::SHOWN.into();
+            event["shown"] = media::IMAGE.into();
         }
         self.send(event);
     }

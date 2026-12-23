@@ -22,6 +22,12 @@ const rank = ({ priority }) => {
   const kind = typeof priority === 'string' ? priority : priority?.textEditor;
   return kind === 'option' ? 1 : kind === 'explicit' ? 0 : 3;
 };
+
+// Native code draws these. An extension's editor for the same files wins.
+const nativeEditors = [
+  { viewType: 'imagePreview.previewEditor', displayName: 'Image Preview',
+    selector: [{ filenamePattern: '*.{jpg,jpe,jpeg,png,bmp,gif,ico,webp,avif,svg}' }] },
+];
 function matches(path, editor) {
   return editor.selector?.some(({ filenamePattern: pattern }) =>
     typeof pattern === 'string' && match(pattern, pattern.includes('/') ? path : basename(path), { ignoreCase: true }));
@@ -187,7 +193,7 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
     const editor = editors.get(filePath(resource));
     if (editor?.viewType === viewType) editor.model?.change(edit);
   }
-  async function open({ path, viewType, pick, auto, toggle, readError, options, reopen }) {
+  async function open({ path, viewType, pick, auto, wanted, toggle, shown, readError, options, reopen }) {
     path = URI.file(realpathSync(path)).fsPath;
     if (!statSync(path).isFile()) throw new Error('Expected a file');
     let restored = recovery?.get(path);
@@ -195,15 +201,19 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
     const matchesPath = contributions.filter(item => matches(path, item));
     const defaults = matchesPath.filter(({ priority }) =>
       !['option', 'explicit'].includes(typeof priority === 'string' ? priority : priority?.textEditor));
-    if (!viewType && !pick && defaults.length === 1) viewType = defaults[0].viewType;
+    const native = nativeEditors.filter(item => matches(path, item));
+    const known = wanted === 'default' || contributions.some(item => item.viewType === wanted);
+    if (auto && known) viewType = wanted;
+    if (auto && viewType === 'default') viewType = undefined;
+    else if (!viewType && !pick && defaults.length === 1) viewType = defaults[0].viewType;
     if (toggle) {
-      const shown = editors.get(path)?.viewType ?? (readError ? undefined : 'default');
-      const all = [...matchesPath.map(item => [rank(item), item.viewType]), [2, 'default']];
+      shown ??= editors.get(path)?.viewType ?? (readError ? undefined : 'default');
+      const all = [...[...matchesPath, ...native].map(item => [rank(item), item.viewType]), [2, 'default']];
       viewType = all.sort(([a], [b]) => b - a).find(([, id]) => id !== shown)?.[1];
       if (!viewType) return;
     }
-    if (pick || (!viewType && defaults.length > 1)) {
-      const choices = [...matchesPath, textEditor];
+    if (pick || (!viewType && defaults.length > 1 && wanted !== 'default')) {
+      const choices = [...matchesPath, ...native, textEditor];
       if (pick && readError && choices.length === 1) return send({ type: 'noEditor', path, text: true });
       const response = await request({
         type: 'pick', placeholder: 'Select editor for ' + basename(path),
@@ -227,6 +237,7 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
     const current = editors.get(path);
     if (current && (!viewType || current.viewType === viewType)) return panels.reveal(current.id, showOptions);
     if (current?.model?.dirty()) throw new Error('Save or discard changes before switching editors');
+    if (nativeEditors.some(item => item.viewType === viewType)) return send({ type: 'noEditor', path, view: viewType });
     const uri = URI.file(path);
     if (!viewType || viewType === 'default') {
       const shown = { ...opts, position, background: opts?.inactive };

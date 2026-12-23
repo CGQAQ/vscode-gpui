@@ -13,7 +13,10 @@ impl Workbench {
     ) {
         if target >= self.groups.len()
             || self.detached_tab(source)
-            || !matches!(self.tabs.get(source), Some(Tab::Doc(_) | Tab::Linked(_)))
+            || !matches!(
+                self.tabs.get(source),
+                Some(Tab::Doc(_) | Tab::Linked(_) | Tab::Image(_))
+            )
         {
             return;
         }
@@ -22,14 +25,13 @@ impl Workbench {
             return;
         }
         self.sync_linked(w, cx);
-        let model = self.model_index(source);
         let pinned = self.groups.is_pinned(source);
         let existing = self
             .groups
             .indices(target)
             .iter()
             .copied()
-            .find(|&ix| self.model_index(ix) == model);
+            .find(|&ix| self.shows_same(ix, source));
         let copy = if let Some(ix) = existing {
             // A destination already showing the file keeps its own cursor.
             self.groups.keep(ix);
@@ -42,7 +44,7 @@ impl Workbench {
             ix
         } else {
             let slot = slot.unwrap_or_else(|| self.groups.open_slot(target));
-            let ix = self.add_linked_view(source, w, cx);
+            let ix = self.add_copy(source, w, cx);
             self.groups.insert_copy(ix, target, slot, pinned);
             ix
         };
@@ -63,7 +65,8 @@ impl Workbench {
             .iter()
             .copied()
             .filter(|&ix| {
-                !self.detached_tab(ix) && matches!(self.tabs[ix], Tab::Doc(_) | Tab::Linked(_))
+                !self.detached_tab(ix)
+                    && matches!(self.tabs[ix], Tab::Doc(_) | Tab::Linked(_) | Tab::Image(_))
             })
             .collect::<Vec<_>>();
         // Single-instance tabs (for example extension webviews) must stay
@@ -71,7 +74,7 @@ impl Workbench {
         if eligible.is_empty() && !tabs.is_empty() {
             self.message(
                 "info",
-                "Only local text files and untitled drafts can be duplicated.",
+                "Only local text files, pictures and untitled drafts can be duplicated.",
                 cx,
             );
             return;
@@ -85,7 +88,7 @@ impl Workbench {
         let target = self.groups.focused();
         let mut copies = BTreeMap::new();
         for ix in eligible {
-            let copy = self.add_linked_view(ix, w, cx);
+            let copy = self.add_copy(ix, w, cx);
             self.groups.restore_tab(target, copy);
             if self.groups.is_pinned(ix) {
                 self.groups.set_pinned(copy, true);

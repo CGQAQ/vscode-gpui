@@ -74,7 +74,7 @@ pub(super) struct Asked {
 }
 
 /// Sizes are written as VS Code writes them.
-fn size_text(bytes: u64) -> String {
+pub(super) fn size_text(bytes: u64) -> String {
     let units = [(1 << 30, "GB"), (1 << 20, "MB"), (1 << 10, "KB")];
     match units.into_iter().find(|(unit, _)| bytes >= *unit) {
         Some((unit, name)) => format!("{:.2}{name}", bytes as f64 / unit as f64),
@@ -244,7 +244,11 @@ impl Workbench {
         }
         if ask && self.host.is_some() && why.asks_extensions() {
             let error = format!("{} • {}", name(&path), why.text());
-            self.send(json!({"type":"openEditor","path":path,"auto":true,"readError":error}));
+            let wanted = self.associated_editor(&path);
+            self.send(
+                json!({"type":"openEditor","path":path,"auto":true,"readError":error,
+                "wanted":wanted}),
+            );
             let asked = Asked {
                 why,
                 placement,
@@ -266,6 +270,9 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         if text {
+            if let Some(ix) = self.image_index(path) {
+                self.image_as_text(ix, w, cx);
+            }
             return self.show_as_text(path, w, cx);
         }
         let Some(mut asked) = self.unopened.asked.remove(path) else {
@@ -442,11 +449,16 @@ fn watch(path: PathBuf, w: &mut Window, cx: &mut Context<Workbench>) -> Task<()>
             let Some(ix) = app.unopened_index(&path) else {
                 return;
             };
-            match app.read_file(&path) {
-                Ok(contents) => {
+            let opened = if app.opens_as_image(&path) {
+                Ok(app.add_image(path.clone(), Default::default(), w, cx))
+            } else {
+                (app.read_file(&path))
+                    .map(|contents| app.add_doc(Some(path.clone()), contents, w, cx))
+            };
+            match opened {
+                Ok(new) => {
                     let active = app.active;
-                    let doc = app.add_doc(Some(path.clone()), contents, w, cx);
-                    app.replace_unopened(&path, doc);
+                    app.replace_unopened(&path, new);
                     app.start_script_host(w, cx);
                     if active == ix {
                         app.activate(ix, w, cx);

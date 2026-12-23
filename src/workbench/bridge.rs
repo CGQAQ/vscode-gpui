@@ -1447,6 +1447,7 @@ impl Workbench {
             Event::NoEditor { path, error: Some(error), .. } => {
                 self.notebook_failed(&path, error, cx)
             }
+            Event::NoEditor { path, view: Some(_), .. } => self.show_as_image(&path, window, cx),
             Event::NoEditor { path, text, .. } => self.no_editor(&path, text, window, cx),
             Event::CustomBackup { request_id, id, revision, draft } => {
                 let result = self.checkpoint_custom(&id, revision, *draft);

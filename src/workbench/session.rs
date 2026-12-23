@@ -33,6 +33,9 @@ struct Draft {
 struct Entry {
     #[serde(default)]
     search: bool,
+    /// The file is shown as a picture.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    image: Option<media::zoom::View>,
     path: Option<PathBuf>,
     // The first saved view of a model carries the draft. Later views point
     // to its (pane, slot), including for untitled editors without a path.
@@ -583,6 +586,18 @@ impl Workbench {
                                 ..Default::default()
                             });
                         }
+                        if let Tab::Image(page) = tab {
+                            slots[ix] = Some(next);
+                            next += 1;
+                            return Some(Entry {
+                                path: Some(page.path.clone()),
+                                image: Some(page.view()),
+                                selected: self.groups.selected(group) == Some(ix),
+                                pinned: slot < self.groups.pinned_count(group),
+                                preview: self.groups.preview(group) == Some(ix),
+                                ..Default::default()
+                            });
+                        }
                         let model = self.model_index(ix).unwrap_or(ix);
                         let doc = self.tabs.get(model)?.doc()?;
                         if discard && doc.path.is_none() {
@@ -601,6 +616,7 @@ impl Workbench {
                         let (detached, part) = self.detached_placement(ix).unzip();
                         Some(Entry {
                             search: false,
+                            image: None,
                             path: doc.path.clone(),
                             linked,
                             detached,
@@ -887,6 +903,15 @@ impl Workbench {
                     let Ok(ix) = self.add_search_file(path, w, cx) else {
                         continue;
                     };
+                    (ix, ix)
+                } else if let Some(view) = entry.image {
+                    let Some(path) = entry.path.clone().filter(|path| {
+                        path.is_file()
+                            && workspace::canonicalize(path).is_ok_and(|same| same == *path)
+                    }) else {
+                        continue;
+                    };
+                    let ix = self.add_image(path, view, w, cx);
                     (ix, ix)
                 } else if let Some(source) = entry.linked {
                     // Refer to saved slots, not compacted pane or tab indices.
@@ -1729,6 +1754,7 @@ mod tests {
             selected: true,
             pinned: true,
             preview: false,
+            image: None,
         }
     }
 

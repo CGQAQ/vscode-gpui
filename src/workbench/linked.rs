@@ -80,7 +80,7 @@ impl Workbench {
         let source = self
             .groups
             .selected(focused)
-            .filter(|&ix| !self.detached_tab(ix) && self.model_index(ix).is_some());
+            .filter(|&ix| !self.detached_tab(ix) && self.can_duplicate(ix));
         let down = self
             .settings
             .get("workbench.editor.openSideBySideDirection", "")
@@ -98,7 +98,7 @@ impl Workbench {
         }
         if let Some(source) = source {
             self.keep_preview(source, cx);
-            let ix = self.add_linked_view(source, w, cx);
+            let ix = self.add_copy(source, w, cx);
             self.activate(ix, w, cx);
         } else {
             self.focus_group_at(self.groups.focused(), w, cx);

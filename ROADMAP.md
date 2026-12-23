@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.436.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.437.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -36,7 +36,7 @@ The protocol totals above say what an extension can call. They don't cover every
 <!-- parity:start -->
 | Code OSS 1.150.0 | Known by name | Missing |
 | --- | ---: | ---: |
-| Commands | 1080/1587 (68.1%) | 507 |
+| Commands | 1081/1587 (68.1%) | 506 |
 | Settings | 636/905 (70.3%) | 269 |
 <!-- parity:end -->
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.437** · [Pictures open in the editor](docs/images.md), with zoom, copies and animations.
 - [x] **0.436** · [Small extensions of VS Code are built in](docs/built-in-extensions.md), for conflicts, references and manifests.
 - [x] **0.435** · [Paste and drop pictures, files and links into Markdown](docs/markdown.md), and keep links right when files move.
 - [x] **0.434** · [Sync with one click, fetch by itself, and protect branches](docs/branches.md) in Git.

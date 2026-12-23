@@ -208,6 +208,7 @@ impl Workbench {
             || (saving::conflict::handles(id) && self.active_conflict().is_none())
             || output::hidden(id)
             || !self.task_command_listed(id)
+            || !self.image_command_listed(id)
             || !self.sizing_available(id)
             || !self.layout_available(id)
             || (notebook::handles(id) && !matches!(tab, Some(Tab::Notebook(_))))

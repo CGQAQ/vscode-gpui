@@ -8,7 +8,8 @@ impl Workbench {
     }
     pub(super) fn index(&self, path: &Path) -> Option<usize> {
         self.tabs.iter().position(|tab| {
-            !matches!(tab, Tab::Linked(_) | Tab::Unopened(_)) && tab.path() == Some(path)
+            !matches!(tab, Tab::Linked(_) | Tab::Unopened(_) | Tab::Image(_))
+                && tab.path() == Some(path)
         })
     }
     // A late reply for a closed view must never target a different editor
@@ -57,6 +58,10 @@ impl Workbench {
         }
         if let Some(Tab::Browser(page)) = self.tabs.get(self.active) {
             window.focus(&page.browser.focus_handle(cx), cx);
+            return;
+        }
+        if let Some(viewer) = self.active_viewer() {
+            window.focus(&viewer.focus_handle(cx), cx);
             return;
         }
         #[cfg(any(target_os = "macos", windows))]
@@ -114,6 +119,10 @@ impl Workbench {
         if let Some(Tab::Unopened(page)) = self.tabs.get(self.active)
             && !matches!(page.why, unopened::Why::Missing { .. })
         {
+            let path = page.path.clone();
+            self.reveal_active(&path);
+        }
+        if let Some(Tab::Image(page)) = self.tabs.get(self.active) {
             let path = page.path.clone();
             self.reveal_active(&path);
         }
@@ -278,6 +287,9 @@ impl Workbench {
             }
             return Some(self.open_as_notebook(path, placement, window, cx));
         }
+        if auto && existing.is_none() && self.opens_as_image(&path) {
+            return Some(self.open_image(path, placement, window, cx));
+        }
         let try_custom = auto && existing.is_none() && self.host.is_some();
         let ix = if let Some(ix) = existing {
             ix
@@ -337,7 +349,7 @@ impl Workbench {
         let ix = self.place_tab(view, placement, window, cx);
         self.start_script_host(window, cx);
         if try_custom {
-            self.send(json!({"type":"openEditor","path":path,"auto":true}));
+            self.ask_for_editor(&path, false);
         }
         if let Some(point) = position {
             self.set_selection(ix, point, point, cx);
@@ -980,6 +992,12 @@ impl Workbench {
                 self.prompt_search_file(self.active, window, cx);
             } else {
                 self.request_save(self.active, saving::Reason::Manual, window, cx);
+            }
+            return;
+        }
+        if let Some(Tab::Image(_)) = self.tabs.get(self.active) {
+            if save_as {
+                self.prompt_image_copy(window, cx);
             }
             return;
         }

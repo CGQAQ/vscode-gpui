@@ -1,0 +1,60 @@
+# Images
+
+PNG, JPEG, GIF, BMP, ICO, WebP, AVIF and SVG files open as images. GIF, PNG and WebP animations play. The kind of an image is known by its contents, so a wrong ending does no harm.
+
+An image is shown whole at first, and never larger than its own size. Squares show where it is transparent. Code GPUI reads the file again when another program changes it. If the file is gone, the last image stays.
+
+## Zoom
+
+| To | Do this |
+| --- | --- |
+| Zoom in | Click the image, or turn the mouse wheel up with <kbd>Ctrl</kbd> |
+| Zoom out | Click with <kbd>Ctrl</kbd>, or turn the mouse wheel down with <kbd>Ctrl</kbd> |
+| Choose a size, or see the whole image again | Click the zoom level in the status bar |
+
+On a Mac, use <kbd>Option</kbd> for clicks. The first click on an image that does not have the keyboard only gives it the keyboard.
+
+**Image Preview: Zoom In**, **Zoom Out** and **Select Zoom Level** are in the Command Palette too. They have no keys of their own. To set some:
+
+```json
+{ "key": "ctrl+=", "command": "imagePreview.zoomIn", "when": "activeImagePreview" }
+```
+
+Scroll a large image with the mouse wheel, the scroll bars, the arrow keys, <kbd>Page Up</kbd>, <kbd>Page Down</kbd>, <kbd>Home</kbd>, <kbd>End</kbd> and <kbd>Space</kbd>.
+
+The status bar shows the zoom level, the width and height, and the size of the file.
+
+## Copy and save
+
+<kbd>Ctrl+C</kbd>, or **Copy** in the context menu, copies the image as PNG in its own size. **Save As** makes a copy of the file.
+
+## SVG
+
+An SVG file opens as an image. The button **Reopen as Source Text** in the title of the editor shows its text, and **Reopen as Image Preview** goes back. Save or discard changes first.
+
+Scripts in an SVG file never run. Images that an SVG file links to are not loaded. Only images that are written into the file itself are shown.
+
+## Other editors
+
+If an extension has an editor for a kind of image that opens by default, it is used. **Reopen Editor With…** lists all editors for a file.
+
+`workbench.editorAssociations` chooses the editor for files by their names. The longest matching pattern wins:
+
+```json
+"workbench.editorAssociations": {
+  "*.svg": "default",
+  "*.icon.svg": "imagePreview.previewEditor"
+}
+```
+
+`default` is the text editor.
+
+## Limits
+
+An image is not shown when its file is larger than 256 MB, when a side is longer than 100,000 pixels, or when it has more than 134 million pixels. Animations with more than 33 million pixels per frame show their first frame. An SVG file that takes longer than 20 seconds to draw is not shown.
+
+## Differences from VS Code
+
+- AVIF images need Windows with the AV1 Video Extension from the Microsoft Store. Animated ones show their first frame.
+- Color profiles in images are ignored.
+- The mouse pointer does not change to a magnifying glass.

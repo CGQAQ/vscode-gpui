@@ -1,5 +1,7 @@
 # Open files
 
+Images open in an [image preview](images.md).
+
 ## Create a file
 
 **File > New File…** lists what you can create: a text file, and the kinds that extensions add. Type a name such as `notes.md` to create a file with that name. A dialog then asks for the folder.

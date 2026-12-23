@@ -85,6 +85,7 @@ mod local_history;
 mod locations;
 mod lookalikes;
 pub(crate) mod main_menu;
+mod media;
 mod menus;
 mod minimap;
 mod multi_cursor;
@@ -1197,6 +1198,16 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (
         quick_diff::FOCUS,
         "Switch Between Text and Comparison of Changed Lines",
+        "",
+    ),
+    (media::ZOOM_IN, "Image Preview: Zoom In", ""),
+    (media::ZOOM_OUT, "Image Preview: Zoom Out", ""),
+    (media::ZOOM_LEVEL, "Image Preview: Select Zoom Level", ""),
+    (media::COPY, "Image Preview: Copy", ""),
+    (media::AS_TEXT, "Image Preview: Reopen as Source Text", ""),
+    (
+        media::AS_PREVIEW,
+        "Image Preview: Reopen as Image Preview",
         "",
     ),
     ("navigate.next", "Go to Next Symbol Highlight", "f7"),
@@ -4830,6 +4841,7 @@ enum Tab {
     Notebook(Box<notebook::Notebook>),
     /// A file that can't be shown as text.
     Unopened(Box<unopened::Page>),
+    Image(Box<media::Page>),
 }
 impl Tab {
     fn editor(&self) -> Option<&Entity<EditorState>> {
@@ -4856,6 +4868,7 @@ impl Tab {
             | Self::Shortcuts(_)
             | Self::Unopened(_)
             | Self::Profiles(_)
+            | Self::Image(_)
             | Self::Settings(_) => None,
         }
     }
@@ -4876,6 +4889,7 @@ impl Tab {
             Self::Notebook(book) => &book.title,
             Self::Custom(editor) => &editor.pane.title,
             Self::Unopened(page) => &page.title,
+            Self::Image(page) => &page.title,
         }
     }
     fn dirty(&self) -> bool {
@@ -4937,6 +4951,7 @@ pub struct Workbench {
     comparing: comparing::State,
     linked_undo: undo_all::Linked,
     unopened: unopened::State,
+    media: media::State,
     navigation: navigation::Navigation,
     tab_focus: tab_focus::TabFocus,
     signals: signals::Signals,
@@ -5191,6 +5206,7 @@ impl Workbench {
             comparing: Default::default(),
             linked_undo: Default::default(),
             unopened: Default::default(),
+            media: Default::default(),
             navigation: Default::default(),
             tab_focus: Default::default(),
             signals: Default::default(),
@@ -5755,6 +5771,7 @@ impl Workbench {
             id if tree_find::handles(id) => self.find_command(id, window, cx),
             id if list_commands::handles(id) => self.run_list_command(id, window, cx),
             id if crumbs::handles(id) => self.crumb_command(id, window, cx),
+            id if media::handles(id) => self.image_command(id, window, cx),
             open_editors::FOCUS => self.focus_open_editors(window, cx),
             id if explorer::sections::toggled(id).is_some() => {
                 self.toggle_section(explorer::sections::toggled(id).unwrap(), window, cx)

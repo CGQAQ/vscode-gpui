@@ -851,7 +851,7 @@ impl Workbench {
             !self
                 .tabs
                 .iter()
-                .filter(|t| !matches!(t, Tab::Unopened(_)))
+                .filter(|t| !matches!(t, Tab::Unopened(_) | Tab::Image(_)))
                 .any(|t| entry_path(t).is_some_and(|p| p.starts_with(destination))),
             "An editor at the destination is already open."
         );
@@ -947,6 +947,11 @@ impl Workbench {
                     && page.path.starts_with(old)
                 {
                     page.moved(remap(&page.path, old, new));
+                }
+                if let Tab::Image(page) = tab
+                    && page.path.starts_with(old)
+                {
+                    page.moved(remap(&page.path, old, new), cx);
                 }
                 let Tab::Doc(doc) = tab else { continue };
                 let Some(path) = doc.path.as_ref().filter(|p| p.starts_with(old)) else {

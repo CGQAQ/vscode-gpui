@@ -561,6 +561,17 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Div {
         let colors = theme::palette(cx);
+        let switch = self.image_switch().filter(|_| focused);
+        if let Some(command) = switch {
+            static TEXT: std::sync::LazyLock<Vec<u8>> =
+                std::sync::LazyLock::new(|| icons::codicon('\u{ea94}').unwrap());
+            let (name, glyph, title) = match command {
+                media::AS_TEXT => ("go-to-file", TEXT.as_slice(), "Reopen as Source Text"),
+                _ => ("preview", icons::PREVIEW, "Reopen as Image Preview"),
+            };
+            let glyph = self.product_icons.get(name, glyph);
+            tools = tools.child(tool(command, glyph, title, cx));
+        }
         if focused {
             for (index, action) in self
                 .editor_title_actions(width, focus, cx)

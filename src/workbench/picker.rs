@@ -36,6 +36,7 @@ pub(super) enum Picker {
     Indent(indentation::Menu),
     Lookalikes(lookalikes::Menu),
     Snooze(inline::snooze::Menu),
+    Zoom(media::Menu),
     TerminalFolder(terminals::Destination),
     TerminalProfile(Box<terminals::profiles::Menu>),
     Terminal(Box<terminals::commands::Menu>),
@@ -138,6 +139,7 @@ impl Picker {
             Self::Indent(menu) => menu.prompt(),
             Self::Lookalikes(_) => lookalikes::Menu::TITLE,
             Self::Snooze(menu) => menu.prompt(),
+            Self::Zoom(_) => "Select zoom level",
             Self::Modes(_) => "Select Language Mode",
             Self::TerminalProfile(menu) => menu.prompt(),
             Self::Terminal(menu) => menu.prompt(),
@@ -421,6 +423,7 @@ impl Workbench {
             Picker::Indent(menu) => menu.choices(add),
             Picker::Lookalikes(menu) => menu.choices(add),
             Picker::Snooze(menu) => menu.choices(add),
+            Picker::Zoom(menu) => menu.choices(add),
             Picker::Editors(editors) => editors.choices(self, add),
             Picker::Transfer(review) => review.choices(&self.workspace, add),
             Picker::Versions(menu) => menu.choices(add),
@@ -776,6 +779,7 @@ impl Workbench {
             Picker::Indent(menu) if query.is_empty() => menu.current(),
             Picker::Snooze(menu) if query.is_empty() => menu.current(),
             Picker::Themes if query.is_empty() => self.current_theme(),
+            Picker::Zoom(menu) if query.is_empty() => menu.current(),
             _ => picker.input().and_then(|input| input.options.active),
         };
         self.selected = active
@@ -1031,6 +1035,7 @@ impl Workbench {
                 }
             }
             Picker::Snooze(menu) => menu.submit(item, &query, self, window, cx),
+            Picker::Zoom(menu) => menu.submit(item, cx),
             Picker::Breakpoint(edit) => self.submit_point(edit, item, &query, window, cx),
             Picker::Debug(input) => self.submit_debug_input(input, &query, cx),
             Picker::Modes(modes) => {

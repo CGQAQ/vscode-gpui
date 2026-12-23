@@ -249,6 +249,10 @@ impl Keys {
         if let Some(state) = &mut notebook {
             state.view_type = normalized(&state.view_type);
         }
+        let image = match tab {
+            Some(Tab::Image(page)) => Some(page.path.as_path()),
+            _ => None,
+        };
         Self {
             quick: wb.quick_context(cx),
             focus,
@@ -258,6 +262,7 @@ impl Keys {
                 .or_else(|| notebook.as_ref().map(|s| normalized(&s.language))),
             extension: path
                 .or(book)
+                .or(image)
                 .or_else(|| provider.map(|d| Path::new(&d.title)))
                 .and_then(Path::extension)
                 .map(|ext| normalized(&format!(".{}", ext.to_string_lossy()))),
@@ -267,7 +272,8 @@ impl Keys {
                     provider
                         .and_then(|d| d.uri.split_once(':'))
                         .map(|(s, _)| normalized(s))
-                }),
+                })
+                .or_else(|| image.map(|_| "file".to_owned())),
             readonly: provider.is_some_and(|doc| !doc.writable) || wb.active_readonly().is_some(),
             selection: state.is_some_and(|s| !s.selected_range().is_empty())
                 || notebook.as_ref().is_some_and(|s| s.selection),
@@ -321,6 +327,7 @@ impl Keys {
                 .chain(wb.crumb_context(window))
                 .chain(wb.coverage_context())
                 .chain(wb.comment_context(window, cx))
+                .chain(wb.image_context())
                 .collect(),
             merge_layout: wb.merge_layout(),
             diff: wb.diff_uri().is_some(),
@@ -389,6 +396,7 @@ impl Keys {
                 Some(Tab::Virtual(_)) => "workbench_dot_editors_dot_textResourceEditor",
                 Some(Tab::Diff(..)) => "workbench_dot_editors_dot_textDiffEditor",
                 Some(Tab::Web(_) | Tab::Custom(_)) => "WebviewEditor",
+                Some(Tab::Image(_)) => "workbench_dot_editor_dot_imagePreview",
                 _ => "",
             },
             page: tab.and_then(Tab::pane).map(|pane| {

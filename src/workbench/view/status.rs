@@ -281,6 +281,37 @@ impl Workbench {
             .children(items.finish())
     }
 
+    /// The zoom, the dimensions and the file size of the active picture.
+    fn image_items(&self, items: &Items, cx: &mut Context<Self>) -> Vec<(f64, gpui::AnyElement)> {
+        let Some(viewer) = self.active_viewer() else {
+            return vec![];
+        };
+        let viewer = viewer.read(cx);
+        let (scale, size, bytes) = (viewer.scale().label(), viewer.size(), viewer.bytes());
+        let press = run(|app, w, cx| app.command(&Cmd(media::ZOOM_LEVEL), w, cx));
+        let mut shown = vec![];
+        if size.is_some() {
+            let zoom = (items.add_at(102., "image-zoom", div().child(scale), press, cx))
+                .tooltip(|w, cx| Tooltip::new("Select Zoom Level").build(w, cx));
+            shown.push((102., zoom.into_any_element()));
+        }
+        let texts = [
+            (
+                101.,
+                "image-dimensions",
+                size.map(|(w, h)| format!("{w}x{h}")),
+            ),
+            (100., "media-file-size", bytes.map(unopened::size_text)),
+        ];
+        for (order, id, text) in texts {
+            if let Some(text) = text {
+                let item = items.add_at(order, id, div().child(text), None, cx);
+                shown.push((order, item.into_any_element()));
+            }
+        }
+        shown
+    }
+
     fn status_items(&self, mut bar: Div, items: &Items, cx: &mut Context<Self>) -> Div {
         let mut right = Vec::new();
         for item in &self.status {
@@ -291,6 +322,7 @@ impl Workbench {
                 right.push((item.entry.priority, label.into_any_element()));
             }
         }
+        right.extend(self.image_items(items, cx));
         let mut push = |order, id, item, tip, command, cx: &mut Context<Self>| {
             let press = run(move |app, w, cx| app.command(&Cmd(command), w, cx));
             let item = (items.add_at(order, id, item, press, cx))

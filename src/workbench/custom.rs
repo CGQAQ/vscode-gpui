@@ -34,6 +34,7 @@ impl Tab {
             Self::Custom(editor) => Some(&editor.path),
             Self::Linked(view) => view.path.as_deref(),
             Self::Unopened(page) => Some(&page.path),
+            Self::Image(page) => Some(&page.path),
             _ => self.doc()?.path.as_deref(),
         }
     }
@@ -151,7 +152,11 @@ impl Workbench {
         if let Some(path) = self.tabs.get(self.active).and_then(Tab::path)
             && self.host.is_some()
         {
-            self.send(json!({"type":"openEditor", "path":path,"pick":true}));
+            let mut event = json!({"type":"openEditor", "path":path,"pick":true});
+            if matches!(self.tabs[self.active], Tab::Image(_)) {
+                event["readError"] = media::SHOWN.into();
+            }
+            self.send(event);
         } else {
             self.message(
                 "info",
@@ -195,7 +200,9 @@ impl Workbench {
         self.unopened_answered(&path);
         let index = ix.or(page).unwrap_or(self.tabs.len());
         self.groups.keep(index);
-        let foreground = !custom.auto || ix.is_none() || self.active == index;
+        let image = self.image_index(&path);
+        let foreground =
+            !custom.auto || ix.is_none() || self.active == index || image == Some(self.active);
         let mut document = None;
         if ix.is_some()
             && let Tab::Doc(doc) = self.tabs.remove(index)
@@ -209,6 +216,7 @@ impl Workbench {
             self.tabs.remove(index);
         }
         configure(&pane);
+        let shown = path.clone();
         self.tabs.insert(
             index,
             Tab::Custom(Box::new(CustomEditor {
@@ -222,13 +230,16 @@ impl Workbench {
             })),
         );
         if foreground {
-            self.place_tab(index, placement, window, cx);
+            let index = self.place_tab(index, placement, window, cx);
             if let Some(slot) = custom.reopen {
                 self.place_reopened(index, slot);
             }
         } else {
             self.sync_panels();
             self.sync_tabs();
+        }
+        if image.is_some() {
+            self.image_replaced(&shown, window, cx);
         }
     }
 

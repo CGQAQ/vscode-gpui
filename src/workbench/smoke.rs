@@ -389,6 +389,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = jupyter_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_IMAGES_PROBE").is_some() {
+        let launch = images_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_UNOPENED_PROBE").is_some() {
         let launch = unopened_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1670,6 +1674,8 @@ mod guides_probe;
 mod history_probe;
 #[path = "smoke/hovers.rs"]
 mod hovers_probe;
+#[path = "smoke/images.rs"]
+mod images_probe;
 #[path = "smoke/insets.rs"]
 mod inset_probe;
 #[path = "smoke/jupyter.rs"]
@@ -2401,6 +2407,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_JUPYTER_PROBE").is_some() {
         jupyter_probe::exercise(&view, cx, &root, draw, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_IMAGES_PROBE").is_some() {
+        images_probe::exercise(&view, cx, &root, draw, key, modified_click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_UNOPENED_PROBE").is_some() {

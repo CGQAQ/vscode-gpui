@@ -44,6 +44,7 @@ impl Tab {
             Self::Profiles(_) => "profiles".into(),
             Self::Extension(page) => format!("extension:{}", page.listing.id),
             Self::Unopened(page) => format!("unopened:{}", page.id),
+            Self::Image(page) => format!("image:{}", page.id),
         }
     }
 
@@ -72,6 +73,7 @@ impl Tab {
             Self::Search(_) => json!({"kind":"searchEditor"}),
             Self::Extension(_) => json!({"kind":"extension"}),
             Self::Unopened(_) => json!({"kind":"unopened"}),
+            Self::Image(page) => json!({"kind":"custom","path":page.path,"viewType":media::IMAGE}),
         };
         item["id"] = self.tab_id().into();
         // Expose the Code OSS input kind without disclosing private profile
@@ -363,7 +365,7 @@ impl Workbench {
         } else if placement.preview == Some(true)
             && matches!(
                 self.tabs[ix],
-                Tab::Doc(_) | Tab::Linked(_) | Tab::Virtual(_) | Tab::Unopened(_)
+                Tab::Doc(_) | Tab::Linked(_) | Tab::Virtual(_) | Tab::Unopened(_) | Tab::Image(_)
             )
             && let Some(old) = self.groups.preview_tab(ix)
             && match &self.tabs[old] {
@@ -376,7 +378,7 @@ impl Workbench {
                     .is_some_and(|doc| {
                         !doc.dirty() && !doc.disk_warning && doc.editor.read(cx).value() == doc.text
                     }),
-                Tab::Unopened(_) => true,
+                Tab::Unopened(_) | Tab::Image(_) => true,
                 Tab::Notebook(book) => book.can_give_way(),
                 _ => false,
             }
@@ -434,6 +436,9 @@ impl Workbench {
                     }
                     if let Tab::Search(page) = tab {
                         return page.focus.is_focused(w) || page.search.focused(w, cx);
+                    }
+                    if let Tab::Image(page) = tab {
+                        return page.viewer.focus_handle(cx).is_focused(w);
                     }
                     if let Tab::Terminal(page) = tab {
                         return self

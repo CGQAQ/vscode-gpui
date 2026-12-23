@@ -1,5 +1,21 @@
 # Milestones
 
+## 0.437.0
+
+PNG, JPEG, GIF, BMP, ICO, WebP, AVIF and SVG files now **open as images**. Animations play. The image is shown whole at first, with squares behind transparent parts, and Code GPUI reads it again when another program changes the file.
+
+**Zoom** with a click, with <kbd>Ctrl</kbd> and the mouse wheel, by command, or choose a size in the status bar, which also shows the dimensions and the size of the file. Pixels stay sharp from 300 % on. Large images scroll with the wheel, the scroll bars and the keys.
+
+<kbd>Ctrl+C</kbd> **copies the image**, and Save As makes a copy of the file.
+
+**SVG files** open as images too. A button in the title of the editor switches to their source text and back. Scripts in them never run, and nothing that they link to is loaded.
+
+The setting `workbench.editorAssociations` chooses the editor for files by their names. **Reopen Editor With…** lists the image preview beside the editors of extensions.
+
+Images can be split, duplicated into other groups, reopened after closing, and come back with their zoom when the window opens again.
+
+The new guide to [images](docs/images.md) lists the keys and the limits.
+
 ## 0.436.0
 
 Code GPUI now comes with some of the small extensions of VS Code. They are listed with `@builtin`, load when they are needed, and can be turned off one by one. The new [guide](docs/built-in-extensions.md) describes them.

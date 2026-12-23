@@ -201,6 +201,18 @@ const SETTINGS: &[Setting] = &[
         values: &["auto", "on", "off"],
     },
     Setting {
+        key: "workbench.editorAssociations",
+        title: "Workbench · Editor Associations",
+        help: "Choose the editor for files by their names, for example { \"*.svg\": \"default\" } for the text editor. Use the ID of an editor.",
+        values: &[],
+    },
+    Setting {
+        key: "workbench.editor.defaultBinaryEditor",
+        title: "Workbench · Editor: Default Binary Editor",
+        help: "The editor for files that are not text, by its ID. Use default for the text editor. Leave it empty to choose each time.",
+        values: &[],
+    },
+    Setting {
         key: "files.readonlyInclude",
         title: "Files · Readonly Include",
         help: "Open matching files as read-only. Patterns are relative to the workspace folder unless they are absolute.",

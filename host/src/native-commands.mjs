@@ -339,6 +339,8 @@ export const nativeCommands = new Set([
   'scm.acceptInput', 'scm.clearInput', 'scm.clearValidation', 'scm.viewNextCommit', 'scm.viewPreviousCommit',
   'scm.forceViewNextCommit', 'scm.forceViewPreviousCommit',
   'timeline.compareSelected',
+  'imagePreview.zoomIn', 'imagePreview.zoomOut', 'imagePreview.selectZoomLevel', 'imagePreview.copyImage',
+  'imagePreview.reopenAsText', 'imagePreview.reopenAsPreview',
   'workbench.action.localHistory.create', 'workbench.action.localHistory.restoreViaPicker',
   'workbench.action.localHistory.restoreViaEditor', 'workbench.action.localHistory.compareWithFile',
   'workbench.action.localHistory.compareWithPrevious', 'workbench.action.localHistory.compareWithSelected',

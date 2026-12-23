@@ -66,6 +66,10 @@ enum Editor {
     SavedSearch {
         path: PathBuf,
     },
+    Image {
+        path: PathBuf,
+        view: media::zoom::View,
+    },
     // Provider-backed views must be opened by a live host, never restored
     // from persisted extension identifiers.
     #[serde(skip)]
@@ -92,6 +96,7 @@ impl Editor {
     fn path(&self) -> Option<&Path> {
         match self {
             Self::SavedSearch { path }
+            | Self::Image { path, .. }
             | Self::Text { path, .. }
             | Self::Custom { path, .. }
             | Self::Notebook { path, .. } => Some(path),
@@ -134,7 +139,10 @@ impl History {
                 .filter(|entry| {
                     matches!(
                         entry.editor,
-                        Editor::Text { .. } | Editor::SavedSearch { .. } | Editor::Settings
+                        Editor::Text { .. }
+                            | Editor::SavedSearch { .. }
+                            | Editor::Image { .. }
+                            | Editor::Settings
                     )
                 })
                 .cloned()
@@ -147,6 +155,7 @@ impl History {
         self.entries.retain_mut(|entry| {
             let path = match &mut entry.editor {
                 Editor::SavedSearch { path }
+                | Editor::Image { path, .. }
                 | Editor::Text { path, .. }
                 | Editor::Notebook { path, .. }
                 | Editor::Custom { path, .. } => path,
@@ -233,6 +242,10 @@ impl Workbench {
                 },
                 None => Editor::Search(page.search.settings(cx)),
             },
+            Tab::Image(page) => Editor::Image {
+                path: page.path.clone(),
+                view: page.view(),
+            },
             Tab::Extension(page) => Editor::Extension {
                 id: page.listing.id.clone(),
                 name: page.listing.display_name.clone(),
@@ -294,6 +307,7 @@ impl Workbench {
                 || workspace::canonicalize(path).as_deref().ok() != Some(path)
                 || self.index(path).is_some()
                 || self.notebook_index(path).is_some()
+                || self.image_index(path).is_some()
                 || self.search_file_index(path).is_some())
         {
             return false;
@@ -326,6 +340,14 @@ impl Workbench {
                     w,
                     cx,
                 );
+            }
+            Editor::Image { path, view } => {
+                let ix = self.add_image(path, view, w, cx);
+                let placement = host::Placement {
+                    preview: Some(false),
+                    ..Default::default()
+                };
+                self.place_tab(ix, placement, w, cx);
             }
             Editor::Shortcuts => {
                 if self.tabs.iter().any(|tab| matches!(tab, Tab::Shortcuts(_))) {

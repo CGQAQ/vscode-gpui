@@ -1799,6 +1799,8 @@ pub enum Event {
     /// that the user chose the text editor.
     NoEditor {
         path: PathBuf,
+        /// The editor of Code GPUI that the user chose.
+        view: Option<String>,
         #[serde(default)]
         text: bool,
         /// Why a notebook could not be read.

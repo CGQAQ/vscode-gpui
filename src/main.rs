@@ -377,6 +377,15 @@ fn main() -> Result<()> {
             ]);
             #[cfg(windows)]
             cx.bind_keys([KeyBinding::new("ctrl-y", input::Redo, Some("CustomEditor"))]);
+            let copy = if cfg!(target_os = "macos") {
+                "cmd-c"
+            } else {
+                "ctrl-c"
+            };
+            cx.bind_keys([
+                KeyBinding::new(copy, input::Copy, Some("ImagePreview")),
+                KeyBinding::new("ctrl-insert", input::Copy, Some("ImagePreview")),
+            ]);
             cx.set_menus(workbench::main_menu::menus(cfg!(target_os = "macos")));
             cx.on_window_closed(|cx, _| {
                 windows::closed(cx);

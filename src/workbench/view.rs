@@ -1049,9 +1049,9 @@ impl Workbench {
                 doc.language(),
                 cx,
             ),
-            Tab::Unopened(page) => {
-                let language = document::language(&page.path);
-                self.file_icons.file(&page.path, language, cx)
+            Tab::Unopened(_) | Tab::Image(_) => {
+                let path = tab.path().unwrap_or(Path::new(""));
+                self.file_icons.file(path, document::language(path), cx)
             }
         }
     }
@@ -1402,6 +1402,7 @@ impl Workbench {
             Tab::Profiles(page) => area.child(self.profiles_view(page, width, cx)),
             Tab::Extension(page) => area.child(self.extension_view(page, cx)),
             Tab::Unopened(page) => area.child(self.unopened_view(page, cx)),
+            Tab::Image(page) => area.child(page.viewer.clone()),
             Tab::Custom(editor) => {
                 let Some(nav) = editor.navigation.as_ref() else {
                     return area.child(editor.view(self.web_page(&editor.pane, cx), cx));
