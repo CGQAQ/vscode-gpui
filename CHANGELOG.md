@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.404.0
+
+You can keep tasks of your own for every folder. **Tasks: Open User Tasks** opens their file, and **Tasks: Run Task** lists them beside the ones of the project. If a project has a task with the same name, its own tasks and launch configurations use that one.
+
+**Tasks: Run Clean Task** and **Tasks: Run Rebuild Task** run the tasks in the groups `clean` and `rebuild`.
+
+Press **Ctrl+Shift+R** in the terminal of a task to run that task again, even if you ran others since.
+
+**Tasks: Show Task Log** opens a log in Output. It says when tasks started, how they ended, and what is wrong with a `tasks.json`.
+
+**Tasks: Open Workspace Tasks** goes to the tasks in a `.code-workspace` file, or helps you to add the first one.
+
 ## 0.403.0
 
 The row above the text now also names the symbols around the cursor, such as a class and a method in it, when an extension provides symbols.

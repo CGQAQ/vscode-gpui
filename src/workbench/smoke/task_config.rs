@@ -46,6 +46,26 @@ pub(super) async fn exercise(
     let other = root.with_file_name("web").join(".vscode/tasks.json");
     let first = root.join(".vscode/tasks.json");
     let saved = root.with_file_name("Team.code-workspace");
+    // The saved workspace has no tasks yet. Later they open in its file.
+    let open_workspace = |cx: &mut AsyncApp| {
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                assert!(app.task_command_listed(tasks::WORKSPACE));
+                app.command(&Cmd(tasks::WORKSPACE), w, cx);
+            })
+            .unwrap();
+    };
+    open_workspace(cx);
+    view.read_with(cx, |app, _| {
+        let Some(Picker::TaskConfig(menu)) = &app.picker else {
+            panic!("No list to add a task")
+        };
+        assert!(
+            menu.choices()
+                .any(|(label, _)| label == "Create Shell Task…")
+        );
+    });
+    key(cx, "escape");
     let command = |cx: &mut AsyncApp, id| {
         view.downgrade()
             .update_in(cx, |app, w, cx| app.command(&Cmd(id), w, cx))
@@ -110,6 +130,14 @@ pub(super) async fn exercise(
         data["tasks"]["tasks"][0]["group"],
         json!({"kind":"test","isDefault":true})
     );
+    open_workspace(cx);
+    view.read_with(cx, |app, cx| {
+        assert_eq!(app.active_path(), Some(saved.as_path()));
+        let editor = app.tabs[app.active].editor().unwrap().read(cx);
+        let cursor = editor.selected_range().start;
+        assert!(raw[cursor..].starts_with('{') && raw[cursor..].contains("Unit tests"));
+        assert!(cursor > raw.find("\"tasks\"").unwrap());
+    });
     // The real provider can offer a definition. Save it after separate review.
     command(cx, tasks::CONFIGURE);
     enter(cx, "Workspace");

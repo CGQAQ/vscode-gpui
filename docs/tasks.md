@@ -22,6 +22,18 @@ Use **Tasks: Configure Default Build Task** or **Tasks: Configure Default Test T
 
 Save any edits to the configuration before you begin. If the file changes during review, reopen the command. Automatic edits support UTF-8 JSON with comments up to 2 MiB and 4,096 tasks. Edit conditional defaults and complex provider definitions directly in the configuration file.
 
+**Tasks: Open Workspace Tasks** goes to the tasks in a saved `.code-workspace` file. If it has none yet, you can create the first one.
+
+## Your own tasks
+
+Run **Tasks: Open User Tasks** to keep tasks that you want in every folder. They are in `tasks.json` in your profile folder and look like the ones of a project. The list of **Tasks: Run Task** shows them with the word **User**. They start in the first folder unless `options.cwd` says otherwise, and you review them like all others.
+
+If a project has a task with the same name, `dependsOn` and launch configurations in the project mean that one. If it has none, launch configurations can use yours. A default build or test task of the project also comes before yours. Your own tasks never start when a folder opens.
+
+## Build, test, clean and rebuild
+
+Put a task into a group with `"group": "build"`, `"test"`, `"clean"` or `"rebuild"`. **Tasks: Run Build Task**, **Run Test Task**, **Run Clean Task** and **Run Rebuild Task** list the tasks of their group. A default task of the group goes straight to its review.
+
 ## Review folder-open tasks
 
 Set `"runOptions": { "runOn": "folderOpen" }` on a task in a local folder or saved workspace configuration. When you open a trusted workspace, the Tasks panel offers these tasks for review. Use **Tasks: Manage Automatic Tasks** to review or skip a task, skip all pending tasks in this window or turn off prompts across workspaces.
@@ -41,6 +53,8 @@ By default you can run one instance of each root task at a time. To allow two co
 ## Repeat a task
 
 Choose **Tasks: Rerun Last Task** to repeat the last standalone task or group started during this extension host session. If the history is empty, the task picker opens. Choose **Tasks: Restart Running Task** to choose a standalone run and review a fresh one. The **Restart** and **Rerun** buttons in the panel operate on the selected run. A build owned by a debug session stays under debugger control.
+
+Press **Ctrl+Shift+R** in the terminal of a task to run that task again, even if you started others since. A task that still runs ends first. If the terminal belongs to a group of tasks, the whole group runs again.
 
 The workbench fetches configured and provider tasks again in the original folder. If the task is missing or ambiguous, select it again. For tasks created directly by an extension, the original execution definition supplies the next plan. Inputs and approvals are always requested again, including when `reevaluateOnRerun` is false.
 
@@ -188,6 +202,10 @@ If a compiler prints only a filename or the end of a path, set `"fileLocation": 
 Use directory paths inside the workspace. The lookup skips symlinks, visits directories in the specified order and uses the first matching filename or path suffix. A miss keeps the original diagnostic path. Each watch build refreshes its index. A scan stops with a warning at 32,768 entries, 8 MiB of path text or two seconds.
 
 Running the task again clears its previous findings and leaves unrelated diagnostics intact. The panel accepts up to 8 matchers and 256 findings per run. It bounds retained output and regex evaluation time. Very long lines or bursts can be skipped.
+
+## See what happened
+
+**Tasks: Show Task Log** opens a log in [Output](output.md). It says when each task started, how it ended, and what is wrong with a `tasks.json` that cannot be read. The output of the tasks is in their terminals and in the Tasks panel.
 
 ## Coverage
 

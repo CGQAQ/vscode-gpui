@@ -1,6 +1,8 @@
 //! Keep reviewed task graphs separate, including nested requests from debug
 //! launches. Picker and toolbar callbacks refer to stable run keys, never rows.
+mod commands;
 mod configure;
+pub(super) use commands::*;
 pub(super) use configure::automatic::{FolderMenu, MANAGE};
 mod view;
 pub(super) use configure::{CONFIGURE, Config, DEFAULT_BUILD, DEFAULT_TEST, Source, Target};
@@ -247,7 +249,7 @@ impl Tasks {
 
     fn update(&mut self, event: TaskEvent) {
         match event {
-            TaskEvent::Detected { .. } => {}
+            TaskEvent::Detected { .. } | TaskEvent::Log { .. } => {}
             TaskEvent::FolderReviewed { token } => self.folder.finish(token),
             TaskEvent::Reveal { run } => {
                 if let Some(id) = run
@@ -495,6 +497,8 @@ impl Workbench {
                 let group = match command {
                     "buildTask" => Some("build"),
                     "testTask" => Some("test"),
+                    "cleanTask" => Some("clean"),
+                    "rebuildTask" => Some("rebuild"),
                     _ => None,
                 };
                 self.send(json!({"type":"task", "op":"pick", "group":group}));
@@ -550,6 +554,7 @@ impl Workbench {
         }
         let reveal = matches!(event, TaskEvent::Reveal { .. });
         let ended = matches!(event, TaskEvent::Ended { .. });
+        self.log_task(&event);
         self.tasks.update(event);
         if reveal {
             self.show_bottom(Bottom::Tasks, window, cx);

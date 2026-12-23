@@ -36,6 +36,10 @@ pub enum TaskEvent {
     Reveal {
         run: Option<String>,
     },
+    Log {
+        level: String,
+        text: String,
+    },
     InputDone {
         id: u64,
         ok: bool,

@@ -357,6 +357,8 @@ export const probes = [
     'Verified folder-open task selection, rejection, execution in the selected root and stale configuration checks.'],
   ['terminals', 'TASK_CONFIG', 'smoke/task_config.rs',
     'Verified task configuration across folders, cancellation, stale edits and restricted mode.'],
+  ['terminals', 'TASK_COMMANDS', 'smoke/task_commands.rs',
+    'Verified tasks of the user, the groups clean and rebuild, the log and running the task of a terminal again.'],
   ['terminals', 'TASK_INPUTS', 'smoke.rs',
     'Verified native task inputs, command cancellation, retry and separate process review.'],
   ['terminals', 'TASK_PARALLEL', 'smoke.rs',

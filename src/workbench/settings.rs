@@ -295,10 +295,10 @@ impl Workbench {
         } else {
             profile()?
         };
-        let path = dir.join(if kind == "keybindings" {
-            "keybindings.json"
-        } else {
-            "settings.json"
+        let path = dir.join(match kind {
+            "keybindings" => "keybindings.json",
+            "tasks" => "tasks.json",
+            _ => "settings.json",
         });
         ensure!(
             !path.is_symlink(),
@@ -319,10 +319,12 @@ impl Workbench {
             if !path.try_exists()? {
                 document::save(
                     &path,
-                    if kind == "keybindings" {
-                        "// Place your key bindings in this file to override the defaults\n[\n]\n"
-                    } else {
-                        "{\n}\n"
+                    match kind {
+                        "keybindings" => {
+                            "// Place your key bindings in this file to override the defaults\n[\n]\n"
+                        }
+                        "tasks" => tasks::EMPTY,
+                        _ => "{\n}\n",
                     },
                     &Default::default(),
                     true,

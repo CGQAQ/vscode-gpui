@@ -291,6 +291,7 @@ impl Keys {
                 .chain(wb.search_context(window, cx))
                 .chain(wb.problem_context(window, cx))
                 .chain(wb.output_context(window, cx))
+                .chain(wb.task_context())
                 .chain(wb.comparison_context())
                 .chain(wb.quick_diff_context())
                 .chain(wb.peek_context(window, cx))
@@ -761,6 +762,9 @@ pub(in crate::workbench) fn alias(id: &str) -> Option<&'static str> {
         "workbench.action.tasks.showTasks" => "runningTasks",
         "workbench.action.tasks.build" => "buildTask",
         "workbench.action.tasks.test" => "testTask",
+        "workbench.action.tasks.clean" => "cleanTask",
+        "workbench.action.tasks.rebuild" => "rebuildTask",
+        "workbench.action.tasks.toggleProblems" => problems::TOGGLE,
         "workbench.action.tasks.terminate" => "stopTask",
         "workbench.action.debug.start" | "workbench.action.debug.selectandstart" => {
             "debug.selectAndStart"

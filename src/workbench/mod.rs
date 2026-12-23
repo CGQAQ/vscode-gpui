@@ -1994,6 +1994,12 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("restartTask", "Tasks: Restart Running Task", ""),
     ("buildTask", "Tasks: Run Build Task", "cmd-shift-b"),
     ("testTask", "Tasks: Run Test Task", ""),
+    ("cleanTask", "Tasks: Run Clean Task", ""),
+    ("rebuildTask", "Tasks: Run Rebuild Task", ""),
+    (tasks::RERUN, "Tasks: Rerun Task of Active Terminal", ""),
+    (tasks::LOG, "Tasks: Show Task Log", ""),
+    (tasks::USER, "Tasks: Open User Tasks", ""),
+    (tasks::WORKSPACE, "Tasks: Open Workspace Tasks", ""),
     ("stopTask", "Tasks: Terminate Task", ""),
     ("showTasks", "Tasks: Show Task Output", ""),
     ("switchTask", "Tasks: Select Task Output", ""),
@@ -5265,10 +5271,10 @@ impl Workbench {
             tasks::CONFIGURE | tasks::DEFAULT_BUILD | tasks::DEFAULT_TEST => {
                 self.configure_task(cmd.0, window, cx)
             }
-            "runTask" | "rerunTask" | "restartTask" | "buildTask" | "testTask" | "stopTask"
-            | "showTasks" | "switchTask" | "stopTasks" | "runningTasks" | "restartTasks" => {
-                self.task_command(cmd.0, window, cx)
-            }
+            id if tasks::handles(id) => self.task_file_command(id, window, cx),
+            "runTask" | "rerunTask" | "restartTask" | "buildTask" | "testTask" | "cleanTask"
+            | "rebuildTask" | "stopTask" | "showTasks" | "switchTask" | "stopTasks"
+            | "runningTasks" | "restartTasks" => self.task_command(cmd.0, window, cx),
             terminals::editor::NEW => self.new_terminal_editor(None, window, cx),
             terminals::editor::SIDE => self.new_terminal_editor(Some(-2), window, cx),
             terminals::profiles::SELECT => self.choose_shell_profile(true, window, cx),

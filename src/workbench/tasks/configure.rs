@@ -101,6 +101,17 @@ fn provider_task(item: &Value) -> Option<Value> {
 }
 
 impl Config {
+    fn new(app: &Workbench, group: Option<&'static str>) -> Box<Self> {
+        Box::new(Self {
+            project: app.workspace.project.clone(),
+            revision: app.folder_changes.revision,
+            group,
+            step: Step::Pick,
+            source: None,
+            prompt: "Select a folder or workspace for task configuration".into(),
+            items: vec![],
+        })
+    }
     pub(in crate::workbench) fn prompt(&self) -> &str {
         &self.prompt
     }
@@ -329,19 +340,12 @@ impl Workbench {
             return;
         }
         let project = self.workspace.project.clone();
-        let mut menu = Box::new(Config {
-            project: project.clone(),
-            revision: self.folder_changes.revision,
-            group: match command {
-                DEFAULT_BUILD => Some("build"),
-                DEFAULT_TEST => Some("test"),
-                _ => None,
-            },
-            step: Step::Pick,
-            source: None,
-            prompt: "Select a folder or workspace for task configuration".into(),
-            items: vec![],
-        });
+        let group = match command {
+            DEFAULT_BUILD => Some("build"),
+            DEFAULT_TEST => Some("test"),
+            _ => None,
+        };
+        let mut menu = Config::new(self, group);
         if project.file.is_none() && project.folders.len() == 1 {
             if let Err(err) = menu.select(Target::new(&project, Some(0)), self, cx) {
                 self.message("error", format!("Cannot configure task. {err:#}"), cx);
@@ -367,6 +371,29 @@ impl Workbench {
             }
         }
         self.pick(Picker::TaskConfig(menu), w, cx);
+    }
+
+    /// Go to the tasks in the workspace file, or begin with the first one.
+    pub(super) fn open_workspace_tasks(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(path) = self.workspace.project.file.clone() else {
+            return self.message("info", "Save the workspace to a file first.", cx);
+        };
+        let mut menu = Config::new(self, None);
+        let target = Target::new(&menu.project, None);
+        let found = menu.select(target, self, cx).and_then(|_| {
+            let file = menu.source.as_ref().unwrap().file()?;
+            Ok((!file.entries.is_empty()).then(|| file.position(0)))
+        });
+        let position = match found {
+            Ok(None) => return self.pick(Picker::TaskConfig(menu), w, cx),
+            // A file with a mistake opens too, so that it can be corrected.
+            found => found.ok().flatten(),
+        };
+        let placement = host::Placement {
+            preview: Some(false),
+            ..Default::default()
+        };
+        self.open_file_as(&path, position, false, placement, w, cx);
     }
 
     pub(super) fn detected_tasks(

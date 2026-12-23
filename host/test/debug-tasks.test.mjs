@@ -9,7 +9,7 @@ const task = (label, extra = {}) => ({
 });
 const launchConfig = { name: 'Launch', type: 'inline', request: 'launch', program: 'test.js' };
 
-async function fixture(t, config, tasks, { first = [], shared = false } = {}) {
+async function fixture(t, config, tasks, { first = [], shared = false, own } = {}) {
   const p = project(t);
   const second = join(p.dir, 'engine');
   const file = join(p.dir, 'Team.code-workspace');
@@ -22,6 +22,10 @@ async function fixture(t, config, tasks, { first = [], shared = false } = {}) {
   }
   writeFileSync(file, JSON.stringify({ folders, ...(shared ? { launch: launchFile, tasks: { tasks } } : {}) }));
   p.env = { CODE_GPUI_WORKSPACE_FOLDERS: JSON.stringify(folders), CODE_GPUI_WORKSPACE_FILE: file };
+  if (own) {
+    mkdirSync(join(p.dir, 'state'));
+    writeFileSync(join(p.dir, 'state/tasks.json'), JSON.stringify({ tasks: own }));
+  }
   const h = await launch(t, p, resolve('test/inline-debug'));
   async function start() {
     if (shared) h.send({ type: 'debug', action: 'start', file: p.path });
@@ -73,6 +77,25 @@ test('debug hooks review a hidden dependency, default build and post task in the
   assert.equal(review.cwd, second);
   h.result(review, true);
   assert.equal((await finish()).output.trim(), second);
+  await h.stop();
+});
+
+test('debug hooks take tasks of the user when the launch folder has none with the name', async t => {
+  const { h, start, waitState, finish } = await fixture(t, { preLaunchTask: 'Build', postDebugTask: 'Mine' },
+    [task('Build')], { own: [task('Build'), task('Mine')] });
+  await start();
+  const review = await h.next('taskConfirm');
+  assert.match(review.source, /^preLaunchTask · Engine/);
+  h.result(review, true);
+  await finish();
+  assert.deepEqual(await h.message(), { started: true, active: true });
+  h.send({ type: 'debug', action: 'stop' });
+  await waitState('idle');
+  const mine = await h.next('taskConfirm');
+  assert.equal(mine.name, 'Mine');
+  assert.match(mine.source, /^postDebugTask · .*User/);
+  h.result(mine, true);
+  assert.equal((await finish()).code, 0);
   await h.stop();
 });
 

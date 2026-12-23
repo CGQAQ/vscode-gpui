@@ -106,6 +106,13 @@ impl Workbench {
         }
     }
 
+    /// The terminal in front, when it belongs to a task.
+    pub(super) fn task_terminal(&self) -> Option<u64> {
+        let id = self.selected_terminal_id()?;
+        let pane = self.terminals.panes.get(&id)?;
+        id.host().filter(|_| pane.panel_only)
+    }
+
     pub(super) fn terminal_key(
         &self,
         key: &gpui::Keystroke,

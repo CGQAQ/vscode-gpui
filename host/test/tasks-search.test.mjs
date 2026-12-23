@@ -32,7 +32,10 @@ async function fixture(t, tasks, folders = false) {
   async function start(index = 0) {
     await choose(index);
     h.result(await h.next('taskConfirm'), true);
-    assert.equal((await h.next('task')).event.op, 'started');
+    let event;
+    // Warnings go to the log of the tasks as well.
+    do ({ event } = await h.next('task')); while (event.op === 'log');
+    assert.equal(event.op, 'started');
   }
   async function finish() {
     for (;;) {

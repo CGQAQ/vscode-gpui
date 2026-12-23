@@ -14,7 +14,7 @@ import { finishWatchers, matchTask, prepareGroup, preparePlans, runGroup, stopGr
 const fingerprint = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
 export function createTasks({ ext, menus, activate, resolveInputs, workspace, terminals, extensions, activeFile, diagnostics, isOpen,
-  send, request, report, dispatch }) {
+  userFile, send, request, report, dispatch: run }) {
   const api = ext.ExtHostTask;
   const systems = createTaskSystems(api, workspace, menus);
   const providers = new Map();
@@ -23,14 +23,22 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
   const detected = new WeakSet();
   const groups = new Map();
   const aliases = new Map();
-  const completed = new Map(), repeating = new Map();
+  const completed = new Map(), repeating = new Map(), panes = new Map();
   let previous, generation = 0, lastFolderToken = 0;
   const catalogs = new WeakMap();
   const definitions = new Map(extensions.flatMap(e => e.contributes?.taskDefinitions ?? [])
     .filter(d => typeof d?.type === 'string').map(d => [d.type, d.when]));
   const enabled = type => menus.taskEnabled(definitions.get(type));
   const emit = event => send({ type: 'task', event });
-  const warn = error => send({ type: 'message', level: 'warn', text: error.message });
+  const warn = error => {
+    send({ type: 'message', level: 'warn', text: error.message });
+    emit({ op: 'log', level: 'warning', text: error.message });
+  };
+  // What goes wrong is in the log of the tasks as well.
+  const dispatch = work => run(work.catch(error => {
+    emit({ op: 'log', level: 'error', text: error.message });
+    throw error;
+  }));
   const matchers = createProblemMatchers({ workspace, extensions, diagnostics, isOpen, warn });
   const multi = () => !!workspace.configuration || workspace.folders.length > 1;
   function sourceLabel(task, label) {
@@ -43,7 +51,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
     const started = generation;
     const include = type => !filter?.type || type === filter.type;
     const jsonSupported = await systems.jsonSupported();
-    let configured = (await workspaceTasks(workspace, warn, systems))
+    let configured = (await workspaceTasks(workspace, warn, systems, userFile))
       .filter(task => enabled(task.definition.type) && (jsonSupported || !task.execution));
 
     const needed = configured.some(t => t.dependencies && include(t.definition.type)) ? () => true : include;
@@ -202,12 +210,19 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
         if (aliases.size > 1024) aliases.delete(aliases.keys().next().value);
       }
     }
+    // Keep which run each terminal belongs to.
+    const owned = terminals.desktopTask && { ...terminals, async desktopTask(...args) {
+      const pane = await terminals.desktopTask(...args);
+      panes.set(pane.id, job.run);
+      if (panes.size > 1024) panes.delete(panes.keys().next().value);
+      return pane;
+    } };
     let outcome;
     const done = runGroup(job, api, event => {
       if (event.op === 'ended') outcome = event;
       if (event.op === 'started') event.repeatable = !job.phase;
       emit({ ...event, run: job.run });
-    }, terminals).then(() => outcome).finally(() => release(job));
+    }, owned || terminals).then(() => outcome).finally(() => release(job));
     job.done = done;
     return { job, done };
   }
@@ -224,9 +239,10 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
     if (disconnected || token.isCancellationRequested) return false;
     const tasks = await fetchTasks(undefined, true);
     if (disconnected || token.isCancellationRequested) return false;
-    const candidates = multi() ? tasks.filter(task => folderUri
+    // The user's own tasks are there for every launch configuration.
+    const candidates = multi() ? tasks.filter(task => task.source.scope === TaskScope.Global || (folderUri
       ? taskFolder(task, workspace)?.uri.toString() === folderUri.toString()
-      : task.source.scope === TaskScope.Workspace) : tasks;
+      : task.source.scope === TaskScope.Workspace)) : tasks;
     const task = matchTask(candidates, ref, phase);
     const group = await prepare(task, { phase, file, token });
     if (!group) return false;
@@ -318,6 +334,16 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
     if (group && !group.cancelled) await repeat(group);
   }
 
+  // Which run a terminal belongs to. The user can choose it long after the end.
+  async function rerunTerminal(id) {
+    const run = panes.get(id);
+    const group = groups.get(run);
+    if (group ? group.started && !group.phase : completed.has(run)) {
+      return group ? restart(undefined, run) : repeat(undefined, run);
+    }
+    send({ type: 'message', level: 'info', text: group ? 'This task belongs to a debug session.' : 'The task of this terminal cannot run again. Choose it with Run Task.' });
+  }
+
   async function stopTask(filter, run) {
     if (filter === 'terminateAll') return stopAll();
     if (run != null) repeating.delete(run);
@@ -406,6 +432,9 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
     }
     if (group && !filter) {
       let defaults = available.filter(task => task.group.isDefault === true);
+      // The defaults of the workspace come before the one of the user.
+      const near = defaults.filter(task => task.source.scope !== TaskScope.Global);
+      if (near.length) defaults = near;
       if (defaults.length > 1) {
         const file = activeFile();
         const folder = file && containingFolder(workspace.folders, file);
@@ -446,6 +475,8 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
       ['workbench.action.tasks.runTask', filter => choose(undefined, filter)],
       ['workbench.action.tasks.build', () => choose('build')],
       ['workbench.action.tasks.test', () => choose('test')],
+      ['workbench.action.tasks.clean', () => choose('clean')],
+      ['workbench.action.tasks.rebuild', () => choose('rebuild')],
       ['workbench.action.tasks.reRunTask', () => repeat()],
       ['workbench.action.tasks.restartTask', filter => restart(filter)],
       ['workbench.action.tasks.rerunAllRunningTasks', restartAll],
@@ -458,6 +489,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
       if (event.op === 'restart') dispatch(restart(undefined, event.run));
       if (event.op === 'restartAll') dispatch(restartAll());
       if (event.op === 'rerun') dispatch(repeat(undefined, event.run));
+      if (event.op === 'rerunTerminal') dispatch(rerunTerminal(event.terminal));
       if (event.op === 'pick') dispatch(choose(event.group));
       if (event.op === 'detect') dispatch(detect(event));
       if (event.op === 'folderOpen') dispatch(folderOpen(event));

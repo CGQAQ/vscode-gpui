@@ -660,9 +660,9 @@ impl Workbench {
             false => channel.sources.clone(),
         };
         for id in ids {
-            match id {
-                Some(id) => self.send(json!({"type":"outputLevel","id":id,"level":level})),
-                None => self.channels.own.level = Some(level),
+            match self.channels.native(id.as_deref()) {
+                Some(channel) => channel.level = Some(level),
+                None => self.send(json!({"type":"outputLevel","id":id,"level":level})),
             }
         }
     }
@@ -670,8 +670,14 @@ impl Workbench {
     /// Logs with a level of their own keep it.
     fn set_base_level(&mut self, level: usize, cx: &mut Context<Self>) {
         let old = std::mem::replace(&mut self.channels.base, level);
-        if self.channels.own.level == Some(old) {
-            self.channels.own.level = Some(level);
+        let parts = self.channels.items.values_mut();
+        for log in parts
+            .filter(|channel| channel.native)
+            .chain([&mut self.channels.own])
+        {
+            if log.level == Some(old) {
+                log.level = Some(level);
+            }
         }
         self.send(json!({"type":"outputLevel","level":level}));
         cx.notify();

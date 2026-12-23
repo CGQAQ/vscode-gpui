@@ -32,6 +32,8 @@ pub(super) struct Channel {
     pub hidden: bool,
     /// Made by the user, out of other logs or from files.
     user: bool,
+    /// The log of a part of the app.
+    native: bool,
     /// The logs that show together in this one. Nothing stands for the log
     /// of the app.
     sources: Vec<Option<String>>,
@@ -46,6 +48,11 @@ pub(super) struct Channel {
 impl Channel {
     pub(super) fn is_log(&self) -> bool {
         self.level.is_some() || self.user
+    }
+
+    /// Whether extensions know nothing about it.
+    fn is_ours(&self) -> bool {
+        self.user || self.native
     }
 
     fn drop_first(&mut self) {
@@ -170,7 +177,7 @@ impl Channels {
 
     /// The channels of extensions go away with them.
     pub fn host_stopped(&mut self) {
-        self.items.retain(|_, channel| channel.user);
+        self.items.retain(|_, channel| channel.is_ours());
         self.visible = None;
         self.dirty = true;
         if self.active().is_none() {
@@ -261,16 +268,55 @@ impl Channels {
 
     /// Add a message of the app to its log.
     pub fn say(&mut self, level: usize, text: &str) {
-        let least = self.own.level.unwrap_or(INFO);
+        self.write(None, level, text);
+    }
+
+    /// The same for a part of the app with a log of its own.
+    pub fn say_in(&mut self, part: (&str, &str), level: usize, text: &str) {
+        self.begin(part);
+        self.write(Some(part.0), level, text);
+    }
+
+    /// Make the log of a part of the app, by its id and name.
+    pub fn begin(&mut self, (id, label): (&str, &str)) {
+        if self.items.contains_key(id) {
+            return;
+        }
+        let files = self.files.as_ref();
+        let channel = Channel {
+            label: label.to_owned(),
+            language: Some("log".to_owned()),
+            level: Some(self.base),
+            native: true,
+            file: files.map(|files| files.path("", label, |_| false)),
+            ..Default::default()
+        };
+        self.items.insert(id.to_owned(), channel);
+    }
+
+    /// The channels that the app writes itself. Extensions have the others.
+    fn native(&mut self, id: Option<&str>) -> Option<&mut Channel> {
+        match id {
+            Some(id) => self.items.get_mut(id).filter(|channel| channel.native),
+            None => Some(&mut self.own),
+        }
+    }
+
+    fn write(&mut self, id: Option<&str>, level: usize, text: &str) {
+        let Some(channel) = self.native(id) else {
+            return;
+        };
+        let least = channel.level.unwrap_or(INFO);
         if least == 0 || level < least {
             return;
         }
         let line = entries::line(level, text);
-        if let (Some(files), Some(path)) = (&self.files, &self.own.file) {
-            files.append(path, line.clone());
+        channel.append(0, line.clone());
+        let path = channel.file.clone();
+        if let (Some(files), Some(path)) = (&self.files, path) {
+            files.append(&path, line);
         }
-        self.own.append(0, line);
-        self.touch(None);
+        self.touch(id);
     }
 }
 
@@ -313,7 +359,7 @@ impl Workbench {
         let open = self.bottom_visible && self.bottom == Bottom::Output;
         let showing = if open {
             let channel = self.channels.selected.clone();
-            channel.filter(|id| !self.channels.items[id].user)
+            channel.filter(|id| !self.channels.items[id].is_ours())
         } else {
             None
         };

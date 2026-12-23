@@ -4,8 +4,11 @@ import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { plan, taskFolder } from './configuration.mjs';
 import { run, stop } from './runner.mjs';
 import { firstFolder } from '../workspace.mjs';
+import { TaskScope } from 'vs/workbench/api/common/extHostTypes.js';
 
-export function matchTask(tasks, ref, phase) {
+// A task of the user can have the name of one in the workspace. Each finds
+// the ones beside it first, and everything else means the workspace.
+export function matchTask(tasks, ref, phase, from) {
   let found;
   if (phase && ref === '${defaultBuildTask}') {
     found = tasks.filter(t => t.group?._id === 'build' && t.group.isDefault === true);
@@ -16,6 +19,11 @@ export function matchTask(tasks, ref, phase) {
     found = tasks.filter(t => Object.entries(ref).every(([key, value]) => isDeepStrictEqual(t.definition[key], value)));
   } else throw new Error('Expected a task label or task definition in ' +
     (phase ?? 'dependsOn'));
+  if (found.length > 1) {
+    const own = task => task?.source.scope === TaskScope.Global;
+    const near = found.filter(task => own(task) === own(from));
+    if (near.length) found = near;
+  }
   if (found.length !== 1) {
     throw new Error((found.length ? 'Ambiguous' : 'Unknown') + ' ' + (phase ?? 'task dependency') + ' ' + JSON.stringify(ref));
   }
@@ -47,7 +55,7 @@ export function prepareGroup(root, catalog, workspace, fingerprint, phase) {
       const folder = taskFolder(task, workspace);
       candidates = catalog.filter(t => folder ? taskFolder(t, workspace) === folder : t.source.scope === task.source.scope);
     }
-    job.children = [...new Set((task.dependencies ?? []).map(ref => visit(matchTask(candidates, ref))))];
+    job.children = [...new Set((task.dependencies ?? []).map(ref => visit(matchTask(candidates, ref, undefined, task))))];
     visiting.delete(task);
     ordered.push(job);
     return job;

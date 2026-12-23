@@ -14,7 +14,7 @@ import { createManagedSockets, checkManaged } from './managed-sockets.mjs';
 import { createWorkspaceFolders } from './workspace-folders.mjs';
 import { URI } from 'vs/base/common/uri.js';
 import { existsSync, promises as fs } from 'node:fs';
-import { resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createShare, shareCommand } from './share.mjs';
@@ -239,7 +239,7 @@ const terminals = createTerminals({
 const inputs = createInputResolver({ request, execute, send });
 const tasks = createTasks({ ext, menus, activate, resolveInputs: inputs.resolve, workspace: init.workspace, terminals, extensions: init.extensions.allExtensions,
   diagnostics: ui.services.MainThreadDiagnostics, isOpen: docs.has,
-  activeFile: docs.activeFile, send, request, report, dispatch });
+  activeFile: docs.activeFile, userFile: join(dirname(settings.userFile), 'tasks.json'), send, request, report, dispatch });
 
 const watchEditors = init.extensions.allExtensions.some(e => e.enabledApiProposals?.includes('textEditorDiffInformation'));
 const scm = createScm({ ext, activate, execute, send, dispatch, menus, docs, diff, request, watchEditors });

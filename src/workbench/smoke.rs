@@ -513,6 +513,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = output_views::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_TASK_COMMANDS_PROBE").is_some() {
+        let launch = task_commands::launch(&root, &file);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_REPLACEMENT_PROBE").is_some() {
         let launch = replacement_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
@@ -1602,6 +1606,8 @@ mod suggestions_probe;
 mod tab_focus_probe;
 #[path = "smoke/tabs.rs"]
 mod tabs_probe;
+#[path = "smoke/task_commands.rs"]
+mod task_commands;
 #[path = "smoke/terminal_commands.rs"]
 mod terminal_commands_probe;
 #[path = "smoke/terminal_keys.rs"]
@@ -2335,6 +2341,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_OUTPUT_VIEWS_PROBE").is_some() {
         output_views::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_TASK_COMMANDS_PROBE").is_some() {
+        task_commands::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_REPLACEMENT_PROBE").is_some() {

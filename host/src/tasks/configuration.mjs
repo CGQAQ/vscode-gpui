@@ -34,13 +34,15 @@ export async function unchanged(origin) {
 }
 
 // Parsing alone must never schedule work. A native user selection is required.
-export async function workspaceTasks(workspace, warn, systems) {
+// The user's own tasks go with every workspace, and never start on their own.
+export async function workspaceTasks(workspace, warn, systems, userFile) {
   const sources = workspace.folders.filter(folder => folder.uri.scheme === 'file').map(folder => ({
     path: join(folder.uri.fsPath, '.vscode', 'tasks.json'),
     label: '.vscode/tasks.json', scope: folder.uri, folder: workspace.folders.indexOf(folder),
   }));
   const file = workspace.configuration?.scheme === 'file' && workspace.configuration.fsPath;
   if (file) sources.push({ path: file, label: basename(file), scope: TaskScope.Workspace, folder: null });
+  if (userFile) sources.push({ path: userFile, label: 'User', scope: TaskScope.Global, folder: null });
   const tasks = [];
   for (const { path, folder, ...source } of sources) {
     try {
@@ -50,11 +52,11 @@ export async function workspaceTasks(workspace, warn, systems) {
       if (errors.length) throw new Error('Invalid JSONC');
       const config = source.scope === TaskScope.Workspace ? data?.tasks : data;
       if (config == null && source.scope === TaskScope.Workspace) continue;
-      const platform = systems.platform(source.scope === TaskScope.Workspace ? undefined : source.scope);
+      const platform = systems.platform(typeof source.scope === 'number' ? undefined : source.scope);
       const configured = configuredTasks(config, source, platforms[platform] ?? platforms[process.platform]);
       let hash;
       for (const [index, task] of configured.entries()) {
-        if (task.runOptions.runOn === 'folderOpen') {
+        if (task.runOptions.runOn === 'folderOpen' && source.scope !== TaskScope.Global) {
           hash ??= digest(text);
           task[folderOrigin] = { folder, path, digest: hash, index };
         }
