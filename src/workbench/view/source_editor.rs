@@ -91,7 +91,11 @@ impl Workbench {
         let cursor = self.cursor_shape(path, language, chosen);
         let space = self.settings.space(path, language);
         let typed = state.clone();
-        let mouse = self.settings.mouse(path, language);
+        let tab = match local {
+            Some(doc) => doc.indent.tab_size,
+            None => self.settings.tab_size(path, language).tab_size,
+        };
+        let mouse = self.settings.mouse(path, language, tab);
         let text = pointer::Text {
             brackets: self.brackets.of(target).cloned(),
             has_link: {
@@ -105,7 +109,8 @@ impl Workbench {
         };
         let content = pointer::keys(&self.pointer, state, div());
         let content = self
-            .typing_keys(content, state, cx)
+            .keys_of(state, cx)
+            .typing(content)
             .capture_action(cx.listener(move |app, action: &input::Enter, window, cx| {
                 if action.secondary
                     || !app.extension_enter(&typed, window, cx)

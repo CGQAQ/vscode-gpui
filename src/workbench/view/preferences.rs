@@ -1032,6 +1032,12 @@ const SETTINGS: &[Setting] = &[
         values: &["true", "false"],
     },
     Setting {
+        key: "editor.stickyTabStops",
+        title: "Editor · Sticky Tab Stops",
+        help: "Move the cursor through the spaces in front of a line’s text as if they were tabs.",
+        values: &["true", "false"],
+    },
+    Setting {
         key: "editor.trimAutoWhitespace",
         title: "Editor · Trim Auto Whitespace",
         help: "Remove the indentation the editor added to a line if you type nothing there.",

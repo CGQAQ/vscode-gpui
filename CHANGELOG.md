@@ -1,5 +1,11 @@
 # Milestones
 
+## 0.362.0
+
+The cursor can now treat spaces at the start of a line as if they were tabs. Turn on `editor.stickyTabStops`, and Left and Right go to the next tab stop there instead of moving by one space. Clicks and drags land on the nearest tab stop.
+
+This works with every cursor, with Shift to select, and with the cursor commands. It covers files, untitled files, separate windows and notebook cells. The setting is off by default, as in VS Code.
+
 ## 0.361.0
 
 Lines no longer keep indentation that nobody typed. Press Enter twice, or leave a new line without typing there, and your next edit empties it. One Undo takes back both. Set `editor.trimAutoWhitespace` to `false` to keep the spaces.

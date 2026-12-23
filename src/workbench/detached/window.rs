@@ -2,7 +2,7 @@ use super::*;
 use gpui::{App, WeakEntity, div, rgb};
 use gpui_kit::component::{
     Sizable,
-    input::{self, Editor, RopeExt},
+    input::{Editor, RopeExt},
 };
 
 pub(super) struct EditorWindow {
@@ -40,24 +40,7 @@ pub(super) struct EditorWindow {
     fit: frame::Fit,
 }
 
-type Take = fn(&mut Workbench, &Entity<EditorState>, &mut Window, &mut Context<Workbench>) -> bool;
-
 impl EditorWindow {
-    /// This window owns the input. The typing rules are the owner's.
-    /// The editor is about to undo or redo a step.
-    fn take_key(&self, take: Take, w: &mut Window, cx: &mut Context<Self>) {
-        let taken = self.input.as_ref().is_some_and(|input| {
-            self.owner
-                .update(cx, |app, cx| take(app, input, w, cx))
-                .unwrap_or(false)
-        });
-        if taken {
-            cx.stop_propagation();
-        } else {
-            cx.propagate();
-        }
-    }
-
     pub(super) fn new(
         owner: WeakEntity<Workbench>,
         id: u64,
@@ -254,7 +237,7 @@ impl EditorWindow {
             w.refresh();
         }
         let selecting = Some((
-            app.settings.mouse(path, language),
+            app.settings.mouse(path, language, doc.indent.tab_size),
             app.settings.selection_style(path, language),
         ));
         if self.selecting != selecting {
@@ -435,6 +418,8 @@ impl Render for EditorWindow {
             has_link: std::rc::Rc::new(|_, _| false),
         };
         let area = view::pointer::keys(&self.pointer, input, div());
+        // This window owns the input. The typing rules are the owner's.
+        let area = keys::Keys::new(self.owner.clone(), input).all(area);
         let area = match self.copying {
             Some(rules) => clipboard::actions(area, input, &self.pointer, rules),
             None => area,
@@ -444,37 +429,6 @@ impl Render for EditorWindow {
                 .flex_1()
                 .min_h_0()
                 .pt(px(self.space.map_or(0., |space| space.top)))
-                .capture_action(cx.listener(|view, action: &input::Enter, w, cx| {
-                    if action.secondary {
-                        cx.propagate();
-                    } else {
-                        view.take_key(Workbench::enter, w, cx);
-                    }
-                }))
-                .capture_action(cx.listener(|view, _: &input::IndentInline, w, cx| {
-                    view.take_key(Workbench::tab, w, cx);
-                }))
-                .capture_action(cx.listener(|view, _: &input::OutdentInline, w, cx| {
-                    view.take_key(Workbench::outdent, w, cx);
-                }))
-                .capture_action(cx.listener(|view, _: &input::Indent, w, cx| {
-                    view.take_key(Workbench::indent_lines, w, cx);
-                }))
-                .capture_action(cx.listener(|view, _: &input::Outdent, w, cx| {
-                    view.take_key(Workbench::outdent, w, cx);
-                }))
-                .capture_action(cx.listener(|view, _: &input::Undo, w, cx| {
-                    view.take_key(Workbench::undoes, w, cx);
-                }))
-                .capture_action(cx.listener(|view, _: &input::Redo, w, cx| {
-                    view.take_key(Workbench::redoes, w, cx);
-                }))
-                .capture_action(cx.listener(|view, _: &input::Delete, w, cx| {
-                    view.take_key(Workbench::delete, w, cx);
-                }))
-                .capture_action(cx.listener(|view, _: &input::Backspace, w, cx| {
-                    view.take_key(Workbench::backspace, w, cx);
-                }))
                 .children(self.space.map(|space| {
                     scrolling::prepare(input, space, self.metrics.height, &self.motion)
                 }))

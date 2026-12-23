@@ -1,6 +1,7 @@
 //! What the mouse does in an editor where VS Code and the component differ:
 //! line numbers, selected text to drag, columns, and other keys and buttons.
 use super::*;
+use cursor_motion::stops;
 use editor_commands::edits::Change;
 use gpui::{
     App, Bounds, CursorStyle, EntityId, HitboxBehavior, Modifiers, MouseButton, MouseDownEvent,
@@ -44,14 +45,22 @@ pub(in crate::workbench) struct Mouse {
     style: Option<CursorStyle>,
     /// The right button opens a menu.
     menu: bool,
+    /// Cursors go only to tab stops of this size.
+    stops: Option<usize>,
 }
 
 impl settings::Settings {
-    pub(in crate::workbench) fn mouse(&self, path: Option<&Path>, language: &str) -> Mouse {
+    pub(in crate::workbench) fn mouse(
+        &self,
+        path: Option<&Path>,
+        language: &str,
+        tab: usize,
+    ) -> Mouse {
         let get = |key| self.at(path, key, language);
         Mouse {
             swapped: self.adds_with_secondary(path, language),
             columns: self.selects_columns(path, language),
+            stops: self.tab_stops(path, language, tab),
             drags: get("editor.dragAndDrop") != false,
             lines: get("editor.selectOnLineNumbers") != false,
             blocks: get("editor.doubleClickSelectsBlock") != false,
@@ -89,6 +98,7 @@ enum Gesture {
         /// Where the text would go.
         to: Option<usize>,
         copies: bool,
+        stops: Option<usize>,
     },
     Scroll {
         start: Point<Pixels>,
@@ -113,6 +123,8 @@ struct State {
     held: RefCell<Option<Held>>,
     replaying: Cell<bool>,
     columns: RefCell<Columns>,
+    /// The component has seen a click here and may be selecting.
+    clicked: Cell<Option<EntityId>>,
 }
 
 /// Selections that the component made from a box around them.
@@ -270,6 +282,7 @@ impl Pointer {
                         .any(|(range, _)| range.start <= at && at <= range.end)
                 };
                 let caret = offset.filter(|at| !covers(*at));
+                let caret = caret.map(|at| stops::nearest(state.text(), at, mouse.stops));
                 editor.update(cx, |state, cx| {
                     state.focus(w, cx);
                     if let Some(at) = caret {
@@ -348,6 +361,7 @@ impl Pointer {
                         moved: false,
                         to: None,
                         copies: false,
+                        stops: mouse.stops,
                     };
                     self.hold(editor, gesture, event.position);
                     self.follow(w);
@@ -460,8 +474,10 @@ impl Pointer {
                 to,
                 copies,
                 moved: true,
+                stops,
                 ..
             } => {
+                let offset = stops::nearest(state.text(), offset, *stops);
                 let next = Some(offset).filter(|to| takes(range, *to, *copies));
                 if *to != next {
                     *to = next;
@@ -580,8 +596,14 @@ impl Pointer {
                 };
                 self.replay(PlatformInput::MouseUp(event), w, cx);
             }
-            Gesture::Text { range, moved, .. } => {
-                let to = place(editor.read(cx), event.position);
+            Gesture::Text {
+                range,
+                moved,
+                stops,
+                ..
+            } => {
+                let state = editor.read(cx);
+                let to = stops::nearest(state.text(), place(state, event.position), stops);
                 if moved {
                     put(editor, range, to, copying(&event.modifiers), w, cx);
                 } else {
@@ -723,6 +745,10 @@ impl Pointer {
         if !editor.read(cx).input_bounds().contains(&event.position) {
             return;
         }
+        let keys = event.modifiers;
+        let is_click = event.click_count == 1 && !(keys.alt && keys.shift);
+        let clicked = is_click.then(|| editor.entity_id());
+        self.0.clicked.set(clicked);
         let is_box = event.button == MouseButton::Left
             && event.modifiers.alt
             && (self.0.replaying.get() || !swapped);
@@ -732,9 +758,32 @@ impl Pointer {
         };
     }
 
+    /// Bring the cursor that the component puts under the mouse to a tab stop.
+    fn snap(
+        &self,
+        editor: &Entity<EditorState>,
+        at: Point<Pixels>,
+        stops: Option<usize>,
+        cx: &mut App,
+    ) {
+        if stops.is_none() || self.0.clicked.get() != Some(editor.entity_id()) {
+            return;
+        }
+        let editor = editor.clone();
+        // The component has not seen the event yet.
+        cx.defer(move |cx| {
+            let (at, _) = editor.read(cx).index_for_mouse_position(at);
+            stops::snap(&editor, at, stops, cx);
+        });
+    }
+
+    fn selects_columns(&self, editor: &Entity<EditorState>) -> bool {
+        matches!(&*self.0.columns.borrow(), Columns::Started(id) if *id == editor.entity_id())
+    }
+
     fn keep_columns(&self, editor: &Entity<EditorState>, w: &mut Window, cx: &mut App) {
         let id = editor.entity_id();
-        if !matches!(&*self.0.columns.borrow(), Columns::Started(started) if *started == id) {
+        if !self.selects_columns(editor) {
             return;
         }
         let (this, editor) = (self.clone(), editor.clone());
@@ -749,11 +798,17 @@ impl Pointer {
     }
 }
 
-fn listen(pointer: &Pointer, state: &Entity<EditorState>, swapped: bool, w: &mut Window) {
+fn listen(pointer: &Pointer, state: &Entity<EditorState>, mouse: Mouse, w: &mut Window) {
+    let Mouse { swapped, stops, .. } = mouse;
     let (this, editor) = (pointer.clone(), state.clone());
     w.on_mouse_event(move |event: &MouseMoveEvent, phase, w, cx| {
         if phase.capture() && this.moved(&editor, swapped, event, w, cx) {
             cx.stop_propagation();
+        } else if phase.capture()
+            && event.pressed_button == Some(MouseButton::Left)
+            && !this.selects_columns(&editor)
+        {
+            this.snap(&editor, event.position, stops, cx);
         }
     });
     let (this, editor) = (pointer.clone(), state.clone());
@@ -761,6 +816,9 @@ fn listen(pointer: &Pointer, state: &Entity<EditorState>, swapped: bool, w: &mut
         if phase.capture() && this.released(&editor, event, w, cx) {
             cx.stop_propagation();
         } else if phase.capture() {
+            if !this.selects_columns(&editor) {
+                this.snap(&editor, event.position, stops, cx);
+            }
             this.keep_columns(&editor, w, cx);
         }
     });
@@ -772,6 +830,7 @@ fn listen(pointer: &Pointer, state: &Entity<EditorState>, swapped: bool, w: &mut
             cx.stop_propagation();
         } else if phase.capture() {
             this.watch(&editor, event, swapped, cx);
+            this.snap(&editor, event.position, stops, cx);
         }
     });
 }
@@ -785,7 +844,7 @@ pub(in crate::workbench) fn before(
     let (pointer, state) = (pointer.clone(), state.clone());
     canvas(
         |_, _, _| (),
-        move |_, _, w, _| listen(&pointer, &state, mouse.swapped, w),
+        move |_, _, w, _| listen(&pointer, &state, mouse, w),
     )
     .absolute()
     .size_0()

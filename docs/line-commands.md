@@ -59,6 +59,7 @@ Type an opening bracket, a quote or the start of a comment to add its other half
 | `editor.autoClosingDelete` | `auto`, `always`, `never` | Whether Backspace and **Delete Word Left** delete both halves |
 | `editor.autoSurround` | `languageDefined`, `quotes`, `brackets`, `never` | Which characters go around a selection |
 | `editor.useTabStops` | `true`, `false` | Whether Backspace, Shift+Tab and Tab on selected lines go to the next tab stop. With `false`, lines move by a whole step and Backspace removes one character |
+| `editor.stickyTabStops` | `false`, `true` | Whether Left, Right and the mouse treat the spaces at the start of a line as tabs |
 | `editor.trimAutoWhitespace` | `true`, `false` | Whether a line loses the indentation the editor added if you type nothing there |
 | `editor.trimWhitespaceOnDelete` | `false`, `true` | Whether Delete at the end of a line also removes the indentation of the next line |
 

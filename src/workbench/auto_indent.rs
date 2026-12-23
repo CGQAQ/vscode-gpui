@@ -317,11 +317,21 @@ fn lines_of(model: &Model, range: &Range<usize>) -> Range<usize> {
 pub(super) struct Target {
     pub(super) path: Option<PathBuf>,
     pub(super) language: String,
-    indent: Indent,
+    pub(super) indent: Indent,
 }
 
 impl Workbench {
+    /// None if nobody can type there.
     pub(super) fn typing_target(&self, editor: &Entity<EditorState>) -> Option<Target> {
+        let is_fixed =
+            |tab: &Tab| matches!(tab, Tab::Virtual(d) if d.editor == *editor && !d.writable);
+        if self.tabs.iter().any(is_fixed) {
+            return None;
+        }
+        self.shown_target(editor)
+    }
+
+    pub(super) fn shown_target(&self, editor: &Entity<EditorState>) -> Option<Target> {
         let doc = |doc: &Document| Target {
             path: doc.path.clone(),
             language: doc.language().to_owned(),
@@ -331,7 +341,7 @@ impl Workbench {
             .iter()
             .find_map(|tab| match tab {
                 Tab::Doc(d) if d.editor == *editor => Some(doc(d)),
-                Tab::Virtual(d) if d.editor == *editor && d.writable => Some(Target {
+                Tab::Virtual(d) if d.editor == *editor => Some(Target {
                     path: None,
                     indent: self.settings.indentation(None, &d.language).style,
                     language: d.language.clone(),
@@ -540,30 +550,6 @@ impl Workbench {
         };
         apply(editor, change, w, cx);
         true
-    }
-
-    /// Let the workbench take a key before the focused editor does.
-    pub(super) fn editor_key_handler<A: 'static>(
-        &self,
-        editor: &Entity<EditorState>,
-        take: fn(&mut Self, &Entity<EditorState>, &mut Window, &mut Context<Self>) -> bool,
-        cx: &Context<Self>,
-    ) -> impl Fn(&A, &mut Window, &mut App) + 'static + use<A> {
-        let (editor, owner) = (editor.clone(), cx.weak_entity());
-        let sent = self.sends_key.clone();
-        move |_, w, cx| {
-            // The workbench cannot be asked while it sends the key itself.
-            let taken = !sent.get()
-                && editor.focus_handle(cx).is_focused(w)
-                && owner
-                    .update(cx, |app, cx| take(app, &editor, w, cx))
-                    .unwrap_or(false);
-            if taken {
-                cx.stop_propagation();
-            } else {
-                cx.propagate();
-            }
-        }
     }
 
     /// The caret after a line break that this editor has not reported yet.

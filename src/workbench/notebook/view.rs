@@ -255,34 +255,14 @@ impl Notebook {
                 let look = app.settings.lines(path, &cell.language, false).in_cell();
                 let cursor = app.cursor_shape(path, &cell.language, None);
                 let letters = app.letters(path, &cell.language, cx);
-                let mouse = app.settings.mouse(path, &cell.language);
                 let tab_size = app.settings.tab_size(path, &cell.language).tab_size;
+                let mouse = app.settings.mouse(path, &cell.language, tab_size);
                 let text = pointer::Text {
                     brackets: app.brackets.of(cell.editor.entity_id()).cloned(),
                     has_link: std::rc::Rc::new(|_, _| false),
                 };
-                let keys = pointer::keys(&app.pointer, &cell.editor, div())
-                    .capture_action({
-                        let enter = app.editor_key_handler(&cell.editor, Workbench::enter, cx);
-                        move |key: &input::Enter, w, cx| {
-                            if key.secondary {
-                                cx.propagate();
-                            } else {
-                                enter(key, w, cx);
-                            }
-                        }
-                    })
-                    .capture_action(app.editor_key_handler::<input::Undo>(
-                        &cell.editor,
-                        Workbench::undoes,
-                        cx,
-                    ))
-                    .capture_action(app.editor_key_handler::<input::Redo>(
-                        &cell.editor,
-                        Workbench::redoes,
-                        cx,
-                    ));
-                let keys = app.typing_keys(keys, &cell.editor, cx);
+                let keys = pointer::keys(&app.pointer, &cell.editor, div());
+                let keys = app.keys_of(&cell.editor, cx).all(keys);
                 div()
                     .id(("cell", cell.handle))
                     .mb(px(14.))

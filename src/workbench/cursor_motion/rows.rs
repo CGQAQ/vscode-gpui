@@ -10,6 +10,8 @@ pub(super) struct Rows<'a> {
     tab_size: usize,
     mapped: bool,
     viewport: OnceCell<Range<usize>>,
+    /// Left and Right stop only where a tab would end.
+    stops: bool,
 }
 
 impl<'a> Rows<'a> {
@@ -21,7 +23,23 @@ impl<'a> Rows<'a> {
             tab_size,
             mapped: map.wrap_row_count() > 0 && map.text().len() == text.len(),
             viewport: OnceCell::new(),
+            stops: false,
         }
+    }
+
+    pub(super) fn stopping(self, stops: bool) -> Self {
+        Self { stops, ..self }
+    }
+
+    /// The tab stop beside a cursor in an indentation.
+    pub(super) fn stop(&self, at: usize, right: bool) -> Option<usize> {
+        let line = self.stops.then(|| self.line(at))?;
+        let toward = match right {
+            true => stops::Toward::Right,
+            false => stops::Toward::Left,
+        };
+        let text = &self.text[line.clone()];
+        stops::stop(text, at - line.start, self.tab_size, toward).map(|at| line.start + at)
     }
 
     /// Use display rows that will be shown instead of those laid out now.
@@ -101,7 +119,10 @@ impl<'a> Rows<'a> {
         count: usize,
         half: bool,
     ) -> usize {
-        let at = columns::horizontal(self.text, wrap, head, right, count, half);
+        let near = columns::near(self.text, wrap, head, right, count, half);
+        let at = self
+            .stop(near, right)
+            .unwrap_or_else(|| columns::beside(self.text, near, right));
         let line = self.state.text().offset_to_point(at).row;
         if self.mapped && self.state.display_map().is_buffer_line_hidden(line) {
             let row = self.row(head, !right);

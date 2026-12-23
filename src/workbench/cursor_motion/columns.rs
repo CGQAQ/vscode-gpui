@@ -66,8 +66,9 @@ pub(super) fn center(text: &str) -> usize {
     bytes_within(text.chars(), text.encode_utf16().count().div_ceil(2))
 }
 
-/// `row` is the current visual fragment in the full buffer, excluding EOL.
-pub(super) fn horizontal(
+/// Where a movement is before its last step. `row` is the current visual
+/// fragment in the full buffer, excluding EOL.
+pub(super) fn near(
     text: &str,
     row: Range<usize>,
     head: usize,
@@ -86,25 +87,39 @@ pub(super) fn horizontal(
         count
     };
     // CursorMove first clips the first N-1 UTF-16 units to the visual row.
-    // Only the final grapheme step may cross a wrap or a line terminator.
     let units = count.saturating_sub(1);
-    let pivot = if right {
+    if right {
         head + bytes_within(text[head..row.end].chars(), units)
     } else {
         head - bytes_within(text[row.start..head].chars().rev(), units)
-    };
-    let mut cursor = GraphemeCursor::new(pivot, text.len(), true);
+    }
+}
+
+/// The next cluster. Only this step may cross a wrap or a line terminator.
+pub(super) fn beside(text: &str, at: usize, right: bool) -> usize {
+    let mut cursor = GraphemeCursor::new(at, text.len(), true);
     let boundary = if right {
         cursor.next_boundary(text, 0)
     } else {
         cursor.prev_boundary(text, 0)
     };
-    boundary.ok().flatten().unwrap_or(pivot)
+    boundary.ok().flatten().unwrap_or(at)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn horizontal(
+        text: &str,
+        row: Range<usize>,
+        head: usize,
+        right: bool,
+        count: usize,
+        half: bool,
+    ) -> usize {
+        beside(text, near(text, row, head, right, count, half), right)
+    }
 
     #[test]
     fn visual_columns_and_offsets_use_whole_clusters_and_ties_go_left() {

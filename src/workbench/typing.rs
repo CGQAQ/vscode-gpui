@@ -232,33 +232,6 @@ impl Workbench {
         true
     }
 
-    /// Keys that the workbench takes before the editor does.
-    pub(super) fn typing_keys<T: gpui::InteractiveElement>(
-        &self,
-        area: T,
-        editor: &Entity<EditorState>,
-        cx: &Context<Self>,
-    ) -> T {
-        area.capture_action(self.editor_key_handler::<input::IndentInline>(editor, Self::tab, cx))
-            .capture_action(self.editor_key_handler::<input::OutdentInline>(
-                editor,
-                Self::outdent,
-                cx,
-            ))
-            .capture_action(self.editor_key_handler::<input::Indent>(
-                editor,
-                Self::indent_lines,
-                cx,
-            ))
-            .capture_action(self.editor_key_handler::<input::Outdent>(editor, Self::outdent, cx))
-            .capture_action(self.editor_key_handler::<input::Backspace>(
-                editor,
-                Self::backspace,
-                cx,
-            ))
-            .capture_action(self.editor_key_handler::<input::Delete>(editor, Self::delete, cx))
-    }
-
     pub(super) fn toggle_overtype(&mut self, cx: &mut Context<Self>) {
         self.typing.overtype = !self.typing.overtype;
         cx.notify();

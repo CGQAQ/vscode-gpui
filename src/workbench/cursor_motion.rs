@@ -3,6 +3,7 @@
 pub(super) mod column_select;
 pub(super) mod columns;
 mod rows;
+pub(super) mod stops;
 pub(super) mod words;
 
 use super::*;
@@ -406,7 +407,10 @@ impl Workbench {
                 motion.to,
                 Destination::ViewTop | Destination::ViewBottom | Destination::ViewCenter
             );
-        let rows = Rows::new(state, text, tab_size).showing(shown);
+        let stops = self.settings.tab_stops(path, language, tab_size);
+        let rows = Rows::new(state, text, tab_size)
+            .showing(shown)
+            .stopping(stops.is_some());
         let (next, goals): (Vec<_>, Vec<_>) = selections
             .iter()
             .take(if primary_only { 1 } else { selections.len() })

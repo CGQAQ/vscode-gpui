@@ -290,6 +290,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = selecting_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_TAB_STOPS_PROBE").is_some() {
+        let launch = pairs_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_WHITESPACE_PROBE").is_some() {
         let launch = pairs_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1365,6 +1369,8 @@ mod search_view;
 mod selecting_probe;
 #[path = "smoke/sticky.rs"]
 mod sticky_probe;
+#[path = "smoke/stops.rs"]
+mod stops_probe;
 #[path = "smoke/suggestions.rs"]
 mod suggestions_probe;
 #[path = "smoke/tabs.rs"]
@@ -1848,6 +1854,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_SELECTING_PROBE").is_some() {
         selecting_probe::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_TAB_STOPS_PROBE").is_some() {
+        stops_probe::exercise(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_WHITESPACE_PROBE").is_some() {

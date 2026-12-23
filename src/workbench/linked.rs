@@ -37,6 +37,11 @@ impl Position {
         }
     }
 
+    /// The same view with other selections.
+    pub(super) fn with(self, ranges: Vec<(Range<usize>, bool)>) -> Self {
+        Self { ranges, ..self }
+    }
+
     pub(super) fn follow(&mut self, edits: &document::Tracked) {
         self.ranges = edits.follow(&self.ranges);
     }
