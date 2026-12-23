@@ -93,7 +93,7 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
       if (key) bindings.push({ id: entry.command, key, args: entry.args, when: entry.when, owner: extension.identifier?.value });
     }
   }
-  let shareProviderCount = 0;
+  let shareProviderCount = 0, asksForFormatters;
   enablement.set('workbench.action.share', 'shareProviderCount > 0');
   enablement.set('testing.configureProfile', 'testing.hasConfigurableProfile');
   enablement.set('testing.selectDefaultTestProfiles', 'testing.hasNonDefaultProfile');
@@ -422,6 +422,14 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
     setTestProfileContexts(values) {
       for (const [key, value] of Object.entries(values)) custom.set('testing.' + key, value);
       refresh();
+    },
+    // Few extensions ask what can format a file. The others need no new menus
+    // when that changes.
+    setFormatters(values) {
+      for (const [key, value] of Object.entries(values)) custom.set(key, value);
+      asksForFormatters ??= init.extensions.allExtensions.some(({ contributes: c }) => c
+        && JSON.stringify([c.commands, c.menus, c.keybindings, c.views, c.viewsWelcome]).includes('FormattingProvider'));
+      if (asksForFormatters) refresh();
     },
     setContext(key, value) {
       if (typeof key !== 'string') return;

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
 import { launch, project } from './helpers.mjs';
@@ -120,35 +120,126 @@ for (const kind of ['Document', 'Selection']) {
   });
 }
 
-for (const configured of [false, true]) {
-  test(configured ? 'formatting respects a per-language default over a workspace default'
-    : 'multiple formatters present a cancellable picker', async t => {
-    const p = project(t);
-    if (configured) {
-      mkdirSync(resolve(p.root, '.vscode'));
-      writeFileSync(resolve(p.root, '.vscode/settings.json'), JSON.stringify({
-        'editor.defaultFormatter': 'gpui.test',
-        '[javascript]': { 'editor.defaultFormatter': 'gpui.formatting-test' },
-      }));
-    }
-    const h = await launch(t, p, resolve('test/fixture'), resolve('test/formatting-fixture'));
-    const path = resolve(p.root, 'formatting.js');
-    h.send({ type: 'document', path, version: 1, text: sample, languageId: 'javascript', active: true });
-    h.send({ type: 'format', path });
-    if (!configured) {
-      h.result(await h.next('pick'), undefined, false);
-      h.send({ type: 'format', path });
-      const picker = await h.next('pick');
-      assert.equal(picker.title, 'Format Document With…');
-      assert.equal(picker.items.length, 2);
-      h.result(picker, picker.items.find(item => item.description === 'gpui.formatting-test').handle);
-    }
-    const result = await h.next('edit');
-    assert.equal(result.text, '// formatted\nlet x = 1; let y = 2;\n');
-    h.result(result);
-    await h.stop();
-  });
+async function pair(t, settings) {
+  const p = project(t);
+  mkdirSync(resolve(p.root, '.vscode'));
+  const file = resolve(p.root, '.vscode/settings.json');
+  if (settings) writeFileSync(file, JSON.stringify(settings));
+  const h = await launch(t, p, resolve('test/fixture'), resolve('test/formatting-fixture'));
+  const path = resolve(p.root, 'formatting.js');
+  h.send({ type: 'document', path, version: 1, text: sample, languageId: 'javascript', active: true });
+  async function formatted(text = '// formatted\nlet x = 1; let y = 2;\n') {
+    const event = await h.next('edit');
+    assert.equal(event.text, text);
+    h.result(event);
+  }
+  const format = extra => h.send({ type: 'format', path, ...extra });
+  const saved = () => JSON.parse(readFileSync(file, 'utf8'));
+  const user = () => JSON.parse(readFileSync(resolve(p.dir, 'state/settings.json'), 'utf8'));
+  return { p, h, path, format, formatted, saved, user };
 }
+
+test('formatting respects a per-language default over a workspace default', async t => {
+  const { h, format, formatted } = await pair(t, {
+    'editor.defaultFormatter': 'gpui.test',
+    '[javascript]': { 'editor.defaultFormatter': 'gpui.formatting-test' },
+  });
+  format();
+  await formatted();
+  await h.stop();
+});
+
+test('several formatters need a default, which a question offers to set for the language', async t => {
+  const { h, format, formatted, user } = await pair(t);
+  format();
+  const question = await h.next('modalMessage');
+  assert.equal(question.text, 'Configure Default Formatter');
+  assert.equal(question.detail, "There are multiple formatters for 'javascript' files. One of them should be configured as default formatter.");
+  assert.match(question.buttons[0].label, /^&?Configure\.\.\.$/);
+  h.result(question, undefined, false);
+  format();
+  h.result(await h.next('modalMessage'), 0);
+  const picker = await h.next('pick');
+  assert.equal(picker.placeholder, "Select a default formatter for 'javascript' files");
+  assert.equal(picker.items.length, 2);
+  h.result(picker, picker.items.find(item => item.description === 'gpui.formatting-test').handle);
+  await formatted();
+  assert.deepEqual(user(), { '[javascript]': { 'editor.defaultFormatter': 'gpui.formatting-test' } });
+  format();
+  await formatted();
+  await h.stop();
+});
+
+test('a default that is gone or that cannot format the file is explained', async t => {
+  const { h, format } = await pair(t, { 'editor.defaultFormatter': 'someone.gone' });
+  const detail = async part => {
+    format({ part });
+    const question = await h.next('modalMessage');
+    h.result(question, undefined, false);
+    return question.detail;
+  };
+  assert.equal(await detail(),
+    "Extension 'someone.gone' is configured as formatter but not available. Select a different default formatter to continue.");
+  h.send({ type: 'command', id: 'test.setDefaultFormatter', args: ['gpui.test'] });
+  assert.equal(await h.message(), 'updated');
+  assert.match(await detail(true), /^Extension '.+' is configured as formatter but it can only format 'javascript'-files as a whole, not selections or parts of it\.$/);
+  await h.stop();
+});
+
+test('Format Document With runs one formatter and can set the default without formatting', async t => {
+  const { h, format, formatted, saved } = await pair(t, { '[javascript]': { 'editor.defaultFormatter': 'gpui.test' } });
+  format({ choose: true });
+  let picker = await h.next('pick');
+  assert.equal(picker.placeholder, 'Select a formatter');
+  assert.deepEqual(picker.items.map(item => item.label).at(-1), 'Configure Default Formatter...');
+  const marked = picker.items.findIndex(item => item.description === '(default)');
+  assert.equal(picker.options.active, picker.items[marked].handle);
+  h.result(picker, picker.items[1 - marked].handle);
+  await formatted();
+  assert.equal(saved()['[javascript]']['editor.defaultFormatter'], 'gpui.test');
+  format({ choose: true });
+  h.result(await h.next('pick'), 2);
+  picker = await h.next('pick');
+  h.result(picker, picker.items.find(item => item.description === 'gpui.formatting-test').handle);
+  // Nothing is formatted until the next command.
+  format();
+  await formatted();
+  assert.deepEqual(saved(), { '[javascript]': { 'editor.defaultFormatter': 'gpui.formatting-test' } });
+  h.send({ type: 'command', id: 'editor.action.formatDocument.multiple', args: [{ formatter: 'GPUI.formatting-test' }] });
+  await formatted();
+  h.send({ type: 'command', id: 'editor.action.formatDocument.multiple', args: [{ formatter: 'gpui.none' }] });
+  h.command('editor.action.formatSelection.multiple');
+  h.result(await h.next('pick'), 0);
+  await formatted('let x = 1; let y = 2;\n');
+  await h.stop();
+});
+
+test('the editor learns what can format the active file and shows a missing default', async t => {
+  const { h, p } = await pair(t);
+  const formatters = async () => { const { type, ...rest } = await h.next('formatters'); return rest; };
+  let state;
+  do state = await formatters(); while (!state.selections && !state.documents);
+  assert.deepEqual(state, { document: true, documents: true, selection: true, selections: false });
+  let status;
+  do status = await h.next('languageStatus'); while (!status.items.some(item => item.id === 'formatter.conflict'));
+  const item = status.items.find(item => item.id === 'formatter.conflict');
+  assert.equal(item.name, 'Formatter Conflicts');
+  assert.equal(item.command, 'Configure...');
+  assert.match(item.detail, /^There are multiple formatters/);
+  h.send({ type: 'languageStatusAction', revision: status.revision, id: item.id });
+  h.result(await h.next('pick'), 0);
+  do status = await h.next('languageStatus'); while (status.items.some(item => item.id === 'formatter.conflict'));
+  // Another file has no formatter.
+  const path = resolve(p.root, 'notes.txt');
+  h.send({ type: 'document', path, version: 1, text: 'a', languageId: 'plaintext', active: true });
+  assert.deepEqual(await formatters(), { document: false, documents: false, selection: false, selections: false });
+  h.send({ type: 'format', path });
+  const question = await h.next('modalMessage');
+  assert.equal(question.text, "There is no formatter for 'plaintext' files installed.");
+  h.result(question, 0);
+  assert.equal((await h.next('searchExtensions')).query, 'category:formatters plaintext');
+  await h.stop();
+});
 
 test('Format Modified Lines sends each changed block and leaves other lines alone', async t => {
   const { h, doc, edit, format, command } = await setup(t, 'let a=1;\nlet b=2;\nlet c=3;\nlet d=4;\n', pos(0, 0), pos(0, 0));
@@ -234,3 +325,44 @@ for (const [mode, before, expected] of [
     await h.stop();
   });
 }
+
+test('a save with several formatters and no default explains why it does not format', async t => {
+  const p = project(t);
+  mkdirSync(resolve(p.root, '.vscode'));
+  writeFileSync(resolve(p.root, '.vscode/settings.json'), JSON.stringify({ 'editor.formatOnSave': true }));
+  const h = await launch(t, p, resolve('test/formatting-fixture'), resolve('test/fixture'));
+  const doc = {
+    type: 'document', path: resolve(p.root, 'formatting.js'), version: 1, languageId: 'javascript',
+    explicitLanguage: true, text: 'let a=1;\n', active: true, dirty: true,
+  };
+  h.send(doc);
+  h.send({ type: 'prepareSave', reason: 'manual', session: 1, path: doc.path, version: 1 });
+  const { level, text } = await h.next('message');
+  assert.deepEqual([level, text], ['info',
+    "There are multiple formatters for 'javascript' files. One of them should be configured as default formatter."]);
+  assert.deepEqual(await h.next('preparedSave'), { type: 'preparedSave', path: doc.path, session: 1, version: 1 });
+  await h.stop();
+});
+
+test('the shortcuts of extensions can depend on what formats the active file', async t => {
+  const p = project(t);
+  const when = 'editorHasMultipleDocumentFormattingProvider && !editorHasMultipleDocumentSelectionFormattingProvider';
+  writeFileSync(resolve(p.dir, 'package.json'), JSON.stringify({
+    name: 'keys', publisher: 'local', version: '1.0.0', engines: { vscode: '^1.110.0' },
+    contributes: { commands: [{ command: 'keys.run', title: 'Run' }], keybindings: [{ command: 'keys.run', key: 'f8', when }] },
+  }));
+  const h = await launch(t, p, resolve('test/formatting-fixture'), resolve('test/fixture'), p.dir);
+  const open = (name, languageId) => h.send({
+    type: 'document', path: resolve(p.root, name), version: 1, languageId, text: '', active: true,
+  });
+  async function enabled(value) {
+    let found;
+    do found = (await h.next('menus')).bindings.find(item => item.id === 'keys.run').enabled !== 0;
+    while (found !== value);
+  }
+  open('formatting.js', 'javascript');
+  await enabled(true);
+  open('notes.txt', 'plaintext');
+  await enabled(false);
+  await h.stop();
+});

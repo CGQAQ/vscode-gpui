@@ -156,6 +156,9 @@ const docs = createDocuments({ comments: syntax, lookup, languageStatus, applyNo
   cellDocument: uri => notebooks.cellDocument(uri), extensions: init.extensions.allExtensions,
   closeTab: id => tabs.service.$closeTab([id], false),
   saveAsPrompt: target => ui.saveAsPrompt(target),
+  confirm: (...args) => ui.modalMessage(...args),
+  setFormatters: values => menus.setFormatters(values),
+  updateSetting: settings.service.$updateConfigurationOption,
   openLink: (uri, beside, token) => openers.open(uri, undefined, { allowContributedOpeners: true, openToSide: beside }, token),
   workspace: init.workspace, ext, request, send, languages, activate, report, execute, snippetFiles, configuration });
 const ui = createUI({ ext, request, send, flushOutput, log, logLevel: init.logLevel, workspace: init.workspace, execute, dispatch,
@@ -259,7 +262,8 @@ const debug = createDebug({
     else await ui.saveAsPrompt({ kind: 'activeDraft' });
   },
 });
-const themes = createThemes({ extensions: init.extensions.allExtensions, ext, settings, send, semanticTokens: docs.semanticTokens });
+const themes = createThemes({ extensions: init.extensions.allExtensions, ext, settings, send, semanticTokens: docs.semanticTokens,
+  open: async (content, language) => docs.virtual.show(await docs.virtual.createDraft({ content, language }), { pinned: true }) });
 // API commands live inside Code OSS and are not announced through
 // $registerCommand. Expose aliases only for handlers this host implements.
 const providerCommands = new Set([...docs.api.keys(), '_resolveNotebookContentProvider']);
@@ -534,6 +538,7 @@ async function execute(id, args = [], current) {
   if (id === 'workbench.action.gotoSymbol') return send({ type: 'gotoSymbol' });
   if (id === 'workbench.action.selectProductIconTheme') return send({ type: 'selectProductIconTheme' });
   if (id === 'workbench.action.selectTheme') return send({ type: 'selectTheme' });
+  if (id === 'workbench.action.previewColorTheme') return themes.show(...args);
   if (id === 'workbench.action.closeAuxiliaryBar') return send({ type: 'secondaryBar', visible: false });
   if (id === 'workbench.action.toggleAuxiliaryBar') return send({ type: 'secondaryBar' });
   if (layoutCommands.has(id)) {
@@ -570,6 +575,13 @@ async function execute(id, args = [], current) {
   }
   if (id === 'editor.action.formatDocument') return docs.format();
   if (id === 'editor.action.formatSelection') return docs.format(undefined, true);
+  if (id === 'editor.action.formatDocument.none') return docs.format(undefined, false, 'offer');
+  if (id === 'editor.action.formatDocument.multiple') {
+    const formatter = typeof args[0]?.formatter === 'string' && args[0].formatter;
+    return docs.format(undefined, false, formatter ? { formatter } : 'choose');
+  }
+  if (id === 'editor.action.formatSelection.multiple') return docs.format(undefined, true, 'choose');
+  if (id === 'formatter/configure/dfl') return docs.formatting.setDefault(args[0]);
   if (id === 'editor.action.formatChanges') return docs.format(undefined, 'modified');
   if (id === 'editor.action.format') return docs.format(undefined, docs.hasSelection());
   if (id === 'vscode.open' || id === '_workbench.open') {
@@ -679,14 +691,15 @@ const services = {
     $registerCommand(id) { commands.add(id); typing.registered(id); },
     $unregisterCommand(id) { commands.delete(id); typing.registered(id); },
     $getCommands: () => [...new Set([...commands, ...declared, '_workbench.downloadResource', ...runtime.commands.keys(), ...outputCommands.keys(), ...inlineActions.keys(),
-      ...timelineCommands, ...providerCommands, ...reviews.commands.keys(), ...notebooks.commands.keys(), 'workbench.action.selectProductIconTheme', '_workbench.pickWorkspaceFolder',
+      ...timelineCommands, ...providerCommands, ...reviews.commands.keys(), ...notebooks.commands.keys(), 'workbench.action.selectProductIconTheme', 'workbench.action.previewColorTheme', '_workbench.pickWorkspaceFolder',
       ...tasks.commands.keys(), ...testing.commands.keys(), 'scm.openChanges', 'workbench.action.editor.nextChange', 'workbench.action.editor.previousChange',
       ...[...views.values()].map(view => 'workbench.view.extension.' + view.container),
       ...accounts.commands.keys(),
       'editor.action.wordHighlight.next', 'editor.action.wordHighlight.prev', 'editor.action.wordHighlight.trigger',
       'editor.action.smartSelect.expand', 'editor.action.smartSelect.grow', 'editor.action.smartSelect.shrink',
       'workbench.action.terminal.newWithProfile', 'workbench.action.terminal.showQuickFixes', 'workbench.action.terminal.triggerSuggest', ...terminalFind,
-      'editor.action.formatDocument', 'editor.action.formatSelection', 'editor.action.formatChanges', 'editor.action.format', 'workbench.action.editor.changeEOL', 'workbench.action.editor.changeEncoding',
+      'editor.action.formatDocument', 'editor.action.formatDocument.multiple', 'editor.action.formatDocument.none',
+      'editor.action.formatSelection', 'editor.action.formatSelection.multiple', 'editor.action.formatChanges', 'editor.action.format', 'workbench.action.editor.changeEOL', 'workbench.action.editor.changeEncoding',
       ...indentationCommands, ...cursorCommands, ...movementCommands, ...editorPickers, ...editorZoom, ...whitespaceCommands, ...editorViewCommands,
       ...foldingCommands, ...hierarchyCommands, ...locationCommands,
       'editor.action.openLink',
@@ -758,6 +771,7 @@ settings.start(ext.ExtHostConfiguration, () => {
   terminals.refreshCompletions();
   menus.refresh();
   themes.refresh();
+  docs.formatting.refresh();
   docs.documentColors.refresh();
   docs.semanticTokens.refresh();
   docs.folding.refresh();
@@ -890,7 +904,9 @@ const events = {
   prepareFileOperation(event) { dispatch(docs.prepareExplorer(event)); },
   fileOperation: event => fileOperation(ext, event),
   colorTheme(event) { dispatch(themes.apply(event)); },
-  format({ path, part }) { dispatch(docs.format(path, part)); },
+  previewThemeFile(event) { themes.preview(event); },
+  generateColorTheme(event) { dispatch(themes.generate(event)); },
+  format({ path, part, choose }) { dispatch(docs.format(path, part, choose ? 'choose' : 'offer')); },
   formatPasted(event) { dispatch(docs.formatting.formatPasted(event)); },
   prepareSave(event) { dispatch(docs.saves.prepare(event)); },
   cancelSave: docs.saves.cancel,

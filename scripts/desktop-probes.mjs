@@ -291,6 +291,8 @@ export const probes = [
     'Verified contributed settings, lists, objects, exclusion maps, language overrides, validation, inheritance and reset.'],
   ['settings', 'SETTINGS_COMMANDS', 'smoke/settings_commands.rs',
     'Verified the categories of the settings, their search, the commands for scopes, languages, accessibility and list items, the documents with all defaults, and a recorded shortcut.'],
+  ['settings', 'THEMES', 'smoke/themes.rs',
+    'Verified the preview of color themes, light and dark themes by command and by the system, theme files from settings and from the editor, and a default formatter for a language.'],
   ['settings', 'PROFILES', 'windows/probe/profiles.rs',
     'Verified new, copied and temporary profiles, their settings in windows and extensions, folders that remember them, a new name, deletion after a question, and a profile named at the start.'],
   ['settings', 'SHORTCUTS', 'menus/user/shortcuts/probe.rs',

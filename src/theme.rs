@@ -20,14 +20,31 @@ pub struct ColorTheme {
     pub tokens: BTreeMap<String, String>,
 }
 
+pub const DARK: &str = "Default Dark Modern";
+pub const LIGHT: &str = "Default Light Modern";
+const BUILT_IN: &str = "Built-in";
+
+/// Colors of the text in dark and light themes that don't have their own.
+const TOKENS: [(&str, u32, u32); 9] = [
+    ("keyword", 0x569cd6, 0x0000ff),
+    ("string", 0xce9178, 0xa31515),
+    ("number", 0xb5cea8, 0x098658),
+    ("function", 0xdcdcaa, 0x795e26),
+    ("type", 0x4ec9b0, 0x267f99),
+    ("comment", 0x6a9955, 0x008000),
+    ("variable", 0x9cdcfe, 0x001080),
+    ("property", 0x9cdcfe, 0x001080),
+    ("constant", 0x4fc1ff, 0x0070c1),
+];
+
 pub fn builtins() -> Vec<ColorTheme> {
-    [("Dark Modern", "dark"), ("Light Modern", "light")]
+    [(DARK, "dark"), (LIGHT, "light")]
         .into_iter()
-        .map(|(name, kind)| ColorTheme {
-            id: format!("Default {name}"),
-            label: name.into(),
+        .map(|(id, kind)| ColorTheme {
+            id: id.into(),
+            label: id.trim_start_matches("Default ").into(),
             kind: kind.into(),
-            source: "Built-in".into(),
+            source: BUILT_IN.into(),
             colors: Default::default(),
             tokens: Default::default(),
         })
@@ -182,6 +199,24 @@ impl ColorTheme {
     fn light(&self) -> bool {
         matches!(self.kind.as_str(), "light" | "hcLight")
     }
+    pub fn is_builtin(&self) -> bool {
+        self.source == BUILT_IN
+    }
+    fn token(&self, name: &str, background: u32) -> u32 {
+        let own = self.tokens.get(name).and_then(|v| parse(v, background));
+        own.unwrap_or_else(|| {
+            let entry = TOKENS.iter().find(|(token, ..)| *token == name);
+            entry.map_or(0, |&(_, dark, pale)| if self.light() { pale } else { dark })
+        })
+    }
+    /// The color of each kind of text.
+    pub fn token_colors(&self) -> BTreeMap<&'static str, String> {
+        let background = self.palette().editor;
+        TOKENS
+            .iter()
+            .map(|&(name, ..)| (name, format!("#{:06x}", self.token(name, background))))
+            .collect()
+    }
     fn color(&self, key: &str, fallback: u32, background: u32) -> u32 {
         self.colors
             .get(key)
@@ -319,24 +354,20 @@ impl ColorTheme {
             style.editor_gutter_background =
                 Some(rgb(self.color("editorGutter.background", p.editor, p.editor)).into());
             style.editor_active_line = Some(rgb(p.line).into());
-            let token = |name: &str, dark, pale| {
-                let color = self
-                    .tokens
-                    .get(name)
-                    .and_then(|v| parse(v, p.editor))
-                    .unwrap_or(if light { pale } else { dark });
+            let token = |name: &str| {
+                let color = self.token(name, p.editor);
                 Some(serde_json::from_value(json!({"color":format!("#{color:06x}")})).unwrap())
             };
             let syntax = &mut style.syntax;
-            syntax.keyword = token("keyword", 0x569cd6, 0x0000ff);
-            syntax.string = token("string", 0xce9178, 0xa31515);
-            syntax.number = token("number", 0xb5cea8, 0x098658);
-            syntax.function = token("function", 0xdcdcaa, 0x795e26);
-            syntax.type_ = token("type", 0x4ec9b0, 0x267f99);
-            syntax.comment = token("comment", 0x6a9955, 0x008000);
-            syntax.variable = token("variable", 0x9cdcfe, 0x001080);
-            syntax.property = token("property", 0x9cdcfe, 0x001080);
-            syntax.constant = token("constant", 0x4fc1ff, 0x0070c1);
+            syntax.keyword = token("keyword");
+            syntax.string = token("string");
+            syntax.number = token("number");
+            syntax.function = token("function");
+            syntax.type_ = token("type");
+            syntax.comment = token("comment");
+            syntax.variable = token("variable");
+            syntax.property = token("property");
+            syntax.constant = token("constant");
         });
         let terminal = terminal::Colors::new(self, p);
         let mut colors = self.colors.clone();

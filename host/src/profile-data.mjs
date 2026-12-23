@@ -40,7 +40,7 @@ const toggles = new Set([
   'workbench.editor.splitOnDragAndDrop', 'workbench.editor.limit.enabled', 'workbench.editor.limit.excludeDirty',
   'workbench.editor.limit.perEditorGroup', 'workbench.editor.mouseBackForwardToNavigate',
   'window.enableMenuBarMnemonics', 'window.customMenuBarAltFocus', 'window.commandCenter', 'window.zoomPerWindow',
-  'window.restoreFullscreen', 'window.closeWhenEmpty',
+  'window.restoreFullscreen', 'window.closeWhenEmpty', 'window.autoDetectColorScheme',
   'workbench.layoutControl.enabled', 'workbench.navigationControl.enabled', 'workbench.view.alwaysShowHeaderActions',
   'workbench.statusBar.visible', 'workbench.activityBar.compact', 'workbench.activityBar.autoHide',
   'workbench.panel.showLabels', 'workbench.secondarySideBar.showLabels', 'workbench.tips.enabled',

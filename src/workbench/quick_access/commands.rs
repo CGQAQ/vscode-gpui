@@ -208,6 +208,8 @@ impl Workbench {
             || (test_results::needs_peek(id) && self.results.peek.is_none())
             || (coverage::needs_coverage(id) && !self.coverage.is_open())
             || self.hides_profile_command(id)
+            || self.hides_theme_command(id)
+            || self.formatters.hide(id)
             || (zen::command(id) && id != zen::TOGGLE && !self.zen_active());
         if hidden {
             return None;

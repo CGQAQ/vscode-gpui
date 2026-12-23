@@ -113,6 +113,8 @@ pub(super) async fn exercise(
     let bounds = editor.read_with(cx, |state, _| state.input_bounds());
     let (right, top) = (f32::from(bounds.right()), f32::from(bounds.top()));
     let map = [right + 12., top + 4., right + 100., top + 200.];
+    // The real mouse can be over the map of this hidden window.
+    click(cx, right - 300., top + 100.);
     draw(cx, "map-headers-shown");
     let full = drawn("map-headers-shown", map);
     assert!(full > 500, "{full}");

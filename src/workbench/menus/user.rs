@@ -214,6 +214,7 @@ pub(in crate::workbench) struct Keys {
     /// The kinds of the chosen rows in Watch and Call Stack.
     debug_types: [&'static str; 2],
     debug_view: Option<&'static str>,
+    formatters: host::Formatters,
     several_profiles: bool,
     temporary_profile: bool,
     views: Vec<(String, String)>,
@@ -367,6 +368,7 @@ impl Keys {
                 let has = wb.repl.has_focus(window, cx);
                 has.then_some("workbench.panel.repl.view")
             }),
+            formatters: wb.formatters,
             several_profiles: wb.profiles.several(),
             temporary_profile: wb.profiles.temporary(),
             views: wb.view_context(),
@@ -403,6 +405,9 @@ impl Keys {
         }
         if let Some(value) = self.terminals.get(key) {
             return Some(value);
+        }
+        if let Some(yes) = self.formatters.get(key) {
+            return Some(if yes { "true" } else { "false" });
         }
         let yes = match key {
             "mergeEditorLayout" => return self.merge_layout,
@@ -736,7 +741,7 @@ pub(in crate::workbench) fn alias(id: &str) -> Option<&'static str> {
         "editor.action.triggerParameterHints" => "signature",
         "editor.action.pasteAs" => "pasteAs",
         "editor.action.pasteAsText" => "pasteAsText",
-        "editor.action.formatDocument" => "format",
+        "editor.action.formatDocument" | "editor.action.formatDocument.none" => "format",
         "editor.action.formatSelection" => "formatSelection",
         "editor.action.formatChanges" => "formatChanges",
         "editor.action.showHover" => "hover",

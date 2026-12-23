@@ -9,6 +9,7 @@ mod chosen_editors;
 pub(crate) mod clipboard;
 mod closing;
 pub(crate) mod code_actions;
+mod color_themes;
 mod comparing;
 mod completions;
 mod control_letters;
@@ -50,6 +51,7 @@ mod files;
 pub(crate) mod finder;
 mod folding;
 mod fonts;
+mod formatters;
 pub(crate) mod frame;
 mod gallery;
 mod goto;
@@ -633,6 +635,26 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     ("theme", "Preferences: Color Theme", "cmd-k cmd-t"),
+    (
+        color_themes::TOGGLE,
+        "Preferences: Toggle between Light/Dark Themes",
+        "",
+    ),
+    (
+        color_themes::BROWSE,
+        "Preferences: Browse Color Themes in Marketplace",
+        "",
+    ),
+    (
+        color_themes::GENERATE,
+        "Developer: Generate Color Theme From Current Settings",
+        "",
+    ),
+    (
+        color_themes::PREVIEW,
+        "Developer: Preview Color Theme File",
+        "",
+    ),
     (
         "workbench.action.selectIconTheme",
         "Preferences: File Icon Theme",
@@ -3803,6 +3825,8 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (code_actions::AUTO, "Auto Fix…", code_actions::AUTO_KEY),
     (code_actions::ALL, "Fix All", ""),
     ("format", "Format Document", "alt-shift-f"),
+    (formatters::DOCUMENT_WITH, "Format Document With...", ""),
+    (formatters::SELECTION_WITH, "Format Selection With...", ""),
     ("formatSelection", "Format Selection", "cmd-k cmd-f"),
     ("formatChanges", "Format Modified Lines", ""),
     ("newNotebook", "Notebook: New Notebook…", ""),
@@ -4723,6 +4747,8 @@ pub struct Workbench {
     timeline: timeline::Timeline,
     local_history: local_history::Memory,
     contributions: menus::Contributions,
+    color_themes: color_themes::State,
+    formatters: host::Formatters,
     contributed_themes: Vec<theme::ColorTheme>,
     themes: Vec<theme::ColorTheme>,
     file_icons: file_icons::FileIcons,
@@ -4969,6 +4995,8 @@ impl Workbench {
             timeline: timeline::Timeline::new(cx),
             local_history: local_history::Memory::new(window, cx),
             contributions: menus::Contributions::new(keys, window, cx),
+            color_themes: Default::default(),
+            formatters: Default::default(),
             contributed_themes: Vec::new(),
             themes: theme::builtins(),
             file_icons: Default::default(),
@@ -5010,6 +5038,7 @@ impl Workbench {
         };
         this.watch_window(window, cx);
         this.watch_placement(window, cx);
+        this.watch_appearance(window, cx);
         this.init_trust(window, cx);
         this.watch_settings(window, cx);
         this.watch_profiles(window, cx);
@@ -5323,7 +5352,8 @@ impl Workbench {
             "settings.user" | "settings.workspace" | "keybindings" => {
                 self.open_preference_file(cmd.0, window, cx)
             }
-            "theme" => self.pick(Picker::Themes, window, cx),
+            "theme" => self.pick_theme(None, window, cx),
+            id if color_themes::handles(id) => self.theme_command(id, window, cx),
             "workbench.action.selectIconTheme" => {
                 self.pick_icon_theme(file_icons::Kind::File, window, cx)
             }
@@ -5671,16 +5701,21 @@ impl Workbench {
                 self.choose_snippet(cmd.0, cx)
             }
             snippet_files::OPEN => self.configure_snippets(window, cx),
-            "format" | "formatSelection" | "formatChanges" => {
+            "format"
+            | "formatSelection"
+            | "formatChanges"
+            | formatters::DOCUMENT_WITH
+            | formatters::SELECTION_WITH => {
                 if let Some(path) = self.active_path()
                     && self.host.is_some()
                 {
                     let part = match cmd.0 {
-                        "formatSelection" => json!(true),
+                        "formatSelection" | formatters::SELECTION_WITH => json!(true),
                         "formatChanges" => json!("modified"),
                         _ => json!(false),
                     };
-                    self.send(json!({"type":"format","path":path,"part":part}));
+                    let choose = formatters::handles(cmd.0);
+                    self.send(json!({"type":"format","path":path,"part":part,"choose":choose}));
                 } else {
                     self.message(
                         "info",

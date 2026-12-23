@@ -74,3 +74,113 @@ test('product icon command and configuration are visible to extensions', async t
     await host.stop();
   }
 });
+
+const parsed = text => JSON.parse(text.replace(/^\s*\/\/.*$/gm, '').replace(/,(\s*[}\]])/g, '$1'));
+
+test('the colors of now become a theme file with the defaults commented out', async t => {
+  const p = project(t);
+  const h = await launch(t, p, resolve('../examples/paper-theme'));
+  const [theme] = (await h.next('themes')).items;
+  h.send({ type: 'colorTheme', id: theme.id, kind: theme.kind });
+  h.send({ type: 'generateColorTheme', kind: theme.kind, colors: { ...theme.colors, 'demo.own': '#abc' }, tokens: { keyword: '#010203' } });
+  const doc = await h.next('virtualDocument');
+  assert.equal(doc.languageId, 'jsonc');
+  assert.equal(doc.preview, false);
+  h.result(doc);
+  const data = parsed(doc.text);
+  assert.deepEqual(Object.keys(data), ['$schema', 'type', 'colors', 'tokenColors']);
+  assert.equal(data.$schema, 'vscode://schemas/color-theme');
+  assert.equal(data.type, 'light');
+  assert.equal(data.colors['editor.background'], '#fffaf0');
+  assert.equal(data.colors['terminal.selectionBackground'], '#26756755');
+  assert.equal(data.colors['demo.own'], '#aabbcc');
+  assert.ok(data.tokenColors.length && !data.tokenColors.some(rule => rule.settings.foreground === '#010203'));
+  assert.deepEqual(Object.keys(data.colors), Object.keys(data.colors).toSorted());
+  assert.match(doc.text, /^\t\t\/\/"badge\.background": "#c4c4c4",$/m);
+  assert.match(doc.text, /^\t\t\/\/"contrastBorder": null,?$/m);
+
+  // A built-in theme has no rules. Its few colors stand for them.
+  h.send({ type: 'colorTheme', id: 'Default Dark Modern', kind: 'dark' });
+  h.send({ type: 'generateColorTheme', kind: 'dark', colors: { 'editor.background': '#1f1f1f' }, tokens: { keyword: '#010203' } });
+  const plain = await h.next('virtualDocument');
+  h.result(plain);
+  assert.deepEqual(parsed(plain.text).tokenColors, [{ scope: ['keyword', 'storage'], settings: { foreground: '#010203' } }]);
+  await h.stop();
+});
+
+test('a theme file is previewed with its text, its includes and the kind that it asks for', async t => {
+  const p = project(t);
+  const themes = join(p.root, 'themes');
+  mkdirSync(themes);
+  const path = join(themes, 'mine-color-theme.json');
+  writeFileSync(path, 'old');
+  const h = await launch(t, p, resolve('../examples/paper-theme'));
+  await h.next('themes');
+  const preview = async (text, extra) => {
+    h.send({ type: 'previewThemeFile', path, name: 'mine-color-theme.json', text, ...extra });
+    const { items } = await h.next('themes');
+    assert.equal((await h.next('previewTheme')).id, 'theme file');
+    assert.equal(items.length, 2);
+    return items[1];
+  };
+  writeFileSync(join(p.root, 'accent.json'), '{"colors":{"badge.background":"#111","focusBorder":"#222"}}');
+  writeFileSync(join(themes, 'base.json'), '{"include":"../accent.json","colors":{"editor.background":"#fdf6e3","focusBorder":"#abc"}}');
+  let theme = await preview('{"include":"./base.json","colors":{"focusBorder":"#123456"},"tokenColors":[{"scope":"comment","settings":{"foreground":"#777"}}]}');
+  assert.deepEqual([theme.kind, theme.label, theme.source], ['light', 'mine-color-theme.json', 'Theme file']);
+  assert.deepEqual(theme.colors, { 'badge.background': '#111111', 'editor.background': '#fdf6e3', focusBorder: '#123456' });
+  assert.equal(theme.tokens.comment, '#777777');
+  theme = await preview('{"type":"hcDark","colors":{"editor.background":"#fff"}}');
+  assert.equal(theme.kind, 'hcDark');
+  theme = await preview('{"colors":{}, // new\n}', { path: null });
+  assert.equal(theme.kind, 'dark');
+  h.send({ type: 'previewThemeFile', path, name: 'mine-color-theme.json', text: '{"colors":' });
+  assert.match((await h.next('error')).text, /^Could not preview mine-color-theme\.json\. Invalid theme data/);
+  await h.stop();
+});
+
+test('extensions preview an installed theme, and the system can choose the theme', async t => {
+  const p = project(t);
+  mkdirSync(join(p.dir, 'state'), { recursive: true });
+  const user = join(p.dir, 'state', 'settings.json');
+  writeFileSync(user, JSON.stringify({ 'window.autoDetectColorScheme': true, 'workbench.colorTheme': 'Default Light Modern' }));
+  writeFileSync(join(p.dir, 'package.json'), JSON.stringify({
+    name: 'show', publisher: 'local', version: '1.0.0', engines: { vscode: '^1.110.0' }, main: 'test.cjs',
+    contributes: { commands: [{ command: 'demo.show', title: 'Show' }] },
+  }));
+  writeFileSync(join(p.dir, 'test.cjs'), `const v = require('vscode');
+    exports.activate = context => context.subscriptions.push(v.commands.registerCommand('demo.show', async (...args) =>
+      v.window.showInformationMessage(JSON.stringify(await v.commands.executeCommand('workbench.action.previewColorTheme', ...args) ?? null))));`);
+  const h = await launch(t, p, resolve('../examples/paper-theme'), p.dir);
+  const { items: [theme], selected } = await h.next('themes');
+  assert.equal(selected, undefined);
+  const [publisher, name] = theme.source.split('.');
+  const show = async (...args) => {
+    h.send({ type: 'command', id: 'demo.show', args });
+    return h.message();
+  };
+  assert.equal(await show({ publisher, name, version: '1.0.0' }), theme.id);
+  assert.equal((await h.next('previewTheme')).id, theme.id);
+  assert.equal(await show({ publisher, name, version: '1.0.0' }, theme.id), theme.id);
+  assert.equal(await show({ publisher, name, version: '1.0.0' }, 'Other'), null);
+  assert.equal(await show({ publisher: 'someone', name: 'else', version: '1.0.0' }), null);
+  // Without the system the setting decides again.
+  writeFileSync(user, JSON.stringify({ 'workbench.colorTheme': theme.id }));
+  await h.next('previewTheme');
+  assert.equal((await h.next('themes')).selected, theme.id);
+  await h.stop();
+});
+
+test('extensions see the defaults of the settings for themes and formatters', async t => {
+  const p = project(t);
+  writeFileSync(join(p.dir, 'package.json'), JSON.stringify({
+    name: 'defaults', publisher: 'local', version: '1.0.0', engines: { vscode: '^1.110.0' }, main: 'test.cjs', activationEvents: ['*'],
+  }));
+  writeFileSync(join(p.dir, 'test.cjs'), `const v = require('vscode');
+    const names = ['window.autoDetectColorScheme', 'workbench.colorTheme', 'workbench.preferredDarkColorTheme', 'workbench.preferredLightColorTheme',
+      'workbench.preferredHighContrastColorTheme', 'workbench.preferredHighContrastLightColorTheme', 'editor.defaultFormatter'];
+    exports.activate = () => v.window.showInformationMessage(JSON.stringify(names.map(name => v.workspace.getConfiguration().inspect(name).defaultValue)));`);
+  const h = await launch(t, p, p.dir);
+  assert.deepEqual(await h.message(), [false, 'Default Dark Modern', 'Default Dark Modern', 'Default Light Modern',
+    'Default High Contrast', 'Default High Contrast Light', null]);
+  await h.stop();
+});

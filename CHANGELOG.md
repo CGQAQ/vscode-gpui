@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.420.0
+
+Move through the list of color themes and the window shows each one after a moment. **Enter** keeps it and **Escape** goes back. Light, dark and high contrast themes have their own groups, and **Install Additional Color Themes...** searches Open VSX for more.
+
+**Preferences: Toggle between Light/Dark Themes** changes between two themes that you choose in Settings. With `window.autoDetectColorScheme` the window follows the light or dark mode of the system.
+
+**Developer: Generate Color Theme From Current Settings** opens all colors that you see now as a new theme file. **Developer: Preview Color Theme File** shows the colors of the theme file in the editor, saved or not. The [guide to color themes](docs/themes.md) has the details.
+
+When several extensions can format a file, **Format Document** offers to choose the default for its language. **Format Document With...** and **Format Selection With...** use another one once. Without a formatter, **Format Document** offers to search Open VSX for one. The language status shows a default that is missing.
+
+**Enter** on a setting that opens a list, such as the encoding or a theme, no longer closes the list at once.
+
 ## 0.419.0
 
 Long lines can now wrap in every file, or only in one language: set `editor.wordWrap` to `on`. `editor.wrappingIndent` chooses where the next rows begin, and `editor.wordWrapIndicator` shows an arrow at the end of each row that goes on.

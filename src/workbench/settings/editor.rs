@@ -536,6 +536,13 @@ impl Workbench {
                 }
                 if !reset
                     && page.scope == Scope::User
+                    && let Some((key, _)) = color_themes::setting(&item.key)
+                {
+                    self.pick_theme(Some(key).filter(|key| *key != color_themes::THEME), w, cx);
+                    return Ok(());
+                }
+                if !reset
+                    && page.scope == Scope::User
                     && let Some(command) = others::picker(&item.key)
                 {
                     self.command(&Cmd(command), w, cx);
@@ -788,7 +795,12 @@ impl Workbench {
         } else {
             return false;
         };
-        self.preference_action(action, w, cx);
+        if matches!(action, Action::Edit(_)) {
+            // A list that opens now would take the same key.
+            cx.defer_in(w, |app, w, cx| app.preference_action(action, w, cx));
+        } else {
+            self.preference_action(action, w, cx);
+        }
         true
     }
 }

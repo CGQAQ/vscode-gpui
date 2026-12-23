@@ -671,11 +671,8 @@ impl Workbench {
                 }
             }
             Picker::Themes => {
-                let active = &cx.global::<theme::Active>().id;
-                for (i, theme) in self.themes.iter().enumerate() {
-                    let mark = if &theme.id == active { "✓ " } else { "" };
-                    let detail = format!("{mark}{} · {}", theme.source, theme.kind);
-                    add(i, &theme.label, &detail);
+                for (i, detail) in self.theme_rows() {
+                    add(i, &self.themes[i].label, &detail);
                 }
             }
             Picker::CompareFile(_) => {
@@ -777,6 +774,9 @@ impl Workbench {
                 choice.glyph = menu.glyph();
             }
         }
+        if matches!(picker, Picker::Themes) {
+            self.finish_theme_rows(&mut list, query);
+        }
         if let Picker::Profiles(menu) = picker {
             for row in &mut list {
                 row.glyph = menu.glyph(row.index);
@@ -791,6 +791,7 @@ impl Workbench {
             Picker::Eol(menu) if query.is_empty() => Some(menu.current()),
             Picker::Indent(menu) if query.is_empty() => menu.current(),
             Picker::Snooze(menu) if query.is_empty() => menu.current(),
+            Picker::Themes if query.is_empty() => self.current_theme(),
             _ => picker.input().and_then(|input| input.options.active),
         };
         self.selected = active
@@ -1125,13 +1126,7 @@ impl Workbench {
                     self.choose_log(menu, row, window, cx);
                 }
             }
-            Picker::Themes => {
-                if let Some(theme) = item.and_then(|i| self.themes.get(i)) {
-                    let key = "workbench.colorTheme";
-                    let workspace = self.settings.workspace.get(key).is_some();
-                    self.set_preference(workspace, key, json!(theme.id), cx);
-                }
-            }
+            Picker::Themes => self.choose_theme(item, &query, window, cx),
             Picker::CompareFile(active) => {
                 let file = item.and_then(|ix| self.quick_files.get(ix));
                 if let Some(path) = file.map(|file| file.path.clone()) {

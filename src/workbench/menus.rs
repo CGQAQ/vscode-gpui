@@ -656,8 +656,13 @@ impl Workbench {
                     "renameSymbol",
                     "codeAction",
                     "format",
+                    formatters::DOCUMENT_WITH,
                     "formatSelection",
+                    formatters::SELECTION_WITH,
                 ] {
+                    if self.formatters.hide(id) {
+                        continue;
+                    }
                     if let Some((_, title, _)) = COMMANDS.iter().find(|entry| entry.0 == id) {
                         menu = menu.menu(*title, Box::new(Cmd(id)));
                     }

@@ -1,4 +1,4 @@
-const { commands, languages, Range, TextEdit, window } = require('vscode');
+const { commands, languages, Range, TextEdit, window, workspace } = require('vscode');
 
 const selector = { scheme: 'file', language: 'javascript', pattern: '**/formatting.js' };
 const report = value => window.showInformationMessage(JSON.stringify(value));
@@ -45,6 +45,10 @@ exports.activate = context => {
     document, range,
     commands.registerCommand('test.formatSelection', () => commands.executeCommand('editor.action.formatSelection')),
     commands.registerCommand('test.wideFormatter', registerWide),
+    commands.registerCommand('test.setDefaultFormatter', async id => {
+      await workspace.getConfiguration('editor').update('defaultFormatter', id, false);
+      return report('updated');
+    }),
     commands.registerCommand('test.resumeFormatting', () => resume()),
     commands.registerCommand('test.formattingCalls', () => report(calls)),
     commands.registerCommand('test.disposeFormatter', kind => {

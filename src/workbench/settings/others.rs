@@ -2,14 +2,13 @@
 use super::*;
 use host::Preference;
 
-const COLOR_THEME: &str = "workbench.colorTheme";
+use color_themes::THEME;
 const ICON_THEME: &str = "workbench.iconTheme";
 const PRODUCT_ICON_THEME: &str = "workbench.productIconTheme";
 
 /// The command with the list of values. It saves for the user.
 pub(super) fn picker(key: &str) -> Option<&'static str> {
     Some(match key {
-        COLOR_THEME => "theme",
         ICON_THEME => "workbench.action.selectIconTheme",
         PRODUCT_ICON_THEME => "workbench.action.selectProductIconTheme",
         _ => return None,
@@ -29,6 +28,12 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
     };
     let switch = || vec![json!(true), json!(false)];
     let choices = [
+        choice(
+            color_themes::DETECT,
+            "Window · Auto Detect Color Scheme",
+            "Take the color theme from `workbench.preferredDarkColorTheme` while the system is dark, and from `workbench.preferredLightColorTheme` while it is light.",
+            vec![json!(false), json!(true)],
+        ),
         choice(
             "comments.openView",
             "Comments · Open View",
@@ -58,10 +63,17 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
     ];
     let typed = fonts::typed(vec![
         (
-            COLOR_THEME,
+            THEME,
             "Workbench · Color Theme",
-            "The colors of the window and of the text.",
-            json!(theme::builtins()[0].id),
+            "The colors of the window and of the text, unless `window.autoDetectColorScheme` is on.",
+            json!(theme::DARK),
+            None,
+        ),
+        (
+            "editor.defaultFormatter",
+            "Editor · Default Formatter",
+            "The ID of the extension that formats files, before all others. “Format Document With...” can fill this in for a language.",
+            Value::Null,
             None,
         ),
         (
@@ -100,6 +112,26 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
             Some((-8., 8.)),
         ),
     ]);
+    let kinds = [
+        "The color theme while the system is dark and `window.autoDetectColorScheme` is on. The command to toggle between light and dark themes also uses it.",
+        "The color theme while the system is light and `window.autoDetectColorScheme` is on. The command to toggle between light and dark themes also uses it.",
+        "The dark color theme with high contrast for the command to toggle between light and dark themes.",
+        "The light color theme with high contrast for the command to toggle between light and dark themes.",
+    ];
+    let titles = ["Dark", "Light", "High Contrast", "High Contrast Light"];
+    let themes = color_themes::PREFERRED
+        .into_iter()
+        .zip(titles)
+        .zip(kinds)
+        .map(|(((_, key, default), name), help)| Preference {
+            key: key.into(),
+            title: format!("Workbench · Preferred {name} Color Theme"),
+            help: help.into(),
+            kind: "string".into(),
+            scope: "window".into(),
+            default: json!(default),
+            ..Default::default()
+        });
     let application = |key: &str, title: &str, help: &str, kind: &str, default| Preference {
         key: key.into(),
         title: title.into(),
@@ -135,5 +167,9 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
             )
         },
     ];
-    choices.into_iter().chain(typed).chain(profiles)
+    choices
+        .into_iter()
+        .chain(typed)
+        .chain(themes)
+        .chain(profiles)
 }

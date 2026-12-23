@@ -296,6 +296,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = find_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_THEMES_PROBE").is_some() {
+        let launch = themes_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_SELECTING_PROBE").is_some() {
         let launch = selecting_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1688,6 +1692,8 @@ mod terminal_start_probe;
 mod test_results_probe;
 #[path = "smoke/textmate.rs"]
 mod textmate_probe;
+#[path = "smoke/themes.rs"]
+mod themes_probe;
 #[path = "smoke/tracking.rs"]
 mod tracking_probe;
 #[path = "smoke/typing.rs"]
@@ -2293,6 +2299,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_FILE_DIALOGS_PROBE").is_some() {
         file_dialogs_probe::exercise(&view, cx, &root, draw, key, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_THEMES_PROBE").is_some() {
+        themes_probe::exercise(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_TAB_FOCUS_PROBE").is_some() {
@@ -10949,13 +10959,17 @@ async fn exercise(
     wait_for!(
         |a: &Workbench, _: &App| a.tabs[a.active].doc().unwrap().text.as_ref() == unformatted
     );
-    key(cx, "alt-shift-f");
+    view.downgrade()
+        .update_in(cx, |a, w, cx| {
+            a.command(&Cmd(formatters::DOCUMENT_WITH), w, cx)
+        })
+        .unwrap();
     wait_for!(
         |a: &Workbench, _: &App| matches!(a.picker, Some(Picker::Extension { .. }))
-            && a.choices.len() == 2
+            && a.choices.len() == 3
     );
     draw(cx, "format-picker");
-    for ch in ["f", "o", "r", "m"] {
+    for ch in ["p", "r", "o", "v"] {
         key(cx, ch);
     }
     wait_for!(|a: &Workbench, _: &App| a.choices.len() == 1
@@ -11633,6 +11647,9 @@ async fn exercise(
     draw(cx, "paper");
     key(cx, "cmd-k");
     key(cx, "cmd-t");
+    for ch in ["d", "a", "r", "k"] {
+        key(cx, ch);
+    }
     key(cx, "enter");
     wait_for!(|_: &Workbench, cx: &App| theme::palette(cx).editor == 0x1f1f1f);
     println!(

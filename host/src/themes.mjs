@@ -1,8 +1,9 @@
 import { readFileSync, realpathSync, statSync } from 'node:fs';
-import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, parse as parsePath, relative, resolve, sep } from 'node:path';
 import { parse } from 'vs/base/common/json.js';
 import { parse as parsePlist } from 'vs/workbench/services/themes/common/plistParser.js';
 import { ConfigurationTarget } from 'vs/platform/configuration/common/configuration.js';
+import { themeDocument } from './theme-document.mjs';
 
 const kinds = new Map([['vs', 'light'], ['vs-dark', 'dark'], ['hc-light', 'hcLight'], ['hc-black', 'hcDark']]);
 export const roles = new Map([
@@ -91,14 +92,17 @@ function customizedRules(theme, id, { userLocal, workspace }) {
   return rules;
 }
 
-function readTheme(root, file, theme, stack = []) {
-  const path = realpathSync(file);
+// `draft` is the text of an editor. It can be newer than the file.
+function readTheme(root, file, theme, stack = [], draft) {
+  const path = draft === undefined ? realpathSync(file) : file;
   const local = relative(root, path);
   if (local === '..' || local.startsWith('..' + sep) || isAbsolute(local)) throw new Error('Theme file is outside the extension');
   if (stack.includes(path) || stack.length >= 16) throw new Error('Circular or excessive theme includes');
-  const meta = statSync(path);
-  if (!meta.isFile() || meta.size > 8 * 1024 * 1024) throw new Error('Invalid or oversized theme file');
-  const text = readFileSync(path, 'utf8').replace(/^\uFEFF/, '');
+  if (draft === undefined) {
+    const meta = statSync(path);
+    if (!meta.isFile() || meta.size > 8 * 1024 * 1024) throw new Error('Invalid or oversized theme file');
+  }
+  const text = (draft ?? readFileSync(path, 'utf8')).replace(/^\uFEFF/, '');
   const errors = [];
   const data = text.trimStart().startsWith('<') ? parsePlist(text) : parse(text, errors, { allowTrailingComma: true });
   if (!data || errors.length) throw new Error('Invalid theme data');
@@ -114,9 +118,18 @@ function readTheme(root, file, theme, stack = []) {
     const foreground = color(value?.foreground ?? value);
     if (typeof role === 'string' && foreground) theme.tokens[role] = foreground;
   }
+  return data;
 }
 
-export function createThemes({ extensions, ext, settings, send, semanticTokens }) {
+// A theme file has a type of its own, but the extension that brings it
+// decides. Without both the background tells.
+function draftKind(type, colors) {
+  const named = { ...Object.fromEntries(kinds), dark: 'dark', light: 'light', hc: 'hcDark', hcDark: 'hcDark', hcLight: 'hcLight' }[type];
+  const [r, g, b] = (colors['editor.background']?.slice(1, 7).match(/../g) ?? []).map(part => parseInt(part, 16));
+  return named ?? (r * 299 + g * 587 + b * 114 >= 128000 ? 'light' : 'dark');
+}
+
+export function createThemes({ extensions, ext, settings, send, semanticTokens, open }) {
   const items = [];
   for (const extension of extensions) {
     const entries = extension.contributes?.themes;
@@ -137,13 +150,17 @@ export function createThemes({ extensions, ext, settings, send, semanticTokens }
       }
     }
   }
-  const preference = () => {
+  const value = key => {
     const { workspace, userLocal } = settings.configuration;
-    const key = 'workbench.colorTheme';
-    const selected = workspace.getValue(key) ?? userLocal.getValue(key);
-    return typeof selected === 'string' ? selected : undefined;
+    return workspace.getValue(key) ?? userLocal.getValue(key);
   };
-  const defaultId = 'Default Dark Modern';
+  // Only the editor knows what the system looks like.
+  const detects = () => value('window.autoDetectColorScheme') === true;
+  const preference = () => {
+    const selected = value('workbench.colorTheme');
+    return typeof selected === 'string' && !detects() ? selected : undefined;
+  };
+  const defaultId = 'Default Dark Modern', draftId = 'theme file', draftSource = 'Theme file';
   let activeId = defaultId;
   let activeSyntaxRevision;
   let selected = preference();
@@ -168,7 +185,41 @@ export function createThemes({ extensions, ext, settings, send, semanticTokens }
       const next = preference();
       if (next === selected) return;
       selected = next;
-      if ((next ?? defaultId) !== activeId) send({ type: 'themes', items, selected: next ?? defaultId });
+      if (!detects() && (next ?? defaultId) !== activeId) send({ type: 'themes', items, selected: next ?? defaultId });
+    },
+    // Show a theme without choosing it. Extensions name one of the installed
+    // themes, and get the value for the setting.
+    show(extension, id) {
+      const owner = typeof extension === 'string' ? extension : extension?.publisher + '.' + extension?.name;
+      const theme = items.find(item => item.source.toLowerCase() === owner.toLowerCase() && (typeof id !== 'string' || item.id === id));
+      if (theme) send({ type: 'previewTheme', id: theme.id });
+      return theme?.id;
+    },
+    // The same for the text of a theme file.
+    preview({ path, name, text }) {
+      const theme = { id: draftId, label: name, source: draftSource, colors: Object.create(null), tokens: Object.create(null) };
+      selectors.set(theme, []);
+      try {
+        const folder = path ? realpathSync(dirname(path)) : resolve('/');
+        const data = readTheme(parsePath(folder).root, join(folder, basename(path ?? name)), theme, [], text);
+        const listed = extensions.flatMap(extension => (Array.isArray(extension.contributes?.themes) ? extension.contributes.themes : [])
+          .filter(entry => typeof entry?.path === 'string' && resolve(extension.extensionLocation.fsPath, entry.path) === path));
+        theme.kind = kinds.get(listed[0]?.uiTheme) ?? draftKind(data.type, theme.colors);
+      } catch (error) {
+        return void send({ type: 'message', level: 'error', text: 'Could not preview ' + name + '. ' + error.message });
+      }
+      const old = items.findIndex(item => item.id === draftId);
+      items.splice(old < 0 ? items.length : old, 1, theme);
+      send({ type: 'themes', items, selected });
+      send({ type: 'previewTheme', id: draftId });
+      if (activeId === draftId && applyRules()) semanticTokens.refresh();
+    },
+    // `tokens` are the colors of a theme that has no rules of its own.
+    async generate({ kind, colors, tokens }) {
+      const own = customizedRules(items.find(theme => theme.id === activeId), activeId, settings.configuration);
+      const plain = [...roles].filter(([, role]) => tokens?.[role]).map(([scope, role]) => ({ scope, settings: { foreground: tokens[role] } }));
+      const rules = items.some(theme => theme.id === activeId) ? own : [...plain, ...own];
+      await open(themeDocument(kind, colors, rules), 'jsonc');
     },
     async apply({ id, kind, persist, syntaxRevision }) {
       const changed = activeId !== id;

@@ -367,6 +367,7 @@ impl Workbench {
         self.typing.set(Vec::new());
         self.contributions.set(None, cx);
         self.contributed_themes.clear();
+        self.formatters = Default::default();
         self.refresh_color_themes(None, cx);
         self.problems.clear();
         self.quiet_problems.clear();
@@ -728,7 +729,10 @@ impl Workbench {
             }
             Event::SelectProductIconTheme =>self.pick_icon_theme(file_icons::Kind::Product,window,cx),
             Event::Window(request) => self.window_request(request, window, cx),
-            Event::SelectTheme => self.pick(Picker::Themes, window, cx),
+            Event::SelectTheme => self.pick_theme(None, window, cx),
+            Event::PreviewTheme { id } => self.keep_theme_preview(id, cx),
+            Event::SearchExtensions { query } => self.search_for(query, window, cx),
+            Event::Formatters(formatters) => self.formatters = formatters,
             Event::Themes { items, selected } => {
                 self.contributed_themes = items;
                 self.refresh_color_themes(selected.as_deref(), cx);

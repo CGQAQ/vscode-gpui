@@ -798,6 +798,15 @@ pub struct CustomDraft {
     pub local: bool,
 }
 
+/// What can format the active file. The plurals mean more than one.
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+pub struct Formatters {
+    pub document: bool,
+    pub documents: bool,
+    pub selection: bool,
+    pub selections: bool,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct PickItem {
     pub handle: usize,
@@ -1340,6 +1349,13 @@ pub enum Event {
         selected: Option<String>,
     },
     SelectTheme,
+    PreviewTheme {
+        id: String,
+    },
+    SearchExtensions {
+        query: String,
+    },
+    Formatters(Formatters),
     SelectProductIconTheme,
     ExtensionRuntime(ExtensionRuntime),
     Ready {

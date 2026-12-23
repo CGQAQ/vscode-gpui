@@ -243,7 +243,8 @@ function composeEdits(source, edits, endOfLine, path, snippetContext, currentCrl
   return { text, tabstops, crlf, spans: fragments.length ? undefined : trackedSpans(source, replacements, tracking) };
 }
 
-export function createDocuments({ comments, lookup, languageStatus, applyNotebookEdits, cellDocument, closeTab, workspace, ext, request, send, languages, extensions, activate, report, execute, snippetFiles, configuration, saveAsPrompt, openLink, labels }) {
+export function createDocuments({ comments, lookup, languageStatus, applyNotebookEdits, cellDocument, closeTab, workspace, ext, request, send, languages, extensions, activate, report, execute, snippetFiles, configuration, saveAsPrompt, openLink, labels,
+  confirm, setFormatters, updateSetting }) {
   const { folders } = workspace;
   const docs = new Map();
   const diffDocuments = createDiffDocuments({ docs, add: addDocument, update: updateDocument });
@@ -274,6 +275,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   const decorations = createDecorations({ docs, send, fileTarget });
   const formatting = createFormatting({
     ext, docs, active: () => active, activate, providers, edit, options, send, request, configuration,
+    extensions, update: updateSetting, confirm, setFormatters, languageStatus: languageStatus.service,
   });
   const workspaceSymbols = createWorkspaceSymbols({ ext, activate, send });
   const context = { ext, docs, active: () => active, activate, providers, send, configuration };
@@ -400,6 +402,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     if (left !== active) saves.focusLost(left);
     if (view) Object.assign(docs.get(active), view.cursor, { tabId: fileTarget(focused).tabId });
     languageStatus.select(focused && editorDocument(focused));
+    formatting.refresh();
     invalidateQueries();
     if (Object.keys(moved).length) await ext.ExtHostEditors.$acceptEditorPositionData(moved);
     if (Object.keys(delta).length) await ext.ExtHostDocumentsAndEditors.$acceptDocumentsAndEditorsDelta(delta);
@@ -593,7 +596,10 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     const snapshot = diffDocuments.take(path);
     docs.set(path, event);
     if (prev) completions.changed(path, () => modelChanges(prev, event, spans));
-    if (changedLanguage && path === active) languageStatus.select(event);
+    if (changedLanguage && path === active) {
+      languageStatus.select(event);
+      formatting.refresh();
+    }
     invalidateQueries();
     if (!prev && (!snapshot || snapshot.version >= version)) {
       const delta = { addedDocuments: [addDocument(event)] };

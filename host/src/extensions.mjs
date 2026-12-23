@@ -387,9 +387,16 @@ export async function setup(workspace, roots, report) {
     'customTitleBarVisibility': 'auto', 'zoomLevel': 0, 'zoomPerWindow': true,
     'restoreWindows': 'all', 'restoreFullscreen': false, 'newWindowDimensions': 'default',
     'openFoldersInNewWindow': 'default', 'confirmBeforeClose': 'never', 'closeWhenEmpty': false,
-    'newWindowProfile': null,
+    'newWindowProfile': null, 'autoDetectColorScheme': false,
   };
   for (const [key, value] of Object.entries(frame)) defaults['window.' + key] = value;
+  const themes = {
+    'workbench.colorTheme': 'Default Dark Modern', 'workbench.preferredDarkColorTheme': 'Default Dark Modern',
+    'workbench.preferredLightColorTheme': 'Default Light Modern',
+    'workbench.preferredHighContrastColorTheme': 'Default High Contrast',
+    'workbench.preferredHighContrastLightColorTheme': 'Default High Contrast Light',
+  };
+  Object.assign(defaults, themes);
   defaults['files.hotExit'] = 'onExit';
   defaults['security.workspace.trust.emptyWindow'] = true;
   defaults['workbench.layoutControl.enabled'] = true;
@@ -595,7 +602,7 @@ export async function setup(workspace, roots, report) {
     'files.simpleDialog.enable': false, 'files.simpleDialog.selectInitialPath': 'auto', 'files.watcherInclude': [],
     'files.watcherExclude': Object.fromEntries(['', '*/'].flatMap(start =>
       ['.git/objects', '.git/subtree-cache', '.hg/store'].map(folder => [`${start}${folder}/**`, true]))),
-    'editor.formatOnSaveMode': 'file', 'editor.codeActionsOnSave': {},
+    'editor.formatOnSaveMode': 'file', 'editor.defaultFormatter': null, 'editor.codeActionsOnSave': {},
   };
   Object.assign(defaults, saving);
   defaults['files.participants.timeout'] = 5000;

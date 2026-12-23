@@ -28,7 +28,7 @@ Set `editor.autoIndentOnPasteWithinString` to `false` to leave text alone that y
 
 ## Format pasted code
 
-Set `editor.formatOnPaste` to `true` to format pasted text in a saved file with an extension that can format part of a file. If you have several of them, set `editor.defaultFormatter`. The rest of the file does not change. Undo removes the formatting first, then the text.
+Set `editor.formatOnPaste` to `true` to format pasted text in a saved file with an extension that can format part of a file. If you have several of them, [choose a default](saving.md#choose-a-formatter). The rest of the file does not change. Undo removes the formatting first, then the text.
 
 ## Limits
 

@@ -27,11 +27,29 @@ Set `editor.formatOnSave` to `true` to format with the language's formatter. `ed
 
 Formatting modified lines needs a formatter that accepts ranges. **Format Modified Lines** does the same without saving.
 
+If several extensions can format the file and none of them is the default, the save doesn't format and tells you so.
+
 Configure `editor.codeActionsOnSave`, for example `{"source.fixAll": "explicit"}`, to run fixes from extensions. Manual saves run actions marked `explicit` or `always`. Saves caused by leaving the editor or window run those marked `always`. Delayed saves run neither, and they do not format. Turn on `editor.codeActions.triggerOnFocusChange` to run the `always` actions when you leave the editor or window anyway.
 
 **Save without Formatting** writes the text exactly as it is. Press ⌘K S, or Ctrl+K Ctrl+Shift+S on Windows.
 
 **Save As** formats the new file once it exists, because its name and folder can select another language or other settings. If you choose a file that exists, the dialog asks before it replaces that file. Local History keeps the replaced text.
+
+## Choose a formatter
+
+When several extensions can format a file, **Format Document** offers to choose the default for its language. The choice goes into `editor.defaultFormatter` for this language, for example:
+
+```json
+{
+  "[javascript]": { "editor.defaultFormatter": "esbenp.prettier-vscode" }
+}
+```
+
+**Format Document With...** and **Format Selection With...** use a formatter once. The last entry of their list, **Configure Default Formatter...**, changes the default. Both are in the Command Palette and in the menu of the editor while more than one formatter fits.
+
+Without any formatter, **Format Document** offers to search Open VSX for one.
+
+While several extensions fit and none is the default, or the default one is not installed, the language status in the status bar shows this. Click **Configure...** there to choose one.
 
 ## Save automatically
 
