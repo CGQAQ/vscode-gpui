@@ -383,6 +383,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = line_ends_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_SNOOZE_PROBE").is_some() {
+        let launch = snooze_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_LOOKALIKES_PROBE").is_some() {
         let launch = lookalikes_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1596,6 +1600,8 @@ mod search_view;
 mod selecting_probe;
 #[path = "smoke/settings_commands.rs"]
 mod settings_commands_probe;
+#[path = "smoke/snooze.rs"]
+mod snooze_probe;
 #[path = "smoke/sticky.rs"]
 mod sticky_probe;
 #[path = "smoke/stops.rs"]
@@ -2221,6 +2227,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_LINE_ENDS_PROBE").is_some() {
         line_ends_probe::exercise(&view, cx, &root, draw, key, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_SNOOZE_PROBE").is_some() {
+        snooze_probe::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_LOOKALIKES_PROBE").is_some() {
@@ -7521,6 +7531,40 @@ async fn exercise(
                 |doc| doc.text == "// dropped\n😀[2] notes.txt:97x" && doc.snippet.is_some()
             ));
         key(cx, "tab");
+        let shift = gpui::Modifiers {
+            shift: true,
+            ..Default::default()
+        };
+        let set = |cx: &mut gpui::AsyncApp, name: &str, value: Value| {
+            view.update(cx, |app, cx| {
+                app.write_preference(false, name, value, cx).unwrap();
+                app.apply_settings(cx);
+            });
+            draw(cx, "");
+        };
+        // The first choice without a question.
+        set(cx, "editor.dropIntoEditor.showDropSelector", json!("never"));
+        let length = view.read_with(cx, |app, _| app.tabs[app.active].doc().unwrap().text.len());
+        drag_with(cx, 117., row_y, x, y, shift);
+        wait_for!(
+            |app: &Workbench, _: &App| app.tabs[app.active].doc().is_some_and(|doc| {
+                doc.text.len() > length && doc.text.matches("notes.txt:97").count() == 2
+            })
+        );
+        assert!(view.read_with(cx, |app, _| app.picker.is_none()));
+        key(cx, "escape");
+        // Shift does nothing special.
+        set(cx, "editor.dropIntoEditor.enabled", json!(false));
+        drag_with(cx, 117., row_y, x, y, shift);
+        wait_for!(|app: &Workbench, _: &App| app.active_path() == Some(source.as_path()));
+        set(cx, "editor.dropIntoEditor.enabled", json!(true));
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                let ix = app.index(&file).unwrap();
+                app.activate(ix, w, cx);
+            })
+            .unwrap();
+        draw(cx, "");
         drag(cx, 117., row_y, x, y);
         wait_for!(|app: &Workbench, _: &App| app.active_path() == Some(source.as_path()));
         assert_eq!(fs::read_to_string(file).unwrap(), "😀x");

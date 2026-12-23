@@ -14,7 +14,13 @@ impl FileDrag {
     }
 }
 
-struct Preview(String);
+struct Preview {
+    label: String,
+    inserts: bool,
+}
+
+const ENABLED: &str = "editor.dropIntoEditor.enabled";
+const SELECTOR: &str = "editor.dropIntoEditor.showDropSelector";
 
 // Resolve the selected paths once, at drag start. Rendering a scrolled tree
 // must not walk all rows or clone thousands of selected paths every frame.
@@ -39,7 +45,10 @@ pub(super) fn source(row: Stateful<Div>, path: PathBuf, cx: &Context<Workbench>)
         } else {
             format!("{} items", paths.len())
         };
-        cx.new(|_| Preview(label))
+        let inserts = entity
+            .upgrade()
+            .is_none_or(|view| view.read(cx).drops_into_text());
+        cx.new(|_| Preview { label, inserts })
     })
 }
 
@@ -55,12 +64,13 @@ impl Render for Preview {
             .bg(rgb(colors.tab))
             .text_color(rgb(colors.tab_text))
             .text_size(px(12.))
-            .child(div().truncate().child(self.0.clone()))
+            .child(div().truncate().child(self.label.clone()))
             .child(
-                label(if cfg!(target_os = "macos") {
-                    "Option to copy · Shift to insert"
-                } else {
-                    "Ctrl to copy · Shift to insert"
+                label(match (cfg!(target_os = "macos"), self.inserts) {
+                    (true, true) => "Option to copy · Shift to insert",
+                    (true, false) => "Option to copy",
+                    (false, true) => "Ctrl to copy · Shift to insert",
+                    (false, false) => "Ctrl to copy",
                 })
                 .text_color(rgb(colors.dim)),
             )
@@ -122,6 +132,11 @@ pub(super) fn external_move(
 }
 
 impl Workbench {
+    /// Whether Shift inserts dropped files into the text of some editor.
+    pub(super) fn drops_into_text(&self) -> bool {
+        self.settings.get(ENABLED, "") != false
+    }
+
     pub(super) fn file_drop(
         &mut self,
         target: gpui::EntityId,
@@ -129,6 +144,9 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // The pointer may have been at an edge before Shift was down. The mark
+        // of a split there would catch the next drop.
+        self.drop_target = None;
         if !valid_paths(paths) {
             self.message("warn", "Drop up to 64 files with valid local paths.", cx);
             return;
@@ -143,7 +161,10 @@ impl Workbench {
         if !self.groups.visible(ix) {
             return;
         }
-        if !window.modifiers().shift {
+        let doc = self.tabs[ix].doc().unwrap();
+        let option = |key| self.settings.at(doc.path.as_deref(), key, doc.language());
+        let chooses = option(SELECTOR) != "never";
+        if !window.modifiers().shift || option(ENABLED) == false {
             if ix != self.active {
                 self.activate(ix, window, cx);
             }
@@ -182,7 +203,7 @@ impl Workbench {
         self.activate(ix, window, cx);
         if self.host.is_some() || self.start_host(window, cx) {
             self.send(json!({"type":"dropFiles", "path":path, "version":version,
-                "position":position, "paths":paths}));
+                "position":position, "paths":paths, "chooses":chooses}));
         }
     }
 }

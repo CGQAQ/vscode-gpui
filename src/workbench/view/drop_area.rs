@@ -128,7 +128,8 @@ impl Workbench {
                 .get("workbench.editor.openSideBySideDirection", "")
                 != "down";
             // Shift inserts dropped files into the text instead.
-            let splits = splits != flip && !(files && modifiers.shift);
+            let inserts = files && modifiers.shift && self.drops_into_text();
+            let splits = splits != flip && !inserts;
             let side = side(
                 [offset.x.into(), offset.y.into()],
                 [size.width.into(), size.height.into()],

@@ -313,6 +313,28 @@ test('failed or stale partial ACKs clear the preview without accepting or execut
   await h.stop();
 });
 
+test('a suggestion waits for its delay unless somebody asks for it', async t => {
+  const settings = { 'editor.inlineSuggest.minShowDelay': 400, '[javascript]': { 'editor.inlineSuggest.minShowDelay': 700 } };
+  const { h, items } = await setup(t, 'hel', pos(3), settings);
+  await items(1, false);
+  const start = performance.now();
+  assert.deepEqual(await items(2), suffixes);
+  assert.ok(performance.now() - start >= 690);
+  await h.stop();
+});
+
+test('the delay of suggestions has a limit and does not hold up commands', async t => {
+  const { h, doc, items, complete, update } = await setup(t, 'hel', pos(3), { 'editor.inlineSuggest.minShowDelay': 1e9 });
+  const start = performance.now();
+  assert.deepEqual(await items(1, false), suffixes);
+  complete(2);
+  // Another text ends the wait.
+  update('mode', pos(4));
+  assert.deepEqual(await items(3, false, doc), [' first short']);
+  assert.ok(performance.now() - start < 10_000);
+  await h.stop();
+});
+
 test('per-language toolbar preferences are sent with the inline preview', async t => {
   const { h, complete } = await setup(t, 'hel', pos(3), {
     'editor.inlineSuggest.showToolbar': 'always',

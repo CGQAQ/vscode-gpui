@@ -126,6 +126,31 @@ test('minimap and sticky scroll expose editor defaults and await native commands
   await h.stop();
 });
 
+test('inline suggestions and dropped files have the defaults of VS Code and commands for a break', async t => {
+  const expected = {
+    'inlineSuggest.enabled': true, 'inlineSuggest.showToolbar': 'onHover', 'inlineSuggest.minShowDelay': 0,
+    'inlineSuggest.suppressInSnippetMode': true, 'dropIntoEditor.enabled': true, 'dropIntoEditor.showDropSelector': 'afterDrop',
+  };
+  const p = project(t);
+  writeFileSync(join(p.dir, 'names.json'), JSON.stringify(Object.keys(expected)));
+  const h = await run(t, p, async context => {
+    const config = v.workspace.getConfiguration('editor');
+    const names = require(context.asAbsolutePath('names.json'));
+    const defaults = Object.fromEntries(names.map(name => [name, config.inspect(name).defaultValue]));
+    await v.window.showInformationMessage(JSON.stringify(defaults));
+    const run = (name, ...args) => v.commands.executeCommand('editor.action.inlineSuggest.' + name, ...args);
+    run('snooze', 30);
+    run('cancelSnooze');
+    run('toggleAlwaysShowToolbar');
+  });
+  assert.deepEqual(await h.message(), expected);
+  const calls = [];
+  for (let i = 0; i < 3; ++i) calls.push(await h.next('nativeCommand'));
+  assert.deepEqual(calls.map(call => call.id.split('.').at(-1)), ['snooze', 'cancelSnooze', 'toggleAlwaysShowToolbar']);
+  assert.equal(calls[0].arg, 30);
+  await h.stop();
+});
+
 test('names in the minimap, unusual line ends and the hint in new files have the defaults of VS Code', async t => {
   const expected = {
     'editor.minimap.autohide': 'none', 'editor.minimap.showRegionSectionHeaders': true, 'editor.minimap.showMarkSectionHeaders': true,

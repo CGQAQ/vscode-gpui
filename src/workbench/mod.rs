@@ -3593,6 +3593,9 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     (linked_editing::CANCEL, "Stop Linked Editing", ""),
     (empty_hint::HIDE, "Hide Empty Editor Hint", ""),
+    inline::snooze::COMMANDS[0],
+    inline::snooze::COMMANDS[1],
+    inline::snooze::COMMANDS[2],
     ("editor.action.openLink", "Open Link", ""),
     ("definition", "Go to Definition", "f12"),
     (
@@ -5322,6 +5325,7 @@ impl Workbench {
                 }
             }
             id if lookalikes::handles(id) => self.lookalike_command(id, &Value::Null, window, cx),
+            id if inline::snooze::handles(id) => self.inline_command(id, &Value::Null, window, cx),
             id if group_navigation::handles(id) => self.navigate_group(id, window, cx),
             id if detached::handles(id) => self.window_editor(id, self.active, window, cx),
             id if panel_position::handles(id) => self.position_panel(id, cx),

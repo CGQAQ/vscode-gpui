@@ -175,6 +175,8 @@ export function createTransferEdits({ folders, ext, active, docs, providers, act
           if (choice) break;
         }
         choice ??= items[0];
+      } else if (drop?.chooses === false) {
+        choice = items[0];
       } else if (preferences) {
         for (const prefix of preferences) {
           choice = items.find(item => contains(prefix, item.kind));

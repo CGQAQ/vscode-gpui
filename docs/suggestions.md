@@ -45,6 +45,17 @@ With `editor.suggest.preview`, the list stays and the selected suggestion is als
 
 Grey text needs one cursor at the end of a line that does not wrap. It continues what you typed, so it does not appear if other letters have to change.
 
+## Take a break from inline suggestions
+
+Extensions can also show grey text, for example with code from an AI. Run **Snooze Inline Suggestions** to stop this for a while, and choose a time or type one in minutes. **Trigger Inline Suggestion** still works in that time. **Cancel Snooze Inline Suggestions** ends the break early, and closing the window does too.
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| `editor.inlineSuggest.enabled` | `true` | Shows this text while you type |
+| `editor.inlineSuggest.minShowDelay` | `0` | Waits this many milliseconds after a key, up to 10,000. After 750 the list of suggestions comes instead, unless `editor.quickSuggestions` is off |
+| `editor.inlineSuggest.suppressInSnippetMode` | `true` | Shows none while you fill in the fields of a snippet |
+| `editor.inlineSuggest.showToolbar` | `onHover` | Shows the buttons under the mouse, `always` or `never`. **Toggle Always Show Inline Suggestion Toolbar** changes this too |
+
 ## Settings
 
 Choose when suggestions come:

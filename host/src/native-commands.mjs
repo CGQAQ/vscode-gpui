@@ -98,6 +98,8 @@ export const nativeCommands = new Set([
   'editor.action.unicodeHighlight.disableHighlightingInComments', 'editor.action.unicodeHighlight.disableHighlightingInStrings',
   'editor.action.unicodeHighlight.showExcludeOptions', 'editor.action.toggleRenderControlCharacter',
   'editor.action.hideEmptyEditorHint',
+  'editor.action.inlineSuggest.snooze', 'editor.action.inlineSuggest.cancelSnooze',
+  'editor.action.inlineSuggest.toggleAlwaysShowToolbar',
   'workbench.action.findInFiles', 'workbench.action.replaceInFiles',
   'workbench.action.files.newUntitledFile', 'workbench.action.files.openFile', 'workbench.action.files.openFolder',
   'workbench.action.files.saveAs', 'workbench.action.files.revert', 'workbench.action.files.toggleAutoSave',

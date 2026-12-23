@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { timeout } from 'vs/base/common/async.js';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
 import { DEFAULT_WORD_REGEXP, getWordAtText } from 'vs/editor/common/core/wordHelper.js';
@@ -11,6 +12,7 @@ import { documentSettings } from './settings.mjs';
 
 const maxItems = 20;
 const maxDocument = 16 * 1024 * 1024;
+const longestDelay = 10000;
 const same = (a, b) => a.line === b.line && a.character === b.character;
 const origin = { line: 0, character: 0 };
 const nextWord = new RegExp(DEFAULT_WORD_REGEXP.source, DEFAULT_WORD_REGEXP.flags.replace('g', ''));
@@ -118,6 +120,7 @@ export function createInlineCompletions({ ext, docs, active, activate, providers
     if (!doc || doc.version !== version || !position || path !== active()) return send(reply);
     cancel();
     const state = current = { doc, event, source: new CancellationTokenSource(), items: [], lists: [] };
+    let shows = 0;
     try {
       if (!fresh(state)) return;
       const settings = documentSettings(configuration, doc);
@@ -139,9 +142,11 @@ export function createInlineCompletions({ ext, docs, active, activate, providers
         endLineNumber: lineNumber, endColumn: line.length + 1,
       };
       const now = Date.now();
+      const delay = automatic ? Math.trunc(settings.getValue('editor.inlineSuggest.minShowDelay')) || 0 : 0;
+      shows = now + Math.min(Math.max(delay, 0), longestDelay);
       const context = {
         triggerKind: automatic ? Trigger.Automatic : Trigger.Explicit,
-        requestUuid: randomUUID(), requestIssuedDateTime: now, earliestShownDateTime: now,
+        requestUuid: randomUUID(), requestIssuedDateTime: now, earliestShownDateTime: shows,
         includeInlineEdits: false, includeInlineCompletions: true,
       };
       const uri = URI.file(path);
@@ -178,6 +183,8 @@ export function createInlineCompletions({ ext, docs, active, activate, providers
         }
       }
     } finally {
+      const wait = shows - Date.now();
+      if (state.items.length && wait > 0) await timeout(wait, state.source.token).catch(() => {});
       if (current === state) {
         if (!state.items.length) release(state, 'empty');
         send(reply);

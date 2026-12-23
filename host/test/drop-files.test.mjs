@@ -32,6 +32,15 @@ test('a file drop exposes URI lists, binary bytes and a UTF-16 position, then re
   await h.stop();
 });
 
+test('a drop without a question takes the first way', async t => {
+  const { h, drop } = await setup(t, 'first.png');
+  h.send({ ...drop, chooses: false });
+  const edit = await h.next('edit');
+  assert.equal(edit.text, '// dropped\n😀[2] first.png:128x');
+  h.result(edit);
+  await h.stop();
+});
+
 test('a superseded drop cancels delayed providers and closes obsolete pickers', async t => {
   const { h, drop, doc } = await setup(t, 'wait');
   h.send(drop);

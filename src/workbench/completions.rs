@@ -387,13 +387,17 @@ impl Workbench {
             return;
         };
         if self.host.is_none()
-            || doc.snippet.is_some()
+            || !self.inline_in_snippet(doc)
             || doc.path.is_none()
             || doc.editor.read(cx).selected_range() != (end..end)
         {
             return;
         }
         let version = doc.version;
+        if doc.snippet.is_some() {
+            self.schedule_inline(end, version, window, cx);
+            return;
+        }
         if matches!(ch, '>' | '/' | '=')
             && doc.language() == "html"
             && self.builtin_languages().html

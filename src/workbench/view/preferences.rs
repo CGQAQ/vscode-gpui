@@ -2140,6 +2140,30 @@ const SETTINGS: &[Setting] = &[
         values: &["false", "true"],
     },
     Setting {
+        key: "editor.inlineSuggest.minShowDelay",
+        title: "Editor · Inline Suggest: Min Show Delay",
+        help: "Milliseconds after a key press before such text can appear. After 750, the list of suggestions opens instead if it is on.",
+        values: &["0", "100", "250", "500"],
+    },
+    Setting {
+        key: "editor.inlineSuggest.suppressInSnippetMode",
+        title: "Editor · Inline Suggest: Suppress In Snippet Mode",
+        help: "Do not show such text while you fill in the fields of a snippet.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "editor.dropIntoEditor.enabled",
+        title: "Editor · Drop Into Editor",
+        help: "Hold Shift to insert a file that you drop on text, instead of opening it.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "editor.dropIntoEditor.showDropSelector",
+        title: "Editor · Drop Into Editor: Show Drop Selector",
+        help: "Ask how to insert dropped files, or always take the first way.",
+        values: &["afterDrop", "never"],
+    },
+    Setting {
         key: "editor.quickSuggestions",
         title: "Editor · Quick Suggestions",
         help: "Show suggestions while you type in code, comments and strings: in a list, as grey text at the cursor, or not at all.",

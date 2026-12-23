@@ -318,6 +318,8 @@ export const probes = [
     'Verified questions about unusual line ends, their removal with undo and without a question, and the hint in empty new files with its link, key and setting.'],
   ['editor', 'MAP_HEADERS', 'smoke/map_headers.rs',
     'Verified names of regions and marks in the minimap, their settings, and a minimap that hides until the mouse or the text moves.'],
+  ['editor', 'SNOOZE', 'smoke/snooze.rs',
+    'Verified breaks from inline suggestions with a list and a typed time, their delay and toolbar, and suggestions in snippets.'],
   ['editor', 'LOOKALIKES', 'smoke/lookalikes.rs',
     'Verified boxes around lookalike and invisible characters in every kind of editor, their settings, hover texts, the list of choices, the commands and the bar for many of them.'],
   ['editor', 'TAB_STOPS', 'smoke/stops.rs',

@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.405.0
+
+Run **Snooze Inline Suggestions** to have no grey text from extensions for a while. Choose from 1 to 60 minutes or type a time. **Cancel Snooze Inline Suggestions** ends the break early, and **Trigger Inline Suggestion** still works in it.
+
+Set `editor.inlineSuggest.minShowDelay` to let grey text appear later after a key. Set `editor.inlineSuggest.suppressInSnippetMode` to `false` to have it in the fields of a snippet, too. **Toggle Always Show Inline Suggestion Toolbar** keeps its buttons on the screen.
+
+Set `editor.dropIntoEditor.showDropSelector` to `never` to insert a dropped file with Shift in the first way, without a question. Set `editor.dropIntoEditor.enabled` to `false` to always open dropped files.
+
 ## 0.404.0
 
 You can keep tasks of your own for every folder. **Tasks: Open User Tasks** opens their file, and **Tasks: Run Task** lists them beside the ones of the project. If a project has a task with the same name, its own tasks and launch configurations use that one.

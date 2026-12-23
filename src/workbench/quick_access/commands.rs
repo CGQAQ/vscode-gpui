@@ -136,7 +136,12 @@ impl Workbench {
     }
 
     /// The name in the palette, or nothing while the command makes no sense.
-    fn palette_title(&self, id: &str, title: &'static str, cx: &App) -> Option<&'static str> {
+    pub(in crate::workbench) fn palette_title(
+        &self,
+        id: &str,
+        title: &'static str,
+        cx: &App,
+    ) -> Option<&'static str> {
         let tab = self.tabs.get(self.active);
         let diff = matches!(tab, Some(Tab::Diff(..)));
         let hidden = (search_editor::in_editor(id) && !matches!(tab, Some(Tab::Search(_))))
@@ -176,6 +181,7 @@ impl Workbench {
             || peek::view_only(id)
             || debug::hidden(id)
             || id == empty_hint::HIDE
+            || (id == inline::snooze::RESUME && !self.snoozes_inline())
             || explorer::compact(id).is_some()
             || !self.partial_available(id)
             || !self.merge_available(id)

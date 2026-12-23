@@ -5,12 +5,15 @@ use gpui::{App, EntityId, Keystroke, Modifiers};
 use gpui_kit::component::input::{EditorMode, InputModeKind, RopeExt};
 use host::{InlineAction, InlineCompletion, InlineToolbar};
 
+pub(super) mod snooze;
+
 #[derive(Default)]
 pub(super) struct Inline {
     enabled: bool,
     sequence: u64,
     timer: Option<Task<()>>,
     current: Option<Request>,
+    snooze: snooze::Snooze,
 }
 
 struct Request {
@@ -100,7 +103,7 @@ impl Workbench {
         let doc = self.completion_editor(window, cx)?;
         let state = doc.editor.read(cx);
         (self.completion.menu().is_none()
-            && doc.snippet.is_none()
+            && self.inline_in_snippet(doc)
             && state.selected_range().is_empty()
             && Self::ends_line(doc, cx))
         .then_some(doc)
@@ -173,7 +176,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.inline.enabled {
+        if !self.inline.enabled || self.snoozes_inline() {
             return;
         }
         self.inline.timer = Some(cx.spawn_in(window, async move |owner, cx| {
@@ -411,7 +414,20 @@ impl Workbench {
         {
             return false;
         }
-        if !self.insert_suggestion(text, Some(edit.position), edit.tabstops, window, cx) {
+        // Plain text becomes a part of the field that it is in.
+        let mut snippet = None;
+        if edit.tabstops.is_empty()
+            && let Some(doc) = self.tabs[self.active].doc_mut()
+        {
+            snippet = doc.snippet.take();
+        }
+        let is_done = self.insert_suggestion(text, Some(edit.position), edit.tabstops, window, cx);
+        if snippet.is_some()
+            && let Some(doc) = self.tabs[self.active].doc_mut()
+        {
+            doc.snippet = snippet;
+        }
+        if !is_done {
             return false;
         }
         // The document snapshot precedes the ACK. Keep the original session
