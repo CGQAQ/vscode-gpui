@@ -74,6 +74,24 @@ Set `diffEditor.renderGutterMenu` to `false` to have the button only in two colu
 | `diffEditor.experimental.showMoves` | `false` | In two columns, says where moved code came from and where it went. Click the label to go there. |
 | `diffEditor.experimental.showEmptyDecorations` | `true` | Marks the place where the other side has more characters |
 
+## See the changes of several files in one tab
+
+Extensions can open one tab that shows the changes of many files, one below the other. Each file has a header with its icon, name and folder, the number of added and removed lines, and a letter: **A** for a new file, **D** for a deleted one and **R** for a renamed one, which also shows its old name. The header of the file at the top stays in sight while you scroll.
+
+Files are read when they come into sight, so a list can have thousands of them. Unchanged lines are hidden, and the bars in their place work as described above. The other settings for comparisons count here too.
+
+- **Alt+F5** and **Shift+Alt+F5** go through the changes of all files. After the last file they begin again with the first one.
+- Click a header, or press **Enter**, to close or open a file. **Collapse All Diffs** and **Expand All Diffs** do it for all of them.
+- Double-click a line to open the file there. A click on the name in the header, or on the button at its right end, opens it too.
+- The arrow between the columns takes a change back, as in other comparisons.
+- The list follows edits in other tabs and changes by other programs. **Save** saves all files of the list that have unsaved edits.
+
+Pictures and other data have a button that opens a comparison of their own. The tab opens again after a restart.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `multiDiffEditor.experimental.variant` | `cards` | `cards` has space around each file. `noCards` shows one list from edge to edge. |
+
 ## Limits
 
 - You cannot type or select text in a comparison. Open the file or the untitled document to edit it, to rename something or to fix a problem.

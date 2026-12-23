@@ -73,6 +73,7 @@ enum Editor {
         kind: media::Kind,
         view: media::zoom::View,
     },
+    Changes(diff::many::Saved),
     // Provider-backed views must be opened by a live host, never restored
     // from persisted extension identifiers.
     #[serde(skip)]
@@ -112,6 +113,7 @@ impl Editor {
             (Self::Settings, Self::Settings) | (Self::Shortcuts, Self::Shortcuts) => true,
             (Self::Search(a), Self::Search(b)) => a == b,
             (Self::Tool(a), Self::Tool(b)) => a == b,
+            (Self::Changes(a), Self::Changes(b)) => a.same_list(b),
             (Self::Extension { id, .. }, Self::Extension { id: other, .. }) => {
                 id.eq_ignore_ascii_case(other)
             }
@@ -252,6 +254,7 @@ impl Workbench {
                 kind: page.kind,
                 view: page.view(),
             },
+            Tab::Changes(page) => Editor::Changes(page.saved()),
             Tab::Extension(page) => Editor::Extension {
                 id: page.listing.id.clone(),
                 name: page.listing.display_name.clone(),
@@ -354,6 +357,13 @@ impl Workbench {
                     ..Default::default()
                 };
                 self.place_tab(ix, placement, w, cx);
+            }
+            Editor::Changes(saved) => {
+                if self.has_multi_diff(&saved) {
+                    return false;
+                }
+                let ix = self.restore_multi_diff(saved, cx);
+                self.place_tab(ix, host::Placement::default(), w, cx);
             }
             Editor::Shortcuts => {
                 if self.tabs.iter().any(|tab| matches!(tab, Tab::Shortcuts(_))) {

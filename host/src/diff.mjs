@@ -10,7 +10,8 @@ import { decodeText } from './text-encoding.mjs';
 const limit = 16 * 1024 * 1024;
 const imageLimit = 64 * 1024 * 1024;
 const tooLarge = () => new Error('Diff sources are limited to 16 MiB and 100,000 lines per side');
-const binary = () => new Error('Diff requires UTF-8, BOM-marked Unicode or text matching files.encoding on both sides');
+const binary = () => Object.assign(
+  new Error('Diff requires UTF-8, BOM-marked Unicode or text matching files.encoding on both sides'), { binary: true });
 
 function text(data, fallback, encoding) {
   if (typeof data !== 'string' && !(data instanceof Uint8Array)) throw new Error('No content for diff source');
@@ -123,5 +124,5 @@ export function createDiff({ docs, request, configuration }) {
     await docs.virtual.syncTabs(retained, new Set(event.tabs.filter(tab => tab.kind === 'virtual').map(tab => tab.uri)));
   }
 
-  return { show, source, sync, active: () => active };
+  return { show, source, read: readSource, sync, active: () => active };
 }

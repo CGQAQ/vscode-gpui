@@ -450,6 +450,7 @@ impl Workbench {
         self.status.clear();
         self.language_status.replace(0, vec![]);
         self.channels.host_stopped();
+        self.reset_multi_diffs();
         for i in (0..self.tabs.len()).rev() {
             if let Tab::Virtual(doc) = &self.tabs[i]
                 && doc.dirty()
@@ -494,6 +495,8 @@ impl Workbench {
             Event::CommentCommand {id,file} => self.comment_command(&id,file,window,cx),
             Event::Diff(request) => self.open_diff(*request, window, cx),
             Event::ImageDiff(request) => self.open_image_diff(*request, window, cx),
+            Event::MultiDiff(request) => self.open_multi_diff(*request, window, cx),
+            Event::MultiDiffText(texts) => self.multi_diff_text(*texts, cx),
             Event::ReserveUntitled {number} => self.untitled = self.untitled.max(number),
             Event::VirtualDocument(event) => self.virtual_document(*event, window, cx),
             Event::VirtualLabels { labels } => self.virtual_labels(labels, window, cx),

@@ -210,6 +210,7 @@ impl Workbench {
             || !self.git_command_listed(id)
             || !self.merge_available(id)
             || !self.comparison_available(id)
+            || !self.multi_diff_available(id)
             || !self.problem_command_listed(id)
             || (refactor::handles(id) && !self.refactor_command_listed(id))
             || (saving::conflict::handles(id) && self.active_conflict().is_none())

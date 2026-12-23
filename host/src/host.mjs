@@ -45,6 +45,7 @@ import { createTabs } from './tabs.mjs';
 import { createBrowserTabs } from './browser-tabs.mjs';
 import { createDataChannels } from './data-channels.mjs';
 import { createDiff } from './diff.mjs';
+import { createMultiDiff } from './multi-diff.mjs';
 import { createDownloads } from './download.mjs';
 import { createDocumentDiff } from './structural-diff.mjs';
 import { setup } from './extensions.mjs';
@@ -192,6 +193,7 @@ const fileDecorations = createFileDecorations({ ext, send, report });
 const tabs = createTabs({ ext, request });
 const browsers = createBrowserTabs({ ext, request });
 const diff = createDiff({ docs, request, configuration });
+const multiDiff = createMultiDiff({ diff, send, request });
 
 const custom = createCustomEditors({
   ext, activate, request, send, docs, panels: ui.panels, contributions: customEditors, folders: init.workspace.folders,
@@ -589,6 +591,7 @@ async function execute(id, args = [], current) {
   if (id === '_workbench.pickWorkspaceFolder') return pickWorkspaceFolder(init.workspace, request, args[0]?.[0]);
   if (windowCommands.has(id)) return void send({ type: 'window', ...windowCommands.get(id)(...args) });
   if (id === 'vscode.diff' || id === '_workbench.diff') return diff.show(args, current);
+  if (multiDiff.commands.has(id)) return multiDiff.commands.get(id)(...args);
   if (id === '_resolveNotebookContentProvider') return notebooks.contentProviders();
   if (docs.api.has(id)) return docs.runApi(id, args);
   if (id === '_markdown.syntaxScopes') return docs.syntaxScopes(...args);
@@ -733,7 +736,7 @@ const services = {
   MainThreadCommands: {
     $registerCommand(id) { commands.add(id); typing.registered(id); },
     $unregisterCommand(id) { commands.delete(id); typing.registered(id); },
-    $getCommands: () => [...new Set([...commands, ...declared, '_workbench.downloadResource', 'getContextKeyInfo', ...outputCommands.keys(), ...inlineActions.keys(),
+    $getCommands: () => [...new Set([...commands, ...declared, '_workbench.downloadResource', 'getContextKeyInfo', ...multiDiff.commands.keys(), ...outputCommands.keys(), ...inlineActions.keys(),
       ...timelineCommands, ...providerCommands, ...reviews.commands.keys(), ...notebooks.commands.keys(), 'workbench.action.selectProductIconTheme', 'workbench.action.previewColorTheme', '_workbench.pickWorkspaceFolder',
       ...tasks.commands.keys(), ...testing.commands.keys(), 'scm.openChanges', 'workbench.action.editor.nextChange', 'workbench.action.editor.previousChange',
       ...[...views.values()].map(view => 'workbench.view.extension.' + view.container),
@@ -884,6 +887,8 @@ const events = {
   gitUpdated() { gitExtension.refresh(); },
   timeline: timeline.handle,
   reviewComment(event) { dispatch(reviews.handle(event)); },
+  multiDiffText: multiDiff.events.multiDiffText,
+  openMultiDiffPair(event) { dispatch(multiDiff.events.openMultiDiffPair(event)); },
   timelineMenuCommand: menuCommand(timeline.menuArguments),
   fileDecorations: fileDecorations.observe,
   cancelProgress(event) {

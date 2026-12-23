@@ -1,5 +1,21 @@
 # Milestones
 
+## 0.467.0
+
+Shows the changes of several files in one tab, one below the other, when an extension opens them with `vscode.changes`, as VS Code does. Each file has a header with its icon, name and folder, the number of added and removed lines, and a sign for new, deleted and renamed files.
+
+Reads a file only when it comes into sight, so a list can have thousands of files. Unchanged lines are hidden, and the header of the file at the top stays in sight.
+
+**Alt+F5** and **Shift+Alt+F5** go through the changes of all files. **Collapse All Diffs** and **Expand All Diffs** close and open them all.
+
+Double-click a line, or click the name in a header, to open the file there. The arrow between the columns takes a change back.
+
+The list follows edits in other tabs and changes by other programs, saves its files with **Save**, and opens again after a restart.
+
+Adds the setting `multiDiffEditor.experimental.variant`, which shows the files as cards or as one list from edge to edge.
+
+Nothing in the window opens such a tab without an extension yet. Part 2 does that from Source Control, so both may fit into one release.
+
 ## 0.466.0
 
 The window finds Git repositories by itself: in its folders, one level below them, and beside open files. Submodules open too and stand below their repository.

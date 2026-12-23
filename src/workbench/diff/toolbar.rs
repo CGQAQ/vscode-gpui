@@ -5,12 +5,12 @@ use crate::theme::Marks as _;
 use gpui::{AnyElement, Stateful, WeakEntity};
 use gpui_kit::component::native_menu::NativeMenu;
 
-const PREVIOUS: char = '\u{eaa1}';
-const NEXT: char = '\u{ea9a}';
+pub(super) const PREVIOUS: char = '\u{eaa1}';
+pub(super) const NEXT: char = '\u{ea9a}';
 const SWAP: char = '\u{ebcb}';
-const WHITESPACE: char = '\u{eb7d}';
+pub(super) const WHITESPACE: char = '\u{eb7d}';
 const MAP: char = '\u{ec05}';
-const MORE: char = '\u{ea7c}';
+pub(super) const MORE: char = '\u{ea7c}';
 const UNFOLD: char = '\u{eb73}';
 const FOLD: char = '\u{eaf5}';
 const FOLD_UP: char = '\u{eaf4}';
@@ -20,7 +20,7 @@ const DISCARD: char = '\u{eae2}';
 
 type Owner = WeakEntity<Workbench>;
 
-fn button(
+pub(super) fn button(
     id: impl Into<gpui::ElementId>,
     title: impl Into<gpui::SharedString>,
     glyph: char,
@@ -45,7 +45,11 @@ fn button(
         )
 }
 
-fn link(id: (&'static str, usize), label: &'static str, colors: Palette) -> Stateful<Div> {
+pub(super) fn link(
+    id: (&'static str, usize),
+    label: &'static str,
+    colors: Palette,
+) -> Stateful<Div> {
     row()
         .id(id)
         .h(px(22.))

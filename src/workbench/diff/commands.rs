@@ -65,14 +65,14 @@ pub(crate) fn key_context(id: &str) -> Option<&'static str> {
     handles(id).then_some("Comparison")
 }
 
-fn file_uri(uri: &str) -> Option<PathBuf> {
+pub(super) fn file_uri(uri: &str) -> Option<PathBuf> {
     let url = url::Url::parse(uri).ok()?;
     (url.scheme() == "file" && url.query().is_none() && url.fragment().is_none())
         .then(|| url.to_file_path().ok())?
 }
 
 /// The file that a side stands for, also when its text is from elsewhere.
-fn place(uri: &str) -> Option<PathBuf> {
+pub(super) fn place(uri: &str) -> Option<PathBuf> {
     let (_, rest) = uri.split_once(':')?;
     let mut url = url::Url::parse(&format!("file:{rest}")).ok()?;
     url.set_query(None);
@@ -103,6 +103,7 @@ impl Workbench {
     pub(in crate::workbench) fn comparison(&self, version: u64) -> Option<&DiffEditor> {
         self.tabs.iter().find_map(|tab| match tab {
             Tab::Diff(diff, _) if diff.version == version => Some(&**diff),
+            Tab::Changes(page) => page.list.comparison(version),
             _ => None,
         })
     }
@@ -133,12 +134,24 @@ impl Workbench {
         self.version += 1;
         next.version = self.version;
         for tab in &mut self.tabs {
-            if let Tab::Diff(diff, _) = tab
-                && diff.version == version
-            {
-                **diff = next;
+            let shown = match tab {
+                Tab::Diff(diff, _) if diff.version == version => Some(&mut **diff),
+                Tab::Changes(page) => page.list.comparison_mut(version),
+                _ => None,
+            };
+            if let Some(shown) = shown {
+                *shown = next;
                 return;
             }
+        }
+    }
+
+    /// The comparison for commands in the tab in front. In a list of files
+    /// it is the one with the cursor.
+    fn front_comparison(&self) -> Option<&DiffEditor> {
+        match self.active_multi_diff() {
+            Some(page) => page.list.chosen(),
+            None => self.active_comparison(),
         }
     }
 
@@ -212,7 +225,7 @@ impl Workbench {
 
     /// The layouts and options of the comparison in front, for a menu.
     pub(in crate::workbench) fn comparison_menu(&self, menu: NativeMenu) -> NativeMenu {
-        let Some(diff) = self.active_comparison() else {
+        let Some(diff) = self.front_comparison() else {
             return menu;
         };
         let options = diff.state.options.get();
@@ -222,13 +235,16 @@ impl Workbench {
             !options.rules.ignore_trim_whitespace,
             Box::new(Cmd(WHITESPACE)),
         );
-        menu = menu.menu_with_check(
-            "Collapse Unchanged Regions",
-            options.hide.is_some(),
-            Box::new(Cmd(COLLAPSE)),
-        );
-        if diff.can_swap() {
-            menu = menu.menu("Swap Left and Right Side", Box::new(Cmd(SWAP)));
+        // A list of files always hides them.
+        if self.active_multi_diff().is_none() {
+            menu = menu.menu_with_check(
+                "Collapse Unchanged Regions",
+                options.hide.is_some(),
+                Box::new(Cmd(COLLAPSE)),
+            );
+            if diff.can_swap() {
+                menu = menu.menu("Swap Left and Right Side", Box::new(Cmd(SWAP)));
+            }
         }
         menu.menu("Toggle Word Wrap", Box::new(Cmd("wrap")))
     }
@@ -239,8 +255,10 @@ impl Workbench {
             None => true,
             Some((_, false)) => false,
             Some((SWAP, _)) => self.active_comparison().is_some_and(DiffEditor::can_swap),
-            Some((NEXT | PREVIOUS, _)) => self.visible_comparison().is_some(),
-            Some(_) => self.active_comparison().is_some(),
+            Some((NEXT | PREVIOUS, _)) => {
+                self.active_multi_diff().is_none() && self.visible_comparison().is_some()
+            }
+            Some(_) => self.front_comparison().is_some(),
         }
     }
 
@@ -252,8 +270,17 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if version.is_none() && self.active_multi_diff().is_some() {
+            match id {
+                NEXT => return self.multi_diff_command(many::commands::NEXT, None, w, cx),
+                PREVIOUS => return self.multi_diff_command(many::commands::PREVIOUS, None, w, cx),
+                SWAP => return,
+                _ => {}
+            }
+        }
         let diff = match (version, id) {
             (Some(version), _) => self.comparison(version),
+            _ if self.active_multi_diff().is_some() => self.front_comparison(),
             (_, SWITCH | COLLAPSE_ALL | SHOW_ALL | REVERT | OPEN_SIDE) => self.active_comparison(),
             _ => self.visible_comparison(),
         };

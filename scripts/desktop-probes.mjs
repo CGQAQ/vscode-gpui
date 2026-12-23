@@ -406,6 +406,8 @@ export const probes = [
     'Verified that cursors, folds, decorations and visible lines stay with their text when extensions, formatters and other programs change it.'],
   ['editor', 'COMPARISONS', 'smoke/comparisons.rs',
     'Verified comparisons with one or two columns, whitespace, hidden and moved lines, wrapping, taking changes back, swapped sides, algorithms, limits, commands, keys and mouse.'],
+  ['editor', 'MULTI_DIFF', 'smoke/multi_diff.rs',
+    'Verified the changes of several files in one tab: reading what is in sight, headers, keys, edits from elsewhere, saving, the settings, thousands of files, its return, and lists of extensions.'],
   ['editor', 'COPYING', 'smoke/copying.rs',
     'Verified copying and cutting lines, pasting for every cursor, columns from keys, mouse and extensions, indentation and formatting of pasted text.'],
   ['editor', 'LINES', 'smoke/lines.rs',

@@ -1,0 +1,877 @@
+//! How the list looks. The header of the file at the top stays in sight
+//! while its lines scroll.
+use super::*;
+use crate::{document, theme::Marks as _, workbench::Cmd};
+use gpui::{AnyElement, ClickEvent, Stateful, point, size};
+use gpui_kit::component::native_menu::NativeMenu;
+use std::collections::BTreeMap;
+
+const CHEVRON_RIGHT: char = '\u{eab6}';
+const CHEVRON_DOWN: char = '\u{eab4}';
+const COLLAPSE_ALL: char = '\u{eac5}';
+const EXPAND_ALL: char = '\u{eb95}';
+const OPEN: char = '\u{ea94}';
+
+const NOTICE: f32 = 24.;
+/// Room for a file that was not read yet.
+const GUESS: f32 = 500.;
+
+/// The two looks of `multiDiffEditor.experimental.variant`.
+#[derive(Clone, Copy)]
+pub(in crate::workbench) struct Look {
+    cards: bool,
+    /// The header with the space above it.
+    pub head: f32,
+    left: f32,
+    right: f32,
+    /// Space below the lines.
+    end: f32,
+}
+
+impl Look {
+    fn new(cards: bool) -> Self {
+        let (head, left, right, end) = match cards {
+            true => (40., 9., 14., 0.),
+            false => (32., 0., 0., 8.),
+        };
+        Self {
+            cards,
+            head,
+            left,
+            right,
+            end,
+        }
+    }
+
+    /// The space above the header of a card.
+    fn gap(self) -> f32 {
+        if self.cards { 4. } else { 0. }
+    }
+
+    /// Where the header is. It stays at the top while its file is in sight,
+    /// until the next one pushes it away.
+    pub fn header(self, y: f32, height: f32) -> f32 {
+        let last = y + height - self.end - self.head;
+        y.max(0.).min(last.max(y))
+    }
+
+    #[cfg(feature = "smoke")]
+    pub fn sides(self, width: f32) -> (f32, f32) {
+        (self.left, width - self.right)
+    }
+
+    /// The width of the border around the lines.
+    fn edge(self) -> f32 {
+        if self.cards { 1. } else { 0. }
+    }
+
+    fn height(self, file: &File) -> f32 {
+        if file.collapsed.get() {
+            return self.head;
+        }
+        self.head + file.body_height() + self.edge() + self.end
+    }
+}
+
+impl File {
+    fn body_height(&self) -> f32 {
+        match &self.body {
+            Body::Unknown => self.height.get().unwrap_or(GUESS),
+            Body::Binary => 100.,
+            Body::Failed(_) => 60.,
+            Body::Text(_) => self.height.get().unwrap_or(GUESS),
+        }
+    }
+}
+
+/// The lines of a file in this frame.
+struct Drawn {
+    lines: Lines,
+    /// Space for a notice above the lines.
+    before: f32,
+}
+
+impl Workbench {
+    pub(in crate::workbench) fn multi_diff_look(&self) -> Look {
+        Look::new(self.settings.get(VARIANT, "") != "noCards")
+    }
+
+    /// Lay out the lines of a file and give it its height.
+    fn draw_change(
+        &self,
+        page: &Page,
+        ix: usize,
+        look: Look,
+        cx: &mut Context<Self>,
+    ) -> Option<Drawn> {
+        let list = &page.list;
+        let file = &list.files[ix];
+        if file.collapsed.get() {
+            return None;
+        }
+        self.load_change(page, file, cx);
+        let diff = file.text()?;
+        let state = &diff.state;
+        let uri = file.entry.uri();
+        let (path, language) = self.comparison_language(uri);
+        let options = self.diff_options(uri);
+        let options = options.compact(&self.settings, path.as_deref(), language);
+        state.options.set(options);
+        let width = f32::from(list.track.view.get().size.width);
+        let width = width - look.left - look.right - 2. * look.edge();
+        state.width.set(px(width));
+        diff.compare_again(cx);
+        state.sync_regions();
+        let model = state.model();
+        if model.changes.is_empty() {
+            file.height.set(Some(NOTICE + 6.));
+            list.track.resize(ix, look.height(file));
+            return None;
+        }
+        let layout = state.layout();
+        if let Some((row, from)) = file.row.get() {
+            let row = row.min(model.rows(from).saturating_sub(1));
+            file.row
+                .set(Some((model.translate(row, from, layout), layout)));
+        }
+        let mut style = state.style(&model, self.zen_option("hideLineNumbers"), cx);
+        let active = list.active.get() == Some(file.id);
+        let row = file.row.get().filter(|_| active).map(|(row, _)| row);
+        style.current = row.filter(|&row| model.changes.iter().any(|h| h.start(layout) == row));
+        let notice = model.limited || model.too_large || model.simplified || model.timed_out;
+        let before = if notice { NOTICE } else { 0. };
+        let family = cx.theme().mono_font_family.clone();
+        if let Some(next) = state.next_rows(Vec::new(), &style, &family, cx) {
+            let next = Rc::new(next);
+            let last = state.rows.replace(next.clone());
+            let place = list.track.place();
+            let inside = place.down - f64::from(before);
+            if place.file == ix && inside > 0. && file.height.get().is_some() {
+                let first = (inside / f64::from(LINE)) as usize;
+                let rest = inside - first as f64 * f64::from(LINE);
+                let first = last.anchor(&next, first.min(last.len().saturating_sub(1)));
+                list.track.set_place(Top {
+                    file: ix,
+                    down: first as f64 * f64::from(LINE) + rest + f64::from(before),
+                });
+            }
+        }
+        let rows = state.rows.borrow().clone();
+        file.height.set(Some(before + rows.len() as f32 * LINE));
+        list.track.resize(ix, look.height(file));
+        if let Some((row, from)) = state.goal.take() {
+            list.goal.take();
+            let at = rows.target(&rows, row, from);
+            self.reveal_row(list, ix, before + at as f32 * LINE, LINE, look);
+        }
+        let revert = diff.reverts() && options.reverts(layout);
+        Some(Drawn {
+            lines: Lines {
+                state: state.clone(),
+                rows,
+                model,
+                style,
+                version: diff.version,
+                paint: None,
+                revert,
+                actionable: false,
+                owner: cx.weak_entity(),
+            },
+            before,
+        })
+    }
+
+    fn reveal_row(&self, list: &List, ix: usize, y: f32, height: f32, look: Look) {
+        let [from, height, head] = [look.head + y, height, look.head].map(f64::from);
+        list.track.reveal(ix, from, height, head);
+    }
+
+    /// Go where a command wants to be, if the file is read already.
+    fn reach_goal(&self, list: &List, ix: usize, goal: Goal, drawn: Option<&Drawn>, look: Look) {
+        let file = &list.files[ix];
+        let waits = matches!(file.body, Body::Unknown) && !file.collapsed.get();
+        if waits || goal == Goal::Header {
+            // Only files in sight are read.
+            list.track.set_place(Top { file: ix, down: 0. });
+            if !waits {
+                list.goal.set(None);
+            }
+            return;
+        }
+        list.goal.set(None);
+        let Some(Drawn { lines, before }) = drawn else {
+            return self.reveal_row(list, ix, 0., file.body_height(), look);
+        };
+        let (model, layout) = (&lines.model, lines.style.layout);
+        let change = match goal {
+            Goal::Last => model.changes.len() - 1,
+            Goal::Change(ix) => ix.min(model.changes.len() - 1),
+            _ => 0,
+        };
+        let (mut first, mut count) = {
+            let change = &model.changes[change];
+            let start = change.start(layout);
+            (start, change.end(layout) - start)
+        };
+        if let Goal::Line(line) = goal {
+            let line = line.min(model.new.len().saturating_sub(1));
+            let hidden = {
+                let mut regions = lines.state.regions.borrow_mut();
+                regions::reveal(&mut regions.list, [line; 2])
+            };
+            if hidden {
+                // The line has its row in the next frame.
+                lines
+                    .state
+                    .goal
+                    .set(model.modified_row(line, layout).map(|row| (row, layout)));
+            }
+            (first, count) = (model.modified_row(line, layout).unwrap_or(0), 1);
+        } else {
+            lines.state.current.set(change);
+        }
+        file.row.set(Some((first, layout)));
+        let from = lines.rows.display(first);
+        let to = lines.rows.display(first + count - 1) + 1;
+        let y = before + from as f32 * LINE;
+        self.reveal_row(list, ix, y, (to - from) as f32 * LINE, look);
+    }
+
+    pub(in crate::workbench) fn multi_diff_view(
+        &self,
+        page: &Page,
+        width: f32,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        self.watch_multi_diff(page, cx);
+        let colors = theme::palette(cx);
+        let list = &page.list;
+        let track = &list.track;
+        let look = self.multi_diff_look();
+        if track.view.get().size.width <= px(0.) {
+            // The next frame knows better.
+            let area = size(px(width.max(300.)), px(600.));
+            track
+                .view
+                .set(gpui::Bounds::new(point(px(0.), px(0.)), area));
+        }
+        track.set_heights(list.files.iter().map(|file| look.height(file)).collect());
+        let mut drawn = BTreeMap::new();
+        if let Some((id, goal)) = list.goal.get() {
+            match list.position(id) {
+                Some(ix) => {
+                    let lines = self.draw_change(page, ix, look, cx);
+                    self.reach_goal(list, ix, goal, lines.as_ref(), look);
+                    drawn.insert(ix, lines);
+                }
+                None => list.goal.set(None),
+            }
+        }
+        // A file can be shorter than it was thought to be, so that others
+        // come into sight.
+        loop {
+            track.settle();
+            let shown = track.shown();
+            let Some((ix, _)) = shown.iter().find(|(ix, _)| !drawn.contains_key(ix)) else {
+                break;
+            };
+            drawn.insert(*ix, self.draw_change(page, *ix, look, cx));
+        }
+        let again = drawn.values().flatten().any(Drawn::waits);
+        let back = theme::named_color(cx, "multiDiffEditor.background", colors.editor);
+        let files = track
+            .shown()
+            .into_iter()
+            .map(|(ix, y)| {
+                let lines = drawn.remove(&ix).flatten();
+                self.change_card(page, ix, y as f32, lines, look, cx)
+            })
+            .collect::<Vec<_>>();
+        let empty = files.is_empty();
+        let body = div()
+            .id(("many-files", page.id))
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .overflow_hidden()
+            .track_focus(&page.focus)
+            .on_key_down(cx.listener(Self::multi_diff_key))
+            .on_scroll(cx.listener({
+                let id = page.id;
+                move |app, event: &gpui::ScrollEvent, _, cx| {
+                    if let Some(page) = app.multi_diff(id) {
+                        page.list.wheel(event);
+                        cx.stop_propagation();
+                        cx.notify();
+                    }
+                }
+            }))
+            .children(files)
+            .when(empty, |body| {
+                body.child(
+                    div()
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_color(rgb(colors.dim))
+                        .child("No Changed Files"),
+                )
+            })
+            .vertical_scrollbar(&Bar(track.clone()))
+            .child(self.measure_multi_diff(page, again, cx));
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .bg(rgb(back.unwrap_or(colors.editor)))
+            .child(self.multi_diff_bar(page, cx))
+            .child(body)
+    }
+
+    /// Learn the size of the list, which decides what is in sight.
+    fn measure_multi_diff(
+        &self,
+        page: &Page,
+        again: bool,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let track = page.list.track.clone();
+        let owner = cx.weak_entity();
+        gpui::canvas(
+            move |bounds, w, _| {
+                if track.view.replace(bounds).size != bounds.size || again {
+                    w.on_next_frame(move |_, cx| {
+                        let _ = owner.update(cx, |_, cx| cx.notify());
+                    });
+                }
+            },
+            |_, _, _, _| (),
+        )
+        .absolute()
+        .size_full()
+    }
+
+    /// What is above the list: how much changed, and what all files follow.
+    fn multi_diff_bar(&self, page: &Page, cx: &mut Context<Self>) -> Div {
+        let colors = theme::palette(cx);
+        let count = page.list.files.len();
+        let collapsed = page.list.all_collapsed();
+        let tool = |id: &'static str, title: &'static str, glyph, cx: &mut Context<Self>| {
+            let page = page.id;
+            let run = cx.listener(move |app: &mut Self, _: &ClickEvent, w, cx| {
+                app.multi_diff_command(id, Some(page), w, cx);
+            });
+            toolbar::button((id, page as usize), title, glyph, 22., colors).on_click(run)
+        };
+        let (fold, title, glyph) = match collapsed {
+            true => (commands::EXPAND_ALL, "Expand All Diffs", EXPAND_ALL),
+            false => (commands::COLLAPSE_ALL, "Collapse All Diffs", COLLAPSE_ALL),
+        };
+        let options = page.list.chosen().map(|diff| {
+            let options = diff.state.options.get();
+            (diff.version, options, diff.narrow())
+        });
+        super::super::row()
+            .h(px(30.))
+            .flex_shrink_0()
+            .pl(px(12.))
+            .pr(px(6.))
+            .gap(px(6.))
+            .border_b_1()
+            .border_color(rgb(colors.border))
+            .text_size(px(12.))
+            .text_color(rgb(colors.dim))
+            .child(match count {
+                1 => "1 changed file".to_owned(),
+                _ => format!("{count} changed files"),
+            })
+            .child(div().flex_1())
+            .child(tool(
+                commands::PREVIOUS,
+                "Go to Previous Change",
+                toolbar::PREVIOUS,
+                cx,
+            ))
+            .child(tool(commands::NEXT, "Go to Next Change", toolbar::NEXT, cx))
+            .child(tool(fold, title, glyph, cx))
+            .when_some(options, |bar, (version, options, narrow)| {
+                let ignored = options.rules.ignore_trim_whitespace;
+                let id = super::super::commands::WHITESPACE;
+                bar.child(
+                    toolbar::button(
+                        (id, page.id as usize),
+                        "Show Leading/Trailing Whitespace Differences",
+                        toolbar::WHITESPACE,
+                        22.,
+                        colors,
+                    )
+                    .when(!ignored, |tool| {
+                        tool.bg(gpui::rgba(colors.accent << 8 | 0x40))
+                    })
+                    .on_click(cx.listener(move |app, _, w, cx| {
+                        app.comparison_command(id, Some(version), w, cx);
+                    })),
+                )
+                .child(
+                    toolbar::button(
+                        ("many-more", page.id as usize),
+                        "Diff View",
+                        toolbar::MORE,
+                        22.,
+                        colors,
+                    )
+                    .on_click(cx.listener(move |_, _, w, cx| {
+                        toolbar::menu(NativeMenu::new(), options, narrow).show(
+                            w.mouse_position(),
+                            w,
+                            cx,
+                        );
+                    })),
+                )
+            })
+    }
+
+    fn change_card(
+        &self,
+        page: &Page,
+        ix: usize,
+        y: f32,
+        drawn: Option<Drawn>,
+        look: Look,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let colors = theme::palette(cx);
+        let list = &page.list;
+        let file = &list.files[ix];
+        let room = f32::from(list.track.view.get().size.height);
+        let height = look.height(file);
+        let (top, end) = (y.max(0.), (y + height).min(room));
+        let collapsed = file.collapsed.get();
+        let active = list.active.get() == Some(file.id);
+        let line = theme::named_color(cx, "widget.border", colors.editor)
+            .or_else(|| theme::named_color(cx, "editorWidget.border", colors.editor));
+        let line = if active {
+            theme::named_color(cx, "focusBorder", colors.editor).unwrap_or(colors.accent)
+        } else {
+            line.unwrap_or(colors.border)
+        };
+        let head = look.header(y, height);
+        let stuck = head > y;
+        let card = look.cards.then(|| {
+            // A long file has a frame only a little beyond what is in sight.
+            let from = (y + look.gap()).max(-20.) - top;
+            let to = (y + height).min(room + 20.) - top;
+            div()
+                .absolute()
+                .left(px(look.left))
+                .right(px(look.right))
+                .top(px(from))
+                .h(px(to - from))
+                .rounded(px(6.))
+                .border_1()
+                .border_color(rgb(line))
+        });
+        let (id, page_id) = (file.id, page.id);
+        let press = cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
+            app.press_change(page_id, id, event, w, cx);
+        });
+        div()
+            .id(("many-file", id as usize))
+            .group("many-file")
+            .absolute()
+            .left_0()
+            .right_0()
+            .top(px(top))
+            .h(px((end - top).max(0.)))
+            .overflow_hidden()
+            .on_any_mouse_down(press)
+            .when(!collapsed, |s| {
+                let body = self.change_body(page, file, drawn, (y, top, end), look, cx);
+                s.child(body)
+            })
+            .children(card)
+            .child(
+                self.change_header(page, file, stuck, line, look, cx)
+                    .top(px(head - top)),
+            )
+            .into_any_element()
+    }
+
+    /// The part of a file below its header that is in sight.
+    fn change_body(
+        &self,
+        page: &Page,
+        file: &File,
+        drawn: Option<Drawn>,
+        (y, top, end): (f32, f32, f32),
+        look: Look,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let colors = theme::palette(cx);
+        let start = y + look.head;
+        let body = div()
+            .absolute()
+            .left(px(look.left + look.edge()))
+            .right(px(look.right + look.edge()))
+            .top(px(start - top))
+            .bg(rgb(colors.editor))
+            .text_color(rgb(colors.editor_text));
+        let note = |text: String| {
+            super::super::row()
+                .h(px(NOTICE + 6.))
+                .px(px(12.))
+                .gap(px(8.))
+                .text_size(px(12.))
+                .text_color(rgb(colors.dim))
+                .child(text)
+        };
+        let Some(Drawn { lines, before }) = drawn else {
+            let height = file.body_height();
+            let body = body.h(px(height)).overflow_hidden();
+            return match &file.body {
+                Body::Unknown => body.child(note("Loading...".into())),
+                Body::Failed(why) => body.child(note(why.clone())),
+                Body::Binary => body.child(self.binary_change(page, file, cx)),
+                Body::Text(diff) => {
+                    let model = diff.state.model();
+                    let version = diff.version;
+                    body.child(if model.whitespace {
+                        note("Only leading or trailing whitespace is different.".into()).child(
+                            toolbar::link(
+                                ("many-whitespace", file.id as usize),
+                                "Show Whitespace Differences",
+                                colors,
+                            )
+                            .on_click(cx.listener(
+                                move |app, _, w, cx| {
+                                    let id = super::super::commands::WHITESPACE;
+                                    app.comparison_command(id, Some(version), w, cx);
+                                },
+                            )),
+                        )
+                    } else {
+                        note(match file.entry.kind() {
+                            Kind::Renamed => "The file has a new name and the same text.".into(),
+                            _ => "The text is the same.".into(),
+                        })
+                    })
+                }
+            };
+        };
+        let first_y = start + before;
+        let count = lines.rows.len();
+        let row = |y: f32| ((y - first_y) / LINE).max(0.);
+        let from = (row(top) as usize).min(count);
+        let to = (row(end).ceil() as usize).min(count).max(from);
+        let family = cx.theme().mono_font_family.clone();
+        let style = lines.style;
+        let width = style.text_width(lines.state.width.get());
+        let mut wrapper = (style.wrap).then(|| Wrapper::new(family.clone(), width, cx));
+        let shown = (from..to)
+            .map(|index| lines.element(index, wrapper.as_mut()))
+            .collect::<Vec<_>>();
+        let notice = file.text().filter(|_| before > 0.).and_then(|diff| {
+            let model = &lines.model;
+            diff.notice(model, colors, file.id as usize, cx)
+        });
+        body.h(px(before + count as f32 * LINE))
+            .when_some(notice, |body, notice| {
+                body.child(notice.h(px(NOTICE)).overflow_hidden())
+            })
+            .child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .w_full()
+                    .top(px(before + from as f32 * LINE))
+                    .font_family(family)
+                    .text_size(px(line::TEXT))
+                    .line_height(px(LINE))
+                    .children(shown),
+            )
+    }
+
+    fn binary_change(&self, page: &Page, file: &File, cx: &mut Context<Self>) -> Div {
+        let colors = theme::palette(cx);
+        let entry = file.entry.clone();
+        let both = entry.original.is_some() && entry.modified.is_some();
+        let (page, id) = (page.id, file.id);
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .items_center()
+            .justify_center()
+            .gap(px(8.))
+            .text_color(rgb(colors.dim))
+            .child("Binary file changed")
+            .when(both, |s| {
+                s.child(
+                    super::super::row()
+                        .id(("many-pair", id as usize))
+                        .h(px(24.))
+                        .px(px(12.))
+                        .rounded(px(4.))
+                        .cursor_pointer()
+                        .filled(colors)
+                        .hover(move |s| s.bg(rgb(colors.button_hover)))
+                        .child("Open Diff")
+                        .on_click(cx.listener(move |app, _, w, cx| {
+                            app.open_change_diff(page, id, w, cx);
+                        })),
+                )
+            })
+    }
+
+    fn change_header(
+        &self,
+        page: &Page,
+        file: &File,
+        stuck: bool,
+        line: u32,
+        look: Look,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let colors = theme::palette(cx);
+        let entry = &file.entry;
+        let kind = entry.kind();
+        let collapsed = file.collapsed.get();
+        let active = page.list.active.get() == Some(file.id);
+        let color =
+            |name: &str, on: u32, other: u32| theme::named_color(cx, name, on).unwrap_or(other);
+        let (back, hover) = if look.cards {
+            let back = color(
+                "sideBarSectionHeader.background",
+                colors.editor,
+                colors.chrome,
+            );
+            let focus = color("list.focusBackground", back, back);
+            let hover = color("toolbar.hoverBackground", back, colors.hover);
+            (if active { focus } else { back }, hover)
+        } else {
+            let back = color("multiDiffEditor.background", colors.editor, colors.editor);
+            let chosen = color("list.inactiveSelectionBackground", back, colors.selected);
+            let hover = color("list.hoverBackground", back, colors.hover);
+            (if active { chosen } else { back }, hover)
+        };
+        let (letter, tint) = match kind {
+            Kind::Added => (
+                "A",
+                Some(("gitDecoration.addedResourceForeground", colors.added)),
+            ),
+            Kind::Deleted => (
+                "D",
+                Some(("gitDecoration.deletedResourceForeground", 0xef7777)),
+            ),
+            Kind::Renamed => (
+                "R",
+                Some(("gitDecoration.modifiedResourceForeground", colors.modified)),
+            ),
+            Kind::Modified => ("", None),
+        };
+        let tint = tint.map(|(name, other)| color(name, colors.editor, other));
+        let (path, folder) = self.change_label(entry.uri());
+        let icon = document::language(&path);
+        let icon = self.file_icons.file(&path, icon, cx);
+        let old = (kind == Kind::Renamed)
+            .then(|| self.change_label(entry.original.as_deref().unwrap_or("")));
+        let label = |path: &Path, folder: &str, gone: bool| {
+            super::super::row()
+                .min_w_0()
+                .gap(px(6.))
+                .overflow_hidden()
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .when(gone, |s| s.line_through())
+                        .child(document::name(path)),
+                )
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(12.))
+                        .text_color(rgb(colors.dim))
+                        .child(folder.to_owned()),
+                )
+        };
+        let counts = file.text().map(|diff| diff.state.model());
+        let counts = counts.filter(|model| !model.changes.is_empty());
+        let removed = if cx.theme().is_dark() {
+            0xf48771
+        } else {
+            0xb42318
+        };
+        let (page_id, id) = (page.id, file.id);
+        let height = look.head - if stuck { 0. } else { look.gap() };
+        let glyph = if collapsed {
+            CHEVRON_RIGHT
+        } else {
+            CHEVRON_DOWN
+        };
+        let fold = if collapsed { "Expand" } else { "Collapse" };
+        super::super::row()
+            .id(("many-header", id as usize))
+            .absolute()
+            .left(px(look.left))
+            .right(px(look.right))
+            .h(px(height))
+            .when(!stuck, |s| s.mt(px(look.gap())))
+            .pl(px(6.))
+            .pr(px(8.))
+            .gap(px(6.))
+            .cursor_pointer()
+            .bg(rgb(back))
+            .text_color(rgb(colors.text))
+            .when(!active, |s| {
+                s.hover(move |s| match colors.outline {
+                    0 => s.bg(rgb(hover)),
+                    _ => s.hovered(colors),
+                })
+            })
+            .when(look.cards, |s| {
+                s.border_1()
+                    .border_color(rgb(line))
+                    .when(!collapsed, |s| s.border_b_0())
+                    .when(!stuck, |s| {
+                        if collapsed {
+                            s.rounded(px(6.))
+                        } else {
+                            s.rounded_t(px(6.))
+                        }
+                    })
+            })
+            .when(!look.cards, |s| {
+                s.border_b_1().border_color(rgb(colors.border))
+            })
+            .when(stuck, |s| s.border_b_1())
+            .map(|s| match colors.outline {
+                0 => s.when(stuck, |s| s.shadow_md()),
+                _ => s.when(active && !look.cards, |s| s.outlined(colors)),
+            })
+            .on_click(cx.listener(move |app, _, _, cx| app.fold_change(page_id, id, cx)))
+            .child(
+                toolbar::button(("many-fold", id as usize), fold, glyph, 22., colors).on_click(
+                    cx.listener(move |app, _, _, cx| {
+                        cx.stop_propagation();
+                        app.fold_change(page_id, id, cx);
+                    }),
+                ),
+            )
+            .child(icon)
+            .child(
+                label(&path, &folder, kind == Kind::Deleted)
+                    .id(("many-name", id as usize))
+                    .when(entry.opens().is_some(), |s| {
+                        s.hover(|s| s.underline())
+                            .tooltip(|w, cx| Tooltip::new("Open File").build(w, cx))
+                            .on_click(cx.listener(move |app, _, w, cx| {
+                                cx.stop_propagation();
+                                app.open_listed_file(page_id, id, w, cx);
+                            }))
+                    }),
+            )
+            .children(old.map(|(path, folder)| label(&path, &folder, true)))
+            .when_some(tint, |s, tint| {
+                s.child(
+                    div()
+                        .flex_shrink_0()
+                        .w(px(16.))
+                        .text_center()
+                        .text_size(px(12.))
+                        .text_color(rgb(tint))
+                        .child(letter),
+                )
+            })
+            .when_some(counts, |s, model| {
+                let count = |sign: char, count: usize, color: u32| {
+                    div()
+                        .flex_shrink_0()
+                        .text_size(px(12.))
+                        .text_color(rgb(color))
+                        .child(format!("{sign}{count}"))
+                };
+                s.child(count('+', model.added, colors.added)).child(count(
+                    '−',
+                    model.removed,
+                    removed,
+                ))
+            })
+            .child(div().flex_1())
+            .when(entry.opens().is_some(), |s| {
+                s.child(
+                    toolbar::button(("many-open", id as usize), "Open File", OPEN, 22., colors)
+                        .when(!active, |s| {
+                            s.invisible().group_hover("many-file", |s| s.visible())
+                        })
+                        .on_click(cx.listener(move |app, _, w, cx| {
+                            cx.stop_propagation();
+                            app.open_listed_file(page_id, id, w, cx);
+                        })),
+                )
+            })
+    }
+
+    /// The path of a side for its icon, and its folder in the workspace.
+    fn change_label(&self, uri: &str) -> (PathBuf, String) {
+        let Some(path) = super::super::commands::place(uri) else {
+            let path = PathBuf::from(path_of(uri));
+            let folder = path.parent().map(|folder| folder.to_string_lossy());
+            let folder = folder.unwrap_or_default().into_owned();
+            return (path, folder);
+        };
+        let root = self.workspace.project.folder(&path);
+        let inside = root.and_then(|root| path.strip_prefix(&root.path).ok());
+        let folder = inside.unwrap_or(&path).parent();
+        let folder = folder.map(|folder| folder.to_string_lossy().into_owned());
+        (path.clone(), folder.unwrap_or_default())
+    }
+}
+
+impl Drawn {
+    /// Whether something in it needs another frame.
+    fn waits(&self) -> bool {
+        self.lines.state.goal.get().is_some()
+    }
+}
+
+impl List {
+    fn wheel(&self, event: &gpui::ScrollEvent) {
+        let delta = event.delta.pixel_delta(px(LINE));
+        if delta.x.abs() <= delta.y.abs() {
+            return self.track.scroll(f64::from(-f32::from(delta.y)));
+        }
+        let file = self.track.at(event.position.y);
+        let Some(diff) = file.and_then(|ix| self.files[ix].text()) else {
+            return;
+        };
+        // The next frame keeps it between the ends of the longest line.
+        let x = diff.state.horizontal.get() - delta.x;
+        diff.state.horizontal.set(x.max(px(0.)));
+    }
+
+    /// The comparison for commands that need one.
+    pub fn chosen(&self) -> Option<&DiffEditor> {
+        let active = self.active().and_then(File::text);
+        active.or_else(|| {
+            let shown = self.track.shown();
+            let mut files = shown.iter().filter_map(|(ix, _)| self.files.get(*ix));
+            files.find_map(File::text)
+        })
+    }
+}
+
+impl Page {
+    /// The commands of the tab in the menu of its group.
+    pub fn menu(&self, menu: NativeMenu) -> NativeMenu {
+        let item = |menu: NativeMenu, title: &'static str, id| menu.menu(title, Box::new(Cmd(id)));
+        let menu = item(menu, "Go to Previous Change", commands::PREVIOUS);
+        let menu = item(menu, "Go to Next Change", commands::NEXT);
+        match self.list.all_collapsed() {
+            true => item(menu, "Expand All Diffs", commands::EXPAND_ALL),
+            false => item(menu, "Collapse All Diffs", commands::COLLAPSE_ALL),
+        }
+    }
+}

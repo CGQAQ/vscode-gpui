@@ -1,0 +1,112 @@
+//! The rows of a comparison as elements, with the buttons in them.
+use super::{rows::Item, *};
+use gpui::{AnyElement, App, WeakEntity};
+
+pub(super) struct Lines {
+    pub state: Rc<State>,
+    pub rows: Rc<Rows>,
+    pub model: Arc<Model>,
+    pub style: Style,
+    pub version: u64,
+    pub paint: Option<Paint>,
+    /// Whether changes have a button that takes them back.
+    pub revert: bool,
+    /// Whether changes can be chosen for Git.
+    pub actionable: bool,
+    pub owner: WeakEntity<Workbench>,
+}
+
+impl State {
+    pub(super) fn style(&self, model: &Model, hide_line_numbers: bool, cx: &App) -> Style {
+        let options = self.options.get();
+        let layout = self.layout();
+        let gutter = if hide_line_numbers {
+            px(0.)
+        } else {
+            model.gutter()
+        };
+        let mut style = Style {
+            colors: theme::palette(cx),
+            layout,
+            x: self.horizontal.get(),
+            current: model
+                .changes
+                .get(self.current.get())
+                .map(|h| h.start(layout)),
+            removed: if cx.theme().is_dark() {
+                0xf48771
+            } else {
+                0xb42318
+            },
+            gutter,
+            old_gutter: if options.hide_original_numbers {
+                px(0.)
+            } else {
+                gutter
+            },
+            indicators: options.indicators,
+            empty_marks: options.empty_marks,
+            wrap: options.wrap,
+        };
+        // Changing the gutter can expose more text without resizing the list.
+        style.x = style.x.min(style.max_x(self));
+        self.horizontal.set(style.x);
+        style
+    }
+}
+
+impl Lines {
+    pub fn element(&self, index: usize, wrapper: Option<&mut Wrapper>) -> AnyElement {
+        let Self {
+            state,
+            model,
+            style,
+            owner,
+            ..
+        } = self;
+        let (style, layout) = (*style, style.layout);
+        let (i, part) = match self.rows.item(index) {
+            Item::Line { row, part } => (row, part),
+            Item::Inset => return div().h(px(LINE)).w_full().into_any_element(),
+            Item::Hidden(region) => return toolbar::hidden(state, region, index, style, owner),
+            Item::Moved(block, side) => {
+                return toolbar::moved(state, (block, side), style, owner);
+            }
+        };
+        let mut line = style.line(model, i, part, wrapper, self.paint.as_ref());
+        let change = model.change_at(i, layout);
+        if let Some(change) = change
+            && self.revert
+            && part == 0
+            && model.changes[change].start(layout) == i
+        {
+            let button = toolbar::revert_button(state, self.version, change, style, owner);
+            line = line.child(button);
+        }
+        if change.is_none() && part == 0 {
+            line = line.children(toolbar::fold_button(state, model, i, style, owner));
+        }
+        if !self.actionable || change.is_none() {
+            return line.into_any_element();
+        }
+        let (target, owner) = (state.clone(), owner.clone());
+        line.id(("git-diff-line", index))
+            .cursor_pointer()
+            .when(state.selected.get() == Some(i), |line| {
+                line.child(
+                    div()
+                        .absolute()
+                        .size_full()
+                        .border_1()
+                        .border_color(rgb(style.colors.accent)),
+                )
+            })
+            .on_click(move |_, _, cx| {
+                if layout == target.layout() {
+                    target.select(i);
+                    let _ = owner.update(cx, |_, cx| cx.notify());
+                }
+            })
+            .into_any_element()
+    }
+}

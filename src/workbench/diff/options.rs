@@ -50,6 +50,20 @@ pub(in crate::workbench) struct Options {
     pub rules: Rules,
 }
 
+impl Hide {
+    fn new(settings: &Settings, path: Option<&Path>, language: &str) -> Self {
+        let count = |key, usual| {
+            let value = settings.at(path, key, language).as_f64();
+            value.unwrap_or(usual).max(0.) as usize
+        };
+        Self {
+            context: count(CONTEXT, 3.),
+            minimum: count(MINIMUM, 3.),
+            reveal: count(REVEAL, 20.),
+        }
+    }
+}
+
 impl Options {
     /// Comparisons inside other views do not follow the settings.
     pub const FIXED: Self = Self {
@@ -88,11 +102,7 @@ impl Options {
                 _ => wrap,
             },
             empty_marks: on(EMPTY, true),
-            hide: on(HIDE_UNCHANGED, false).then(|| Hide {
-                context: count(CONTEXT, 3.),
-                minimum: count(MINIMUM, 3.),
-                reveal,
-            }),
+            hide: on(HIDE_UNCHANGED, false).then(|| Hide::new(settings, path, language)),
             reveal,
             rules: Rules {
                 // "smart" is an older name.
@@ -102,6 +112,17 @@ impl Options {
                 size: (number(SIZE, 50.) * 1024. * 1024.) as u64,
                 moves: on(MOVES, false),
             },
+        }
+    }
+
+    /// For one of many comparisons in a tab. Only the lines around changes are
+    /// shown, and one column has one kind of line numbers.
+    pub(super) fn compact(self, settings: &Settings, path: Option<&Path>, language: &str) -> Self {
+        let numbers = settings.at(path, HIDE_ORIGINAL, language).as_bool();
+        Self {
+            hide: Some(Hide::new(settings, path, language)),
+            hide_original_numbers: numbers.unwrap_or(true),
+            ..self
         }
     }
 

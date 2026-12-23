@@ -75,6 +75,10 @@ impl Workbench {
             window.focus(&focus, cx);
             return;
         }
+        if let Some(page) = self.active_multi_diff() {
+            window.focus(&page.focus, cx);
+            return;
+        }
         let shown = match self.tabs.get(self.active) {
             Some(Tab::Image(page)) => Some(page.focus(cx)),
             _ => self.active_viewer(cx).map(|viewer| viewer.focus_handle(cx)),
@@ -1106,6 +1110,12 @@ impl Workbench {
                 self.prompt_search_file(self.active, window, cx);
             } else {
                 self.request_save(self.active, saving::Reason::Manual, window, cx);
+            }
+            return;
+        }
+        if self.active_multi_diff().is_some() {
+            if !save_as {
+                self.save_multi_diff(window, cx);
             }
             return;
         }

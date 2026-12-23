@@ -19,6 +19,8 @@ export const nativeCommands = new Set([
   'workbench.action.compareEditor.focusPrimarySide', 'workbench.action.compareEditor.focusSecondarySide',
   'workbench.action.compareEditor.focusOtherSide', 'workbench.action.compareEditor.openSide',
   'workbench.action.compareEditor.swapSides',
+  'multiDiffEditor.goToFile', 'multiDiffEditor.goToNextChange', 'multiDiffEditor.goToPreviousChange',
+  'multiDiffEditor.collapseAll', 'multiDiffEditor.expandAll',
   'mergeEditor.acceptMerge', 'mergeEditor.acceptAllCombination', 'mergeEditor.resetResultToBaseAndAutoMerge',
   'mergeEditor.toggleBetweenInputs', 'mergeEditor.compareInput1WithBase', 'mergeEditor.compareInput2WithBase',
   'merge.acceptAllInput1', 'merge.acceptAllInput2', 'merge.toggleActiveConflictInput1', 'merge.toggleActiveConflictInput2',

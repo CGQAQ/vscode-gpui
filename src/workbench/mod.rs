@@ -121,6 +121,7 @@ pub use completions::keys::trigger_keys;
 pub(crate) use crumbs::PICK as PICK_CRUMBS;
 pub(crate) use details::find::keys as details_find_keys;
 pub(crate) use diff::commands::key_context as diff_key_context;
+pub(crate) use diff::many::commands::key_context as multi_diff_key_context;
 pub use notebook::bind as bind_notebook_keys;
 pub use readonly::Reason as ReadonlyReason;
 pub use saving::tidy::Step as TidyStep;
@@ -1292,6 +1293,31 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (
         diff::commands::SWAP,
         "Compare: Swap Left and Right Editor Side",
+        "",
+    ),
+    (
+        diff::many::commands::NEXT,
+        "Multi Diff Editor: Go to Next Change",
+        "alt-f5",
+    ),
+    (
+        diff::many::commands::PREVIOUS,
+        "Multi Diff Editor: Go to Previous Change",
+        "alt-shift-f5",
+    ),
+    (
+        diff::many::commands::COLLAPSE_ALL,
+        "Multi Diff Editor: Collapse All Diffs",
+        "",
+    ),
+    (
+        diff::many::commands::EXPAND_ALL,
+        "Multi Diff Editor: Expand All Diffs",
+        "",
+    ),
+    (
+        diff::many::commands::OPEN,
+        "Multi Diff Editor: Open File",
         "",
     ),
     (quick_diff::NEXT, "Show Next Change", "alt-f3"),
@@ -5372,6 +5398,8 @@ enum Tab {
     Linked(Box<linked::View>),
     Virtual(Box<virtual_editor::ProviderTab>),
     Diff(Box<diff::DiffEditor>, u64),
+    /// The changes of several files.
+    Changes(Box<diff::many::Page>),
     Extension(Box<details::ExtensionPage>),
     Settings(Box<settings::Page>),
     Shortcuts(Box<menus::shortcuts::Page>),
@@ -5402,6 +5430,7 @@ impl Tab {
             Self::Doc(doc) => Some(doc),
             Self::Custom(editor) => editor.document.as_deref(),
             Self::Diff(..)
+            | Self::Changes(_)
             | Self::Linked(_)
             | Self::Virtual(_)
             | Self::Terminal(_)
@@ -5425,6 +5454,7 @@ impl Tab {
             Self::Doc(doc) => &doc.title,
             Self::Linked(view) => &view.title,
             Self::Diff(editor, _) => &editor.title,
+            Self::Changes(page) => page.title(),
             Self::Virtual(doc) => &doc.title,
             Self::Extension(page) => &page.title,
             Self::Settings(_) => "Settings",
@@ -6237,6 +6267,9 @@ impl Workbench {
                 self.readonly_command(cmd.0, cx)
             }
             id if diff::commands::handles(id) => self.comparison_command(id, None, window, cx),
+            id if diff::many::commands::handles(id) => {
+                self.multi_diff_command(id, None, window, cx)
+            }
             "compareSaved" => self.compare_saved(window, cx),
             review::CLIPBOARD => self.compare_clipboard(window, cx),
             "editor.action.openLink" => self.open_document_link(window, cx),
@@ -6250,7 +6283,7 @@ impl Workbench {
                         source_control::merge::NEXT
                     };
                     self.merge_command(id, window, cx);
-                } else if self.diff_uri().is_some() {
+                } else if self.diff_uri().is_some() || self.active_multi_diff().is_some() {
                     let id = if previous {
                         diff::commands::PREVIOUS
                     } else {

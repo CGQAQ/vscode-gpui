@@ -39,7 +39,7 @@ impl Workbench {
                     .any(|group| {
                         matches!(
                             self.groups.selected(group).and_then(|ix| self.tabs.get(ix)),
-                            Some(Tab::Diff(..) | Tab::Images(_))
+                            Some(Tab::Diff(..) | Tab::Images(_) | Tab::Changes(_))
                         )
                     }))
         {

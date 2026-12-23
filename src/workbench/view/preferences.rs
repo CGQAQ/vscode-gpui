@@ -213,6 +213,12 @@ const SETTINGS: &[Setting] = &[
         values: &[],
     },
     Setting {
+        key: "multiDiffEditor.experimental.variant",
+        title: "Multi Diff Editor · Experimental: Variant",
+        help: "How the files look in a tab with the changes of several files: as cards with space around them, or as one list from edge to edge.",
+        values: &["cards", "noCards"],
+    },
+    Setting {
         key: "imageCarousel.explorerContextMenu.enabled",
         title: "Images Preview · Explorer Context Menu",
         help: "Show “Open in Images Preview” in the menus of images and folders in Explorer.",

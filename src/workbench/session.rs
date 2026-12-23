@@ -42,6 +42,9 @@ struct Entry {
     /// Or as sound or a video.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     media: Option<media::Kind>,
+    /// The changes of several files. Their texts are read again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    changes: Option<diff::many::Saved>,
     path: Option<PathBuf>,
     // The first saved view of a model carries the draft. Later views point
     // to its (pane, slot), including for untitled editors without a path.
@@ -571,6 +574,16 @@ impl Workbench {
         serde_json::to_value(self.snapshot_session(false)).unwrap()
     }
 
+    /// Close all editors and open them again like after a restart.
+    #[cfg(feature = "smoke")]
+    pub(super) fn restart_editors(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let saved: Snapshot = serde_json::from_value(self.saved_session()).unwrap();
+        for ix in (0..self.tabs.len()).rev() {
+            self.remove(ix, w, cx);
+        }
+        self.restore_editors(saved.editors(), vec![], w, cx);
+    }
+
     fn snapshot_session(&self, discard: bool) -> Snapshot {
         let mut slots = vec![None; self.tabs.len()];
         let mut models = vec![None; self.tabs.len()];
@@ -618,6 +631,16 @@ impl Workbench {
                                 ..Default::default()
                             });
                         }
+                        if let Tab::Changes(page) = tab {
+                            slots[ix] = Some(next);
+                            next += 1;
+                            return Some(Entry {
+                                changes: Some(page.saved()),
+                                selected: self.groups.selected(group) == Some(ix),
+                                pinned: slot < self.groups.pinned_count(group),
+                                ..Default::default()
+                            });
+                        }
                         let model = self.model_index(ix).unwrap_or(ix);
                         let doc = self.tabs.get(model)?.doc()?;
                         if discard && doc.path.is_none() {
@@ -639,6 +662,7 @@ impl Workbench {
                             image: None,
                             notebook: false,
                             media: None,
+                            changes: None,
                             path: doc.path.clone(),
                             linked,
                             detached,
@@ -917,6 +941,9 @@ impl Workbench {
                 let (ix, model) = if let Some(here) = here {
                     let ix = known.remove(here);
                     models.insert((group, slot), ix);
+                    (ix, ix)
+                } else if let Some(changes) = entry.changes {
+                    let ix = self.restore_multi_diff(changes, cx);
                     (ix, ix)
                 } else if entry.search {
                     let Some(path) = entry.path.as_deref() else {
@@ -1795,6 +1822,7 @@ mod tests {
             preview: false,
             image: None,
             media: None,
+            changes: None,
         }
     }
 

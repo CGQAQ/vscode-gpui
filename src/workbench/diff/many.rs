@@ -1,0 +1,510 @@
+//! One tab with the changes of several files, below each other. A file is
+//! read and compared when it comes into sight.
+pub(in crate::workbench) mod commands;
+mod load;
+#[cfg(feature = "smoke")]
+pub(in crate::workbench) mod probe;
+mod track;
+mod view;
+
+use super::*;
+use crate::{document, host, workbench::Tab};
+use gpui::{FocusHandle, Window};
+use serde::{Deserialize, Serialize};
+use std::{
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
+};
+use track::{Bar, Place as Top, Track};
+
+pub(in crate::workbench) const VARIANT: &str = "multiDiffEditor.experimental.variant";
+
+/// Numbers for tabs, files and reads. They are never used again.
+fn number() -> u64 {
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    LAST.fetch_add(1, Ordering::Relaxed) + 1
+}
+
+/// What is compared. A side that is not there was added or deleted.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub(in crate::workbench) struct Entry {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modified: Option<String>,
+    /// What Open File opens, if it is not the modified side.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open: Option<String>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Kind {
+    Added,
+    Deleted,
+    Renamed,
+    Modified,
+}
+
+impl Entry {
+    /// The address that names the file.
+    pub fn uri(&self) -> &str {
+        let side = self.modified.as_ref().or(self.original.as_ref());
+        side.map_or("", String::as_str)
+    }
+
+    fn kind(&self) -> Kind {
+        match (&self.original, &self.modified) {
+            (None, _) => Kind::Added,
+            (_, None) => Kind::Deleted,
+            (Some(old), Some(new)) if path_of(old) != path_of(new) => Kind::Renamed,
+            _ => Kind::Modified,
+        }
+    }
+
+    fn opens(&self) -> Option<PathBuf> {
+        let uri = self.open.as_ref().or(self.modified.as_ref())?;
+        super::commands::file_uri(uri)
+    }
+}
+
+/// The path in an address, whatever its scheme is.
+fn path_of(uri: &str) -> &str {
+    let rest = uri.split_once(':').map_or(uri, |(_, rest)| rest);
+    let rest = rest.split(['?', '#']).next().unwrap_or(rest);
+    match rest.strip_prefix("//") {
+        Some(rest) => &rest[rest.find('/').unwrap_or(rest.len())..],
+        None => rest,
+    }
+}
+
+enum Body {
+    Unknown,
+    Text(Box<DiffEditor>),
+    /// Pictures and other data.
+    Binary,
+    Failed(String),
+}
+
+/// The state of a file when it was read.
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+struct Seen {
+    /// The versions of open documents.
+    docs: [Option<u64>; 2],
+    /// How often the user or a poll asked to read again.
+    asked: u64,
+}
+
+pub(in crate::workbench) struct File {
+    pub id: u64,
+    pub entry: Entry,
+    body: Body,
+    collapsed: Cell<bool>,
+    /// The number of the read that is not done yet.
+    loading: Cell<Option<u64>>,
+    seen: Cell<Seen>,
+    asked: Cell<u64>,
+    /// The files on the disk when they were read.
+    stamps: [Option<document::Stamp>; 2],
+    /// The row of the comparison where the cursor would be.
+    row: Cell<Option<(usize, Layout)>>,
+    /// The height below the header, as it was measured last.
+    height: Cell<Option<f32>>,
+}
+
+impl File {
+    fn new(entry: Entry) -> Self {
+        Self {
+            id: number(),
+            entry,
+            body: Body::Unknown,
+            collapsed: Cell::new(false),
+            loading: Cell::new(None),
+            seen: Cell::default(),
+            asked: Cell::new(0),
+            stamps: [None; 2],
+            row: Cell::new(None),
+            height: Cell::new(None),
+        }
+    }
+
+    pub fn text(&self) -> Option<&DiffEditor> {
+        match &self.body {
+            Body::Text(diff) => Some(diff),
+            _ => None,
+        }
+    }
+
+    fn text_mut(&mut self) -> Option<&mut DiffEditor> {
+        match &mut self.body {
+            Body::Text(diff) => Some(diff),
+            _ => None,
+        }
+    }
+}
+
+/// Where to go in a file as soon as it is read.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Goal {
+    First,
+    Last,
+    Change(usize),
+    /// A line of the modified text.
+    Line(usize),
+    /// Only its header.
+    Header,
+}
+
+pub(in crate::workbench) struct List {
+    pub files: Vec<File>,
+    track: Rc<Track>,
+    active: Cell<Option<u64>>,
+    goal: Cell<Option<(u64, Goal)>>,
+}
+
+pub(in crate::workbench) struct Page {
+    pub id: u64,
+    /// The name without the number of files.
+    pub label: String,
+    title: String,
+    /// Which changes these are. A list with the same address uses its tab.
+    pub address: String,
+    pub list: List,
+    pub focus: FocusHandle,
+    /// Whether something looks for changes of the files in sight.
+    watching: Cell<bool>,
+}
+
+/// How a list comes back after a restart.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub(in crate::workbench) struct Saved {
+    label: String,
+    address: String,
+    files: Vec<Entry>,
+}
+
+/// What to show in a tab.
+pub(in crate::workbench) struct Opening {
+    pub label: String,
+    pub address: Option<String>,
+    pub files: Vec<Entry>,
+    /// A file and a line in it to begin with.
+    pub reveal: Option<(usize, Option<usize>)>,
+}
+
+impl Saved {
+    pub fn same_list(&self, other: &Self) -> bool {
+        self.address == other.address
+    }
+}
+
+fn title(label: &str, count: usize) -> String {
+    let label = if label.is_empty() {
+        "Multi Diff Editor"
+    } else {
+        label
+    };
+    match count {
+        1 => format!("{label} (1 file)"),
+        _ => format!("{label} ({count} files)"),
+    }
+}
+
+impl List {
+    fn new(files: Vec<Entry>) -> Self {
+        Self {
+            files: files.into_iter().map(File::new).collect(),
+            track: Rc::default(),
+            active: Cell::new(None),
+            goal: Cell::new(None),
+        }
+    }
+
+    fn position(&self, id: u64) -> Option<usize> {
+        self.files.iter().position(|file| file.id == id)
+    }
+
+    /// The file that commands work with.
+    pub fn active(&self) -> Option<&File> {
+        let ix = self.position(self.active.get()?)?;
+        self.files.get(ix)
+    }
+
+    pub fn all_collapsed(&self) -> bool {
+        !self.files.is_empty() && self.files.iter().all(|file| file.collapsed.get())
+    }
+
+    /// Show other files. Those that were there keep everything.
+    pub fn set_files(&mut self, entries: Vec<Entry>) {
+        if self.files.iter().map(|file| &file.entry).eq(&entries) {
+            return;
+        }
+        // Stay at the file in front, or at the one after it.
+        let top = self.track.place();
+        let ids = |files: &[File]| files.iter().map(|file| file.id).collect::<Vec<_>>();
+        let before = ids(&self.files);
+        let mut last = std::mem::take(&mut self.files);
+        let mut known = std::collections::HashMap::new();
+        for (ix, file) in last.iter().enumerate() {
+            known.entry(file.entry.clone()).or_insert(ix);
+        }
+        let mut last = last.drain(..).map(Some).collect::<Vec<_>>();
+        self.files = (entries.into_iter())
+            .map(|entry| {
+                let old = known.remove(&entry).and_then(|ix| last[ix].take());
+                old.unwrap_or_else(|| File::new(entry))
+            })
+            .collect();
+        let now = ids(&self.files);
+        let kept = before.iter().skip(top.file).enumerate();
+        let mut kept = kept.filter_map(|(ix, id)| Some((ix, now.iter().position(|n| n == id)?)));
+        let next = kept
+            .next()
+            .map_or_else(Top::default, |(skipped, file)| Top {
+                file,
+                down: if skipped == 0 { top.down } else { 0. },
+            });
+        self.track.set_place(next);
+        if self.active().is_none() {
+            // Commands go on with the file that took its place.
+            let place = self.active.get().and_then(|id| {
+                let ix = before.iter().position(|old| *old == id)?;
+                let mut rest = before[ix..].iter().chain(before[..ix].iter().rev());
+                rest.find(|id| now.contains(id)).copied()
+            });
+            self.active.set(place);
+        }
+    }
+
+    pub fn comparison(&self, version: u64) -> Option<&DiffEditor> {
+        let mut texts = self.files.iter().filter_map(File::text);
+        texts.find(|diff| diff.version == version)
+    }
+
+    pub fn comparison_mut(&mut self, version: u64) -> Option<&mut DiffEditor> {
+        let mut texts = self.files.iter_mut().filter_map(File::text_mut);
+        texts.find(|diff| diff.version == version)
+    }
+}
+
+impl Page {
+    fn new(label: String, address: String, files: Vec<Entry>, cx: &mut gpui::App) -> Self {
+        Self {
+            id: number(),
+            title: title(&label, files.len()),
+            label,
+            address,
+            list: List::new(files),
+            focus: cx.focus_handle(),
+            watching: Cell::new(false),
+        }
+    }
+
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+
+    pub fn set_files(&mut self, entries: Vec<Entry>) {
+        self.list.set_files(entries);
+        self.title = title(&self.label, self.list.files.len());
+    }
+
+    pub fn saved(&self) -> Saved {
+        let entry = |file: &File| file.entry.clone();
+        Saved {
+            label: self.label.clone(),
+            address: self.address.clone(),
+            files: self.list.files.iter().map(entry).collect(),
+        }
+    }
+}
+
+impl Workbench {
+    pub(in crate::workbench) fn active_multi_diff(&self) -> Option<&Page> {
+        match self.tabs.get(self.active)? {
+            Tab::Changes(page) => Some(page),
+            _ => None,
+        }
+    }
+
+    fn multi_diff(&self, id: u64) -> Option<&Page> {
+        self.tabs.iter().find_map(|tab| match tab {
+            Tab::Changes(page) if page.id == id => Some(&**page),
+            _ => None,
+        })
+    }
+
+    fn multi_diff_mut(&mut self, id: u64) -> Option<&mut Page> {
+        self.tabs.iter_mut().find_map(|tab| match tab {
+            Tab::Changes(page) if page.id == id => Some(&mut **page),
+            _ => None,
+        })
+    }
+
+    /// Show changes in a tab, or in the one that has them already.
+    pub(in crate::workbench) fn show_multi_diff(
+        &mut self,
+        opening: Opening,
+        placement: host::Placement,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> usize {
+        let Opening {
+            label,
+            address,
+            files,
+            reveal,
+        } = opening;
+        let address = address.unwrap_or_else(|| format!("multi-diff-editor:{}", number()));
+        let open = self
+            .tabs
+            .iter()
+            .position(|tab| matches!(tab, Tab::Changes(page) if page.address == address));
+        let ix = match open {
+            Some(ix) => {
+                if let Tab::Changes(page) = &mut self.tabs[ix] {
+                    page.label = label;
+                    page.set_files(files);
+                }
+                ix
+            }
+            None => {
+                let page = Page::new(label, address, files, cx);
+                self.tabs.push(Tab::Changes(Box::new(page)));
+                self.tabs.len() - 1
+            }
+        };
+        if let Tab::Changes(page) = &self.tabs[ix] {
+            let list = &page.list;
+            let (at, line) = match reveal {
+                Some((at, line)) => (at, line.map_or(Goal::First, Goal::Line)),
+                None if open.is_none() => (0, Goal::First),
+                None => (usize::MAX, Goal::First),
+            };
+            if let Some(file) = list.files.get(at) {
+                file.collapsed.set(false);
+                list.active.set(Some(file.id));
+                list.goal.set(Some((file.id, line)));
+            }
+        }
+        let ix = self.place_tab(ix, placement, w, cx);
+        cx.notify();
+        ix
+    }
+
+    /// Show what an extension, or a command from outside, asks for.
+    pub(in crate::workbench) fn open_multi_diff(
+        &mut self,
+        request: host::MultiDiff,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let files = request.files.into_iter().map(|file| Entry {
+            original: file.original,
+            modified: file.modified,
+            open: file.open,
+        });
+        let opening = Opening {
+            label: request.title,
+            address: request.source,
+            files: files.collect(),
+            reveal: request.reveal,
+        };
+        self.show_multi_diff(opening, request.placement, w, cx);
+        self.reply(request.request_id, true, serde_json::Value::Null);
+    }
+
+    /// Whether a tab has this list already.
+    pub(in crate::workbench) fn has_multi_diff(&self, saved: &Saved) -> bool {
+        let mut tabs = self.tabs.iter();
+        tabs.any(|tab| matches!(tab, Tab::Changes(page) if page.address == saved.address))
+    }
+
+    /// The tab of the last session.
+    pub(in crate::workbench) fn restore_multi_diff(
+        &mut self,
+        saved: Saved,
+        cx: &mut Context<Self>,
+    ) -> usize {
+        let page = Page::new(saved.label, saved.address, saved.files, cx);
+        self.tabs.push(Tab::Changes(Box::new(page)));
+        self.tabs.len() - 1
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(original: &str, modified: &str) -> Entry {
+        let side = |uri: &str| (!uri.is_empty()).then(|| uri.to_owned());
+        Entry {
+            original: side(original),
+            modified: side(modified),
+            open: None,
+        }
+    }
+
+    #[test]
+    fn the_sides_say_what_happened_to_a_file() {
+        for (original, modified, kind) in [
+            ("", "file:///a/b.rs", Kind::Added),
+            ("git:/a/b.rs?ref=HEAD", "", Kind::Deleted),
+            ("git:/a/b.rs?ref=HEAD", "file:///a/b.rs", Kind::Modified),
+            ("git:/a/b.rs", "file:///a/c.rs", Kind::Renamed),
+        ] {
+            assert_eq!(entry(original, modified).kind(), kind);
+        }
+        assert_eq!(path_of("mem://host/a/b?c#d"), "/a/b");
+        assert_eq!(path_of("mem://host"), "");
+        assert_eq!(path_of("untitled:Untitled-1"), "Untitled-1");
+        assert_eq!(entry("git:/a", "").uri(), "git:/a");
+        assert_eq!(title("", 1), "Multi Diff Editor (1 file)");
+        assert_eq!(title("Changes", 0), "Changes (0 files)");
+    }
+
+    #[test]
+    fn files_that_stay_in_the_list_keep_their_state() {
+        let entries = |names: &str| {
+            let names = names.chars();
+            names
+                .map(|name| entry("", &format!("file:///{name}")))
+                .collect::<Vec<_>>()
+        };
+        let mut list = List::new(entries("abcd"));
+        list.track.set_heights(vec![500.; 4]);
+        list.track.set_place(Top { file: 1, down: 30. });
+        let ids = list.files.iter().map(|file| file.id).collect::<Vec<_>>();
+        list.files[1].collapsed.set(true);
+        list.active.set(Some(ids[2]));
+
+        // One file more above it moves nothing.
+        list.set_files(entries("eabcd"));
+        assert_eq!(list.track.place(), Top { file: 2, down: 30. });
+        assert!(list.files[2].collapsed.get() && !list.all_collapsed());
+        assert_eq!(list.files[3].id, ids[2]);
+        assert_eq!(list.active.get(), Some(ids[2]));
+
+        // The next file takes the place of one that is gone.
+        list.set_files(entries("ad"));
+        assert_eq!(list.track.place(), Top { file: 1, down: 0. });
+        assert_eq!(list.active.get(), Some(ids[3]));
+        list.set_files(entries("a"));
+        assert_eq!(list.track.place(), Top::default());
+        assert_eq!(list.active.get(), Some(ids[0]));
+        list.set_files(vec![]);
+        assert_eq!(list.active.get(), None);
+        assert!(!list.all_collapsed());
+    }
+
+    #[test]
+    fn a_saved_list_reads_its_own_json() {
+        let saved = Saved {
+            label: "Changes".into(),
+            address: "x:1".into(),
+            files: vec![entry("", "file:///a"), entry("git:/b", "")],
+        };
+        let json = serde_json::to_value(&saved).unwrap();
+        assert_eq!(json["files"][1], serde_json::json!({"original": "git:/b"}));
+        assert_eq!(serde_json::from_value::<Saved>(json).unwrap(), saved);
+    }
+}

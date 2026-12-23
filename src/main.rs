@@ -153,7 +153,7 @@ fn main() -> Result<()> {
                         Some("Debugging")
                     } else if id.starts_with("workbench.action.editor.") && id.ends_with("Change") {
                         // A comparison has its own commands with these keys.
-                        Some("!Comparison")
+                        Some("!Comparison && !MultiDiff")
                     } else if matches!(
                         id,
                         "editor.action.marker.next" | "editor.action.marker.prev"
@@ -170,6 +170,8 @@ fn main() -> Result<()> {
                         // The key is only taken while a comment is visible.
                         Some("CommentWidget > CodeTextEditor > Input")
                     } else if let Some(context) = workbench::diff_key_context(id) {
+                        Some(context)
+                    } else if let Some(context) = workbench::multi_diff_key_context(id) {
                         Some(context)
                     } else if id.starts_with("workbench.action.browser.") {
                         Some("IntegratedBrowser")

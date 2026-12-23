@@ -6,6 +6,8 @@ pub(super) mod commands;
 mod insets;
 mod legacy;
 mod line;
+mod lines;
+pub(super) mod many;
 mod model;
 pub(super) mod options;
 mod partial;
@@ -32,10 +34,11 @@ use gpui::{
 };
 use gpui_kit::component::{ActiveTheme, scroll::ScrollableElement, tooltip::Tooltip};
 use line::{Paint, Style, Wrapper};
+use lines::Lines;
 use model::{Layout, Model, Side, Source};
 use options::Options;
 use regions::Region;
-use rows::{Item, Rows};
+use rows::Rows;
 use std::{
     cell::{Cell, RefCell},
     ops::Range,
@@ -385,37 +388,7 @@ impl DiffEditor {
         state.strips.borrow_mut().clear();
         let paint = place.as_ref().map(|place| self.paint(place, cx));
         let key = Rc::as_ptr(state) as usize;
-        let gutter = if hide_line_numbers {
-            px(0.)
-        } else {
-            model.gutter()
-        };
-        let mut style = Style {
-            colors,
-            layout,
-            x: state.horizontal.get(),
-            current: model
-                .changes
-                .get(state.current.get())
-                .map(|h| h.start(layout)),
-            removed: if cx.theme().is_dark() {
-                0xf48771
-            } else {
-                0xb42318
-            },
-            gutter,
-            old_gutter: if options.hide_original_numbers {
-                px(0.)
-            } else {
-                gutter
-            },
-            indicators: options.indicators,
-            empty_marks: options.empty_marks,
-            wrap: options.wrap,
-        };
-        // Changing the gutter can expose more text without resizing the list.
-        style.x = style.x.min(style.max_x(state));
-        state.horizontal.set(style.x);
+        let style = state.style(&model, hide_line_numbers, cx);
         let mut area = div()
             .flex()
             .flex_col()
@@ -436,77 +409,30 @@ impl DiffEditor {
             return area;
         }
         let revert = place.is_some() && self.reverts() && options.reverts(layout);
-        let render = Rc::clone(state);
         let pan = Rc::clone(state);
         let family = cx.theme().mono_font_family.clone();
         let (rows, overlay) = self.inset_rows(place.as_ref(), style, &family, cx);
         let count = rows.len();
-        let version = self.version;
         let text_width = style.text_width(state.width.get());
         let mut list = uniform_list(("diff-lines", key), count, {
-            let rows = rows.clone();
             let family = family.clone();
-            let owner = cx.weak_entity();
+            let lines = Lines {
+                state: Rc::clone(state),
+                rows: rows.clone(),
+                model,
+                style,
+                version: self.version,
+                paint,
+                revert,
+                actionable,
+                owner: cx.weak_entity(),
+            };
             move |range, _, cx| {
                 let mut wrapper = style
                     .wrap
                     .then(|| Wrapper::new(family.clone(), text_width, cx));
                 range
-                    .map(|index| {
-                        let (i, part) = match rows.item(index) {
-                            Item::Line { row, part } => (row, part),
-                            Item::Inset => {
-                                return div().h(px(LINE)).w_full().into_any_element();
-                            }
-                            Item::Hidden(region) => {
-                                return toolbar::hidden(&render, region, index, style, &owner)
-                                    .into_any_element();
-                            }
-                            Item::Moved(block, side) => {
-                                return toolbar::moved(&render, (block, side), style, &owner)
-                                    .into_any_element();
-                            }
-                        };
-                        let mut line =
-                            style.line(&model, i, part, wrapper.as_mut(), paint.as_ref());
-                        let change = model.change_at(i, layout);
-                        if let Some(change) = change
-                            && revert
-                            && part == 0
-                            && model.changes[change].start(layout) == i
-                        {
-                            line = line.child(toolbar::revert_button(
-                                &render, version, change, style, &owner,
-                            ));
-                        }
-                        if change.is_none() && part == 0 {
-                            line = line
-                                .children(toolbar::fold_button(&render, &model, i, style, &owner));
-                        }
-                        if !actionable || change.is_none() {
-                            return line.into_any_element();
-                        }
-                        let target = render.clone();
-                        let owner = owner.clone();
-                        line.id(("git-diff-line", index))
-                            .cursor_pointer()
-                            .when(render.selected.get() == Some(i), |line| {
-                                line.child(
-                                    div()
-                                        .absolute()
-                                        .size_full()
-                                        .border_1()
-                                        .border_color(rgb(colors.accent)),
-                                )
-                            })
-                            .on_click(move |_, _, cx| {
-                                if layout == target.layout() {
-                                    target.select(i);
-                                    let _ = owner.update(cx, |_, cx| cx.notify());
-                                }
-                            })
-                            .into_any_element()
-                    })
+                    .map(|index| lines.element(index, wrapper.as_mut()))
                     .collect()
             }
         })
@@ -529,6 +455,7 @@ impl DiffEditor {
         }));
         list.style().restrict_scroll_to_axis = Some(true);
         let resize = Rc::clone(state);
+        let version = self.version;
         let owner = cx.weak_entity();
         let body = div()
             .id(("diff-body", key))

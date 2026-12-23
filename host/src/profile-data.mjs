@@ -244,6 +244,7 @@ const variants = new Map([
   ['diffEditor.wordWrap', ['off', 'on', 'inherit']], ['diffEditor.hideOriginalLineNumbers', [true, false, null]],
   ...['diffEditor', 'mergeEditor'].map(group =>
     [group + '.diffAlgorithm', ['legacy', 'advanced', 'advanced-external', 'advanced-wasm']]),
+  ['multiDiffEditor.experimental.variant', ['cards', 'noCards']],
   ['editor.wrappingIndent', ['none', 'same', 'indent', 'deepIndent']],
   ['editor.quickSuggestions', [true, false, 'on', 'inline', 'off', 'offWhenInlineCompletions']],
   ['editor.acceptSuggestionOnEnter', ['on', 'smart', 'off']],

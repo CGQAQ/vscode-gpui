@@ -499,6 +499,39 @@ pub struct ImageDiff {
     pub placement: Placement,
 }
 
+/// The changes of several files in one tab.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MultiDiff {
+    pub request_id: u64,
+    pub title: String,
+    /// The address of the list. The same address uses the same tab.
+    pub source: Option<String>,
+    pub files: Vec<ChangedFile>,
+    /// The file to begin with, and a line in it.
+    pub reveal: Option<(usize, Option<usize>)>,
+    #[serde(flatten)]
+    pub placement: Placement,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ChangedFile {
+    pub original: Option<String>,
+    pub modified: Option<String>,
+    pub open: Option<String>,
+}
+
+/// Both sides of a file that is not on the disk.
+#[derive(Debug, Deserialize)]
+pub struct MultiDiffText {
+    pub id: u64,
+    pub texts: Option<[String; 2]>,
+    pub encoding: Option<String>,
+    #[serde(default)]
+    pub binary: bool,
+    pub error: Option<String>,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(untagged)]
 pub enum ContributedIcon {
@@ -1478,6 +1511,8 @@ pub enum Event {
     Menus(Menus),
     Diff(Box<Diff>),
     ImageDiff(Box<ImageDiff>),
+    MultiDiff(Box<MultiDiff>),
+    MultiDiffText(Box<MultiDiffText>),
     ReserveUntitled {
         number: usize,
     },

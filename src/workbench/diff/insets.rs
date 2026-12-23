@@ -13,15 +13,14 @@ impl State {
             .scroll_to_item_strict(self.rows.borrow().display(row), strategy);
     }
 
-    /// Make the rows for this frame and keep the place in the text.
-    fn update_rows(
+    /// The rows for this frame, unless they are the same as in the last one.
+    pub(super) fn next_rows(
         &self,
         insets: Vec<(u64, usize, usize)>,
         style: &Style,
         family: &SharedString,
         cx: &App,
-    ) -> Rc<Rows> {
-        let goal = self.goal.take();
+    ) -> Option<Rows> {
         let model = self.model();
         let layout = style.layout;
         let width = style.text_width(self.width.get());
@@ -37,16 +36,31 @@ impl State {
                 .collect(),
             insets,
         };
-        let mut current = self.rows.borrow_mut();
-        if current.current(&model, layout, &extra) {
-            return current.clone();
+        if self.rows.borrow().current(&model, layout, &extra) {
+            return None;
         }
         let mut wrapper = style.wrap.then(|| Wrapper::new(family.clone(), width, cx));
-        let next = Rows::new(model.clone(), layout, extra, |row| {
+        Some(Rows::new(model.clone(), layout, extra, |row| {
             wrapper
                 .as_mut()
                 .map_or(1, |wrapper| style.height(&model, row, wrapper))
-        });
+        }))
+    }
+
+    /// Make the rows for this frame and keep the place in the text.
+    fn update_rows(
+        &self,
+        insets: Vec<(u64, usize, usize)>,
+        style: &Style,
+        family: &SharedString,
+        cx: &App,
+    ) -> Rc<Rows> {
+        let goal = self.goal.take();
+        let next = self.next_rows(insets, style, family, cx);
+        let mut current = self.rows.borrow_mut();
+        let Some(next) = next else {
+            return current.clone();
+        };
         // Preserve the top source line when the number of rows above changes.
         let scroll = self.scroll.0.borrow();
         let top = -scroll.base_handle.offset().y / px(LINE);

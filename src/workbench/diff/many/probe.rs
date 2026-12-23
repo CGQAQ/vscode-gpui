@@ -1,0 +1,121 @@
+//! What the tab shows and where, for the desktop workflows.
+use super::*;
+
+/// A file in sight.
+#[derive(Clone, Debug, PartialEq)]
+pub(in crate::workbench) struct Sight {
+    pub name: String,
+    pub kind: String,
+    /// `None` while it is read, and for files that are no text.
+    pub changes: Option<usize>,
+    pub trouble: Option<String>,
+    pub binary: bool,
+    pub collapsed: bool,
+    pub top: f32,
+    pub height: f32,
+}
+
+#[derive(Clone, Copy)]
+pub(in crate::workbench) enum Spot {
+    /// The button at the left of the header.
+    Fold,
+    Name,
+    /// The button at the right end.
+    Open,
+    /// The empty part of the header.
+    Header,
+    /// A row of the comparison, on the modified side.
+    Row(usize),
+    /// The button that takes a change back.
+    Revert(usize),
+}
+
+impl Page {
+    fn name(&self, ix: usize) -> String {
+        document::name(Path::new(path_of(self.list.files[ix].entry.uri())))
+    }
+
+    pub fn sight(&self) -> Vec<Sight> {
+        let shown = self.list.track.shown();
+        let sight = shown.into_iter().map(|(ix, top)| {
+            let file = &self.list.files[ix];
+            let trouble = match &file.body {
+                Body::Failed(why) => Some(why.clone()),
+                _ => None,
+            };
+            Sight {
+                name: self.name(ix),
+                kind: format!("{:?}", file.entry.kind()),
+                changes: file.text().map(|diff| diff.state.model().changes.len()),
+                trouble,
+                binary: matches!(file.body, Body::Binary),
+                collapsed: file.collapsed.get(),
+                top: top as f32,
+                height: self.list.track.height(ix),
+            }
+        });
+        sight.collect()
+    }
+
+    /// Whether something in sight is still read.
+    pub fn busy(&self) -> bool {
+        let shown = self.list.track.shown();
+        self.list.goal.get().is_some()
+            || shown.iter().any(|(ix, _)| {
+                let file = &self.list.files[*ix];
+                let unread = matches!(file.body, Body::Unknown) && !file.collapsed.get();
+                unread || file.loading.get().is_some()
+            })
+    }
+
+    /// The number of files that were read.
+    pub fn read(&self) -> usize {
+        let read = |file: &&File| !matches!(file.body, Body::Unknown);
+        self.list.files.iter().filter(read).count()
+    }
+
+    /// The chosen file and the change at its cursor.
+    pub fn cursor(&self) -> Option<(String, usize)> {
+        let ix = self.list.position(self.list.active.get()?)?;
+        let state = &self.list.files[ix].text()?.state;
+        Some((self.name(ix), state.current.get()))
+    }
+
+    pub fn split(&self) -> Option<bool> {
+        Some(self.list.chosen()?.state.layout() == Layout::Split)
+    }
+
+    pub fn spot(&self, name: &str, spot: Spot, look: view::Look) -> Option<(f32, f32)> {
+        let shown = self.list.track.shown();
+        let (ix, y) = shown.into_iter().find(|(ix, _)| self.name(*ix) == name)?;
+        let y = y as f32;
+        let view = self.list.track.view.get();
+        let (left, right) = look.sides(f32::from(view.size.width));
+        let header = look.header(y, self.list.track.height(ix)) + look.head / 2. + 2.;
+        let row = |row: usize| {
+            let state = &self.list.files[ix].text()?.state;
+            let rows = state.rows.borrow();
+            Some(y + look.head + (rows.display(row) as f32 + 0.5) * LINE)
+        };
+        let middle = (left + right) / 2.;
+        let (x, y) = match spot {
+            Spot::Fold => (left + 17., header),
+            Spot::Name => (left + 66., header),
+            Spot::Open => (right - 20., header),
+            Spot::Header => (right - 90., header),
+            Spot::Row(at) => (middle + 90., row(at)?),
+            Spot::Revert(change) => {
+                let model = self.list.files[ix].text()?.state.model();
+                let start = model.changes.get(change)?.start(Layout::Split);
+                (middle - 12.5, row(start)?)
+            }
+        };
+        let origin = view.origin;
+        (y > 0. && y < f32::from(view.size.height))
+            .then(|| (f32::from(origin.x) + x, f32::from(origin.y) + y))
+    }
+
+    pub fn middle(&self) -> gpui::Point<Pixels> {
+        self.list.track.view.get().center()
+    }
+}

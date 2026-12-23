@@ -23,6 +23,15 @@ pub(super) struct LocalSource {
 }
 
 impl LocalSource {
+    #[cfg(test)]
+    pub fn saved(path: PathBuf, fallback: document::Encoding) -> Self {
+        Self {
+            path,
+            buffer: None,
+            fallback,
+        }
+    }
+
     pub fn read(self) -> anyhow::Result<(String, document::TextEncoding)> {
         let (text, encoding) = if let Some(buffer) = self.buffer {
             buffer

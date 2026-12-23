@@ -47,7 +47,7 @@ impl Workbench {
 
     pub(super) fn toggle_wrap(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(wraps) = self.wraps_at(ix) else {
-            if matches!(self.tabs.get(ix), Some(Tab::Diff(..))) {
+            if matches!(self.tabs.get(ix), Some(Tab::Diff(..) | Tab::Changes(_))) {
                 self.wrap = !self.wrap;
                 cx.notify();
             }

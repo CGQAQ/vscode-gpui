@@ -984,6 +984,12 @@ impl Workbench {
                 colors.link,
             )
             .into_any_element(),
+            Tab::Changes(_) => icon(
+                (self.product_icons).get("diff-multiple", icons::drawn('\u{ec23}')),
+                16.,
+                colors.link,
+            )
+            .into_any_element(),
             Tab::Carousel(_) => icon(
                 (self.product_icons).get("file-media", icons::drawn('\u{eaea}')),
                 16.,
@@ -1417,6 +1423,7 @@ impl Workbench {
                 },
                 cx,
             )),
+            Tab::Changes(page) => area.child(self.multi_diff_view(page, width, cx)),
             Tab::Search(page) => area.child(self.search_editor_view(page, width, cx)),
             Tab::Settings(page) => area.child(self.preferences_view(page, width, cx)),
             Tab::Shortcuts(page) => area.child(self.shortcuts_view(page, width, cx)),
@@ -2638,7 +2645,9 @@ impl Render for Workbench {
                     None => "Workbench",
                 };
                 let mut context = gpui::KeyContext::parse(debug).unwrap_or_default();
-                if self.visible_comparison().is_some() {
+                if self.active_multi_diff().is_some() {
+                    context.add("MultiDiff");
+                } else if self.visible_comparison().is_some() {
                     context.add("Comparison");
                 }
                 if self.results.peek.is_some() {

@@ -334,6 +334,7 @@ impl Keys {
                 .chain(wb.message_context(window, cx))
                 .chain(wb.list_context(window))
                 .chain(wb.merge_context())
+                .chain(wb.multi_diff_context(window))
                 .chain(wb.crumb_context(window))
                 .chain(wb.coverage_context())
                 .chain(wb.comment_context(window, cx))
@@ -415,6 +416,7 @@ impl Keys {
                 Some(tab @ Tab::Image(_)) if tab.player(cx).is_some() => "WebviewEditor",
                 Some(Tab::Image(_)) => "workbench_dot_editor_dot_imagePreview",
                 Some(Tab::Images(_)) => "workbench_dot_editors_dot_binaryResourceDiffEditor",
+                Some(Tab::Changes(_)) => "multiDiffEditor",
                 Some(Tab::Carousel(_)) => "workbench_dot_editor_dot_imageCarousel",
                 _ => "",
             },

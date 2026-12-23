@@ -574,6 +574,7 @@ export async function setup(workspace, roots, report) {
     'experimental.showMoves': false, 'experimental.showEmptyDecorations': true,
   };
   for (const [key, value] of Object.entries(comparing)) defaults['diffEditor.' + key] = value;
+  defaults['multiDiffEditor.experimental.variant'] = 'cards';
   Object.assign(defaults, { 'mergeEditor.diffAlgorithm': 'advanced', 'mergeEditor.showDeletionMarkers': true });
   const versions = { enabled: true, maxFileSize: 256, maxFileEntries: 50, exclude: {}, mergeWindow: 10 };
   for (const [key, value] of Object.entries(versions)) defaults['workbench.localHistory.' + key] = value;

@@ -1,5 +1,5 @@
 //! What a comparison shows, for the desktop workflows.
-use super::*;
+use super::{rows::Item, *};
 
 pub(in crate::workbench) struct Shown {
     pub split: bool,
