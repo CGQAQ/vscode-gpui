@@ -197,6 +197,10 @@ impl RichText {
     pub(super) fn runs(&self) -> &[(Range<usize>, HighlightStyle)] {
         &self.runs
     }
+
+    pub(super) fn plain(&self) -> &str {
+        &self.whole
+    }
 }
 
 /// What takes time to prepare.

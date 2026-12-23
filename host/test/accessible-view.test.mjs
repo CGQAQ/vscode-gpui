@@ -1,0 +1,57 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import test from 'node:test';
+import { launch, project } from './helpers.mjs';
+
+const hints = ['terminal', 'diffEditor', 'diffEditorActive', 'inlineCompletions', 'keybindingsEditor', 'notebook', 'hover',
+  'notification', 'comments', 'debug', 'sourceControl', 'find', 'emptyEditorHint'];
+const ids = [
+  ...['', 'AcceptInlineCompletion', 'DisableHint', 'GoToSymbol', 'Next', 'Previous'].map(name => 'editor.action.accessibleView' + name),
+  ...['', 'ConfigureAssignedKeybindings', 'ConfigureKeybindings'].map(name => 'editor.action.accessibilityHelp' + name),
+  ...['decrease', 'increase'].map(name => `editor.action.${name}HoverVerbosityLevelFromAccessibleView`),
+  ...['accessibleBufferGoToNextCommand', 'accessibleBufferGoToPreviousCommand', 'focusAccessibleBuffer',
+    'scrollToBottomAccessibleView', 'scrollToTopAccessibleView'].map(name => 'workbench.action.terminal.' + name),
+].sort();
+
+test('the Accessible View has the defaults of VS Code and native commands', async t => {
+  const expected = Object.fromEntries([
+    ...hints.map(name => ['accessibility.verbosity.' + name, true]),
+    ['accessibility.accessibleView.closeOnKeyPress', true], ['accessibility.hideAccessibleView', false],
+    ['terminal.integrated.accessibleViewPreserveCursorPosition', false],
+    ['terminal.integrated.accessibleViewFocusOnCommandExecution', false],
+    ['editor.screenReaderAnnounceInlineSuggestion', true],
+  ]);
+  const p = project(t);
+  mkdirSync(join(p.root, '.vscode'));
+  writeFileSync(join(p.root, '.vscode/settings.json'), JSON.stringify({
+    'terminal.integrated.accessibleViewPreserveCursorPosition': 'always',
+    '[steps]': { 'editor.screenReaderAnnounceInlineSuggestion': false },
+  }));
+  writeFileSync(join(p.dir, 'names.json'), JSON.stringify({ ids, keys: Object.keys(expected) }));
+  writeFileSync(join(p.dir, 'package.json'), JSON.stringify({
+    name: 'reading', publisher: 'local', version: '1.0.0', engines: { vscode: '^1.110.0' },
+    main: 'test.cjs', activationEvents: ['*'],
+  }));
+  writeFileSync(join(p.dir, 'test.cjs'), `
+    const { commands, window, workspace } = require('vscode');
+    const { ids, keys } = require('./names.json');
+    exports.activate = async () => {
+      const config = workspace.getConfiguration();
+      const defaults = Object.fromEntries(keys.map(name => [name, config.inspect(name).defaultValue]));
+      const known = (await commands.getCommands(true)).filter(id => ids.includes(id)).sort();
+      const steps = workspace.getConfiguration('editor', { languageId: 'steps' });
+      await window.showInformationMessage(JSON.stringify({ defaults, known,
+        own: config.get('terminal.integrated.accessibleViewPreserveCursorPosition'),
+        steps: steps.get('screenReaderAnnounceInlineSuggestion') }));
+      await commands.executeCommand('editor.action.accessibleView');
+      await window.showInformationMessage('"shown"');
+    };`);
+  const h = await launch(t, p, p.dir);
+  assert.deepEqual(await h.message(), { defaults: expected, known: ids, own: 'always', steps: false });
+  const request = await h.next('nativeCommand');
+  assert.equal(request.id, 'editor.action.accessibleView');
+  h.result(request, null);
+  assert.equal(await h.message(), 'shown');
+  await h.stop();
+});

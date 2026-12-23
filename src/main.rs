@@ -285,6 +285,14 @@ fn main() -> Result<()> {
             for (id, key, context) in workbench::webviews::keys(os) {
                 bind(key, id, Some(context), cx);
             }
+            for (id, key) in workbench::accessible_view::keys(os) {
+                bind(key, id, Some(workbench::accessible_view::CONTEXT), cx);
+            }
+            if os == gpui::OperatingSystem::Linux {
+                // The desktop can have the other keys.
+                bind("alt-f1", workbench::accessible_view::HELP, None, cx);
+                bind("alt-f2", workbench::accessible_view::VIEW, None, cx);
+            }
             for (id, key) in workbench::quick_diff::KEYS {
                 let key = if os == gpui::OperatingSystem::Mac {
                     key.to_owned()

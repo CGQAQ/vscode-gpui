@@ -663,6 +663,15 @@ export async function setup(workspace, roots, report) {
     defaults['accessibility.signalOptions.experimental.delays.' + name] = { sound, announcement: 3000 };
   }
   defaults['editor.accessibilitySupport'] = 'auto';
+  for (const name of ['terminal', 'diffEditor', 'diffEditorActive', 'inlineCompletions', 'keybindingsEditor', 'notebook',
+    'hover', 'notification', 'comments', 'debug', 'sourceControl', 'find', 'emptyEditorHint']) {
+    defaults['accessibility.verbosity.' + name] = true;
+  }
+  defaults['accessibility.accessibleView.closeOnKeyPress'] = true;
+  defaults['accessibility.hideAccessibleView'] = false;
+  defaults['terminal.integrated.accessibleViewPreserveCursorPosition'] = false;
+  defaults['terminal.integrated.accessibleViewFocusOnCommandExecution'] = false;
+  defaults['editor.screenReaderAnnounceInlineSuggestion'] = true;
   defaults['editor.guides.indentation'] = true;
   defaults['editor.stickyScroll.enabled'] = true;
   defaults['editor.stickyScroll.defaultModel'] = 'outlineModel';

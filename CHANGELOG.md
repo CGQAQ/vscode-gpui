@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.449.0
+
+Press **Alt+F2** (**Shift+Alt+F2** on Linux) to read what you are at as a plain text, line by line: a hover, an inline suggestion, a notification, a comment, the output of a terminal, the debug console, the changes of a comparison or the output of notebook cells. **Alt+]** and **Alt+[** go to the next and the previous one, and **Ctrl+Shift+O** lists the places in the text.
+
+Press **Alt+F1** (**Shift+Alt+F1** on Linux) for help about the part of the window that has the keyboard, with your own keys. **Alt+K** lists the commands of the help that have no key yet, and **Alt+A** the others, to change them.
+
+New output of a terminal appears while you read it, and **Alt+Up** and **Alt+Down** go from command to command. `terminal.integrated.accessibleViewPreserveCursorPosition` comes back to the line where you were, and `terminal.integrated.accessibleViewFocusOnCommandExecution` opens the output when a command runs.
+
+A screen reader now hears notifications and inline suggestions, and how to get help or a text to read. The settings under `accessibility.verbosity` turn these hints off one by one, and **Alt+F6** in the view does it for what you read.
+
+`accessibility.hideAccessibleView` keeps the view out of sight, for example while you share the screen, and `accessibility.accessibleView.closeOnKeyPress` keeps it open when you type.
+
 ## 0.448.0
 
 Make a repository of an open folder with **Initialize Repository** in Source Control, or clone one with **Git: Clone**. The status bar shows how far a clone is, and the button beside it stops it.

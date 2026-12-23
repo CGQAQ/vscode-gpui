@@ -17,6 +17,7 @@ mod marks;
 mod mouse;
 mod options;
 mod paste;
+mod plain;
 mod program;
 mod rows;
 mod suggest;
@@ -26,6 +27,7 @@ pub use extension::TerminalEvent;
 pub use look::Look;
 pub use marks::Command;
 pub use options::Options;
+pub use plain::Plain;
 pub use program::About;
 
 use crate::{theme::terminal::Colors, workbench::clipboard};

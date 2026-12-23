@@ -440,6 +440,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = developer_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_ACCESSIBLE_VIEW_PROBE").is_some() {
+        let launch = accessible_view_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_SIGNALS_PROBE").is_some() {
         let launch = signals_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1620,6 +1624,8 @@ macro_rules! wait_until {
     }};
 }
 
+#[path = "smoke/accessible_view.rs"]
+mod accessible_view_probe;
 #[path = "smoke/arrange.rs"]
 mod arrange_probe;
 #[path = "smoke/auto_indent.rs"]
@@ -2543,6 +2549,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_DEVELOPER_PROBE").is_some() {
         developer_probe::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_ACCESSIBLE_VIEW_PROBE").is_some() {
+        accessible_view_probe::exercise(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_SIGNALS_PROBE").is_some() {

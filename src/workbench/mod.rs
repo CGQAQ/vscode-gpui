@@ -1,3 +1,4 @@
+pub(crate) mod accessible_view;
 mod activity;
 mod arrangement;
 mod auto_indent;
@@ -3105,6 +3106,94 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
             "shift-alt-f1"
         },
     ),
+    (
+        accessible_view::VIEW,
+        "Open Accessible View",
+        if cfg!(target_os = "linux") {
+            "shift-alt-f2"
+        } else {
+            "alt-f2"
+        },
+    ),
+    (
+        accessible_view::HELP,
+        "Open Accessibility Help",
+        if cfg!(target_os = "linux") {
+            "shift-alt-f1"
+        } else {
+            "alt-f1"
+        },
+    ),
+    (
+        "editor.action.accessibleViewNext",
+        "Show Next in Accessible View",
+        "",
+    ),
+    (
+        "editor.action.accessibleViewPrevious",
+        "Show Previous in Accessible View",
+        "",
+    ),
+    (
+        "editor.action.accessibleViewGoToSymbol",
+        "Go to Symbol in Accessible View",
+        "",
+    ),
+    (
+        "editor.action.accessibleViewDisableHint",
+        "Disable Accessible View Hint",
+        "",
+    ),
+    (
+        "editor.action.accessibleViewAcceptInlineCompletion",
+        "Accept Inline Completion",
+        "",
+    ),
+    (
+        "editor.action.increaseHoverVerbosityLevelFromAccessibleView",
+        "Increase Hover Verbosity Level From Accessible View",
+        "",
+    ),
+    (
+        "editor.action.decreaseHoverVerbosityLevelFromAccessibleView",
+        "Decrease Hover Verbosity Level From Accessible View",
+        "",
+    ),
+    (
+        "editor.action.accessibilityHelpConfigureKeybindings",
+        "Accessibility Help Configure Unassigned Keybindings",
+        "",
+    ),
+    (
+        "editor.action.accessibilityHelpConfigureAssignedKeybindings",
+        "Accessibility Help Configure Assigned Keybindings",
+        "",
+    ),
+    (
+        accessible_view::TERMINAL,
+        "Terminal: Focus Accessible Terminal View",
+        "",
+    ),
+    (
+        "workbench.action.terminal.accessibleBufferGoToNextCommand",
+        "Terminal: Accessible Buffer Go to Next Command",
+        "",
+    ),
+    (
+        "workbench.action.terminal.accessibleBufferGoToPreviousCommand",
+        "Terminal: Accessible Buffer Go to Previous Command",
+        "",
+    ),
+    (
+        "workbench.action.terminal.scrollToBottomAccessibleView",
+        "Terminal: Scroll to Accessible View Bottom",
+        "",
+    ),
+    (
+        "workbench.action.terminal.scrollToTopAccessibleView",
+        "Terminal: Scroll to Accessible View Top",
+        "",
+    ),
     (signals::SOUNDS, "Help: List Signal Sounds", ""),
     (signals::TEXTS, "Help: List Signal Announcements", ""),
     (
@@ -5069,6 +5158,7 @@ pub struct Workbench {
     navigation: navigation::Navigation,
     tab_focus: tab_focus::TabFocus,
     signals: signals::Signals,
+    accessible: accessible_view::State,
     finders: finder::Finders,
     goto: goto::Goto,
     peek: Option<peek::Peek>,
@@ -5326,6 +5416,7 @@ impl Workbench {
             navigation: Default::default(),
             tab_focus: Default::default(),
             signals: Default::default(),
+            accessible: Default::default(),
             finders: finder::Finders::new(cx),
             goto: Default::default(),
             peek: None,
@@ -5569,6 +5660,7 @@ impl Workbench {
             cx.notify();
             return;
         }
+        self.noticed(level, &text, cx);
         self.toast = Some((level.to_string(), text));
         self.toast_task = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_secs(6)).await;
@@ -5999,6 +6091,7 @@ impl Workbench {
             terminals::ZOOM_IN => self.zoom_terminals(Some(1), cx),
             terminals::ZOOM_OUT => self.zoom_terminals(Some(-1), cx),
             terminals::ZOOM_RESET => self.zoom_terminals(None, cx),
+            id if accessible_view::handles(id) => self.accessible_command(id, window, cx),
             id if id.starts_with("workbench.action.terminal.") => {
                 self.terminal_command(id, window, cx)
             }

@@ -8,6 +8,7 @@ mod line;
 mod model;
 pub(super) mod options;
 mod partial;
+mod plain;
 #[cfg(feature = "smoke")]
 pub(super) mod probe;
 mod regions;

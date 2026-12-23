@@ -83,6 +83,17 @@ impl Inline {
         self.current.as_ref().is_some_and(shows)
     }
 
+    /// The lines that the suggestions would make, and which one is shown.
+    pub(super) fn offers(&self, cx: &App) -> Option<(Vec<String>, usize)> {
+        let current = self.current.as_ref();
+        let r = current.filter(|r| r.accepting.is_none() && !r.items.is_empty())?;
+        let text = r.editor.read(cx).text();
+        let row = text.offset_to_point(r.offset).row;
+        let before = text.slice(text.line_start_offset(row)..r.offset);
+        let line = |item: &InlineCompletion| format!("{before}{}", item.text);
+        Some((r.items.iter().map(line).collect(), r.index))
+    }
+
     /// Whether text for the cursor can still come.
     pub(super) fn loading(&self) -> bool {
         self.timer.is_some() || self.current.as_ref().is_some_and(|r| r.items.is_empty())
@@ -129,6 +140,10 @@ impl Workbench {
     }
 
     pub(super) fn cancel_inline(&mut self, rejected: bool, cx: &mut Context<Self>) {
+        // The Accessible View has the keyboard now and gives it back.
+        if !rejected && self.accessible.reads_suggestion() {
+            return;
+        }
         self.inline.timer = None;
         if let Some(r) = self.inline.current.take() {
             self.send(
@@ -306,6 +321,43 @@ impl Workbench {
         self.send(json!({"type":"shownInlineCompletion","session":r.id,"index":r.index}));
     }
 
+    fn commit_inline(&mut self, action: InlineAction, cx: &mut Context<Self>) {
+        let Some(r) = &mut self.inline.current else {
+            return;
+        };
+        let partial = match action {
+            InlineAction::AcceptNextWord => Some("word"),
+            InlineAction::AcceptNextLine => Some("line"),
+            _ => None,
+        };
+        r.accepting = Some(action);
+        r.clear(cx);
+        let event = json!({"type":"acceptInlineCompletion","session":r.id,"index":r.index,"partial":partial});
+        self.send(event);
+    }
+
+    /// Show one of the suggestions again. An editor drops its grey text when
+    /// it loses the keyboard.
+    pub(super) fn choose_inline(&mut self, index: usize, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(r) = &mut self.inline.current
+            && index < r.items.len()
+        {
+            r.index = index;
+            self.show_inline(w, cx);
+        }
+    }
+
+    /// Accept the chosen suggestion, although its grey text is still to come.
+    pub(super) fn accept_chosen(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let fits = self.inline.current.as_ref().is_some_and(|r| {
+            let doc = self.inline_editor(w, cx);
+            r.accepting.is_none() && doc.is_some_and(|doc| r.matches(doc, cx))
+        });
+        if fits {
+            self.commit_inline(InlineAction::Commit, cx);
+        }
+    }
+
     pub(super) fn inline_action(
         &mut self,
         action: InlineAction,
@@ -338,18 +390,9 @@ impl Workbench {
             action,
             InlineAction::Commit | InlineAction::AcceptNextWord | InlineAction::AcceptNextLine
         ) {
-            if !EditorMode::has_inline_completion(r.editor.read(cx)) {
-                return;
+            if EditorMode::has_inline_completion(r.editor.read(cx)) {
+                self.commit_inline(action, cx);
             }
-            let partial = match action {
-                InlineAction::AcceptNextWord => Some("word"),
-                InlineAction::AcceptNextLine => Some("line"),
-                _ => None,
-            };
-            r.accepting = Some(action);
-            r.clear(cx);
-            let event = json!({"type":"acceptInlineCompletion","session":r.id,"index":r.index,"partial":partial});
-            self.send(event);
         } else {
             let n = r.items.len();
             let delta = if matches!(action, InlineAction::ShowNext) {
@@ -368,7 +411,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.completion.menu().is_some() {
+        if self.completion.menu().is_some() || self.accessible.reads_suggestion() {
             return false;
         }
         let ghost = self.completion.is_ghost();

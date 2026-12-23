@@ -21,6 +21,8 @@ enum When {
     Whole,
     /// PowerShell pastes several lines as one command.
     PowerShell,
+    /// The window serves a screen reader.
+    Reader,
 }
 
 pub(super) struct Key {
@@ -65,6 +67,7 @@ const ALL: &[Key] = &[
 ];
 
 const MAC: &[Key] = &[
+    run(terminal!("focusAccessibleBuffer"), "cmd-up", When::Reader),
     run(terminal!("copySelection"), "cmd-c", When::Selected),
     run(terminal!("paste"), "cmd-v", When::Focus),
     run(terminal!("selectAll"), "cmd-a", When::Focus),
@@ -108,6 +111,7 @@ const MAC: &[Key] = &[
 
 /// Windows and Linux.
 const OTHERS: &[Key] = &[
+    run(terminal!("focusAccessibleBuffer"), "ctrl-up", When::Reader),
     run(terminal!("copySelection"), "ctrl-shift-c", When::Selected),
     run(terminal!("paste"), "ctrl-shift-v", When::Focus),
     run(terminal!("searchWorkspace"), "ctrl-shift-f", When::Selected),
@@ -186,6 +190,7 @@ struct Now {
     editor: bool,
     split: bool,
     shell: Shell,
+    reader: bool,
 }
 
 impl When {
@@ -198,6 +203,7 @@ impl When {
             Self::Panel => !now.editor,
             Self::Whole => !now.split,
             Self::PowerShell => now.shell == Shell::Pwsh,
+            Self::Reader => now.reader,
         }
     }
 }
@@ -257,6 +263,7 @@ impl Workbench {
             full_screen: state.full_screen(),
             finds: state.finds(),
             shell: state.shell(),
+            reader: self.reader_optimized(),
             split: !editor && self.terminals.layout.visible().len() > 1,
             editor,
         };

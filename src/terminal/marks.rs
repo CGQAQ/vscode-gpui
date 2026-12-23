@@ -210,6 +210,19 @@ impl Marks {
         &self.done
     }
 
+    /// The commands with the lines of their prompts, also the one that runs.
+    /// A guess has no text.
+    pub fn placed(&self) -> Vec<(Line, Option<String>)> {
+        if !self.told {
+            return self.guesses.iter().map(|line| (*line, None)).collect();
+        }
+        let running = self.now.iter().filter(|now| now.output.is_some());
+        let all = self.done.iter().chain(running);
+        let named = all.filter(|command| !command.text().is_empty());
+        let place = |command: &Command| (command.prompt, Some(command.text().to_owned()));
+        named.map(place).collect()
+    }
+
     /// The command that runs now.
     pub fn running(&self) -> Option<&str> {
         let now = self.now.as_ref().filter(|now| now.output.is_some())?;

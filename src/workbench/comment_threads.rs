@@ -85,7 +85,7 @@ impl State {
         self.data.threads.iter().find(|t| t.key() == key)
     }
 
-    fn focused_input(&self, window: &Window, cx: &App) -> Option<Form> {
+    pub fn focused_input(&self, window: &Window, cx: &App) -> Option<Form> {
         self.forms
             .iter()
             .find_map(|(k, v)| v.focus_handle(cx).is_focused(window).then_some(*k))

@@ -219,8 +219,10 @@ impl Workbench {
     ) {
         let shown = Some((editor, row, line));
         if self.signals.suggested != shown {
+            let line = shown.as_ref().map(|(_, _, line)| line.clone());
             self.signals.suggested = shown;
             self.signal(Signal::InlineSuggestionOnLine, cx);
+            self.suggested(&line.unwrap_or_default(), cx);
         }
     }
 

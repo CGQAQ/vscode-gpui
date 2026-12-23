@@ -138,7 +138,8 @@ impl Workbench {
         let kept = hovers.kept;
         cx.defer_in(w, move |app, w, cx| {
             let chord = w.has_pending_keystrokes() || app.contributions.has_pending();
-            if app.hovers.kept == kept && !chord {
+            let read = app.accessible.reads_hover();
+            if app.hovers.kept == kept && !chord && !read {
                 app.hide_hover(cx);
             }
         });

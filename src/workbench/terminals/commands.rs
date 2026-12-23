@@ -325,6 +325,7 @@ impl Workbench {
         }
         match name {
             "focus" => self.show_bottom(Bottom::Terminal, w, cx),
+            "focusAccessibleBuffer" => self.accessible_command(id, w, cx),
             "focusNext" | "focusPrevious" => {
                 self.terminals.layout.turn(name == "focusPrevious");
                 self.show_bottom(Bottom::Terminal, w, cx);
@@ -695,8 +696,9 @@ impl Workbench {
 
     /// Keep what the shell told about for later sessions.
     pub(super) fn keep_history(&mut self, term: &Entity<Terminal>, cx: &mut Context<Self>) {
+        let news = term.read(cx).news();
+        self.terminal_wrote(term, !news.commands.is_empty(), cx);
         let term = term.read(cx);
-        let news = term.news();
         if news == Default::default() {
             return;
         }

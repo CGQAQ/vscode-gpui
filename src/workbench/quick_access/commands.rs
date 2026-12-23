@@ -189,6 +189,7 @@ impl Workbench {
             || id == linked_editing::CANCEL
             || hovers::keys::card_only(id)
             || !self.color_command_listed(id)
+            || (accessible_view::view_only(id) && !self.accessible_offers(id))
             || (code_actions::handles(id) && !self.code_actions.allows(id))
             || quick_diff::needs_view(id)
             || source_control::changes::handles(id)
@@ -353,7 +354,12 @@ impl Workbench {
         .detach();
     }
 
-    pub(super) fn configure_keys(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::workbench) fn configure_keys(
+        &mut self,
+        id: &str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.show_shortcuts(w, cx);
         let filter = format!("@command:{id}");
         if let Some(Tab::Shortcuts(page)) = self.tabs.get(self.active) {

@@ -357,7 +357,7 @@ impl Workbench {
                     .part_focus(part)
                     .is_some_and(|part| part.contains(&focus, w))
         };
-        if Part::RING.into_iter().any(inside) {
+        if Part::RING.into_iter().any(inside) || self.in_accessible_view(&focus, cx) {
             w.focus(&focus, cx);
         }
     }

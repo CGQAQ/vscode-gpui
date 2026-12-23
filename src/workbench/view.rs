@@ -1,3 +1,4 @@
+mod accessible_view;
 mod activity_bar;
 mod app_icon;
 mod bars;
@@ -2586,6 +2587,7 @@ impl Render for Workbench {
         self.sync_lightbulb(window, cx);
         self.sync_developer(cx);
         self.sync_signals(window, cx);
+        self.sync_accessible_view(window, cx);
         let size = window.viewport_size();
         self.sync_file_decorations(f32::from(size.height));
         self.clamp_parts(window);
@@ -2926,6 +2928,7 @@ impl Render for Workbench {
             .when(self.inline.toolbar_visible(), |s| {
                 s.children(self.inline_toolbar(cx))
             })
+            .children(self.accessible_panel(window, cx))
             .when_some(self.picker.as_ref(), |s, p| s.child(self.overlay(p, cx)))
             .children(self.menu_backdrop(cx))
             .when(
@@ -2936,7 +2939,9 @@ impl Render for Workbench {
                     })
                 },
             )
-            .children(self.hover_overlay(cx))
+            .when(!self.accessible.reads_hover(), |s| {
+                s.children(self.hover_overlay(cx))
+            })
             .children(self.color_overlay(cx))
             .children(self.linked_editors(window, cx))
             .children(self.developer_overlays(window, cx))

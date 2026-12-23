@@ -133,7 +133,12 @@ fn group_query(query: &str, group: &str) -> String {
 }
 
 /// Built-in settings that VS Code marks as important for accessibility.
-const ACCESSIBLE: [&str; 3] = [signals::READER, "window.zoomLevel", "window.zoomPerWindow"];
+const ACCESSIBLE: [&str; 4] = [
+    signals::READER,
+    "editor.screenReaderAnnounceInlineSuggestion",
+    "window.zoomLevel",
+    "window.zoomPerWindow",
+];
 
 fn tagged(item: &Preference, tag: &str) -> bool {
     item.tags.iter().any(|t| t.eq_ignore_ascii_case(tag))
@@ -872,11 +877,10 @@ mod tests {
         };
         assert!(matches(&tagged, "@tag:accessibility ruler", false));
         let found = view::preferences::native().filter(|p| matches(p, "@tag:accessibility", false));
-        // One of them is a signal setting as well.
-        assert_eq!(
-            found.count(),
-            ACCESSIBLE.len() - 1 + signals::preferences().count()
-        );
+        let found: Vec<_> = found.map(|p| p.key).collect();
+        assert!(ACCESSIBLE.iter().all(|key| found.iter().any(|k| k == key)));
+        let named = view::preferences::native().filter(|p| p.key.starts_with("accessibility."));
+        assert_eq!(found.len(), ACCESSIBLE.len() + named.count());
         assert_eq!(language("@lang:c++ width").unwrap(), "c++");
         assert!(language("@lang:rust][go").is_err());
         assert!(language("@lang:rust @lang:go").is_err());

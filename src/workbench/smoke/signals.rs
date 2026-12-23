@@ -209,6 +209,21 @@ pub(super) async fn exercise(
     });
     draw(cx, "");
 
+    // Only the signals count here, not the hints about help.
+    for name in [
+        "terminal",
+        "diffEditor",
+        "diffEditorActive",
+        "notebook",
+        "keybindingsEditor",
+        "emptyEditorHint",
+        "hover",
+    ] {
+        set(cx, &format!("accessibility.verbosity.{name}"), json!(false));
+    }
+    let suggested = "editor.screenReaderAnnounceInlineSuggestion";
+    set(cx, suggested, json!(false));
+
     // Without a screen reader everything is quiet, and one sound can be on.
     place(cx, 4, 0);
     press(cx, &["down", "right"]);

@@ -323,6 +323,7 @@ impl Workbench {
                 } else if input.answer.is_none()
                     && !output::is_pick(request_id)
                     && !signals::is_pick(request_id)
+                    && !accessible_view::is_pick(request_id)
                 {
                     self.reply(request_id, false, Value::Null);
                 }
@@ -1057,6 +1058,7 @@ impl Workbench {
                             || arrangement::handles(id)
                             || parts::handles(id)
                             || terminals::commands::handles(id)
+                            || accessible_view::handles(id)
                         {
                             self.focus_again(window, cx);
                         }
@@ -1179,7 +1181,7 @@ impl Workbench {
                     }
                 } else if items.is_none() {
                     self.reply(request_id, true, answer(json!(query.as_ref())));
-                } else {
+                } else if !self.picked_in_view(request_id, item, window, cx) {
                     self.reply(request_id, item.is_some(), answer(json!(item)));
                 }
             }

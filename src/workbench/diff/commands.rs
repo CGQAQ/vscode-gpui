@@ -107,7 +107,7 @@ impl Workbench {
         })
     }
 
-    fn active_comparison(&self) -> Option<&DiffEditor> {
+    pub(in crate::workbench) fn active_comparison(&self) -> Option<&DiffEditor> {
         match self.tabs.get(self.active)? {
             Tab::Diff(diff, _) => Some(diff),
             _ => None,

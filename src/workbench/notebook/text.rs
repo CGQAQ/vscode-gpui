@@ -67,6 +67,11 @@ impl Printed {
         }
     }
 
+    /// All of it without colors, to read it somewhere else.
+    pub(super) fn plain(&self) -> String {
+        ansi::parse(&self.source).0
+    }
+
     pub(super) fn shown(&self, wish: Wish) -> Rc<Shown> {
         let mut last = self.shown.borrow_mut();
         if let Some((old, shown)) = last.as_ref()

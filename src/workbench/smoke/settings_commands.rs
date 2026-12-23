@@ -193,6 +193,7 @@ pub(super) async fn exercise(
     let others: Vec<_> = found.iter().filter(own).collect();
     let expected = [
         "editor.accessibilitySupport",
+        "editor.screenReaderAnnounceInlineSuggestion",
         "window.zoomLevel",
         "window.zoomPerWindow",
     ];

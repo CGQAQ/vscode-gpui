@@ -15,6 +15,7 @@ mod options;
 mod outputs;
 mod parts;
 mod pictures;
+mod plain;
 mod preferences;
 mod preview;
 mod renderer;

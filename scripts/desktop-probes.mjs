@@ -360,6 +360,8 @@ export const probes = [
     'Verified Tab that moves the focus out of editors, cells, separate windows and terminals, its setting, and Tab in a shell.'],
   ['editor', 'TEXTS', 'smoke/texts.rs',
     'Verified language features in new files and in files of a provided file system, with links, places, changes and problems across them.'],
+  ['editor', 'ACCESSIBLE_VIEW', 'smoke/accessible_view.rs',
+    'Verified the Accessible View for hovers, suggestions, notifications, comments, terminals, the debug console, comparisons and notebooks, the help for each part, hints for a screen reader, and their settings.'],
   ['editor', 'SIGNALS', 'smoke/signals.rs',
     'Verified sounds and announcements for the cursor, saving, formatting, code actions, comparisons, terminals, notebooks, tasks, debugging and progress, their settings, delays and lists.'],
   ['editor', 'CELL_TEXTS', 'smoke/cell_texts.rs',

@@ -4,6 +4,7 @@ use super::*;
 use anyhow::{Context as _, Result, ensure};
 use profile::Profile;
 use rows::{Row, catalog, key_text, recorded};
+use std::collections::HashMap;
 
 mod defaults;
 mod define;
@@ -211,6 +212,23 @@ impl Page {
 }
 
 impl Workbench {
+    /// The key of each command, to write it in a text. Those of the user
+    /// come first.
+    pub(in crate::workbench) fn key_names(&self, os: OperatingSystem) -> HashMap<String, String> {
+        let path = settings::profile().map(|path| path.join("keybindings.json"));
+        let profile = path.and_then(Profile::read).ok();
+        let mut names = HashMap::new();
+        for row in catalog(self, profile.as_ref(), os) {
+            if !row.removed && !row.strokes.is_empty() {
+                let label = || key_label(&row.strokes, os);
+                names
+                    .entry(canonical(&row.id).to_owned())
+                    .or_insert_with(label);
+            }
+        }
+        names
+    }
+
     fn shortcut_page(&mut self) -> Option<&mut Page> {
         self.tabs.iter_mut().find_map(|tab| match tab {
             Tab::Shortcuts(page) => Some(page.as_mut()),
