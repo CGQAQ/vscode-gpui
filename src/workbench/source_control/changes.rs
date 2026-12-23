@@ -1,0 +1,855 @@
+//! The list of changes in Source Control: its rows, the one that is selected,
+//! the message for the next commit, and the keys and commands for them.
+use super::*;
+use gpui_kit::component::{input::TextareaState, native_menu::NativeMenu};
+use messages::Messages;
+pub(in crate::workbench) use rows::{Item, Key, Row};
+use rows::{Look, Mode, Sort};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+
+mod messages;
+mod rows;
+
+pub(in crate::workbench) const LIST: &str = "workbench.scm.action.setListViewMode";
+pub(in crate::workbench) const TREE: &str = "workbench.scm.action.setTreeViewMode";
+pub(in crate::workbench) const LIST_TOO: &str = "workbench.scm.action.setListViewModeNavigation";
+pub(in crate::workbench) const TREE_TOO: &str = "workbench.scm.action.setTreeViewModeNavigation";
+pub(in crate::workbench) const BY_NAME: &str = "workbench.scm.action.setSortKey.name";
+pub(in crate::workbench) const BY_PATH: &str = "workbench.scm.action.setSortKey.path";
+pub(in crate::workbench) const BY_STATUS: &str = "workbench.scm.action.setSortKey.status";
+pub(in crate::workbench) const COLLAPSE: &str = "workbench.scm.action.collapseAll";
+pub(in crate::workbench) const NEXT_INPUT: &str = "workbench.scm.action.focusNextInput";
+pub(in crate::workbench) const PREVIOUS_INPUT: &str = "workbench.scm.action.focusPreviousInput";
+pub(in crate::workbench) const NEXT_GROUP: &str = "workbench.scm.action.focusNextResourceGroup";
+pub(in crate::workbench) const PREVIOUS_GROUP: &str =
+    "workbench.scm.action.focusPreviousResourceGroup";
+pub(in crate::workbench) const ACCEPT: &str = "scm.acceptInput";
+pub(in crate::workbench) const CLEAR: &str = "scm.clearInput";
+pub(in crate::workbench) const HIDE_NOTE: &str = "scm.clearValidation";
+pub(in crate::workbench) const NEXT: &str = "scm.viewNextCommit";
+pub(in crate::workbench) const PREVIOUS: &str = "scm.viewPreviousCommit";
+pub(in crate::workbench) const FORCE_NEXT: &str = "scm.forceViewNextCommit";
+pub(in crate::workbench) const FORCE_PREVIOUS: &str = "scm.forceViewPreviousCommit";
+
+/// Work in the field for the message.
+pub fn in_message(id: &str) -> bool {
+    matches!(
+        id,
+        ACCEPT | CLEAR | HIDE_NOTE | NEXT | PREVIOUS | FORCE_NEXT | FORCE_PREVIOUS
+    )
+}
+
+pub fn handles(id: &str) -> bool {
+    in_message(id)
+        || matches!(
+            id,
+            LIST | TREE | LIST_TOO | TREE_TOO | BY_NAME | BY_PATH | BY_STATUS | COLLAPSE
+        )
+        || matches!(
+            id,
+            NEXT_INPUT | PREVIOUS_INPUT | NEXT_GROUP | PREVIOUS_GROUP
+        )
+}
+
+/// What the window remembers for its folder.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub(in crate::workbench) struct Memory {
+    mode: Option<Mode>,
+    sort: Option<Sort>,
+    messages: Vec<(String, PathBuf, Vec<String>)>,
+}
+
+/// What the rows were made of.
+#[derive(PartialEq)]
+enum Source {
+    Git(PathBuf, Vec<Change>),
+    Provider(usize, u64),
+}
+
+impl Source {
+    fn same_place(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Git(one, _), Self::Git(other, _)) => one == other,
+            (Self::Provider(one, _), Self::Provider(other, _)) => one == other,
+            _ => false,
+        }
+    }
+}
+
+/// The provider, and the folder that it looks after.
+type Place = (String, PathBuf);
+
+pub(in crate::workbench) struct Changes {
+    mode: Option<Mode>,
+    sort: Option<Sort>,
+    messages: BTreeMap<Place, Messages>,
+    look: Look,
+    lines: (usize, usize),
+    source: Option<Source>,
+    /// Closed groups and folders of Git or a provider.
+    closed: BTreeMap<Option<usize>, BTreeSet<Key>>,
+    pub rows: Vec<Row>,
+    pub selected: Option<Key>,
+    pub scroll: UniformListScrollHandle,
+    pub focus: FocusHandle,
+    typed: type_ahead::TypeAhead,
+    /// The file in the active editor, once the list followed it.
+    followed: Option<Option<(PathBuf, bool)>>,
+}
+
+impl Changes {
+    pub fn new(cx: &gpui::App) -> Self {
+        Self {
+            mode: None,
+            sort: None,
+            messages: BTreeMap::new(),
+            look: Look::default(),
+            lines: (1, 10),
+            source: None,
+            closed: BTreeMap::new(),
+            rows: vec![],
+            selected: None,
+            scroll: UniformListScrollHandle::new(),
+            focus: cx.focus_handle().tab_stop(true),
+            typed: Default::default(),
+            followed: None,
+        }
+    }
+
+    pub fn recall(&mut self, memory: Memory) {
+        (self.mode, self.sort) = (memory.mode, memory.sort);
+        for (label, root, all) in memory.messages {
+            self.messages.insert((label, root), Messages::new(all));
+        }
+    }
+
+    pub fn memory(&self) -> Memory {
+        let messages = self.messages.iter().filter_map(|((label, root), all)| {
+            // Without a folder nothing tells which messages are whose.
+            let known = !root.as_os_str().is_empty();
+            Some((label.clone(), root.clone(), all.saved().filter(|_| known)?))
+        });
+        Memory {
+            mode: self.mode,
+            sort: self.sort,
+            messages: messages.collect(),
+        }
+    }
+
+    pub fn is_tree(&self) -> bool {
+        self.look.mode == Mode::Tree
+    }
+
+    pub fn position(&self) -> Option<usize> {
+        let selected = self.selected.as_ref()?;
+        self.rows.iter().position(|row| row.key == *selected)
+    }
+
+    fn select(&mut self, row: usize) {
+        if let Some(row) = self.rows.get(row) {
+            self.selected = Some(row.key.clone());
+        }
+        self.scroll
+            .scroll_to_item(row, gpui::ScrollStrategy::Nearest);
+    }
+
+    /// A folder is another one now, with other groups and files.
+    pub fn forget(&mut self, provider: Option<usize>) {
+        self.closed.remove(&provider);
+        self.source = None;
+    }
+}
+
+/// How VS Code calls the state of a file.
+fn word(change: &Change) -> &'static str {
+    if change.conflict {
+        return "Conflict";
+    }
+    match (change.status.as_str(), change.staged) {
+        ("M", true) => "Index Modified",
+        ("A", true) => "Index Added",
+        ("D", true) => "Index Deleted",
+        ("R", true) => "Index Renamed",
+        ("U", _) => "Untracked",
+        ("D", _) => "Deleted",
+        ("A", _) => "Intent to Add",
+        ("T", _) => "Type Changed",
+        _ => "Modified",
+    }
+}
+
+fn lines(settings: &settings::Settings) -> (usize, usize) {
+    let read = |key, default| {
+        let count = settings.get(key, "").as_f64().unwrap_or(default);
+        count.clamp(1., 50.) as usize
+    };
+    let most = read("scm.inputMaxLineCount", 10.);
+    // The upper limit wins.
+    (read("scm.inputMinLineCount", 1.).min(most), most)
+}
+
+impl Workbench {
+    fn change_look(&self) -> Look {
+        let text = |key| self.settings.get(key, "");
+        let mode =
+            self.changes
+                .mode
+                .unwrap_or_else(|| match text("scm.defaultViewMode").as_str() {
+                    Some("tree") => Mode::Tree,
+                    _ => Mode::List,
+                });
+        let sort =
+            self.changes
+                .sort
+                .unwrap_or_else(|| match text("scm.defaultViewSortKey").as_str() {
+                    Some("name") => Sort::Name,
+                    Some("status") => Sort::Status,
+                    _ => Sort::Path,
+                });
+        Look {
+            mode,
+            sort: if mode == Mode::Tree { Sort::Path } else { sort },
+            compact: text("scm.compactFolders") != false,
+        }
+    }
+
+    pub(in crate::workbench) fn change_list_context(&self) -> [(&'static str, &'static str); 2] {
+        let look = self.change_look();
+        let mode = match look.mode {
+            Mode::List => "list",
+            Mode::Tree => "tree",
+        };
+        let sort = match look.sort {
+            Sort::Path => "path",
+            Sort::Name => "name",
+            Sort::Status => "status",
+        };
+        [("scmViewMode", mode), ("scmViewSortKey", sort)]
+    }
+
+    fn change_rows(&self) -> Vec<Row> {
+        let none = BTreeSet::new();
+        let closed = self.changes.closed.get(&self.scm.active).unwrap_or(&none);
+        let look = self.changes.look;
+        let Some(handle) = self.scm.active else {
+            let changes = &self.git.changes;
+            let groups = [true, false].map(|staged| {
+                let shown = |change: &Change| {
+                    change.staged == staged && (staged || self.git.visible_change(change))
+                };
+                let items = changes.iter().enumerate();
+                let items = items.filter(|(_, change)| shown(change));
+                let items = items.map(|(ix, change)| Item {
+                    ix,
+                    path: &change.path,
+                    status: word(change),
+                });
+                (usize::from(!staged), items.collect::<Vec<_>>())
+            });
+            let mut groups = Vec::from(groups);
+            groups.retain(|(_, items)| !items.is_empty());
+            return rows::rows(self.git_root(), &groups, look, closed);
+        };
+        let Some(entry) = self.scm.entries.get(&handle) else {
+            return vec![];
+        };
+        let groups = entry.model.groups.iter().map(|group| {
+            let items = group.resources.iter().enumerate();
+            let items = items.map(|(ix, resource)| Item {
+                ix,
+                path: &resource.path,
+                status: resource
+                    .tooltip
+                    .split_once('\n')
+                    .map_or("", |(_, text)| text),
+            });
+            (group.handle, items.collect())
+        });
+        let root = entry.model.root.as_deref().unwrap_or(Path::new("/"));
+        rows::rows(root, &groups.collect::<Vec<_>>(), look, closed)
+    }
+
+    /// Called for each frame, so that no change is missed.
+    pub(in crate::workbench) fn sync_changes(&mut self, cx: &mut Context<Self>) {
+        self.sync_message_lines(cx);
+        if !self.side_visible(Sidebar::Git) || !self.trust.trusted {
+            self.changes.followed = None;
+            return;
+        }
+        let look = self.change_look();
+        let same = match (&self.changes.source, self.scm.active) {
+            (Some(Source::Git(root, changes)), None) => {
+                root == self.git_root() && *changes == self.git.changes
+            }
+            (Some(Source::Provider(handle, serial)), Some(active)) => {
+                let entry = self.scm.entries.get(&active);
+                *handle == active && entry.is_some_and(|entry| entry.serial == *serial)
+            }
+            _ => false,
+        };
+        let mut moved = self.changes.followed.is_none();
+        if !same {
+            let source = match self.scm.active {
+                None => Source::Git(self.git_root().to_owned(), self.git.changes.clone()),
+                Some(handle) => {
+                    let entry = self.scm.entries.get(&handle);
+                    Source::Provider(handle, entry.map_or(0, |entry| entry.serial))
+                }
+            };
+            let old = self.changes.source.replace(source);
+            let new = self.changes.source.as_ref();
+            moved |= !old.is_some_and(|old| new.is_some_and(|new| new.same_place(&old)));
+        }
+        if !same || self.changes.look != look {
+            self.changes.look = look;
+            self.changes.rows = self.change_rows();
+            // The file can be in the list only now.
+            moved |= self.changes.position().is_none();
+        }
+        let file = self.changed_file();
+        if moved || self.changes.followed.as_ref() != Some(&file) {
+            // Another file opens its groups and folders, another list does not.
+            let expand = !moved;
+            self.changes.followed = Some(file);
+            self.reveal_change(expand, cx);
+        }
+    }
+
+    fn sync_message_lines(&mut self, cx: &mut Context<Self>) {
+        let (least, most) = lines(&self.settings);
+        if self.changes.lines == (least, most) {
+            return;
+        }
+        self.changes.lines = (least, most);
+        let entries = self.scm.entries.values().map(|entry| entry.input.clone());
+        let inputs = entries.chain(self.git_commit_inputs()).collect::<Vec<_>>();
+        for input in inputs {
+            input.update(cx, |input, cx| input.set_auto_grow(least, most, cx));
+        }
+    }
+
+    pub(super) fn message_field(
+        &self,
+        place: &Place,
+        placeholder: &str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<TextareaState> {
+        let (least, most) = self.changes.lines;
+        let typed = self.changes.messages.get(place).map(Messages::typed);
+        let typed = typed.unwrap_or_default().to_owned();
+        cx.new(|cx| {
+            let mut state = TextareaState::new(w, cx)
+                .auto_grow(least, most)
+                .placeholder(placeholder.to_owned());
+            if !typed.is_empty() {
+                state.set_value(typed, w, cx);
+            }
+            state
+        })
+    }
+
+    /// The message for Git that the last session left.
+    pub(in crate::workbench) fn fill_message(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let (least, most) = self.changes.lines;
+        let place = self.git_place();
+        let typed = self.changes.messages.get(&place).map(Messages::typed);
+        let typed = typed.unwrap_or_default().to_owned();
+        self.git_commit.input.clone().update(cx, |input, cx| {
+            input.set_auto_grow(least, most, cx);
+            if input.text().len() == 0 && !typed.is_empty() {
+                input.set_value(typed, w, cx);
+            }
+        });
+    }
+
+    /// The file in the active editor, and whether it shows the staged one.
+    fn changed_file(&self) -> Option<(PathBuf, bool)> {
+        match self.tabs.get(self.active)? {
+            Tab::Diff(editor, _) => match &editor.git {
+                Some((path, staged)) => Some((path.clone(), *staged)),
+                None => {
+                    let uri = url::Url::parse(&editor.modified).ok()?;
+                    Some((uri.to_file_path().ok()?, false))
+                }
+            },
+            tab => Some((tab.path()?.to_owned(), false)),
+        }
+    }
+
+    fn reveal_change(&mut self, expand: bool, cx: &mut Context<Self>) {
+        let Some(Some((path, staged))) = self.changes.followed.clone() else {
+            return;
+        };
+        if self.settings.get("scm.autoReveal", "") == false {
+            return;
+        }
+        let git = self.scm.active.is_none();
+        // The staged side of a comparison is no file of its own.
+        let fits = |group: usize| !(git && staged) || group == 0;
+        let list = &mut self.changes;
+        if let Some(Key::File(group, selected)) = &list.selected
+            && *selected == path
+            && fits(*group)
+            && list.position().is_some()
+        {
+            return;
+        }
+        let groups: Vec<usize> = match self.scm.active {
+            None => vec![0, 1],
+            Some(handle) => self.scm.entries.get(&handle).map_or(vec![], |entry| {
+                entry
+                    .model
+                    .groups
+                    .iter()
+                    .map(|group| group.handle)
+                    .collect()
+            }),
+        };
+        for group in groups.into_iter().rev().filter(|group| fits(*group)) {
+            if !self.has_change(group, &path) {
+                continue;
+            }
+            let key = Key::File(group, path.clone());
+            let closed = self.changes.closed.entry(self.scm.active).or_default();
+            let around = rows::around(&key, closed);
+            if !around.is_empty() {
+                if !expand {
+                    continue;
+                }
+                closed.retain(|key| !around.contains(key));
+                self.changes.rows = self.change_rows();
+            }
+            self.changes.selected = Some(key);
+            if let Some(row) = self.changes.position() {
+                self.changes.select(row);
+            }
+            cx.notify();
+            return;
+        }
+    }
+
+    fn has_change(&self, group: usize, path: &Path) -> bool {
+        match self.scm.active.and_then(|id| self.scm.entries.get(&id)) {
+            None => (self.git.changes.iter())
+                .any(|change| usize::from(!change.staged) == group && change.path == path),
+            Some(entry) => (entry.model.groups.iter())
+                .filter(|other| other.handle == group)
+                .any(|group| group.resources.iter().any(|item| item.path == path)),
+        }
+    }
+
+    /// Open or close a group or a folder.
+    pub(in crate::workbench) fn turn_changes(&mut self, row: usize, cx: &mut Context<Self>) {
+        let Some(Row {
+            key,
+            open: Some(open),
+            ..
+        }) = self.changes.rows.get(row)
+        else {
+            return;
+        };
+        let (key, open) = (key.clone(), *open);
+        let closed = self.changes.closed.entry(self.scm.active).or_default();
+        if open {
+            closed.insert(key);
+        } else {
+            closed.remove(&key);
+        }
+        self.changes.rows = self.change_rows();
+        cx.notify();
+    }
+
+    /// A click on a row leaves the keys in the list, Enter moves them to the
+    /// editor.
+    pub(in crate::workbench) fn open_change_row(
+        &mut self,
+        row: usize,
+        keeps_focus: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(found) = self.changes.rows.get(row).cloned() else {
+            return;
+        };
+        self.changes.selected = Some(found.key.clone());
+        w.focus(&self.changes.focus, cx);
+        let Key::File(group, _) = found.key else {
+            return self.turn_changes(row, cx);
+        };
+        match self.scm.active {
+            None => {
+                if let Some(change) = self.git.changes.get(found.item).cloned() {
+                    self.compare_change(change, keeps_focus, w, cx);
+                }
+            }
+            Some(handle) => {
+                let entry = self.scm.entries.get(&handle);
+                let groups = entry.map_or(&[][..], |entry| &entry.model.groups);
+                let resource = (groups.iter().find(|other| other.handle == group))
+                    .and_then(|group| group.resources.get(found.item))
+                    .map(|resource| resource.handle);
+                if let Some(resource) = resource {
+                    self.scm_resource(handle, group, resource, keeps_focus, cx);
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    pub(in crate::workbench) fn changes_key(
+        &mut self,
+        event: &KeyDownEvent,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.picker.is_some() || !self.changes.focus.is_focused(w) {
+            return false;
+        }
+        let key = event.keystroke.key.as_str();
+        let mods = event.keystroke.modifiers;
+        let freely = self.types_freely();
+        let list = &mut self.changes;
+        let current = list.position();
+        match key {
+            _ if mods.modified() => return false,
+            "enter" => {
+                if let Some(row) = current {
+                    self.open_change_row(row, false, w, cx);
+                }
+            }
+            "up" | "down" | "pageup" | "pagedown" | "home" | "end" => {
+                let count = list.rows.len();
+                if let Some(row) = tree_find::step(vec![], count, current, key) {
+                    list.select(row);
+                }
+            }
+            "space" if !list.typed.started() => {
+                if let Some(row) = current {
+                    self.turn_changes(row, cx);
+                }
+            }
+            "left" | "right" => {
+                let Some(row) = current else {
+                    return true;
+                };
+                let (open, depth) = (list.rows[row].open, list.rows[row].depth);
+                let next = match (key, open) {
+                    ("left", Some(true)) | ("right", Some(false)) => {
+                        self.turn_changes(row, cx);
+                        return true;
+                    }
+                    ("right", Some(true)) => {
+                        let next = list.rows.get(row + 1);
+                        next.filter(|next| next.depth > depth).map(|_| row + 1)
+                    }
+                    ("left", _) => (0..row).rev().find(|ix| list.rows[*ix].depth < depth),
+                    _ => None,
+                };
+                if let Some(next) = next {
+                    list.select(next);
+                }
+            }
+            _ => {
+                let names: Vec<_> = (0..self.changes.rows.len())
+                    .map(|row| self.change_name(row))
+                    .collect();
+                let list = &mut self.changes;
+                let Some(found) = list.typed.go(event, &names, current, freely) else {
+                    return false;
+                };
+                if let Some(row) = found {
+                    list.select(row);
+                }
+            }
+        }
+        cx.notify();
+        true
+    }
+
+    fn change_name(&self, row: usize) -> String {
+        let row = &self.changes.rows[row];
+        match &row.key {
+            Key::Group(group) => self.change_group(*group).0,
+            Key::Folder(..) => row.names.clone(),
+            Key::File(_, path) => name(path),
+        }
+    }
+
+    /// Title of a group and how many changes are in it.
+    pub(in crate::workbench) fn change_group(&self, group: usize) -> (String, usize) {
+        let Some(entry) = self.scm.active.and_then(|id| self.scm.entries.get(&id)) else {
+            let changes = self.git.changes.iter();
+            let count = changes
+                .filter(|change| usize::from(!change.staged) == group)
+                .filter(|change| change.staged || self.git.visible_change(change));
+            let title = if group == 0 {
+                "Staged Changes"
+            } else {
+                "Changes"
+            };
+            return (title.into(), count.count());
+        };
+        let found = entry
+            .model
+            .groups
+            .iter()
+            .find(|other| other.handle == group);
+        found.map_or_else(Default::default, |group| {
+            (group.label.clone(), group.resources.len())
+        })
+    }
+
+    /// The field of the repository that is shown.
+    fn message_input(&self) -> Option<&Entity<TextareaState>> {
+        match self.scm.active {
+            None => (!self.git.branch.is_empty()).then_some(&self.git_commit.input),
+            Some(handle) => {
+                let entry = self.scm.entries.get(&handle)?;
+                entry.model.input.visible.then_some(&entry.input)
+            }
+        }
+    }
+
+    fn message_place(&self) -> Place {
+        let Some(entry) = self.scm.active.and_then(|id| self.scm.entries.get(&id)) else {
+            return self.git_place();
+        };
+        (
+            entry.model.label.clone(),
+            entry.model.root.clone().unwrap_or_default(),
+        )
+    }
+
+    pub(super) fn git_place(&self) -> Place {
+        ("Git".into(), self.git_root().to_owned())
+    }
+
+    pub(in crate::workbench) fn message_context(
+        &self,
+        w: &Window,
+        cx: &gpui::App,
+    ) -> [(&'static str, bool); 4] {
+        let input = self.message_input();
+        let input = input.filter(|input| input.focus_handle(cx).is_focused(w));
+        let state = input.map(|input| input.read(cx));
+        [
+            ("scmRepository", state.is_some()),
+            (
+                "scmInputIsInFirstPosition",
+                state.is_some_and(|state| state.cursor() == 0),
+            ),
+            (
+                "scmInputIsInLastPosition",
+                state.is_some_and(|state| state.cursor() == state.text().len()),
+            ),
+            (
+                "scmInputHasValidationMessage",
+                state.is_some() && self.has_message_note(),
+            ),
+        ]
+    }
+
+    fn has_message_note(&self) -> bool {
+        (self.scm.active.and_then(|id| self.scm.entries.get(&id)))
+            .is_some_and(|entry| entry.model.input.validation.is_some())
+    }
+
+    /// Whether a key means something else in the field right now.
+    pub(in crate::workbench) fn message_refuses(
+        &self,
+        id: &str,
+        w: &Window,
+        cx: &gpui::App,
+    ) -> bool {
+        if !in_message(id) {
+            return false;
+        }
+        let input = self.message_input();
+        let Some(input) = input.filter(|input| input.focus_handle(cx).is_focused(w)) else {
+            return true;
+        };
+        let state = input.read(cx);
+        let note = self.has_message_note();
+        state.is_composing()
+            || match id {
+                PREVIOUS => state.cursor() > 0,
+                NEXT => state.cursor() < state.text().len(),
+                HIDE_NOTE => !note,
+                CLEAR => note || !state.selected_range().is_empty() || state.text().len() == 0,
+                _ => false,
+            }
+    }
+
+    fn show_message(&mut self, text: String, back: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(input) = self.message_input().cloned() else {
+            return;
+        };
+        input.update(cx, |state, cx| {
+            if state.value().as_ref() != text {
+                state.replace_all(text.clone(), w, cx);
+            }
+            let at = if back { 0 } else { text.len() };
+            state.set_selected_range(at..at, cx);
+        });
+    }
+
+    fn select_group(&mut self, back: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let is_focused = self.changes.focus.is_focused(w);
+        self.show_side(Sidebar::Git, w, cx);
+        self.sync_changes(cx);
+        let list = &mut self.changes;
+        let key = |row: &Row| match row.key {
+            Key::Group(group) => Some(group),
+            _ => None,
+        };
+        let groups: Vec<_> = list.rows.iter().filter_map(key).collect();
+        let current = match list.selected {
+            Some(Key::Group(group)) if is_focused => Some(group),
+            _ => None,
+        };
+        if let Some(group) = rows::next_group(&groups, current, back) {
+            list.selected = Some(Key::Group(group));
+            if let Some(row) = list.position() {
+                list.select(row);
+            }
+            let focus = list.focus.clone();
+            w.focus(&focus, cx);
+        }
+        cx.notify();
+    }
+
+    pub(in crate::workbench) fn changes_command(
+        &mut self,
+        id: &str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if in_message(id) {
+            return self.message_command(id, w, cx);
+        }
+        match id {
+            NEXT_GROUP | PREVIOUS_GROUP => return self.select_group(id == PREVIOUS_GROUP, w, cx),
+            NEXT_INPUT | PREVIOUS_INPUT => {
+                self.show_side(Sidebar::Git, w, cx);
+                if let Some(input) = self.message_input() {
+                    w.focus(&input.focus_handle(cx), cx);
+                }
+                return;
+            }
+            _ if !self.side_visible(Sidebar::Git) => return,
+            LIST | LIST_TOO => self.changes.mode = Some(Mode::List),
+            TREE | TREE_TOO => self.changes.mode = Some(Mode::Tree),
+            BY_NAME | BY_PATH | BY_STATUS if !self.changes.is_tree() => {
+                self.changes.sort = Some(match id {
+                    BY_NAME => Sort::Name,
+                    BY_STATUS => Sort::Status,
+                    _ => Sort::Path,
+                });
+            }
+            COLLAPSE => self.close_folders(),
+            _ => {}
+        }
+        cx.notify();
+    }
+
+    /// Close every folder in the group of the selected row.
+    fn close_folders(&mut self) {
+        let Some(group) = self.changes.selected.as_ref().map(Key::group) else {
+            return;
+        };
+        // Folders in closed folders have no row, so open them all first.
+        let closed = self.changes.closed.entry(self.scm.active).or_default();
+        closed.retain(|key| !matches!(key, Key::Folder(other, _) if *other == group));
+        let rows = self.change_rows().into_iter().map(|row| row.key);
+        let folders = rows.filter(|key| matches!(key, Key::Folder(other, _) if *other == group));
+        let folders: Vec<_> = folders.collect();
+        let closed = self.changes.closed.entry(self.scm.active).or_default();
+        closed.extend(folders);
+        self.changes.selected = Some(Key::Group(group));
+        self.changes.rows = self.change_rows();
+    }
+
+    fn message_command(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
+        if self.message_refuses(id, w, cx) {
+            return;
+        }
+        let Some(input) = self.message_input().cloned() else {
+            return;
+        };
+        match id {
+            ACCEPT => match self.scm.active {
+                None => self.commit_staged(w, cx),
+                Some(handle) => self.scm_input(handle, true, cx),
+            },
+            HIDE_NOTE => {
+                let entry = self.scm.active.and_then(|id| self.scm.entries.get_mut(&id));
+                if let Some(entry) = entry {
+                    entry.model.input.validation = None;
+                }
+                cx.notify();
+            }
+            CLEAR => self.show_message(String::new(), false, w, cx),
+            _ => {
+                let back = matches!(id, PREVIOUS | FORCE_PREVIOUS);
+                let shown = input.read(cx).value();
+                let messages = self.changes.messages.entry(self.message_place());
+                let text = messages.or_default().step(&shown, back).to_owned();
+                self.show_message(text, back, w, cx);
+            }
+        }
+    }
+
+    /// Remember what someone types, for the next session.
+    pub(super) fn note_message(&mut self, place: Place, text: &str) {
+        self.changes.messages.entry(place).or_default().note(text);
+    }
+
+    /// A commit or an extension put another text into the field.
+    pub(super) fn message_replaced(&mut self, place: Place, before: &str, after: &str) {
+        let messages = self.changes.messages.entry(place).or_default();
+        messages.replaced(before, after);
+    }
+
+    pub(in crate::workbench) fn view_and_sort(&self) -> NativeMenu {
+        let look = self.change_look();
+        let tree = look.mode == Mode::Tree;
+        let sort = |menu: NativeMenu, title: &'static str, sort, id| {
+            if tree {
+                menu.menu_with_disabled(title, true, Box::new(Cmd(id)))
+            } else {
+                menu.menu_with_check(title, look.sort == sort, Box::new(Cmd(id)))
+            }
+        };
+        let menu = NativeMenu::new()
+            .menu_with_check("View as List", !tree, Box::new(Cmd(LIST)))
+            .menu_with_check("View as Tree", tree, Box::new(Cmd(TREE)))
+            .separator();
+        let menu = sort(menu, "Sort Changes by Name", Sort::Name, BY_NAME);
+        let menu = sort(menu, "Sort Changes by Path", Sort::Path, BY_PATH);
+        sort(menu, "Sort Changes by Status", Sort::Status, BY_STATUS)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn commands_know_where_they_work() {
+        assert!(in_message(PREVIOUS) && handles(PREVIOUS));
+        assert!(handles(BY_STATUS) && !in_message(BY_STATUS));
+        assert!(!handles("workbench.scm.action.toggleShowStructuralDiff"));
+    }
+
+    #[test]
+    fn a_session_keeps_the_view_and_the_messages() {
+        let text = r#"{"mode":"tree","sort":null,"messages":[["Git","/a",["One","Two"]]]}"#;
+        let memory: Memory = serde_json::from_str(text).unwrap();
+        assert_eq!(serde_json::to_string(&memory).unwrap(), text);
+        let memory: Memory = serde_json::from_str("{}").unwrap();
+        assert!(memory.mode.is_none() && memory.messages.is_empty());
+    }
+}

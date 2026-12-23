@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.383.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.384.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -36,8 +36,8 @@ The protocol totals above say what an extension can call. They don't cover every
 <!-- parity:start -->
 | Code OSS 1.150.0 | Known by name | Missing |
 | --- | ---: | ---: |
-| Commands | 823/1587 (51.9%) | 764 |
-| Settings | 467/905 (51.6%) | 438 |
+| Commands | 838/1587 (52.8%) | 749 |
+| Settings | 478/905 (52.8%) | 427 |
 <!-- parity:end -->
 
 Known means this editor refers to the name. The behavior can still differ, and some workflows here use other names. The gap is large, so the [next milestones](#next-milestones) start with the parts used most while editing. Run `npm run parity --prefix host` to update the table and the [list of missing names](host/protocol/parity.md).
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.384** · [Look at changes as a tree](docs/changes.md) or sorted list, use them with the keys, and write the commit message with its history.
 - [x] **0.383** · [See control characters](docs/line-display.md#characters-that-look-like-others) as red labels, and read code in the order that a compiler sees even if a character turns the text around.
 - [x] **0.382** · [Choose what a window starts with](docs/window.md#choose-what-a-window-starts-with), where messages appear and whether things move.
 - [x] **0.381** · [Change many extensions at once](docs/extensions.md#install-enable-and-disable), install several VSIX files after one review, or choose a version.

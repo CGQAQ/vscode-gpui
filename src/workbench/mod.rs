@@ -169,6 +169,8 @@ use reload::REVERT_CLOSE;
 use search::commands as find_view;
 pub(crate) use search::commands::keys as search_keys;
 use serde_json::{Value, json};
+use source_control::changes;
+pub(crate) use source_control::changes::in_message;
 use std::{
     collections::{BTreeMap, VecDeque},
     path::{Path, PathBuf},
@@ -1175,6 +1177,57 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     ("scm", "View: Show Source Control", "ctrl-shift-g"),
+    (changes::LIST, "Source Control: View as List", ""),
+    (changes::TREE, "Source Control: View as Tree", ""),
+    (changes::LIST_TOO, "Source Control: View as List", ""),
+    (changes::TREE_TOO, "Source Control: View as Tree", ""),
+    (changes::BY_NAME, "Source Control: Sort Changes by Name", ""),
+    (changes::BY_PATH, "Source Control: Sort Changes by Path", ""),
+    (
+        changes::BY_STATUS,
+        "Source Control: Sort Changes by Status",
+        "",
+    ),
+    (changes::COLLAPSE, "Source Control: Collapse All", ""),
+    (changes::NEXT_INPUT, "Source Control: Focus Next Input", ""),
+    (
+        changes::PREVIOUS_INPUT,
+        "Source Control: Focus Previous Input",
+        "",
+    ),
+    (
+        changes::NEXT_GROUP,
+        "Source Control: Focus Next Resource Group",
+        "",
+    ),
+    (
+        changes::PREVIOUS_GROUP,
+        "Source Control: Focus Previous Resource Group",
+        "",
+    ),
+    (changes::ACCEPT, "Source Control: Accept Input", "cmd-enter"),
+    (changes::CLEAR, "Source Control: Clear Input", "escape"),
+    (
+        changes::HIDE_NOTE,
+        "Source Control: Clear Validation",
+        "escape",
+    ),
+    (changes::NEXT, "Source Control: View Next Commit", "down"),
+    (
+        changes::PREVIOUS,
+        "Source Control: View Previous Commit",
+        "up",
+    ),
+    (
+        changes::FORCE_NEXT,
+        "Source Control: View Next Commit",
+        "alt-down",
+    ),
+    (
+        changes::FORCE_PREVIOUS,
+        "Source Control: View Previous Commit",
+        "alt-up",
+    ),
     (
         "scm.openChanges",
         "Source Control: Open Changes for Active File",
@@ -3854,7 +3907,7 @@ pub struct Workbench {
     scm: source_control::Providers,
     git_commit: source_control::CommitBox,
     git_update: Option<PathBuf>,
-    git_collapsed: [bool; 2],
+    changes: source_control::changes::Changes,
     git_diff: Option<Task<()>>,
     git_merges: BTreeMap<u64, source_control::merge::MergeEditor>,
     debug: debug::Debugger,
@@ -4068,7 +4121,7 @@ impl Workbench {
             scm: Default::default(),
             git_commit: source_control::CommitBox::new(window, cx),
             git_update: None,
-            git_collapsed: [false; 2],
+            changes: source_control::changes::Changes::new(cx),
             git_diff: None,
             git_merges: BTreeMap::new(),
             debug: debug::Debugger::new(cx),
@@ -4364,7 +4417,10 @@ impl Workbench {
         if self.picker.is_some() {
             self.dismiss(window, cx);
         }
-        if self.quick_diff_refuses(cmd.0, window, cx) || self.peek_refuses(cmd.0, window, cx) {
+        if self.quick_diff_refuses(cmd.0, window, cx)
+            || self.peek_refuses(cmd.0, window, cx)
+            || self.message_refuses(cmd.0, window, cx)
+        {
             cx.propagate();
             return;
         }
@@ -4588,6 +4644,7 @@ impl Workbench {
             "workbench.action.editor.nextChange" => self.navigate_scm_change(false, cx),
             "workbench.action.editor.previousChange" => self.navigate_scm_change(true, cx),
             id if quick_diff::handles(id) => self.quick_diff_command(id, window, cx),
+            id if source_control::changes::handles(id) => self.changes_command(id, window, cx),
             "scm.openChanges" => {
                 if self.host.is_none() {
                     self.message("info", "No source control extension is running.", cx);

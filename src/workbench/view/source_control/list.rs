@@ -1,0 +1,201 @@
+//! The rows of changes: groups, folders and files of Git or a provider.
+use super::*;
+use crate::workbench::source_control::changes::{self, Key, Row};
+use menus::ScmTarget;
+
+/// Space before a file in a list, and what each folder around it adds.
+const START: f32 = 21.;
+const STEP: f32 = 12.;
+
+impl Workbench {
+    /// Whether the buttons of a row show without the mouse.
+    pub(super) fn shows_actions(&self, key: Option<&Key>) -> bool {
+        self.settings.get("scm.alwaysShowActions", "") == true
+            || (key.is_some() && key == self.changes.selected.as_ref())
+    }
+
+    pub(super) fn change_list(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        div()
+            .id("change-list")
+            .flex_1()
+            .min_h_0()
+            .key_context("ScmChanges")
+            .track_focus(&self.changes.focus)
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|app, event: &gpui::MouseDownEvent, w, cx| {
+                    app.view_and_sort().show(event.position, w, cx);
+                }),
+            )
+            .child(
+                uniform_list(
+                    "changes",
+                    self.changes.rows.len(),
+                    cx.processor(|app, range: std::ops::Range<usize>, _, cx| {
+                        range.filter_map(|ix| app.change_line(ix, cx)).collect()
+                    }),
+                )
+                .size_full()
+                .track_scroll(&self.changes.scroll),
+            )
+    }
+
+    fn change_line(&self, ix: usize, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        let found = self.changes.rows.get(ix)?;
+        let (key, group) = (found.key.clone(), found.key.group());
+        let mut target = self.scm.active.map(|handle| ScmTarget {
+            handle,
+            group: Some(group),
+            resource: None,
+            menu: usize::MAX,
+        });
+        let provided = self.scm.active.and_then(|id| self.scm.entries.get(&id));
+        let provided = provided.and_then(|entry| {
+            let mut groups = entry.model.groups.iter();
+            groups.find(|other| other.handle == group)
+        });
+        let selected = self.changes.selected.as_ref() == Some(&key);
+        let line = list_row(ix, selected, theme::palette(cx)).text_size(px(13.));
+        let line = match &key {
+            Key::Group(_) => {
+                if let (Some(target), Some(group)) = (&mut target, provided) {
+                    target.menu = group.menu;
+                }
+                self.group_line(line, found, target, cx)
+            }
+            Key::Folder(_, path) => self.folder_line(line, path, found, cx),
+            Key::File(..) => match (target.as_mut(), provided) {
+                (Some(target), Some(group)) => {
+                    let resource = group.resources.get(found.item)?;
+                    target.resource = Some(resource.handle);
+                    target.menu = resource.menu;
+                    self.resource_line(self.indented(line, found), resource, *target, &key, cx)
+                }
+                _ => {
+                    let change = self.git.changes.get(found.item)?;
+                    self.change_row(ix, self.indented(line, found), change, &key, cx)
+                }
+            },
+        };
+        Some(
+            line.on_click(cx.listener(move |app, _, w, cx| app.open_change_row(ix, true, w, cx)))
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
+                        cx.stop_propagation();
+                        app.changes.selected = Some(key.clone());
+                        app.change_menu(&key, target, event.position, w, cx);
+                        cx.notify();
+                    }),
+                ),
+        )
+    }
+
+    fn change_menu(
+        &self,
+        key: &Key,
+        target: Option<ScmTarget>,
+        position: gpui::Point<gpui::Pixels>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use gpui_kit::component::native_menu::NativeMenu;
+        let mut menu = target.map_or_else(NativeMenu::new, |target| self.scm_menu(target));
+        if matches!(key, Key::Group(_)) && self.changes.is_tree() {
+            if !menu.is_empty() {
+                menu = menu.separator();
+            }
+            menu = menu.menu("Collapse All", Box::new(Cmd(changes::COLLAPSE)));
+        }
+        if !menu.is_empty() {
+            menu.show(position, w, cx);
+        }
+    }
+
+    /// Files in a tree stand below the names of their folders.
+    fn indented(&self, line: Stateful<Div>, row: &Row) -> Stateful<Div> {
+        if self.changes.is_tree() {
+            line.pl(px(START + STEP * row.depth as f32))
+        } else {
+            line.pl(px(START))
+        }
+    }
+
+    fn chevron(&self, open: Option<bool>, cx: &gpui::App) -> gpui::Svg {
+        let glyph = if open == Some(false) {
+            (self.product_icons).get("chevron-right", icons::CHEVRON_RIGHT)
+        } else {
+            self.product_icons.get("chevron-down", icons::CHEVRON_DOWN)
+        };
+        icon(glyph, 16., theme::palette(cx).sidebar_text)
+    }
+
+    fn group_line(
+        &self,
+        line: Stateful<Div>,
+        row: &Row,
+        target: Option<ScmTarget>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let (title, count) = self.change_group(row.key.group());
+        let shown = self.shows_actions(Some(&row.key));
+        line.pl(px(4.))
+            .child(self.chevron(row.open, cx))
+            .child(label(title.to_uppercase()))
+            .child(spacer())
+            .map(|s| match target {
+                Some(target) => self.scm_row_actions(s, target, shown, cx),
+                None => s,
+            })
+            .child(count_badge(count as u64, theme::palette(cx)))
+    }
+
+    fn folder_line(
+        &self,
+        line: Stateful<Div>,
+        path: &Path,
+        row: &Row,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let open = row.open == Some(true);
+        let tip = path.to_string_lossy().into_owned();
+        line.pl(px(4. + STEP * row.depth as f32))
+            .child(self.chevron(row.open, cx))
+            .children(self.file_icons.folder(path, false, open, cx))
+            .child(div().min_w_0().truncate().child(row.names.clone()))
+            .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+    }
+
+    fn resource_line(
+        &self,
+        line: Stateful<Div>,
+        resource: &host::scm::Resource,
+        target: ScmTarget,
+        key: &Key,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let path = &resource.path;
+        let tip = resource.tooltip.clone();
+        let tree = self.changes.is_tree();
+        line.when(resource.faded, |s| s.opacity(0.65))
+            .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+            .child(self.file_icons.file(path, document::language(path), cx))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .when(resource.strike, |s| s.line_through())
+                    .child(resource.name.clone()),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(11.))
+                    .text_color(rgb(theme::palette(cx).dim))
+                    .when(!tree, |s| s.child(resource.folder.clone())),
+            )
+            .map(|s| self.scm_row_actions(s, target, self.shows_actions(Some(key)), cx))
+    }
+}

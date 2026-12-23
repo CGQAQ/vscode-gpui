@@ -27,12 +27,21 @@ test('SCM provider splices, command delegation, input and disposal through Code 
   assert.equal(group.resources[1].strike, true);
   assert.equal(group.resources[1].faded, true);
   assert.match(group.resources[1].tooltip, /Removed locally/);
-  const click = index => send('resource', { group: group.handle, resource: group.resources[index].handle });
+  const click = (index, preserveFocus) =>
+    send('resource', { group: group.handle, resource: group.resources[index].handle, preserveFocus });
   send('select');
   click(1);
   assert.equal((await h.next('message')).text, 'Inspected d false');
+  click(1, true);
+  assert.equal((await h.next('message')).text, 'Inspected d true');
+  click(3, true);
+  const beside = await h.next('diff');
+  assert.equal(beside.preserveFocus, true);
+  h.result(beside);
   click(3);
   const diff = await h.next('diff');
+  assert.equal(diff.preserveFocus, false);
+  assert.equal(diff.column, beside.column);
   assert.equal(diff.title, 'Fixture diff');
   assert.equal(diff.before, 'source');
   h.result(diff);

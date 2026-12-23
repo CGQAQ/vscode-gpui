@@ -1,12 +1,14 @@
 //! Git status, immutable comparisons, single-path index operations and staged commits.
 mod actions;
 mod branches;
+pub(super) mod changes;
 mod commit;
 mod folders;
 pub(super) mod merge;
 #[cfg(feature = "smoke")]
 pub(super) use repository::partial::merge::fixture as merge_fixture;
 mod partial;
+mod preferences;
 pub(super) use repository::partial::PartialReview;
 mod providers;
 mod quick;
@@ -16,6 +18,7 @@ pub(super) use commit::CommitBox;
 pub(super) use folders::GitFolders;
 #[cfg(feature = "smoke")]
 pub(super) use folders::exercise_selection;
+pub(super) use preferences::preferences as change_preferences;
 pub(super) use providers::Providers;
 pub(super) use repository::actions::Plan as GitPlan;
 #[cfg(feature = "smoke")]
@@ -168,7 +171,7 @@ impl Workbench {
             return;
         };
         if matches!(command, "git.open" | "git.openStaged") {
-            self.compare_change(change, w, cx);
+            self.compare_change(change, false, w, cx);
         } else {
             self.update_index(change, w, cx);
         }
@@ -193,19 +196,21 @@ impl Workbench {
     pub(super) fn compare_change(
         &mut self,
         change: Change,
+        keeps_focus: bool,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if change.conflict {
             return self.open_merge(change, w, cx);
         }
-        self.load_comparison(change, None, w, cx);
+        self.load_comparison(change, None, keeps_focus, w, cx);
     }
 
     fn load_comparison(
         &mut self,
         change: Change,
         refresh: Option<u64>,
+        keeps_focus: bool,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -274,7 +279,11 @@ impl Workbench {
                 editor.encoding = encoding;
                 editor.enable_partial(review);
                 editor.git = Some((change.path, change.staged));
-                app.show_diff(editor, Default::default(), w, cx);
+                let placement = host::Placement {
+                    preserve_focus: keeps_focus,
+                    ..Default::default()
+                };
+                app.show_diff(editor, placement, w, cx);
             });
         }));
     }

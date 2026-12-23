@@ -119,6 +119,7 @@ impl Repository {
         self.rename_for(c).is_none_or(|r| r.primary() == c.path)
     }
 
+    #[cfg(any(test, feature = "smoke"))]
     pub(in crate::workbench) fn grouped_changes(&self) -> bool {
         !self.renames.is_empty()
     }

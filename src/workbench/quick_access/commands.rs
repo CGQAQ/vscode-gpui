@@ -165,6 +165,7 @@ impl Workbench {
             || hovers::keys::card_only(id)
             || (code_actions::handles(id) && !self.code_actions.allows(id))
             || quick_diff::needs_view(id)
+            || source_control::changes::handles(id)
             || (diff && quick_diff::handles(id))
             || peek::view_only(id)
             || debug::hidden(id)

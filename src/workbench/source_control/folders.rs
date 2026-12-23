@@ -1,6 +1,7 @@
 //! Select a workspace folder explicitly. Two folders under the same worktree
 //! remain distinct scopes, so a selection never expands a status request.
 use super::*;
+use gpui_kit::component::input::TextareaState;
 
 #[derive(Default)]
 pub(in crate::workbench) struct GitFolders {
@@ -34,8 +35,17 @@ impl Workbench {
             let old = std::mem::replace(&mut self.git_commit, next);
             self.git_folders.drafts.insert(current, old);
             self.git_folders.selected = 0;
-            self.git_collapsed = [false; 2];
+            self.changes.forget(None);
+            self.fill_message(w, cx);
         }
+    }
+
+    /// The message fields of all folders.
+    pub(super) fn git_commit_inputs(&self) -> impl Iterator<Item = Entity<TextareaState>> {
+        let drafts = self.git_folders.drafts.values();
+        std::iter::once(&self.git_commit)
+            .chain(drafts)
+            .map(|commit| commit.input.clone())
     }
 
     pub(in crate::workbench) fn git_root(&self) -> &Path {
@@ -100,7 +110,7 @@ impl Workbench {
             self.git_task = None;
             self.git_diff = None;
             self.git = Repository::default();
-            self.git_collapsed = [false; 2];
+            self.changes.forget(None);
             let next = self
                 .git_folders
                 .drafts
@@ -110,6 +120,7 @@ impl Workbench {
             let root = self.git_root().to_owned();
             self.git_folders.drafts.insert(root, previous);
             self.git_folders.selected = index;
+            self.fill_message(w, cx);
         }
         self.show_side(Sidebar::Git, w, cx);
     }

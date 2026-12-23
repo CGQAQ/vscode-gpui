@@ -204,7 +204,7 @@ impl Workbench {
                     return;
                 }
                 if let Some(change) = app.git.changes.iter().find(|c| c.path == path && c.staged == request.review.change.staged).cloned() {
-                    app.load_comparison(change, Some(request.version), w, cx);
+                    app.load_comparison(change, Some(request.version), false, w, cx);
                 } else {
                     app.remove(app.active, w, cx);
                 }

@@ -157,6 +157,8 @@ fn main() -> Result<()> {
                     {
                         // Match at the same depth as the editor's Enter binding.
                         Some("CodeTextEditor > Input")
+                    } else if workbench::in_message(id) {
+                        Some("ScmInput > Input")
                     } else if matches!(
                         id,
                         "editor.action.addSelectionToNextFindMatch"

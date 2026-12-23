@@ -1,24 +1,30 @@
 mod actions;
+mod list;
 mod providers;
 use super::*;
-use crate::workbench::source_control::Change;
-use gpui_kit::component::input::Textarea;
+use crate::workbench::source_control::{Change, changes::Key};
+use gpui_kit::component::input::{Textarea, TextareaState};
 
 impl Workbench {
     pub(super) fn git_actions_button(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         use gpui_kit::component::native_menu::NativeMenu;
-        let busy = self.git_update.is_some() || self.git_commit.running;
-        tool_button("git.actions", "Git Actions", cx)
+        let git = self.scm.active.is_none();
+        let busy = git && (self.git_update.is_some() || self.git_commit.running);
+        tool_button("git.actions", "Views and More Actions…", cx)
             .child(icon(icons::ELLIPSIS, 16., theme::palette(cx).text))
             .when(busy, |s| s.opacity(0.5))
             .on_click(cx.listener(move |app, _, w, cx| {
                 if busy {
                     return;
                 }
-                let mut menu = NativeMenu::new();
+                let mut menu = NativeMenu::new().submenu("View & Sort", app.view_and_sort());
                 if let Some(views) = app.guests_menu(Builtin::Git) {
-                    menu = menu.submenu("Views", views).separator();
+                    menu = menu.submenu("Views", views);
                 }
+                if !git {
+                    return menu.show(w.mouse_position(), w, cx);
+                }
+                menu = menu.separator();
                 if app.workspace.project.folders.len() > 1 {
                     menu = menu
                         .menu("Select Repository…", Box::new(Cmd("git.selectRepository")))
@@ -46,7 +52,7 @@ impl Workbench {
             let text = "Open a folder that contains a Git repository.";
             return self.no_folder("workbench.scm", text, cx);
         }
-        if self.scm.entries.is_empty() {
+        if !self.shows_repositories() {
             return self.git_changes(cx);
         }
         col()
@@ -57,6 +63,13 @@ impl Workbench {
                 Some(handle) => self.provider_view(handle, cx),
                 None => self.git_changes(cx),
             })
+    }
+
+    /// With one repository, its changes need no header.
+    fn shows_repositories(&self) -> bool {
+        !self.scm.entries.is_empty()
+            || (self.settings.get("scm.alwaysShowRepositories", "") == true
+                && !self.workspace.project.is_empty())
     }
 
     fn git_changes(&self, cx: &mut Context<Self>) -> Div {
@@ -114,73 +127,19 @@ impl Workbench {
                     .child(message),
             );
         }
-        // Both sections share a single virtualized scroll surface.
-        let staged = self.git.changes.partition_point(|c| c.staged);
-        let grouped = self.git.grouped_changes().then(|| {
-            self.git
-                .changes
-                .iter()
-                .enumerate()
-                .skip(staged)
-                .filter_map(|(i, c)| self.git.visible_change(c).then_some(i))
-                .collect::<Vec<_>>()
-        });
-        let working = grouped
-            .as_ref()
-            .map_or(self.git.changes.len() - staged, Vec::len);
-        let first = usize::from(staged > 0) + if self.git_collapsed[0] { 0 } else { staged };
-        let second = usize::from(working > 0) + if self.git_collapsed[1] { 0 } else { working };
-        empty.child(
-            uniform_list(
-                "changes",
-                first + second,
-                cx.processor(move |app, range: std::ops::Range<usize>, _, cx| {
-                    range
-                        .map(|ix| {
-                            let section = usize::from(ix >= first);
-                            let row_ix = if section == 0 { ix } else { ix - first };
-                            if row_ix == 0 {
-                                let heading = if section == 0 {
-                                    "STAGED CHANGES"
-                                } else {
-                                    "CHANGES"
-                                };
-                                let count = if section == 0 { staged } else { working };
-                                let chevron = if app.git_collapsed[section] {
-                                    icons::CHEVRON_RIGHT
-                                } else {
-                                    icons::CHEVRON_DOWN
-                                };
-                                return row()
-                                    .id(("git-section", section))
-                                    .h(px(22.))
-                                    .px(px(4.))
-                                    .gap(px(4.))
-                                    .cursor_pointer()
-                                    .child(icon(chevron, 16., colors.sidebar_text))
-                                    .child(label(heading))
-                                    .child(spacer())
-                                    .child(count_badge(count as u64, colors))
-                                    .on_click(cx.listener(move |app, _, _, cx| {
-                                        app.git_collapsed[section] = !app.git_collapsed[section];
-                                        cx.notify();
-                                    }));
-                            }
-                            let index = if section == 0 {
-                                row_ix - 1
-                            } else {
-                                grouped
-                                    .as_ref()
-                                    .map_or(staged + row_ix - 1, |indices| indices[row_ix - 1])
-                            };
-                            app.change_row(ix, &app.git.changes[index], cx)
-                        })
-                        .collect()
-                }),
-            )
-            .flex_1()
-            .min_h_0(),
+        empty.child(self.change_list(cx))
+    }
+
+    /// The field for a message. It grows with the text.
+    fn message_box(&self, input: &Entity<TextareaState>, readonly: bool, cx: &gpui::App) -> Div {
+        div().flex_shrink_0().key_context("ScmInput").child(
+            self.commit_text(Textarea::new(input), cx)
+                .readonly(readonly),
         )
+    }
+
+    pub(super) fn shows_commit_button(&self) -> bool {
+        self.settings.get("scm.showActionButton", "") != false
     }
 
     fn commit_controls(&self, cx: &mut Context<Self>) -> Div {
@@ -192,56 +151,45 @@ impl Workbench {
             && !self.git.changes.iter().any(|c| c.conflict)
             && !self.git_commit.input.read(cx).value().trim().is_empty();
         col()
-            .h(px(90.))
             .flex_shrink_0()
             .px(px(12.))
+            .pb(px(8.))
             .gap(px(6.))
-            .child(
-                div()
-                    .h(px(48.))
-                    .flex_shrink_0()
-                    .capture_key_down(cx.listener(|app, e: &KeyDownEvent, w, cx| {
-                        if e.keystroke.key == "enter"
-                            && e.keystroke.modifiers == gpui::Modifiers::secondary_key(cx)
-                            && !app.git_commit.input.read(cx).is_composing()
-                        {
-                            w.prevent_default();
-                            cx.stop_propagation();
-                            app.commit_staged(w, cx);
-                        }
-                    }))
-                    .child(
-                        self.commit_text(Textarea::new(&self.git_commit.input), cx)
-                            .h(px(48.))
-                            .readonly(running),
-                    ),
-            )
-            .child(
-                row()
-                    .id("git.commitStaged")
-                    .h(px(26.))
-                    .justify_center()
-                    .gap(px(5.))
-                    .rounded(px(2.))
-                    .text_size(px(12.))
-                    .bg(rgb(colors.button))
-                    .text_color(rgb(colors.button_text))
-                    .child("✓")
-                    .child(if running { "Committing…" } else { "Commit" })
-                    .when(!enabled, |s| s.opacity(0.5))
-                    .when(enabled, |s| {
-                        s.cursor_pointer()
-                            .hover(|s| s.bg(rgb(colors.button_hover)))
-                            .on_click(cx.listener(|app, _, w, cx| app.commit_staged(w, cx)))
-                    }),
-            )
+            .child(self.message_box(&self.git_commit.input, running, cx))
+            .when(self.shows_commit_button(), |s| {
+                s.child(
+                    row()
+                        .id("git.commitStaged")
+                        .h(px(26.))
+                        .justify_center()
+                        .gap(px(5.))
+                        .rounded(px(2.))
+                        .text_size(px(12.))
+                        .bg(rgb(colors.button))
+                        .text_color(rgb(colors.button_text))
+                        .child("✓")
+                        .child(if running { "Committing…" } else { "Commit" })
+                        .when(!enabled, |s| s.opacity(0.5))
+                        .when(enabled, |s| {
+                            s.cursor_pointer()
+                                .hover(|s| s.bg(rgb(colors.button_hover)))
+                                .on_click(cx.listener(|app, _, w, cx| app.commit_staged(w, cx)))
+                        }),
+                )
+            })
     }
 
-    fn change_row(&self, ix: usize, change: &Change, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn change_row(
+        &self,
+        ix: usize,
+        line: Stateful<Div>,
+        change: &Change,
+        key: &Key,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let colors = theme::palette(cx);
         let path = &change.path;
-        let current = matches!(self.tabs.get(self.active),Some(Tab::Diff(editor,_))
-            if editor.git.as_ref().is_some_and(|(file,staged)|file==path && *staged==change.staged));
+        let shown = self.shows_actions(Some(key));
         let relative = path.strip_prefix(self.git_root()).unwrap_or(path);
         let dir = relative
             .parent()
@@ -270,7 +218,6 @@ impl Workbench {
             _ => colors.modified,
         };
         let busy = self.git_update.as_ref() == Some(path);
-        let diff = change.clone();
         let open = change.clone();
         let stage = change.clone();
         let tip = group.map_or_else(|| relative.to_string_lossy().into_owned(), |g| g.detail());
@@ -279,9 +226,7 @@ impl Workbench {
             || change.status.clone(),
             |g| if g.both() { "RR".into() } else { "RD".into() },
         );
-        list_row(ix, current, colors)
-            .group("change")
-            .pl(px(21.))
+        line.group("change")
             .child(self.file_icons.file(path, document::language(path), cx))
             .child(
                 row()
@@ -299,15 +244,16 @@ impl Workbench {
                             .truncate()
                             .text_size(px(11.))
                             .text_color(rgb(colors.dim))
-                            .child(if group.is_none() { dir } else { String::new() }),
+                            .when(group.is_none() && !self.changes.is_tree(), |s| s.child(dir)),
                     ),
             )
             .when(change.status != "D" || change.staged, |s| {
                 s.child(
                     tool_button(("open-change", ix), "Open File", cx)
                         .size(px(20.))
-                        .invisible()
-                        .group_hover("change", |s| s.visible())
+                        .when(!shown, |s| {
+                            s.invisible().group_hover("change", |s| s.visible())
+                        })
                         .child(icon(icons::GO_TO_FILE, 15., colors.text))
                         .on_click(cx.listener(move |app, _, w, cx| {
                             cx.stop_propagation();
@@ -318,6 +264,9 @@ impl Workbench {
             .child(
                 tool_button(("index", ix), action, cx)
                     .size(px(20.))
+                    .when(!shown && !busy, |s| {
+                        s.invisible().group_hover("change", |s| s.visible())
+                    })
                     .child(icon(
                         if busy { icons::ELLIPSIS } else { glyph },
                         16.,
@@ -338,6 +287,5 @@ impl Workbench {
                     .w(px(if group.is_some() { 20. } else { 15. }))
                     .text_color(rgb(status_color)),
             )
-            .on_click(cx.listener(move |app, _, w, cx| app.compare_change(diff.clone(), w, cx)))
     }
 }

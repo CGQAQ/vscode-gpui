@@ -1,0 +1,46 @@
+# The list of changes
+
+Source Control shows every changed file. Click one to compare it, or move with the arrow keys and press Enter. Type the first letters of a name to jump to it. The file in the editor is selected in the list.
+
+## List or tree
+
+Open the **…** menu above the list, or right-click below it, and choose **View & Sort**. **View as Tree** shows files in their folders. A folder that holds nothing but another folder shares its row.
+
+**View as List** shows all files below each other. Sort them by path, by name or by status. Each window remembers its choice for its folder.
+
+Click a folder or a group to close it. In a tree, right-click a group and choose **Collapse All** to close all its folders. Left and Right also close and open the selected row.
+
+## The message
+
+The field above the list grows with your message. These keys work in it:
+
+| Key | What it does |
+| --- | --- |
+| Ctrl+Enter (⌘Enter on macOS) | Commits, or does what the extension does with the message |
+| Up at the start of the text | Brings back the message before this one |
+| Down at the end of the text | Goes on to the message after it |
+| Alt+Up, Alt+Down | The same from anywhere in the text |
+| Escape | Clears the message. Undo brings it back. |
+
+A message that you did not commit is still there when you open the folder again.
+
+## Settings
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `scm.defaultViewMode` | `list` | `tree` starts with folders, until you choose a view in the menu |
+| `scm.defaultViewSortKey` | `path` | Order of a list until you choose one: `path`, `name` or `status` |
+| `scm.compactFolders` | `true` | Joins folders that hold nothing but another folder |
+| `scm.autoReveal` | `true` | Selects the file of the active editor in the list |
+| `scm.alwaysShowActions` | `false` | Shows the buttons of every row, not only below the mouse and in the selected row |
+| `scm.alwaysShowRepositories` | `false` | Shows the list of repositories even if there is only one |
+| `scm.countBadge` | `all` | What the number on the icon counts: the changes of `all` repositories, of the `focused` one, or nothing with `off` |
+| `scm.providerCountBadge` | `hidden` | Shows the number of changes beside each repository: `auto` if there are any, `visible` always |
+| `scm.showActionButton` | `true` | Shows the button that commits |
+| `scm.inputMinLineCount` | `1` | Lines that the field for the message has at least |
+| `scm.inputMaxLineCount` | `10` | Lines that it grows to, up to 50 |
+| `scm.inputFontFamily`, `scm.inputFontSize` | `default`, `13` | Font of the message |
+
+## Commands
+
+An extension or your own shortcuts can use these: `workbench.scm.action.focusNextInput` and `focusPreviousInput` go to the message, `focusNextResourceGroup` and `focusPreviousResourceGroup` go from group to group, `collapseAll` closes the folders of a group. `setListViewMode`, `setTreeViewMode` and `setSortKey.name`, `.path` or `.status` change the view. All of them start with `workbench.scm.action.`

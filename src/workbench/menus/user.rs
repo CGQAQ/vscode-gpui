@@ -165,6 +165,7 @@ pub(in crate::workbench) struct Keys {
     slot: Option<(usize, usize)>,
     group: String,
     changes: String,
+    change_list: [(&'static str, &'static str); 2],
     last_group: bool,
     // Whether Go Back and similar commands lead anywhere.
     navigation: Vec<(&'static str, bool)>,
@@ -264,6 +265,7 @@ impl Keys {
             },
             group: (wb.groups.focused() + 1).to_string(),
             changes: wb.marked_changes().to_string(),
+            change_list: wb.change_list_context(),
             last_group: wb.groups.focused() + 1 == wb.groups.len(),
             navigation: (wb.find_context(window, cx))
                 .chain(wb.navigation_context())
@@ -273,6 +275,7 @@ impl Keys {
                 .chain(wb.quick_diff_context())
                 .chain(wb.peek_context(window, cx))
                 .chain(wb.point_context(window))
+                .chain(wb.message_context(window, cx))
                 .collect(),
             diff: wb.diff_uri().is_some(),
             snippet: doc.is_some_and(|d| d.snippet.is_some()),
@@ -314,6 +317,9 @@ impl Keys {
     fn get(&self, key: &str) -> Option<&str> {
         if let Some((_, can)) = self.navigation.iter().find(|(name, _)| *name == key) {
             return Some(if *can { "true" } else { "false" });
+        }
+        if let Some((_, value)) = self.change_list.iter().find(|(name, _)| *name == key) {
+            return Some(value);
         }
         if let Some(value) = (self.quick.get(key))
             .or_else(|| self.suggest.get(key))

@@ -508,6 +508,9 @@ export async function setup(workspace, roots, report) {
     'scm.diffDecorations': 'all', 'scm.diffDecorationsGutterWidth': 3, 'scm.diffDecorationsGutterVisibility': 'always',
     'scm.diffDecorationsGutterAction': 'diff', 'scm.diffDecorationsGutterPattern': { added: false, modified: true },
     'scm.diffDecorationsIgnoreTrimWhitespace': 'false',
+    'scm.defaultViewMode': 'list', 'scm.defaultViewSortKey': 'path', 'scm.compactFolders': true, 'scm.autoReveal': true,
+    'scm.alwaysShowActions': false, 'scm.alwaysShowRepositories': false, 'scm.countBadge': 'all', 'scm.providerCountBadge': 'hidden',
+    'scm.showActionButton': true, 'scm.inputMinLineCount': 1, 'scm.inputMaxLineCount': 10,
   });
   defaults['editor.guides.indentation'] = true;
   defaults['editor.stickyScroll.enabled'] = true;

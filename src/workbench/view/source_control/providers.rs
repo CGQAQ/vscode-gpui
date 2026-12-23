@@ -42,6 +42,12 @@ impl Workbench {
 
     pub(super) fn provider_picker(&self, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
+        let badge = self.settings.get("scm.providerCountBadge", "");
+        let least = match badge.as_str() {
+            Some("visible") => 0,
+            Some("auto") => 1,
+            _ => u64::MAX,
+        };
         let git = (
             None,
             "Git",
@@ -94,10 +100,11 @@ impl Workbench {
                                 resource: None,
                                 menu: 0,
                             },
+                            true,
                             cx,
                         )
                     })
-                    .when(count > 0, |s| s.child(count_badge(count, colors)))
+                    .when(count >= least, |s| s.child(count_badge(count, colors)))
                     .on_click(cx.listener(move |app, _, _, cx| app.select_provider(handle, cx))),
             );
         }
@@ -152,31 +159,7 @@ impl Workbench {
                 .px(px(12.))
                 .gap(px(6.))
                 .mb(px(6.))
-                .child(
-                    div()
-                        .h(px(48.))
-                        .when(model.accept.is_some() && enabled, |s| {
-                            s.capture_key_down(cx.listener(move |app, e: &KeyDownEvent, w, cx| {
-                                if e.keystroke.key == "enter"
-                                    && e.keystroke.modifiers == gpui::Modifiers::secondary_key(cx)
-                                    && app
-                                        .scm
-                                        .entries
-                                        .get(&handle)
-                                        .is_some_and(|e| !e.input.read(cx).is_composing())
-                                {
-                                    w.prevent_default();
-                                    cx.stop_propagation();
-                                    app.scm_input(handle, true, cx);
-                                }
-                            }))
-                        })
-                        .child(
-                            self.commit_text(Textarea::new(&entry.input), cx)
-                                .h(px(48.))
-                                .readonly(!enabled),
-                        ),
-                );
+                .child(self.message_box(&entry.input, !enabled, cx));
             if let Some(validation) = &model.input.validation {
                 let level = match validation.severity {
                     3 => "error",
@@ -193,7 +176,7 @@ impl Workbench {
                     ),
                 );
             }
-            if let Some(title) = &model.accept {
+            if let Some(title) = model.accept.as_ref().filter(|_| self.shows_commit_button()) {
                 controls =
                     controls.child(
                         row()
@@ -219,111 +202,6 @@ impl Workbench {
             body = body.child(controls);
         }
 
-        // Store one range per group. Row widgets are built only for the visible
-        // portion of the list, including for very large changesets.
-        let mut count = 0;
-        let offsets: Vec<usize> = model
-            .groups
-            .iter()
-            .map(|g| {
-                let start = count;
-                count += 1;
-                if !entry.collapsed.contains(&g.handle) {
-                    count += g.resources.len();
-                }
-                start
-            })
-            .collect();
-        body.child(
-            uniform_list(
-                ("scm-resources", handle),
-                count,
-                cx.processor(move |app, range: std::ops::Range<usize>, _, cx| {
-                    let entry = &app.scm.entries[&handle];
-                    range
-                        .map(|ix| {
-                            let index = offsets.partition_point(|&offset| offset <= ix) - 1;
-                            let group = &entry.model.groups[index];
-                            let id = group.handle;
-                            let row = list_row(ix, false, colors).text_size(px(13.));
-                            if ix == offsets[index] {
-                                let chevron = if entry.collapsed.contains(&id) {
-                                    icons::CHEVRON_RIGHT
-                                } else {
-                                    icons::CHEVRON_DOWN
-                                };
-                                return row
-                                    .pl(px(4.))
-                                    .child(icon(chevron, 16., colors.sidebar_text))
-                                    .child(label(group.label.to_uppercase()))
-                                    .child(spacer())
-                                    .map(|s| {
-                                        app.scm_row_actions(
-                                            s,
-                                            ScmTarget {
-                                                handle,
-                                                group: Some(id),
-                                                resource: None,
-                                                menu: group.menu,
-                                            },
-                                            cx,
-                                        )
-                                    })
-                                    .child(count_badge(group.resources.len() as u64, colors))
-                                    .on_click(cx.listener(move |app, _, _, cx| {
-                                        if let Some(e) = app.scm.entries.get_mut(&handle) {
-                                            if !e.collapsed.remove(&id) {
-                                                e.collapsed.insert(id);
-                                            }
-                                            cx.notify();
-                                        }
-                                    }));
-                            }
-                            let resource = &group.resources[ix - offsets[index] - 1];
-                            let item = resource.handle;
-                            let path = &resource.path;
-                            let tip = resource.tooltip.clone();
-                            row.pl(px(21.))
-                                .when(resource.faded, |s| s.opacity(0.65))
-                                .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
-                                .child(app.file_icons.file(path, document::language(path), cx))
-                                .child(
-                                    div()
-                                        .min_w_0()
-                                        .truncate()
-                                        .when(resource.strike, |s| s.line_through())
-                                        .child(resource.name.clone()),
-                                )
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .truncate()
-                                        .text_size(px(11.))
-                                        .text_color(rgb(colors.dim))
-                                        .child(resource.folder.clone()),
-                                )
-                                .map(|s| {
-                                    app.scm_row_actions(
-                                        s,
-                                        ScmTarget {
-                                            handle,
-                                            group: Some(id),
-                                            resource: Some(item),
-                                            menu: resource.menu,
-                                        },
-                                        cx,
-                                    )
-                                })
-                                .on_click(cx.listener(move |app, _, _, cx| {
-                                    app.scm_resource(handle, id, item, cx)
-                                }))
-                        })
-                        .collect()
-                }),
-            )
-            .flex_1()
-            .min_h_0(),
-        )
+        body.child(self.change_list(cx))
     }
 }

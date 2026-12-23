@@ -28,21 +28,54 @@ test('settings of changed lines have the defaults of VS Code', async t => {
   await h.stop();
 });
 
-test('extensions find and run the commands of the comparison below changed lines', async t => {
-  const h = await run(t, project(t), async () => {
-    const ids = ['editor.action.dirtydiff.next', 'editor.action.dirtydiff.previous', 'closeQuickDiff', 'toggleQuickDiffWidgetFocus'];
-    const all = await v.commands.getCommands(true);
-    await v.window.showInformationMessage(JSON.stringify(ids.map(id => all.includes(id))));
-    for (const id of ids) await v.commands.executeCommand(id);
-    await v.window.showInformationMessage(JSON.stringify('done'));
+test('settings of the Source Control view have the defaults of VS Code', async t => {
+  const expected = {
+    defaultViewMode: 'list', defaultViewSortKey: 'path', compactFolders: true, autoReveal: true,
+    alwaysShowActions: false, alwaysShowRepositories: false, countBadge: 'all', providerCountBadge: 'hidden',
+    showActionButton: true, inputMinLineCount: 1, inputMaxLineCount: 10, inputFontFamily: 'default', inputFontSize: 13,
+  };
+  const p = project(t);
+  writeFileSync(join(p.dir, 'names.json'), JSON.stringify(Object.keys(expected)));
+  const h = await run(t, p, async () => {
+    const config = v.workspace.getConfiguration('scm');
+    const names = require('./names.json');
+    const defaults = Object.fromEntries(names.map(name => [name, config.inspect(name)?.defaultValue]));
+    await v.window.showInformationMessage(JSON.stringify(defaults));
   });
-  assert.deepEqual(await h.message(), [true, true, true, true]);
-  const ids = ['editor.action.dirtydiff.next', 'editor.action.dirtydiff.previous', 'closeQuickDiff', 'toggleQuickDiffWidgetFocus'];
-  for (const id of ids) {
-    const request = await h.next('nativeCommand');
-    assert.equal(request.id, id);
-    h.result(request, null);
-  }
-  assert.equal(await h.message(), 'done');
+  assert.deepEqual(await h.message(), expected);
   await h.stop();
 });
+
+const commands = {
+  'the comparison below changed lines': [
+    'editor.action.dirtydiff.next', 'editor.action.dirtydiff.previous', 'closeQuickDiff', 'toggleQuickDiffWidgetFocus',
+  ],
+  'the Source Control view': [
+    ...['setListViewMode', 'setTreeViewMode', 'setListViewModeNavigation', 'setTreeViewModeNavigation', 'setSortKey.name',
+      'setSortKey.path', 'setSortKey.status', 'collapseAll', 'focusNextInput', 'focusPreviousInput',
+      'focusNextResourceGroup', 'focusPreviousResourceGroup'].map(id => 'workbench.scm.action.' + id),
+    ...['acceptInput', 'clearInput', 'clearValidation', 'viewNextCommit', 'viewPreviousCommit', 'forceViewNextCommit',
+      'forceViewPreviousCommit'].map(id => 'scm.' + id),
+  ],
+};
+for (const [name, ids] of Object.entries(commands)) {
+  test('extensions find and run the commands of ' + name, async t => {
+    const p = project(t);
+    writeFileSync(join(p.dir, 'ids.json'), JSON.stringify(ids));
+    const h = await run(t, p, async () => {
+      const ids = require('./ids.json');
+      const all = await v.commands.getCommands(true);
+      await v.window.showInformationMessage(JSON.stringify(ids.filter(id => !all.includes(id))));
+      for (const id of ids) await v.commands.executeCommand(id);
+      await v.window.showInformationMessage(JSON.stringify('done'));
+    });
+    assert.deepEqual(await h.message(), []);
+    for (const id of ids) {
+      const request = await h.next('nativeCommand');
+      assert.equal(request.id, id);
+      h.result(request, null);
+    }
+    assert.equal(await h.message(), 'done');
+    await h.stop();
+  });
+}

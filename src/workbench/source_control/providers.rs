@@ -3,7 +3,6 @@
 use super::*;
 use gpui_kit::component::input::TextareaState;
 use host::scm::Provider;
-use std::collections::BTreeSet;
 
 #[derive(Default)]
 pub(in crate::workbench) struct Providers {
@@ -15,7 +14,8 @@ pub(in crate::workbench) struct Entry {
     pub model: Box<Provider>,
     pub input: Entity<TextareaState>,
     sent: Option<(u64, SharedString, usize)>,
-    pub collapsed: BTreeSet<usize>,
+    /// Counts the models, so that the list knows when to change.
+    pub serial: u64,
 }
 
 impl Entry {
@@ -43,6 +43,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let Some(mut model) = provider else {
+            self.changes.forget(Some(handle));
             self.scm.entries.remove(&handle);
             if self.scm.active == Some(handle) {
                 // Keep the active handle valid even if the workspace root
@@ -52,35 +53,45 @@ impl Workbench {
             }
             return;
         };
+        let place = (model.label.clone(), model.root.clone().unwrap_or_default());
         if let Some(entry) = self.scm.entries.get_mut(&handle) {
+            let mut replaced = None;
             // Group refreshes can be in flight while the user is typing.
             // Only explicit input replacements receive a new revision.
             entry.input.update(cx, |input, cx| {
                 if entry.model.input.revision != model.input.revision
                     && input.value().as_ref() != model.input.text
                 {
+                    replaced = Some(input.value());
                     input.set_value(model.input.text.clone(), window, cx);
                 }
                 if entry.model.input.placeholder != model.input.placeholder {
                     input.set_placeholder(model.input.placeholder.clone(), window, cx);
                 }
             });
-            entry
-                .collapsed
-                .retain(|id| model.groups.iter().any(|g| g.handle == *id));
             if !entry.matches_input(&model.input.text, model.input.cursor, cx) {
                 model.input.validation = None;
             }
+            let text = replaced.map(|before| (before, model.input.text.clone()));
             entry.model = model;
+            entry.serial += 1;
+            if let Some((before, after)) = text {
+                self.message_replaced(place, &before, &after);
+            }
             return;
         }
-        let input = cx.new(|cx| {
-            let mut state = TextareaState::new(window, cx)
-                .rows(2)
-                .placeholder(model.input.placeholder.clone());
-            state.set_value(model.input.text.clone(), window, cx);
-            state
-        });
+        let input = self.message_field(&place, &model.input.placeholder, window, cx);
+        if !model.input.text.is_empty() {
+            let text = model.input.text.clone();
+            input.update(cx, |input, cx| input.set_value(text, window, cx));
+        }
+        // An extension has to know the message that the last session left.
+        let kept = input.read(cx).value();
+        if model.input.text.is_empty() && !kept.is_empty() && model.input.visible {
+            self.send(json!({"type":"scm", "op":"input", "handle":handle,
+                "text": kept.as_ref(), "revision": model.input.revision,
+                "cursor": kept.encode_utf16().count()}));
+        }
         // Validators depend on the selection as well as draft changes.
         cx.observe(&input, move |app, _, cx| app.scm_input(handle, false, cx))
             .detach();
@@ -90,7 +101,7 @@ impl Workbench {
                 input,
                 sent: None,
                 model,
-                collapsed: Default::default(),
+                serial: 0,
             },
         );
     }
@@ -143,6 +154,8 @@ impl Workbench {
                 cx.notify();
             }
             entry.sent = Some(state);
+            let place = (model.label.clone(), model.root.clone().unwrap_or_default());
+            self.note_message(place, &text);
             let Some(prefix) = text.get(..offset) else {
                 return;
             };
@@ -160,10 +173,14 @@ impl Workbench {
         handle: usize,
         group: usize,
         resource: usize,
+        keeps_focus: bool,
         cx: &mut Context<Self>,
     ) {
         if self.scm.active == Some(handle) && self.require_trust(cx) {
-            self.send(json!({"type":"scm","op":"resource","handle":handle,"group":group,"resource":resource}));
+            self.send(
+                json!({"type":"scm","op":"resource","handle":handle,"group":group,
+                "resource":resource,"preserveFocus":keeps_focus}),
+            );
         }
     }
 
@@ -206,6 +223,15 @@ impl Workbench {
     }
 
     pub(in crate::workbench) fn scm_count(&self) -> u64 {
+        let setting = self.settings.get("scm.countBadge", "");
+        match setting.as_str() {
+            Some("off") => return 0,
+            Some("focused") => {
+                let entry = self.scm.active.and_then(|id| self.scm.entries.get(&id));
+                return entry.map_or(self.git.changes.len() as u64, |entry| entry.model.count);
+            }
+            _ => {}
+        }
         self.scm
             .entries
             .values()

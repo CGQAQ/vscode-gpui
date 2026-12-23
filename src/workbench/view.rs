@@ -524,7 +524,7 @@ impl Workbench {
                 ))
             })
             .when(side == Sidebar::Git, |s| {
-                if has_folder && self.trust.trusted && self.scm.active.is_none() {
+                if self.trust.trusted && (has_folder || self.scm.active.is_some()) {
                     s.child(self.git_actions_button(cx))
                 } else {
                     s.children(self.guests_button(Builtin::Git, cx))
@@ -2522,6 +2522,7 @@ impl Render for Workbench {
         self.sync_panes(window, cx);
         self.sync_open_editors();
         self.sync_outline(cx);
+        self.sync_changes(cx);
         self.sync_timeline(cx);
         self.sync_timeline_context(window);
         self.sync_hover(window, cx);

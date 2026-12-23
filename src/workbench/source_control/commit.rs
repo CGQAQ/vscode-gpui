@@ -10,15 +10,19 @@ impl CommitBox {
     pub(in crate::workbench) fn new(w: &mut Window, cx: &mut Context<Workbench>) -> Self {
         let input = cx.new(|cx| {
             TextareaState::new(w, cx)
-                .rows(2)
+                .auto_grow(1, 10)
                 .placeholder(if cfg!(target_os = "macos") {
                     "Message (⌘Enter to commit)"
                 } else {
                     "Message (Ctrl+Enter to commit)"
                 })
         });
-        cx.subscribe(&input, |_, _, event: &InputEvent, cx| {
+        cx.subscribe(&input, |app, input, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
+                if input == app.git_commit.input {
+                    let text = input.read(cx).value();
+                    app.note_message(app.git_place(), &text);
+                }
                 cx.notify();
             }
         })
@@ -72,6 +76,7 @@ impl Workbench {
         self.git_commit.running = true;
         self.git_task = None;
         let workspace = self.git_root().to_owned();
+        let place = self.git_place();
         cx.spawn_in(w, async move |this, cx| {
             if !matches!(prompt.await, Ok(0))
                 || !matches!(this.update(cx, |app, cx| app.require_trust(cx)), Ok(true))
@@ -94,11 +99,15 @@ impl Workbench {
                 app.sync_blame(true, cx);
                 match result {
                     Ok(()) => {
-                        if app.git_commit.input.read(cx).value().as_ref() == message {
+                        // Text that was typed meanwhile stays.
+                        let mut text = app.git_commit.input.read(cx).value();
+                        if text.as_ref() == message {
+                            text = "".into();
                             app.git_commit
                                 .input
                                 .update(cx, |input, cx| input.set_value("", w, cx));
                         }
+                        app.message_replaced(place, &message, &text);
                         app.message("info", "Committed staged changes.", cx);
                     }
                     Err(err) => app.message("error", format!("{err:#}"), cx),

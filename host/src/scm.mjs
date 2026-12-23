@@ -18,6 +18,18 @@ function resource(root, [handle, source, , tooltip, strike, faded, contextValue,
     strike: !!strike, faded: !!faded } };
 }
 
+// What opens a file or a comparison can leave the focus in the list. Options
+// of the command itself come first.
+const openers = new Map([['_workbench.open', 1], ['_workbench.diff', 3]]);
+function focusing({ id, arguments: args = [] }, preserveFocus) {
+  if (!preserveFocus || !openers.has(id)) return args;
+  const place = openers.get(id);
+  const [column, options] = Array.isArray(args[place]) ? args[place] : [args[place]?.position, args[place]];
+  args = [...args];
+  args[place] = [column, { preserveFocus, ...options }];
+  return args;
+}
+
 function splice(provider, splices) {
   for (const [handle, edits] of splices) {
     const group = provider.groups.get(handle);
@@ -171,8 +183,8 @@ export function createScm({ ext, activate, execute, send, dispatch, menus, docs,
       if (op === 'diff') return quick.resource(p, item, event);
       // vscode.open/diff are converted by ExtHostSCM. Other commands stay with
       // the resource state and receive its original arguments + preserveFocus.
-      if (item.command) return execute(item.command.id, item.command.arguments);
-      return api.$executeResourceCommand(handle, group, resource, false);
+      if (item.command) return execute(item.command.id, focusing(item.command, event.preserveFocus));
+      return api.$executeResourceCommand(handle, group, resource, !!event.preserveFocus);
     }
     if (!p.input.visible || !p.input.enabled || revision !== p.input.revision) return;
     if (op === 'input' && typeof text === 'string') {

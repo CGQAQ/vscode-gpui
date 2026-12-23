@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.384.0
+
+Changes can be shown as a tree. Open the **…** menu above the list and choose **View & Sort**, then **View as Tree**. A folder that holds nothing but another folder shares its row. As a list, changes can be sorted by path, name or status. The window remembers your choice.
+
+The list works with the keys now. Arrow keys move and close or open folders, Enter opens a comparison, and typing jumps to a name. A click leaves the keys in the list. The file in the editor is selected.
+
+The field for the commit message starts with one line and grows as you type. Ctrl+Enter commits and Escape clears it. Up at the start of the text brings back older messages, Down at the end goes on to newer ones. On macOS use Command for Ctrl. A message that you did not commit is still there after a restart.
+
+New settings choose the usual view and order, when buttons and badges show, and how tall the message can get. The [guide to the list of changes](docs/changes.md) lists them all.
+
+The number of changes beside each repository is hidden now, as in VS Code. Set `scm.providerCountBadge` to `auto` to see it.
+
 ## 0.383.0
 
 Characters that control a terminal or the direction of text now have a red label, such as `␛` for Escape or `[U+202E]` for the one that turns text around. These characters no longer turn the text on the screen, so code always reads in the order that a compiler sees.

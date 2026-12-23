@@ -330,6 +330,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = comparisons_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_CHANGES_VIEW_PROBE").is_some() {
+        let launch = changes_view_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_QUICK_DIFF_PROBE").is_some() {
         let launch = quick_diff_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1374,6 +1378,8 @@ mod browser_probe;
 mod builtin_views_probe;
 #[path = "smoke/bulk.rs"]
 mod bulk_probe;
+#[path = "smoke/changes_view.rs"]
+mod changes_view_probe;
 #[path = "smoke/cli.rs"]
 mod cli_probe;
 #[path = "smoke/comparisons.rs"]
@@ -2037,6 +2043,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_COMPARISONS_PROBE").is_some() {
         comparisons_probe::exercise(&view, cx, &root, draw, key, click_count).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_CHANGES_VIEW_PROBE").is_some() {
+        changes_view_probe::exercise(handle, &view, cx, &root, draw, key, click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_QUICK_DIFF_PROBE").is_some() {
@@ -9686,7 +9696,7 @@ async fn exercise(
             app.select_provider(Some(id), cx);
             let group = &app.scm.entries[&id].model.groups[0];
             assert_eq!(group.resources.len(), 4);
-            app.scm_resource(id, group.handle, group.resources[1].handle, cx);
+            app.scm_resource(id, group.handle, group.resources[1].handle, false, cx);
             id
         });
         wait_for!(|app: &Workbench, _: &App| app

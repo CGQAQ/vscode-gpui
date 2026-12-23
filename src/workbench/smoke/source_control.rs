@@ -163,6 +163,19 @@ pub(super) async fn exercise(
             })
             .unwrap();
     };
+    // Its button shows in the row that is selected.
+    let click_row = |cx: &mut gpui::AsyncApp, row: usize, on_button: bool| {
+        let (left, right, top) = view.read_with(cx, |a, _| {
+            let area = a.changes.scroll.0.borrow().base_handle.bounds();
+            (area.left(), area.right(), area.top())
+        });
+        let x = if on_button {
+            right - px(38.)
+        } else {
+            left + px(60.)
+        };
+        click(cx, x.into(), f32::from(top) + row as f32 * 22. + 11.);
+    };
     macro_rules! wait {
         ($condition:expr) => {{
             for _ in 0..100 {
@@ -212,9 +225,9 @@ pub(super) async fn exercise(
     wait!(|a: &Workbench| a.gutters.git_changes(&file, &[6, 11]));
     key(cx, "cmd-w");
     wait!(|a: &Workbench| a.tabs.len() == 2 && a.active == 1);
-    click(cx, 120., 194.);
+    click_row(cx, 1, false);
     wait!(|a: &Workbench| comparison(a, "Index"));
-    click(cx, 120., 238.);
+    click_row(cx, 3, false);
     wait!(|a: &Workbench| a.tabs.len() == 4 && comparison(a, "Working Tree"));
     handle
         .update(cx, |_, w, cx| {
@@ -227,10 +240,12 @@ pub(super) async fn exercise(
         .unwrap();
     verify(&indexed);
 
-    click(cx, 261., 194.); // Unstage from the first staged row.
+    click_row(cx, 1, false);
+    click_row(cx, 1, true); // Unstage from the first staged row.
     wait!(|a: &Workbench| rows(a, &[false]));
     verify(HEAD);
-    click(cx, 261., 194.); // The first working row now occupies the same position.
+    click_row(cx, 1, false); // The first working row now occupies the same position.
+    click_row(cx, 1, true);
     wait!(|a: &Workbench| rows(a, &[true]));
     verify(&working);
     assert_eq!(

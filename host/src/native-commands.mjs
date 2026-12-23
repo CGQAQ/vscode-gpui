@@ -242,4 +242,11 @@ export const nativeCommands = new Set([
   'editor.action.decreaseHoverVerbosityLevel', 'editor.action.codeAction', 'editor.action.refactor',
   'editor.action.sourceAction', 'editor.action.organizeImports', 'editor.action.autoFix', 'editor.action.fixAll',
   'editor.action.dirtydiff.next', 'editor.action.dirtydiff.previous', 'closeQuickDiff', 'toggleQuickDiffWidgetFocus',
+  'workbench.scm.action.setListViewMode', 'workbench.scm.action.setTreeViewMode',
+  'workbench.scm.action.setListViewModeNavigation', 'workbench.scm.action.setTreeViewModeNavigation',
+  'workbench.scm.action.setSortKey.name', 'workbench.scm.action.setSortKey.path', 'workbench.scm.action.setSortKey.status',
+  'workbench.scm.action.collapseAll', 'workbench.scm.action.focusNextInput', 'workbench.scm.action.focusPreviousInput',
+  'workbench.scm.action.focusNextResourceGroup', 'workbench.scm.action.focusPreviousResourceGroup',
+  'scm.acceptInput', 'scm.clearInput', 'scm.clearValidation', 'scm.viewNextCommit', 'scm.viewPreviousCommit',
+  'scm.forceViewNextCommit', 'scm.forceViewPreviousCommit',
 ]);

@@ -177,6 +177,8 @@ export const probes = [
     'Verified native change markers, overview ruler, keyboard navigation and settings.'],
   ['git', 'QUICK_DIFF', 'smoke/quick_diff.rs',
     'Verified marks beside changed lines and their settings, the comparison below them with its keys, clicks and buttons, staging and undoing one change, edits around it, and two editors of a file.'],
+  ['git', 'CHANGES_VIEW', 'smoke/changes_view.rs',
+    'Verified changes as list and tree, their order, folders and keys, and commit messages that grow, clear and come back.'],
   ['git', 'SCM_HISTORY', 'smoke.rs',
     'Verified SCM history, a virtual diff, artifact commands and provider removal.'],
   ['git', 'TIMELINE', 'smoke.rs',

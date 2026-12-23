@@ -1091,6 +1091,7 @@ impl Workbench {
             || self.explorer_key(event, window, cx)
             || self.open_editors_key(event, window, cx)
             || self.outline_key(event, window, cx)
+            || self.changes_key(event, window, cx)
             || self.search_key(event, window, cx)
             || self.filter_key(event, window, cx)
         {

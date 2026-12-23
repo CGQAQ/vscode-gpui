@@ -6,6 +6,7 @@ impl Workbench {
         &self,
         mut row: Stateful<Div>,
         target: ScmTarget,
+        shown: bool,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let actions = self.scm_actions(target);
@@ -16,19 +17,22 @@ impl Workbench {
         let title = target.group.is_none();
         let primary = if title { "navigation" } else { "inline" };
         let colors = theme::palette(cx);
-        row = row.group("scm-actions").on_mouse_down(
-            MouseButton::Right,
-            cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
-                app.scm_menu(target).show(event.position, w, cx);
-            }),
-        );
+        row = row.group("scm-actions").when(title, |s| {
+            s.on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
+                    app.scm_menu(target).show(event.position, w, cx);
+                }),
+            )
+        });
         if let Some((label, action)) = comparison {
             row = row.child(
                 tool_button("scm-compare", label, cx)
                     .size(px(18.))
                     .child(icon(icons::DIFF, 15., colors.sidebar_text))
-                    .invisible()
-                    .group_hover("scm-actions", |s| s.visible())
+                    .when(!shown, |s| {
+                        s.invisible().group_hover("scm-actions", |s| s.visible())
+                    })
                     .on_click(cx.listener(move |app, _, w, cx| {
                         cx.stop_propagation();
                         app.run_scm_compare(&action, w, cx);
@@ -58,7 +62,7 @@ impl Workbench {
                         15.,
                         colors.sidebar_text,
                     ))
-                    .when(!title, |s| {
+                    .when(!shown, |s| {
                         s.invisible().group_hover("scm-actions", |s| s.visible())
                     })
                     .when(!enabled, |s| s.opacity(0.5))
