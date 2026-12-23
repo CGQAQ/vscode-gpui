@@ -144,6 +144,8 @@ struct Snapshot {
     outline: outline::Memory,
     #[serde(default)]
     changes: source_control::changes::Memory,
+    #[serde(default, skip_serializing_if = "problems::Memory::is_empty")]
+    problems: problems::Memory,
     sidebar: bool,
     primary_width: f32,
     #[serde(default)]
@@ -577,6 +579,7 @@ impl Workbench {
             find: self.saved_find(),
             outline: self.outline.memory,
             changes: self.changes.memory(),
+            problems: self.problem_memory(),
             sidebar: self.zen.before.map_or(self.sidebar_visible, |s| s.sidebar),
             primary_width: self.sidebar_width,
             centered: centered::Mode {
@@ -679,6 +682,7 @@ impl Workbench {
         self.outline.memory = state.outline;
         self.changes.recall(state.changes);
         self.fill_message(w, cx);
+        self.recall_problems(state.problems, w, cx);
         self.sidebar_visible = state.sidebar;
         self.centered = state.centered;
         self.frame.restore_zoom(state.zoom);
@@ -1734,6 +1738,7 @@ mod tests {
             find: Default::default(),
             outline: Default::default(),
             changes: Default::default(),
+            problems: Default::default(),
             sidebar: true,
             primary_width: 280.,
             centered: Default::default(),

@@ -42,7 +42,7 @@ exports.activate = async context => {
   const level = vscode.DiagnosticSeverity;
   const warnings = [
     mark(0, 5, 'Unused reference', level.Warning, 'lint'),
-    mark(6, 11, 'Consider a shorter name', level.Hint, 'indexer')
+    mark(6, 11, 'Consider a shorter name', level.Information, 'indexer')
   ];
   diagnostics.set([
     [file('notes.txt'), [
@@ -132,24 +132,32 @@ pub(super) async fn exercise(
             let panel = &app.problem_view;
             assert_eq!(panel.tree.selected, Some(0));
             assert_eq!(panel.tree.rows.len(), 4);
-            assert_eq!(panel.count_label(app.problems.len()), "4");
-            app.open_problem(before_fold, 1, problems::OPEN, w, cx);
+            assert_eq!((panel.rows.total(), panel.filtered()), (4, None));
+            app.run_on_problem(before_fold, 1, problems::OPEN, w, cx);
             assert_eq!(app.problem_view.tree.rows.len(), 4);
         })
         .unwrap();
     key(cx, "cmd-.");
-    key(cx, "f8");
-    view.read_with(cx, |app, _| {
-        assert!(app.picker.is_none());
-        assert_eq!(app.active_path(), Some(other.as_path()));
-    });
+    assert!(view.read_with(cx, |app, _| app.picker.is_none()));
+    // F8 starts at the cursor of the editor, whatever the list shows.
+    let selected = |cx: &mut AsyncApp| {
+        view.read_with(cx, |app, cx| {
+            let editor = app.tabs[app.active].editor().unwrap().read(cx);
+            let path = app.active_path().unwrap().to_owned();
+            (path, editor.selected_text().to_string())
+        })
+    };
+    for (path, text) in [(&file, "wrong"), (&file, "target"), (&other, "other")] {
+        key(cx, "f8");
+        assert_eq!(selected(cx), (path.clone(), text.to_owned()));
+    }
     command(cx, "problems");
     command(cx, problems::COLLAPSE);
     key(cx, "f8");
-    view.read_with(cx, |app, _| {
-        assert_eq!(app.problem_view.tree.rows.len(), 2);
-        assert_eq!(app.active_path(), Some(other.as_path()));
-    });
+    assert_eq!(selected(cx), (other.clone(), "issue".to_owned()));
+    let rows = view.read_with(cx, |app, _| app.problem_view.tree.rows.len());
+    assert_eq!(rows, 2);
+    command(cx, "problems");
     key(cx, "home");
     key(cx, "right");
     key(cx, "right");
@@ -176,7 +184,8 @@ pub(super) async fn exercise(
             app.problem_view.tree.rows[0],
             problems::Row::File { count: 1, .. }
         ));
-        assert_eq!(app.problem_view.count_label(app.problems.len()), "1/4");
+        let filtered = app.problem_view.filtered();
+        assert_eq!(filtered.as_deref(), Some("Showing 1 of 4"));
         assert_eq!(
             app.tabs[0]
                 .editor()
@@ -200,7 +209,7 @@ pub(super) async fn exercise(
     draw(cx, "problems-active");
     view.downgrade()
         .update_in(cx, |app, w, cx| {
-            app.open_problem(old, 1, problems::OPEN, w, cx);
+            app.run_on_problem(old, 1, problems::OPEN, w, cx);
             assert!(app.problem_view.focus.is_focused(w));
             assert!(app.open_file(&other, None, w, cx));
             assert_eq!(app.problem_view.rows.indices.len(), 1);
@@ -233,24 +242,12 @@ pub(super) async fn exercise(
             "other"
         );
     });
-    // Go to the added error, then wrap across the first file header and
-    // visit both visible markers in the other file in reverse order.
-    for expected in ["issue", "target", "wrong"] {
+    // The worst problem of a file comes first, so the way back leads to the
+    // end of the last file.
+    for expected in ["target", "wrong"] {
         key(cx, "shift-f8");
-        view.read_with(cx, |app, cx| {
-            assert_eq!(
-                app.tabs[app.active]
-                    .editor()
-                    .unwrap()
-                    .read(cx)
-                    .selected_text(),
-                expected
-            );
-        });
+        assert_eq!(selected(cx), (file.clone(), expected.to_owned()));
     }
-    view.read_with(cx, |app, _| {
-        assert_eq!(app.active_path(), Some(file.as_path()))
-    });
     command(cx, "problems");
     draw(cx, "problems-updated");
     let list = view.read_with(cx, |app, _| *app.problem_view.bounds.last().unwrap());
@@ -274,7 +271,6 @@ pub(super) async fn exercise(
         view.read_with(cx, |app, _| app.active_path().map(Path::to_owned)),
         Some(other)
     );
-    command(cx, "problems");
     key(cx, "end");
     key(cx, "up");
     key(cx, "cmd-.");

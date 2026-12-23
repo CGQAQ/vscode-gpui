@@ -967,10 +967,34 @@ pub struct CompletionEdit {
     #[serde(default)]
     pub others: Vec<Pos>,
 }
+/// What a problem is called, with a page that explains it.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Hash)]
+pub struct ProblemCode {
+    pub value: String,
+    pub target: Option<String>,
+}
+
+/// Another place that has to do with a problem.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RelatedPlace {
+    pub path: PathBuf,
+    /// Whether the path is a file on this computer.
+    pub local: bool,
+    pub line: usize,
+    pub character: usize,
+    pub end_line: usize,
+    pub end_character: usize,
+    pub message: String,
+}
+
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Problem {
     pub path: PathBuf,
+    /// The list of diagnostics that it comes from.
+    #[serde(default)]
+    pub owner: String,
     pub model_version_id: Option<u64>,
     pub line: usize,
     pub character: usize,
@@ -979,25 +1003,11 @@ pub struct Problem {
     pub severity: String,
     pub message: String,
     pub source: Option<String>,
+    pub code: Option<ProblemCode>,
     #[serde(default)]
     pub tags: Vec<u8>,
     #[serde(default)]
-    pub code: Option<String>,
-    /// A page about the code.
-    #[serde(default)]
-    pub code_link: Option<String>,
-    #[serde(default)]
-    pub related: Vec<Related>,
-}
-
-/// Another place that has to do with a problem.
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
-pub struct Related {
-    pub path: Option<PathBuf>,
-    pub name: String,
-    pub message: String,
-    pub line: usize,
-    pub character: usize,
+    pub related: Vec<RelatedPlace>,
 }
 
 #[derive(Debug, Deserialize)]

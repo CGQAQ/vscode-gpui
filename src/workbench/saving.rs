@@ -209,6 +209,7 @@ impl Workbench {
             self.refresh_search_editors(cx);
         }
         self.apply_search_settings(cx);
+        self.refresh_problems();
         self.refresh_folder_tasks(cx);
         self.refresh_zen(cx);
         self.outline.configure();

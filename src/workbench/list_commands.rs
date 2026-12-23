@@ -218,7 +218,10 @@ impl Workbench {
                 let tree = &self.problem_view.tree;
                 let lines = tree.rows.iter().map(|row| match row {
                     problems::Row::File { expanded, .. } => line(0, Some(*expanded)),
-                    problems::Row::Marker { .. } => line(1, None),
+                    problems::Row::Marker { parent, open, .. } => {
+                        line(usize::from(parent.is_some()), *open)
+                    }
+                    problems::Row::Line { .. } | problems::Row::Related { .. } => line(2, None),
                 });
                 (lines.collect(), tree.selected)
             }
@@ -374,6 +377,11 @@ impl Workbench {
                     self.choose_row(at);
                 }
             }
+            List::Problems if self.problem_view.tree.many() => {
+                if let Some(at) = at {
+                    self.problem_view.select(at, &self.problems);
+                }
+            }
             List::Timeline => {
                 self.timeline.selection.clear();
                 self.sync_timeline_context(w);
@@ -396,6 +404,7 @@ impl Workbench {
                 self.timeline.selection.select(row, true, false);
                 self.sync_timeline_context(w);
             }
+            List::Problems => self.problem_view.tree.also(row, &self.problems),
             List::Tree(ix) if self.trees[ix].0.many => {
                 self.act_on_tree(ix, Some(row), "open", json!({"toggle":true}));
             }
@@ -527,6 +536,7 @@ impl Workbench {
             List::Files => (true, self.explorer.selection.multiple()),
             List::Search => (true, self.found.results.many()),
             List::Timeline => (true, self.timeline.selection.many()),
+            List::Problems => (true, self.problem_view.tree.many()),
             List::Tree(ix) => {
                 let tree = &self.trees[ix].0;
                 (tree.many, tree.selection.len() > 1)

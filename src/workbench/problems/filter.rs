@@ -6,7 +6,12 @@ use crate::{
 };
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use regex::Regex;
-use std::{path::Path, sync::LazyLock};
+use std::{
+    collections::{HashMap, HashSet},
+    hash::{DefaultHasher, Hash, Hasher},
+    path::Path,
+    sync::LazyLock,
+};
 
 #[derive(Default)]
 struct Terms {
@@ -37,10 +42,11 @@ impl Terms {
         self.text.push(term.to_owned());
     }
 
-    fn matches(&self, path: &str, relative: Option<&str>, message: &str, source: &str) -> bool {
+    /// The texts are what the problem says, without its path.
+    fn matches(&self, path: &str, relative: Option<&str>, texts: &[String]) -> bool {
         self.text
             .iter()
-            .any(|term| path.contains(term) || message.contains(term) || source.contains(term))
+            .any(|term| path.contains(term) || texts.iter().any(|text| text.contains(term)))
             || self.patterns.iter().any(|(anchored, matcher)| {
                 let Some(candidate) = (if *anchored { relative } else { Some(path) }) else {
                     return false;
@@ -100,15 +106,57 @@ impl Query {
             .folder(&problem.path)
             .and_then(|folder| problem.path.strip_prefix(&folder.path).ok())
             .map(normalize);
-        let message = problem.message.to_lowercase();
-        let matches = |terms: &Terms| terms.matches(&path, relative.as_deref(), &message, &source);
-        !matches(&self.exclude)
-            && ((self.include.text.is_empty() && self.include.patterns.is_empty())
-                || matches(&self.include))
+        let mut texts = vec![problem.message.to_lowercase(), source];
+        texts.extend(problem.code.iter().map(|code| code.value.to_lowercase()));
+        if self.exclude.matches(&path, relative.as_deref(), &texts) {
+            return false;
+        }
+        if self.include.text.is_empty() && self.include.patterns.is_empty() {
+            return true;
+        }
+        // A place that belongs to a problem also finds it, but never hides it.
+        for place in &problem.related {
+            texts.push(place.message.to_lowercase());
+            let name = place.path.file_name().unwrap_or_default();
+            texts.push(name.to_string_lossy().to_lowercase());
+        }
+        (self.include).matches(&path, relative.as_deref(), &texts)
+    }
+
+    /// Finds the texts to show in bold.
+    fn marks(&self) -> Option<Regex> {
+        let terms: Vec<_> = (self.include.text.iter())
+            .map(|term| regex::escape(term))
+            .collect();
+        (!terms.is_empty())
+            .then(|| Regex::new(&format!("(?i){}", terms.join("|"))).ok())
+            .flatten()
     }
 }
 
-fn level(problem: &Problem) -> usize {
+/// What a problem says and where. Reports of the same problem for a newer
+/// text, or by two providers, have the same number.
+pub(super) fn id(problem: &Problem) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    let place = (
+        &problem.path,
+        problem.line,
+        problem.character,
+        problem.end_line,
+        problem.end_character,
+    );
+    let says = (
+        &problem.severity,
+        &problem.source,
+        &problem.code,
+        &problem.message,
+    );
+    (place, says).hash(&mut hasher);
+    hasher.finish()
+}
+
+/// The place of a severity in the lists: errors come first.
+pub(in crate::workbench) fn level(problem: &Problem) -> usize {
     match problem.severity.as_str() {
         "error" => 0,
         "warn" => 1,
@@ -116,29 +164,66 @@ fn level(problem: &Problem) -> usize {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub(in crate::workbench) struct Filter {
     pub text: String,
     pub hidden: [bool; 3],
     pub active_only: bool,
+    /// Leave out what `files.exclude` hides in the Explorer.
+    pub skip_excluded: bool,
 }
 
 #[derive(Default)]
 pub(in crate::workbench) struct Rows {
+    /// What shows, in order.
     pub indices: Vec<usize>,
+    /// How many have each severity, also the ones that are switched off.
     pub counts: [usize; 3],
+    /// The same without any filter.
+    pub all: [usize; 3],
+    /// The number of each problem, also of the ones that do not show.
+    pub ids: Vec<u64>,
+    pub marks: Option<Regex>,
+}
+
+impl Rows {
+    pub fn total(&self) -> usize {
+        self.all.iter().sum()
+    }
 }
 
 impl Filter {
     pub fn enabled(&self) -> bool {
-        self.active_only || self.hidden.contains(&true) || !self.text.trim().is_empty()
+        self.active_only
+            || self.skip_excluded
+            || self.hidden.contains(&true)
+            || !self.text.trim().is_empty()
     }
 
-    pub fn rows(&self, items: &[Problem], project: &Project, active: Option<&Path>) -> Rows {
+    pub fn rows(
+        &self,
+        items: &[Problem],
+        project: &Project,
+        active: Option<&Path>,
+        excluded: impl Fn(&Path) -> bool,
+    ) -> Rows {
         let filter = (!self.text.trim().is_empty()).then(|| Query::parse(&self.text));
-        let mut rows = Rows::default();
+        let mut rows = Rows {
+            ids: items.iter().map(id).collect(),
+            marks: filter.as_ref().and_then(Query::marks),
+            ..Default::default()
+        };
+        let mut seen = HashSet::new();
+        let mut skipped: HashMap<&Path, bool> = HashMap::new();
         for (index, problem) in items.iter().enumerate() {
-            if self.active_only && Some(problem.path.as_path()) != active
+            if !seen.insert(rows.ids[index]) {
+                continue;
+            }
+            let path = problem.path.as_path();
+            rows.all[level(problem)] += 1;
+            if self.active_only && Some(path) != active
+                || self.skip_excluded && *skipped.entry(path).or_insert_with(|| excluded(path))
                 || filter
                     .as_ref()
                     .is_some_and(|q| !q.matches(problem, project))
@@ -185,12 +270,7 @@ mod tests {
         ]
         .into_iter()
         .map(|(name, severity, source, message)| Problem {
-            tags: Vec::new(),
             path: root.join(name),
-            model_version_id: None,
-            line: 0,
-            character: 0,
-            end_line: 0,
             end_character: 1,
             severity: severity.into(),
             source: source.map(String::from),
@@ -210,7 +290,7 @@ mod tests {
                 text: term.into(),
                 ..Default::default()
             };
-            filter.rows(&items, &project, None).indices
+            filter.rows(&items, &project, None, |_| false).indices
         };
         assert_eq!(filtered("unexpected"), [1, 0]);
         assert_eq!(filtered("!*.rs"), [3]);
@@ -259,14 +339,75 @@ mod tests {
             hidden: [true, false, false],
             ..Default::default()
         };
-        let active = filter.rows(&items, &project, Some(&items[1].path));
+        let rows = |filter: &Filter, active| filter.rows(&items, &project, active, |_| false);
+        let active = rows(&filter, Some(items[1].path.as_path()));
         assert_eq!(active.indices, [4]);
         assert_eq!(active.counts, [1, 0, 1]);
-        assert!(filter.rows(&items, &project, None).indices.is_empty());
+        assert!(rows(&filter, None).indices.is_empty());
         filter.active_only = false;
-        let workspace = filter.rows(&items, &project, None);
+        let workspace = rows(&filter, None);
         assert_eq!(workspace.indices, [3, 4, 2]);
         assert_eq!(workspace.counts, [2, 1, 2]);
+        assert_eq!(active.all, [2, 1, 2]);
         assert_eq!(items.len(), 5);
+    }
+
+    #[test]
+    fn codes_and_related_places_find_a_problem() {
+        let root = Path::new("project");
+        let project = Project::single(root.to_owned());
+        let mut items = sample(root);
+        items[0].code = Some(crate::host::ProblemCode {
+            value: "E0308".into(),
+            target: None,
+        });
+        items[3].related.push(crate::host::RelatedPlace {
+            path: root.join("lib/shape.rs"),
+            message: "First seen here".into(),
+            ..Default::default()
+        });
+        let found = |text: &str| {
+            let filter = Filter {
+                text: text.into(),
+                ..Default::default()
+            };
+            filter.rows(&items, &project, None, |_| false)
+        };
+        assert_eq!(found("e0308").indices, [0]);
+        assert_eq!(found("first seen").indices, [3]);
+        assert_eq!(found("Shape").indices, [3]);
+        // Only what the problem itself says can hide it.
+        assert_eq!(found("!shape").indices.len(), 5);
+        let marks = found("import, *.md, IS").marks.unwrap();
+        let bold: Vec<_> = (marks.find_iter("Unused import of this"))
+            .map(|found| found.as_str())
+            .collect();
+        assert_eq!(bold, ["import", "is"]);
+        assert!(found("*.rs").marks.is_none());
+    }
+
+    #[test]
+    fn a_problem_that_is_reported_twice_shows_once() {
+        let root = Path::new("project");
+        let project = Project::single(root.to_owned());
+        let mut items = sample(root);
+        let mut again = items[1].clone();
+        again.model_version_id = Some(7);
+        again.owner = "task".into();
+        items.push(again);
+        let rows = |filter: &Filter| {
+            let hidden = |path: &Path| path.starts_with("project/other");
+            filter.rows(&items, &project, None, hidden)
+        };
+        let shown = rows(&Filter::default());
+        assert_eq!(shown.indices.len(), 5);
+        assert_eq!(shown.total(), 5);
+        let filter = Filter {
+            skip_excluded: true,
+            ..Default::default()
+        };
+        assert!(filter.enabled());
+        assert_eq!(rows(&filter).indices, [0, 2]);
+        assert_eq!(rows(&filter).total(), 5);
     }
 }

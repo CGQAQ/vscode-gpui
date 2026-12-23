@@ -79,10 +79,7 @@ impl Workbench {
                 String::new()
             };
             if self.bottom == Bottom::Problems && !self.problems.is_empty() {
-                title.push_str(&format!(
-                    "  {}",
-                    self.problem_view.count_label(self.problems.len())
-                ));
+                title.push_str(&format!("  {}", self.problem_view.rows.total()));
             }
             return tabs.child(
                 row()
@@ -161,7 +158,7 @@ impl Workbench {
                                 .bg(rgb(colors.accent))
                                 .rounded_full()
                                 .px(px(4.))
-                                .child(self.problem_view.count_label(self.problems.len())),
+                                .child(self.problem_view.rows.total().to_string()),
                         )
                     })
                     .on_click(cx.listener(move |this, _, w, cx| this.show_bottom(tab, w, cx))),

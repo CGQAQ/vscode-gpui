@@ -103,9 +103,10 @@ test('problems tell their code, a page about it, and related places', async t =>
   await h.next('editorFeatures');
   h.command('hovers.problem');
   const { items: [problem, plain] } = await h.next('diagnostics');
-  assert.deepEqual([problem.code, problem.codeLink], ['E1', 'https://example.com/E1']);
-  assert.deepEqual(problem.related, [{ path: doc.path, name: 'test.js', message: 'Declared here', line: 1, character: 2 }]);
-  assert.deepEqual([plain.code, plain.codeLink, plain.related], ['7', undefined, undefined]);
+  assert.deepEqual(problem.code, { value: 'E1', target: 'https://example.com/E1' });
+  assert.deepEqual(problem.related.map(({ endLine, endCharacter, ...place }) => place),
+    [{ path: doc.path, local: true, message: 'Declared here', line: 1, character: 2 }]);
+  assert.deepEqual([plain.code, plain.related], [{ value: '7', target: 'command:hovers.done' }, undefined]);
   await h.stop();
 });
 

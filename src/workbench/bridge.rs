@@ -858,7 +858,7 @@ impl Workbench {
             Event::LanguageStatus { revision, items } => self.language_status.replace(revision, items),
             Event::Status(entry) => self.update_status(*entry),
             Event::Diagnostics { items } => {
-                let (quiet, items) = items.into_iter().partition(host::Problem::is_quiet);
+                let (quiet, items) = (items.into_iter()).partition(|item| item.severity == "hint");
                 self.quiet_problems = quiet;
                 if self.problems != items {
                     self.problems = items;

@@ -347,7 +347,10 @@ export async function setup(workspace, roots, report) {
       'TypeParameters',
     ].map(kind => ['outline.show' + kind, true])),
   };
-  Object.assign(defaults, outline, { 'problems.visibility': true });
+  Object.assign(defaults, outline, {
+    'problems.visibility': true, 'problems.defaultViewMode': 'tree', 'problems.autoReveal': true,
+    'problems.sortOrder': 'severity', 'problems.showCurrentInStatus': false,
+  });
   defaults['files.enableTrash'] = true;
   defaults['terminal.explorerKind'] = 'integrated';
   defaults['workbench.editor.customLabels.patterns'] = {};

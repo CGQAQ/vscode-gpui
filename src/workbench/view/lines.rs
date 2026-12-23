@@ -91,6 +91,7 @@ impl settings::Settings {
             shade_folds: get("editor.foldingHighlight") != false,
             unfold_after_end: get("editor.unfoldOnClickAfterEndOfLine") == true,
             underline: match get("editor.renderValidationDecorations").as_str() {
+                _ if get("problems.visibility") == false => false,
                 Some("on") => true,
                 Some("off") => false,
                 _ => !readonly,
@@ -559,6 +560,9 @@ mod tests {
         settings.user = json!({"editor.renderLineHighlight": "gutter"});
         let lines = settings.lines(None, "", false);
         assert_eq!((lines.text, lines.gutter), (false, true));
+        settings.user =
+            json!({"editor.renderValidationDecorations": "on", "problems.visibility": false});
+        assert!(!settings.lines(None, "", false).underline);
     }
 
     #[test]

@@ -1,5 +1,7 @@
-//! File groups are a view over already-filtered diagnostics. Only a marker
-//! row carries an actionable index into the host snapshot.
+//! The rows of the view over already-filtered diagnostics: files with their
+//! problems, or a table of problems. A row only carries indexes into the
+//! latest host snapshot, never a copy of it.
+use super::filter::Rows;
 use crate::host::Problem;
 use std::{
     collections::{HashMap, HashSet},
@@ -15,8 +17,33 @@ pub(in crate::workbench) enum Row {
     },
     Marker {
         index: usize,
-        parent: usize,
+        /// The row of the file. A table has none.
+        parent: Option<usize>,
+        /// Whether the places below it show, if it has any.
+        open: Option<bool>,
+        /// Whether all lines of the message show, if there are several.
+        lines: Option<bool>,
     },
+    /// One more line of the message above.
+    Line {
+        index: usize,
+        line: usize,
+        marker: usize,
+    },
+    /// Another place that has to do with the problem.
+    Related {
+        index: usize,
+        place: usize,
+        marker: usize,
+    },
+}
+
+/// What a row stands for. This survives a new list of problems.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(super) enum Key {
+    File(PathBuf),
+    Marker(u64),
+    Related(u64, usize),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -25,25 +52,33 @@ pub(super) enum Move {
     Toggle(usize),
 }
 
-enum Anchor {
-    File(PathBuf),
-    Marker(Box<Problem>),
-}
+/// Rows that Page Up and Page Down pass over.
+const PAGE: usize = 10;
 
 #[derive(Default)]
 pub(in crate::workbench) struct Tree {
     pub rows: Vec<Row>,
+    /// The row with the cursor.
     pub selected: Option<usize>,
     pub first_marker: Option<usize>,
-    collapsed: HashSet<PathBuf>,
-    anchor: Option<Anchor>,
+    pub table: bool,
+    /// Whether long messages show only their first line.
+    single: bool,
+    /// The problems whose message shows the other way.
+    turned: HashSet<u64>,
+    keys: Vec<Key>,
+    closed: HashSet<Key>,
+    chosen: HashSet<Key>,
+    /// Where a selection of several rows starts.
+    base: Option<Key>,
+    anchor: Option<(PathBuf, Key)>,
 }
 
 impl Tree {
     pub fn marker(&self, row: usize) -> Option<usize> {
-        match self.rows.get(row)? {
-            Row::Marker { index, .. } => Some(*index),
-            Row::File { .. } => None,
+        match *self.rows.get(row)? {
+            Row::Marker { index, .. } | Row::Line { index, .. } => Some(index),
+            Row::File { .. } | Row::Related { .. } => None,
         }
     }
 
@@ -52,153 +87,354 @@ impl Tree {
             .or_else(|| (!self.rows.is_empty()).then_some(0))
     }
 
-    pub fn select(&mut self, row: usize, items: &[Problem]) {
-        let Some(node) = self.rows.get(row) else {
-            return;
-        };
-        self.selected = Some(row);
-        self.anchor = Some(match *node {
-            Row::File { first, .. } => Anchor::File(items[first].path.clone()),
-            Row::Marker { index, .. } => Anchor::Marker(Box::new(items[index].clone())),
-        });
-    }
-
-    fn anchored(&self, items: &[Problem]) -> Option<usize> {
-        let wanted = self.anchor.as_ref()?;
-        let path = match wanted {
-            Anchor::File(path) => path,
-            Anchor::Marker(p) => &p.path,
-        };
-        for (row, node) in self.rows.iter().enumerate() {
-            let Row::File {
-                first,
-                count,
-                expanded,
-            } = *node
-            else {
-                continue;
-            };
-            if items[first].path != *path {
-                continue;
+    fn index(&self, row: usize) -> usize {
+        match self.rows[row] {
+            Row::File { first, .. } => first,
+            Row::Marker { index, .. } | Row::Line { index, .. } | Row::Related { index, .. } => {
+                index
             }
-            let Anchor::Marker(marker) = wanted else {
-                return Some(row);
-            };
-            if !expanded {
-                return Some(row);
-            }
-            // Identity follows the same source, range and message when a
-            // provider republishes for a newer document. Actions always use
-            // the new snapshot's model version, never the remembered one.
-            let mut fallback = row + 1;
-            for child in row + 1..=row + count {
-                let current = &items[self.marker(child)?];
-                if current == marker.as_ref() {
-                    return Some(child);
-                }
-                if current.line == marker.line
-                    && current.character == marker.character
-                    && current.end_line == marker.end_line
-                    && current.end_character == marker.end_character
-                    && current.severity == marker.severity
-                    && current.source == marker.source
-                    && current.message == marker.message
-                {
-                    fallback = child;
-                }
-            }
-            return Some(fallback);
         }
-        None
     }
 
-    pub fn rebuild(&mut self, items: &[Problem], matches: &[usize], focused: bool) {
+    /// The first line of a message stands for all of it.
+    fn whole(&self, row: usize) -> usize {
+        match self.rows.get(row) {
+            Some(Row::Line { marker, .. }) => *marker,
+            _ => row,
+        }
+    }
+
+    pub fn is_chosen(&self, row: usize) -> bool {
+        self.keys
+            .get(row)
+            .is_some_and(|key| self.chosen.contains(key))
+    }
+
+    pub fn many(&self) -> bool {
+        self.chosen.len() > 1
+    }
+
+    /// The chosen rows in order.
+    pub fn choice(&self) -> impl Iterator<Item = usize> {
+        (0..self.rows.len())
+            .filter(|&row| !matches!(self.rows[row], Row::Line { .. }) && self.is_chosen(row))
+    }
+
+    fn put_cursor(&mut self, row: usize, items: &[Problem]) {
+        self.selected = Some(row);
+        let path = items[self.index(row)].path.clone();
+        self.anchor = Some((path, self.keys[row].clone()));
+    }
+
+    /// Move only the cursor inside a selection.
+    pub fn move_to(&mut self, row: usize, items: &[Problem]) {
+        self.put_cursor(self.whole(row), items);
+    }
+
+    pub fn select(&mut self, row: usize, items: &[Problem]) {
+        let row = self.whole(row);
+        if row < self.rows.len() {
+            self.put_cursor(row, items);
+            self.chosen = HashSet::from([self.keys[row].clone()]);
+            self.base = Some(self.keys[row].clone());
+        }
+    }
+
+    /// Add a row to the selection, or take it out.
+    pub fn also(&mut self, row: usize, items: &[Problem]) {
+        let row = self.whole(row);
+        if row >= self.rows.len() {
+            return;
+        }
+        self.put_cursor(row, items);
+        let key = self.keys[row].clone();
+        self.base = Some(key.clone());
+        if !self.chosen.remove(&key) {
+            self.chosen.insert(key);
+        }
+    }
+
+    /// Select everything between the first chosen row and this one.
+    pub fn up_to(&mut self, row: usize, items: &[Problem]) {
+        let row = self.whole(row);
+        if row >= self.rows.len() {
+            return;
+        }
+        let base = self.base.as_ref();
+        let base = base.and_then(|base| self.keys.iter().position(|key| key == base));
+        let base = base.unwrap_or(row);
+        self.put_cursor(row, items);
+        self.chosen = (self.keys[base.min(row)..=base.max(row)].iter())
+            .cloned()
+            .collect();
+        self.base = Some(self.keys[base].clone());
+    }
+
+    pub fn choose_all(&mut self, items: &[Problem]) {
+        if self.selected.is_none()
+            && let Some(row) = self.initial()
+        {
+            self.select(row, items);
+        }
+        self.chosen = self.keys.iter().cloned().collect();
+    }
+
+    fn anchored(&self) -> Option<usize> {
+        let (path, wanted) = self.anchor.as_ref()?;
+        // Actions always use the new snapshot's model version, never the
+        // remembered one.
+        if let Some(row) = self.keys.iter().position(|key| key == wanted) {
+            return Some(row);
+        }
+        let row = self.file_row(path)?;
+        match self.rows[row] {
+            Row::File { expanded: true, .. } => Some(row + 1),
+            _ => Some(row),
+        }
+    }
+
+    fn file_row(&self, path: &Path) -> Option<usize> {
+        let is_file = |key: &Key| matches!(key, Key::File(file) if file == path);
+        self.keys.iter().position(is_file)
+    }
+
+    fn push(&mut self, row: Row, key: Key) {
+        self.rows.push(row);
+        self.keys.push(key);
+    }
+
+    fn push_marker(&mut self, index: usize, parent: Option<usize>, id: u64, problem: &Problem) {
+        let marker = self.rows.len();
+        let key = Key::Marker(id);
+        self.first_marker.get_or_insert(marker);
+        if parent.is_none() {
+            let row = Row::Marker {
+                index,
+                parent,
+                open: None,
+                lines: None,
+            };
+            return self.push(row, key);
+        }
+        let count = problem.message.lines().count();
+        let lines = (count > 1).then(|| self.single == self.turned.contains(&id));
+        let open = (!problem.related.is_empty()).then(|| !self.closed.contains(&key));
+        let row = Row::Marker {
+            index,
+            parent,
+            open,
+            lines,
+        };
+        self.push(row, key.clone());
+        if lines == Some(true) {
+            for line in 1..count {
+                let row = Row::Line {
+                    index,
+                    line,
+                    marker,
+                };
+                self.push(row, key.clone());
+            }
+        }
+        if open == Some(true) {
+            for place in 0..problem.related.len() {
+                let row = Row::Related {
+                    index,
+                    place,
+                    marker,
+                };
+                self.push(row, Key::Related(id, place));
+            }
+        }
+    }
+
+    pub fn rebuild(&mut self, items: &[Problem], found: &Rows, focused: bool) {
         // Keep collapse through filtering, but forget files that leave the
         // actual diagnostic collection. Full paths distinguish workspace roots.
-        if !self.collapsed.is_empty() {
-            let current: HashSet<&Path> = items.iter().map(|p| p.path.as_path()).collect();
-            self.collapsed
-                .retain(|path| current.contains(path.as_path()));
+        if !self.closed.is_empty() || !self.turned.is_empty() {
+            let files: HashSet<&Path> = items.iter().map(|p| p.path.as_path()).collect();
+            let ids: HashSet<u64> = found.ids.iter().copied().collect();
+            self.turned.retain(|id| ids.contains(id));
+            self.closed.retain(|key| match key {
+                Key::File(path) => files.contains(path.as_path()),
+                Key::Marker(id) | Key::Related(id, _) => ids.contains(id),
+            });
         }
+        self.rows.clear();
+        self.keys.clear();
+        self.first_marker = None;
+        if self.table {
+            for &index in &found.indices {
+                self.push_marker(index, None, found.ids[index], &items[index]);
+            }
+        } else {
+            self.group(items, found);
+        }
+        self.selected = None;
+        let kept = self.anchored();
+        if (focused || self.anchor.is_some())
+            && let Some(row) = kept.or_else(|| self.initial())
+        {
+            let same = (self.anchor.as_ref()).is_some_and(|(_, key)| self.keys[row] == *key);
+            if same && self.many() {
+                self.put_cursor(row, items);
+                let keys: HashSet<&Key> = self.keys.iter().collect();
+                self.chosen.retain(|key| keys.contains(key));
+            } else {
+                self.select(row, items);
+            }
+        } else {
+            self.chosen.clear();
+            if items.is_empty() {
+                self.anchor = None;
+            }
+        }
+    }
+
+    fn group(&mut self, items: &[Problem], found: &Rows) {
         // First appearance in severity-sorted matches determines group order.
         let mut files: HashMap<&Path, usize> = HashMap::new();
         let mut groups: Vec<Vec<usize>> = Vec::new();
-        for &index in matches {
+        for &index in &found.indices {
             let group = *files.entry(&items[index].path).or_insert_with(|| {
                 groups.push(vec![]);
                 groups.len() - 1
             });
             groups[group].push(index);
         }
-        self.rows.clear();
-        self.first_marker = None;
         for group in groups {
             let first = group[0];
-            let expanded = !self.collapsed.contains(&items[first].path);
+            let key = Key::File(items[first].path.clone());
+            let expanded = !self.closed.contains(&key);
             let parent = self.rows.len();
-            self.rows.push(Row::File {
+            let row = Row::File {
                 first,
                 count: group.len(),
                 expanded,
-            });
+            };
+            self.push(row, key);
             if expanded {
-                self.first_marker.get_or_insert(parent + 1);
-                self.rows
-                    .extend(group.into_iter().map(|index| Row::Marker { index, parent }));
-            }
-        }
-        self.selected = None;
-        if (focused || self.anchor.is_some())
-            && let Some(row) = self.anchored(items).or_else(|| self.initial())
-        {
-            self.select(row, items);
-        } else if items.is_empty() {
-            self.anchor = None;
-        }
-    }
-
-    pub fn toggle(&mut self, row: usize, items: &[Problem], matches: &[usize]) {
-        let Some(&Row::File {
-            first, expanded, ..
-        }) = self.rows.get(row)
-        else {
-            return;
-        };
-        let path = &items[first].path;
-        if expanded {
-            self.collapsed.insert(path.clone());
-        } else {
-            self.collapsed.remove(path);
-        }
-        self.select(row, items);
-        self.rebuild(items, matches, true);
-    }
-
-    pub fn expand_all(&mut self, expanded: bool, items: &[Problem], matches: &[usize]) {
-        for node in &self.rows {
-            if let Row::File { first, .. } = *node {
-                let path = &items[first].path;
-                if expanded {
-                    self.collapsed.remove(path);
-                } else {
-                    self.collapsed.insert(path.clone());
+                for index in group {
+                    self.push_marker(index, Some(parent), found.ids[index], &items[index]);
                 }
             }
         }
-        self.rebuild(items, matches, true);
+    }
+
+    /// Open or close a file, or the places of a problem.
+    pub fn toggle(&mut self, row: usize, items: &[Problem], found: &Rows) {
+        let row = self.whole(row);
+        let open = match self.rows.get(row) {
+            Some(Row::File { expanded, .. }) => *expanded,
+            Some(Row::Marker {
+                open: Some(open), ..
+            }) => *open,
+            _ => return,
+        };
+        let key = self.keys[row].clone();
+        if open {
+            self.closed.insert(key);
+        } else {
+            self.closed.remove(&key);
+        }
+        self.select(row, items);
+        self.rebuild(items, found, true);
+    }
+
+    pub fn expand_all(&mut self, expanded: bool, items: &[Problem], found: &Rows) {
+        if expanded {
+            self.closed.clear();
+        } else {
+            let files = (self.keys.iter()).filter(|key| matches!(key, Key::File(_)));
+            self.closed.extend(files.cloned());
+        }
+        self.rebuild(items, found, true);
+    }
+
+    /// Show one message in all its lines, or only the first.
+    pub fn turn_lines(&mut self, row: usize, items: &[Problem], found: &Rows) {
+        if let Some(&Key::Marker(id)) = self.keys.get(row) {
+            if !self.turned.remove(&id) {
+                self.turned.insert(id);
+            }
+            self.rebuild(items, found, false);
+        }
+    }
+
+    pub fn single(&self) -> bool {
+        self.single
+    }
+
+    pub fn set_single(&mut self, single: bool) {
+        self.single = single;
+        self.turned.clear();
+    }
+
+    /// The row to scroll to for a file, and whether it is the selection. A
+    /// closed file opens.
+    pub fn reveal(
+        &mut self,
+        path: &Path,
+        items: &[Problem],
+        found: &Rows,
+    ) -> Option<(usize, bool)> {
+        if !self.table {
+            let key = Key::File(path.to_owned());
+            if self.closed.remove(&key) {
+                self.rebuild(items, found, false);
+            }
+        }
+        let here = |row: usize| items[self.index(row)].path == path;
+        if let Some(row) = self.selected
+            && !matches!(self.rows[row], Row::File { .. })
+            && here(row)
+        {
+            return Some((row, true));
+        }
+        let row = (0..self.rows.len()).find(|&row| here(row))?;
+        Some((row, false))
+    }
+
+    /// The problem to begin with when the list opens at a row.
+    pub fn marker_from(&self, row: usize) -> Option<usize> {
+        let marker = |row: &usize| matches!(self.rows[*row], Row::Marker { .. });
+        (row..self.rows.len()).find(marker)
     }
 
     pub(super) fn cursor(&self, key: &str) -> Option<Move> {
-        let row = self.selected?;
-        let last = self.rows.len().checked_sub(1)?;
+        let last = self.whole(self.rows.len().checked_sub(1)?);
+        let Some(row) = self.selected else {
+            return matches!(key, "up" | "down" | "home" | "end")
+                .then(|| Move::Select(if key == "end" { last } else { 0 }));
+        };
+        let below = |row: usize| {
+            (row + 1..self.rows.len()).find(|&row| !matches!(self.rows[row], Row::Line { .. }))
+        };
+        let above = |row: usize| self.whole(row.saturating_sub(1));
         match (key, self.rows[row]) {
             ("home", _) => Some(Move::Select(0)),
             ("end", _) => Some(Move::Select(last)),
-            ("up", _) => Some(Move::Select(row.saturating_sub(1))),
-            ("down", _) => Some(Move::Select((row + 1).min(last))),
-            ("left", Row::Marker { parent, .. }) => Some(Move::Select(parent)),
-            ("right", Row::File { expanded: true, .. }) => Some(Move::Select(row + 1)),
-            ("left", Row::File { expanded: true, .. })
+            ("up", _) => Some(Move::Select(above(row))),
+            ("down", _) => Some(Move::Select(below(row).unwrap_or(last))),
+            ("pageup", _) => Some(Move::Select(self.whole(row.saturating_sub(PAGE)))),
+            ("pagedown", _) => {
+                let next = self.whole((row + PAGE).min(last));
+                Some(Move::Select(if next == row { last } else { next }))
+            }
+            (
+                "left",
+                Row::Marker {
+                    open: Some(true), ..
+                },
+            )
+            | (
+                "right",
+                Row::Marker {
+                    open: Some(false), ..
+                },
+            )
+            | ("space", Row::Marker { open: Some(_), .. })
+            | ("left", Row::File { expanded: true, .. })
             | (
                 "right",
                 Row::File {
@@ -206,29 +442,41 @@ impl Tree {
                 },
             )
             | ("space", Row::File { .. }) => Some(Move::Toggle(row)),
+            (
+                "left",
+                Row::Marker {
+                    parent: Some(up), ..
+                }
+                | Row::Related { marker: up, .. },
+            ) => Some(Move::Select(up)),
+            ("right", Row::File { .. } | Row::Marker { open: Some(_), .. }) => {
+                below(row).map(Move::Select)
+            }
             _ => None,
         }
     }
 
-    // F8 wraps around visible diagnostics only. Ordinary cursor keys include
-    // file headers, so even a fully collapsed list remains keyboard accessible.
-    pub fn next_marker(&self, back: bool) -> Option<usize> {
-        self.first_marker?;
-        let len = self.rows.len();
-        let mut row = self.selected.unwrap_or(if back { 0 } else { len });
-        for _ in 0..len {
-            row = if back {
-                row.checked_sub(1).unwrap_or(len - 1)
-            } else if row + 1 >= len {
-                0
-            } else {
-                row + 1
+    /// The problems that a copy is about: the chosen ones, all of a file, or
+    /// everything while nothing is chosen.
+    pub fn markers(&self, items: &[Problem], found: &Rows) -> Vec<usize> {
+        let rows: Vec<_> = match self.selected {
+            None => (0..self.rows.len()).collect(),
+            Some(row) if !self.is_chosen(row) => vec![row],
+            Some(_) => self.choice().collect(),
+        };
+        let mut seen = HashSet::new();
+        let mut markers = vec![];
+        for row in rows {
+            let group = match self.rows[row] {
+                Row::File { first, .. } => (found.indices.iter().copied())
+                    .filter(|&index| items[index].path == items[first].path)
+                    .collect(),
+                Row::Marker { index, .. } => vec![index],
+                Row::Line { .. } | Row::Related { .. } => vec![],
             };
-            if self.marker(row).is_some() {
-                return Some(row);
-            }
+            markers.extend(group.into_iter().filter(|&index| seen.insert(index)));
         }
-        None
+        markers
     }
 }
 
@@ -236,21 +484,19 @@ impl Tree {
 mod tests {
     use super::super::filter::Filter;
     use super::*;
-    use crate::workspace::Project;
+    use crate::{host::RelatedPlace, workspace::Project};
 
     fn sample() -> Vec<Problem> {
         [
             ("right/main.rs", "warn", "warning", 2),
-            ("left/main.rs", "info", "hint", 4),
+            ("left/main.rs", "info", "note", 4),
             ("left/main.rs", "error", "error", 3),
             ("right/main.rs", "info", "note", 1),
         ]
         .into_iter()
         .map(|(path, severity, message, line)| Problem {
-            tags: Vec::new(),
             path: path.into(),
             line,
-            character: 0,
             end_line: line,
             end_character: 1,
             severity: severity.into(),
@@ -262,12 +508,43 @@ mod tests {
         .collect()
     }
 
-    fn project() -> Project {
+    /// The error has two lines and two more places.
+    fn long() -> Vec<Problem> {
+        let mut items = sample();
+        items[2].message = "error\n  because\r\nof this".into();
+        items[2].related = vec![
+            RelatedPlace {
+                path: "left/other.rs".into(),
+                message: "Seen here".into(),
+                ..Default::default()
+            };
+            2
+        ];
+        items
+    }
+
+    fn rows(filter: &Filter, items: &[Problem], active: Option<&Path>) -> Rows {
         let mut roots = Project::single("left".into());
         roots
             .folders
             .extend(Project::single("right".into()).folders);
-        roots
+        filter.rows(items, &roots, active, |_| false)
+    }
+
+    fn all(items: &[Problem]) -> Rows {
+        rows(&Filter::default(), items, None)
+    }
+
+    /// `F` for a file, `M` for a problem, `l` for a line, `r` for a place.
+    fn shape(tree: &Tree) -> String {
+        (tree.rows.iter())
+            .map(|row| match row {
+                Row::File { .. } => 'F',
+                Row::Marker { .. } => 'M',
+                Row::Line { .. } => 'l',
+                Row::Related { .. } => 'r',
+            })
+            .collect()
     }
 
     #[test]
@@ -275,86 +552,57 @@ mod tests {
         let items = sample();
         let mut tree = Tree::default();
         let mut filter = Filter::default();
-        let rows = filter.rows(&items, &project(), None);
-        tree.rebuild(&items, &rows.indices, true);
+        tree.rebuild(&items, &all(&items), true);
         assert_eq!(tree.selected, Some(1));
-        assert!(matches!(
-            tree.rows[0],
-            Row::File {
-                first: 2,
-                count: 2,
-                ..
-            }
-        ));
-        assert!(matches!(
-            tree.rows[3],
-            Row::File {
-                first: 0,
-                count: 2,
-                ..
-            }
-        ));
+        let heads = |tree: &Tree| {
+            (tree.rows.iter())
+                .filter_map(|row| match row {
+                    Row::File { first, count, .. } => Some((*first, *count)),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(heads(&tree), [(2, 2), (0, 2)]);
         let indices: Vec<_> = (0..tree.rows.len())
             .filter_map(|i| tree.marker(i))
             .collect();
         assert_eq!(indices, [2, 1, 0, 3]);
         filter.hidden[0] = true;
-        let rows = filter.rows(&items, &project(), None);
-        tree.rebuild(&items, &rows.indices, true);
-        assert_eq!(rows.counts, [1, 1, 2]);
-        assert!(matches!(
-            tree.rows[0],
-            Row::File {
-                first: 0,
-                count: 2,
-                ..
-            }
-        ));
-        assert!(matches!(
-            tree.rows[3],
-            Row::File {
-                first: 1,
-                count: 1,
-                ..
-            }
-        ));
+        let found = rows(&filter, &items, None);
+        tree.rebuild(&items, &found, true);
+        assert_eq!(found.counts, [1, 1, 2]);
+        assert_eq!(heads(&tree), [(0, 2), (1, 1)]);
         assert_eq!(tree.selected, Some(4));
     }
 
     #[test]
-    fn arrows_reach_headers_and_navigation_only_visits_visible_markers() {
+    fn arrows_reach_headers_and_close_them() {
         let items = sample();
-        let rows = Filter::default().rows(&items, &project(), None);
+        let found = all(&items);
         let mut tree = Tree::default();
-        tree.rebuild(&items, &rows.indices, false);
-        assert_eq!(tree.next_marker(false), Some(1));
-        assert_eq!(tree.next_marker(true), Some(5));
+        tree.rebuild(&items, &found, false);
+        assert_eq!(tree.selected, None);
+        assert_eq!(tree.cursor("down"), Some(Move::Select(0)));
+        assert_eq!(tree.cursor("left"), None);
         tree.select(2, &items);
-        assert_eq!(tree.next_marker(false), Some(4));
         assert_eq!(tree.cursor("left"), Some(Move::Select(0)));
+        assert_eq!(tree.cursor("pagedown"), Some(Move::Select(5)));
         tree.select(0, &items);
         assert_eq!(tree.cursor("right"), Some(Move::Select(1)));
         assert_eq!(tree.cursor("left"), Some(Move::Toggle(0)));
-        tree.toggle(0, &items, &rows.indices);
+        tree.toggle(0, &items, &found);
         assert_eq!(tree.selected, Some(0));
         assert_eq!(tree.cursor("right"), Some(Move::Toggle(0)));
         assert_eq!(tree.cursor("left"), None);
         assert_eq!(tree.cursor("down"), Some(Move::Select(1)));
-        assert_eq!(tree.next_marker(false), Some(2));
-        assert_eq!(tree.next_marker(true), Some(3));
         tree.select(3, &items);
-        assert_eq!(tree.next_marker(false), Some(2));
-        tree.expand_all(false, &items, &rows.indices);
+        tree.expand_all(false, &items, &found);
+        assert_eq!(shape(&tree), "FF");
         assert_eq!(tree.selected, Some(1));
-        assert!(
-            tree.marker(1).is_none()
-                && tree.next_marker(true).is_none()
-                && tree.next_marker(false).is_none()
-        );
         assert_eq!(tree.cursor("space"), Some(Move::Toggle(1)));
-        tree.expand_all(true, &items, &rows.indices);
+        tree.expand_all(true, &items, &found);
+        assert_eq!(shape(&tree), "FMMFMM");
         assert_eq!(tree.selected, Some(3));
-        assert_eq!(tree.next_marker(false), Some(4));
     }
 
     #[test]
@@ -362,12 +610,12 @@ mod tests {
         let mut items = sample();
         let mut filter = Filter::default();
         let mut tree = Tree::default();
-        let all = filter.rows(&items, &project(), None);
-        tree.rebuild(&items, &all.indices, true);
-        tree.toggle(0, &items, &all.indices);
+        let found = all(&items);
+        tree.rebuild(&items, &found, true);
+        tree.toggle(0, &items, &found);
         filter.active_only = true;
-        let active = filter.rows(&items, &project(), Some(&items[0].path));
-        tree.rebuild(&items, &active.indices, true);
+        let active = rows(&filter, &items, Some(&items[0].path));
+        tree.rebuild(&items, &active, true);
         assert_eq!(tree.rows.len(), 3);
         tree.select(2, &items);
         let selected = items[tree.marker(2).unwrap()].clone();
@@ -376,9 +624,7 @@ mod tests {
         new.message = "additional".into();
         new.severity = "error".into();
         items.insert(0, new);
-        filter.active_only = false;
-        let next = filter.rows(&items, &project(), None);
-        tree.rebuild(&items, &next.indices, true);
+        tree.rebuild(&items, &all(&items), true);
         assert_eq!(tree.rows.len(), 5);
         assert!(matches!(
             tree.rows[0],
@@ -393,13 +639,98 @@ mod tests {
         for item in &mut items {
             item.model_version_id = Some(6);
         }
-        tree.rebuild(&items, &next.indices, true);
+        tree.rebuild(&items, &all(&items), true);
         let current = &items[tree.marker(tree.selected.unwrap()).unwrap()];
         assert_eq!(current.message, selected.message);
         assert_eq!(current.model_version_id, Some(6));
-        tree.rebuild(&[], &[], true);
+        tree.rebuild(&[], &all(&[]), true);
         assert!(tree.rows.is_empty() && tree.selected.is_none());
-        tree.rebuild(&items, &next.indices, true);
+        tree.rebuild(&items, &all(&items), true);
         assert!(matches!(tree.rows[0], Row::File { expanded: true, .. }));
+    }
+
+    #[test]
+    fn long_messages_and_places_have_rows_of_their_own() {
+        let items = long();
+        let found = all(&items);
+        let mut tree = Tree::default();
+        tree.rebuild(&items, &found, true);
+        assert_eq!(shape(&tree), "FMllrrMFMM");
+        // The keyboard sees a message as one row, whatever its height.
+        assert_eq!(tree.cursor("down"), Some(Move::Select(4)));
+        tree.select(3, &items);
+        assert_eq!(tree.selected, Some(1));
+        assert!(tree.is_chosen(1) && tree.is_chosen(3) && !tree.is_chosen(4));
+        tree.select(5, &items);
+        assert_eq!(tree.cursor("left"), Some(Move::Select(1)));
+        tree.select(4, &items);
+        assert_eq!(tree.cursor("up"), Some(Move::Select(1)));
+        // Only this message is short, then all are, then this one is long.
+        tree.turn_lines(1, &items, &found);
+        assert_eq!(shape(&tree), "FMrrMFMM");
+        assert_eq!(tree.selected, Some(2));
+        tree.set_single(true);
+        tree.rebuild(&items, &found, true);
+        assert_eq!(shape(&tree), "FMrrMFMM");
+        tree.turn_lines(1, &items, &found);
+        assert_eq!(shape(&tree), "FMllrrMFMM");
+        tree.set_single(false);
+        tree.select(1, &items);
+        assert_eq!(tree.cursor("left"), Some(Move::Toggle(1)));
+        tree.toggle(1, &items, &found);
+        assert_eq!(shape(&tree), "FMllMFMM");
+        assert_eq!(tree.cursor("right"), Some(Move::Toggle(1)));
+        // A table has one line for each problem.
+        tree.table = true;
+        tree.rebuild(&items, &found, true);
+        assert_eq!(shape(&tree), "MMMM");
+        assert_eq!(tree.selected, Some(0));
+        assert_eq!(tree.cursor("left"), None);
+    }
+
+    #[test]
+    fn several_rows_can_be_chosen() {
+        let items = long();
+        let found = all(&items);
+        let mut tree = Tree::default();
+        tree.rebuild(&items, &found, false);
+        assert_eq!(tree.markers(&items, &found), [2, 1, 0, 3]);
+        tree.select(1, &items);
+        tree.also(8, &items);
+        assert_eq!(tree.choice().collect::<Vec<_>>(), [1, 8]);
+        assert_eq!(tree.markers(&items, &found), [2, 0]);
+        // A list that is reported again keeps them.
+        tree.rebuild(&items, &found, true);
+        assert_eq!(tree.choice().collect::<Vec<_>>(), [1, 8]);
+        tree.also(8, &items);
+        assert_eq!(tree.choice().collect::<Vec<_>>(), [1]);
+        // The row with the cursor counts when it is not one of the chosen.
+        assert_eq!(tree.markers(&items, &found), [0]);
+        tree.select(6, &items);
+        tree.up_to(8, &items);
+        // A file stands for all its problems, each only once.
+        assert_eq!(tree.markers(&items, &found), [1, 0, 3]);
+        tree.up_to(4, &items);
+        assert_eq!(tree.choice().collect::<Vec<_>>(), [4, 5, 6]);
+        assert_eq!(tree.markers(&items, &found), [1]);
+        tree.choose_all(&items);
+        assert_eq!(tree.markers(&items, &found), [2, 1, 0, 3]);
+    }
+
+    #[test]
+    fn a_file_is_revealed_without_moving_the_selection() {
+        let items = sample();
+        let found = all(&items);
+        let right = Path::new("right/main.rs");
+        let mut tree = Tree::default();
+        tree.rebuild(&items, &found, true);
+        tree.expand_all(false, &items, &found);
+        assert_eq!(tree.reveal(right, &items, &found), Some((1, false)));
+        assert_eq!(shape(&tree), "FFMM");
+        assert_eq!(tree.selected, Some(0));
+        assert_eq!(tree.marker_from(1), Some(2));
+        tree.select(3, &items);
+        assert_eq!(tree.reveal(right, &items, &found), Some((3, true)));
+        assert_eq!(tree.reveal(Path::new("none"), &items, &found), None);
     }
 }

@@ -22,6 +22,45 @@ async function fixture(t, action) {
   return h;
 }
 
+test('problems tell their collection, code, tags and related places', async t => {
+  const h = await fixture(t, async v => {
+    const uri = v.workspace.workspaceFolders[0].uri;
+    const range = new v.Range(1, 2, 1, 5);
+    const list = v.languages.createDiagnosticCollection('checks');
+    const [linked, plain] = ['Linked', 'Plain'].map(label => new v.Diagnostic(range, label, v.DiagnosticSeverity.Warning));
+    linked.code = { value: 'E1', target: v.Uri.parse('https://example.com/E1?a=1') };
+    linked.source = 'lint';
+    linked.tags = [v.DiagnosticTag.Unnecessary];
+    linked.relatedInformation = [
+      new v.DiagnosticRelatedInformation(new v.Location(v.Uri.joinPath(uri, 'other.txt'), range), 'Seen here'),
+      new v.DiagnosticRelatedInformation(new v.Location(v.Uri.parse('memo:/note.txt'), range), 'And here'),
+    ];
+    plain.code = 7;
+    list.set(v.Uri.joinPath(uri, 'a.txt'), [linked, plain]);
+  });
+  const { items: [linked, plain] } = await h.next('diagnostics');
+  assert.equal(linked.owner, plain.owner);
+  assert.deepEqual(linked.code, { value: 'E1', target: 'https://example.com/E1?a=1' });
+  assert.deepEqual([linked.source, linked.tags, linked.severity], ['lint', [1], 'warn']);
+  const place = { line: 1, character: 2, endLine: 1, endCharacter: 5 };
+  const [file, memo] = linked.related;
+  assert.deepEqual(file, { path: join(linked.path, '..', 'other.txt'), local: true, message: 'Seen here', ...place });
+  assert.deepEqual(memo, { path: '/note.txt', local: false, message: 'And here', ...place });
+  assert.deepEqual(plain.code, { value: '7' });
+  assert.equal(plain.related, undefined);
+  await h.stop();
+});
+
+test('settings of the Problems view have the defaults of VS Code', async t => {
+  const h = await fixture(t, async v => {
+    const config = v.workspace.getConfiguration('problems');
+    const keys = ['defaultViewMode', 'autoReveal', 'sortOrder', 'showCurrentInStatus', 'visibility'];
+    await v.window.showInformationMessage(JSON.stringify(keys.map(key => config.inspect(key).defaultValue)));
+  });
+  assert.deepEqual(await h.message(), ['tree', true, 'severity', false, true]);
+  await h.stop();
+});
+
 test('clear and dispose remove only the owning diagnostic collection across all affected files', async t => {
   const h = await fixture(t, async v => {
     const first = v.languages.createDiagnosticCollection('first');

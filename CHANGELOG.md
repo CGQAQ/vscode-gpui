@@ -1,5 +1,23 @@
 # Milestones
 
+## 0.390.0
+
+The Problems view can show a table with one row per problem. Click a column to sort by it. The button in the view changes between the tree and the table, and `problems.defaultViewMode` sets how it starts.
+
+Long messages show all their lines, and related places in other files are listed below a problem. Click a place to go there. An underlined code opens the page that explains the problem.
+
+The filter also finds codes and related places, and shows in bold what it found. New buttons hide the files of `files.exclude` and clear all filters. The view says how many problems it shows while some are hidden. A window remembers its filter, its order and its view.
+
+Choose several problems with Shift or Ctrl and copy them with all details or only as messages. Related places can be copied too. A light bulb in the row offers quick fixes.
+
+F8 goes to the next problem from the cursor and shows its message. Alt+F8 stays in the file. Set `problems.sortOrder` to `position` to go from top to bottom instead of starting with errors.
+
+The list scrolls to the file that you open, unless `problems.autoReveal` is off. The status bar counts infos as well, and with `problems.showCurrentInStatus` it shows the problem at the cursor. Click the counts to open or close the view.
+
+`problems.visibility` set to `false` now also removes the lines under problems in editors. The status bar reminds you of it.
+
+There is a new [guide to Problems](docs/problems.md).
+
 ## 0.389.0
 
 The Timeline in Explorer now lists the local history of the active file: each save, with the text from before the first one. Click an entry to compare it with the file. Changes can be taken back in this comparison, one by one.

@@ -1,4 +1,15 @@
 use super::*;
+use gpui::{App, HighlightStyle, StyledText};
+use problems::table::{self, Column};
+
+/// A filter as a button that stays pressed.
+struct Toggle {
+    id: &'static str,
+    title: &'static str,
+    name: &'static str,
+    glyph: &'static [u8],
+    on: bool,
+}
 
 impl Workbench {
     pub(super) fn problems_panel(&self, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -6,6 +17,41 @@ impl Workbench {
         let panel = &self.problem_view;
         let generation = panel.generation;
         let count = panel.tree.rows.len();
+        let mut body = col().size_full().child(self.problem_bar(cx));
+        if count == 0 {
+            body = body.child(self.no_problems(cx));
+        } else {
+            if panel.tree.table {
+                body = body.child(self.problem_header(cx));
+            }
+            body = body.child(
+                uniform_list(
+                    "problems-results",
+                    count,
+                    cx.processor(move |app, range: std::ops::Range<usize>, _, cx| {
+                        if app.problem_view.generation != generation {
+                            return Vec::new();
+                        }
+                        range.map(|row| app.problem_row(row, cx)).collect()
+                    }),
+                )
+                .flex_1()
+                .min_h_0()
+                .track_scroll(&panel.scroll)
+                .text_color(rgb(colors.text)),
+            );
+        }
+        #[cfg(feature = "smoke")]
+        let body = body.on_children_prepainted(cx.processor(|app, bounds, _, _| {
+            app.problem_view.bounds = bounds;
+        }));
+        body.id("problems-panel").track_focus(&panel.focus)
+    }
+
+    /// The filter with its buttons, and what changes the list.
+    fn problem_bar(&self, cx: &mut Context<Self>) -> Div {
+        let colors = theme::palette(cx);
+        let panel = &self.problem_view;
         let mut bar = row()
             .flex_shrink_0()
             .px(px(12.))
@@ -18,11 +64,21 @@ impl Workbench {
                     .min_w_0()
                     .mr(px(6.))
                     .child(Input::new(&panel.query).cleanable(true)),
-            );
+            )
+            .children(panel.filtered().map(|text| {
+                div()
+                    .flex_shrink_0()
+                    .px(px(6.))
+                    .rounded(px(8.))
+                    .bg(rgb(colors.badge))
+                    .text_size(px(11.))
+                    .text_color(rgb(colors.badge_text))
+                    .child(text)
+            }));
         for (index, (id, label, level)) in [
             (problems::ERRORS, "Show Errors", "error"),
             (problems::WARNINGS, "Show Warnings", "warn"),
-            (problems::INFO, "Show Information and Hints", "info"),
+            (problems::INFO, "Show Infos", "info"),
         ]
         .into_iter()
         .enumerate()
@@ -39,194 +95,481 @@ impl Workbench {
                     .on_click(cx.listener(move |app, _, w, cx| app.problem_command(id, w, cx))),
             );
         }
-        bar = bar.child(
-            tool(problems::ACTIVE, icons::FILE, "Show Active File Only", cx).when(
-                panel.filter.active_only,
-                |s| {
+        for toggle in [
+            Toggle {
+                id: problems::ACTIVE,
+                title: "Show Active File Only",
+                name: "file",
+                glyph: icons::FILE,
+                on: panel.filter.active_only,
+            },
+            Toggle {
+                id: problems::EXCLUDED,
+                title: "Hide Excluded Files",
+                name: "exclude",
+                glyph: icons::drawn('\u{eae5}'),
+                on: panel.filter.skip_excluded,
+            },
+        ] {
+            let glyph = self.product_icons.get(toggle.name, toggle.glyph);
+            bar = bar.child(
+                tool(toggle.id, glyph, toggle.title, cx).when(toggle.on, |s| {
                     s.bg(rgb(colors.selected))
                         .border_1()
                         .border_color(rgb(colors.accent))
-                },
-            ),
-        );
-        if count > 0 {
-            bar = bar.child(if panel.tree.first_marker.is_some() {
-                tool(problems::COLLAPSE, icons::COLLAPSE, "Collapse All", cx)
-            } else {
-                tool(problems::EXPAND, icons::CHEVRON_DOWN, "Expand All", cx)
-            });
+                }),
+            );
         }
         if panel.filter.enabled() {
-            bar = bar.child(tool(problems::RESET, icons::CLOSE, "Clear All Filters", cx));
+            let glyph = self
+                .product_icons
+                .get("clear-all", icons::drawn('\u{eabf}'));
+            bar = bar.child(tool(problems::RESET, glyph, "Clear All Filters", cx));
         }
-        let mut body = col().size_full().child(bar);
-        if count == 0 {
-            let message = if self.problems.is_empty() {
-                "No problems have been detected in the workspace."
-            } else if panel.filter.active_only
-                && panel.rows.counts == [0; 3]
-                && panel.filter.text.trim().is_empty()
-            {
-                "No problems have been detected in the current file."
-            } else {
-                "No problems match the current filters."
+        let table = panel.tree.table;
+        let (id, title, name, glyph) = match table {
+            true => (problems::TREE, "View as Tree", "list-tree", '\u{eb86}'),
+            false => (problems::TABLE, "View as Table", "list-flat", '\u{eb84}'),
+        };
+        let glyph = self.product_icons.get(name, icons::drawn(glyph));
+        bar = bar.child(tool(id, glyph, title, cx));
+        if !table && !panel.tree.rows.is_empty() {
+            let (id, title, name, glyph) = match panel.tree.first_marker {
+                Some(_) => (
+                    problems::COLLAPSE,
+                    "Collapse All",
+                    "collapse-all",
+                    icons::COLLAPSE,
+                ),
+                None => (
+                    problems::EXPAND,
+                    "Expand All",
+                    "expand-all",
+                    icons::expand_all(),
+                ),
             };
-            body = body.child(
-                row()
-                    .px(px(18.))
-                    .gap(px(8.))
-                    .text_size(px(12.))
-                    .text_color(rgb(colors.dim))
-                    .child(div().min_w_0().truncate().child(message))
-                    .when(panel.filter.enabled(), |s| {
-                        s.child(
-                            div()
-                                .id("reset-empty-problems")
-                                .text_color(rgb(colors.link))
-                                .cursor_pointer()
-                                .hover(|s| s.underline())
-                                .child("Clear Filters")
-                                .on_click(cx.listener(|app, _, w, cx| {
-                                    app.problem_command(problems::RESET, w, cx)
-                                })),
-                        )
-                    }),
-            );
-        } else {
-            body = body.child(
-                uniform_list(
-                    "problems-results",
-                    count,
-                    cx.processor(move |app, range: std::ops::Range<usize>, _, cx| {
-                        if app.problem_view.generation != generation {
-                            return Vec::new();
-                        }
-                        range.map(|row| app.problem_row(row, cx)).collect()
-                    }),
-                )
-                .flex_1()
-                .min_h_0()
-                .track_scroll(&panel.scroll),
-            );
+            bar = bar.child(tool(id, self.product_icons.get(name, glyph), title, cx));
         }
-        #[cfg(feature = "smoke")]
-        let body = body.on_children_prepainted(cx.processor(|app, bounds, _, _| {
-            app.problem_view.bounds = bounds;
-        }));
-        body.id("problems-panel").track_focus(&panel.focus)
+        bar
+    }
+
+    fn no_problems(&self, cx: &mut Context<Self>) -> Div {
+        let colors = theme::palette(cx);
+        let panel = &self.problem_view;
+        let message = if self.problems.is_empty() {
+            "No problems have been detected in the workspace."
+        } else if panel.filter.active_only
+            && panel.rows.counts == [0; 3]
+            && panel.filter.text.trim().is_empty()
+        {
+            "No problems have been detected in the current file."
+        } else {
+            "No results found with provided filter criteria."
+        };
+        row()
+            .px(px(18.))
+            .gap(px(8.))
+            .text_size(px(12.))
+            .text_color(rgb(colors.dim))
+            .child(div().min_w_0().truncate().child(message))
+            .when(panel.filter.enabled(), |s| {
+                s.child(
+                    div()
+                        .id("reset-empty-problems")
+                        .text_color(rgb(colors.link))
+                        .cursor_pointer()
+                        .hover(|s| s.underline())
+                        .child("Clear Filters")
+                        .on_click(
+                            cx.listener(|app, _, w, cx| {
+                                app.problem_command(problems::RESET, w, cx)
+                            }),
+                        ),
+                )
+            })
+    }
+
+    /// Text with what the filter found in bold.
+    fn marked_text(&self, text: &str) -> StyledText {
+        let text = text.to_owned();
+        let Some(marks) = &self.problem_view.rows.marks else {
+            return StyledText::new(text);
+        };
+        let bold = HighlightStyle {
+            font_weight: Some(FontWeight::BOLD),
+            ..Default::default()
+        };
+        let found: Vec<_> = marks
+            .find_iter(&text)
+            .map(|at| (at.range(), bold))
+            .collect();
+        StyledText::new(text).with_highlights(found)
+    }
+
+    /// The code of a problem. It opens the page that explains it.
+    fn problem_code(&self, ix: usize, code: &host::ProblemCode, cx: &App) -> gpui::AnyElement {
+        let text = self.marked_text(&code.value);
+        let link = code.target.as_deref();
+        let Some(url) = link.and_then(crate::registry::details::https_link) else {
+            return div().truncate().child(text).into_any_element();
+        };
+        let tip = url.clone();
+        div()
+            .id(("problem-code", ix))
+            .truncate()
+            .underline()
+            .text_color(rgb(theme::palette(cx).link))
+            .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+            .on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                cx.open_url(&url);
+            })
+            .child(text)
+            .into_any_element()
     }
 
     fn problem_row(&self, i: usize, cx: &mut Context<Self>) -> Stateful<Div> {
         let panel = &self.problem_view;
         let generation = panel.generation;
-        let selected = panel.tree.selected == Some(i);
         let colors = theme::palette(cx);
-        let index = match panel.tree.rows[i] {
-            problems::Row::Marker { index, .. } => index,
-            problems::Row::File {
-                first,
-                count,
-                expanded,
-            } => {
-                let path = &self.problems[first].path;
-                let label = self.workspace.project.relative(path);
-                let directory = label
-                    .parent()
-                    .unwrap_or_else(|| Path::new(""))
-                    .to_string_lossy()
-                    .into_owned();
-                let tooltip = format!("{} · {count}", path.display());
-                let glyph = if expanded {
-                    icons::CHEVRON_DOWN
-                } else {
-                    icons::CHEVRON_RIGHT
-                };
-                return list_row(i, selected, colors)
-                    .pl(px(8.))
-                    .child(
-                        div()
-                            .id("chevron")
-                            .child(icon(glyph, 16., colors.text))
-                            .when(self.waits_to_expand(), |s| {
-                                s.on_click(cx.listener(move |app, _, w, cx| {
-                                    cx.stop_propagation();
-                                    app.open_problem(generation, i, problems::OPEN, w, cx)
-                                }))
-                            }),
-                    )
-                    .child(self.file_icons.file(path, document::language(path), cx))
-                    .child(div().min_w_0().truncate().child(name(path)))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .max_w(relative(0.5))
-                            .truncate()
-                            .text_size(px(12.))
-                            .text_color(rgb(colors.dim))
-                            .child(directory),
-                    )
-                    .child(count_badge(count as u64, colors))
-                    .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
-                    .on_click(cx.listener(move |app, event, w, cx| {
-                        app.click_problem(generation, i, event, w, cx)
-                    }));
-            }
-        };
-        let problem = &self.problems[index];
-        let line = problem.line + 1;
-        let column = problem.character + 1;
-        let location = format!("[Ln {line}, Col {column}]");
-        let tooltip = format!(
-            "{}:{line}:{column}\n{}",
-            problem.path.display(),
-            problem.message
-        );
-        list_row(i, selected, colors)
-            .pl(px(30.))
-            .child(severity(&problem.severity))
-            .child(
-                div().flex_1().min_w_0().truncate().child(
-                    problem
-                        .message
-                        .lines()
-                        .next()
-                        .unwrap_or_default()
-                        .to_owned(),
-                ),
+        let selected = panel.tree.is_chosen(i);
+        let cursor = panel.tree.selected == Some(i);
+        let line = list_row(i, selected, colors)
+            .when(cursor && (!selected || panel.tree.many()), |s| {
+                s.border_1().border_color(rgb(colors.accent))
+            });
+        let (line, tooltip) =
+            match panel.tree.rows[i] {
+                problems::Row::File {
+                    first,
+                    count,
+                    expanded,
+                } => self.problem_file_line(line, i, first, (count, expanded), cx),
+                problems::Row::Marker { index, .. } if panel.tree.table => {
+                    self.problem_cells(line, i, index, cx)
+                }
+                problems::Row::Marker {
+                    index, open, lines, ..
+                } => self.problem_line(line, i, index, (open, lines), cx),
+                problems::Row::Line {
+                    index, line: at, ..
+                } => {
+                    let problem = &self.problems[index];
+                    let text = problem.message.lines().nth(at).unwrap_or_default();
+                    let text = short(text);
+                    let line = line
+                        .pl(px(52.))
+                        .child(div().min_w_0().truncate().child(self.marked_text(&text)));
+                    (line, problem.message.clone())
+                }
+                problems::Row::Related { index, place, .. } => {
+                    let place = &self.problems[index].related[place];
+                    let at = position(place.line, place.character);
+                    let tooltip = format!("{} {at}\n{}", place.path.display(), place.message);
+                    let line =
+                        line.pl(px(64.))
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .text_color(rgb(colors.dim))
+                                    .child(self.marked_text(&name(&place.path))),
+                            )
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .text_color(rgb(colors.dim))
+                                    .child(format!("{at}:")),
+                            )
+                            .child(div().min_w_0().truncate().child(
+                                self.marked_text(&place.message.replace(['\r', '\n'], " ")),
+                            ));
+                    (line, tooltip)
+                }
+            };
+        line.tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
+                    cx.stop_propagation();
+                    app.problem_menu(generation, i, event.position, w, cx);
+                }),
             )
-            .when_some(problem.source.clone(), |s, source| {
-                s.child(
-                    div()
-                        .text_size(px(12.))
-                        .text_color(rgb(colors.dim))
-                        .max_w(relative(0.2))
-                        .truncate()
-                        .child(source),
-                )
-            })
+            .on_click(cx.listener(move |app, event, w, cx| {
+                app.problem_clicked(generation, i, event, w, cx)
+            }))
+    }
+
+    fn problem_file_line(
+        &self,
+        line: Stateful<Div>,
+        i: usize,
+        first: usize,
+        (count, expanded): (usize, bool),
+        cx: &mut Context<Self>,
+    ) -> (Stateful<Div>, String) {
+        let generation = self.problem_view.generation;
+        let colors = theme::palette(cx);
+        let path = &self.problems[first].path;
+        let label = self.workspace.project.relative(path);
+        let directory = label
+            .parent()
+            .unwrap_or_else(|| Path::new(""))
+            .to_string_lossy()
+            .into_owned();
+        let line = line
+            .pl(px(8.))
             .child(
                 div()
-                    .max_w(relative(0.4))
+                    .id(("problem-file", i))
+                    .flex_shrink_0()
+                    .child(self.problem_arrow(expanded, colors))
+                    .when(self.waits_to_expand(), |s| {
+                        s.on_click(cx.listener(move |app, _, _, cx| {
+                            cx.stop_propagation();
+                            app.toggle_problem(generation, i, false, cx);
+                        }))
+                    }),
+            )
+            .child(self.file_icons.file(path, document::language(path), cx))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .child(self.marked_text(&name(path))),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .max_w(relative(0.5))
                     .truncate()
                     .text_size(px(12.))
                     .text_color(rgb(colors.dim))
-                    .child(location),
+                    .child(directory),
             )
-            .when(selected && self.host.is_some(), |s| {
-                s.child(
-                    tool_button(("problem-fix", i), "Quick Fix…", cx)
-                        .child(icon(icons::lightbulb(), 15., colors.link))
-                        .on_click(cx.listener(move |app, _, w, cx| {
-                            cx.stop_propagation();
-                            app.open_problem(generation, i, problems::FIX, w, cx);
-                        })),
-                )
-            })
-            .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
-            .on_click(
-                cx.listener(move |app, event, w, cx| {
-                    app.click_problem(generation, i, event, w, cx)
-                }),
+            .child(count_badge(count as u64, colors));
+        (line, format!("{} · {count}", path.display()))
+    }
+
+    fn problem_arrow(&self, open: bool, colors: theme::Palette) -> gpui::Svg {
+        let glyph = match open {
+            true => self.product_icons.get("chevron-down", icons::CHEVRON_DOWN),
+            false => (self.product_icons).get("chevron-right", icons::CHEVRON_RIGHT),
+        };
+        icon(glyph, 16., colors.text)
+    }
+
+    /// The button for quick fixes of the row with the cursor.
+    fn problem_fix(&self, i: usize, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        let panel = &self.problem_view;
+        if panel.tree.selected != Some(i) || self.host.is_none() {
+            return None;
+        }
+        let generation = panel.generation;
+        let color = theme::palette(cx).link;
+        let glyph = self.product_icons.get("light-bulb", icons::lightbulb());
+        let button = tool_button(("problem-fix", i), "Show fixes", cx).size(px(18.));
+        Some(
+            button
+                .child(icon(glyph, 15., color))
+                .on_click(cx.listener(move |app, _, w, cx| {
+                    cx.stop_propagation();
+                    app.run_on_problem(generation, i, problems::FIX, w, cx);
+                })),
+        )
+    }
+
+    /// A problem below its file, with everything on its first line.
+    fn problem_line(
+        &self,
+        line: Stateful<Div>,
+        i: usize,
+        index: usize,
+        (open, lines): (Option<bool>, Option<bool>),
+        cx: &mut Context<Self>,
+    ) -> (Stateful<Div>, String) {
+        let colors = theme::palette(cx);
+        let generation = self.problem_view.generation;
+        let problem = &self.problems[index];
+        let text = short(problem.message.lines().next().unwrap_or_default());
+        let dim = || {
+            row()
+                .flex_shrink_0()
+                .max_w(relative(0.3))
+                .text_size(px(12.))
+                .text_color(rgb(colors.dim))
+        };
+        let details = dim()
+            .children(
+                problem
+                    .source
+                    .as_deref()
+                    .map(|source| div().min_w_0().truncate().child(self.marked_text(source))),
             )
+            .children(problem.code.as_ref().map(|code| {
+                row()
+                    .min_w_0()
+                    .child("(")
+                    .child(self.problem_code(i, code, cx))
+                    .child(")")
+            }));
+        let twistie = match open {
+            Some(open) => div()
+                .id(("problem-places", i))
+                .size(px(16.))
+                .flex_shrink_0()
+                .child(self.problem_arrow(open, colors))
+                .on_click(cx.listener(move |app, _, _, cx| {
+                    cx.stop_propagation();
+                    app.toggle_problem(generation, i, false, cx);
+                })),
+            None => div()
+                .id(("problem-places", i))
+                .size(px(16.))
+                .flex_shrink_0(),
+        };
+        let more = lines.map(|all| {
+            let (title, name, glyph) = match all {
+                true => ("Show message in single line", "chevron-up", '\u{eab7}'),
+                false => ("Show message in multiple lines", "chevron-down", '\u{eab4}'),
+            };
+            let glyph = self.product_icons.get(name, icons::drawn(glyph));
+            tool_button(("problem-lines", i), title, cx)
+                .size(px(18.))
+                .child(icon(glyph, 14., colors.text))
+                .on_click(cx.listener(move |app, _, _, cx| {
+                    cx.stop_propagation();
+                    app.toggle_problem(generation, i, true, cx);
+                }))
+        });
+        let line = line
+            .pl(px(11.))
+            .child(twistie)
+            .child(severity(&problem.severity))
+            .child(div().min_w_0().truncate().child(self.marked_text(&text)))
+            .child(details)
+            .child(dim().child(position(problem.line, problem.character)))
+            .children(more)
+            .child(spacer())
+            .children(self.problem_fix(i, cx));
+        (line, problem.message.clone())
+    }
+
+    /// The columns take the same share of the header and of each row.
+    fn problem_cell(&self, column: Column) -> Div {
+        let cell = row().h_full().min_w_0().overflow_hidden().pl(px(10.));
+        let share = |cell: Div, share: f32| cell.flex_basis(px(0.)).flex_grow(share);
+        match column {
+            Column::Severity => cell.w(px(36.)).flex_shrink_0(),
+            Column::Code | Column::Source => share(cell, 1.).min_w(px(70.)).max_w(px(300.)),
+            Column::Message => share(cell, 4.),
+            Column::File => share(cell, 2.),
+        }
+    }
+
+    fn problem_header(&self, cx: &mut Context<Self>) -> Div {
+        let colors = theme::palette(cx);
+        let sort = self.problem_view.sort;
+        let cells = Column::ALL.into_iter().map(|column| {
+            let arrow = sort.filter(|sort| sort.by == column).map(|sort| {
+                let (name, glyph) = match sort.down {
+                    true => ("arrow-down", '\u{ea9a}'),
+                    false => ("arrow-up", '\u{eaa1}'),
+                };
+                let glyph = self.product_icons.get(name, icons::drawn(glyph));
+                icon(glyph, 12., colors.text)
+            });
+            let tip = match column {
+                Column::Severity => "Sort by Severity",
+                Column::Code => "Sort by Code",
+                Column::Message => "Sort by Message",
+                Column::File => "Sort by File",
+                Column::Source => "Sort by Source",
+            };
+            self.problem_cell(column)
+                .id(("problem-column", column as usize))
+                .gap(px(4.))
+                .cursor_pointer()
+                .hover(|s| s.bg(rgb(colors.hover)))
+                .font_weight(FontWeight::SEMIBOLD)
+                .children((!column.title().is_empty()).then(|| column.title()))
+                .children(arrow)
+                .tooltip(move |w, cx| Tooltip::new(tip).build(w, cx))
+                .on_click(cx.listener(move |app, _, _, cx| app.sort_problems(column, cx)))
+        });
+        row()
+            .w_full()
+            .h(px(24.))
+            .flex_shrink_0()
+            .text_size(px(12.))
+            .pr(px(8.))
+            .children(cells)
+    }
+
+    /// A problem as a row of the table.
+    fn problem_cells(
+        &self,
+        line: Stateful<Div>,
+        i: usize,
+        index: usize,
+        cx: &mut Context<Self>,
+    ) -> (Stateful<Div>, String) {
+        let colors = theme::palette(cx);
+        let problem = &self.problems[index];
+        let text = |text: StyledText| div().min_w_0().truncate().child(text);
+        let mut line = line.gap(px(0.)).text_size(px(12.));
+        for column in Column::ALL {
+            let cell = self.problem_cell(column).gap(px(4.));
+            line = line.child(match column {
+                Column::Severity => match self.problem_fix(i, cx) {
+                    Some(fix) => cell.child(fix),
+                    None => cell.child(severity(&problem.severity)),
+                },
+                Column::Code => match (&problem.source, &problem.code) {
+                    (Some(source), Some(code)) if table::coded(problem).is_some() => {
+                        cell.child(text(self.marked_text(source))).child(
+                            row()
+                                .min_w_0()
+                                .child("(")
+                                .child(self.problem_code(i, code, cx))
+                                .child(")"),
+                        )
+                    }
+                    _ => cell.child("-"),
+                },
+                Column::Message => {
+                    let message = problem.message.replace(['\r', '\n'], " ");
+                    cell.child(text(self.marked_text(&short(&message))))
+                }
+                Column::File => {
+                    let label = self.workspace.project.relative(&problem.path);
+                    cell.child(text(self.marked_text(&label.to_string_lossy())))
+                        .child(
+                            div()
+                                .flex_shrink_0()
+                                .text_color(rgb(colors.dim))
+                                .child(position(problem.line, problem.character)),
+                        )
+                }
+                Column::Source => {
+                    let source = problem.source.as_deref().unwrap_or_default();
+                    cell.child(text(self.marked_text(source)))
+                }
+            });
+        }
+        let at = position(problem.line, problem.character);
+        let tooltip = format!("{} {at}\n{}", problem.path.display(), problem.message);
+        (line, tooltip)
+    }
+}
+
+fn position(line: usize, character: usize) -> String {
+    format!("[Ln {}, Col {}]", line + 1, character + 1)
+}
+
+/// A line that is too long to draw ends early.
+fn short(text: &str) -> String {
+    match text.char_indices().nth(1000) {
+        Some((end, _)) => format!("{}...", &text[..end]),
+        None => text.to_owned(),
     }
 }

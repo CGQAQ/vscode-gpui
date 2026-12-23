@@ -81,27 +81,28 @@ function statusBar({ send, execute, dispatch }) {
   };
 }
 
-// The code of a problem can link to a page that explains it.
-function codeOf(code) {
-  if (typeof code === 'string') return { code };
-  const target = code?.target && URI.revive(code.target).toString(true);
-  return { code: code?.value, codeLink: /^https?:/.test(target) ? target : undefined };
+const place = range => ({
+  line: range.startLineNumber - 1, character: range.startColumn - 1,
+  endLine: range.endLineNumber - 1, endCharacter: range.endColumn - 1,
+});
+
+// A code can be a link to its explanation. Only local files can be opened
+// from the related places, the others still show what they say.
+const code = value => value ? (typeof value === 'object'
+  ? { value: String(value.value), target: value.target && URI.revive(value.target).toString(true) } : { value: String(value) }) : undefined;
+function related({ resource, message, ...range }) {
+  const uri = URI.revive(resource);
+  return { path: uri.scheme === 'file' ? uri.fsPath : uri.path, local: uri.scheme === 'file', message, ...place(range) };
 }
 
 function diagnostics(send) {
   const byOwner = new Map();
   function publish() {
     const items = [];
-    for (const files of byOwner.values()) for (const [path, markers] of files) {
+    for (const [owner, files] of byOwner) for (const [path, markers] of files) {
       for (const marker of markers) items.push({
-        path, line: marker.startLineNumber - 1, character: marker.startColumn - 1,
-        endLine: marker.endLineNumber - 1, endCharacter: marker.endColumn - 1,
-        message: marker.message, source: marker.source, modelVersionId: marker.modelVersionId, tags: marker.tags,
-        ...codeOf(marker.code), related: marker.relatedInformation?.map(related => ({
-          path: related.resource.scheme === 'file' ? filePath(related.resource) : undefined,
-          name: related.resource.path.split('/').pop(), message: related.message,
-          line: related.startLineNumber - 1, character: related.startColumn - 1,
-        })),
+        path, owner, ...place(marker), message: marker.message, source: marker.source, code: code(marker.code),
+        modelVersionId: marker.modelVersionId, tags: marker.tags, related: marker.relatedInformation?.map(related),
         severity: { 8: 'error', 4: 'warn', 2: 'info', 1: 'hint' }[marker.severity] ?? 'info',
       });
     }

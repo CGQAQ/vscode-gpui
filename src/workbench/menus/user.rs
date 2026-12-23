@@ -189,6 +189,7 @@ pub(in crate::workbench) struct Keys {
     panel_alignment: &'static str,
     panel_maximized: bool,
     editors: bool,
+    problems: &'static str,
     watching: bool,
     can_watch: bool,
     timeline_pair: bool,
@@ -276,6 +277,7 @@ impl Keys {
                 .chain(wb.navigation_context())
                 .chain(wb.part_context(window, cx))
                 .chain(wb.search_context(window, cx))
+                .chain(wb.problem_context(window, cx))
                 .chain(wb.comparison_context())
                 .chain(wb.quick_diff_context())
                 .chain(wb.peek_context(window, cx))
@@ -302,6 +304,10 @@ impl Keys {
             panel_alignment: wb.alignment().key(),
             panel_maximized: wb.panel_maximized(),
             editors: !wb.panel_maximized(),
+            problems: match wb.problems_as_table() {
+                true => "table",
+                false => "tree",
+            },
             watching: wb.testing.watching,
             can_watch: wb.testing.can_watch,
             timeline_pair: wb.timeline.comparable(),
@@ -398,6 +404,7 @@ impl Keys {
             "panelAlignment" => return Some(self.panel_alignment),
             "panelMaximized" => self.panel_maximized,
             "mainEditorAreaVisible" => self.editors,
+            "problemsViewMode" => return Some(self.problems),
             "testing.isContinuousModeOn" => self.watching,
             "testing.supportsContinuousRun" => self.can_watch,
             "timelineCanCompareSelection" => self.timeline_pair,
@@ -767,6 +774,10 @@ pub(in crate::workbench) fn alias(id: &str) -> Option<&'static str> {
         "editor.action.goToImplementation" => "implementation",
         "workbench.action.editor.changeLanguageMode" => "languageMode",
         "workbench.actions.view.problems" => "problems",
+        "workbench.action.showErrorsWarnings"
+        | "workbench.panel.markers"
+        | "workbench.panel.markers.view"
+        | "workbench.panel.markers.view.focus" => "workbench.action.problems.focus",
         "workbench.action.output.toggleOutput" => "output",
         _ => return None,
     })

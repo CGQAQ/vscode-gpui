@@ -116,7 +116,9 @@ impl Workbench {
         };
         let color = theme::tint(cx, key, dark, light);
         let source = problem.source.as_deref().filter(|text| !text.is_empty());
-        let code = problem.code.as_deref().filter(|text| !text.is_empty());
+        let code = problem.code.as_ref().filter(|code| !code.value.is_empty());
+        let page = code.and_then(|code| code.target.as_deref());
+        let code = code.map(|code| code.value.as_str());
         let note = match (source, code) {
             (Some(source), Some(code)) => Some(format!("{source}({code})")),
             (Some(source), None) => Some(source.to_owned()),
@@ -124,7 +126,7 @@ impl Workbench {
             (None, None) => None,
         };
         let note = note.map(|note| {
-            let link = problem.code_link.as_deref().and_then(rules::page);
+            let link = page.and_then(rules::page);
             div()
                 .id(("hover-code", index))
                 .pl(px(6.))
@@ -139,8 +141,10 @@ impl Workbench {
         });
         let related = problem.related.iter().enumerate().map(|(place, related)| {
             let (line, character) = (related.line, related.character);
-            let name = format!("{}({}, {}): ", related.name, line + 1, character + 1);
-            let path = related.path.clone();
+            let file = related.path.file_name().unwrap_or_default();
+            let file = file.to_string_lossy();
+            let name = format!("{file}({}, {}): ", line + 1, character + 1);
+            let path = related.local.then(|| related.path.clone());
             row()
                 .mt(px(8.))
                 .flex_wrap()

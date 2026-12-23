@@ -468,6 +468,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = problems_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_PROBLEM_VIEWS_PROBE").is_some() {
+        let launch = problem_views::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_REPLACEMENT_PROBE").is_some() {
         let launch = replacement_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
@@ -1488,6 +1492,8 @@ mod peek_probe;
 mod places_probe;
 #[path = "smoke/ports.rs"]
 mod ports_probe;
+#[path = "smoke/problem_views.rs"]
+mod problem_views;
 #[path = "smoke/problems.rs"]
 mod problems_probe;
 #[path = "smoke/quick_access.rs"]
@@ -2193,6 +2199,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_PROBLEMS_PROBE").is_some() {
         problems_probe::exercise(&view, cx, &root, draw, key, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_PROBLEM_VIEWS_PROBE").is_some() {
+        problem_views::exercise(&view, cx, &root, draw, key, modified_click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_REPLACEMENT_PROBE").is_some() {

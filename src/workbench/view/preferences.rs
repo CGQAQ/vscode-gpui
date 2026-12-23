@@ -389,7 +389,31 @@ const SETTINGS: &[Setting] = &[
     Setting {
         key: "problems.visibility",
         title: "Problems · Visibility",
-        help: "Mark symbols of the Outline view that have problems.",
+        help: "Underline problems in editors and mark their symbols in the Outline view.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "problems.defaultViewMode",
+        title: "Problems · Default View Mode",
+        help: "How the Problems view looks until you choose something else in it.",
+        values: &["tree", "table"],
+    },
+    Setting {
+        key: "problems.autoReveal",
+        title: "Problems · Auto Reveal",
+        help: "Scroll the Problems view to the file that you open.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "problems.sortOrder",
+        title: "Problems · Sort Order",
+        help: "Where F8 goes first in a file: to the worst problems or from top to bottom.",
+        values: &["severity", "position"],
+    },
+    Setting {
+        key: "problems.showCurrentInStatus",
+        title: "Problems · Show Current In Status",
+        help: "Show the problem at the cursor in the status bar.",
         values: &["true", "false"],
     },
     outline_kind!("outline.showFiles", "Files"),

@@ -1,0 +1,65 @@
+# Problems in your code
+
+Shortcuts are for Windows unless noted. On macOS use **⌘** for **Ctrl**. The settings below are also in Settings. Search for **Problems** there.
+
+Press **Ctrl+Shift+M** to open Problems and press it again to close them. The status bar counts errors, warnings and infos. Click the numbers to do the same with the mouse. Hints are not in the list. The editor marks them with dots or faded text.
+
+## Read the list
+
+The list starts as a tree of files. Each file shows its folder and the number of its problems. Problems with more lines or with related places in other files show them below. Click a related place to go there. A button at the end of a long message hides all but its first line. **Problems: Show message in single line** does this for all messages.
+
+Click **View as Table** for one row per problem. Click a column to sort by it, click it again to turn the order around, and a third time for the usual order. A window remembers what you choose. `problems.defaultViewMode` decides how a new workspace starts.
+
+A click opens a problem in a preview tab and leaves the keyboard in the list. A double-click keeps the tab open and goes to the editor. An underlined code opens a web page about the problem.
+
+| Key in the list | Action |
+| --- | --- |
+| ↑ ↓ ← → | Move, close and open rows |
+| Enter | Go to the problem |
+| Ctrl+Enter | Open it to the side |
+| Ctrl+. | Choose a quick fix |
+| Ctrl+C | Copy the chosen problems |
+| Ctrl+A | Choose all problems |
+| Ctrl+F, or a letter | Go to the filter |
+| Escape | Back to the editor |
+
+Hold **Shift** or **Ctrl** while you click to choose several rows.
+
+When you change to another file, the list scrolls to its problems. Set `problems.autoReveal` to `false` to stop that.
+
+## Filter the list
+
+Type a part of a message, a file name, a source or a code. Separate alternatives with commas and put `!` before what you do not want to see:
+
+- `*.ts, *.tsx, !**/generated/**` shows TypeScript files outside generated folders.
+- `./src/**` starts at the folder of the workspace.
+- `@source:rustc` shows the problems of one tool. Use quotes for a name with spaces.
+- `!@source:"Example Checker"` hides one.
+
+The buttons beside the field hide errors, warnings or infos, show only the active file, and hide files from `files.exclude`. While something is hidden, the view says how many problems it shows. **Clear All Filters** brings everything back. The status bar and the marks in editors do not change.
+
+Press **↓** to go from the filter to the list. A window remembers its filter.
+
+## Go from problem to problem
+
+**F8** goes to the next problem after the cursor and shows its message. After the last one in a file it goes on in the next file. **Alt+F8** stays in the file. Add **Shift** to go back. **Escape** closes the message.
+
+In each file **F8** starts with errors, then come warnings and infos. Set `problems.sortOrder` to `position` to go from top to bottom.
+
+Set `problems.showCurrentInStatus` to `true` to see the problem at the cursor in the status bar.
+
+## Fix or copy a problem
+
+Choose a problem and click the light bulb or press **Ctrl+.** to see its fixes. If you have changed the text since the problem was reported, wait for the new report first.
+
+Right-click a problem to copy it. **Copy** takes all details as JSON and **Copy Message** only the text. On a file they take all of its problems, on a related place **Copy Message** takes its text.
+
+## Settings
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| `problems.defaultViewMode` | `tree` | `table` shows one row per problem until you choose something else |
+| `problems.autoReveal` | `true` | Scroll to the file that you open |
+| `problems.sortOrder` | `severity` | `position` makes F8 go from top to bottom |
+| `problems.showCurrentInStatus` | `false` | Show the problem at the cursor in the status bar |
+| `problems.visibility` | `true` | `false` removes the lines under problems and their marks in the [Outline](explorer.md), and shows a reminder in the status bar |

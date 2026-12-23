@@ -616,17 +616,14 @@ A diagnostic tied to a specific revision loses its underline, popover and minima
 
 ## Filter Problems
 
-Open **View: Show Problems** with Cmd+Shift+M on macOS or Ctrl+Shift+M on Windows. Focus the filter with Cmd+F or Ctrl+F. Match text in a message, source or path. Separate alternatives with commas, use `!` to exclude a pattern and use `./` to match from each workspace root.
+Press **⇧⌘M** on macOS or **Ctrl+Shift+M** on Windows, or click the numbers in the status bar. The filter accepts text and patterns such as `*.ts, !**/generated/**` or `@source:rustc`.
 
-- `*.ts, *.tsx, !**/generated/**` shows TypeScript files outside generated directories.
-- `@source:rustc` selects a diagnostic source. Use quotes for a source with spaces.
-- `!@source:"Example Checker"` hides that source.
+The [guide to Problems](docs/problems.md) lists the keys and settings. It explains how to:
 
-Toggle errors, warnings, information and hints, or restrict the list to the active file. The status bar and editor markers still show all reported diagnostics. **Problems: Clear All Filters** restores the full list. Filters last for this window.
-
-Problems are grouped by file. Each header shows the matching count and directory. Press Down to move from the filter to the list. Click a header or press Enter or Space on it to toggle the group. Use Left and Right to move between a file and its diagnostics or to collapse and expand the group. **Problems: Collapse All** and **Problems: Expand All** apply to the filtered files.
-
-F8 and Shift+F8 step through visible diagnostics, skipping collapsed groups. Press Enter on a diagnostic to open the file or Ctrl+Enter to open it beside the current editor. Use Cmd+C or Ctrl+C to copy the message and Cmd+. or Ctrl+. to request a Quick Fix. If the provider supplied a document version and the text has since changed, wait for fresh diagnostics before requesting a fix.
+- [Read the list](docs/problems.md#read-the-list) as a tree or a table, sort it and follow related places.
+- [Filter it](docs/problems.md#filter-the-list) by text, file, source and severity.
+- [Go from problem to problem](docs/problems.md#go-from-problem-to-problem) with **F8**.
+- [Fix or copy a problem](docs/problems.md#fix-or-copy-a-problem).
 
 ## JavaScript and TypeScript
 

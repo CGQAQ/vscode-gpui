@@ -84,4 +84,4 @@ Wavy lines mark problems. Unused code is faded, and names that you should not us
 | `editor.showUnused` | `true` | Fades unused code |
 | `editor.showDeprecated` | `true` | Strikes out outdated names |
 
-These settings change only the editor. The Problems panel lists the problems either way, but not code that is only unused or outdated.
+These settings change only the editor. The [Problems panel](problems.md) lists the problems either way, but not code that is only unused or outdated.

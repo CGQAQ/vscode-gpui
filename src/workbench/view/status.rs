@@ -203,18 +203,7 @@ impl Workbench {
             );
         }
         status = self.scm_status_bar(status, &items, cx);
-        let count = |severity: &str| {
-            let found = self.problems.iter().filter(|p| p.severity == severity);
-            found.count().to_string()
-        };
-        let problems = row()
-            .gap(px(4.))
-            .child(glyph("error", icons::ERROR, 14.))
-            .child(count("error"))
-            .child(glyph("warning", icons::WARNING, 14.))
-            .child(count("warn"));
-        let press = run(|app, w, cx| app.show_bottom(Bottom::Problems, w, cx));
-        status = status.child(items.add("problem-count", problems, press, cx));
+        status = self.problem_status(status, &items, cx);
         if self.debug_status_item() {
             let launch = self.debug.last_launch.clone().unwrap_or_default();
             let item = row()

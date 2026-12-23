@@ -32,6 +32,7 @@ mod peek_view;
 pub(super) mod pointer;
 pub(super) mod preferences;
 mod problem_list;
+mod problem_status;
 mod quick_diff;
 mod quick_rows;
 mod repl;
@@ -2522,6 +2523,7 @@ impl Render for Workbench {
         self.sync_lookalikes(cx);
         self.sync_control_letters(cx);
         self.sync_search_marks(cx);
+        self.sync_walked_problem(cx);
         self.sync_output(window, cx);
         self.sync_gutters(cx);
         self.sync_quick_diff(window, cx);
