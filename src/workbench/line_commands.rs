@@ -105,13 +105,12 @@ impl Workbench {
     ) -> bool {
         let bracket = brackets::Action::parse(id);
         let navigation = bracket.is_some_and(|action| action != brackets::Action::Remove);
-        let (editor, text) = match self.tabs.get(self.active) {
-            Some(Tab::Doc(doc)) => (doc.editor.clone(), doc.text.clone()),
-            Some(Tab::Virtual(doc)) if doc.writable || navigation => {
-                (doc.editor.clone(), doc.text.clone())
-            }
-            _ => return false,
+        let tab = self.tabs.get(self.active);
+        let tab = tab.filter(|tab| navigation || tab.is_writable());
+        let Some(doc) = tab.and_then(Tab::text) else {
+            return false;
         };
+        let (editor, text) = (doc.editor.clone(), doc.text.clone());
         let state = editor.read(cx);
         if (!navigation && !state.is_editable()) || state.is_composing() || state.value() != text {
             return false;
@@ -194,6 +193,7 @@ impl Workbench {
                 }
             }
             Tab::Virtual(_) => self.virtual_selection(self.active, cx),
+            Tab::Notebook(_) => self.send_selection(self.active),
             _ => {}
         }
         cx.notify();

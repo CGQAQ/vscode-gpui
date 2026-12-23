@@ -97,7 +97,8 @@ impl Workbench {
                 || enabled(
                     "codeGPUI.typescript.enabled",
                     "CODE_GPUI_TYPESCRIPT_PROJECTS_PROBE",
-                ),
+                )
+                || enabled("codeGPUI.typescript.enabled", "CODE_GPUI_CELL_TEXTS_PROBE"),
             json: enabled("codeGPUI.json.enabled", "CODE_GPUI_JSON_PROBE")
                 || enabled("codeGPUI.json.enabled", "CODE_GPUI_TEXTS_PROBE")
                 || enabled("codeGPUI.json.enabled", "CODE_GPUI_EXTENSION_EDITING_PROBE"),
@@ -118,7 +119,8 @@ impl Workbench {
                 || enabled("codeGPUI.html.enabled", "CODE_GPUI_HTML_EMBEDDED_PROBE")
                 || enabled("codeGPUI.html.enabled", "CODE_GPUI_EMMET_PROBE")
                 || enabled("codeGPUI.html.enabled", "CODE_GPUI_LINKED_EDITING_PROBE")
-                || enabled("codeGPUI.html.enabled", "CODE_GPUI_TEXTS_PROBE"),
+                || enabled("codeGPUI.html.enabled", "CODE_GPUI_TEXTS_PROBE")
+                || enabled("codeGPUI.html.enabled", "CODE_GPUI_CELL_TEXTS_PROBE"),
             notebooks: [
                 "CODE_GPUI_JUPYTER_PROBE",
                 "CODE_GPUI_NOTEBOOK_FILES_PROBE",
@@ -805,11 +807,9 @@ impl Workbench {
                 version,
             } => {
                 if let Some(ix) = self.key_index(&path)
-                    && self.tabs[ix]
-                        .text()
-                        .is_some_and(|doc| doc.version == version)
+                    && self.text_at(&path).is_some_and(|doc| doc.version == version)
                 {
-                    self.set_mode(ix, language_id, false, cx);
+                    self.in_text_at(&path, |app| app.set_mode(ix, language_id, false, cx));
                 }
             }
             Event::LanguageComments { language_id, comments } => {
@@ -959,17 +959,20 @@ impl Workbench {
                 self.reply(request_id, opened.is_some(), json!(id));
             }
             Event::Selection {path, tab_id, version, anchor, active_position, secondary} => {
-                if let Some(ix) = self.text_view_index(&path, tab_id.as_deref())
-                    && let Some(doc) = self.text_of(ix)
-                    && version.is_none_or(|v|v == doc.version && doc.editor.read(cx).value() == doc.text) {
-                    let editor = self.tabs[ix].editor().unwrap();
-                    self.selection_input.command(editor);
-                    super::multi_cursor::set(editor, (anchor,active_position), &secondary, cx);
-                }
+                let view = self.text_view_index(&path, tab_id.as_deref());
+                self.in_text_at(&path, |app| {
+                    if let Some(ix) = view
+                        && let Some(doc) = app.text_of(ix)
+                        && version.is_none_or(|v|v == doc.version && doc.editor.read(cx).value() == doc.text) {
+                        let editor = app.tabs[ix].text_editor().unwrap();
+                        app.selection_input.command(editor);
+                        super::multi_cursor::set(editor, (anchor,active_position), &secondary, cx);
+                    }
+                });
             }
             Event::EditorOptions {path,tab_id,version,options} => {
                 if let Some(ix) = self.text_view_index(&path, tab_id.as_deref()).and_then(|ix| self.text_index(ix)) {
-                    self.editor_options(ix,version,&options,cx);
+                    self.in_text_at(&path, |app| app.editor_options(ix,version,&options,cx));
                 }
             }
             Event::Indentation {path,version,command,request_id} => {

@@ -11,7 +11,8 @@ import { createSavePipeline } from './save.mjs';
 import { documentSettings } from './settings.mjs';
 import { createLanguage } from './language.mjs';
 import { createVirtualDocuments } from './virtual-documents.mjs';
-import { createTexts, isUntitled, keyOf, resourceOf } from './texts.mjs';
+import { createCellTexts, isCell } from './cell-texts.mjs';
+import { createTexts, isFile, isUntitled, keyOf, rank, resourceOf } from './texts.mjs';
 import { createDiffDocuments } from './diff-documents.mjs';
 import { createQuietDocuments } from './quiet-documents.mjs';
 import { createDecorations } from './decorations.mjs';
@@ -41,7 +42,6 @@ import { URI } from 'vs/base/common/uri.js';
 import { TextEditorSelectionSource } from 'vs/platform/editor/common/editor.js';
 import { PositionOffsetTransformer } from 'vs/editor/common/core/text/positionToOffset.js';
 import { Range } from 'vs/editor/common/core/range.js';
-import { score } from 'vs/editor/common/languageSelector.js';
 
 const start = { line: 0, character: 0 };
 // Code OSS converts the editor's programmatic source to SelectionChangeKind.Command.
@@ -247,7 +247,7 @@ function composeEdits(source, edits, endOfLine, path, snippetContext, currentCrl
   return { text, tabstops, crlf, spans: fragments.length ? undefined : trackedSpans(source, replacements, tracking) };
 }
 
-export function createDocuments({ comments, lookup, languageStatus, applyNotebookEdits, cellDocument, closeTab, workspace, ext, request, send, languages, extensions, activate, report, execute, snippetFiles, configuration, saveAsPrompt, openLink, labels,
+export function createDocuments({ comments, lookup, languageStatus, applyNotebookEdits, cellDocument, shownCells, saveNotebook, setCellLanguage, closeTab, workspace, ext, request, send, languages, extensions, activate, report, execute, snippetFiles, configuration, saveAsPrompt, openLink, labels,
   confirm, setFormatters, updateSetting }) {
   const { folders } = workspace;
   const docs = new Map();
@@ -272,6 +272,10 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   const editorKey = id => id?.startsWith('virtual:') ? id.slice(8) : id;
   const virtualEditor = id => id ? virtual.get(editorKey(id)) : undefined;
   const texts = createTexts(docs, virtual);
+  const cells = createCellTexts({ docs, added: known, changed(last, next) {
+    completions.changed(next.path, () => modelChanges(last, next));
+    if (last.languageId !== next.languageId && next.path === active) languageStatus.select(next);
+  } });
   // Providers and workspace edits address models by path. Editor RPCs address
   // a particular view of that model, even when several panes show one file.
   let active = null;
@@ -383,7 +387,11 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   // Native layout and document snapshots can arrive in either order. Keep
   // desired positions even if the corresponding document has not arrived yet.
   async function focus(editor, delta = {}) {
-    const positions = layout?.positions ?? (editor ? [[editor, 0]] : []);
+    const positions = layout ? new Map(layout.positions) : editor ? [[editor, 0]] : [];
+    // Each cell on the screen is a text editor too, in no column.
+    for (const { id, notebookId } of layout?.notebooks ?? []) {
+      for (const path of shownCells(notebookId)) if (docs.has(path)) positions.set(fileView(path, id), undefined);
+    }
     const selected = layout ? layout.selected : editor;
     const next = new Map();
     const moved = Object.create(null);
@@ -470,12 +478,14 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
           ? previous : { id: tab.id, original: tab.original, modified: tab.modified, uri: tabResource(tab), diffVersion });
         return id;
       }
-      if (tab.kind !== 'text' || !tab.path) return null;
-      if (!groups) return tab.path;
-      const other = paths.get(tab.path);
-      const id = fileView(tab.path, tab.id);
+      // The cell with the cursor is the text editor of a notebook.
+      const path = tab.kind === 'notebook' ? tab.cell : tab.kind === 'text' && tab.path;
+      if (!path) return null;
+      if (!groups) return path;
+      const other = paths.get(path);
+      const id = fileView(path, tab.id);
       if (other) other.shared = true;
-      else paths.set(tab.path, { id });
+      else paths.set(path, { id });
       retained.add(id);
       return id;
     });
@@ -485,16 +495,20 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     const selected = editors[index] ?? null;
     if (groups) {
       // Keep selections for hidden tabs until the tab itself is closed.
-      for (const id of fileViews.keys()) if (!retained.has(id)) fileViews.delete(id);
+      const notebooks = new Set(tabs.filter(tab => tab.kind === 'notebook').map(tab => tab.id));
+      for (const [id, { path, tabId }] of fileViews) {
+        if (!retained.has(id) && !(isCell(path) && notebooks.has(tabId))) fileViews.delete(id);
+      }
       const positions = new Map();
       for (const [column, group] of groups.entries()) {
         const id = editors[group.active];
-        if (id) positions.set(id, column);
+        if (id) positions.set(id, isCell(fileViews.get(id)?.path) ? undefined : column);
       }
       for (const id of editors) {
         if (!positions.has(id)) pendingViewports.delete(fileViews.get(id) ?? diffViews.get(id) ?? virtualEditor(id));
       }
-      layout = { selected, positions, paths, retained };
+      layout = { selected, positions, paths, retained,
+        notebooks: groups.map(group => tabs[group.active]).filter(tab => tab?.kind === 'notebook'), hasVisibleEditors: groups.some(group => group.active >= 0) };
     } else {
       // Older workbenches drive normal editor visibility via document/blur.
       if (!layout && tabs[index]?.kind !== 'diff' && !active?.startsWith('diff:') && !virtualEditor(selected) && !virtualEditor(active)) {
@@ -658,13 +672,16 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
       await notifySelection(change);
       if (event.active || snapshot) await focus(event.active ? change.id : activeEditor);
     }
-    if (changedLanguage) {
-      if (!languages.has(languageId)) {
-        languages.add(languageId);
-        await ext.ExtHostLanguages.$acceptLanguageIds([...languages]);
-      }
-      activateLanguage(languageId);
+    if (changedLanguage) await known(languageId);
+  }
+
+  /** A text with this language is open. */
+  async function known(languageId) {
+    if (!languages.has(languageId)) {
+      languages.add(languageId);
+      await ext.ExtHostLanguages.$acceptLanguageIds([...languages]);
     }
+    activateLanguage(languageId);
   }
 
   function activateLanguage(languageId) {
@@ -837,7 +854,8 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     if (!doc && virtual.get(path)) return virtual.setLanguage(resourceOf(path), languageId);
     if (!doc || !languages.has(languageId)) throw new Error('Unknown document or language');
     if (doc.languageId === languageId) return;
-    await document({ ...doc, active: path === active, languageId, explicitLanguage: true });
+    if (isCell(path)) await setCellLanguage(resourceOf(path), languageId);
+    else await document({ ...doc, active: path === active, languageId, explicitLanguage: true });
     send({ type: 'mode', path, languageId, version: doc.version });
   }
 
@@ -847,16 +865,15 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   });
 
   function providers(registry, doc, recursive = false) {
-    const uri = doc.uri ?? resourceOf(doc.path);
     const matches = [];
     for (const [handle, selector] of registry) {
-      const rank = score(selector, uri, doc.languageId, true);
-      if (!rank) continue;
+      const matched = rank(selector, doc);
+      if (!matched) continue;
       // Recursive API calls are made by exclusive providers to delegate
       // to the other matching providers without calling themselves.
       if (selector.every(filter => filter.exclusive)) {
         if (!recursive) return [handle];
-      } else matches.push([handle, rank]);
+      } else matches.push([handle, matched]);
     }
     return matches.sort((a, b) => b[1] - a[1]).map(([handle]) => handle);
   }
@@ -865,6 +882,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     if (saves.participant() || diffDocuments.get(path)) return false;
     if (quiet.get(path)) return true;
     if (virtualEditor(path)) return virtual.save(virtualEditor(path));
+    if (isCell(path)) return saveNotebook(docs.get(path)?.notebook.uri);
     if (isUntitled(path)) return !!docs.has(path) && (await saveAsPrompt({ kind: 'text', path, version: docs.get(path).version })).ok;
     return !!path && !path.startsWith('diff:') && (await request({ type: 'saveRequest', path })).ok;
   }
@@ -1023,16 +1041,25 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
 
   return {
     async saveAll() {
-      const dirty = [...docs].filter(([id, doc]) => doc.dirty && !isUntitled(id)).map(([id]) => id);
+      const dirty = [...docs].filter(([id, doc]) => doc.dirty && isFile(id)).map(([id]) => id);
       for (const doc of virtual.dirty()) dirty.push('virtual:' + doc.uri.toString());
       return (await Promise.all(dirty.map(id => save(id)))).every(Boolean);
     },
     prepareCopy: transfers.prepareCopy, clearCopy: transfers.clearCopy,
     paste: transfers.paste, drop: transfers.drop, automaticPaste: transfers.automaticPaste,
-    activeDocument: () => docs.get(active) ?? virtualEditor(active), speechTarget,
+    /** The commands of the editor itself treat the cells of notebooks alone. */
+    activeDocument: () => isCell(active) ? undefined : docs.get(active) ?? virtualEditor(active), speechTarget,
+    putCell: (book, cell) => { cells.put(book, cell); invalidateQueries(); },
+    /** The cells of this notebook have changed, or others are on the screen. */
+    async syncCells(book) {
+      const gone = cells.sync(book);
+      for (const [id, { path }] of fileViews) if (gone.includes(path)) fileViews.delete(id);
+      if (layout?.notebooks.some(tab => tab.notebookId === book.id) || gone.includes(active)) await focus(activeEditor);
+      else invalidateQueries();
+    },
     virtual, quiet, show, showTextDocument, text: path => docs.get(path)?.text,
     encodingAt,
-    openFiles: () => new Map([...docs].filter(([id]) => !isUntitled(id)).map(([path, doc]) => [path, doc.text])),
+    openFiles: () => new Map([...docs].filter(([id]) => isFile(id)).map(([path, doc]) => [path, doc.text])),
     editorDocument, visibleEditors: () => visible, diffTab: id => diffViews.get(id), diffDocument: diffDocuments.get,
     editorTabId: id => editorTabId(id) ?? (legacyTextTab?.path === id ? legacyTextTab.id : undefined),
     syncEditors, saves,
@@ -1062,7 +1089,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
       hierarchies.dismiss();
     },
     opens, placeTexts, owns: uri => !!ownKey(uri), has: path => docs.has(path), isDirty: path => docs.get(path)?.dirty,
-    activeFile: () => isUntitled(active) ? undefined : docs.get(active)?.path,
+    activeFile: () => isFile(active) ? docs.get(active)?.path : undefined,
     events: {
       document, diffDocument: diffDocuments.stage, selection: acceptSelection, visibleRanges: acceptVisibleRanges,
       async editorOptions({ path, version, indentation, lineNumbers, cursorStyle: cursor }) {

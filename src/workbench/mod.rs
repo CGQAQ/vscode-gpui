@@ -119,6 +119,7 @@ pub use notebook::bind as bind_notebook_keys;
 pub use readonly::Reason as ReadonlyReason;
 pub(crate) use source_control::key_context as git_key_context;
 pub(crate) use source_control::merge::key_context as merge_key_context;
+pub(crate) use texts::in_every_text;
 mod recent;
 mod reduced_motion;
 pub(crate) mod refactor;

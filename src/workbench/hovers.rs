@@ -361,8 +361,14 @@ fn texts_of(hover: Hover, cx: &mut App) -> Says {
 impl Workbench {
     /// The tab with an editor, and the file that it shows.
     fn hovered(&self, editor: &Entity<EditorState>) -> Option<(usize, &Document)> {
-        let ix = (self.tabs.iter()).position(|tab| tab.editor() == Some(editor))?;
-        let doc = self.text_of(ix)?;
+        let shows = |tab: &Tab| {
+            tab.editor() == Some(editor) || tab.texts().any(|doc| doc.editor == *editor)
+        };
+        let ix = self.tabs.iter().position(shows)?;
+        let doc = match &self.tabs[ix] {
+            Tab::Notebook(_) => self.text_in(editor.entity_id())?,
+            _ => self.text_of(ix)?,
+        };
         doc.key().is_some().then_some((ix, doc))
     }
 
@@ -964,7 +970,11 @@ impl Workbench {
             self.hovers.wants_focus = true;
             return cx.notify();
         }
-        let editor = self.tabs.get(self.active).and_then(Tab::editor).cloned();
+        let editor = self
+            .tabs
+            .get(self.active)
+            .and_then(Tab::text_editor)
+            .cloned();
         let Some(editor) = editor.filter(|editor| self.hovered(editor).is_some()) else {
             return self.message("info", "Open a saved document first.", cx);
         };

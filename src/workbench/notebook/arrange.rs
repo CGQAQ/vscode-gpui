@@ -6,8 +6,9 @@ use super::*;
 /// The editor of a cell with all that belongs to it.
 pub(super) struct Face {
     pub editor: Entity<EditorState>,
+    pub doc: Document,
     pub sent: SharedString,
-    pub subscriptions: [Subscription; 4],
+    pub focus: Subscription,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -66,7 +67,10 @@ pub(super) enum Entry {
 impl Cell {
     fn swap(&mut self, face: &mut Face) {
         std::mem::swap(&mut self.editor, &mut face.editor);
-        std::mem::swap(&mut self._subscriptions, &mut face.subscriptions);
+        // It stays the same text for the host, in its next version.
+        face.doc.version = self.doc.version + 1;
+        std::mem::swap(&mut self.doc, &mut face.doc);
+        std::mem::swap(&mut self._focus, &mut face.focus);
         let old = std::mem::replace(&mut self.sent, face.sent.clone());
         self.set_text(std::mem::replace(&mut face.sent, old));
     }
@@ -74,7 +78,7 @@ impl Cell {
     /// What the host has to know to bring a cell into the notebook.
     fn entry(&self) -> Value {
         json!({"handle": self.handle, "markup": self.markup, "language": self.language,
-               "text": self.sent.as_ref()})
+               "text": self.sent.as_ref(), "version": self.doc.version})
     }
 }
 
@@ -134,10 +138,7 @@ impl Notebook {
                 continue;
             };
             cell.swap(other);
-            events.push(
-                json!({"type":"notebook", "op":"text", "id":self.id, "handle":handle,
-                "text":cell.sent.as_ref()}),
-            );
+            events.push(cell.text_event(&self.id));
         }
         events
     }
@@ -174,12 +175,14 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(Tab::Notebook(book)) = self.tabs.get_mut(self.active) else {
+        let Some(Tab::Notebook(book)) = self.tabs.get(self.active) else {
             return;
         };
-        let before = book.shape();
+        let (home, before) = (book.home(), book.shape());
+        let mut next_handle = book.next_handle;
         let mut order = Vec::new();
         let mut added = Vec::new();
+        let mut cells = Vec::new();
         for entry in entries {
             let draft = match entry {
                 Entry::Old(handle) => {
@@ -188,14 +191,14 @@ impl Workbench {
                 }
                 Entry::New(draft) => draft,
             };
-            let size = self
-                .settings
-                .tab_size(book.path.as_deref(), &draft.language);
-            let handle = book.next_handle;
-            book.next_handle += 1;
+            let handle = next_handle;
+            next_handle += 1;
             order.push(handle);
-            let old = match draft.origin {
-                Origin::Heir(old) => book.cells.iter().find(|cell| cell.handle == old),
+            let attachments = match (&draft.origin, self.tabs.get(self.active)) {
+                (Origin::Heir(old), Some(Tab::Notebook(book))) => {
+                    let old = book.cells.iter().find(|cell| cell.handle == *old);
+                    old.map(|cell| cell.pictures.attachments())
+                }
                 _ => None,
             };
             let data = CellData {
@@ -203,14 +206,13 @@ impl Workbench {
                 markup: draft.markup,
                 language: draft.language,
                 text: draft.text,
+                version: 1,
                 output: String::new(),
                 previews: vec![],
                 order: None,
-                attachments: old
-                    .map(|cell| cell.pictures.attachments())
-                    .unwrap_or_default(),
+                attachments: attachments.unwrap_or_default(),
             };
-            let cell = Self::make_cell(data, size, &book.id, &book.budget, window, cx);
+            let cell = self.make_cell(data, &home, window, cx);
             let mut event = cell.entry();
             match draft.origin {
                 Origin::Nothing => {}
@@ -222,23 +224,31 @@ impl Workbench {
                 }
             }
             added.push(event);
-            book.retired.insert(handle, cell);
+            cells.push((handle, cell));
         }
         let mut rewrites = Vec::new();
         for (handle, text) in texts {
+            let Some(Tab::Notebook(book)) = self.tabs.get(self.active) else {
+                return;
+            };
             let Some(cell) = book.cells.iter().find(|cell| cell.handle == handle) else {
                 continue;
             };
-            let size = (self.settings).tab_size(book.path.as_deref(), &cell.language);
-            let data = (handle, cell.markup, cell.language.as_str());
-            let other = Self::make_face(data, text, size, &book.id, window, cx);
+            let (before, language) = (cell.sent.clone(), cell.language.clone());
+            let data = (handle, cell.markup, language.as_str());
+            let other = self.make_face(data, text, &home, window, cx);
             rewrites.push(Rewrite {
                 handle,
-                before: cell.sent.clone(),
+                before,
                 after: other.sent.clone(),
                 other,
             });
         }
+        let Some(Tab::Notebook(book)) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        book.next_handle = next_handle;
+        book.retired.extend(cells);
         book.set_order(&order);
         let texts = book.rewrite(&mut rewrites);
         book.selection = select(book.cells.len());

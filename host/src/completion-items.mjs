@@ -3,12 +3,11 @@
 // Snippets are always asked. Words of open files are only a last resort.
 import { LineTokens } from 'vs/editor/common/tokens/lineTokens.js';
 import { CompletionItemInsertTextRule, CompletionItemKind as Kind, CompletionItemTag } from 'vs/editor/common/languages.js';
-import { score } from 'vs/editor/common/languageSelector.js';
 import { SnippetParser } from 'vs/editor/contrib/snippet/browser/snippetParser.js';
 import { SnippetCompletionProvider } from 'vs/workbench/contrib/snippets/browser/snippetCompletionProvider.js';
 import { SnippetSource } from 'vs/workbench/contrib/snippets/browser/snippetsFile.js';
 import { ISuggestDataDtoField as field, ISuggestResultDtoField as list } from 'vs/workbench/api/common/extHost.protocol.js';
-import { resourceOf } from './texts.mjs';
+import { rank, resourceOf } from './texts.mjs';
 
 export const SNIPPETS = 'snippetCompletions';
 export const WORDS = 'wordbasedCompletions';
@@ -219,7 +218,7 @@ export function createSuggestionSources({ features, docs, providers, registry, s
     }
     const templates = askSnippets();
     const handles = providers(registry, doc);
-    const groups = Map.groupBy(handles, handle => score(registry.get(handle), uri, doc.languageId, true));
+    const groups = Map.groupBy(handles, handle => rank(registry.get(handle), doc));
     if (!handles.some(handle => registry.get(handle).every(filter => filter.exclusive))) {
       groups.set(wordScore, [...groups.get(wordScore) ?? [], WORDS]);
     }

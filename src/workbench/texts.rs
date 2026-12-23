@@ -18,11 +18,31 @@ pub(super) fn key_of(uri: &lsp_types::Uri) -> Option<PathBuf> {
     }
 }
 
+/// The commands of the language of a text, whose keys also work in cells.
+pub(crate) fn in_every_text(id: &str) -> bool {
+    id == linked_editing::START
+        || code_actions::handles(id)
+        || line_commands::is_command(id)
+        || multi_cursor::is_command(id)
+}
+
+/// Whether two texts are in one file, as the cells of a notebook are.
+pub(super) fn same_file(a: &Path, b: &Path) -> bool {
+    let book = |key: &Path| {
+        let (book, _) = key.to_str()?.split_once('#')?;
+        book.starts_with("vscode-notebook-cell:")
+            .then(|| book.to_owned())
+    };
+    a == b || book(a).is_some_and(|a| Some(a) == book(b))
+}
+
 impl Tab {
-    /// The text that languages work with, whoever owns it.
+    /// The text that languages work with, whoever owns it. A notebook has one
+    /// while the cursor is in a cell.
     pub(super) fn text(&self) -> Option<&Document> {
         match self {
             Self::Virtual(doc) => Some(doc),
+            Self::Notebook(book) => book.text(),
             tab => tab.doc(),
         }
     }
@@ -30,7 +50,41 @@ impl Tab {
     pub(super) fn text_mut(&mut self) -> Option<&mut Document> {
         match self {
             Self::Virtual(doc) => Some(doc),
+            Self::Notebook(book) => book.text_mut(),
             tab => tab.doc_mut(),
+        }
+    }
+
+    /// The text with the file whose settings it follows.
+    pub(super) fn placed_text(&self) -> Option<(&Document, Option<&Path>)> {
+        let path = match self {
+            Self::Notebook(book) => book.path.as_deref(),
+            Self::Virtual(_) => None,
+            tab => tab.path(),
+        };
+        Some((self.text()?, path))
+    }
+
+    /// Whether commands may change the text.
+    pub(super) fn is_writable(&self) -> bool {
+        !matches!(self, Self::Virtual(doc) if !doc.writable)
+    }
+
+    /// All texts of this tab, which are several in a notebook.
+    pub(super) fn texts(&self) -> impl Iterator<Item = &Document> {
+        let cells = match self {
+            Self::Notebook(book) => Some(book.texts()),
+            _ => None,
+        };
+        let own = if cells.is_none() { self.text() } else { None };
+        cells.into_iter().flatten().chain(own)
+    }
+
+    /// The editor in which the user works with the text of this tab.
+    pub(super) fn text_editor(&self) -> Option<&Entity<EditorState>> {
+        match self {
+            Self::Notebook(book) => book.text().map(|doc| &doc.editor),
+            tab => tab.editor(),
         }
     }
 }
@@ -39,7 +93,7 @@ impl Tab {
     /// The text of a tab that is a text editor. An editor of an extension
     /// also has a text, but does not show it.
     pub(super) fn open_text(&self) -> Option<&Document> {
-        matches!(self, Self::Doc(_) | Self::Virtual(_))
+        matches!(self, Self::Doc(_) | Self::Virtual(_) | Self::Notebook(_))
             .then(|| self.text())
             .flatten()
     }
@@ -68,7 +122,7 @@ impl Workbench {
     /// The tab that owns the text of this view, of any kind.
     pub(super) fn text_index(&self, ix: usize) -> Option<usize> {
         match self.tabs.get(ix)? {
-            Tab::Virtual(_) => Some(ix),
+            Tab::Virtual(_) | Tab::Notebook(_) => Some(ix),
             _ => self.model_index(ix),
         }
     }
@@ -84,13 +138,84 @@ impl Workbench {
             return self.index(key);
         }
         self.tabs.iter().position(|tab| {
-            !matches!(tab, Tab::Linked(_)) && tab.text().and_then(Document::key) == Some(key)
+            !matches!(tab, Tab::Linked(_)) && tab.texts().any(|doc| doc.key() == Some(key))
         })
+    }
+
+    /// The notebook of a cell, and the number of the cell from one.
+    fn cell_at(&self, key: &Path) -> Option<(&notebook::Notebook, usize)> {
+        let Tab::Notebook(book) = &self.tabs[self.key_index(key)?] else {
+            return None;
+        };
+        let mut texts = book.texts();
+        let index = texts.position(|doc| doc.key() == Some(key))?;
+        Some((book, index + 1))
+    }
+
+    /// What to call the file of a text, or the cell.
+    pub(super) fn text_name(&self, key: &Path) -> String {
+        match self.cell_at(key) {
+            Some((book, number)) => format!("{} • Cell {number}", book.title),
+            None => name(key),
+        }
+    }
+
+    pub(super) fn spot_name(&self, key: &Path, at: Pos) -> String {
+        let (line, column) = (at.line + 1, at.character + 1);
+        match self.cell_at(key) {
+            Some(_) => format!("{} [{line}:{column}]", self.text_name(key)),
+            None => format!("{}:{line}:{column}", name(key)),
+        }
+    }
+
+    /// The file that a text is in.
+    pub(super) fn text_file<'a>(&'a self, key: &'a Path) -> &'a Path {
+        let book = self.cell_at(key).and_then(|(book, _)| book.path.as_deref());
+        book.unwrap_or(key)
+    }
+
+    /// The open text with this key.
+    pub(super) fn text_at(&self, key: &Path) -> Option<&Document> {
+        let tab = &self.tabs[self.key_index(key)?];
+        match tab {
+            Tab::Notebook(book) => book.texts().find(|doc| doc.key() == Some(key)),
+            tab => tab.text(),
+        }
+    }
+
+    /// The open text of this editor.
+    pub(super) fn text_in(&self, editor: gpui::EntityId) -> Option<&Document> {
+        let mut texts = self.tabs.iter().flat_map(Tab::texts);
+        texts.find(|doc| doc.editor.entity_id() == editor)
+    }
+
+    /// The texts on the screen, one of each group or several of a notebook.
+    pub(super) fn shown_texts(&self) -> impl Iterator<Item = &Document> {
+        let tabs = (0..self.groups.len()).filter_map(|group| self.groups.selected(group));
+        let tabs = tabs.filter_map(|ix| self.tabs.get(ix));
+        tabs.flat_map(|tab| {
+            let cells = match tab {
+                Tab::Notebook(book) => Some(book.shown_texts()),
+                _ => None,
+            };
+            let own = if cells.is_none() {
+                tab.open_text()
+            } else {
+                None
+            };
+            cells.into_iter().flatten().chain(own)
+        })
+    }
+
+    /// Whether the user works in the text that this tab stands for now.
+    pub(super) fn is_active(&self, ix: usize) -> bool {
+        ix == self.active
+            && !matches!(self.tabs.get(ix), Some(Tab::Notebook(book)) if book.is_elsewhere())
     }
 
     /// The language of a text, also if it is not open.
     pub(super) fn key_language(&self, key: &Path) -> &str {
-        match self.key_index(key).and_then(|ix| self.tabs[ix].text()) {
+        match self.text_at(key) {
             Some(doc) => doc.language(),
             None => document::language(key),
         }
@@ -117,13 +242,23 @@ impl Workbench {
     pub(super) fn text_editor_index(&self, editor: &Entity<EditorState>) -> Option<usize> {
         self.tabs
             .iter()
-            .position(|tab| tab.text().is_some_and(|doc| doc.editor == *editor))
+            .position(|tab| tab.texts().any(|doc| doc.editor == *editor))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cells_of_a_notebook_are_in_one_file() {
+        let same = |a: &str, b: &str| same_file(Path::new(a), Path::new(b));
+        let cell = "vscode-notebook-cell:/a.ipynb#W0sZmlsZQ%3D%3D";
+        assert!(same(cell, "vscode-notebook-cell:/a.ipynb#W1sZmlsZQ%3D%3D"));
+        assert!(!same(cell, "vscode-notebook-cell:/b.ipynb#W1sZmlsZQ%3D%3D"));
+        assert!(same("a#1", "a#1"));
+        assert!(!same("a#1", "a#2"));
+    }
 
     #[test]
     fn places_are_paths_or_addresses() {

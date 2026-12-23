@@ -1,11 +1,17 @@
 import { isAbsolute } from 'node:path';
 import { URI } from 'vs/base/common/uri.js';
+import { score } from 'vs/editor/common/languageSelector.js';
 
 // Requests name a text by its key: a file by its path, everything else by
 // its URI. New files without a name are `untitled:Untitled-1`.
 export const resourceOf = key => isAbsolute(key) ? URI.file(key) : URI.parse(key, true);
 export const keyOf = uri => uri.scheme === 'file' ? uri.fsPath : uri.toString();
 export const isUntitled = key => !!key?.startsWith('untitled:');
+export const isFile = key => !!key && isAbsolute(key);
+
+/** How well a language filter fits a text. A cell also fits by its notebook. */
+export const rank = (selector, doc) => score(selector, doc.uri ?? resourceOf(doc.path), doc.languageId, true,
+  doc.notebook?.uri, doc.notebook?.type);
 
 // Finds every open text by its key, whoever owns it. `files` has the texts
 // that belong to the editor, `virtual` those that extensions supply.

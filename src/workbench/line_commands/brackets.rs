@@ -30,11 +30,8 @@ impl Action {
         selections: &Ranges,
         exclude: bool,
     ) -> Option<(String, Ranges)> {
-        let (language, path) = match &app.tabs[app.active] {
-            Tab::Doc(doc) => (doc.language(), doc.path.as_deref()),
-            Tab::Virtual(doc) => (doc.language.as_str(), None),
-            _ => return None,
-        };
+        let (doc, path) = app.tabs[app.active].placed_text()?;
+        let language = doc.language();
         let settings = app.settings.at(path, "editor.language.brackets", language);
         let configured = settings
             .as_array()

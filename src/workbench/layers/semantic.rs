@@ -111,10 +111,7 @@ impl DocumentRangeSemanticTokensProvider for Provider {
         let native_parser = self.owner.upgrade().is_some_and(|owner| {
             owner
                 .read(cx)
-                .tabs
-                .iter()
-                .filter_map(Tab::text)
-                .find(|doc| doc.editor.entity_id() == self.editor)
+                .text_in(self.editor)
                 .and_then(|doc| {
                     LanguageRegistry::singleton().language(document::grammar(doc.language()))
                 })

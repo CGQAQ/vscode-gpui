@@ -966,9 +966,11 @@ impl Workbench {
             });
             let event = json!({"type":"notebook","op":"language","id":book.id,
                 "handle":cell.handle,"language":language});
+            cell.doc.mode = Some(language.clone());
             cell.language = language;
             book.changed();
             self.send(event);
+            self.refresh_highlights(true, cx);
         }
         self.settle_cells(before, Then::default(), w, cx);
     }

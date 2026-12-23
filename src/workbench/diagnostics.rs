@@ -1,4 +1,4 @@
-use super::{Context, Pos, Workbench};
+use super::{Context, Pos, Tab, Workbench};
 use crate::host::Problem;
 use gpui_kit::component::{
     highlighter::{Diagnostic, DiagnosticSeverity, DiagnosticTag},
@@ -49,10 +49,14 @@ impl Workbench {
         for problem in self.problems.iter().chain(&self.quiet_problems) {
             by_path.entry(&problem.path).or_default().push(problem);
         }
-        for ix in 0..self.tabs.len() {
-            let (Some(editor), Some(doc)) = (self.tabs[ix].editor(), self.text_of(ix)) else {
-                continue;
-            };
+        let mut texts = Vec::new();
+        for (ix, tab) in self.tabs.iter().enumerate() {
+            match tab {
+                Tab::Notebook(book) => texts.extend(book.texts().map(|doc| (&doc.editor, doc))),
+                tab => texts.extend(tab.editor().zip(self.text_of(ix))),
+            }
+        }
+        for (editor, doc) in texts {
             let Some(path) = doc.key() else {
                 continue;
             };

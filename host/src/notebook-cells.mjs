@@ -16,16 +16,16 @@ export function cellChanges({ batch, cancel, changeModel, toModel, renderers, sh
 
   // The same handle brings a cell back. Another one takes its place with all
   // it had, or is a copy of it.
-  function make(book, { handle, from, replaces, copy, markup, language, text }) {
+  function make(book, { handle, from, replaces, copy, markup, language, text, version }) {
     const source = copy != null ? copied[copy] : from != null && (book.cells.find(c => c.handle === from) ?? book.retired.get(from));
     const cellKind = markup ? CellKind.Markup : CellKind.Code;
     if (source && from === handle) {
       if (plain(source.source) !== text) source.source = text;
-      return Object.assign(source, { cellKind, language });
+      return Object.assign(source, { cellKind, language, version: version ?? source.version });
     }
     if (handle < book.nextHandle) throw new Error('Duplicate notebook cell');
     const eol = source && source.source.includes('\r\n') ? '\r\n' : '\n';
-    return { handle, cellKind, language, source: text.replaceAll('\n', eol), version: 1,
+    return { handle, cellKind, language, source: text.replaceAll('\n', eol), version: version ?? 1,
       ...(!source ? { metadata: {}, outputs: [] }
         : replaces ? { metadata: source.metadata, outputs: source.outputs } : duplicate(source)) };
   }

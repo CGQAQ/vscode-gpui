@@ -111,11 +111,8 @@ impl Provider {
                 if !queries.enabled {
                     return None;
                 }
-                let doc = wb
-                    .tabs
-                    .iter()
-                    .filter_map(Tab::text)
-                    .find(|doc| doc.editor.entity_id() == self.editor)?;
+                let mut texts = wb.tabs.iter().flat_map(Tab::texts);
+                let doc = texts.find(|doc| doc.editor.entity_id() == self.editor)?;
                 let path = doc.key()?;
                 let version = doc.version;
                 queries.cancel(path, Some(host));
@@ -278,7 +275,7 @@ impl Workbench {
         for doc in self
             .tabs
             .iter()
-            .filter_map(Tab::text)
+            .flat_map(Tab::texts)
             .filter(|d| d.key().is_some())
         {
             doc.editor.update(cx, |state, cx| state.refresh(cx));
@@ -303,10 +300,7 @@ impl Workbench {
                 .debug_context
                 .as_deref()
                 .is_none_or(|context| self.debug.local_frame_context(path) == Some(context))
-            && let Some(ix) = self.key_index(path)
-            && self.tabs[ix]
-                .text()
-                .is_some_and(|doc| doc.version == version)
+            && self.text_at(path).is_some_and(|doc| doc.version == version)
         {
             let _ = request.tx.try_send(items);
         }

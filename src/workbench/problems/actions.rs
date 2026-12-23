@@ -64,7 +64,7 @@ impl Workbench {
         // An address opens later, and then it has to know the place.
         let later = document::scheme(&target.path).map(|_| target.start);
         let ix = self.open_file_as(&target.path, later, false, placement, w, cx)?;
-        let editor = self.tabs.get(ix).and_then(Tab::editor)?;
+        let editor = self.tabs.get(ix).and_then(Tab::text_editor)?;
         let text = editor.read(cx).text();
         if target.start.line >= text.lines_len() {
             if how.focus {
@@ -290,7 +290,7 @@ impl Workbench {
         if !everywhere && path.is_none() {
             return;
         }
-        let editor = self.tabs.get(self.active).and_then(Tab::editor);
+        let editor = self.tabs.get(self.active).and_then(Tab::text_editor);
         let at = editor.map(|editor| {
             let state = editor.read(cx);
             Pos::at(state.text(), state.cursor())
@@ -323,7 +323,7 @@ impl Workbench {
         let Some(ix) = self.go_to_problem(&Target::problem(&problem), how, w, cx) else {
             return;
         };
-        let Some(editor) = self.tabs.get(ix).and_then(Tab::editor).cloned() else {
+        let Some(editor) = self.tabs.get(ix).and_then(Tab::text_editor).cloned() else {
             return;
         };
         editor.update(cx, |state, cx| {
@@ -352,7 +352,7 @@ impl Workbench {
         let Some(walked) = &self.problem_view.walked else {
             return;
         };
-        let active = self.tabs.get(self.active).and_then(Tab::editor);
+        let active = self.tabs.get(self.active).and_then(Tab::text_editor);
         let stays = active == Some(&walked.editor) && {
             let state = walked.editor.read(cx);
             let at = Pos::at(state.text(), state.cursor());

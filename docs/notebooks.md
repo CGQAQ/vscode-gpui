@@ -146,6 +146,17 @@ If both kinds of Markdown are on, the app searches the one that a cell shows. A 
 
 Press **Ctrl+H** (⌥⌘F) to replace. Only the source of cells can change, so **Replace** does nothing on a match in formatted text or an output. **Replace All** needs all matches to be in the source. Turn off the other filters for that. **Undo** in the list takes back all replacements at once.
 
+## Languages in cells
+
+Cells have the features of their language, like files. You see problems, colors, inlay hints, code lenses, links and brackets in every cell on the page. In the text of a cell, use the keys and the right-click menu that you know from files: suggestions, parameters, hovers, definitions, references, renaming, quick fixes and formatting. HTML names in two tags can change together.
+
+- **Problems** lists each cell as its own file, such as **plan.ipynb • Cell 3**. Click a problem to go to its cell. F8 goes from one cell to the next too.
+- A definition or a reference can lead to another cell, and a new name can change several cells. Undo takes a new name back in one cell at a time.
+- References open in a list instead of a view below the line.
+- JavaScript, TypeScript, CSS, HTML and JSON work without an extension. Each cell stands alone for them: a name from another cell is unknown, and **Problems** has only mistakes in the syntax of JavaScript and TypeScript. Extensions for a notebook language can connect the cells.
+
+Commands that move, sort, join or comment lines work in the text of a cell, and so does **Ctrl+D** to select the next occurrence. Cells don't fold. **Outline** does not show their symbols, and formatting on save leaves them as they are.
+
 ## Markdown cells
 
 A Markdown cell shows its text formatted. Press **Enter** or double-click to edit it. **Escape** or **Ctrl+Enter** formats it again. Attachments of the cell and PNG and JPEG files in the folder of the notebook or in the workspace are shown. Images from the web and HTML are not. Links open in the browser if they start with `https`.

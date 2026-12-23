@@ -358,6 +358,8 @@ export const probes = [
     'Verified language features in new files and in files of a provided file system, with links, places, changes and problems across them.'],
   ['editor', 'SIGNALS', 'smoke/signals.rs',
     'Verified sounds and announcements for the cursor, saving, formatting, code actions, comparisons, terminals, notebooks, tasks, debugging and progress, their settings, delays and lists.'],
+  ['editor', 'CELL_TEXTS', 'smoke/cell_texts.rs',
+    'Verified language features in the cells of a notebook: problems, hints, lenses, links, fixes, places and names across cells, linked names, suggestions and the save.'],
   ['editor', 'CONTROL_LETTERS', 'smoke/control_letters.rs',
     'Verified labels of control characters in files, a separate window and cells, while typing, with the setting, its command and a value for one language.'],
   ['editor', 'LINE_ENDS', 'smoke/line_ends.rs',

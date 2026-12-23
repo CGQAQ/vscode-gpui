@@ -200,7 +200,10 @@ impl Panel {
 impl Workbench {
     fn problem_file(&self) -> Option<PathBuf> {
         match self.tabs.get(self.active)? {
-            Tab::Notebook(book) => book.path.clone(),
+            Tab::Notebook(book) => book
+                .focused_key()
+                .or(book.path.as_deref())
+                .map(Path::to_owned),
             Tab::Diff(diff, _) => url::Url::parse(&diff.modified).ok()?.to_file_path().ok(),
             tab => self.active_key().or(tab.path()).map(Path::to_owned),
         }

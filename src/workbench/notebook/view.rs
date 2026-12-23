@@ -1,6 +1,7 @@
 use super::*;
 use crate::workbench::view::{
-    control_layer, cursor_layer, lines, notebook_button, pointer, selection_layer,
+    control_layer, cursor_layer, guide_layer, hover_card, lines, notebook_button, pointer,
+    selection_layer,
 };
 use gpui::{Div, Stateful, div, px, rgb};
 use gpui_kit::component::{
@@ -292,15 +293,25 @@ impl Notebook {
                 let mouse = app.settings.mouse(path, &cell.language, tab_size);
                 let text = pointer::Text {
                     brackets: app.brackets.of(cell.editor.entity_id()).cloned(),
-                    has_link: std::rc::Rc::new(|_, _| false),
+                    has_link: {
+                        let (owner, target) = (cx.weak_entity(), cell.editor.entity_id());
+                        std::rc::Rc::new(move |at, cx| {
+                            owner
+                                .upgrade()
+                                .is_some_and(|app| app.read(cx).has_link(target, at))
+                        })
+                    },
                 };
                 let keys = pointer::keys(&app.pointer, &cell.editor, div());
                 let keys = app.keys_of(&cell.editor, cx).all(keys);
                 let typing = self.in_text && ix == self.selection.focus;
                 let shows_text = cell.shows_text();
+                let rows = lines + app.spacer_rows(&cell.editor);
+                let pressed = cell.editor.clone();
+                let owner = cx.weak_entity();
                 let text_box = shows_text.then(|| {
                     div()
-                        .h(px(metrics.height * lines as f32 + 14.))
+                        .h(px(metrics.height * rows as f32 + 14.))
                         .border_1()
                         .rounded(px(4.))
                         .border_color(rgb(if typing { colors.accent } else { colors.border }))
@@ -314,6 +325,9 @@ impl Notebook {
                                 &app.pointer,
                                 app.clipboard(path, &cell.language, tab_size),
                             )
+                            .capture_any_mouse_down(cx.listener(move |app, event, w, cx| {
+                                app.cell_mouse_down(&pressed, event, w, cx);
+                            }))
                             .relative()
                             .size_full()
                             .child(lines::under(&cell.editor, look, !cursor.is_native()))
@@ -323,10 +337,12 @@ impl Notebook {
                                 app.settings.selection_style(path, &cell.language),
                                 &app.echoes,
                                 selection_layer::Marked {
+                                    hovered: app.hovers.marked(&cell.editor),
+                                    names: app.linked_names(&cell.editor).to_vec(),
                                     found: find.and_then(|find| find.in_text(handle)),
-                                    ..Default::default()
                                 },
                             ))
+                            .child(hover_card::listen(&cell.editor, cx.weak_entity()))
                             .children(
                                 (app.control_letters.is_shown(cell.editor.entity_id()))
                                     .then(|| control_layer::under(&cell.editor, letters.clone())),
@@ -334,6 +350,12 @@ impl Notebook {
                             .child(pointer::before(&app.pointer, &cell.editor, mouse))
                             .child(
                                 Editor::new(&cell.editor)
+                                    .context_menu(move |menu, _, cx| {
+                                        owner
+                                            .upgrade()
+                                            .map(|app| app.read(cx).editor_menu(false, cx))
+                                            .unwrap_or(menu)
+                                    })
                                     .appearance(false)
                                     .bordered(false)
                                     // The box around it has the space.
@@ -357,10 +379,20 @@ impl Notebook {
                             })
                             .child(typing::layer(&cell.editor, cx.weak_entity()))
                             .child(pointer::after(&app.pointer, &cell.editor, mouse, text))
+                            .children(app.lightbulb_layer(&cell.editor, cx))
                             .children(
                                 (app.control_letters.is_shown(cell.editor.entity_id()))
                                     .then(|| control_layer::over(&cell.editor, letters.clone())),
                             )
+                            .child(guide_layer::layer(
+                                &cell.editor,
+                                letters.clone(),
+                                app.settings
+                                    .guides(path, &cell.language, Some(cell.doc.indent)),
+                                app.brackets.of(cell.editor.entity_id()).cloned(),
+                                None,
+                            ))
+                            .children(app.lens_layer(&cell.doc, cx))
                             .children(cursor_layer::layer(
                                 &cell.editor,
                                 cursor,

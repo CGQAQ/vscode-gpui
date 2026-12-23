@@ -3,7 +3,7 @@ import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { SaveReason } from 'vs/workbench/common/editor.js';
 import { EditPositions } from './text-edits.mjs';
 import { documentSettings } from './settings.mjs';
-import { isUntitled, resourceOf } from './texts.mjs';
+import { isFile, resourceOf } from './texts.mjs';
 
 const reasons = new Map([
   ['manual', SaveReason.EXPLICIT], ['afterDelay', SaveReason.AUTO],
@@ -157,7 +157,7 @@ export function createSavePipeline({
   // They can run once the user has left the editor instead.
   async function focusLost(path) {
     const doc = docs.get(path);
-    if (!doc || isUntitled(path) || pending.has(path)) return;
+    if (!doc || !isFile(path) || pending.has(path)) return;
     const settings = documentSettings(configuration, doc);
     const setting = settings.getValue('editor.codeActionsOnSave');
     if (settings.getValue('editor.codeActions.triggerOnFocusChange') !== true

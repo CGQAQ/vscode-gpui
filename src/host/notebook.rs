@@ -51,12 +51,25 @@ pub struct Preview {
     pub data: String,
 }
 
+/// What comes before and after the number of a cell in its address.
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct Address {
+    pub before: String,
+    pub after: String,
+}
+
+fn first_version() -> u64 {
+    1
+}
+
 #[derive(Debug, Deserialize)]
 pub struct Cell {
     pub handle: u64,
     pub markup: bool,
     pub language: String,
     pub text: String,
+    #[serde(default = "first_version")]
+    pub version: u64,
     pub output: String,
     #[serde(default)]
     pub previews: Vec<Preview>,
@@ -142,6 +155,7 @@ pub enum Action {
         view_type: String,
         #[serde(default)]
         kernel: Kernel,
+        address: Option<Box<Address>>,
         language: String,
         cells: Vec<Cell>,
     },

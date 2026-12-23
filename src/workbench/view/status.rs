@@ -388,16 +388,20 @@ impl Workbench {
                     cx,
                 );
             }
-            push(
-                100.4,
-                "editor-indentation",
-                div().child(indent),
-                "Select Indentation",
-                "indentation",
-                cx,
-            );
+            // A notebook has one encoding and no indentation of its own.
+            let in_cell = matches!(self.tabs[self.active], Tab::Notebook(_));
+            if !in_cell {
+                push(
+                    100.4,
+                    "editor-indentation",
+                    div().child(indent),
+                    "Select Indentation",
+                    "indentation",
+                    cx,
+                );
+            }
             // An extension decides how it keeps its files.
-            let encoded = !matches!(self.tabs[self.active], Tab::Virtual(_));
+            let encoded = !in_cell && !matches!(self.tabs[self.active], Tab::Virtual(_));
             let encoding = div();
             #[cfg(feature = "smoke")]
             let encoding = encoding.on_children_prepainted(cx.processor(

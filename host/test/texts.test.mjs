@@ -194,6 +194,9 @@ test('built-in languages take part in new files', async t => {
     CODE_GPUI_BUILTIN_TYPESCRIPT: '1', CODE_GPUI_BUILTIN_MARKDOWN: '1' };
   const { h, doc, edit, ask, suggest } = await start(t, env);
   h.send(doc);
+  // Some languages only check texts that have a tab.
+  h.send({ type: 'tabs', active: 0, tabs: [{ id: 'new', kind: 'text', path: untitled, title: 'Untitled-1', dirty: true }],
+    groups: [{ id: 1, active: 0, indices: [0] }] });
   // Those of the text before may still come in.
   async function problem(message) {
     for (;;) {
@@ -218,7 +221,7 @@ test('built-in languages take part in new files', async t => {
   await problem("Type 'number' is not assignable to type 'string'.");
   assert.match((await ask('language', { feature: 'hover', id: 1 })).markdown, /const answer: string/);
   const { links } = await ask('language', { feature: 'definition', id: 2 });
-  assert.deepEqual(links.map(link => [link.targetUri, link.targetRange.start]), [[untitled, pos(0, 6)]]);
+  assert.deepEqual(links.map(link => [link.targetUri, (link.targetSelectionRange ?? link.targetRange).start]), [[untitled, pos(0, 6)]]);
   h.send({ type: 'language', feature: 'renameSymbol', path: untitled, version: doc.version, position: pos(1, 2), anchor: pos(1, 2) });
   h.result(await h.next('pick'), 'result');
   const renamed = await h.next('edit');

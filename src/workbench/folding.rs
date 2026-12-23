@@ -276,7 +276,9 @@ impl Workbench {
     pub(super) fn sync_folding(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let docs = (0..self.groups.len())
             .filter_map(|group| {
-                let doc = self.tabs.get(self.groups.selected(group)?)?.open_text()?;
+                let tab = self.tabs.get(self.groups.selected(group)?)?;
+                // Notebooks fold whole cells.
+                let doc = tab.open_text().filter(|_| tab.editor().is_some())?;
                 let mut options = Options::for_doc(doc, &self.settings);
                 // Its lines stay next to those of the other editors.
                 let key = doc.editor.entity_id().as_u64();

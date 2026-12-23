@@ -352,13 +352,17 @@ impl Workbench {
                 self.text_view_index(path, change.tab_id.as_deref())
                     .and_then(|ix| self.text_index(ix))
             };
+            let open = index.and_then(|ix| match &self.tabs[ix] {
+                Tab::Notebook(_) => self.text_at(path),
+                tab => tab.text(),
+            });
             // A stale view is not an unopened file. Reject the complete batch.
             if change.tab_id.is_some() && index.is_none() {
                 anyhow::bail!(CHANGED);
             }
             let saved = match (index, change.version, &change.original) {
-                (Some(ix), Some(version), None)
-                    if self.tabs[ix].text().is_some_and(|d| {
+                (Some(_), Some(version), None)
+                    if open.is_some_and(|d| {
                         d.version == version
                             && d.editor.read(cx).value() == d.text
                             && d.editor.read(cx).is_editable()
@@ -400,7 +404,7 @@ impl Workbench {
                 && !self
                     .text_view_index(path, change.tab_id.as_deref())
                     .filter(|&ix| change.tab_id.is_some() || ix == self.active)
-                    .and_then(|ix| self.tabs[ix].editor())
+                    .and_then(|ix| self.tabs[ix].text_editor())
                     .is_some_and(|editor| {
                         document::selections(editor.read(cx)).0 == selection.before
                     })
@@ -419,68 +423,106 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let link = self.link_changes(&staged);
-        for (
-            host::Change {
-                tab_id,
-                path,
-                text,
-                crlf,
-                selection,
-                tabstops,
-                spans,
-                format,
-                ..
-            },
-            saved,
-        ) in staged
+        for (change, saved) in staged {
+            let key = change.path.clone();
+            self.in_text_at(&key, |app| {
+                app.apply_change(change, saved, link, window, cx)
+            });
+        }
+    }
+
+    fn apply_change(
+        &mut self,
+        change: host::Change,
+        saved: Option<document::FileContents>,
+        link: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let host::Change {
+            tab_id,
+            path,
+            text,
+            crlf,
+            selection,
+            tabstops,
+            spans,
+            format,
+            ..
+        } = change;
+        let view = match saved {
+            Some(file) => self.add_doc(Some(path), file, window, cx),
+            None => self.text_view_index(&path, tab_id.as_deref()).unwrap(),
+        };
+        let ix = self.text_index(view).unwrap();
+        let text = text.replace("\r\n", "\n");
+        // The notebook knows how the lines of its cells end.
+        let crlf = crlf.filter(|_| !matches!(self.tabs[ix], Tab::Notebook(_)));
+        if let Some(crlf) = crlf
+            && self.tabs[ix].text().unwrap().text.as_ref() == text
         {
-            let view = match saved {
-                Some(file) => self.add_doc(Some(path), file, window, cx),
-                None => self.text_view_index(&path, tab_id.as_deref()).unwrap(),
-            };
-            let ix = self.text_index(view).unwrap();
-            let text = text.replace("\r\n", "\n");
-            if let Some(crlf) = crlf
-                && self.tabs[ix].text().unwrap().text.as_ref() == text
-            {
-                self.change_eol(ix, crlf, window, cx);
-                if tabstops.is_empty() && selection.is_none() {
-                    continue;
-                }
-            }
-            if link != 0
-                && let Some(doc) = self.tabs[ix].doc_mut()
-                && doc.text.as_ref() != text
-            {
-                doc.eol_history.link_step(link);
-            }
-            // Every version and disk snapshot has passed preflight. Only
-            // the focused text editor should start navigating placeholders.
-            if view == self.active && !tabstops.is_empty() && self.tabs[ix].open_text().is_some() {
-                self.insert_suggestion_eol(text, None, tabstops, crlf, window, cx);
-                continue;
-            }
-            let doc = self.tabs[ix].text_mut().unwrap();
-            doc.snippet = None;
-            if doc.text.as_ref() != text {
-                let keep = format.map(|_| tracked::Keep::Cursor);
-                self.edit_for_extension(ix, &text, &spans, keep, window, cx);
-            }
-            let after = selection.and_then(|selection| selection.after);
-            if let Some((a, b)) = after.filter(|_| view == ix) {
-                self.set_selection(ix, a, b, cx);
-            }
-            self.changed_with_eol(ix, crlf, window, cx);
-            if let Some((a, b)) = after.filter(|_| view != ix) {
-                self.set_selection(view, a, b, cx);
-            }
-            if format == Some(host::Format::Reveal)
-                && view == self.active
-                && let Some(editor) = self.tabs[view].editor()
-            {
-                editor.update(cx, scrolling::center);
+            self.change_eol(ix, crlf, window, cx);
+            if tabstops.is_empty() && selection.is_none() {
+                return;
             }
         }
+        if link != 0
+            && let Some(doc) = self.tabs[ix].doc_mut()
+            && doc.text.as_ref() != text
+        {
+            doc.eol_history.link_step(link);
+        }
+        // Every version and disk snapshot has passed preflight. Only
+        // the focused text editor should start navigating placeholders.
+        if self.is_active(view) && !tabstops.is_empty() && self.tabs[ix].open_text().is_some() {
+            self.insert_suggestion_eol(text, None, tabstops, crlf, window, cx);
+            return;
+        }
+        let doc = self.tabs[ix].text_mut().unwrap();
+        doc.snippet = None;
+        if doc.text.as_ref() != text {
+            let keep = format.map(|_| tracked::Keep::Cursor);
+            self.edit_for_extension(ix, &text, &spans, keep, window, cx);
+        }
+        let after = selection.and_then(|selection| selection.after);
+        if let Some((a, b)) = after.filter(|_| view == ix) {
+            self.set_selection(ix, a, b, cx);
+        }
+        self.changed_with_eol(ix, crlf, window, cx);
+        if let Some((a, b)) = after.filter(|_| view != ix) {
+            self.set_selection(view, a, b, cx);
+        }
+        if format == Some(host::Format::Reveal)
+            && self.is_active(view)
+            && let Some(editor) = self.tabs[view].text_editor()
+        {
+            editor.update(cx, scrolling::center);
+        }
+    }
+
+    /// Give a cell of a notebook another text.
+    pub(super) fn edit_cell(
+        &mut self,
+        path: PathBuf,
+        version: Option<u64>,
+        text: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let change = host::Change {
+            path,
+            version,
+            original: None,
+            encoding: Default::default(),
+            text,
+            crlf: None,
+            tab_id: None,
+            tabstops: Vec::new(),
+            selection: None,
+            spans: Vec::new(),
+            format: None,
+        };
+        self.workspace_edit(vec![change], window, cx)
     }
 }
 

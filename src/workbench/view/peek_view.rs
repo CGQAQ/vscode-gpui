@@ -268,8 +268,10 @@ impl Workbench {
     fn peek_title(&self, peek: &Peek, height: f32, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
         let shown = peek.places.list.get(peek.shown);
-        let file = shown.map(|place| name(&place.path)).unwrap_or_default();
-        let folder = shown.and_then(|place| self.folder_label(&place.path));
+        let file = shown
+            .map(|place| self.text_name(&place.path))
+            .unwrap_or_default();
+        let folder = shown.and_then(|place| self.folder_label(self.text_file(&place.path)));
         let count = peek.places.list.len();
         let info = theme::ink(
             cx,
@@ -461,7 +463,7 @@ impl Workbench {
                 line.pl(px(4.))
                     .child(icon(glyph, 16., colors.text))
                     .child(self.file_icons.file(path, self.key_language(path), cx))
-                    .child(div().min_w_0().truncate().child(name(path)))
+                    .child(div().min_w_0().truncate().child(self.text_name(path)))
                     .child(
                         div()
                             .flex_1()
@@ -469,7 +471,7 @@ impl Workbench {
                             .truncate()
                             .text_size(px(12.))
                             .text_color(rgb(colors.dim))
-                            .children(self.folder_label(path)),
+                            .children(self.folder_label(self.text_file(path))),
                     )
                     .child(count_badge(file.len() as u64, colors))
                     .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
@@ -496,12 +498,7 @@ impl Workbench {
                         let marked = (!marked.is_empty()).then_some((marked, style));
                         StyledText::new(text).with_highlights(marked)
                     }
-                    None => StyledText::new(format!(
-                        "{}:{}:{}",
-                        name(&place.path),
-                        place.start.line + 1,
-                        place.start.character + 1
-                    )),
+                    None => StyledText::new(self.spot_name(&place.path, place.start)),
                 };
                 line.pl(px(indent))
                     .child(div().min_w_0().truncate().child(label))

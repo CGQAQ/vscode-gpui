@@ -539,7 +539,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut App,
     ) {
-        let Some(editor) = self.tabs[ix].editor().cloned() else {
+        let Some(editor) = self.tabs[ix].text_editor().cloned() else {
             return;
         };
         let state = editor.read(cx);
@@ -555,7 +555,7 @@ impl Workbench {
     /// lines they show.
     fn keep(&self, ix: usize, w: &Window, cx: &App) -> Keep {
         let focused = self.tabs[ix]
-            .editor()
+            .text_editor()
             .is_some_and(|editor| editor.focus_handle(cx).is_focused(w));
         if focused || self.sibling_view(ix).is_none() {
             Keep::Offset

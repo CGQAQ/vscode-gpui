@@ -103,7 +103,7 @@ impl Workbench {
         if self.peek.is_none() && !self.has_symbols() {
             return false;
         }
-        let editor = self.tabs.get(self.active).and_then(Tab::editor);
+        let editor = self.tabs.get(self.active).and_then(Tab::text_editor);
         if editor.is_some_and(|editor| editor.read(cx).is_composing()) {
             return false;
         }

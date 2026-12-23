@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.444.0
+
+The cells of a notebook have the features of their language, like files: problems below the text, inlay hints, code lenses, links, semantic colors, bracket colors and guides. You see them in all cells on the page, before you click one.
+
+In the text of a cell, suggestions, parameters, hovers, definitions, references, renaming, quick fixes, formatting, linked names, and the commands for lines, comments and several cursors work with the keys and the right-click menu that you know from files.
+
+**Problems** lists each cell as its own file, such as **plan.ipynb • Cell 3**. A click or F8 goes to the cell.
+
+Definitions and references lead from one cell to another, and a new name changes all cells that an extension names.
+
+JavaScript, TypeScript, CSS, HTML and JSON work in cells without an extension. As in VS Code, a cell doesn't know the names of other cells for them, and **Problems** has only mistakes in the syntax of JavaScript and TypeScript.
+
+Extensions see each code cell on the screen as a visible text editor, and the one with the cursor as the active one.
+
 ## 0.443.0
 
 **File → New File…** starts a text file, a Jupyter notebook, or what else extensions offer. Type a name to make a file with that name.

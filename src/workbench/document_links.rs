@@ -3,7 +3,7 @@
 use super::*;
 use gpui::{App, HighlightStyle, MouseButton, MouseDownEvent, UnderlineStyle, px};
 use gpui_kit::component::input::{InputHitArea, TextDecoration, TextDecorationCollection};
-use std::ops::Range;
+use std::{collections::BTreeSet, ops::Range};
 
 #[derive(Default)]
 pub(super) struct DocumentLinks {
@@ -66,36 +66,37 @@ impl Workbench {
     }
 
     pub(super) fn sync_document_links(&mut self, cx: &mut Context<Self>) {
-        let visible: Vec<_> = (0..self.groups.len())
-            .filter_map(|group| self.groups.selected(group))
-            .filter(|&ix| match self.tabs.get(ix).and_then(Tab::open_text) {
-                Some(doc) if doc.key().is_some() => {
-                    self.settings
-                        .at(doc.path.as_deref(), "editor.links", doc.language())
-                        != false
-                }
-                _ => false,
-            })
-            .collect();
-        self.links.visible.retain(|session| {
-            if visible
-                .iter()
-                .any(|&ix| self.tabs[ix].text().is_some_and(|doc| session.matches(doc)))
+        let mut fresh = Vec::new();
+        let mut kept = BTreeSet::new();
+        for doc in self.shown_texts() {
+            let path = doc.path.as_deref();
+            if doc.key().is_none()
+                || self.settings.at(path, "editor.links", doc.language()) == false
             {
+                continue;
+            }
+            match self.links.visible.iter().find(|s| s.matches(doc)) {
+                Some(session) => drop(kept.insert(session.id)),
+                None => fresh.push(doc.editor.clone()),
+            }
+        }
+        self.links.visible.retain(|session| {
+            if kept.contains(&session.id) {
                 return true;
             }
             session.clear(self.host.as_ref(), cx);
             false
         });
-        for ix in visible {
-            let Some(doc) = self.tabs[ix].text_mut() else {
-                continue;
-            };
-            if self.links.visible.iter().any(|s| s.matches(doc)) {
-                continue;
-            }
+        for editor in fresh {
+            self.in_text_of(&editor, |app| app.ask_links(&editor, cx));
+        }
+    }
+
+    fn ask_links(&mut self, editor: &Entity<EditorState>, cx: &mut Context<Self>) {
+        let index = self.text_editor_index(editor);
+        if let Some(doc) = index.and_then(|ix| self.tabs[ix].text_mut()) {
             let Some(path) = doc.key().map(Path::to_owned) else {
-                continue;
+                return;
             };
             self.links.sequence += 1;
             let id = self.links.sequence;
@@ -154,12 +155,8 @@ impl Workbench {
         else {
             return;
         };
-        if !self
-            .tabs
-            .iter()
-            .filter_map(Tab::open_text)
-            .any(|doc| session.matches(doc))
-        {
+        let mut texts = self.tabs.iter().flat_map(Tab::texts);
+        if !texts.any(|doc| session.matches(doc)) {
             return;
         }
         let text = session.editor.read(cx).text();
@@ -181,10 +178,8 @@ impl Workbench {
 
     /// Whether a click in this editor could open a link.
     pub(super) fn has_link(&self, editor: gpui::EntityId, offset: usize) -> bool {
-        self.tabs
-            .iter()
-            .filter_map(Tab::open_text)
-            .any(|doc| doc.editor.entity_id() == editor && self.link_at(doc, offset).is_some())
+        self.text_in(editor)
+            .is_some_and(|doc| self.link_at(doc, offset).is_some())
     }
 
     pub(super) fn link_at_cursor(&self, cx: &App) -> bool {

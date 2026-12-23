@@ -574,6 +574,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = texts_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_CELL_TEXTS_PROBE").is_some() {
+        let launch = cell_texts_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_SUGGESTIONS_PROBE").is_some() {
         let launch = suggestions_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1612,6 +1616,8 @@ mod browser_probe;
 mod builtin_views_probe;
 #[path = "smoke/bulk.rs"]
 mod bulk_probe;
+#[path = "smoke/cell_texts.rs"]
+mod cell_texts_probe;
 #[path = "smoke/changes_view.rs"]
 mod changes_view_probe;
 #[path = "smoke/cli.rs"]
@@ -2635,6 +2641,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_TEXTS_PROBE").is_some() {
         texts_probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_CELL_TEXTS_PROBE").is_some() {
+        cell_texts_probe::exercise(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_SUGGESTIONS_PROBE").is_some() {

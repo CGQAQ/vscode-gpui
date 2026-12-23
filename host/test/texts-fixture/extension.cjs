@@ -148,6 +148,7 @@ exports.activate = context => {
     hovers: async uri => (await v.commands.executeCommand('vscode.executeHoverProvider', v.Uri.parse(uri), new v.Position(0, 5)))
       .map(hover => hover.contents[0].value),
     active: () => editor()?.document.uri.toString(),
+    visible: () => window.visibleTextEditors.map(({ document, viewColumn }) => [document.uri.toString(), viewColumn ?? null]),
     replace(uri, text) {
       const edit = new v.WorkspaceEdit();
       edit.insert(v.Uri.parse(uri), new v.Position(0, 0), text);

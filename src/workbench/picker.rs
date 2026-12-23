@@ -709,13 +709,8 @@ impl Workbench {
             }
             Picker::Locations { targets, .. } => {
                 for (i, t) in targets.iter().enumerate() {
-                    let relative = self.workspace.project.relative(&t.path);
-                    let display = format!(
-                        "{}:{}:{}",
-                        name(&t.path),
-                        t.start.line + 1,
-                        t.start.character + 1
-                    );
+                    let relative = self.workspace.project.relative(self.text_file(&t.path));
+                    let display = self.spot_name(&t.path, t.start);
                     add(i, &display, &relative.to_string_lossy());
                 }
             }
@@ -1339,6 +1334,9 @@ impl Workbench {
             if publish && let Some(host) = &self.host {
                 host.send(json!({"type":"virtualLanguage","uri":doc.uri,"languageId":id}));
             }
+        }
+        if let Some(Tab::Notebook(book)) = self.tabs.get_mut(ix) {
+            book.set_language(&id);
         }
         let provider = matches!(self.tabs.get(ix), Some(Tab::Virtual(_)));
         if let Some(doc) = self.tabs.get_mut(ix).and_then(Tab::text_mut) {

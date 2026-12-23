@@ -2,6 +2,7 @@
 //! serializer data, binary outputs, and the association with the controller.
 mod ansi;
 mod arrange;
+mod cell_text;
 mod commands;
 mod context;
 mod find;
@@ -32,7 +33,8 @@ pub(super) use keys::{Pressed, key_of, listed};
 pub(super) use preferences::preferences;
 
 use super::*;
-use crate::host::notebook::{Action, Cell as CellData, Edit, Kernel, NotebookEvent};
+use crate::host::notebook::{Action, Address, Cell as CellData, Edit, Kernel, NotebookEvent};
+use cell_text::Home;
 use gpui::{App, ScrollHandle, Subscription};
 use gpui_kit::component::text::TextViewState;
 use std::collections::BTreeSet;
@@ -42,6 +44,8 @@ struct Cell {
     markup: bool,
     language: String,
     editor: Entity<EditorState>,
+    /// The same text as languages know it.
+    doc: Document,
     sent: SharedString,
     output: SharedString,
     rendered: Vec<preview::Part>,
@@ -59,7 +63,7 @@ struct Cell {
     /// The parsed text of a Markdown cell, from when it was first shown.
     formatted: std::cell::OnceCell<Entity<TextViewState>>,
     pictures: pictures::Pictures,
-    _subscriptions: [Subscription; 4],
+    _focus: Subscription,
 }
 
 pub(super) struct Notebook {
@@ -71,7 +75,10 @@ pub(super) struct Notebook {
     pub(super) view_type: String,
     pub(super) kernel: Kernel,
     language: String,
+    address: Option<Address>,
     cells: Vec<Cell>,
+    /// The cell that the notebook stands for instead of the one in use.
+    turn: Option<u64>,
     budget: preview::Budget,
     next_handle: u64,
     pub(super) selection: Selection,
@@ -234,10 +241,10 @@ impl Workbench {
 
     /// An editor for the text of a cell, with what follows its changes.
     fn make_face(
+        &mut self,
         (handle, markup, language): (u64, bool, &str),
         text: String,
-        tab_size: TabSize,
-        id: &str,
+        home: &Home,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> arrange::Face {
@@ -247,64 +254,50 @@ impl Workbench {
                 .auto_close(false)
                 // The notebook has one find box for all cells.
                 .searchable(false)
-                .tab_size(tab_size)
+                .indent_guides(false)
                 .line_number(false)
                 .soft_wrap(markup)
                 // A cell is as tall as its text.
                 .scroll_beyond_last_line(Some(0))
                 .default_value(text)
         });
-        let (typing, edits) = auto_indent::Follower::attach(&editor, cx);
-        let typed = typing.clone();
-        let selection = cx.observe(&editor, move |_, editor, cx| {
-            typed.observed(&editor, cx);
-        });
-        let change = cx.subscribe_in(
-            &editor,
-            window,
-            move |this, editor, event: &InputEvent, window, cx| {
-                if !matches!(event, InputEvent::Change) {
-                    return;
-                }
-                typing.changed(this, editor, window, cx);
-                for tab in &mut this.tabs {
-                    let Tab::Notebook(book) = tab else { continue };
-                    let Some(cell) = book.cells.iter_mut().find(|c| c.editor == *editor) else {
-                        continue;
-                    };
-                    let handle = cell.handle;
-                    cell.set_text(editor.read(cx).value());
-                    book.changed();
-                    let event = json!({"type":"notebook","op":"text","id":book.id,"handle":handle,
-                                   "text":editor.read(cx).value().as_ref()});
-                    this.send(event);
-                    this.title(window);
-                    cx.notify();
-                    break;
-                }
-            },
-        );
-        let notebook = id.to_owned();
+        let sent = editor.read(cx).value();
+        let saved = document::FileContents {
+            text: sent.clone(),
+            ..Default::default()
+        };
+        let title = home.title.clone();
+        let mut doc = self.new_text(None, title, language, saved, editor.clone(), window, cx);
+        doc.address = home.key(handle);
+        doc.mode = Some(language.to_owned());
+        // Settings of the folder that the notebook is in count.
+        let path = home.path.as_deref();
+        doc.indent_defaults = self.settings.indentation(path, language);
+        doc.indent = doc.indent_defaults.resolve(&sent);
+        let size = doc.indent.editor();
+        editor.update(cx, |state, cx| state.set_tab_size(size, cx));
+        let notebook = home.id.clone();
         let focus = cx.on_focus(&editor.focus_handle(cx), window, move |this, _, cx| {
             this.enter_cell(&notebook, handle, cx);
         });
         arrange::Face {
-            sent: editor.read(cx).value(),
+            sent,
             editor,
-            subscriptions: [change, focus, edits, selection],
+            doc,
+            focus,
         }
     }
 
     fn make_cell(
+        &mut self,
         data: CellData,
-        tab_size: TabSize,
-        id: &str,
-        budget: &preview::Budget,
+        home: &Home,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Cell {
         let about = (data.handle, data.markup, data.language.as_str());
-        let face = Self::make_face(about, data.text, tab_size, id, window, cx);
+        let mut face = self.make_face(about, data.text, home, window, cx);
+        face.doc.version = data.version;
         let mut cell = Cell {
             handle: data.handle,
             markup: data.markup,
@@ -314,6 +307,7 @@ impl Workbench {
             pictures: pictures::Pictures::new(data.attachments),
             sent: SharedString::default(),
             editor: face.editor,
+            doc: face.doc,
             output: data.output.into(),
             rendered: Vec::new(),
             rendering: None,
@@ -323,10 +317,10 @@ impl Workbench {
             status: None,
             look: look::Look::default(),
             told: look::Told::default(),
-            _subscriptions: face.subscriptions,
+            _focus: face.focus,
         };
         cell.set_text(face.sent);
-        cell.update_previews(data.previews, id, budget, cx);
+        cell.update_previews(data.previews, &home.id, &home.budget, cx);
         cell
     }
 
@@ -357,6 +351,9 @@ impl Workbench {
         for event in events {
             self.send(event);
         }
+        self.tell_cell();
+        self.refresh_highlights(true, cx);
+        self.relink_names(cx);
         cx.notify();
     }
 
@@ -546,7 +543,18 @@ impl Workbench {
             checked.push((ix, edit));
         }
         let mut selections = Vec::new();
-        for (ix, edit) in checked {
+        for (ix, mut edit) in checked {
+            let Tab::Notebook(book) = &self.tabs[ix] else {
+                unreachable!()
+            };
+            let home = book.home();
+            // Cells need the workbench, so make them before the notebook changes.
+            let mut added = VecDeque::new();
+            for splice in edit.splices.iter_mut().rev() {
+                let cells = std::mem::take(&mut splice.cells).into_iter();
+                let cells = cells.map(|data| self.make_cell(data, &home, window, cx));
+                added.push_back(cells.collect::<Vec<_>>());
+            }
             let Tab::Notebook(book) = &mut self.tabs[ix] else {
                 unreachable!()
             };
@@ -554,12 +562,8 @@ impl Workbench {
             let structural = !edit.splices.is_empty();
             let old = book.selection.clone();
             for splice in edit.splices.into_iter().rev() {
-                book.next_handle += splice.cells.len() as u64;
-                let added = splice.cells.into_iter().map(|data| {
-                    let path = book.path.as_deref();
-                    let size = self.settings.tab_size(path, &data.language);
-                    Self::make_cell(data, size, &book.id, &book.budget, window, cx)
-                });
+                let added = added.pop_front().unwrap_or_default();
+                book.next_handle += added.len() as u64;
                 let gone = book
                     .cells
                     .splice(splice.index..splice.index + splice.count, added)
@@ -617,6 +621,7 @@ impl Workbench {
             selections,
             view_type,
             kernel,
+            address,
             language,
             cells,
         } = action
@@ -680,13 +685,21 @@ impl Workbench {
             }
             let next_handle = next_handle.unwrap_or(cells.len() as u64);
             let selection = Selection::new(selections, cell, cells.len());
-            let budget = Default::default();
+            let title = path
+                .as_deref()
+                .map(name)
+                .or(title)
+                .unwrap_or_else(|| "Untitled".into());
+            let home = Home {
+                id: id.clone(),
+                title: title.clone(),
+                path: path.clone(),
+                address: address.map(|address| *address),
+                budget: Default::default(),
+            };
             let cells = cells
                 .into_iter()
-                .map(|data| {
-                    let size = self.settings.tab_size(path.as_deref(), &data.language);
-                    Self::make_cell(data, size, &id, &budget, window, cx)
-                })
+                .map(|data| self.make_cell(data, &home, window, cx))
                 .collect::<Vec<_>>();
             if let Some(path) = &path {
                 self.workspace.reveal(path);
@@ -697,18 +710,16 @@ impl Workbench {
             }
             let book = Notebook {
                 id,
-                title: path
-                    .as_deref()
-                    .map(name)
-                    .or(title)
-                    .unwrap_or_else(|| "Untitled".into()),
+                title,
                 path,
                 untitled_uri,
                 view_type,
                 kernel,
                 language,
+                address: home.address,
                 cells,
-                budget,
+                turn: None,
+                budget: home.budget,
                 next_handle,
                 selection,
                 list: Some(cx.focus_handle()),
@@ -962,7 +973,9 @@ mod tests {
             view_type: "test".into(),
             kernel: Kernel::default(),
             language: "plaintext".into(),
+            address: None,
             cells: vec![],
+            turn: None,
             budget: Default::default(),
             next_handle: 0,
             selection: Selection::single(0, 0),

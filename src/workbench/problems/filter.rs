@@ -2,6 +2,7 @@
 //! mutates the diagnostic collection used for squiggles and code actions.
 use crate::{
     host::Problem,
+    workbench::texts::same_file,
     workspace::{Project, search::split_patterns},
 };
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
@@ -222,7 +223,7 @@ impl Filter {
             }
             let path = problem.path.as_path();
             rows.all[level(problem)] += 1;
-            if self.active_only && Some(path) != active
+            if self.active_only && !active.is_some_and(|active| same_file(path, active))
                 || self.skip_excluded && *skipped.entry(path).or_insert_with(|| excluded(path))
                 || filter
                     .as_ref()

@@ -208,7 +208,7 @@ impl Contributions {
                     return;
                 }
                 // Bound cursor actions can consume the event before key capture.
-                if let Some(editor) = wb.tabs.get(wb.active).and_then(Tab::editor)
+                if let Some(editor) = wb.tabs.get(wb.active).and_then(Tab::text_editor)
                     && editor.focus_handle(cx).is_focused(window)
                 {
                     wb.selection_input.key(editor.entity_id(), cx);

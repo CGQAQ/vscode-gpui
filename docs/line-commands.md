@@ -83,7 +83,7 @@ The names stay linked until the cursor leaves them, or you type something that c
 
 To link names only once, leave the setting off, put the cursor in a name and run **Start Linked Editing**, Ctrl+Shift+F2 or ⇧⌘F2 on macOS.
 
-You need a single cursor. Separate windows and notebook cells don't link names yet. Themes set the tint with `editor.linkedEditingBackground`.
+You need a single cursor. Separate windows don't link names yet. Themes set the tint with `editor.linkedEditingBackground`.
 
 ## Cursors and selections
 

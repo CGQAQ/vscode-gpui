@@ -272,7 +272,7 @@ impl Workbench {
                                 div()
                                     .flex_shrink_0()
                                     .text_color(rgb(colors.dim))
-                                    .child(self.marked_text(&name(&place.path))),
+                                    .child(self.marked_text(&self.text_name(&place.path))),
                             )
                             .child(
                                 div()
@@ -310,7 +310,7 @@ impl Workbench {
         let generation = self.problem_view.generation;
         let colors = theme::palette(cx);
         let path = &self.problems[first].path;
-        let label = self.workspace.project.relative(path);
+        let label = self.workspace.project.relative(self.text_file(path));
         let directory = label
             .parent()
             .unwrap_or_else(|| Path::new(""))
@@ -335,7 +335,7 @@ impl Workbench {
                 div()
                     .min_w_0()
                     .truncate()
-                    .child(self.marked_text(&name(path))),
+                    .child(self.marked_text(&self.text_name(path))),
             )
             .child(
                 div()
@@ -541,7 +541,9 @@ impl Workbench {
                     cell.child(text(self.marked_text(&short(&message))))
                 }
                 Column::File => {
-                    let label = self.workspace.project.relative(&problem.path);
+                    let path = self.text_file(&problem.path);
+                    let label = self.workspace.project.relative(path);
+                    let label = label.with_file_name(self.text_name(&problem.path));
                     cell.child(text(self.marked_text(&label.to_string_lossy())))
                         .child(
                             div()

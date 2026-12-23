@@ -479,7 +479,7 @@ impl Workbench {
             return false;
         }
         self.set_selection(self.active, at, at, cx);
-        if let Some(editor) = self.tabs[self.active].editor() {
+        if let Some(editor) = self.tabs[self.active].text_editor() {
             editor.update(cx, scrolling::center);
         }
         true
@@ -551,7 +551,8 @@ impl Workbench {
 
     /// Point out for a moment where a command has led.
     fn flash(&mut self, place: &Target, cx: &mut Context<Self>) {
-        let Some(editor) = self.tabs.get(self.active).and_then(Tab::editor).cloned() else {
+        let tab = self.tabs.get(self.active);
+        let Some(editor) = tab.and_then(Tab::text_editor).cloned() else {
             return;
         };
         let color = theme::ink(
@@ -637,7 +638,7 @@ impl Workbench {
         let Some(walk) = &self.goto.walk else {
             return;
         };
-        let Some(editor) = self.tabs.get(self.active).and_then(Tab::editor) else {
+        let Some(editor) = self.tabs.get(self.active).and_then(Tab::text_editor) else {
             return;
         };
         let state = editor.read(cx);

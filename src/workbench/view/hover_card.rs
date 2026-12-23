@@ -201,9 +201,11 @@ impl Workbench {
     }
 
     fn hover_metrics(&self, editor: &Entity<EditorState>) -> typography::Metrics {
-        let doc = (self.tabs.iter())
-            .position(|tab| tab.editor() == Some(editor))
-            .and_then(|ix| self.text_of(ix));
+        let shown = (self.tabs.iter()).position(|tab| tab.editor() == Some(editor));
+        let doc = match shown {
+            Some(ix) => self.text_of(ix),
+            None => self.text_in(editor.entity_id()),
+        };
         let language = doc.map_or("plaintext", Document::language);
         self.metrics(doc.and_then(|doc| doc.path.as_deref()), language)
     }
@@ -470,7 +472,7 @@ impl Workbench {
 
 /// Follows the mouse for the hovers of an editor. Place this before the
 /// editor, whose own listeners run first then.
-pub(super) fn listen(
+pub(in crate::workbench) fn listen(
     editor: &Entity<EditorState>,
     owner: gpui::WeakEntity<Workbench>,
 ) -> impl IntoElement + use<> {

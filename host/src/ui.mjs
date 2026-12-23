@@ -97,9 +97,6 @@ function related({ resource, message, ...range }) {
   return { path: local ? keyOf(uri) : uri.path, local, message, ...place(range) };
 }
 
-// The problems of notebook cells have no place in the editor yet.
-const hasMarkers = scheme => !unsupportedSchemas.has(scheme) && scheme !== 'vscode-notebook-cell';
-
 function diagnostics(send) {
   const byOwner = new Map();
   function publish() {
@@ -117,7 +114,7 @@ function diagnostics(send) {
     $changeMany(owner, entries) {
       const files = byOwner.get(owner) ?? new Map();
       for (const [uri, markers] of entries) {
-        if (!hasMarkers(uri.scheme)) continue;
+        if (unsupportedSchemas.has(uri.scheme)) continue;
         const key = keyOf(URI.revive(uri));
         if (markers?.length) files.set(key, markers);
         else files.delete(key);

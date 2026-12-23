@@ -121,6 +121,14 @@ impl Workbench {
         if !valid(&steps) {
             return false;
         }
+        if let SequenceTarget::File { path, version, .. } = &target
+            && let Some(key) = self.key_index(path)
+            && matches!(self.tabs[key], Tab::Notebook(_))
+        {
+            // Undo in a cell takes back all steps at once.
+            let last = steps.last().unwrap();
+            return self.edit_cell(path.clone(), *version, last.text.clone(), w, cx);
+        }
         let Some(ix) = self.sequence_target(target, steps.last().unwrap(), w, cx) else {
             return false;
         };

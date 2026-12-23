@@ -275,7 +275,11 @@ impl Keys {
                         .and_then(|d| d.uri.split_once(':'))
                         .map(|(s, _)| normalized(s))
                 })
-                .or_else(|| image.map(|_| "file".to_owned())),
+                .or_else(|| image.map(|_| "file".to_owned()))
+                .or_else(|| {
+                    let key = tab.and_then(Tab::text).and_then(Document::key)?;
+                    document::scheme(key).map(normalized)
+                }),
             readonly: provider.is_some_and(|doc| !doc.writable) || wb.active_readonly().is_some(),
             selection: state.is_some_and(|s| !s.selected_range().is_empty())
                 || notebook.as_ref().is_some_and(|s| s.selection),
@@ -290,7 +294,7 @@ impl Keys {
                 .and_then(Tab::editor)
                 .is_some_and(|editor| wb.selection_anchor(editor).is_some()),
             linked: tab
-                .and_then(Tab::editor)
+                .and_then(Tab::text_editor)
                 .is_some_and(|editor| !wb.linked_names(editor).is_empty()),
             empty_hint: tab
                 .and_then(Tab::editor)

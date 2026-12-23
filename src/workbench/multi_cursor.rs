@@ -255,11 +255,11 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let (editor, text, path, language) = match self.tabs.get(self.active) {
-            Some(Tab::Doc(doc)) => (&doc.editor, &doc.text, doc.path.as_deref(), doc.language()),
-            Some(Tab::Virtual(doc)) => (&doc.editor, &doc.text, None, doc.language.as_str()),
-            _ => return false,
+        let tab = self.tabs.get(self.active);
+        let Some((doc, path)) = tab.and_then(Tab::placed_text) else {
+            return false;
         };
+        let (editor, text, language) = (&doc.editor, &doc.text, doc.language());
         let state = editor.read(cx);
         if !is_command(cmd) || state.is_composing() || state.value() != *text {
             return false;
@@ -300,6 +300,7 @@ impl Workbench {
                 }
             }
             Tab::Virtual(_) => self.virtual_selection(self.active, cx),
+            Tab::Notebook(_) => self.send_selection(self.active),
             _ => {}
         }
         cx.notify();

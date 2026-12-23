@@ -347,7 +347,13 @@ impl Workbench {
         if auto && is_file && position.is_none() && placement.preview == Some(false) {
             self.record_recent(recent::Entry::File(path.clone()), cx);
         }
+        if let Tab::Notebook(book) = &mut self.tabs[view]
+            && !is_file
+        {
+            book.enter_key(&path);
+        }
         let ix = self.place_tab(view, placement, window, cx);
+        self.tell_cell();
         self.start_script_host(window, cx);
         if try_custom {
             self.ask_for_editor(&path, false);
@@ -509,14 +515,16 @@ impl Workbench {
             &editor,
             |this, editor, event: &gpui_kit::component::input::InputEditsEvent, cx| {
                 this.note_edits(&editor, event, cx);
-                if let Some(doc) = this
-                    .text_editor_index(&editor)
-                    .and_then(|ix| this.tabs[ix].text_mut())
-                    && let Some(snippet) = &mut doc.snippet
-                    && !snippet.update(event)
-                {
-                    doc.snippet = None;
-                }
+                this.in_text_of(&editor, |this| {
+                    if let Some(doc) = this
+                        .text_editor_index(&editor)
+                        .and_then(|ix| this.tabs[ix].text_mut())
+                        && let Some(snippet) = &mut doc.snippet
+                        && !snippet.update(event)
+                    {
+                        doc.snippet = None;
+                    }
+                });
             },
         );
         let typing = completions::Typing::attach(&editor, cx);
@@ -525,119 +533,16 @@ impl Workbench {
             &editor,
             window,
             move |this, editor, event: &InputEvent, window, cx| {
-                let Some(ix) = this.text_editor_index(editor) else {
-                    return;
-                };
-                match event {
-                    InputEvent::Change => {
-                        let old = typing
-                            .before()
-                            .or_else(|| this.tabs[ix].text().map(document::Before::document));
-                        this.changed(ix, window, cx);
-                        let mut typed = typing.take();
-                        let new = this.tabs[ix].text().map(|doc| doc.text.clone());
-                        if let (Some((end, ch)), Some(old), Some(new)) = (&mut typed, old, new)
-                            && this.after_typing(editor, &old, &new, *ch, window, cx)
-                        {
-                            this.changed(ix, window, cx);
-                            *end = editor.read(cx).cursor();
-                        }
-                        let line_break = this.take_line_break(editor);
-                        let end = typing.take_end().or(line_break.map(|_| '\n'));
-                        if ix == this.active && !this.detached_tab(ix) {
-                            this.note_place(locations::Cause::Edit, cx);
-                            this.refresh_signature(typed.map(|(_, ch)| ch), window, cx);
-                            let cause = match end {
-                                Some(_) => completions::Cause::Typed,
-                                None if this.completion.erasing
-                                    && this.selection_input.source(editor) == "keyboard" =>
-                                {
-                                    completions::Cause::Deleted
-                                }
-                                None => completions::Cause::Edit,
-                            };
-                            this.note_input(cause, end, window, cx);
-                            if let Some((end, ch)) = typed {
-                                this.typed(end, ch, window, cx);
-                            } else if let Some(end) = line_break {
-                                this.typed(end, '\n', window, cx);
-                            }
-                        }
-                    }
-                    InputEvent::Blur => {
-                        if !this.detaching_tab(ix) {
-                            this.auto_save(ix, saving::Reason::Blur, window, cx);
-                        }
-                        if ix == this.active {
-                            this.cancel_inline(false, cx);
-                            this.cancel_completion(cx);
-                            this.dismiss_signature(cx);
-                        }
-                    }
-                    _ => {}
-                }
+                this.in_text_of(editor, |this| {
+                    this.text_event(editor, event, &typing, window, cx);
+                });
             },
         );
         let selection = cx.observe_in(&editor, window, move |this, editor, window, cx| {
             auto_indent::pairs::check(&editor, cx);
-            let Some(ix) = (0..this.groups.len())
-                .filter_map(|group| this.groups.selected(group))
-                .find(|&ix| {
-                    this.tabs
-                        .get(ix)
-                        .and_then(Tab::text)
-                        .is_some_and(|d| d.editor == editor)
-                })
-            else {
-                return;
-            };
-            let Some(doc) = this.tabs.get_mut(ix).and_then(Tab::text_mut) else {
-                return;
-            };
-            typed.keep(|| document::Before::document(doc));
-            let source = this.selection_input.source(&editor);
-            if doc.snippet.is_some() {
-                // The selection observer may run before that edit's range
-                // updates. Compare only after the current batch has landed.
-                cx.defer_in(window, move |app, _, cx| {
-                    if let Some(doc) = app
-                        .text_editor_index(&editor)
-                        .and_then(|ix| app.tabs[ix].text_mut())
-                        && let Some(snippet) = &doc.snippet
-                        && !editor.read(cx).is_composing()
-                        && !snippet.contains(&editor.read(cx).selections())
-                    {
-                        doc.snippet = None;
-                    }
-                });
-            }
-            if !doc.capture_selections(cx) {
-                return;
-            }
-            let (path, language) = (doc.path.as_deref(), doc.language());
-            let limit = this.settings.most_cursors(path, language);
-            if doc.secondary.len() >= limit {
-                let editor = doc.editor.clone();
-                this.limit_cursors(&editor, limit, cx);
-                return;
-            }
-            let next = doc.selection;
-            this.cursor_goals.remove(&this.tabs[ix].tab_id());
-            this.send_selection(ix);
-            let cause = match source {
-                "keyboard" => completions::Cause::Key,
-                _ => completions::Cause::Other,
-            };
-            if ix == this.active {
-                this.note_place(locations::Cause::Move, cx);
-                this.check_smart_select(next);
-                this.refresh_highlights(false, cx);
-                this.follow_names(cx);
-                this.cancel_inline(false, cx);
-                this.note_input(cause, None, window, cx);
-                this.refresh_signature(None, window, cx);
-            }
-            cx.notify();
+            this.in_text_of(&editor, |this| {
+                this.cursor_event(&editor, &typed, window, cx);
+            });
         });
         Document {
             view_id: editor.entity_id().as_u64(),
@@ -674,6 +579,138 @@ impl Workbench {
         }
     }
 
+    /// The text of an editor changed, or its editor lost the focus.
+    fn text_event(
+        &mut self,
+        editor: &Entity<EditorState>,
+        event: &InputEvent,
+        typing: &completions::Typing,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(ix) = self.text_editor_index(editor) else {
+            return;
+        };
+        match event {
+            InputEvent::Change => {
+                let old = typing
+                    .before()
+                    .or_else(|| self.tabs[ix].text().map(document::Before::document));
+                self.changed(ix, window, cx);
+                let mut typed = typing.take();
+                let new = self.tabs[ix].text().map(|doc| doc.text.clone());
+                if let (Some((end, ch)), Some(old), Some(new)) = (&mut typed, old, new)
+                    && self.after_typing(editor, &old, &new, *ch, window, cx)
+                {
+                    self.changed(ix, window, cx);
+                    *end = editor.read(cx).cursor();
+                }
+                let line_break = self.take_line_break(editor);
+                let end = typing.take_end().or(line_break.map(|_| '\n'));
+                if self.is_active(ix) && !self.detached_tab(ix) {
+                    self.note_place(locations::Cause::Edit, cx);
+                    self.refresh_signature(typed.map(|(_, ch)| ch), window, cx);
+                    let cause = match end {
+                        Some(_) => completions::Cause::Typed,
+                        None if self.completion.erasing
+                            && self.selection_input.source(editor) == "keyboard" =>
+                        {
+                            completions::Cause::Deleted
+                        }
+                        None => completions::Cause::Edit,
+                    };
+                    self.note_input(cause, end, window, cx);
+                    if let Some((end, ch)) = typed {
+                        self.typed(end, ch, window, cx);
+                    } else if let Some(end) = line_break {
+                        self.typed(end, '\n', window, cx);
+                    }
+                }
+            }
+            InputEvent::Blur => {
+                if !self.detaching_tab(ix) {
+                    self.auto_save(ix, saving::Reason::Blur, window, cx);
+                }
+                if ix == self.active {
+                    self.cancel_inline(false, cx);
+                    self.cancel_completion(cx);
+                    self.dismiss_signature(cx);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The cursors of an editor may have moved.
+    fn cursor_event(
+        &mut self,
+        editor: &Entity<EditorState>,
+        typing: &completions::Typing,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(ix) = (0..self.groups.len())
+            .filter_map(|group| self.groups.selected(group))
+            .find(|&ix| {
+                self.tabs
+                    .get(ix)
+                    .and_then(Tab::text)
+                    .is_some_and(|d| d.editor == *editor)
+            })
+        else {
+            return;
+        };
+        let Some(doc) = self.tabs.get_mut(ix).and_then(Tab::text_mut) else {
+            return;
+        };
+        typing.keep(|| document::Before::document(doc));
+        let source = self.selection_input.source(editor);
+        if doc.snippet.is_some() {
+            // The selection observer may run before that edit's range
+            // updates. Compare only after the current batch has landed.
+            let editor = editor.clone();
+            cx.defer_in(window, move |app, _, cx| {
+                app.in_text_of(&editor, |app| {
+                    if let Some(doc) = app
+                        .text_editor_index(&editor)
+                        .and_then(|ix| app.tabs[ix].text_mut())
+                        && let Some(snippet) = &doc.snippet
+                        && !editor.read(cx).is_composing()
+                        && !snippet.contains(&editor.read(cx).selections())
+                    {
+                        doc.snippet = None;
+                    }
+                });
+            });
+        }
+        if !doc.capture_selections(cx) {
+            return;
+        }
+        let (path, language) = (doc.path.as_deref(), doc.language());
+        let limit = self.settings.most_cursors(path, language);
+        if doc.secondary.len() >= limit {
+            self.limit_cursors(editor, limit, cx);
+            return;
+        }
+        let next = doc.selection;
+        self.cursor_goals.remove(&self.tabs[ix].tab_id());
+        self.send_selection(ix);
+        let cause = match source {
+            "keyboard" => completions::Cause::Key,
+            _ => completions::Cause::Other,
+        };
+        if self.is_active(ix) {
+            self.note_place(locations::Cause::Move, cx);
+            self.check_smart_select(next);
+            self.refresh_highlights(false, cx);
+            self.follow_names(cx);
+            self.cancel_inline(false, cx);
+            self.note_input(cause, None, window, cx);
+            self.refresh_signature(None, window, cx);
+        }
+        cx.notify();
+    }
+
     /// Tell extensions where the cursors of this text are.
     pub(super) fn send_selection(&self, ix: usize) {
         let Some(doc) = self.tabs[ix].text().filter(|doc| doc.key().is_some()) else {
@@ -682,6 +719,11 @@ impl Workbench {
         let source = self.selection_input.source(&doc.editor);
         self.send(match &self.tabs[ix] {
             Tab::Virtual(doc) => doc.selection_event(source),
+            Tab::Notebook(_) => {
+                let mut event = doc.selection_event(source);
+                event["tabId"] = Value::Null;
+                event
+            }
             _ => doc.selection_event(source),
         });
     }
@@ -690,7 +732,7 @@ impl Workbench {
         if self.reveal_custom(ix, (anchor, at), false, cx) {
             return;
         }
-        if let Some(editor) = self.tabs.get(ix).and_then(Tab::editor) {
+        if let Some(editor) = self.tabs.get(ix).and_then(Tab::text_editor) {
             editor.update(cx, |state, cx| {
                 for position in [anchor, at] {
                     state.unfold_at(
@@ -755,7 +797,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let text_active = self.active == ix && self.tabs[ix].pane().is_none();
+        let text_active = self.is_active(ix) && self.tabs[ix].pane().is_none();
         let Some(doc) = self.tabs[ix].text_mut() else {
             return;
         };
@@ -773,7 +815,16 @@ impl Workbench {
             self.layers.cancel(key, self.host.as_ref());
         }
         self.decorations.edited(doc, cx);
-        if provider {
+        let cell = match &mut self.tabs[ix] {
+            Tab::Notebook(book) => book.text_event(),
+            _ => None,
+        };
+        let Some(doc) = self.tabs[ix].text_mut() else {
+            return;
+        };
+        if cell.is_some() {
+            // The notebook counts the versions of its cells.
+        } else if provider {
             doc.version += 1;
         } else {
             self.version += 1;
@@ -781,7 +832,12 @@ impl Workbench {
         }
         let moved = doc.capture_selections(cx);
         doc.marks.edited();
-        if let Tab::Virtual(doc) = &self.tabs[ix] {
+        if let Some(event) = cell {
+            self.send(event);
+            if moved {
+                self.send_selection(ix);
+            }
+        } else if let Tab::Virtual(doc) = &self.tabs[ix] {
             self.send(doc.change_event(spans, None));
             if moved {
                 self.send_selection(ix);
@@ -808,7 +864,7 @@ impl Workbench {
 
     /// What languages said about the text before a change no longer holds.
     pub(super) fn text_changed(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if self.active == ix && self.tabs[ix].pane().is_none() {
+        if self.is_active(ix) && self.tabs[ix].pane().is_none() {
             self.refresh_highlights(true, cx);
             self.reset_smart_select();
             self.dismiss_symbols(window, cx);
@@ -1218,10 +1274,11 @@ impl Workbench {
                 self.search_edited(path, cx);
             }
         }
-        if let Some(key) = tab.text().and_then(Document::key) {
+        for key in tab.texts().filter_map(Document::key) {
             self.layers.cancel(key, self.host.as_ref());
-            // The host learns from the tabs that a provider text is gone.
-            if !matches!(tab, Tab::Virtual(_)) {
+            // The host learns from the tabs that a provider text is gone, and
+            // from the notebook that a cell is.
+            if !matches!(tab, Tab::Virtual(_) | Tab::Notebook(_)) {
                 self.send(json!({"type":"close","path":key}));
             }
         }

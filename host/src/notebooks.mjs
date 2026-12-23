@@ -8,6 +8,7 @@ import { createNotebookKernels } from './notebook-kernels.mjs';
 import { createNotebookStatus } from './notebook-status.mjs';
 import { createRenderers } from './notebook-renderers.mjs';
 import { createOutputs } from './notebook-outputs.mjs';
+import { cellAddress, cellKey } from './cell-texts.mjs';
 import { documentSettings } from './settings.mjs';
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
@@ -93,7 +94,8 @@ function toModel(book, cell) {
     source: cell.source.split(/\r\n|\r|\n/), eol: cell.source.includes('\r\n') ? '\r\n' : '\n' };
 }
 
-export function createNotebooks({ ext, execute, activate, send, request, saveAsPrompt, report, dispatch, extensions, configuration, saveSetting, menusChanged }) {
+export function createNotebooks({ ext, execute, activate, send, request, saveAsPrompt, report, dispatch, extensions, configuration, saveSetting, menusChanged,
+  putCell, syncCells }) {
   const serializers = new Map();
   const kernels = new Map();
   const executions = new Map();
@@ -127,7 +129,7 @@ export function createNotebooks({ ext, execute, activate, send, request, saveAsP
   function describe(book, cell, budget) {
     const markup = cell.cellKind === CellKind.Markup;
     return {
-      handle: cell.handle, language: cell.language, markup, text: cell.source.replace(/\r\n|\r/g, '\n'),
+      handle: cell.handle, language: cell.language, markup, version: cell.version, text: cell.source.replace(/\r\n|\r/g, '\n'),
       ...(markup && { attachments: attachments(cell) }), ...cellPreview(book, cell, budget),
     };
   }
@@ -176,7 +178,15 @@ export function createNotebooks({ ext, execute, activate, send, request, saveAsP
     book.viewport = { start, end };
     await ext.ExtHostNotebookEditors.$acceptEditorPropertiesChanged(book.id,
       { visibleRanges: { ranges: [book.viewport] } });
+    await syncCells(book);
     status.sync(book);
+  }
+
+  /** The keys of the cells on the screen that show their text. */
+  function shownCells(id) {
+    const { attached, closed, cells, viewport: { start, end } = {} } = books.get(id) ?? {};
+    if (!attached || closed) return [];
+    return cells.slice(start, end ?? 0).filter(cell => cell.cellKind === CellKind.Code).map(cell => cellKey(books.get(id), cell));
   }
 
   function executionState(cell) {
@@ -395,10 +405,11 @@ export function createNotebooks({ ext, execute, activate, send, request, saveAsP
     const { id, path, viewType, cells, language } = book;
     if (book.attached) return { type: 'notebook', event: { id, op: 'reveal', ...options } };
     book.attached = true;
+    dispatch(syncCells(book));
     const budget = { bytes: richBudget };
     return { type: 'notebook', event: { id, op: 'opened', path, viewType, language, kernel: runtime.snapshot(book), selections: book.selections, ...options,
       ...(!path && { untitledUri: book.uri.toString(), title: book.uri.path }),
-      dirty: book.dirty, revision: book.revision, nextHandle: book.nextHandle,
+      dirty: book.dirty, revision: book.revision, nextHandle: book.nextHandle, address: cellAddress(book),
       cells: cells.map(cell => describe(book, cell, budget)) } };
   }
 
@@ -532,8 +543,10 @@ export function createNotebooks({ ext, execute, activate, send, request, saveAsP
     const next = event.text.replace(/\r\n|\r|\n/g, model.eol);
     const changes = [change(cell.source, next)];
     cell.source = next;
+    cell.version = event.version ?? cell.version + 1;
+    if (book.attached) putCell(book, cell);
     await ext.ExtHostDocuments.$acceptModelChanged(model.uri,
-      { versionId: ++cell.version, changes, eol: model.eol }, true);
+      { versionId: cell.version, changes, eol: model.eol }, true);
     await changeModel(book, [{ kind: Change.ChangeCellContent, index }]);
     status.update(book, cell);
   }
@@ -638,6 +651,7 @@ export function createNotebooks({ ext, execute, activate, send, request, saveAsP
     if (book.kernel != null) await controllers.$acceptNotebookAssociation(book.kernel, book.uri, false);
     for (const [key, value] of executions) if (value.book === book) executions.delete(key);
     books.delete(book.id);
+    await syncCells(book);
     await delta({ removedEditors: [book.id], removedDocuments: [book.uri] });
   }
 
@@ -674,6 +688,30 @@ export function createNotebooks({ ext, execute, activate, send, request, saveAsP
     const book = byUri(cell.notebook);
     if (!book || book.closed || CellUri.generate(book.uri, cell.handle).toString() !== uri.toString()) return;
     return book.cells.find(c => c.handle === cell.handle);
+  }
+
+  /** Show a place in a cell, also of a notebook that is not open. */
+  async function showCell(uri, options) {
+    const { notebook, handle } = CellUri.parse(uri) ?? {};
+    if (!notebook) throw new Error('Not a notebook cell');
+    const book = await resolveDocument(notebook);
+    const index = book.cells.findIndex(cell => cell.handle === handle);
+    if (index === -1) throw new Error('The notebook cell is gone');
+    if (!book.attached) await show(book.uri, book.viewType, { ...options, selections: single(book, index) });
+    const { startLineNumber, startColumn } = options.selection;
+    const path = cellKey(book, book.cells[index]);
+    const { ok } = await request({ type: 'open', path, column: targetColumn(options.position), preview: !options.pinned });
+    if (!ok) throw new Error('Could not show the notebook cell');
+    const at = { line: startLineNumber - 1, character: startColumn - 1 };
+    send({ type: 'selection', path, anchor: at, activePosition: at });
+  }
+
+  /** An extension changes the language of a cell. */
+  async function setCellLanguage(uri, language) {
+    const { notebook, handle } = CellUri.parse(uri);
+    const book = byUri(notebook);
+    await cells.language(book, { handle, language });
+    await syncCells(book);
   }
 
   const cells = cellChanges({ batch, cancel, changeModel, toModel, renderers, showOutputs, menusChanged });
@@ -730,7 +768,7 @@ export function createNotebooks({ ext, execute, activate, send, request, saveAsP
       return true;
     },
     shutdown() { runtime.dismiss(); status.shutdown(); },
-    cellDocument, cellText: uri => cellDocument(uri)?.source,
+    cellDocument, shownCells, showCell, setCellLanguage, cellText: uri => cellDocument(uri)?.source,
     dirtyTargets: () => [...books.values()].filter(b => b.path && b.attached && b.dirty).map(saveTarget),
     contentProviders() {
       // Manifest-only entries must be visible before serializer activation.
@@ -751,7 +789,10 @@ export function createNotebooks({ ext, execute, activate, send, request, saveAsP
           options: { transientOutputs, transientCellMetadata, transientDocumentMetadata } };
       });
     },
-    applyEdits: edits => applyEdits(edits).finally(menusChanged),
+    applyEdits: edits => applyEdits(edits).finally(async () => {
+      for (const book of books.values()) if (book.attached) await syncCells(book);
+      menusChanged();
+    }),
     async handle(event) {
       if (event.op === 'new') return dispatch(newNotebook(event.viewType));
       if (event.op === 'open') {
@@ -782,8 +823,12 @@ export function createNotebooks({ ext, execute, activate, send, request, saveAsP
           return cancel(book, batch(book, event).map(({ cell }) => cell));
         case 'arrange':
           await cells.arrange(book, event);
+          await syncCells(book);
           return status.sync(book);
-        case 'copy': case 'clearOutputs': case 'language': case 'look': return cells[event.op](book, event);
+        case 'language':
+          await cells.language(book, event);
+          return syncCells(book);
+        case 'copy': case 'clearOutputs': case 'look': return cells[event.op](book, event);
         case 'saveAs':
           return dispatch(save(book, event).catch(error => notify(book, 'failed', { message: error.message })));
         case 'save':

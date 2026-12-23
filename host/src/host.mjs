@@ -68,6 +68,7 @@ import { createTimeline, timelineCommands } from './timeline.mjs';
 import { createTrees } from './trees.mjs';
 import { createCustomEditors } from './custom-editors.mjs';
 import { createNotebooks } from './notebooks.mjs';
+import { isCell } from './cell-texts.mjs';
 import { createTerminals } from './terminals.mjs';
 import { createLanguageSyntax } from './comments.mjs';
 import { createLanguageLookup } from './language-lookup.mjs';
@@ -155,7 +156,8 @@ const syntax = await createLanguageSyntax(init.extensions.allExtensions, languag
 const lookup = createLanguageLookup(syntax, ext.ExtHostLanguageFeatures);
 const docs = createDocuments({ comments: syntax, lookup, languageStatus, applyNotebookEdits: edits => notebooks.applyEdits(edits),
   labels: createResourceLabels({ extensions: init.extensions.allExtensions, storage, log }),
-  cellDocument: uri => notebooks.cellDocument(uri), extensions: init.extensions.allExtensions,
+  cellDocument: uri => notebooks.cellDocument(uri), shownCells: id => notebooks.shownCells(id), saveNotebook: uri => saves.$save(uri),
+  setCellLanguage: (uri, languageId) => notebooks.setCellLanguage(uri, languageId), extensions: init.extensions.allExtensions,
   closeTab: id => tabs.service.$closeTab([id], false),
   saveAsPrompt: target => ui.saveAsPrompt(target),
   confirm: (...args) => ui.modalMessage(...args),
@@ -190,7 +192,7 @@ const custom = createCustomEditors({
 });
 const notebooks = createNotebooks({
   execute, saveAsPrompt: ui.saveAsPrompt,
-  menusChanged: () => menus.changed(),
+  menusChanged: () => menus.changed(), putCell: docs.putCell, syncCells: docs.syncCells,
   ext, activate, send, request, report, dispatch, extensions: init.extensions.allExtensions, configuration,
   saveSetting: (...args) => settings.service.$updateConfigurationOption(...args),
 });
@@ -911,7 +913,9 @@ const events = {
   // A place that a language found in a text of an extension.
   openText({ uri, line, character, column, preview }) {
     const at = { startLineNumber: line + 1, startColumn: character + 1, endLineNumber: line + 1, endColumn: character + 1 };
-    dispatch(docs.show(URI.parse(uri, true), { position: column, pinned: !preview, selection: at }));
+    const target = URI.parse(uri, true);
+    const options = { position: column, pinned: !preview, selection: at };
+    dispatch(isCell(uri) ? notebooks.showCell(target, options) : docs.show(target, options));
   },
   customNavigation(event) { dispatch(custom.navigation(event)); },
   customAction(event) { dispatch(Promise.resolve(custom.run(event))); },

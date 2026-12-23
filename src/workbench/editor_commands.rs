@@ -322,11 +322,12 @@ impl Workbench {
         let Some(action) = Action::parse(id, args) else {
             return false;
         };
-        let (editor, text, writable) = match self.tabs.get(self.active) {
-            Some(Tab::Doc(doc)) => (doc.editor.clone(), doc.text.clone(), true),
-            Some(Tab::Virtual(doc)) => (doc.editor.clone(), doc.text.clone(), doc.writable),
-            _ => return false,
+        let tab = self.tabs.get(self.active);
+        let Some((tab, doc)) = tab.and_then(|tab| Some((tab, tab.text()?))) else {
+            return false;
         };
+        let writable = tab.is_writable();
+        let (editor, text) = (doc.editor.clone(), doc.text.clone());
         let state = editor.read(cx);
         if !from_host && !state.is_composing() && self.extension_command(&editor, id, args) {
             return true;
@@ -418,10 +419,9 @@ impl Workbench {
                 return true;
             }
             Action::Delete(delete) => {
-                let (path, language) = match &self.tabs[self.active] {
-                    Tab::Virtual(doc) => (None, doc.language.as_str()),
-                    tab => (tab.path(), tab.doc().map_or("", |doc| doc.language())),
-                };
+                let placed = self.tabs[self.active].placed_text();
+                let (path, language) =
+                    placed.map_or((None, ""), |(doc, path)| (path, doc.language()));
                 let separators = self
                     .settings
                     .at(path, "editor.wordSeparators", language)
@@ -547,19 +547,13 @@ impl Workbench {
     }
 
     fn marks(&mut self) -> Option<&mut document::Marks> {
-        match self.tabs.get_mut(self.active)? {
-            Tab::Doc(doc) => Some(&mut doc.marks),
-            Tab::Virtual(doc) => Some(&mut doc.marks),
-            _ => None,
-        }
+        let doc = self.tabs.get_mut(self.active)?.text_mut()?;
+        Some(&mut doc.marks)
     }
 
     pub(super) fn selection_anchor(&self, editor: &Entity<EditorState>) -> Option<usize> {
-        self.tabs.iter().find_map(|tab| match tab {
-            Tab::Doc(doc) if doc.editor == *editor => doc.marks.anchor,
-            Tab::Virtual(doc) if doc.editor == *editor => doc.marks.anchor,
-            _ => None,
-        })
+        let mut texts = self.tabs.iter().flat_map(Tab::texts);
+        texts.find(|doc| doc.editor == *editor)?.marks.anchor
     }
 
     pub(super) fn editor_context(&self, editor: &Entity<EditorState>) -> &'static str {
@@ -576,7 +570,8 @@ impl Workbench {
         // Record a movement that has not been observed yet, or it would be
         // lost from the history it belongs to.
         self.publish_command(false, w, cx);
-        let Some(editor) = self.tabs.get(self.active).and_then(Tab::editor).cloned() else {
+        let tab = self.tabs.get(self.active);
+        let Some(editor) = tab.and_then(Tab::text_editor).cloned() else {
             return false;
         };
         let state = editor.read(cx);

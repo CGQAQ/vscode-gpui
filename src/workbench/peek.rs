@@ -206,8 +206,9 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let ix = self.active;
-        let has_room = (self.tabs.get(ix)).is_some_and(|tab| tab.open_text().is_some())
-            && !self.detached_tab(ix);
+        // A cell of a notebook is too small for it.
+        let is_open = |tab: &Tab| tab.open_text().is_some() && tab.editor().is_some();
+        let has_room = self.tabs.get(ix).is_some_and(is_open) && !self.detached_tab(ix);
         if !has_room {
             if !places.list.is_empty() {
                 let targets = places.list.clone();
@@ -316,7 +317,7 @@ impl Workbench {
         let Some(preview) = &peek.preview else {
             return;
         };
-        let doc = (self.key_index(&preview.path)).and_then(|ix| self.tabs[ix].text());
+        let doc = self.text_at(&preview.path);
         let Some(text) = doc
             .map(|doc| doc.text.clone())
             .filter(|text| *text != preview.text)
@@ -355,7 +356,7 @@ impl Workbench {
 
     /// The text of a file as an editor has it, or else as the disk has it.
     fn peek_text(&self, path: &Path) -> Option<SharedString> {
-        if let Some(doc) = self.key_index(path).and_then(|ix| self.tabs[ix].text()) {
+        if let Some(doc) = self.text_at(path) {
             return Some(doc.text.clone());
         }
         if document::scheme(path).is_some() {

@@ -105,7 +105,7 @@ impl Workbench {
     }
 
     /// Place this over the editor.
-    pub(super) fn lightbulb_layer(
+    pub(in crate::workbench) fn lightbulb_layer(
         &self,
         state: &Entity<EditorState>,
         cx: &mut Context<Self>,

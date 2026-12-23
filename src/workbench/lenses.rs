@@ -122,24 +122,28 @@ impl Workbench {
         if !self.lenses.enabled || self.host.is_none() {
             return;
         }
-        let docs: Vec<_> = (0..self.groups.len())
-            .map(|group| {
-                let index = self.groups.selected(group)?;
-                let doc = self.tabs.get(index)?.open_text()?;
-                doc.key().is_some().then_some(doc)
+        let texts = self.shown_texts().filter(|doc| doc.key().is_some());
+        let (known, new): (Vec<_>, Vec<_>) =
+            texts.partition(|doc| self.lenses.visible.iter().any(|s| s.matches(doc)));
+        let kept: Vec<_> = (self.lenses.visible.iter())
+            .map(|session| known.iter().any(|doc| session.matches(doc)))
+            .collect();
+        let new: Vec<_> = new
+            .into_iter()
+            .filter_map(|doc| {
+                let (editor, path) = (doc.editor.clone(), doc.key()?.to_owned());
+                Some((editor, doc.version, path, doc.language().to_owned()))
             })
             .collect();
+        let mut kept = kept.into_iter();
         self.lenses.visible.retain(|session| {
-            if docs.iter().flatten().any(|doc| session.matches(doc)) {
+            if kept.next() == Some(true) {
                 return true;
             }
             session.dismiss(self.host.as_ref());
             false
         });
-        for doc in docs.into_iter().flatten() {
-            if self.lenses.visible.iter().any(|s| s.matches(doc)) {
-                continue;
-            }
+        for (editor, version, path, language) in new {
             self.lenses.sequence += 1;
             let id = self.lenses.sequence;
             let timer = cx.spawn(async move |owner, cx| {
@@ -156,10 +160,10 @@ impl Workbench {
             });
             self.lenses.visible.push(Session {
                 id,
-                editor: doc.editor.clone(),
-                version: doc.version,
-                path: doc.key().unwrap().to_owned(),
-                language: doc.language().to_owned(),
+                editor,
+                version,
+                path,
+                language,
                 rows: Default::default(),
                 lines: None,
                 _timer: timer,
@@ -207,45 +211,65 @@ impl Workbench {
             let Some(tab) = self.groups.selected(group).and_then(|ix| self.tabs.get(ix)) else {
                 continue;
             };
-            let editor = match tab {
-                Tab::Doc(doc) => &doc.editor,
-                Tab::Linked(view) => &view.editor,
-                Tab::Virtual(doc) => &doc.editor,
+            let editors: Vec<_> = match tab {
+                Tab::Doc(doc) => vec![doc.editor.clone()],
+                Tab::Linked(view) => vec![view.editor.clone()],
+                Tab::Virtual(doc) => vec![doc.editor.clone()],
+                Tab::Notebook(book) => book.texts().map(|doc| doc.editor.clone()).collect(),
                 _ => continue,
             };
-            let session = (self.lenses.visible.iter()).find(|s| s.editor == *editor);
-            let above = session.and_then(|s| s.lines.clone());
-            let height = session.map_or(1, |s| self.lens_height(Some(&s.path), &s.language, cx));
-            let below = self.editor_gaps(editor, cx);
-            let finder = finder::of(editor.entity_id(), cx);
-            let top = finder.map_or(0, |finder| finder.read(cx).rows_above(cx));
-            if top == 0 && above.is_none() && below.is_empty() {
-                continue;
+            for editor in editors {
+                self.sync_spacers_of(editor, &mut previous, cx);
             }
-            let layout = EditorSpacers {
-                top,
-                above,
-                height,
-                below,
-            };
-            let provider = match previous.remove(editor) {
-                Some(old) if *old == layout => old,
-                old => {
-                    finder::make_room(editor, old.map_or(0, |old| old.top), top, cx);
-                    let provider = Rc::new(layout);
-                    editor.update(cx, |state, cx| {
-                        state.set_spacer_provider(Some(provider.clone()), cx);
-                    });
-                    provider
-                }
-            };
-            self.lenses.spacers.insert(editor.clone(), provider);
         }
         // Editors hidden by a tab/group switch or left without any rows.
         for (editor, old) in previous {
             finder::make_room(&editor, old.top, 0, cx);
             editor.update(cx, |state, cx| state.set_spacer_provider(None, cx));
         }
+    }
+
+    fn sync_spacers_of(
+        &mut self,
+        editor: Entity<EditorState>,
+        previous: &mut HashMap<Entity<EditorState>, Rc<EditorSpacers>>,
+        cx: &mut Context<Self>,
+    ) {
+        let session = (self.lenses.visible.iter()).find(|s| s.editor == editor);
+        let above = session.and_then(|s| s.lines.clone());
+        let height = session.map_or(1, |s| self.lens_height(Some(&s.path), &s.language, cx));
+        let below = self.editor_gaps(&editor, cx);
+        let finder = finder::of(editor.entity_id(), cx);
+        let top = finder.map_or(0, |finder| finder.read(cx).rows_above(cx));
+        if top == 0 && above.is_none() && below.is_empty() {
+            return;
+        }
+        let layout = EditorSpacers {
+            top,
+            above,
+            height,
+            below,
+        };
+        let provider = match previous.remove(&editor) {
+            Some(old) if *old == layout => old,
+            old => {
+                finder::make_room(&editor, old.map_or(0, |old| old.top), top, cx);
+                let provider = Rc::new(layout);
+                editor.update(cx, |state, cx| {
+                    state.set_spacer_provider(Some(provider.clone()), cx);
+                });
+                provider
+            }
+        };
+        self.lenses.spacers.insert(editor, provider);
+    }
+
+    /// How many rows an editor has besides those of its text.
+    pub(super) fn spacer_rows(&self, editor: &Entity<EditorState>) -> usize {
+        self.lenses.spacers.get(editor).map_or(0, |rows| {
+            let above = rows.above.as_ref().map_or(0, |lines| lines.len());
+            rows.top + above * rows.height + rows.below.iter().map(|(_, rows)| rows).sum::<usize>()
+        })
     }
 
     /// How many rows of an editor its lenses need.
@@ -393,7 +417,7 @@ fn lens_action(
                 let Some(ix) = wb.key_index(&s.path) else {
                     return;
                 };
-                if !wb.tabs[ix].text().is_some_and(|d| s.matches(d)) {
+                if !wb.text_at(&s.path).is_some_and(|d| s.matches(d)) {
                     return;
                 }
                 if wb.active != ix {

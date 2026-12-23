@@ -24,7 +24,7 @@ mod guests;
 pub(super) mod guide_layer;
 mod hierarchy_view;
 mod hints;
-mod hover_card;
+pub(super) mod hover_card;
 mod inline_toolbar;
 pub(super) mod language_status;
 mod layout_controls;

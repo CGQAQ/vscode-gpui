@@ -42,15 +42,8 @@ impl Action {
         text: &str,
         selections: &Ranges,
     ) -> Option<(String, Ranges)> {
-        let (language, path, step) = match &app.tabs[app.active] {
-            Tab::Doc(d) => (d.language(), d.path.as_deref(), d.indent.step()),
-            Tab::Virtual(d) => (
-                d.language.as_str(),
-                None,
-                app.settings.tab_size(None, &d.language).tab_size,
-            ),
-            _ => return None,
-        };
+        let (doc, path) = app.tabs[app.active].placed_text()?;
+        let (language, step) = (doc.language(), doc.indent.step());
         let syntax = app
             .comment_syntax
             .get(language)
