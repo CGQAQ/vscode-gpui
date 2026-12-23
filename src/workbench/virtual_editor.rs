@@ -33,6 +33,7 @@ pub(super) struct ProviderTab {
     pub cursor_style: Option<document::CursorStyle>,
     /// This is an entry of the local history and not from an extension.
     pub history: Option<std::rc::Rc<local_history::Shown>>,
+    pub wraps: Option<bool>,
     _observer: gpui::Subscription,
 }
 
@@ -262,7 +263,6 @@ impl Workbench {
                     .indent_guides(false)
                     .auto_close(false)
                     .searchable(false)
-                    .soft_wrap(self.wrap)
                     .tab_size(self.settings.tab_size(None, &language_id))
                     .default_value(text.clone());
                 if draft.is_some()
@@ -339,6 +339,7 @@ impl Workbench {
             });
             self.tabs.push(Tab::Virtual(Box::new(ProviderTab {
                 cursor_style: None,
+                wraps: None,
                 draft,
                 debug_session,
                 debug_lines,

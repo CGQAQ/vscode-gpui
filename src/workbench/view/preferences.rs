@@ -1660,6 +1660,24 @@ const SETTINGS: &[Setting] = &[
         values: &["20000", "1000", "2000", "5000"],
     },
     Setting {
+        key: "editor.wordWrap",
+        title: "Editor · Word Wrap",
+        help: "Continue long lines in the next row. Toggle Word Wrap changes this for one file. The values wordWrapColumn and bounded do the same as on.",
+        values: &["off", "on"],
+    },
+    Setting {
+        key: "editor.wrappingIndent",
+        title: "Editor · Wrapping Indent",
+        help: "Whether the next rows of a line begin below its first letter or at the left edge. The values indent and deepIndent do the same as same.",
+        values: &["same", "none"],
+    },
+    Setting {
+        key: "editor.wordWrapIndicator",
+        title: "Editor · Word Wrap Indicator",
+        help: "Show an arrow at the end of each row that goes on in the next one.",
+        values: &["false", "true"],
+    },
+    Setting {
         key: "workbench.editor.empty.hint",
         title: "Workbench · Editor · Empty Hint",
         help: "Whether an empty new file says how to choose a language.",
@@ -2979,6 +2997,12 @@ const SETTINGS: &[Setting] = &[
         title: "Editor · Color Decorators",
         help: "Preview color literals in the text editor.",
         values: &["true", "false"],
+    },
+    Setting {
+        key: "editor.defaultColorDecorators",
+        title: "Editor · Default Color Decorators",
+        help: "Put colors like #ff6633 behind their text in every language. Auto leaves this to extensions that do it themselves.",
+        values: &["auto", "always", "never"],
     },
 ];
 

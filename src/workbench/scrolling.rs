@@ -5,10 +5,10 @@ use gpui::{
     App, EntityId, HitboxBehavior, IntoElement, MouseButton, MouseDownEvent, MouseUpEvent, Pixels,
     PlatformInput, Point, ScrollDelta, ScrollEvent, Styled, WeakEntity, canvas, point, px,
 };
-use gpui_kit::component::input::RopeExt;
+use gpui_kit::component::input::{RopeExt, WrappingIndent};
 use std::{
     cell::{Cell, RefCell},
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     rc::Rc,
     time::Instant,
 };
@@ -111,6 +111,8 @@ struct State {
     pressed: Cell<Option<EntityId>>,
     /// Editors with lines that are too long for them.
     wide: RefCell<HashSet<EntityId>>,
+    /// Whether editors wrap lines, and whether the next rows are flat.
+    wraps: RefCell<HashMap<EntityId, (bool, bool)>>,
 }
 
 /// The scrolling of one window. GPUI scrolls by the distance in an event, so
@@ -226,6 +228,31 @@ impl Motion {
         self.0.replaying.set(false);
     }
 
+    /// The component has no way to ask for this. A new editor wraps and
+    /// indents the next rows like the first.
+    fn wrap(
+        &self,
+        state: &mut EditorState,
+        space: Space,
+        w: &mut Window,
+        cx: &mut Context<EditorState>,
+    ) {
+        let now = (space.wraps, space.flat);
+        let before = self.0.wraps.borrow_mut().insert(cx.entity_id(), now);
+        let before = before.unwrap_or((true, false));
+        if now.0 != before.0 {
+            state.set_soft_wrap(now.0, w, cx);
+        }
+        if now.1 != before.1 {
+            let indent = if now.1 {
+                WrappingIndent::None
+            } else {
+                WrappingIndent::Same
+            };
+            state.set_wrapping_indent(indent, w, cx);
+        }
+    }
+
     /// Where an editor is scrolling to, as its offset.
     pub(super) fn target(&self, editor: &Entity<EditorState>, now: f64) -> Option<f64> {
         let reach = self.0.reach.borrow();
@@ -272,7 +299,8 @@ impl Motion {
     }
 }
 
-/// The space around the text of an editor and its scroll bars.
+/// The space around the text of an editor, its scroll bars, and what happens
+/// to lines that are too long for it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Space {
     /// Whether the last line can move up to the top.
@@ -284,9 +312,20 @@ pub(super) struct Space {
     pub(super) top: f32,
     bottom: f32,
     bars: bars::Bars,
+    wraps: bool,
+    /// The next rows of a line begin at the left edge.
+    flat: bool,
 }
 
 impl Space {
+    /// A choice for one file is stronger than the setting.
+    pub(super) fn wrapping(self, choice: Option<bool>) -> Self {
+        Self {
+            wraps: choice.unwrap_or(self.wraps),
+            ..self
+        }
+    }
+
     /// Empty rows after the last line.
     fn rows(self, area: f32, line: f32, wide: bool) -> usize {
         if self.beyond {
@@ -379,6 +418,7 @@ pub(super) fn prepare(
             editor.update(cx, |state, cx| {
                 state.set_scroll_beyond_last_line(Some(rows), w, cx);
                 state.set_scrollbar_renderer(Some(bars));
+                first.wrap(state, space, w, cx);
             });
             w.insert_hitbox(bounds, HitboxBehavior::Normal)
         },
@@ -476,6 +516,8 @@ impl settings::Settings {
             top: pixels("editor.padding.top"),
             bottom: pixels("editor.padding.bottom"),
             bars: bars::Bars::new(get),
+            wraps: self.wraps(path, language),
+            flat: get("editor.wrappingIndent") == "none",
         }
     }
 }

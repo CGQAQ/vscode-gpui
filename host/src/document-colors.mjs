@@ -1,7 +1,9 @@
 import { editorQueries } from './editor-queries.mjs';
 import { CancellationToken } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
+import { Color, RGBA } from 'vs/base/common/color.js';
 import { Range } from 'vs/editor/common/core/range.js';
+import { computeDefaultDocumentColors } from 'vs/editor/common/languages/defaultDocumentColorsComputer.js';
 import { EditPositions } from './text-edits.mjs';
 import { documentSettings } from './settings.mjs';
 
@@ -18,6 +20,32 @@ function validRange(range, positions) {
     return positions.offset(range.startLineNumber, range.startColumn) <
       positions.offset(range.endLineNumber, range.endColumn);
   } catch { return false; }
+}
+
+// Colors that any text can have, without an extension.
+function plainColors({ text }, positions) {
+  return computeDefaultDocumentColors({
+    getValue: () => text,
+    positionAt: offset => positions.getPosition(offset),
+    // One line at a time, as in VS Code: a color can't go on in the next one.
+    findMatches(regex) {
+      const found = [];
+      for (const line of text.matchAll(/[^\r\n]+/g)) {
+        for (const match of line[0].matchAll(regex)) {
+          match.index += line.index;
+          found.push(match);
+        }
+      }
+      return found;
+    },
+  }).map(({ range, color }) => ({ range, color: [color.red, color.green, color.blue, color.alpha] }));
+}
+
+function plainPresentations({ range, color: [red, green, blue, alpha] }) {
+  const color = new Color(new RGBA(...[red, green, blue].map(value => Math.round(255 * value)), alpha));
+  const css = Color.Format.CSS;
+  return [css.formatRGB(color), css.formatHSL(color), css.formatHexA(color, true)]
+    .map(label => ({ label, textEdit: { range, text: label } }));
 }
 
 function nativeItems(colors, limit) {
@@ -48,14 +76,13 @@ export function createDocumentColors({ ext, docs, activate, providers, send, con
 
   function refresh() {
     cancel();
-    send({ type: 'refreshDocumentColors', enabled: registry.size > 0 });
+    send({ type: 'refreshDocumentColors', enabled: true });
   }
 
   async function query(doc, token, info) {
     await activate('onLanguage:' + doc.languageId);
     if (token.isCancellationRequested || !fresh(doc)) return [];
     const handles = providers(registry, doc);
-    if (!handles.length) return [];
     const positions = new EditPositions(doc.text);
     if (info && (!validColor(info.color) || !validRange(info.range, positions))) return [];
     const uri = URI.file(doc.path);
@@ -68,11 +95,17 @@ export function createDocumentColors({ ext, docs, activate, providers, send, con
       } catch (error) {
         if (!token.isCancellationRequested) console.warn(error);
       }
-      return [];
     }));
     if (token.isCancellationRequested || !fresh(doc)) return [];
-    if (info) return lists.flat().filter(item => typeof item?.label === 'string' && item.label);
-    return lists.flat().filter(item => validColor(item?.color) && validRange(item.range, positions));
+    const plain = documentSettings(configuration, doc).getValue('editor.defaultColorDecorators');
+    // In VS Code this was once a switch.
+    const never = plain === 'never' || plain === false;
+    if (plain === 'always' || !never && !lists.some(Array.isArray)) {
+      lists.push(info ? plainPresentations(info) : plainColors(doc, positions));
+    }
+    const items = lists.filter(Array.isArray).flat();
+    if (info) return items.filter(item => typeof item?.label === 'string' && item.label);
+    return items.filter(item => validColor(item?.color) && validRange(item.range, positions));
   }
 
   function request({ session, path, version }) {

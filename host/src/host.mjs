@@ -767,6 +767,8 @@ settings.start(ext.ExtHostConfiguration, () => {
   docs.documentHighlights.refresh();
   docs.documentLinks.refresh();
 });
+// Any text can have colors, even without an extension.
+docs.documentColors.refresh();
 await themes.initialize();
 const shell = process.platform === 'win32' ? process.env.ComSpec || 'cmd.exe' : process.env.SHELL || '/bin/sh';
 const profile = { profileName: 'Default', path: shell, isDefault: true };

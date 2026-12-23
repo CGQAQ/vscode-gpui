@@ -103,7 +103,11 @@ impl Workbench {
             None => self.virtual_cursor(state),
         };
         let cursor = self.cursor_shape(path, language, chosen);
-        let space = self.settings.space(path, language);
+        let wraps = match local {
+            Some(doc) => doc.wraps,
+            None => self.virtual_wrap(state),
+        };
+        let space = self.settings.space(path, language).wrapping(wraps);
         let typed = state.clone();
         let tab = match local {
             Some(doc) => doc.indent.tab_size,

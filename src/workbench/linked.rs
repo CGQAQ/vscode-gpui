@@ -139,7 +139,6 @@ impl Workbench {
                 .indent_guides(false)
                 .auto_close(false)
                 .searchable(false)
-                .soft_wrap(self.wrap)
                 .tab_size(doc.indent.editor())
                 .default_value(doc.text.clone());
             state.set_readonly(true, cx);

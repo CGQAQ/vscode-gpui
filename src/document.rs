@@ -87,6 +87,8 @@ pub struct Document {
     pub default_line_numbers: LineNumbers,
     pub cursor_style: CursorStyle,
     pub default_cursor_style: CursorStyle,
+    /// Whether long lines wrap, if not as in the settings.
+    pub wraps: Option<bool>,
     pub disk_warning: bool,
     /// Why the editor refuses changes to this file, if it does.
     pub readonly: Option<crate::workbench::ReadonlyReason>,

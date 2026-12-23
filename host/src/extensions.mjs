@@ -509,6 +509,7 @@ export async function setup(workspace, roots, report) {
   };
   const letters = {
     renderControlCharacters: true, unusualLineTerminators: 'prompt', maxTokenizationLineLength: 20000,
+    wordWrap: 'off', wordWrapIndicator: false, wrappingIndent: 'same', defaultColorDecorators: 'auto',
     'unicodeHighlight.nonBasicASCII': 'inUntrustedWorkspace', 'unicodeHighlight.invisibleCharacters': true,
     'unicodeHighlight.ambiguousCharacters': true, 'unicodeHighlight.includeComments': 'inUntrustedWorkspace',
     'unicodeHighlight.includeStrings': true, 'unicodeHighlight.allowedCharacters': {},

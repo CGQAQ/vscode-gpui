@@ -508,7 +508,7 @@ impl Workbench {
                 self.settings.get("files.autoSave", "").as_str(),
                 None | Some("off")
             ),
-            "wrap" => self.wrap,
+            word_wrap::COMMAND => self.active_wraps() == Some(true),
             selecting::MODIFIER => self.adds_with_secondary(),
             selecting::COLUMNS => self.settings.selects_columns(None, ""),
             zen::TOGGLE => self.zen_active(),

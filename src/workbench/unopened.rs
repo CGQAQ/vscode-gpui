@@ -343,7 +343,6 @@ impl Workbench {
             EditorState::new(w, cx)
                 .language("text")
                 .indent_guides(false)
-                .soft_wrap(self.wrap)
                 .default_value(lossy(&bytes))
         });
         if let Tab::Unopened(page) = &mut self.tabs[ix] {

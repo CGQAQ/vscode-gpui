@@ -166,6 +166,7 @@ mod view_locations;
 mod virtual_editor;
 mod wait;
 pub(crate) mod windows;
+mod word_wrap;
 
 use crate::{
     Launch,
@@ -4620,6 +4621,7 @@ pub struct Workbench {
     // When the mouse wheel last opened another tab.
     tab_wheel: Option<std::time::Instant>,
     drop_target: Option<view::drop_area::Target>,
+    /// Whether comparisons wrap. Files have a choice of their own.
     wrap: bool,
     editor_zoom: i8,
     closed_editors: reopen::History,
@@ -5620,12 +5622,7 @@ impl Workbench {
                     );
                 }
             }
-            "wrap" => {
-                self.wrap = !self.wrap;
-                for editor in self.tabs.iter().filter_map(Tab::editor) {
-                    editor.update(cx, |s, cx| s.set_soft_wrap(self.wrap, window, cx));
-                }
-            }
+            word_wrap::COMMAND => self.toggle_wrap(self.active, cx),
             "renameSymbol" => self.language_command(cmd.0, cx),
             "hover" => self.show_hover(&Value::Null, false, cx),
             id if hovers::keys::handles(id) => {

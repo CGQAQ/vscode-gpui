@@ -86,6 +86,16 @@ Set `editor.unusualLineTerminators` to `auto` to remove them without a question,
 
 ## Long lines
 
+Press Alt+Z to continue long lines in the next row, or to stop doing so. This changes one file, in all its editors, until you close it. For all files, or for one language, use the setting:
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `editor.wordWrap` | `off` | `on` wraps lines at the edge of the editor |
+| `editor.wrappingIndent` | `same` | `same` starts the next rows below the first letter of the line, `none` starts them at the left edge |
+| `editor.wordWrapIndicator` | `false` | Shows an arrow at the end of each row that goes on in the next one |
+
+Lines cannot wrap at a column yet. The values `wordWrapColumn` and `bounded` wrap at the edge of the editor, too. The next rows of a line that starts with tabs always begin at the left edge. In notebooks, only Markdown cells wrap, whatever you choose.
+
 Lines with more than about 10,000 characters have no colors, because this would take too long. Other lines of the file keep theirs. For languages from extensions, you can set a lower limit with `editor.maxTokenizationLineLength`.
 
 ## Characters that look like others

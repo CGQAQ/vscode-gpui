@@ -334,6 +334,8 @@ export const probes = [
     'Verified labels of control characters in files, a separate window and cells, while typing, with the setting, its command and a value for one language.'],
   ['editor', 'LINE_ENDS', 'smoke/line_ends.rs',
     'Verified questions about unusual line ends, their removal with undo and without a question, and the hint in empty new files with its link, key and setting.'],
+  ['editor', 'WORD_WRAP', 'smoke/word_wrap.rs',
+    'Verified wrapped lines with the setting, a language and a choice for one file in all its editors, their indentation and marks, and colors in plain text.'],
   ['editor', 'MAP_HEADERS', 'smoke/map_headers.rs',
     'Verified names of regions and marks in the minimap, their settings, and a minimap that hides until the mouse or the text moves.'],
   ['editor', 'SNOOZE', 'smoke/snooze.rs',

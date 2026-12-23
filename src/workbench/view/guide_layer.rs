@@ -7,6 +7,7 @@ use gpui_kit::component::input::Rope;
 use guides::{Guides, Indentation, Whitespace};
 mod bracket_guides;
 mod indent_guides;
+mod wrap_marks;
 use std::{collections::HashMap, ops::Range};
 
 pub(super) fn visible_rows(
@@ -378,6 +379,7 @@ pub(in crate::workbench) fn layer(
                 && guides.rulers.is_empty()
                 && guides.indentation.is_none()
                 && guides.brackets.is_none()
+                && !guides.wraps
                 && anchor.is_none()
             {
                 return;
@@ -400,6 +402,9 @@ pub(in crate::workbench) fn layer(
             ));
             let ruler = theme::ink(cx, "editorRuler.foreground", 0x5a5a5aff, 0xd3d3d3ff);
             let indent_colors = guides.indentation.map(|_| indent_palette(cx));
+            let wraps = guides
+                .wraps
+                .then(|| wrap_marks::Marks::new(&layout, editor, &rows, &letters, window, cx));
             let clip = layout.clip;
             window.with_content_mask(Some(ContentMask { bounds: clip }), |window| {
                 if let (Some(style), Some(colors)) = (guides.indentation, &indent_colors) {
@@ -451,6 +456,11 @@ pub(in crate::workbench) fn layer(
                     window.paint_path(path, color);
                 }
             });
+            if let Some(wraps) = wraps.flatten() {
+                window.with_content_mask(Some(ContentMask { bounds: clip }), |window| {
+                    wraps.paint(layout.height, window, cx)
+                });
+            }
         },
     )
     .absolute()

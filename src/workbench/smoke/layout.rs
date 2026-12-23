@@ -544,7 +544,7 @@ pub(super) async fn cursor_motion(
     view.read_with(cx, |a, _| {
         assert!(matches!(&a.tabs[a.active], Tab::Virtual(doc) if !doc.writable))
     });
-    if !view.read_with(cx, |a, _| a.wrap) {
+    if view.read_with(cx, |a, _| a.active_wraps()) == Some(false) {
         command(cx, "wrap");
     }
     draw(cx, "");
@@ -706,7 +706,7 @@ pub(super) async fn visible_ranges(
     // A single virtual line is much taller than the window when wrapped.
     let provider = run_test(view, cx, VIEWPORTS, json!(["provider"])).await;
     assert_eq!(provider["focused"], 1, "{provider}");
-    if !view.read_with(cx, |app, _| app.wrap) {
+    if view.read_with(cx, |app, _| app.active_wraps()) == Some(false) {
         command(cx, "wrap");
     }
     let wrapped = read_viewports(view, cx, &draw, "visible-ranges-wrapped").await;

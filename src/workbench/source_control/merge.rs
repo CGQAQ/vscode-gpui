@@ -321,7 +321,6 @@ impl Workbench {
                     .indent_guides(false)
                     .auto_close(false)
                     .folding(false)
-                    .soft_wrap(self.wrap)
                     .tab_size(tabs)
                     .default_value(text.to_owned());
                 state.set_readonly(true, cx);

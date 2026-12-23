@@ -26,6 +26,8 @@ pub(super) struct Guides {
     pub rulers: Vec<Ruler>,
     pub indentation: Option<Indentation>,
     pub brackets: Option<BracketGuides>,
+    /// Marks after rows that go on in the next one.
+    pub wraps: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -161,6 +163,7 @@ impl settings::Settings {
             rulers,
             indentation,
             brackets: self.bracket_guides(path, language, tab_size),
+            wraps: self.at(path, "editor.wordWrapIndicator", language) == true,
         }
     }
 }
@@ -186,6 +189,7 @@ mod tests {
                 rulers: vec![],
                 indentation: None,
                 brackets: None,
+                wraps: false,
             }
         );
         let general = settings.guides(None, "go", None);

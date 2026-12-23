@@ -19,7 +19,7 @@ const toggles = new Set([
   'editor.emptySelectionClipboard', 'editor.autoIndentOnPaste', 'editor.autoIndentOnPasteWithinString', 'editor.useTabStops',
   'editor.stickyTabStops', 'editor.tabFocusMode', 'editor.trimAutoWhitespace', 'editor.trimWhitespaceOnDelete',
   'editor.linkedEditing', 'editor.renameOnType',
-  'editor.renderControlCharacters', 'editor.unicodeHighlight.ambiguousCharacters', 'editor.unicodeHighlight.invisibleCharacters',
+  'editor.renderControlCharacters', 'editor.wordWrapIndicator', 'editor.unicodeHighlight.ambiguousCharacters', 'editor.unicodeHighlight.invisibleCharacters',
   'editor.renderLineHighlightOnlyWhenFocus', 'editor.glyphMargin', 'editor.foldingHighlight', 'editor.foldingImportsByDefault',
   'editor.unfoldOnClickAfterEndOfLine', 'editor.showUnused', 'editor.showDeprecated',
   'editor.hideCursorInOverviewRuler', 'workbench.list.smoothScrolling', 'terminal.integrated.smoothScrolling', 'editor.mouseWheelZoom', 'terminal.integrated.mouseWheelZoom',
@@ -202,6 +202,8 @@ const variants = new Map([
   ['diffEditor.wordWrap', ['off', 'on', 'inherit']], ['diffEditor.hideOriginalLineNumbers', [true, false, null]],
   ...['diffEditor', 'mergeEditor'].map(group =>
     [group + '.diffAlgorithm', ['legacy', 'advanced', 'advanced-external', 'advanced-wasm']]),
+  ['editor.wrappingIndent', ['none', 'same', 'indent', 'deepIndent']],
+  ['editor.defaultColorDecorators', ['auto', 'always', 'never']],
   ['editor.quickSuggestions', [true, false, 'on', 'inline', 'off', 'offWhenInlineCompletions']],
   ['editor.acceptSuggestionOnEnter', ['on', 'smart', 'off']],
   ['editor.suggestSelection', ['first', 'recentlyUsed', 'recentlyUsedByPrefix']],

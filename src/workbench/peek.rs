@@ -470,7 +470,6 @@ impl Workbench {
                 .language(document::highlighter(language))
                 .indent_guides(false)
                 .auto_close(false)
-                .soft_wrap(self.wrap)
                 .tab_size(indent)
                 .default_value(text.clone());
             state.set_readonly(true, cx);

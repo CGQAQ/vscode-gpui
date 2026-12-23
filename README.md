@@ -485,7 +485,7 @@ Extensions can request **Save As** for an open file, notebook, custom editor or 
 
 ## Recover a workspace
 
-Start Code GPUI again or reopen the same folder to restore text tabs, pins, unsaved drafts, selections, nested editor groups, divider positions and sidebar widths, and word wrap. Closing the last window keeps unsaved text without asking. If other windows stay open, choose **Keep and Close**. **Discard Changes** forgets those drafts. If a file has changed or disappeared, review the recovered buffer and use **Save As** to keep both versions.
+Start Code GPUI again or reopen the same folder to restore text tabs, pins, unsaved drafts, selections, nested editor groups, divider positions and sidebar widths. Closing the last window keeps unsaved text without asking. If other windows stay open, choose **Keep and Close**. **Discard Changes** forgets those drafts. If a file has changed or disappeared, review the recovered buffer and use **Save As** to keep both versions.
 
 One window per workspace can back up edits. Code GPUI checks for text changes every 750 ms and writes a private, unencrypted session file in its profile. Changes since the last successful backup can be lost in a crash. Dirty buffers include their original bytes to prevent overwriting external changes. Sessions are limited to 256 MiB. Terminal processes, undo history and notebooks are excluded. Text custom editors reopen as text.
 
@@ -1159,7 +1159,7 @@ On Windows, use **Ctrl** for **⌘**, **Shift** for **⇧**, **Alt** for **⌥**
 
 When your language extension supplies **symbol highlights**, pause on a name to see reads and writes in the current file. **F7** and **⇧F7** move between occurrences in that file and wrap at the ends. Set `"editor.occurrencesHighlight": "multiFile"` to include other visible local files when an extension provides multi-document highlights. Use `"off"` to disable highlights or set `editor.occurrencesHighlightDelay` to wait up to 2,000 ms before showing automatic results.
 
-Language extensions can mark **color values** in the editor with their actual background colors. Use `"editor.colorDecorators": false` to hide them or `editor.colorDecoratorsLimit` to change the default limit of 500. Color presentations are available to extension commands. There is no interactive color picker yet.
+Language extensions can mark **color values** in the editor with their actual background colors. Use `"editor.colorDecorators": false` to hide them or `editor.colorDecoratorsLimit` to change the default limit of 500. In other languages, colors like `#ff6633` or `rgb(255, 102, 51)` have a background, too, while the extension process runs. Set `editor.defaultColorDecorators` to `never` to turn this off, or to `always` to have it next to the colors of an extension. Color presentations are available to extension commands. There is no interactive color picker yet.
 
 **Semantic highlighting** uses language extensions to color identifiers more precisely. Standard token types map to the current theme. Set `"editor.semanticHighlighting.enabled": false` to keep syntax coloring only.
 

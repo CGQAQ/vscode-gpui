@@ -14,7 +14,7 @@ pub(in crate::workbench) fn exercise(
 ) {
     let path = PROFILE.get().unwrap().join("keybindings.json");
     assert!(!path.exists());
-    let original = view.read_with(cx, |app, _| app.wrap);
+    let original = view.read_with(cx, |app, _| app.active_wraps());
     let open = |cx: &mut AsyncApp| {
         key(cx, "cmd-k");
         key(cx, "cmd-s");
@@ -80,7 +80,7 @@ pub(in crate::workbench) fn exercise(
     key(cx, "cmd-t");
     view.read_with(cx, |app, _| {
         assert!(app.picker.is_none());
-        assert_ne!(app.wrap, original);
+        assert_ne!(app.active_wraps(), original);
     });
     open(cx);
     key(cx, "shift-delete");
@@ -105,9 +105,9 @@ pub(in crate::workbench) fn exercise(
     let profile = Profile::read(path.clone()).unwrap();
     assert_eq!(profile.entries.last().unwrap()["key"], quote);
     key(cx, "cmd-w");
-    for toggled in [original, !original] {
+    for toggled in [original, original.map(|on| !on)] {
         key(cx, "cmd-shift-'");
-        view.read_with(cx, |app, _| assert_eq!(app.wrap, toggled));
+        view.read_with(cx, |app, _| assert_eq!(app.active_wraps(), toggled));
     }
     open(cx);
     key(cx, "shift-delete");
@@ -115,7 +115,7 @@ pub(in crate::workbench) fn exercise(
     assert!(Profile::read(path.clone()).unwrap().entries.is_empty());
     key(cx, "cmd-w");
     key(cx, "alt-z");
-    view.read_with(cx, |app, _| assert_eq!(app.wrap, original));
+    view.read_with(cx, |app, _| assert_eq!(app.active_wraps(), original));
     println!(
         "Verified keyboard capture, conflict review, cancellation, stale write protection, immediate chord dispatch and reset."
     );

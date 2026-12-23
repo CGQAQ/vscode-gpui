@@ -159,7 +159,9 @@ impl Workbench {
     /// The options for a comparison with this modified side.
     pub(in crate::workbench) fn diff_options(&self, modified: &str) -> Options {
         let (path, language) = self.comparison_language(modified);
-        Options::new(&self.settings, path.as_deref(), language, self.wrap)
+        // The key for wrapping changes what the setting says.
+        let wraps = self.settings.wraps(path.as_deref(), language) != self.wrap;
+        Options::new(&self.settings, path.as_deref(), language, wraps)
     }
 
     /// What counts as a change in this file.

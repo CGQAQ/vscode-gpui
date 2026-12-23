@@ -19,7 +19,8 @@ async function setup(t, settings) {
   const doc = { type: 'document', path: resolve(p.root, 'colors.js'), version: 1, text: sample,
     active: true, dirty: true, languageId: 'javascript', explicitLanguage: true };
   h.send(doc);
-  assert.equal((await h.next('refreshDocumentColors')).enabled, true);
+  // At the start, and when the extension has a provider.
+  for (let i = 0; i < 2; ++i) assert.equal((await h.next('refreshDocumentColors')).enabled, true);
   const request = (session, file = doc) =>
     h.send({ type: 'documentColors', session, path: file.path, version: file.version });
   const result = async (session, file = doc) => {
@@ -95,10 +96,10 @@ test('colors in split editors cancel independently on replacement, change or clo
 });
 
 test('disposing a color provider cancels outstanding requests and clears swatches', async t => {
-  const { h, request, result, wait } = await setup(t);
+  const { h, request, result, wait } = await setup(t, { 'editor.defaultColorDecorators': 'never' });
   await wait(1);
   h.command('test.removeColors');
-  assert.equal((await h.next('refreshDocumentColors')).enabled, false);
+  await h.next('refreshDocumentColors');
   assert.equal(await h.message(), 'cancelled');
   request(2);
   assert.deepEqual(await result(2), []);
@@ -124,5 +125,48 @@ test('the color decorator limit applies in document order and only to native swa
   assert.deepEqual(await result(1), [orange]);
   h.command('test.colorApi');
   assert.equal((await h.message()).count, 2);
+  await h.stop();
+});
+
+test('colors in any text have swatches without an extension', async t => {
+  const p = project(t);
+  mkdirSync(resolve(p.root, '.vscode'));
+  writeFileSync(resolve(p.root, '.vscode/settings.json'), JSON.stringify({ '[ini]': { 'editor.defaultColorDecorators': 'never' } }));
+  const h = await launch(t, p, resolve('test/color-fixture'));
+  assert.equal((await h.next('refreshDocumentColors')).enabled, true);
+  const text = [
+    '🐈 #f63 "#ff663380" rgb(255, 102, 51) rgba(0 0 255 / 0.5)', 'x#ff6633 #ff66331 #12 rgb(256, 0, 0) rgb(1,',
+    '2, 3) hsl(120, 100%, 50%)',
+  ].join('\r\n');
+  const doc = { type: 'document', path: resolve(p.root, 'notes.txt'), version: 1, text, active: true, dirty: true,
+    languageId: 'plaintext', explicitLanguage: true };
+  const ask = async doc => {
+    h.send(doc);
+    h.send({ type: 'documentColors', session: doc.version, path: doc.path, version: doc.version });
+    return (await h.next('documentColors')).items;
+  };
+  const color = (red, green, blue, alpha = 1) => ({ red, green, blue, alpha });
+  assert.deepEqual(await ask(doc), [
+    { range: range(0, 3, 7), color: color(1, 0.4, 0.2) },
+    { range: range(0, 9, 18), color: color(1, 0.4, 0.2, 0.502) },
+    { range: range(0, 20, 37), color: color(1, 0.4, 0.2) },
+    { range: range(0, 38, 57), color: color(0, 0, 1, 0.5) },
+    { range: range(2, 6, 25), color: color(0, 1, 0) },
+  ]);
+  assert.deepEqual(await ask({ ...doc, version: 2, languageId: 'ini' }), []);
+  await h.stop();
+});
+
+test('default swatches can join those of an extension, and offer other ways to write a color', async t => {
+  const { h, doc, request, result } = await setup(t, { 'editor.defaultColorDecorators': 'always' });
+  const more = { ...doc, version: 2, text: sample + 'const c = "#00ff00";\n' };
+  h.send(more);
+  request(1, more);
+  const green = { range: range(1, 11, 18), color: { red: 0, green: 1, blue: 0, alpha: 1 } };
+  assert.deepEqual(await result(1, more), [orange, blue, green]);
+  h.command('test.colorApi');
+  const reply = await h.message();
+  assert.equal(reply.count, 5);
+  assert.deepEqual(reply.labels.slice(-3), ['rgb(255, 102, 51)', 'hsl(15, 100%, 60%)', '#ff6633']);
   await h.stop();
 });

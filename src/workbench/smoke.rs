@@ -401,6 +401,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = line_ends_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_WORD_WRAP_PROBE").is_some() {
+        let launch = word_wrap_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_SNOOZE_PROBE").is_some() {
         let launch = snooze_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1702,6 +1706,8 @@ mod views_welcome_probe;
 mod whitespace_probe;
 #[path = "smoke/window_options.rs"]
 mod window_options_probe;
+#[path = "smoke/word_wrap.rs"]
+mod word_wrap_probe;
 #[path = "smoke/working_sets.rs"]
 mod working_sets;
 #[path = "smoke/zen.rs"]
@@ -2303,6 +2309,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_LINE_ENDS_PROBE").is_some() {
         line_ends_probe::exercise(&view, cx, &root, draw, key, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_WORD_WRAP_PROBE").is_some() {
+        word_wrap_probe::exercise(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_SNOOZE_PROBE").is_some() {
@@ -9091,14 +9101,14 @@ async fn exercise(
         assert!(saved.contains("// Kept through an import") && saved.contains("demo.send"));
         assert_eq!(saved.matches("ctrl+k ctrl+g").count(), 2);
         // The imported rule takes effect without a restart and wins the overlap.
-        let (wrap, side) = view.read_with(cx, |app, _| (app.wrap, app.sidebar_visible));
+        let (wrap, side) = view.read_with(cx, |app, _| (app.active_wraps(), app.sidebar_visible));
         wait_for!(|app: &Workbench, cx: &App| app
             .palette_shortcut("wrap", "alt-z", cx)
             .contains(' '));
         type_keys(cx, &["ctrl-k", "ctrl-g"]);
         view.read_with(cx, |app, cx| {
             assert!(app.picker.is_none());
-            assert_ne!(app.wrap, wrap);
+            assert_ne!(app.active_wraps(), wrap);
             assert_eq!(app.sidebar_visible, side);
             modal::verify_profile(cx);
         });
@@ -11112,6 +11122,10 @@ async fn exercise(
     fs::write(&colors, source).unwrap();
     view.downgrade()
         .update_in(cx, |app, w, cx| {
+            // Otherwise the usual colors take the place of the extension's.
+            let key = "editor.defaultColorDecorators";
+            app.write_preference(false, key, json!("never"), cx)
+                .unwrap();
             assert!(app.open_file(&colors, Some(column(8)), w, cx));
         })
         .unwrap();

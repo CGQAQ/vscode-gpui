@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.419.0
+
+Long lines can now wrap in every file, or only in one language: set `editor.wordWrap` to `on`. `editor.wrappingIndent` chooses where the next rows begin, and `editor.wordWrapIndicator` shows an arrow at the end of each row that goes on.
+
+**Alt+Z** now changes only the file in front, in all its editors and in its separate window. A second press goes back to the setting. The choice ends when you close the file, and is no longer kept after a restart.
+
+Colors like `#ff6633` or `rgb(255, 102, 51)` have their color as background in every language, not only where an extension reports them. Set `editor.defaultColorDecorators` to `never` to turn this off, or to `always` to have it next to the colors of an extension.
+
 ## 0.418.0
 
 A very long line no longer takes the colors from the rest of a file in a language from an extension. Set `editor.maxTokenizationLineLength` to choose how long a line can be before its extension leaves it plain.

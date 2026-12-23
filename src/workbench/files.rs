@@ -418,7 +418,6 @@ impl Workbench {
         let (editor, eol_history) = if let Some((editor, eol_history)) = kept {
             editor.update(cx, |state, cx| {
                 state.set_highlighter(document::highlighter(lang).to_owned(), cx);
-                state.set_soft_wrap(self.wrap, window, cx);
                 state.set_tab_size(indent.editor(), cx);
             });
             (editor, eol_history)
@@ -429,7 +428,6 @@ impl Workbench {
                     .indent_guides(false)
                     .auto_close(false)
                     .searchable(false)
-                    .soft_wrap(self.wrap)
                     .tab_size(indent.editor())
                     .default_value(text.clone())
             });
@@ -598,6 +596,7 @@ impl Workbench {
             default_line_numbers: line_numbers,
             cursor_style,
             default_cursor_style: cursor_style,
+            wraps: None,
             output_encoding: None,
             crlf: saved.crlf,
             eol_history,

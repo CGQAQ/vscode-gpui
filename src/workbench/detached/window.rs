@@ -38,7 +38,6 @@ pub(super) struct EditorWindow {
     room: usize,
     turns: scrolling::Wheel,
     motion: scrolling::Motion,
-    wrap: bool,
     path: Option<PathBuf>,
     /// The zoom of the main window. Drawing must not read the owner, since
     /// GPUI would then take this window for the owner's.
@@ -143,7 +142,6 @@ impl EditorWindow {
             room: 0,
             turns: Default::default(),
             motion: Default::default(),
-            wrap: false,
             path: None,
             zoom: 0.,
             fit: Default::default(),
@@ -164,14 +162,12 @@ impl EditorWindow {
                 .indent_guides(false)
                 .auto_close(false)
                 .searchable(false)
-                .soft_wrap(app.wrap)
                 .tab_size(doc.indent.editor())
                 .default_value(doc.text.clone());
             pos.restore(&mut state, cx);
             state
         });
         self.input = Some(input.clone());
-        self.wrap = app.wrap;
         self.zoom = app.frame.zoom();
         self.metrics = app.metrics(doc.path.as_deref(), doc.language());
         self.font = (app.settings).editor_font(doc.path.as_deref(), doc.language(), cx);
@@ -233,7 +229,7 @@ impl EditorWindow {
             self.wheel = wheel.then(Default::default);
             w.refresh();
         }
-        let space = Some(app.settings.space(path, language));
+        let space = Some(app.settings.space(path, language).wrapping(doc.wraps));
         let turns = app.settings.editor_wheel(path, language);
         if self.space != space || self.turns != turns {
             self.space = space;
@@ -296,11 +292,6 @@ impl EditorWindow {
         if self.zoom != app.frame.zoom() {
             self.zoom = app.frame.zoom();
             w.refresh();
-        }
-        if self.wrap != app.wrap {
-            self.wrap = app.wrap;
-            link.input
-                .update(cx, |state, cx| state.set_soft_wrap(app.wrap, w, cx));
         }
         if self.language != doc.language() || self.indent != Some(doc.indent) {
             link.input.update(cx, |state, cx| {
@@ -412,6 +403,14 @@ impl EditorWindow {
             frame::FULL_SCREEN => w.toggle_fullscreen(),
             tab_focus::TOGGLE => {
                 let _ = (self.owner).update(cx, |app, cx| app.toggle_tab_focus(cx));
+            }
+            word_wrap::COMMAND => {
+                let _ = self.owner.update(cx, |app, cx| {
+                    let link = app.detached.get(self.id);
+                    if let Some(ix) = link.and_then(|link| link.slot(app)) {
+                        app.toggle_wrap(ix, cx);
+                    }
+                });
             }
             id if frame::handles(id) => {
                 let _ = self
