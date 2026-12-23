@@ -111,7 +111,9 @@ impl Workbench {
 
     /// Where a dialog for workspace files starts.
     pub(super) fn workspace_folder(&self) -> PathBuf {
-        let file = self.workspace.project.file.as_deref();
+        let project = &self.workspace.project;
+        let unnamed = projects::untitled::is_untitled(project);
+        let file = project.file.as_deref().filter(|_| !unnamed);
         file.and_then(Path::parent)
             .map_or_else(|| self.file_folder(), Path::to_owned)
     }

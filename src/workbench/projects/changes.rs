@@ -301,6 +301,7 @@ impl Workbench {
                     | Picker::CompareFile(_)
                     | Picker::Transfer(_)
                     | Picker::TerminalFolder(_)
+                    | Picker::RemoveFolder
                     | Picker::TerminalProfile(_)
                     | Picker::Terminal(_)
                     | Picker::Repositories(_)

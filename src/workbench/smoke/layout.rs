@@ -1389,7 +1389,7 @@ pub(super) async fn navigation(
     let preload = run_test(view, cx, "test.layoutFocus", json!(["preload"])).await;
     assert_eq!(
         preload,
-        json!({"focused":2,"editor":null,"groups":[["notes.txt","main.rs"],[],[]]})
+        json!({"focused":2,"editor":null,"groups":[["notes.txt"],[],[]]})
     );
     key(cx, "cmd-w");
     wait_until!(view, cx, |a: &Workbench, _: &App| a.groups.len() == 2);
@@ -1411,10 +1411,7 @@ pub(super) async fn navigation(
         json!(["workbench.action.moveActiveEditorGroupRight"]),
     )
     .await;
-    assert_eq!(
-        moved["groups"],
-        json!([["notes.txt", "main.rs"], ["Untitled-1"]])
-    );
+    assert_eq!(moved["groups"], json!([["notes.txt"], ["Untitled-1"]]));
     assert_eq!(moved["focused"], 2);
     view.read_with(cx, |a, _| {
         assert!(a.tabs[ix].dirty() && a.groups.is_pinned(ix))

@@ -685,6 +685,7 @@ impl Workbench {
         });
         match next {
             _ if *mode == "off" => (false, false),
+            _ if self.saved_as.is_none() && self.leaves_untitled(next, w, cx) => (false, false),
             Next::Reload { .. } => (true, true),
             _ if folder && *mode == "onExitAndWindowClose" => (true, true),
             Next::Close => (folder || listed, listed && ends(w, cx)),
@@ -710,7 +711,13 @@ impl Workbench {
 
     /// The editors are safe. Do not come back from here.
     pub(super) fn go(&mut self, next: Next, w: &mut Window, cx: &mut Context<Self>) {
+        let untitled = self
+            .leaves_untitled(&next, w, cx)
+            .then(|| self.workspace.project.clone());
         self.hand_over(cx);
+        if let Some(project) = untitled {
+            self.discard_untitled(&project, cx);
+        }
         let mut ask = profiles::Ask::Usual;
         let (project, files, disable_extensions) = match next {
             Next::Close => return w.remove_window(),
@@ -758,7 +765,7 @@ impl Workbench {
         self.open_with(project, vec![], place, w, cx);
     }
 
-    fn open_with(
+    pub(super) fn open_with(
         &mut self,
         project: Result<workspace::Project>,
         files: Vec<PathBuf>,
@@ -804,11 +811,11 @@ impl Workbench {
         }
     }
 
-    /// Another window without a folder, with only this file.
-    pub(super) fn open_in_empty_window(&mut self, file: PathBuf, cx: &mut Context<Self>) {
+    /// Another window without a folder, with only these files.
+    pub(super) fn open_in_empty_window(&mut self, files: Vec<PathBuf>, cx: &mut Context<Self>) {
         let launch = Launch {
             project: workspace::Project::empty(window_id()),
-            files: vec![file.into()],
+            files: files.into_iter().map(Into::into).collect(),
             extensions: vec![],
             disable_extensions: self.disable_extensions,
         };

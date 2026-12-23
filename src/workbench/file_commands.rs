@@ -247,7 +247,7 @@ impl Workbench {
             }
             FIND => self.find_in_folders(&paths, w, cx),
             media::carousel::OPEN => self.browse_images(paths, w, cx),
-            NEW_WINDOW => self.open_in_empty_window(first, cx),
+            NEW_WINDOW => self.open_in_empty_window(vec![first], cx),
             OPEN_WITH if first.is_file() => self.open_file_with(&first, cx),
             TO_SIDE | OPEN_FOCUS | OPEN_KEEP => {
                 for path in paths.iter().filter(|path| path.is_file()) {

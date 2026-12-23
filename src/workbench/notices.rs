@@ -7,7 +7,7 @@ use std::{cell::RefCell, collections::BTreeSet, time::Instant};
 
 pub(super) mod model;
 mod stored;
-mod text;
+pub(super) mod text;
 
 use model::{Act, Button, Control, Go, Level, List, Notice, Owner, Source};
 use stored::Quiet;
@@ -113,6 +113,8 @@ pub(super) enum NoticeAction {
     Mute(String, bool),
     Manage(String),
     Copy(u64),
+    /// Something that only one message offers.
+    More(u64, usize),
 }
 
 pub(super) struct Notices {
@@ -243,11 +245,34 @@ impl Workbench {
         self.drop_owned(Owner::Question(request), cx);
     }
 
-    fn drop_owned(&mut self, owner: Owner, cx: &mut Context<Self>) {
+    pub(super) fn drop_owned(&mut self, owner: Owner, cx: &mut Context<Self>) {
         if let Some(id) = self.notices.list.owned(owner) {
             self.notices.list.remove(id);
             cx.notify();
         }
+    }
+
+    /// Says something else about the same thing.
+    pub(super) fn replace_notice(
+        &mut self,
+        mut notice: Notice,
+        owner: Owner,
+        cx: &mut Context<Self>,
+    ) {
+        self.drop_owned(owner, cx);
+        notice.owner = owner;
+        self.post(notice, cx);
+    }
+
+    pub(super) fn is_hidden_for_good(&self, message: &str) -> bool {
+        self.notices.quiet.never.contains(message)
+    }
+
+    pub(super) fn hide_for_good(&mut self, message: &str, cx: &mut Context<Self>) {
+        let hide = |quiet: &mut Quiet| {
+            quiet.never.insert(message.to_owned());
+        };
+        self.change_quiet(hide, cx);
     }
 
     /// Whether only the list shows a message.
@@ -337,6 +362,7 @@ impl Workbench {
                 self.developer.forget_slow();
                 self.notices.closed = self.developer.card().map(|(text, _)| text);
             }
+            Owner::Save(editor) => self.forget_failed_save(editor),
             Owner::Progress(_) | Owner::Nobody => {}
         }
     }
@@ -382,18 +408,23 @@ impl Workbench {
         let Some(mut notice) = list.remove(id) else {
             return;
         };
-        match notice.buttons.swap_remove(button).act {
-            Act::Answer(handle) => {
-                if let Owner::Question(request) = notice.owner {
-                    self.reply(request, true, json!(handle));
-                }
+        let act = notice.buttons.swap_remove(button).act;
+        self.act(act, notice.owner, w, cx);
+    }
+
+    fn act(&mut self, act: Act, owner: Owner, w: &mut Window, cx: &mut Context<Self>) {
+        match (act, owner) {
+            (Act::Answer(handle), Owner::Question(request)) => {
+                self.reply(request, true, json!(handle));
             }
-            Act::Stop(progress) => self.cancel_progress(progress),
-            Act::Recommend(answer) => self.answer_recommendations(answer, w, cx),
-            Act::Tool(answer) => {
+            (Act::Stop(progress), _) => self.cancel_progress(progress),
+            (Act::Tool(answer), _) => {
                 self.notices.closed = None;
                 self.answer_tool_card(answer, w, cx);
             }
+            (Act::Recommend(answer), _) => self.answer_recommendations(answer, w, cx),
+            (Act::Save(fix), Owner::Save(editor)) => self.fix_save(editor, fix, w, cx),
+            (Act::Answer(_) | Act::Save(_), _) => {}
         }
         cx.notify();
     }
@@ -756,15 +787,28 @@ impl Workbench {
                     clipboard::put(ClipboardItem::new_string(text), cx);
                 }
             }
+            NoticeAction::More(id, ix) => {
+                let notice = self.notices.list.get(*id);
+                let found =
+                    notice.and_then(|own| Some((own.more.get(*ix)?.act.clone(), own.owner)));
+                if let Some((act, owner)) = found {
+                    self.act(act, owner, w, cx);
+                }
+            }
         }
         cx.notify();
     }
 
     /// What the gear of a message offers.
     pub(super) fn more_entries(&self, id: u64) -> Vec<(String, NoticeAction)> {
-        let notice = self.notices.list.get(id);
-        let Some(source) = notice.and_then(Notice::extension) else {
+        let Some(notice) = self.notices.list.get(id) else {
             return vec![];
+        };
+        let Some(source) = notice.extension() else {
+            let own = notice.more.iter().enumerate();
+            return own
+                .map(|(ix, own)| (own.label.clone(), NoticeAction::More(id, ix)))
+                .collect();
         };
         let (id, label) = (source.id.clone().unwrap(), &source.label);
         let quiet = self.notices.quiet.mutes(source);
@@ -1004,6 +1048,7 @@ impl Workbench {
     pub(super) fn sync_notices(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.sync_recommendations(cx);
         self.sync_tools(cx);
+        self.sync_failed_saves(cx);
         #[cfg(feature = "smoke")]
         self.sync_told();
         let notices = &mut self.notices;

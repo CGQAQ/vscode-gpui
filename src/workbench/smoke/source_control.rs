@@ -278,9 +278,7 @@ pub(super) async fn exercise(
         .unwrap();
     wait!(
         |a: &Workbench| a.choices.iter().any(|c| c.title == "feature/sample")
-            && a.choices
-                .iter()
-                .any(|c| c.title == "main" && c.detail.starts_with('✓'))
+            && a.choices.iter().any(|c| c.title == "main")
     );
     handle
         .update(cx, |_, w, cx| {

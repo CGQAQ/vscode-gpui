@@ -2,7 +2,7 @@
 use super::model::{Level, Source};
 use anyhow::{Result, ensure};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs::{self, File},
     path::Path,
 };
@@ -23,6 +23,8 @@ pub struct Quiet {
     pub do_not_disturb: bool,
     /// Extensions that have sent a message, by their IDs.
     pub sources: BTreeMap<String, Sender>,
+    /// Messages that the user does not want to see again.
+    pub never: BTreeSet<String>,
 }
 
 impl Quiet {

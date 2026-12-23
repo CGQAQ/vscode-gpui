@@ -1233,6 +1233,7 @@ impl Workbench {
         if self.debug_exit_question().is_some()
             || self.confirms(&Next::Close, w, cx)
             || self.asks_to_save_workspace(&Next::Close, w, cx)
+            || self.leaves_untitled(&Next::Close, w, cx)
         {
             self.leave(Next::Close, w, cx);
             return false;

@@ -16,6 +16,13 @@ Every command here is in the Command Palette. Shortcuts are for Windows unless n
 | Switch Window… | | ⌃W | |
 | Exit | | ⌘Q | Ctrl+Q |
 
+Four commands always use a new window. They are not in the Command Palette, but you can [give them shortcuts](settings.md#add-a-shortcut-in-json):
+
+- `workbench.action.files.openFileInNewWindow`
+- `workbench.action.files.openFolderInNewWindow`
+- `workbench.action.files.openFileFolderInNewWindow`, which takes both. On Windows and Linux only the [list in the window](opening.md#choose-files-without-the-dialog-of-the-system) can show both at once.
+- `workbench.action.openWorkspaceInNewWindow`
+
 **Close Folder** leaves an empty window. **Close Other Windows** closes all but this one. **Exit** closes them all, and Cancel in any question keeps the rest open.
 
 **Developer: Reload Window** starts the window and its extensions again without asking about unsaved text, which stays. **Developer: Reload with Extensions Disabled** helps to find out whether an extension causes a problem.
@@ -51,6 +58,14 @@ Each `code-gpui` command that opens a window starts a separate copy of the app. 
 Several folders in one window belong together only until the window shows something else or closes. Code GPUI then asks whether to save them as a workspace file. **Save** lets you choose a place for the file. Tabs and unsaved text go along, and the workspace is in **Open Recent…** from then on. **Don't Save** forgets the group. **Always Discard** does too, and turns off `window.confirmSaveUntitledWorkspace` so the question does not return.
 
 There is no question when the last window closes or you choose **Exit**, because the folders come back at the next start.
+
+**Workspaces: Remove Folder from Workspace…** lists the folders and takes one out. The folder stays on disk. **Workspaces: Open Workspace Configuration File** opens the workspace file as text.
+
+### Work on the same folders twice
+
+**File > Duplicate Workspace** opens the folders of this window in a second one. Use it to work on two things at the same time, each with its own tabs and layout. The copy is a workspace without a name. It starts with the settings of this workspace, and changes to its settings stay in the copy. In the Command Palette, the command is **Workspaces: Duplicate As Workspace in New Window**.
+
+The copy is not in **Open Recent…**. When you close it while another window is open, Code GPUI asks whether to save it, as for a group of folders. **Don't Save** removes the copy. Your folders are not touched.
 
 ### Use the `code-gpui` command in every terminal
 

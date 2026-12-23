@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.464.0
+
+When a file can't be saved, a message tells why and stays until you save, revert or close the file. You can go on editing. Before, a question stopped you.
+
+If another program changed the file, the message offers **Compare** and **Overwrite**.
+
+**Retry as Admin…** (**Retry as Sudo…** on macOS and Linux) saves a file that you may not change yourself. The system asks for permission, and only this one file is written.
+
+**File > Duplicate Workspace** opens the same folders in a second window with its own tabs and layout. When you close it, Code GPUI asks whether to save it.
+
+**Workspaces: Remove Folder from Workspace…** and **Workspaces: Open Workspace Configuration File** are new in the Command Palette.
+
+New commands for your own shortcuts open files, folders and workspaces in a new window.
+
 ## 0.463.0
 
 Shows a box below the line where an exception stopped the program, as in VS Code, with its name, message and stack trace. Files and pages in the trace are links. Escape or a button closes it, and another button copies its text.

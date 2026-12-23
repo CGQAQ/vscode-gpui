@@ -82,6 +82,7 @@ fn file(mac: bool) -> Menu {
         line(),
         item("Add Folder to Workspace…", "addFolder"),
         item("Save Workspace As…", "saveWorkspaceAs"),
+        item("Duplicate Workspace", projects::commands::DUPLICATE),
         line(),
         item("Save", "save"),
         item("Save As…", "saveAs"),

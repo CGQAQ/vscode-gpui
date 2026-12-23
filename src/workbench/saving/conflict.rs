@@ -1,99 +1,327 @@
-//! A save that another program got ahead of, or that failed: questions with
+//! A save that another program got ahead of, or that failed: messages with
 //! the ways out, and the comparison that settles a conflict.
 use super::*;
+use crate::elevated;
+use notices::model::{Act, Button, Level, Notice, Owner};
+use notices::text::Text;
+use std::io::ErrorKind;
 
 pub(in crate::workbench) const ACCEPT: &str = "workbench.files.action.acceptLocalChanges";
 pub(in crate::workbench) const DISCARD: &str = "workbench.files.action.revertLocalChanges";
 pub(in crate::workbench) const HELP: &str = "Use the actions in the editor tool bar to either undo your changes or overwrite the content of the file with your changes.";
+const SETTING: &str = "files.saveConflictResolution";
+/// The name under which "Don't Show Again" is remembered.
+const HELP_ID: &str = "learnMoreDirtyWriteError";
+const HELP_PAGE: &str = "https://go.microsoft.com/fwlink/?linkid=868264";
+/// Who has more rights, as people call it on this system.
+const BOSS: [&str; 2] = if cfg!(windows) {
+    ["Admin", "administrator"]
+} else {
+    ["Sudo", "superuser"]
+};
 
 pub(in crate::workbench) fn handles(id: &str) -> bool {
     matches!(id, ACCEPT | DISCARD)
 }
 
-/// Whether the disk, and not the editor, kept a file from being written.
-fn from_disk(error: &anyhow::Error) -> bool {
-    error.chain().any(|cause| cause.is::<std::io::Error>())
+/// What a button does about a save that failed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::workbench) enum Fix {
+    Compare,
+    /// Whatever the file has now is not wanted.
+    Overwrite,
+    /// The file is write-protected.
+    Unlock,
+    Elevate,
+    Retry {
+        raw: bool,
+    },
+    SaveAs,
+    Revert,
+    Configure,
+    LearnMore,
+    HideHelp,
+}
+
+/// Why a file could not be written.
+#[derive(Debug, PartialEq)]
+enum Cause {
+    Newer,
+    Locked,
+    /// The system does not even let the user unlock it.
+    Kept,
+    Denied,
+    Other(String),
+}
+
+impl Cause {
+    /// Nothing if the disk has nothing to do with it.
+    fn of(error: &anyhow::Error, unlocked: bool, exists: bool) -> Option<Self> {
+        if error.is::<document::Conflict>() {
+            return Some(Self::Newer);
+        }
+        if error.is::<document::Locked>() {
+            return Some(Self::Locked);
+        }
+        if error.is::<elevated::Declined>() {
+            return Some(Self::Denied);
+        }
+        let causes = || {
+            error
+                .chain()
+                .filter_map(|cause| cause.downcast_ref::<std::io::Error>())
+        };
+        let denied = causes().any(|cause| cause.kind() == ErrorKind::PermissionDenied);
+        match denied && exists {
+            true if unlocked => Some(Self::Kept),
+            true => Some(Self::Denied),
+            false => causes().next().map(|_| Self::Other(format!("{error:#}"))),
+        }
+    }
+
+    fn text(&self, name: &str) -> String {
+        let [who, long] = BOSS;
+        let why = match self {
+            Self::Newer => "The content of the file is newer. Please compare your version with the file contents or overwrite the content of the file with your changes.".into(),
+            Self::Locked => "File is read-only. Select 'Overwrite' to attempt to make it writeable.".into(),
+            Self::Kept => format!("File is read-only. Select 'Overwrite as {who}' to retry as {long}."),
+            Self::Denied => format!("Insufficient permissions. Select 'Retry as {who}' to retry as {long}."),
+            Self::Other(why) => why.clone(),
+        };
+        format!("Failed to save '{name}': {why}")
+    }
+
+    fn fixes(&self, raw: bool) -> Vec<(String, Fix)> {
+        let who = BOSS[0];
+        let first = match self {
+            Self::Newer => {
+                return vec![
+                    ("Compare".into(), Fix::Compare),
+                    ("Overwrite".into(), Fix::Overwrite),
+                ];
+            }
+            Self::Locked => ("Overwrite".into(), Fix::Unlock),
+            Self::Kept => (format!("Overwrite as {who}..."), Fix::Elevate),
+            Self::Denied => (format!("Retry as {who}..."), Fix::Elevate),
+            Self::Other(_) => ("Retry".into(), Fix::Retry { raw }),
+        };
+        vec![
+            first,
+            ("Save As...".into(), Fix::SaveAs),
+            ("Revert".into(), Fix::Revert),
+        ]
+    }
+}
+
+fn buttons(fixes: Vec<(String, Fix)>) -> Vec<Button> {
+    let button = |(label, fix)| Button {
+        label,
+        act: Act::Save(fix),
+    };
+    fixes.into_iter().map(button).collect()
+}
+
+fn key(editor: &Entity<EditorState>) -> u64 {
+    editor.entity_id().as_u64()
 }
 
 impl Workbench {
-    pub(super) fn ask_conflict(
-        &mut self,
-        ix: usize,
-        reason: Reason,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let doc = self.tabs[ix].doc().unwrap();
-        let (editor, version) = (doc.editor.clone(), doc.version);
-        let ask = w.prompt(
-            PromptLevel::Warning,
-            &format!(
-                "Failed to save '{}': The content of the file is newer.",
-                doc.title
-            ),
-            Some("Please compare your version with the file contents or overwrite the content of the file with your changes."),
-            &["Cancel", "Compare", "Overwrite", "Save As…", "Revert"],
-            cx,
-        );
-        cx.spawn_in(w, async move |this, cx| {
-            let answer = ask.await;
-            let _ = this.update_in(cx, |app, w, cx| {
-                let Some(ix) = app.editor_index(&editor) else {
-                    return;
-                };
-                let same = app.tabs[ix].doc().is_some_and(|doc| doc.version == version);
-                match answer {
-                    Ok(1) => {
-                        app.activate(ix, w, cx);
-                        app.compare_conflict(w, cx);
-                    }
-                    // The answer was about the text that was shown.
-                    Ok(2) if same => {
-                        let result = app.save_over(ix, None, document::Existing::Anything, w, cx);
-                        app.wrote(ix, reason, result, w, cx);
-                    }
-                    Ok(3) => app.prompt_save(ix, reason, w, cx),
-                    Ok(4) if same => app.revert_now(vec![ix], w, cx),
-                    _ => {}
-                }
-            });
-        })
-        .detach();
+    /// The tab with the text that a message is about.
+    fn failed_tab(&self, editor: u64) -> Option<usize> {
+        let has = |tab: &Tab| match tab {
+            Tab::Virtual(doc) => key(&doc.editor) == editor,
+            tab => tab.doc().is_some_and(|doc| key(&doc.editor) == editor),
+        };
+        let ix = self.tabs.iter().position(has)?;
+        Some(self.model_index(ix).unwrap_or(ix))
     }
 
-    /// The disk is full, the file belongs to someone else, and the like.
-    pub(super) fn ask_failed(
+    /// Tell that a file was not saved, and offer what can help.
+    pub(super) fn save_failed(
         &mut self,
         ix: usize,
-        reason: Reason,
-        error: anyhow::Error,
-        w: &mut Window,
+        error: &anyhow::Error,
+        unlocked: bool,
+        raw: bool,
         cx: &mut Context<Self>,
     ) {
         let doc = self.tabs.get(ix).and_then(Tab::doc);
-        let Some(doc) = doc.filter(|_| reason.asked() && from_disk(&error)) else {
-            return self.message("error", error.to_string(), cx);
+        let cause = doc.and_then(|doc| {
+            let exists = doc.path.as_deref().is_some_and(Path::is_file);
+            Cause::of(error, unlocked, exists)
+        });
+        let (Some(doc), Some(cause)) = (doc, cause) else {
+            return self.message("error", format!("{error:#}"), cx);
         };
-        let editor = doc.editor.clone();
-        let ask = w.prompt(
-            PromptLevel::Warning,
-            &format!("Failed to save '{}': {error:#}", doc.title),
-            None,
-            &["Cancel", "Retry", "Save As…", "Revert"],
-            cx,
-        );
+        let (editor, dirty) = (key(&doc.editor), doc.dirty());
+        if cause == Cause::Newer && self.active_conflict() == doc.path.as_deref() {
+            return self.explain_conflict(editor, Level::Error, cx);
+        }
+        let text = Text::plain(cause.text(&doc.title));
+        let mut notice = Notice::new(Level::Error, text).with_buttons(buttons(cause.fixes(raw)));
+        if cause == Cause::Newer {
+            notice.more = buttons(vec![("Configure".into(), Fix::Configure)]);
+        }
+        self.tell_failed(notice, editor, dirty, cx);
+    }
+
+    /// An extension could not store a file of its own.
+    pub(in crate::workbench) fn provider_save_failed(
+        &mut self,
+        ix: usize,
+        error: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(Tab::Virtual(doc)) = self.tabs.get(ix) else {
+            return;
+        };
+        let mut fixes = vec![("Retry".into(), Fix::Retry { raw: false })];
+        if doc.draft.is_none() {
+            fixes.push(("Revert".into(), Fix::Revert));
+        }
+        let text = Text::plain(format!("Failed to save '{}': {error}", doc.title));
+        let notice = Notice::new(Level::Error, text).with_buttons(buttons(fixes));
+        let (editor, dirty) = (key(&doc.editor), doc.dirty());
+        self.tell_failed(notice, editor, dirty, cx);
+    }
+
+    fn tell_failed(&mut self, notice: Notice, editor: u64, dirty: bool, cx: &mut Context<Self>) {
+        self.log_as(output::ERROR, notice.text.raw.clone());
+        self.saves.failed.insert(editor, dirty);
+        self.replace_notice(notice, Owner::Save(editor), cx);
+    }
+
+    /// How to use the comparison that is open.
+    fn explain_conflict(&mut self, editor: u64, level: Level, cx: &mut Context<Self>) {
+        self.drop_owned(Owner::Save(editor), cx);
+        if self.is_hidden_for_good(HELP_ID) {
+            return;
+        }
+        let mut notice = Notice::new(level, Text::plain(HELP))
+            .with_buttons(buttons(vec![("Learn More".into(), Fix::LearnMore)]));
+        notice.more = buttons(vec![("Don't Show Again".into(), Fix::HideHelp)]);
+        self.saves.failed.insert(editor, true);
+        self.replace_notice(notice, Owner::Save(editor), cx);
+    }
+
+    /// The user tried to save the comparison itself.
+    pub(in crate::workbench) fn explain_active_conflict(&mut self, cx: &mut Context<Self>) {
+        let path = self.active_conflict().map(Path::to_owned);
+        let ix = path.and_then(|path| self.index(&path));
+        let doc = ix.and_then(|ix| self.tabs[self.model_index(ix).unwrap_or(ix)].doc());
+        if let Some(editor) = doc.map(|doc| key(&doc.editor)) {
+            self.explain_conflict(editor, Level::Error, cx);
+        }
+    }
+
+    /// A message about a save makes no sense once the text is saved, reverted
+    /// or closed.
+    pub(in crate::workbench) fn sync_failed_saves(&mut self, cx: &mut Context<Self>) {
+        let over = |(&editor, &was_dirty): (&u64, &bool)| {
+            let dirty = self.failed_tab(editor).map(|ix| self.tabs[ix].dirty());
+            (dirty.is_none() || (was_dirty && dirty == Some(false))).then_some(editor)
+        };
+        let over: Vec<_> = self.saves.failed.iter().filter_map(over).collect();
+        for editor in over {
+            self.save_succeeded(editor, cx);
+        }
+    }
+
+    pub(in crate::workbench) fn save_succeeded(&mut self, editor: u64, cx: &mut Context<Self>) {
+        if self.saves.failed.remove(&editor).is_some() {
+            self.drop_owned(Owner::Save(editor), cx);
+        }
+    }
+
+    /// The user closed the message.
+    pub(in crate::workbench) fn forget_failed_save(&mut self, editor: u64) {
+        self.saves.failed.remove(&editor);
+    }
+
+    pub(in crate::workbench) fn fix_save(
+        &mut self,
+        editor: u64,
+        fix: Fix,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match fix {
+            Fix::Configure => return self.show_settings(Some(SETTING), w, cx),
+            Fix::LearnMore => return cx.open_url(HELP_PAGE),
+            Fix::HideHelp => {
+                self.drop_owned(Owner::Save(editor), cx);
+                return self.hide_for_good(HELP_ID, cx);
+            }
+            _ => {}
+        }
+        let Some(ix) = self.failed_tab(editor) else {
+            return;
+        };
+        match fix {
+            Fix::Compare => {
+                self.activate(ix, w, cx);
+                self.compare_conflict(w, cx);
+                self.explain_conflict(editor, Level::Info, cx);
+            }
+            Fix::Overwrite => {
+                let result = self.save_over(ix, None, document::Existing::Anything, w, cx);
+                self.wrote(ix, Reason::Manual, result, w, cx);
+            }
+            Fix::Unlock => {
+                let path = self.tabs[ix].doc().and_then(|doc| doc.path.clone());
+                let unlocked = path.as_deref().map_or(Ok(()), document::unlock);
+                if let Err(error) = unlocked {
+                    return self.save_failed(ix, &error, true, false, cx);
+                }
+                let result = self.save(ix, None, w, cx);
+                self.wrote(ix, Reason::Manual, result, w, cx);
+            }
+            Fix::Elevate => self.save_elevated(ix, w, cx),
+            Fix::Retry { raw } => {
+                let reason = if raw { Reason::Raw } else { Reason::Manual };
+                self.request_save(ix, reason, w, cx);
+            }
+            Fix::SaveAs => {
+                self.activate(ix, w, cx);
+                self.prompt_save(ix, Reason::Manual, w, cx);
+            }
+            Fix::Revert => match self.tabs.get(ix) {
+                Some(Tab::Virtual(doc)) => self.send(doc.revert_event()),
+                _ => self.revert_now(vec![ix], w, cx),
+            },
+            Fix::Configure | Fix::LearnMore | Fix::HideHelp => {}
+        }
+    }
+
+    /// Ask the system for the permission to write a file.
+    fn save_elevated(&mut self, ix: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(doc) = self.tabs[ix].doc() else {
+            return;
+        };
+        let Some(path) = doc.path.clone() else {
+            return;
+        };
+        let (editor, before) = (key(&doc.editor), doc.saved.clone());
+        let prepared = document::prepared(&doc.text, &doc.saved, doc.crlf, doc.format());
+        let (bytes, mut saved) = match prepared {
+            Ok(prepared) => prepared,
+            Err(error) => return self.save_failed(ix, &error, false, false, cx),
+        };
+        let written = cx.background_spawn(async move {
+            // Another program can have changed it since the first try.
+            document::unchanged(&path, &before)?;
+            elevated::write(&path, &bytes)?;
+            saved.stamp = document::Stamp::read(&path);
+            anyhow::Ok(saved)
+        });
         cx.spawn_in(w, async move |this, cx| {
-            let answer = ask.await;
+            let written = written.await;
             let _ = this.update_in(cx, |app, w, cx| {
-                let Some(ix) = app.editor_index(&editor) else {
+                let Some(ix) = app.failed_tab(editor) else {
                     return;
                 };
-                match answer {
-                    Ok(1) => app.request_save(ix, reason, w, cx),
-                    Ok(2) => app.prompt_save(ix, reason, w, cx),
-                    Ok(3) => app.revert_now(vec![ix], w, cx),
-                    _ => {}
-                }
+                let result = written.and_then(|saved| app.saved_elsewhere(ix, saved, w, cx));
+                app.wrote(ix, Reason::Manual, result, w, cx);
             });
         })
         .detach();
@@ -128,7 +356,7 @@ impl Workbench {
         if let Some(ix) = self.index(&path) {
             if id == ACCEPT {
                 if let Err(error) = self.save_over(ix, None, document::Existing::Anything, w, cx) {
-                    return self.message("error", format!("{error:#}"), cx);
+                    return self.save_failed(ix, &error, false, false, cx);
                 }
             } else {
                 self.revert_now(vec![ix], w, cx);
@@ -146,12 +374,50 @@ mod tests {
     use super::*;
     use anyhow::Context as _;
 
+    fn io(kind: ErrorKind) -> anyhow::Error {
+        let failed = Err::<(), _>(std::io::Error::from(kind));
+        failed.context("Cannot write").unwrap_err()
+    }
+
     #[test]
-    fn only_errors_of_the_disk_can_be_tried_again() {
-        let full = std::io::Error::from(std::io::ErrorKind::StorageFull);
-        assert!(from_disk(&anyhow::Error::from(full)));
-        let denied = Err::<(), _>(std::io::Error::from(std::io::ErrorKind::PermissionDenied));
-        assert!(from_disk(&denied.context("Cannot write").unwrap_err()));
-        assert!(!from_disk(&anyhow::anyhow!("Open in another tab")));
+    fn a_failed_save_has_a_cause() {
+        let denied = io(ErrorKind::PermissionDenied);
+        let cause = |error: &anyhow::Error| Cause::of(error, false, true);
+        assert_eq!(cause(&document::Conflict.into()), Some(Cause::Newer));
+        assert_eq!(cause(&document::Locked.into()), Some(Cause::Locked));
+        assert_eq!(cause(&elevated::Declined.into()), Some(Cause::Denied));
+        assert_eq!(cause(&denied), Some(Cause::Denied));
+        assert_eq!(Cause::of(&denied, true, true), Some(Cause::Kept));
+        // More rights do not help a file that is not there.
+        assert!(matches!(
+            Cause::of(&denied, false, false),
+            Some(Cause::Other(_))
+        ));
+        let full = cause(&io(ErrorKind::StorageFull)).unwrap();
+        assert!(matches!(&full, Cause::Other(why) if why.starts_with("Cannot write: ")));
+        // Another try would not change this.
+        assert_eq!(cause(&anyhow::anyhow!("Open in another tab")), None);
+    }
+
+    #[test]
+    fn every_cause_has_ways_out() {
+        let labels = |cause: Cause| {
+            let fixes = cause.fixes(false).into_iter();
+            fixes.map(|(label, _)| label).collect::<Vec<_>>()
+        };
+        let who = BOSS[0];
+        assert_eq!(labels(Cause::Newer), ["Compare", "Overwrite"]);
+        assert_eq!(labels(Cause::Locked), ["Overwrite", "Save As...", "Revert"]);
+        assert_eq!(labels(Cause::Kept)[0], format!("Overwrite as {who}..."));
+        assert_eq!(labels(Cause::Denied)[0], format!("Retry as {who}..."));
+        let other = Cause::Other("The disk is full".into());
+        assert_eq!(
+            other.text("a.txt"),
+            "Failed to save 'a.txt': The disk is full"
+        );
+        assert_eq!(
+            other.fixes(true)[0],
+            ("Retry".into(), Fix::Retry { raw: true })
+        );
     }
 }

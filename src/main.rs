@@ -1,5 +1,6 @@
 mod cli;
 mod document;
+mod elevated;
 mod host;
 mod installed;
 mod jsonc;
@@ -46,6 +47,9 @@ fn bind(keys: &str, id: &'static str, context: Option<&str>, cx: &mut gpui::App)
 fn main() -> Result<()> {
     workbench::developer::startup::begin();
     let mut args: Vec<_> = env::args_os().skip(1).collect();
+    if let Some(done) = elevated::worker(&args) {
+        return done;
+    }
     let worker = args.first().is_some_and(|arg| arg == cli::wait::WORKER);
     if worker {
         args.remove(0);

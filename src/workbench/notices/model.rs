@@ -1,6 +1,7 @@
 //! The messages of a window: what its list keeps, which of them show up on
 //! their own, and what the bell tells.
 use super::text::Text;
+use crate::workbench::saving::conflict::Fix;
 use std::{
     collections::VecDeque,
     time::{Duration, Instant},
@@ -64,6 +65,8 @@ pub enum Act {
     Recommend(&'static str),
     /// An answer for the developer tools.
     Tool(&'static str),
+    /// Helps with a save that failed.
+    Save(Fix),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -81,6 +84,8 @@ pub enum Owner {
     Progress(u64),
     Recommendations,
     Tools,
+    /// The save of an editor failed.
+    Save(u64),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -90,6 +95,8 @@ pub struct Notice {
     pub text: Text,
     pub source: Option<Source>,
     pub buttons: Vec<Button>,
+    /// What the gear has besides the choices for an extension.
+    pub more: Vec<Button>,
     /// Something is under way, and how much of it is done if that is known.
     pub progress: Option<Option<f64>>,
     /// Only the list shows it.
@@ -107,6 +114,7 @@ impl Notice {
             text,
             source: None,
             buttons: vec![],
+            more: vec![],
             progress: None,
             silent: false,
             sticky: false,
@@ -148,7 +156,7 @@ impl Notice {
     /// room on one line.
     pub fn controls(&self, cut: bool) -> Vec<Control> {
         let mut controls: Vec<_> = (0..self.buttons.len()).map(Control::Button).collect();
-        if self.extension().is_some() {
+        if self.extension().is_some() || !self.more.is_empty() {
             controls.push(Control::More);
         }
         if self.can_collapse() && (self.expanded || self.can_expand(cut)) {

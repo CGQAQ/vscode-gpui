@@ -219,6 +219,7 @@ pub(crate) fn run(cx: &mut App) {
     if std::env::var_os("CODE_GPUI_WINDOWS_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_PROFILES_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_WINDOW_ON_TOP_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_FILES_PROBE").is_some()
     {
         return windows::probe::run(project, cx);
     }

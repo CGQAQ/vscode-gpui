@@ -9,6 +9,7 @@ use futures_util::FutureExt as _;
 use gpui::AsyncApp;
 use std::fs;
 
+mod files;
 mod options;
 
 const EXIT: &str = "Are you sure you want to exit?";
@@ -154,6 +155,8 @@ pub(in crate::workbench) fn run(project: tempfile::TempDir, cx: &mut App) {
                 profiles::exercise(project.path(), cx).await;
             } else if std::env::var_os("CODE_GPUI_WINDOW_ON_TOP_PROBE").is_some() {
                 options::exercise(project.path(), cx).await;
+            } else if std::env::var_os("CODE_GPUI_FILES_PROBE").is_some() {
+                files::exercise(project.path(), cx).await;
             } else {
                 exercise(project.path(), cx).await;
             }

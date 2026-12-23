@@ -1161,6 +1161,42 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("addFolder", "File: Add Folder to Workspace…", ""),
     ("saveWorkspaceAs", "File: Save Workspace As…", ""),
     ("openWorkspace", "File: Open Workspace from File…", ""),
+    (projects::commands::EITHER, "File: Open…", ""),
+    (
+        projects::commands::EITHER_NEW,
+        "File: Open in New Window…",
+        "",
+    ),
+    (
+        projects::commands::FILE_NEW,
+        "File: Open File in New Window…",
+        "",
+    ),
+    (
+        projects::commands::FOLDER_NEW,
+        "File: Open Folder in New Window…",
+        "",
+    ),
+    (
+        projects::commands::WORKSPACE_NEW,
+        "File: Open Workspace in New Window…",
+        "",
+    ),
+    (
+        projects::commands::CONFIG,
+        "Workspaces: Open Workspace Configuration File",
+        "",
+    ),
+    (
+        projects::commands::REMOVE,
+        "Workspaces: Remove Folder from Workspace…",
+        "",
+    ),
+    (
+        projects::commands::DUPLICATE,
+        "Workspaces: Duplicate As Workspace in New Window",
+        "",
+    ),
     ("folder", "File: Open Folder…", "cmd-k cmd-o"),
     ("openWith", "View: Reopen Editor With…", ""),
     (
@@ -5820,7 +5856,9 @@ impl Workbench {
         this.watch_extension_updates(window, cx);
         Self::observe_zen(window, cx);
         this.start_session(window, cx);
-        if let Some(entry) = recent::Entry::project(&this.workspace.project) {
+        if let Some(entry) = recent::Entry::project(&this.workspace.project)
+            && !projects::untitled::is_untitled(&this.workspace.project)
+        {
             this.record_recent(entry, cx);
         }
         if this.trust.trusted
@@ -6101,6 +6139,7 @@ impl Workbench {
             }
             id if notebook::handles(id) => self.notebook_command(id, window, cx),
             "saveWorkspaceAs" => self.save_project_as(self.workspace.project.clone(), window, cx),
+            id if projects::commands::handles(id) => self.project_command(id, window, cx),
             "open" | "openEncoding" | "folder" | "addFolder" | "openWorkspace" | "load"
             | "vsix" | "install" => self.prompt(cmd.0, window, cx),
             installs::UPDATE_ALL => self.update_all_extensions(window, cx),

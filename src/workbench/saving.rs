@@ -27,6 +27,9 @@ pub(super) struct Saves {
     /// The save in progress writes replaced matches.
     pub(super) replaced: bool,
     auto_override: Option<bool>,
+    /// Editors with a message about a save, and whether their text was unsaved
+    /// at that time.
+    failed: BTreeMap<u64, bool>,
 }
 
 struct Pending {
@@ -719,16 +722,6 @@ impl Workbench {
             result = self.save_over(ix, None, document::Existing::Anything, w, cx);
         }
         self.saves.replaced = false;
-        if conflict && !replaces && reason.asked() {
-            return self.ask_conflict(ix, reason, w, cx);
-        }
-        if reason.asked()
-            && result
-                .as_ref()
-                .is_err_and(|err| err.is::<document::Locked>())
-        {
-            return self.ask_unlock(ix, reason, w, cx);
-        }
         self.wrote(ix, reason, result, w, cx);
     }
 
@@ -747,49 +740,13 @@ impl Workbench {
             self.signal_asked(signals::Signal::Save, reason.name() == "manual", cx);
         }
         match (result, reason) {
-            (Err(err), _) => self.ask_failed(ix, reason, err, w, cx),
+            (Err(error), _) => {
+                let raw = reason == Reason::Raw;
+                self.save_failed(ix, &error, false, raw, cx);
+            }
             (Ok(()), Reason::Close | Reason::SavedAs { close: true }) => self.remove(ix, w, cx),
             _ => {}
         }
-    }
-
-    fn ask_unlock(&mut self, ix: usize, reason: Reason, w: &mut Window, cx: &mut Context<Self>) {
-        let doc = self.tabs[ix].doc().unwrap();
-        let (editor, version) = (doc.editor.clone(), doc.version);
-        let ask = w.prompt(
-            PromptLevel::Warning,
-            &format!(
-                "{} is a read-only file. Make it writeable and save?",
-                doc.title
-            ),
-            None,
-            &["Cancel", "Save As…", "Overwrite"],
-            cx,
-        );
-        cx.spawn_in(w, async move |this, cx| {
-            let answer = ask.await;
-            let _ = this.update_in(cx, |app, w, cx| {
-                let Some(ix) = app.editor_index(&editor) else {
-                    return;
-                };
-                let Some(doc) = app.tabs[ix].doc() else {
-                    return;
-                };
-                match answer {
-                    Ok(1) => app.prompt_save(ix, reason, w, cx),
-                    Ok(2) if doc.version == version => {
-                        let result = doc
-                            .path
-                            .as_deref()
-                            .map_or(Ok(()), document::unlock)
-                            .and_then(|()| app.save(ix, None, w, cx));
-                        app.wrote(ix, reason, result, w, cx);
-                    }
-                    _ => {}
-                }
-            });
-        })
-        .detach();
     }
 
     /// Replace in Files changes documents and saves them. The receivers close

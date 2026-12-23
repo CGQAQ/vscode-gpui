@@ -532,6 +532,29 @@ pub fn replace(mut file: tempfile::NamedTempFile, path: &Path) -> std::io::Resul
     }
 }
 
+/// What another program has to write, and what the editor knows about the file
+/// after that.
+pub fn prepared(
+    text: &str,
+    saved: &FileContents,
+    crlf: bool,
+    format: TextEncoding,
+) -> Result<(Vec<u8>, FileContents)> {
+    let raw = serialized(text, saved, crlf, format);
+    let bytes = checked_bytes(&raw, format)?.into_owned();
+    let mut contents = FileContents::from_disk(raw, format.encoding, None);
+    contents.crlf = crlf;
+    Ok((bytes, contents))
+}
+
+/// Fails when another program has changed the file.
+pub fn unchanged(path: &Path, saved: &FileContents) -> Result<()> {
+    if fs::read(path)?.as_slice() != saved.encoding.encode(&saved.original)?.as_ref() {
+        return Err(Conflict.into());
+    }
+    Ok(())
+}
+
 pub fn save_with_format(
     path: &Path,
     text: &str,
@@ -554,10 +577,8 @@ pub fn save_with_format(
             return Err(Locked.into());
         }
         file.as_file().set_permissions(perms)?;
-        if existing == Existing::Unchanged
-            && fs::read(path)?.as_slice() != saved.encoding.encode(&saved.original)?.as_ref()
-        {
-            return Err(Conflict.into());
+        if existing == Existing::Unchanged {
+            unchanged(path, saved)?;
         }
         replace(file, path)?;
     } else {

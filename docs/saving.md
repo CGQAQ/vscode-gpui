@@ -62,20 +62,30 @@ Read-only files and files that another program changed are never saved automatic
 
 ## Resolve a conflict
 
-If another program changed the file since you opened it, saving asks what to do.
+If another program changed the file since you opened it, saving changes nothing. A [message](window.md#read-messages) appears instead and stays until you save, revert or close the file. You can go on editing.
 
 | Button | What it does |
 | --- | --- |
 | **Compare** | Opens the version in the file next to yours. **Overwrite File** and **Discard My Changes** above the comparison settle the conflict and go back to the file. |
 | **Overwrite** | Replaces the file. The replaced version goes into [local history](../README.md#restore-local-file-history) when history covers that file. |
-| **Save As…** | Keeps both versions. |
-| **Revert** | Discards your changes and shows the file as it is on disk. |
 
-If a file can't be written, for example because the disk is full, you can try again, save it somewhere else or revert it.
+To keep both versions, use **Save As…**. To give up your changes, use **Revert File**.
 
-Set `files.saveConflictResolution` to `overwriteFileOnDisk` to replace the file without asking. This also applies to Auto Save.
+Set `files.saveConflictResolution` to `overwriteFileOnDisk` to replace the file without asking. This also applies to Auto Save. **Configure** in the menu of the gear leads to this setting.
 
-Saving a file that was deleted on disk creates it again, along with missing folders. Saving a write-protected file offers to make it writeable first.
+Saving a file that was deleted on disk creates it again, along with missing folders.
+
+## When a file can't be written
+
+The message tells why, and its first button depends on that. **Save As…** and **Revert** are always there.
+
+| Reason | Button |
+| --- | --- |
+| The file is write-protected. | **Overwrite** makes it writeable and saves. |
+| You may not change it, or may not make files in its folder. | **Retry as Admin…** saves with the rights of an administrator. On macOS and Linux it is **Retry as Sudo…**. The system asks you for permission. |
+| Something else, for example a full disk. | **Retry** |
+
+With the rights of an administrator, only this one file is written. The editor itself does not get them. On Linux this needs `pkexec`.
 
 ## Read-only files
 

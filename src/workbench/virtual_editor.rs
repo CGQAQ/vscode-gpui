@@ -83,6 +83,10 @@ impl ProviderTab {
             "dirty":self.dirty(),"crlf":self.crlf,"text":self.text,"spans":spans,"reload":reload})
     }
 
+    pub(super) fn revert_event(&self) -> Value {
+        json!({"type":"virtualRevert","uri":self.uri,"model":self.model,"version":self.version})
+    }
+
     pub(super) fn selection_event(&self, source: &str) -> Value {
         json!({"type":"virtualSelection","uri":self.uri,"model":self.model,"version":self.version,
             "selectionSource":source,
@@ -615,7 +619,7 @@ impl Workbench {
         }
         self.title(w);
         if let Some(error) = error {
-            self.message("error", error, cx);
+            self.provider_save_failed(ix, &error, cx);
         } else if clean && job.reason == saving::Reason::Close {
             self.remove(ix, w, cx);
         } else if !clean {
@@ -644,8 +648,7 @@ impl Workbench {
         });
         let editor = doc.editor.clone();
         let version = doc.version;
-        let event =
-            json!({"type":"virtualRevert","uri":doc.uri,"model":doc.model,"version":version});
+        let event = doc.revert_event();
         cx.spawn_in(w, async move |this, cx| {
             if let Some(prompt) = ask && !matches!(prompt.await, Ok(1)) {
                 return;

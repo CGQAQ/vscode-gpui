@@ -1,5 +1,7 @@
 //! Project files and window-level folder changes.
 mod changes;
+pub(super) mod commands;
+pub(super) mod untitled;
 use super::*;
 use crate::workbench::file_dialogs::{Ask, Kind};
 use anyhow::{Context as _, Result, ensure};
@@ -56,7 +58,11 @@ pub(super) fn save_copy(project: &Project, mut path: PathBuf) -> Result<Project>
 impl Workbench {
     /// The question for the place of a workspace file.
     pub(super) fn workspace_ask(&self, project: &Project) -> Ask {
-        let folder = project.file.as_deref().and_then(Path::parent);
+        let named = project
+            .file
+            .as_deref()
+            .filter(|_| !untitled::is_untitled(project));
+        let folder = named.and_then(Path::parent);
         let folder = folder.map_or_else(|| self.workspace_folder(), Path::to_owned);
         Ask {
             label: Some("Save".into()),

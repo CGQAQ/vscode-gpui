@@ -2,6 +2,13 @@ use super::*;
 use crate::workbench::file_dialogs::{Ask, Kind};
 use anyhow::{Context as _, Result, ensure};
 
+/// What a save does with the file.
+enum Disk {
+    Write(document::Existing),
+    /// It has the text already.
+    Written(document::FileContents),
+}
+
 impl Workbench {
     pub(super) fn active_path(&self) -> Option<&Path> {
         self.tabs.get(self.active)?.doc()?.path.as_deref()
@@ -915,6 +922,28 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
+        self.save_with(ix, destination, Disk::Write(existing), window, cx)
+    }
+
+    /// Another program has written the text of this editor to its file.
+    pub(super) fn saved_elsewhere(
+        &mut self,
+        ix: usize,
+        saved: document::FileContents,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        self.save_with(ix, None, Disk::Written(saved), window, cx)
+    }
+
+    fn save_with(
+        &mut self,
+        ix: usize,
+        destination: Option<PathBuf>,
+        disk: Disk,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
         if matches!(self.tabs.get(ix), Some(Tab::Search(_))) {
             return self.save_search_file(ix, destination, window, cx);
         }
@@ -958,25 +987,32 @@ impl Workbench {
         // Atomic replacement breaks hard links. Check the original before
         // saving and exclude both versions when it had other links.
         let record = renamed || local_history::single_file(&path);
-        // Saving restores a file that another program deleted.
-        let missing = !renamed && !path.try_exists().unwrap_or(true);
-        if missing && let Some(folder) = path.parent() {
-            std::fs::create_dir_all(folder)?;
-        }
-        let existing = if missing {
-            document::Existing::Nothing
-        } else {
-            existing
-        };
         // Local History keeps the version that this save replaces.
-        let replaced = (renamed || existing == document::Existing::Anything)
-            .then(|| document::read_as(&path, None, doc.saved.format().fallback()).ok())
-            .flatten();
-        let (text, crlf, format) = (&doc.text, doc.crlf, doc.format());
-        let saved = if renamed {
-            document::save_as(&path, text, &doc.saved, crlf, format)?
-        } else {
-            document::save_with_format(&path, text, &doc.saved, existing, crlf, format)?
+        let mut replaced = None;
+        let saved = match disk {
+            Disk::Written(saved) => saved,
+            Disk::Write(existing) => {
+                // Saving restores a file that another program deleted.
+                let missing = !renamed && !path.try_exists().unwrap_or(true);
+                if missing && let Some(folder) = path.parent() {
+                    std::fs::create_dir_all(folder)?;
+                }
+                let existing = if missing {
+                    document::Existing::Nothing
+                } else {
+                    existing
+                };
+                if renamed || existing == document::Existing::Anything {
+                    let fallback = doc.saved.format().fallback();
+                    replaced = document::read_as(&path, None, fallback).ok();
+                }
+                let (text, crlf, format) = (&doc.text, doc.crlf, doc.format());
+                if renamed {
+                    document::save_as(&path, text, &doc.saved, crlf, format)?
+                } else {
+                    document::save_with_format(&path, text, &doc.saved, existing, crlf, format)?
+                }
+            }
         };
         let history = if record {
             let previous = replaced.as_ref().or((!renamed).then_some(&doc.saved));
@@ -1025,6 +1061,8 @@ impl Workbench {
         doc.saved = saved;
         doc.output_encoding = None;
         doc.disk_warning = false;
+        let editor = doc.editor.entity_id().as_u64();
+        self.save_succeeded(editor, cx);
         if renamed {
             self.workspace.refresh();
             if self.active == ix {
@@ -1061,7 +1099,7 @@ impl Workbench {
             return self.merge_command(source_control::merge::ACCEPT, window, cx);
         }
         if !save_as && self.active_conflict().is_some() {
-            return self.message("info", saving::conflict::HELP, cx);
+            return self.explain_active_conflict(cx);
         }
         if let Some(Tab::Search(page)) = self.tabs.get(self.active) {
             if save_as || page.path().is_none() {

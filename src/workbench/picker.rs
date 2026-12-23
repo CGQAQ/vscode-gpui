@@ -39,6 +39,8 @@ pub(super) enum Picker {
     Zoom(media::Menu),
     ReportTarget(developer::report::Menu),
     TerminalFolder(terminals::Destination),
+    /// Which folder leaves the workspace.
+    RemoveFolder,
     TerminalProfile(Box<terminals::profiles::Menu>),
     Terminal(Box<terminals::commands::Menu>),
     ViewLocation(Box<view_locations::Menu>),
@@ -147,6 +149,7 @@ impl Picker {
             Self::Terminal(menu) => menu.prompt(),
             Self::ViewLocation(menu) => menu.prompt(),
             Self::TerminalFolder(_) => "Select the working directory for the new terminal",
+            Self::RemoveFolder => "Select workspace folder",
             Self::Themes => "Select Color Theme",
             Self::TaskRuns(menu) => menu.prompt(),
             Self::TaskConfig(menu) => menu.prompt(),
@@ -601,6 +604,11 @@ impl Workbench {
                     add(i, &project.folders[i].name, &start.to_string_lossy());
                 }
             }
+            Picker::RemoveFolder => {
+                for (i, folder) in self.workspace.project.folders.iter().enumerate() {
+                    add(i, &folder.name, &folder.path.to_string_lossy());
+                }
+            }
             Picker::Modes(menu) => menu.choices(add),
             Picker::IconThemes { items, .. } => {
                 for (i, item) in items.iter().enumerate() {
@@ -1019,6 +1027,13 @@ impl Workbench {
             Picker::TerminalFolder(destination) => {
                 if let Some(index) = item {
                     self.shell_in_folder(index, destination, window, cx);
+                }
+            }
+            Picker::RemoveFolder => {
+                let folders = &self.workspace.project.folders;
+                let folder = item.and_then(|index| folders.get(index));
+                if let Some(path) = folder.map(|folder| folder.path.clone()) {
+                    self.change_folders(Some(&path), vec![], window, cx);
                 }
             }
             Picker::Encoding(menu) => menu.submit(item, self, window, cx),

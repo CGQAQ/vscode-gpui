@@ -1,6 +1,8 @@
-//! A window with several folders and no workspace file. Nothing leads back to
-//! this group of folders, so ask whether to save it before the window leaves.
+//! A window with several folders and no workspace file, or with one that has no
+//! name yet. Nothing leads back to this group of folders, so ask whether to
+//! save it before the window leaves.
 use super::*;
+use projects::untitled::{discard, is_untitled};
 
 const KEY: &str = "window.confirmSaveUntitledWorkspace";
 pub(super) const QUESTION: &str = "Do you want to save your workspace configuration as a file?";
@@ -22,17 +24,33 @@ impl Workbench {
         cx: &App,
     ) -> bool {
         let project = &self.workspace.project;
-        if project.file.is_some()
-            || project.folders.len() < 2
-            || self.settings.get(KEY, "") == false
-        {
-            return false;
-        }
+        let several = project.file.is_none() && project.folders.len() > 1;
+        (several || is_untitled(project))
+            && self.settings.get(KEY, "") != false
+            && self.leaves_project(next, w, cx)
+    }
+
+    fn leaves_project(&self, next: &Next, w: &Window, cx: &App) -> bool {
         match next {
             // The last window opens again at the next start.
             Next::Close => cx.try_global::<Windows>().is_some() && !ends(w, cx),
-            Next::Open { .. } => true,
+            Next::Open { project, .. } => {
+                let file = &self.workspace.project.file;
+                file.is_none() || *file != project.file
+            }
             Next::Reload { .. } => false,
+        }
+    }
+
+    /// Whether the file of this workspace goes away with the window.
+    pub(in crate::workbench) fn leaves_untitled(&self, next: &Next, w: &Window, cx: &App) -> bool {
+        is_untitled(&self.workspace.project) && self.leaves_project(next, w, cx)
+    }
+
+    pub(super) fn discard_untitled(&mut self, project: &workspace::Project, cx: &App) {
+        let gone = recent::profile(cx).and_then(|home| discard(&home, project));
+        if let Err(error) = gone {
+            self.log(format!("Could not remove the workspace file. {error:#}"));
         }
     }
 

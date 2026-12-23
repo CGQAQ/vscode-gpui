@@ -53,18 +53,7 @@ pub(super) fn prepare(root: &Path, launch: &mut Launch) {
 
 /// The answers to the questions, in the order in which they are asked.
 pub(super) fn answer(n: usize, text: &str) -> usize {
-    let conflict = "Failed to save 'a.txt': The content of the file is newer.";
-    let (question, answer) = [
-        (conflict, 1),
-        (conflict, 0),
-        (conflict, 2),
-        (conflict, 1),
-        (
-            "locked.txt is a read-only file. Make it writeable and save?",
-            2,
-        ),
-        ("Revert 2 files to the versions on disk?", 1),
-    ][n];
+    let (question, answer) = [("Revert 2 files to the versions on disk?", 1)][n];
     assert_eq!(text, question);
     answer
 }
@@ -124,6 +113,23 @@ pub(super) async fn run(
                 == $count);
         };
     }
+    // Wait for the message about a save and press one of its buttons.
+    macro_rules! press {
+        ($text:expr, $label:expr) => {{
+            wait_until!(view, cx, |app: &Workbench, _: &App| {
+                let notice = app.notices.list.items().first();
+                notice.is_some_and(|notice| notice.text.raw.starts_with($text))
+            });
+            view.downgrade()
+                .update_in(cx, |app, w, cx| {
+                    let notice = &app.notices.list.items()[0];
+                    let button = notice.buttons.iter().position(|b| b.label == $label);
+                    app.press_notice(notice.id, button.unwrap(), w, cx);
+                })
+                .unwrap();
+        }};
+    }
+    let newer = "Failed to save 'a.txt': The content of the file is newer.";
 
     // Only the changed line is formatted. The caret does not move with the
     // whitespace that disappears after it.
@@ -154,18 +160,18 @@ pub(super) async fn run(
     key(cx, "cmd-s");
     saved!(&a, "a = 9\nb = 5\n");
 
-    // Another program changes the file. Compare, cancel, then overwrite.
+    // Another program changes the file. Compare, wait, then overwrite.
     edit(cx, &editor, "mine\n");
     fs::write(&a, "early\n").unwrap();
     key(cx, "cmd-s");
-    prompts!(1);
+    press!(newer, "Compare");
     wait_until!(view, cx, |app: &Workbench, _: &App| matches!(
         app.tabs.get(app.active), Some(Tab::Diff(diff, _)) if diff.title.ends_with("Resolve save conflict")
     ));
     draw(cx, "saving-conflict");
     key(cx, "cmd-s");
     view.read_with(cx, |app, _| {
-        let text = &app.toast.as_ref().unwrap().1;
+        let text = &app.notices.list.items()[0].text.raw;
         assert_eq!(text, saving::conflict::HELP);
     });
     // The version in the file wins, and the comparison closes.
@@ -177,16 +183,19 @@ pub(super) async fn run(
     edit(cx, &editor, "mine\n");
     fs::write(&a, "theirs\n").unwrap();
     key(cx, "cmd-s");
-    prompts!(2);
+    wait_until!(view, cx, |app: &Workbench, _: &App| {
+        let notice = app.notices.list.items().first();
+        notice.is_some_and(|notice| notice.text.raw.starts_with(newer))
+    });
     assert_eq!(fs::read_to_string(&a).unwrap(), "theirs\n");
     key(cx, "cmd-s");
-    prompts!(3);
+    press!(newer, "Overwrite");
     saved!(&a, "mine\n");
     // This time the version of the editor wins.
     edit(cx, &editor, "mine too\n");
     fs::write(&a, "newer\n").unwrap();
     key(cx, "cmd-s");
-    prompts!(4);
+    press!(newer, "Compare");
     wait_until!(view, cx, |app: &Workbench, _: &App| app
         .active_conflict()
         .is_some());
@@ -311,7 +320,10 @@ pub(super) async fn run(
     let editor = open(cx, &locked);
     edit(cx, &editor, "changed\n");
     key(cx, "cmd-s");
-    prompts!(5);
+    press!(
+        "Failed to save 'locked.txt': File is read-only.",
+        "Overwrite"
+    );
     saved!(&locked, "changed\n");
     assert!(!fs::metadata(&locked).unwrap().permissions().readonly());
     set_readonly(&locked, true);
@@ -407,7 +419,7 @@ pub(super) async fn run(
     edit(cx, &editors[1], "lost\n");
     choose(cx, [&b, &locked]);
     command(cx, "revert");
-    prompts!(6);
+    prompts!(1);
     saved!(&b, "y\n");
     saved!(&locked, "changed\n");
 
