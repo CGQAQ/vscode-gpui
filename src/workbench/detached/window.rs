@@ -45,8 +45,7 @@ impl EditorWindow {
     ) -> Self {
         let weak = cx.weak_entity();
         w.on_window_should_close(cx, move |_, cx| {
-            weak.update(cx, |view, cx| view.close(false, cx))
-                .unwrap_or(true)
+            weak.update(cx, |view, cx| view.close(cx)).unwrap_or(true)
         });
         cx.observe_window_bounds(w, |view, w, cx| {
             let placement = Placement::capture(w, cx);
@@ -233,17 +232,11 @@ impl EditorWindow {
         app.detached.live.as_mut().unwrap().shared = doc.text.clone();
     }
 
-    fn close(&self, quit: bool, cx: &mut Context<Self>) -> bool {
+    fn close(&self, cx: &mut Context<Self>) -> bool {
         self.owner
             .update_in(cx, |app, w, cx| {
                 if app.detached.get(self.id).is_none() {
                     return true;
-                }
-                if quit {
-                    // The owner may still be awaiting a Keep/Discard decision.
-                    // Its release callback closes this window after success.
-                    app.request_close(w, cx);
-                    return false;
                 }
                 app.reattach(true, false, w, cx)
             })
@@ -268,8 +261,13 @@ impl EditorWindow {
                     .update_in(cx, |app, main, cx| app.frame_command(id, main, cx));
                 cx.notify();
             }
-            "close" | "quit" | RETURN => {
-                if self.close(cmd.0 == "quit", cx) {
+            id if windows::handles(id) && id != windows::CLOSE => {
+                let _ = self
+                    .owner
+                    .update_in(cx, |app, main, cx| app.windows_command(id, main, cx));
+            }
+            "close" | windows::CLOSE | RETURN => {
+                if self.close(cx) {
                     w.remove_window();
                 }
             }

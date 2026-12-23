@@ -2,7 +2,7 @@ import { isAbsolute, resolve } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { Script } from 'node:vm';
 import { URI } from 'vs/base/common/uri.js';
-import { namedFolder } from '../workspace.mjs';
+import { firstFolder, namedFolder } from '../workspace.mjs';
 import { taskFolder } from './configuration.mjs';
 import { problemSearch } from './problem-search.mjs';
 
@@ -177,7 +177,7 @@ export function createProblemMatchers({ workspace, extensions, diagnostics, isOp
   const reportStatus = extensions.some(e => e.enabledApiProposals?.includes('taskProblemMatcherStatus'));
   return (task, cwd) => {
     const folder = taskFolder(task, workspace);
-    const root = (folder ?? workspace.folders[0]).uri.fsPath;
+    const root = (folder?.uri ?? firstFolder(workspace)).fsPath;
     const key = JSON.stringify([folder?.index ?? task.source.scope, task.source.extensionId ?? task.source.label, task.name]);
     const rules = [], monitors = [];
     const configured = task.configuredMatchers ?? task.problemMatchers ?? [];

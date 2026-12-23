@@ -156,6 +156,10 @@ impl Workbench {
         if !self.side_visible(Sidebar::Explorer) {
             self.show_side(Sidebar::Explorer, w, cx);
         }
+        // The root is only a starting point for dialogs then.
+        if self.workspace.project.is_empty() {
+            return self.message("info", "Open a folder first.", cx);
+        }
         let root = &self.workspace.root;
         let selected = self
             .explorer

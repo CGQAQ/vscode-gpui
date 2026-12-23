@@ -1,5 +1,21 @@
 # Milestones
 
+## 0.346.0
+
+Work without a folder. `code-gpui` without arguments now opens the windows you had last time, or an empty one, where it used to open the current directory. Use `code-gpui .` for that. Files, terminals and extensions work in an empty window, and Search covers its open files. The [window guide](docs/window.md#open-and-close-windows) lists the commands and settings.
+
+Every window returns at the next start with its size, position, tabs and unsaved text, even after a crash. Choose with `window.restoreWindows` which ones do.
+
+**Open Folder** now replaces the folder in the current window, as in VS Code, instead of always opening another window. Set `window.openFoldersInNewWindow` to `on` to keep the old behavior.
+
+Add **New Window**, **Close Folder**, **Close Other Windows**, **Switch Window** and **Exit**. **Reload Window** starts a window and its extensions again and keeps unsaved text. It can also leave the extensions out.
+
+Closing the last window keeps unsaved text without asking. Turn that off with `files.hotExit`, or have every close confirmed with `window.confirmBeforeClose`.
+
+Extensions can open folders and windows, and can add the first folder to an empty window.
+
+Ctrl+Q no longer closes the window on Windows. Use Alt+F4 or Ctrl+Shift+W.
+
 ## 0.345.0
 
 Go back to where you were. **Go Back** now returns to earlier positions in the same file, not just to other files. The mouse's side buttons and new arrows in the title bar work too. Other commands visit only the places where you typed or the places you jumped to. The [window guide](docs/window.md) lists the shortcuts.

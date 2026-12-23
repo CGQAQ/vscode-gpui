@@ -135,6 +135,9 @@ impl Workbench {
         let Some(id) = self.terminals.layout.selected else {
             return self.new_shell(window, cx);
         };
+        if self.workspace.project.is_empty() {
+            return self.create_shell(0, Destination::Panel(Some(id)), window, cx);
+        }
         let path = &self.terminals.panes[&id].folder;
         if let Some(index) = self
             .workspace
@@ -555,7 +558,11 @@ impl Workbench {
                         panel_only: config.task,
                         name: config.name,
                         terminal,
-                        folder: self.workspace.project.folders[folder].path.clone(),
+                        folder: self
+                            .workspace
+                            .project
+                            .shell_folder(folder)
+                            .map_or(config.cwd, |folder| folder.path),
                         fixes: None,
                     },
                 );

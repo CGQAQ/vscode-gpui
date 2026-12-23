@@ -117,9 +117,9 @@ export function launchPicker({ workspace, contributions, types, adapterFor, requ
     const scoped = uri && workspace.folders.find(f => f.uri.toString() === uri.toString());
     if (uri && !scoped) throw new Error('Debug request is outside the workspace');
     const active = scoped ?? (file && containingFolder(workspace.folders, file)) ?? workspace.folders[0];
-    const roots = scoped ? [scoped] : [active, ...workspace.folders.filter(f => f !== active)];
+    const roots = scoped ? [scoped] : active ? [active, ...workspace.folders.filter(f => f !== active)] : [];
     function scopeLabel(folder) {
-      if (!folder) return 'Workspace';
+      if (!folder) return workspace.configuration ? 'Workspace' : '';
       if (workspace.folders.length === 1 && !workspace.configuration) return '';
       if (workspace.folders.some(other => other !== folder && other.name === folder.name)) {
         return folder.name + ' (' + folder.uri.fsPath + ')';
@@ -148,10 +148,10 @@ export function launchPicker({ workspace, contributions, types, adapterFor, requ
     if (!options.length && !requested) {
       await activate('onDebug');
       await activate('onDebugInitialConfigurations');
-      for (const folder of roots) {
+      for (const folder of roots.length ? roots : [undefined]) {
         for (const [handle, provider] of providers) {
           if (!provider.initial) continue;
-          const provided = await api.$provideDebugConfigurations(handle, folder.uri, token);
+          const provided = await api.$provideDebugConfigurations(handle, folder?.uri, token);
           add({ configurations: provided ?? [] }, folder);
         }
         for (const { initialConfigurations } of contributions) {

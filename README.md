@@ -32,7 +32,7 @@ code-gpui --goto src/main.rs:42:5 "src/other file.rs:9"
 code-gpui --diff before.txt after.txt
 ```
 
-Without an explicit folder, a new window opens in the first file’s parent directory. Comparisons use restored edits when available and otherwise decode the files on disk. Each side is limited to 16 MiB of text and 100,000 lines. Use `--` before paths that start with a dash. Run `code-gpui --help` for all supported flags.
+Without a folder, a file opens in its parent directory. Without any arguments, the [windows of the last session](docs/window.md#open-and-close-windows) return. Use `code-gpui .` for the current directory. Comparisons use restored edits when available and otherwise decode the files on disk. Each side is limited to 16 MiB of text and 100,000 lines. Use `--` before paths that start with a dash. Run `code-gpui --help` for all supported flags.
 
 ### Choose a window from the shell
 
@@ -133,7 +133,7 @@ Select an ID to look it up on Open VSX. Opening the list sends no IDs and instal
 
 Use **File → Open Workspace from File…** to open a local `.code-workspace` file. To group folders without a file, select several in **Open Folder…** or pass them together on the command line. For example, run `code-gpui ./api ./web`.
 
-Use **File → Add Folder to Workspace…** or right-click a workspace root in Explorer to move it up, move it down or remove it. Review the proposed paths before applying. Open editors and running terminals stay in this window. Removing a root leaves its files intact. Keep at least one folder. If you opened a `.code-workspace` file, the change updates its folder list in place. Use **Save Workspace As…** to make a separate copy.
+Use **File → Add Folder to Workspace…** or right-click a workspace root in Explorer to move it up, move it down or remove it. Review the proposed paths before applying. Open editors and running terminals stay in this window. Removing a root leaves its files intact. A saved workspace can end up without folders. Otherwise, keep at least one. If you opened a `.code-workspace` file, the change updates its folder list in place. Use **Save Workspace As…** to make a separate copy.
 
 In a trusted window, approval covers the new folder set for this session. In Restricted Mode, folder changes keep the window restricted. Loaded extensions continue running with their existing workspace storage until reload. The new workspace profile controls installed packages and enablement on the next host launch. If the destination already has a live or unsaved recovery session, open it separately to resolve that session first.
 
@@ -489,7 +489,7 @@ Extensions can request **Save As** for an open file, notebook, custom editor or 
 
 ## Recover a workspace
 
-Reopen the same folder to restore text tabs, pins, unsaved drafts, selections, nested editor groups, divider positions and sidebar widths, and word wrap. Choose **Keep and Close** when closing a window with unsaved text. **Discard Changes** forgets those drafts. If a file has changed or disappeared, review the recovered buffer and use **Save As** to keep both versions.
+Start Code GPUI again or reopen the same folder to restore text tabs, pins, unsaved drafts, selections, nested editor groups, divider positions and sidebar widths, and word wrap. Closing the last window keeps unsaved text without asking. If other windows stay open, choose **Keep and Close**. **Discard Changes** forgets those drafts. If a file has changed or disappeared, review the recovered buffer and use **Save As** to keep both versions.
 
 One window per workspace can back up edits. Code GPUI checks for text changes every 750 ms and writes a private, unencrypted session file in its profile. Changes since the last successful backup can be lost in a crash. Dirty buffers include their original bytes to prevent overwriting external changes. Sessions are limited to 256 MiB. Terminal processes, undo history and notebooks are excluded. Text custom editors reopen as text.
 
@@ -503,7 +503,7 @@ In trusted workspaces, editable binary custom editors can also recover unsaved w
 
 ## Open recent files and workspaces
 
-Choose **File → Open Recent…** or press **Ctrl+R** outside the terminal. Search by name or path, then press **Enter** to open the selected item. The Welcome page shows up to four recent items and skips the current project. Opening a different folder or workspace launches a new window with its own trust check.
+Choose **File → Open Recent…** or press **Ctrl+R** outside the terminal. Search by name or path, then press **Enter** to open the selected item. The Welcome page shows up to four recent items and skips the current project. A different folder or workspace replaces the one in this window and has its own trust check. Press **Ctrl+Enter** on Windows or **⌘+Enter** on macOS to open it in a new window.
 
 The profile stores up to 100 entries in `recent.json`. A temporary text preview joins this list when you keep, pin, edit or save it. Choose **File → Clear Recently Opened** to clear the list across windows. Your files and open tabs stay in place.
 
@@ -816,6 +816,7 @@ You can move one local text view per workbench. For a split file, right-click th
 
 The [guide to navigation, menus and the window](docs/window.md) explains how to:
 
+- [Open and close windows](docs/window.md#open-and-close-windows), work without a folder, and choose which windows return at the next start.
 - [Go back](docs/window.md#go-back-to-where-you-were) to an earlier position in the same file or another one.
 - [Use the menu bar](docs/window.md#use-the-menu-bar) by keyboard, make it compact or hide it.
 - [Zoom the window](docs/window.md#zoom-the-window) on Windows, or [fill the screen](docs/window.md#fill-the-screen).

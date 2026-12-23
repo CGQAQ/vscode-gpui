@@ -278,6 +278,10 @@ impl Workbench {
                 );
                 return Ok(file.clone());
             }
+            ensure!(
+                !self.workspace.project.is_empty(),
+                "Open a folder to give it settings of its own."
+            );
             let dir = self.workspace.root.join(".vscode");
             ensure!(
                 !dir.is_symlink(),

@@ -147,7 +147,9 @@ impl Reservation {
             }
         }
         let directory = Identity::read(&config.cwd, false)?;
-        project.folder(&directory.path)?;
+        if !project.is_empty() {
+            project.folder(&directory.path)?;
+        }
         let (program, target) = program(&config, &directory.path)?;
         Some(Self {
             config,
@@ -282,8 +284,7 @@ impl Workbench {
         let folder = plan
             .project
             .folder(&plan.directory.path)
-            .unwrap()
-            .path
+            .map_or(&plan.directory.path, |folder| &folder.path)
             .clone();
         let _focus = self.track_terminal_focus(key, &terminal, w, cx);
         self.terminals.panes.insert(

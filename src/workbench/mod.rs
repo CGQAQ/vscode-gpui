@@ -69,6 +69,7 @@ mod output;
 mod panel_position;
 mod paste;
 mod picker;
+mod placement;
 mod problems;
 mod projects;
 mod quick_input;
@@ -115,6 +116,7 @@ mod view;
 mod view_locations;
 mod virtual_editor;
 mod wait;
+pub(crate) mod windows;
 
 use crate::{
     Launch,
@@ -537,7 +539,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("addFolder", "File: Add Folder to Workspace…", ""),
     ("saveWorkspaceAs", "File: Save Workspace As…", ""),
     ("openWorkspace", "File: Open Workspace from File…", ""),
-    ("folder", "File: Open Folder in New Window…", "cmd-k cmd-o"),
+    ("folder", "File: Open Folder…", "cmd-k cmd-o"),
     ("openWith", "View: Reopen Editor With…", ""),
     ("save", "File: Save", "cmd-s"),
     ("saveAs", "File: Save As…", "cmd-shift-s"),
@@ -2049,7 +2051,19 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (frame::ZOOM_OUT, "View: Zoom Out", "cmd--"),
     (frame::ZOOM_RESET, "View: Reset Zoom", ""),
     (frame::ABOUT, "Help: About", ""),
-    ("quit", "File: Close Window", "cmd-q"),
+    (windows::NEW, "File: New Window", "cmd-shift-n"),
+    (windows::CLOSE_FOLDER, "File: Close Folder", "cmd-k f"),
+    (windows::CLOSE, "File: Close Window", "cmd-shift-w"),
+    (windows::CLOSE_OTHERS, "File: Close Other Windows", ""),
+    (windows::RELOAD, "Developer: Reload Window", ""),
+    (
+        windows::RELOAD_PLAIN,
+        "Developer: Reload with Extensions Disabled",
+        "",
+    ),
+    (windows::SWITCH, "View: Switch Window...", ""),
+    (windows::QUICK_SWITCH, "View: Quick Switch Window...", ""),
+    (windows::QUIT, "File: Exit", ""),
 ];
 
 #[derive(PartialEq, Clone, Copy, Debug)]
@@ -2510,6 +2524,7 @@ impl Workbench {
             toast_task: None,
         };
         this.watch_window(window, cx);
+        this.watch_placement(window, cx);
         this.init_trust(window, cx);
         this.watch_settings(window, cx);
         this.watch_files(window, cx);
@@ -2536,7 +2551,9 @@ impl Workbench {
         }
         Self::observe_zen(window, cx);
         this.start_session(window, cx);
-        this.record_recent(recent::Entry::project(&this.workspace.project), cx);
+        if let Some(entry) = recent::Entry::project(&this.workspace.project) {
+            this.record_recent(entry, cx);
+        }
         if this.trust.trusted
             && !this.disable_extensions
             && (!this.extension_paths.is_empty()
@@ -2752,7 +2769,7 @@ impl Workbench {
             }
             id if hierarchy::command(id).is_some() => self.hierarchy_command(id, window, cx),
             id if id.starts_with("debug.") => self.debug_action(&id[6..], window, cx),
-            "quit" => self.request_close(window, cx),
+            id if windows::handles(id) => self.windows_command(id, window, cx),
             "more" => self
                 .editor_menu(true, cx)
                 .show(window.mouse_position(), window, cx),
@@ -2799,7 +2816,7 @@ impl Workbench {
             | "notebook.selectKernel"
             | "notebook.interruptExecution"
             | "notebook.openVariablesView" => self.notebook_command(cmd.0, window, cx),
-            "saveWorkspaceAs" => self.save_project_as(self.workspace.project.clone(), cx),
+            "saveWorkspaceAs" => self.save_project_as(self.workspace.project.clone(), window, cx),
             "open" | "openEncoding" | "folder" | "addFolder" | "openWorkspace" | "load"
             | "vsix" | "install" => self.prompt(cmd.0, window, cx),
             installs::UPDATE_ALL => self.update_all_extensions(window, cx),

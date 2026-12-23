@@ -202,7 +202,10 @@ impl Scope {
     }
 
     pub fn available(project: &workspace::Project) -> Vec<Scope> {
-        let mut scopes = vec![Self::User, Self::Workspace];
+        let mut scopes = vec![Self::User];
+        if !project.is_empty() || project.file.is_some() {
+            scopes.push(Self::Workspace);
+        }
         if project.multi() {
             scopes.extend(project.folders.iter().map(|f| Self::Folder(f.path.clone())));
         }
@@ -298,7 +301,13 @@ impl Scope {
                 );
                 return Ok(path.clone());
             }
-            Self::Workspace => &project.folders[0].path,
+            Self::Workspace => {
+                &project
+                    .folders
+                    .first()
+                    .context("Open a folder to give it settings of its own.")?
+                    .path
+            }
             Self::Folder(path) => {
                 ensure!(
                     project.multi() && project.is_root(path),

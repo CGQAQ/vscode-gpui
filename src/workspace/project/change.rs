@@ -136,7 +136,7 @@ impl FolderChange {
             .folders
             .splice(index..index + delete_count, inserted);
         ensure!(
-            !project.folders.is_empty(),
+            !project.folders.is_empty() || project.file.is_some(),
             "Keep at least one workspace folder"
         );
         ensure!(

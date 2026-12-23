@@ -929,8 +929,17 @@ impl Workbench {
             let Ok(Ok(Some(paths))) = pick.await else { return };
             if matches!(kind, "folder" | "openWorkspace" | "addFolder") {
                 let _ = this.update_in(cx, |this,window,cx| {
-                    if kind == "addFolder" {this.change_folders(None,paths,window,cx);}
-                    else {this.open_project(workspace::Project::open(paths),cx);}
+                    if kind != "addFolder" {
+                        let place = windows::Place::Usual;
+                        return this.open_project(workspace::Project::open(paths), place, window, cx);
+                    }
+                    if this.workspace.project.window.is_none() {
+                        return this.change_folders(None, paths, window, cx);
+                    }
+                    match workspace::Project::open(paths) {
+                        Ok(project) => this.move_to(project, window, cx),
+                        Err(error) => this.message("error", format!("{error:#}"), cx),
+                    }
                 });
                 return;
             }
@@ -970,7 +979,8 @@ impl Workbench {
             self.remember_closed(ix, cx);
         }
         let next = self.discard_tab(ix, window, cx);
-        self.activate(next, window, cx)
+        self.activate(next, window, cx);
+        self.close_when_empty(window, cx);
     }
 
     pub(super) fn discard_tab(

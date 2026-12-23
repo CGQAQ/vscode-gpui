@@ -24,7 +24,7 @@ pub fn menus(mac: bool) -> Vec<Menu> {
             line(),
             preferences(),
             line(),
-            item("Close Window", "quit"),
+            item("Quit Code GPUI", windows::QUIT),
         ]));
     }
     menus.extend([
@@ -67,6 +67,7 @@ fn preferences() -> MenuItem {
 fn file(mac: bool) -> Menu {
     let mut items = vec![
         item("New Text File", "new"),
+        item("New Window", windows::NEW),
         line(),
         item("Open File…", "open"),
         item("Open Folder…", "folder"),
@@ -93,9 +94,11 @@ fn file(mac: bool) -> Menu {
         item("Compare Active File with Saved", "compareSaved"),
         item("Revert File", "revert"),
         item("Close Editor", "close"),
+        item("Close Folder", windows::CLOSE_FOLDER),
+        item("Close Window", windows::CLOSE),
     ]);
     if !mac {
-        items.push(item("Close Window", "quit"));
+        items.extend([line(), item("Exit", windows::QUIT)]);
     }
     Menu::new("File").items(items)
 }

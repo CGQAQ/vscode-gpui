@@ -1,7 +1,7 @@
 import { isAbsolute } from 'node:path';
 import { URI } from 'vs/base/common/uri.js';
 import { basenameOrAuthority } from 'vs/base/common/resources.js';
-import { workspaceFolders } from './workspace.mjs';
+import { hasWorkspace, sharedWorkspace, workspaceFolders } from './workspace.mjs';
 
 function addition({ uri, name }) {
   const value = URI.revive(uri);
@@ -16,7 +16,7 @@ function addition({ uri, name }) {
 
 // Only a native snapshot commits a change. Native approval, persistence and
 // trust checks must complete before any newly added root becomes accessible.
-export function createWorkspaceFolders({ workspace, ready, request, ext, trust, refresh }) {
+export function createWorkspaceFolders({ workspace, ready, request, send, ext, trust, refresh }) {
   const api = ext.ExtHostWorkspace;
   let revision = 0, pending, changing = false, locationsRequested = false;
   async function locations(folders) {
@@ -39,10 +39,12 @@ export function createWorkspaceFolders({ workspace, ready, request, ext, trust, 
         if (pending || changing) throw new Error('Another workspace change is in progress');
         if (![index, deleteCount].every(value => Number.isSafeInteger(value) && value >= 0) ||
             index + deleteCount > workspace.folders.length || !Array.isArray(foldersToAdd) ||
-            workspace.folders.length - deleteCount + foldersToAdd.length < 1) {
+            (!workspace.configuration && workspace.folders.length - deleteCount + foldersToAdd.length < 1)) {
           throw new Error('Invalid workspace folder edit');
         }
         const additions = foldersToAdd.map(addition);
+        // The window takes the folders in, then starts its extensions again.
+        if (!hasWorkspace(workspace)) return void send({ type: 'window', op: 'add', paths: additions.map(({ path }) => path) });
         const ticket = pending = { accepted: false };
         try {
           const result = await request({ type: 'workspaceFolders', extensionName, index, deleteCount, additions, revision });
@@ -55,6 +57,7 @@ export function createWorkspaceFolders({ workspace, ready, request, ext, trust, 
     async accept(event) {
       if (!Number.isSafeInteger(event.revision) || event.revision <= revision) return;
       const folders = workspaceFolders(event.folders);
+      if (!folders.length && !workspace.configuration) throw new Error('Invalid workspace layout');
       changing = true;
       try {
         const trustChanged = await trust.rebind(folders);
@@ -69,7 +72,7 @@ export function createWorkspaceFolders({ workspace, ready, request, ext, trust, 
         if (pending) pending.accepted = true;
         pending = undefined;
         changing = false;
-        await api.$acceptWorkspaceData(workspace, 1);
+        await api.$acceptWorkspaceData(sharedWorkspace(workspace), 1);
         if (locationsRequested) await locations(folders);
         if (trustChanged) await api.$onDidChangeWorkspaceTrustedFolders();
       } finally {

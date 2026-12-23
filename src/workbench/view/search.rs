@@ -21,7 +21,9 @@ impl Workbench {
         let state = &self.search;
         let count = state.matches.len();
         let generation = state.generation;
-        let info = if state.searching {
+        let info = if self.workspace.project.is_empty() && count == 0 && state.error.is_none() {
+            "No folder is open. Only open files are searched.".into()
+        } else if state.searching {
             "Searching…".into()
         } else if state.applying {
             "Replacing…".into()

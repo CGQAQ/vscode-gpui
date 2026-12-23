@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { plan, taskFolder } from './configuration.mjs';
 import { run, stop } from './runner.mjs';
+import { firstFolder } from '../workspace.mjs';
 
 export function matchTask(tasks, ref, phase) {
   let found;
@@ -65,7 +66,7 @@ export async function preparePlans(group, workspace, file, matchers, inputs, sys
     if (!task.compound) {
       job.plan = plan(task, workspace, file, inputs(task));
       if (task.execution?.process != null) {
-        await systems.resolveExecutable((taskFolder(task, workspace) ?? workspace.folders[0]).uri, job.plan);
+        await systems.resolveExecutable(taskFolder(task, workspace)?.uri ?? firstFolder(workspace), job.plan);
         if (group.cancelled) return;
       }
       job.matcher = matchers(task, job.plan.cwd);

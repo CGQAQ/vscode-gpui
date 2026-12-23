@@ -21,6 +21,8 @@ pub struct Folder {
 pub struct Project {
     pub folders: Vec<Folder>,
     pub file: Option<PathBuf>,
+    /// Names a window without a folder, which has nothing else to go by.
+    pub window: Option<String>,
 }
 
 fn basename(path: &Path) -> String {
@@ -31,6 +33,15 @@ fn basename(path: &Path) -> String {
 }
 
 impl Project {
+    /// A window that shows no folder.
+    pub fn empty(window: String) -> Self {
+        Self {
+            folders: vec![],
+            file: None,
+            window: Some(window),
+        }
+    }
+
     pub fn single(path: PathBuf) -> Self {
         let path = super::normalize(path);
         Self {
@@ -39,6 +50,7 @@ impl Project {
                 path,
             }],
             file: None,
+            window: None,
         }
     }
 
@@ -103,8 +115,34 @@ impl Project {
             }
             None
         };
-        ensure!(!folders.is_empty(), "Choose at least one workspace folder");
-        Ok(Self { folders, file })
+        ensure!(
+            !folders.is_empty() || file.is_some(),
+            "Choose at least one workspace folder"
+        );
+        Ok(Self {
+            folders,
+            file,
+            window: None,
+        })
+    }
+
+    /// Whether no folder is open. Nothing can be listed or searched then.
+    pub fn is_empty(&self) -> bool {
+        self.folders.is_empty()
+    }
+
+    /// Where dialogs and terminals start. Without a folder this is a place
+    /// to begin from, never one to list, watch or change.
+    pub fn root(&self) -> PathBuf {
+        if let Some(folder) = self.folders.first() {
+            return folder.path.clone();
+        }
+        self.file
+            .as_deref()
+            .and_then(Path::parent)
+            .map(Path::to_owned)
+            .or_else(|| super::canonicalize(std::env::home_dir()?).ok())
+            .unwrap_or_else(std::env::temp_dir)
     }
 
     pub fn multi(&self) -> bool {
@@ -118,11 +156,18 @@ impl Project {
                 path.file_stem().unwrap_or_default().to_string_lossy()
             ),
             None if self.multi() => "Untitled (Workspace)".into(),
-            None => self.folders[0].name.clone(),
+            None => self
+                .folders
+                .first()
+                .map(|folder| folder.name.clone())
+                .unwrap_or_default(),
         }
     }
 
     pub fn description(&self) -> String {
+        if self.window.is_some() {
+            return "Windows without a folder".into();
+        }
         self.file
             .iter()
             .chain(self.folders.iter().map(|f| &f.path))
@@ -142,6 +187,17 @@ impl Project {
         self.folders.iter().any(|f| f.path == path)
     }
 
+    /// Where a terminal starts. Without a folder, that is the home folder.
+    pub fn shell_folder(&self, index: usize) -> Option<Folder> {
+        if self.is_empty() {
+            return Some(Folder {
+                name: String::new(),
+                path: self.root(),
+            });
+        }
+        self.folders.get(index).cloned()
+    }
+
     pub fn relative(&self, path: &Path) -> PathBuf {
         let Some(folder) = self.folder(path) else {
             return path.to_owned();
@@ -159,7 +215,10 @@ impl Project {
     // Bind trust, installed extensions and recovery to every folder identity.
     // Preserve the existing single-folder profile exactly.
     pub fn profile(&self) -> Result<PathBuf> {
-        let primary = crate::installed::for_workspace(&self.folders[0].path)?;
+        let primary = match self.folders.first() {
+            Some(folder) => crate::installed::for_workspace(&folder.path)?,
+            None => crate::installed::without_folder()?,
+        };
         if !self.multi() {
             return Ok(primary);
         }
@@ -181,6 +240,22 @@ impl Project {
         }
         Ok(primary.with_file_name(format!("{:x}", key.finalize())))
     }
+
+    /// Where the window's tabs and unsaved text are kept. Windows without a
+    /// folder share their extensions, but each has tabs of its own.
+    pub fn session(&self) -> Result<PathBuf> {
+        let profile = self.profile()?;
+        Ok(match &self.window {
+            Some(window) => {
+                ensure!(
+                    window.chars().all(|c| c.is_ascii_alphanumeric()),
+                    "Invalid window name"
+                );
+                profile.with_file_name(format!("empty-window-{window}.session"))
+            }
+            None => profile.with_extension("session"),
+        })
+    }
 }
 
 #[cfg(test)]
@@ -191,6 +266,29 @@ mod tests {
         search::{self, Query},
     };
     use std::fs;
+
+    #[test]
+    fn windows_without_a_folder_share_extensions_but_not_tabs() -> Result<()> {
+        let first = Project::empty("a1".into());
+        let second = Project::empty("b2".into());
+        assert!(first.is_empty() && !first.multi() && first.name().is_empty());
+        assert_eq!(first.profile()?, second.profile()?);
+        assert_ne!(first.session()?, second.session()?);
+        assert!(Project::empty("../x".into()).session().is_err());
+        assert!(first.root().is_dir());
+        assert!(!first.is_root(&first.root()));
+
+        // A saved workspace may have lost its last folder.
+        let tmp = tempfile::tempdir()?;
+        let file = tmp.path().join("None.code-workspace");
+        fs::write(&file, r#"{"folders":[]}"#)?;
+        let saved = Project::open(vec![file])?;
+        assert!(saved.is_empty() && saved.multi());
+        assert_eq!(saved.name(), "None (Workspace)");
+        assert_ne!(saved.profile()?, first.profile()?);
+        assert!(Workspace::from_project(saved).rows().is_empty());
+        Ok(())
+    }
 
     #[cfg(windows)]
     #[test]
@@ -318,7 +416,7 @@ mod tests {
         let tmp = tempfile::tempdir()?;
         let file = tmp.path().join("test.code-workspace");
         for contents in [
-            r#"{"folders":[]}"#,
+            r#"{"settings":{}}"#,
             r#"{"folders":[{"path":"."},{"path":"missing"}]}"#,
             r#"{"folders":[{"uri":"vscode-remote://other/dir"}]}"#,
         ] {

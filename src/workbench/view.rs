@@ -357,7 +357,13 @@ impl Workbench {
                             14.,
                             colors.text,
                         ))
-                        .child(div().truncate().child(self.workspace.project.name()))
+                        .child(div().truncate().child(
+                            if self.workspace.project.name().is_empty() {
+                                "Search".to_owned()
+                            } else {
+                                self.workspace.project.name()
+                            },
+                        ))
                         .on_click(cx.listener(|this, _, w, cx| this.command(&Cmd("quick"), w, cx))),
                 )
             })
@@ -722,6 +728,7 @@ impl Workbench {
     }
 
     fn sidebar_actions(&self, side: Sidebar, secondary: bool, cx: &mut Context<Self>) -> Div {
+        let has_folder = !self.workspace.project.is_empty();
         let colors = theme::palette(cx);
         row()
             .gap(px(2.))
@@ -800,7 +807,7 @@ impl Workbench {
                     ))
                 }
             })
-            .when(side == Sidebar::Explorer, |s| {
+            .when(side == Sidebar::Explorer && has_folder, |s| {
                 s.child(tool(
                     "explorer.file",
                     self.product_icons.get("new-file", icons::NEW_FILE),
@@ -815,14 +822,19 @@ impl Workbench {
                 ))
             })
             .when(
-                side == Sidebar::Git && self.trust.trusted && self.scm.active.is_none(),
+                side == Sidebar::Git
+                    && has_folder
+                    && self.trust.trusted
+                    && self.scm.active.is_none(),
                 |s| s.child(self.git_actions_button(cx)),
             )
             .when(
-                matches!(
-                    side,
-                    Sidebar::Explorer | Sidebar::Search | Sidebar::Git | Sidebar::Tree(_)
-                ),
+                match side {
+                    Sidebar::Explorer => has_folder,
+                    Sidebar::Git => has_folder || self.scm.active.is_some(),
+                    Sidebar::Search | Sidebar::Tree(_) => true,
+                    _ => false,
+                },
                 |s| {
                     s.child(
                         tool_button(("refresh", usize::from(secondary)), "Refresh", cx)
@@ -835,7 +847,7 @@ impl Workbench {
                     )
                 },
             )
-            .when(side == Sidebar::Explorer, |s| {
+            .when(side == Sidebar::Explorer && has_folder, |s| {
                 s.child(tool(
                     "explorer.collapse",
                     self.product_icons.get("collapse-all", icons::COLLAPSE),
@@ -1033,6 +1045,9 @@ impl Workbench {
     }
 
     fn tree(&self, cx: &mut Context<Self>) -> Div {
+        if self.workspace.project.is_empty() {
+            return self.no_folder("No folder is open.", cx);
+        }
         let colors = theme::palette(cx);
         let edit = self.explorer.edit.as_ref().and_then(|edit| {
             let (index, depth) = edit.row(&self.workspace)?;
@@ -2064,7 +2079,7 @@ impl Workbench {
             let entries = recent
                 .0
                 .iter()
-                .filter(|entry| **entry != current)
+                .filter(|entry| Some(*entry) != current.as_ref())
                 .take(4)
                 .cloned()
                 .collect::<Vec<_>>();
@@ -2097,9 +2112,10 @@ impl Workbench {
                                 .text_color(rgb(colors.dim))
                                 .child(entry.parent()),
                         )
-                        .on_click(
-                            cx.listener(move |app, _, w, cx| app.open_recent(entry.clone(), w, cx)),
-                        ),
+                        .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
+                            let place = windows::place(event.modifiers(), cx);
+                            app.open_recent(entry.clone(), place, w, cx)
+                        })),
                 );
             }
         }
@@ -2420,6 +2436,25 @@ impl Workbench {
             Bottom::Problems => self.problems_panel(cx).into_any_element(),
         };
         self.panel_frame(layout, strip, body, cx)
+    }
+
+    /// Shown where a view has nothing to work on.
+    fn no_folder(&self, text: &'static str, cx: &mut Context<Self>) -> Div {
+        // A saved workspace may have lost its folders.
+        let saved = self.workspace.project.file.is_some();
+        let (id, label) = if saved {
+            ("addFolder", "Add Folder")
+        } else {
+            ("folder", "Open Folder")
+        };
+        col()
+            .mx(px(14.))
+            .my(px(8.))
+            .gap(px(10.))
+            .text_size(px(12.))
+            .child(text)
+            .child(button(id, label, cx))
+            .when(!saved, |s| s.child(button("recent", "Open Recent", cx)))
     }
 
     fn restricted_panel(&self, feature: &'static str, cx: &mut Context<Self>) -> Div {

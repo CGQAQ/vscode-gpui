@@ -7,7 +7,7 @@ import { parse } from 'vs/base/common/json.js';
 import { URI } from 'vs/base/common/uri.js';
 import { TaskScope } from 'vs/workbench/api/common/extHostTypes.js';
 import { inputDefinitions } from './inputs.mjs';
-import { containingFolder, namedFolder } from '../workspace.mjs';
+import { containingFolder, firstFolder, namedFolder } from '../workspace.mjs';
 
 const platforms = { darwin: 'osx', linux: 'linux', win32: 'windows' };
 const generic = new Set([
@@ -125,11 +125,12 @@ export function taskFolder(task, workspace) {
 }
 
 function substitutions(layout, workspace, file, inputs) {
+  const folder = layout.folders.length ? workspace : undefined;
   const variables = {
-    workspaceFolder: workspace, workspaceRoot: workspace, workspaceFolderBasename: basename(workspace),
+    workspaceFolder: folder, workspaceRoot: folder, workspaceFolderBasename: folder && basename(folder),
     userHome: homedir(), pathSeparator: sep, '/': sep, file,
     fileWorkspaceFolder: file && containingFolder(layout.folders, file)?.uri.fsPath,
-    relativeFile: file && relative(workspace, file), fileDirname: file && dirname(file),
+    relativeFile: file && folder && relative(folder, file), fileDirname: file && dirname(file),
     fileBasename: file && basename(file), fileExtname: file && extname(file),
     fileBasenameNoExtension: file && basename(file, extname(file)),
   };
@@ -181,7 +182,7 @@ export function plan(task, layout, file, inputs) {
   const folder = taskFolder(task, layout);
   if (!folder && task.source.scope?.scheme) throw new Error('Unknown workspace folder for task ' + task.name);
   // Workspace and global tasks use the first root unless options.cwd overrides it.
-  const workspace = (folder ?? layout.folders[0]).uri.fsPath;
+  const workspace = (folder?.uri ?? firstFolder(layout)).fsPath;
   const execution = task.execution;
   if (execution?.customExecution) return { custom: true, cwd: workspace, keys: [] };
   if (!execution) throw new Error('No task provider resolved ' + task.name);

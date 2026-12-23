@@ -1,5 +1,6 @@
 //! A workspace's session belongs to one live window. Keep unsaved buffers
 //! together with the exact original bytes used by the normal save conflict check.
+use super::windows::Next;
 use super::*;
 use anyhow::{Context as _, Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -38,9 +39,9 @@ struct Entry {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "detached::Placement::read"
+        deserialize_with = "placement::Placement::read"
     )]
-    detached: Option<detached::Placement>,
+    detached: Option<placement::Placement>,
     draft: Option<Draft>,
     // Only needed when the backing bytes contain no line break.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -166,6 +167,50 @@ struct Writer {
     // A background checkpoint may be waiting when the user discards changes.
     // Never allow an earlier checkpoint to overwrite the final decision.
     finished: bool,
+}
+
+/// Windows without a folder that hold unsaved text. This removes the recovery
+/// files of the others, unless a running window owns them.
+pub(super) fn windows_with_drafts(known: &[String]) -> Result<Vec<String>> {
+    let Some(dir) = crate::installed::without_folder()?
+        .parent()
+        .map(Path::to_owned)
+    else {
+        return Ok(vec![]);
+    };
+    if !dir.is_dir() {
+        return Ok(vec![]);
+    }
+    let mut found = vec![];
+    for item in fs::read_dir(dir)? {
+        let path = item?.path();
+        let Some(id) = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .and_then(|name| name.strip_prefix("empty-window-")?.strip_suffix(".session"))
+            .map(str::to_owned)
+        else {
+            continue;
+        };
+        // An unreadable file may still hold text. Leave it alone.
+        let Ok((store, snapshot)) = Store::open(&path) else {
+            continue;
+        };
+        let drafts = snapshot.is_some_and(|snapshot| {
+            snapshot
+                .panes
+                .iter()
+                .flatten()
+                .any(|entry| entry.draft.is_some())
+        }) || !store.custom_drafts().is_ok_and(|drafts| drafts.is_empty());
+        if drafts {
+            found.push(id);
+        } else if !known.contains(&id) {
+            drop(store);
+            fs::remove_dir_all(&path)?;
+        }
+    }
+    Ok(found)
 }
 
 impl Store {
@@ -769,7 +814,11 @@ impl Workbench {
         } else if recovered > 0 {
             self.message(
                 "info",
-                format!("Restored {recovered} unsaved text buffers."),
+                if recovered == 1 {
+                    "Restored 1 unsaved editor.".into()
+                } else {
+                    format!("Restored {recovered} unsaved editors.")
+                },
                 cx,
             );
         }
@@ -779,8 +828,8 @@ impl Workbench {
         let (store, previous) = match self
             .workspace
             .project
-            .profile()
-            .and_then(|dir| Store::open(&dir.with_extension("session")))
+            .session()
+            .and_then(|dir| Store::open(&dir))
         {
             Ok(pair) => pair,
             Err(e) => {
@@ -928,7 +977,31 @@ impl Workbench {
     }
 
     pub(super) fn should_close(&mut self, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.confirms(&Next::Close, w, cx) {
+            self.leave(Next::Close, w, cx);
+            return false;
+        }
+        self.ready_to_leave(&Next::Close, w, cx)
+    }
+
+    /// Whether the window may go right now. Otherwise this asks what to do with
+    /// unsaved text, and goes on by itself after the answer.
+    pub(super) fn ready_to_leave(
+        &mut self,
+        next: &Next,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         if !self.prepare_detached_quit(w, cx) {
+            windows::stay(cx);
+            return false;
+        }
+        if !matches!(next, Next::Close) && self.cli_wait.is_some() {
+            self.message(
+                "info",
+                "A command waits for this window. Close it instead.",
+                cx,
+            );
             return false;
         }
         if self
@@ -941,16 +1014,22 @@ impl Workbench {
                 "Wait for provider saves to finish before closing the window.",
                 cx,
             );
+            windows::stay(cx);
             return false;
         }
-        if self.dirty_models().next().is_none() {
+        self.sync_window(w, cx);
+        let (possible, silent) = self.keeps_drafts(next, w, cx);
+        let can_keep = possible && self.can_keep_drafts();
+        if self.dirty_models().next().is_none() || (can_keep && silent) {
             if let Err(e) = self.finish_session(false) {
                 self.message("error", format!("Cannot save window state. {e}"), cx);
+                windows::stay(cx);
                 return false;
             }
             self.finish_cli_wait();
             return true;
         }
+        w.activate_window();
         #[cfg(any(target_os = "macos", target_os = "linux", windows))]
         {
             self.routes.closing = true;
@@ -958,45 +1037,73 @@ impl Workbench {
         let detached = self.detached_quit_token();
         // Opening the owner's modal can deactivate the detached window.
         let focused = self.detached.active();
-        let can_keep = self.can_keep_drafts();
+        let folder = !self.workspace.project.is_empty();
         let ask = if can_keep {
-            w.prompt(PromptLevel::Warning, "Keep unsaved changes for the next session?",
-                Some("Reopen this folder with the same extensions to recover your edits. Files on disk will stay unchanged."),
-                &["Keep and Close","Cancel","Discard Changes"],cx)
+            w.prompt(
+                PromptLevel::Warning,
+                "Keep unsaved changes for the next session?",
+                Some(if folder {
+                    "Reopen this folder with the same extensions to recover your edits. Files on disk will stay unchanged."
+                } else {
+                    "This window opens again at the next start, with your edits. Files on disk will stay unchanged."
+                }),
+                &[
+                    match next {
+                        Next::Close => "Keep and Close",
+                        _ => "Keep and Continue",
+                    },
+                    "Cancel",
+                    "Discard Changes",
+                ],
+                cx,
+            )
         } else {
             w.prompt(
                 PromptLevel::Warning,
-                "Close this window and discard unsaved changes?",
+                match next {
+                    Next::Close => "Close this window and discard unsaved changes?",
+                    Next::Open { .. } => "Leave this window's editors and discard unsaved changes?",
+                    Next::Reload { .. } => "Reload this window and discard unsaved changes?",
+                },
                 Some("Cancel to return and save your files."),
                 &["Cancel", "Discard Changes"],
                 cx,
             )
         };
+        let next = next.clone();
         cx.spawn_in(w, async move |this, cx| {
             let answer = ask.await;
             #[cfg(any(target_os = "macos", target_os = "linux", windows))]
             let _ = this.update(cx, |app, _| app.routes.closing = false);
-            let Ok(answer) = answer else { return };
-            let discard = answer == if can_keep { 2 } else { 1 };
-            if discard || (can_keep && answer == 0) {
-                let _ = this.update_in(cx, |app, w, cx| {
-                    if app.detached_quit_token() != detached
-                        || !app.prepare_detached_quit(w, cx)
-                        || app.detached_quit_token() != detached
-                        || (!discard && !app.can_keep_drafts())
-                    {
-                        return;
-                    }
-                    match app.finish_session_with_focus(discard, focused) {
-                        Ok(()) => {
-                            app.finish_cli_wait();
-                            w.remove_window();
+            let left = this.update_in(cx, |app, w, cx| {
+                let Ok(answer) = answer else { return false };
+                let discard = answer == if can_keep { 2 } else { 1 };
+                if !(discard || (can_keep && answer == 0))
+                    || app.detached_quit_token() != detached
+                    || !app.prepare_detached_quit(w, cx)
+                    || app.detached_quit_token() != detached
+                    || (!discard && !app.can_keep_drafts())
+                {
+                    return false;
+                }
+                app.sync_window(w, cx);
+                match app.finish_session_with_focus(discard, focused) {
+                    Ok(()) => {
+                        if discard {
+                            app.forget_drafts(w, cx);
                         }
-                        Err(e) => {
-                            app.message("error", format!("Could not save the session. {e}"), cx)
-                        }
+                        app.finish_cli_wait();
+                        app.go(next, w, cx);
+                        true
                     }
-                });
+                    Err(e) => {
+                        app.message("error", format!("Could not save the session. {e}"), cx);
+                        false
+                    }
+                }
+            });
+            if !left.unwrap_or(false) {
+                let _ = cx.update(|_, cx| windows::stay(cx));
             }
         })
         .detach();
@@ -1004,8 +1111,26 @@ impl Workbench {
     }
 
     pub(super) fn request_close(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.should_close(w, cx) {
-            w.remove_window();
+        self.leave(Next::Close, w, cx);
+    }
+
+    /// Show another project in this window, with the editors it has now.
+    pub(super) fn move_to(
+        &mut self,
+        project: workspace::Project,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let movable = self.can_keep_drafts()
+            && self.dirty_models().all(|tab| tab.doc().is_some())
+            && self.cli_wait.is_none();
+        match self.prepare_session_move(&project) {
+            Ok(next) if movable && self.prepare_detached_quit(w, cx) => {
+                self.apply_session_move(next, cx);
+                self.finish_cli_wait();
+                self.go(Next::open(project), w, cx);
+            }
+            _ => self.leave(Next::open(project), w, cx),
         }
     }
 }

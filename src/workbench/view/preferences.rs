@@ -43,6 +43,12 @@ const SETTINGS: &[Setting] = &[
         values: &["false", "true"],
     },
     Setting {
+        key: "files.hotExit",
+        title: "Files · Hot Exit",
+        help: "Keep unsaved text when the last window closes, whenever a window with a folder closes, or never. User settings only.",
+        values: &["onExit", "onExitAndWindowClose", "off"],
+    },
+    Setting {
         key: "files.trimTrailingWhitespace",
         title: "Files · Trim Trailing Whitespace",
         help: "Remove whitespace at the ends of lines when you save.",
@@ -346,6 +352,48 @@ const SETTINGS: &[Setting] = &[
         key: "workbench.editor.mouseBackForwardToNavigate",
         title: "Workbench · Mouse Back And Forward",
         help: "Go back and forward with the side buttons of the mouse.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "window.restoreWindows",
+        title: "Window · Restore Windows",
+        help: "Open these windows again at the next start: all of them, only those with a folder, only the last one, or none. Preserve does so even when the start names a file or folder. User settings only.",
+        values: &["all", "folders", "one", "none", "preserve"],
+    },
+    Setting {
+        key: "window.restoreFullscreen",
+        title: "Window · Restore Full Screen",
+        help: "Return a window to full screen if it was closed that way. User settings only.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "window.newWindowDimensions",
+        title: "Window · New Window Size",
+        help: "Open a new window in the center, with the size of the last one, a little beside it, or filling the screen. User settings only.",
+        values: &["default", "inherit", "offset", "maximized", "fullscreen"],
+    },
+    Setting {
+        key: "window.openFoldersInNewWindow",
+        title: "Window · Open Folders In New Window",
+        help: "Open a folder you pick in this window, or always in a new one. User settings only.",
+        values: &["default", "on", "off"],
+    },
+    Setting {
+        key: "window.confirmBeforeClose",
+        title: "Window · Confirm Before Close",
+        help: "Ask before a window closes: always, only after a shortcut, or never. User settings only.",
+        values: &["never", "keyboardOnly", "always"],
+    },
+    Setting {
+        key: "window.closeWhenEmpty",
+        title: "Window · Close When Empty",
+        help: "Closing the last editor also closes a window without a folder. User settings only.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "security.workspace.trust.emptyWindow",
+        title: "Workspace Trust · Windows Without A Folder",
+        help: "Trust windows without a folder, so extensions and tasks can run there. User settings only.",
         values: &["true", "false"],
     },
     Setting {

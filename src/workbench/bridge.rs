@@ -694,6 +694,7 @@ impl Workbench {
                 }
             }
             Event::SelectProductIconTheme =>self.pick_icon_theme(file_icons::Kind::Product,window,cx),
+            Event::Window(request) => self.window_request(request, window, cx),
             Event::SelectTheme => self.pick(Picker::Themes, window, cx),
             Event::Themes { items, selected } => {
                 self.contributed_themes = items;

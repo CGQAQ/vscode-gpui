@@ -2,6 +2,46 @@
 
 Every command here is in the Command Palette. Shortcuts are for Windows unless noted.
 
+## Open and close windows
+
+`code-gpui` without arguments opens the windows you had last time, or an empty one. You can edit files, use a terminal and run extensions in a window without a folder. Name a folder to open only that one, for example `code-gpui .` for the current directory.
+
+**Open Folder…** shows the folder in the window you are in. If another window already has it, that window comes to the front. In **Open Recent…**, press Ctrl+Enter to use a new window or Alt+Enter to stay in this one.
+
+| Command | Windows | macOS | Linux |
+| --- | --- | --- | --- |
+| New Window | Ctrl+Shift+N | ⇧⌘N | Ctrl+Shift+N |
+| Close Folder | Ctrl+K F | ⌘K F | Ctrl+K F |
+| Close Window | Ctrl+Shift+W or Alt+F4 | ⇧⌘W | Ctrl+Shift+W or Alt+F4 |
+| Switch Window… | | ⌃W | |
+| Exit | | ⌘Q | Ctrl+Q |
+
+**Close Folder** leaves an empty window. **Close Other Windows** closes all but this one. **Exit** closes them all, and Cancel in any question keeps the rest open.
+
+**Developer: Reload Window** starts the window and its extensions again without asking about unsaved text, which stays. **Developer: Reload with Extensions Disabled** helps to find out whether an extension causes a problem.
+
+A window without a folder is trusted. Set `security.workspace.trust.emptyWindow` to `false` in your user settings to start it in Restricted Mode instead.
+
+### What comes back at the next start
+
+**Exit** and closing the last window remember every open window with its size, position, tabs and unsaved text. So does ending the app by force, up to the last few changes. A window you close while others stay open does not return, unless it has no folder and you keep its unsaved text.
+
+Closing one of several windows asks what to do with unsaved text. **Keep and Close** brings it back when you open that folder again.
+
+These settings go in your user settings:
+
+| Setting | What it does |
+| --- | --- |
+| `window.restoreWindows` | Bring back `all` windows, only `folders`, only the last `one`, or `none`. With `preserve` they also return when you name a file or folder. Windows with unsaved text and no folder always return. |
+| `window.restoreFullscreen` | Set to `true` to return to full screen. |
+| `window.newWindowDimensions` | Center a new window (`default`), give it the size of the last one (`inherit`), move it a little (`offset`), or make it `maximized` or `fullscreen`. |
+| `window.openFoldersInNewWindow` | Set to `on` to open every folder in a new window. |
+| `window.confirmBeforeClose` | Ask before a window closes: `always`, or `keyboardOnly` after a shortcut. |
+| `window.closeWhenEmpty` | Set to `true` to close a window without a folder along with its last editor. |
+| `files.hotExit` | Keep unsaved text without asking when the app ends (`onExit`) or whenever a window with a folder closes (`onExitAndWindowClose`). With `off`, Code GPUI always asks. |
+
+Each `code-gpui` command starts a separate copy of the app. **Switch Window…**, **Exit** and the check for a folder that is already open cover the windows of one copy. While another copy runs, `code-gpui` opens one empty window.
+
 ## Go back to where you were
 
 **Go Back** returns to the last place you worked, including an earlier position in the same file. **Go Forward** undoes that step.
@@ -78,4 +118,5 @@ Turn off `workbench.navigationControl.enabled` or `workbench.layoutControl.enabl
 
 - Zoom on macOS and Linux.
 - `window.titleBarStyle`, `window.controlsStyle`, `window.border` and `window.doubleClickIconToClose`.
-- Windows without a folder, **Reload Window** and restoring several windows at startup.
+- One list of windows for several running copies, and `window.openWithoutArgumentsInNewWindow`.
+- Windows in one macOS window as tabs.

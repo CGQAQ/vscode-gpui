@@ -53,39 +53,38 @@ fn save_copy(project: &Project, mut path: PathBuf) -> Result<Project> {
 }
 
 impl Workbench {
-    pub(super) fn open_project(&mut self, project: Result<Project>, cx: &mut Context<Self>) {
-        match project {
-            Ok(project) => crate::open(
-                Launch {
-                    project,
-                    files: vec![],
-                    extensions: vec![],
-                    disable_extensions: self.disable_extensions,
-                },
-                cx,
-            ),
-            Err(error) => self.message("error", format!("{error:#}"), cx),
-        }
-    }
-
-    pub(super) fn save_project_as(&mut self, project: Project, cx: &mut Context<Self>) {
+    pub(super) fn save_project_as(
+        &mut self,
+        project: Project,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let dir = project
             .file
             .as_deref()
             .and_then(Path::parent)
             .unwrap_or(&self.workspace.root);
         let dialog = cx.prompt_for_new_path(dir, Some("Project.code-workspace"));
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(w, async move |this, cx| {
             let Ok(Ok(Some(path))) = dialog.await else {
                 return;
             };
-            let _ = this.update(cx, |app, cx| {
+            let _ = this.update_in(cx, |app, w, cx| {
                 if let Some(file) = &project.file
                     && app.index(file).is_some_and(|i| app.tabs[i].dirty())
                 {
                     return app.message("warn", "Save changes to the workspace file first.", cx);
                 }
-                app.open_project(save_copy(&project, path), cx);
+                match save_copy(&project, path) {
+                    // The folders are the same, so their trust is, too.
+                    Ok(saved) if project == app.workspace.project => {
+                        if let Err(error) = app.copy_trust(&saved) {
+                            app.log(format!("Could not keep workspace trust. {error:#}"));
+                        }
+                        app.move_to(saved, w, cx);
+                    }
+                    saved => app.open_project(saved, windows::Place::Usual, w, cx),
+                }
             });
         })
         .detach();

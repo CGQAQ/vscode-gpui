@@ -9,7 +9,7 @@ const MAX_ENTRIES: usize = 100;
 const MAX_BYTES: u64 = 2 * 1024 * 1024;
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
-pub(super) enum Entry {
+pub(crate) enum Entry {
     Folder(PathBuf),
     Workspace(PathBuf),
     Folders(Vec<PathBuf>),
@@ -17,17 +17,18 @@ pub(super) enum Entry {
 }
 
 impl Entry {
-    pub fn project(project: &workspace::Project) -> Self {
-        if let Some(path) = &project.file {
+    /// Nothing for a window without a folder.
+    pub fn project(project: &workspace::Project) -> Option<Self> {
+        Some(if let Some(path) = &project.file {
             Self::Workspace(path.clone())
         } else if project.multi() {
             Self::Folders(project.folders.iter().map(|f| f.path.clone()).collect())
         } else {
-            Self::Folder(project.folders[0].path.clone())
-        }
+            Self::Folder(project.folders.first()?.path.clone())
+        })
     }
 
-    fn paths(&self) -> &[PathBuf] {
+    pub fn paths(&self) -> &[PathBuf] {
         match self {
             Self::File(p) | Self::Folder(p) | Self::Workspace(p) => std::slice::from_ref(p),
             Self::Folders(v) => v,
@@ -69,7 +70,7 @@ impl Entry {
         }
     }
 
-    fn valid(&self) -> bool {
+    pub fn valid(&self) -> bool {
         !self.paths().is_empty()
             && self
                 .paths()
@@ -129,7 +130,7 @@ pub(super) struct SmokeProfile(pub PathBuf);
 #[cfg(feature = "smoke")]
 impl gpui::Global for SmokeProfile {}
 
-fn profile(_cx: &gpui::App) -> Result<PathBuf> {
+pub(super) fn profile(_cx: &gpui::App) -> Result<PathBuf> {
     #[cfg(feature = "smoke")]
     if let Some(dir) = _cx.try_global::<SmokeProfile>() {
         return Ok(dir.0.clone());
@@ -148,6 +149,7 @@ impl Workbench {
     pub(super) fn open_recent(
         &mut self,
         entry: Entry,
+        place: windows::Place,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -161,10 +163,11 @@ impl Workbench {
             } else {
                 self.open_file(path, None, window, cx);
             }
-        } else if entry == Entry::project(&self.workspace.project) {
+        } else if Entry::project(&self.workspace.project).as_ref() == Some(&entry) {
             self.focus_editor(window, cx);
         } else {
-            self.open_project(workspace::Project::open(entry.paths().to_vec()), cx);
+            let project = workspace::Project::open(entry.paths().to_vec());
+            self.open_project(project, place, window, cx);
         }
     }
 
@@ -250,7 +253,7 @@ mod tests {
         let file = root.join("example.code-workspace");
         fs::write(&file, r#"{"folders":[{"path":"."}]}"#)?;
         let project = workspace::Project::open(vec![file])?;
-        let entry = Entry::project(&project);
+        let entry = Entry::project(&project).unwrap();
         assert!(matches!(entry, Entry::Workspace(_)));
         let path = root.join("new");
         fs::create_dir(&path)?;

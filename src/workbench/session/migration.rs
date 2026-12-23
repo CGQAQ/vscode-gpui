@@ -85,11 +85,9 @@ impl Workbench {
         {
             return Ok(SessionMove(None));
         }
-        SessionMove::prepare(
-            self.session.as_ref(),
-            &profile.with_extension("session"),
-            |discard| self.snapshot_session(discard),
-        )
+        SessionMove::prepare(self.session.as_ref(), &project.session()?, |discard| {
+            self.snapshot_session(discard)
+        })
     }
 
     pub(in crate::workbench) fn apply_session_move(

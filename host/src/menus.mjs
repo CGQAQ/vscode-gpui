@@ -160,7 +160,8 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
         explorerResourceIsFolder: !!explorer?.folder, explorerResourceIsRoot: !!explorer?.root,
         explorerResourceReadonly: false, explorerResourceIsCut: false, listFocus: !!explorer,
         workspaceFolderCount: init.workspace.folders.length, isWorkspaceTrusted: true,
-        workbenchState: init.workspace.configuration || init.workspace.folders.length > 1 ? 'workspace' : 'folder',
+        workbenchState: init.workspace.configuration || init.workspace.folders.length > 1 ? 'workspace'
+          : init.workspace.folders.length ? 'folder' : 'empty',
       };
       if (tab) Object.assign(values, tabKeys(tab, resource));
       else if (book) {

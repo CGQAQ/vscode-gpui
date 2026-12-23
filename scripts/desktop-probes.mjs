@@ -69,6 +69,8 @@ export const probes = [
     'Verified one tour through files, extensions, webviews, debugging, tasks, notebooks, languages and tests.'],
   ['layout', 'FRAME', 'smoke/frame.rs',
     'Verified the menu bar by pointer and key, its compact, toggled and hidden forms, window titles, zoom and full screen.'],
+  ['layout', 'WINDOWS', 'windows/probe.rs',
+    'Verified windows without a folder, opening and closing folders in place, reload, exit with a question, and restored windows with their text and size.'],
   ['editor', 'PLACES', 'smoke/places.rs',
     'Verified going back and forward between places, by key and mouse, to closed files, past deleted ones, to edits and jumps, and a history for each group and editor.'],
   ['editor', 'EDITOR_COMMANDS', 'smoke/editor_commands.rs',

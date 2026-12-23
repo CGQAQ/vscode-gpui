@@ -8,16 +8,30 @@ export function workspaceLayout(root) {
   const source = process.env.CODE_GPUI_WORKSPACE_FOLDERS;
   const entries = source ? JSON.parse(source) : [{ path: root, name: basename(root) || root }];
   const folders = workspaceFolders(entries);
-  if ((file && !isAbsolute(file)) || folders[0].uri.fsPath !== root) throw new Error('Invalid workspace layout');
+  if ((file && !isAbsolute(file)) || (folders.length && folders[0].uri.fsPath !== root)) throw new Error('Invalid workspace layout');
   return {
-    name: file ? basename(file, '.code-workspace') : folders[0].name,
+    name: file ? basename(file, '.code-workspace') : folders[0]?.name ?? '',
     configuration: file ? URI.file(file) : null,
     folders,
+    start: URI.file(root),
   };
 }
 
+// Extensions see no workspace at all in a window that shows no folder.
+export const hasWorkspace = workspace => !!(workspace.configuration || workspace.folders.length);
+
+export function sharedWorkspace(workspace) {
+  if (!hasWorkspace(workspace)) return null;
+  const { start: _, ...data } = workspace;
+  return data;
+}
+
+// Terminals and tasks start here. Without a folder that is only a place to
+// begin from, which must never be listed, watched or searched.
+export const firstFolder = workspace => workspace.folders[0]?.uri ?? workspace.start;
+
 export function workspaceFolders(entries) {
-  if (!Array.isArray(entries) || !entries.length) throw new Error('Invalid workspace layout');
+  if (!Array.isArray(entries)) throw new Error('Invalid workspace layout');
   const paths = new Set();
   return entries.map(({ name, path }, index) => {
     const absolute = typeof path === 'string' && isAbsolute(path) && resolve(path);

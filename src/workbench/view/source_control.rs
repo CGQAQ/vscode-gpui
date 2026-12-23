@@ -39,6 +39,9 @@ impl Workbench {
         if !self.trust.trusted {
             return self.restricted_panel("Git", cx);
         }
+        if self.workspace.project.is_empty() && self.scm.active.is_none() {
+            return self.no_folder("Open a folder that contains a Git repository.", cx);
+        }
         if self.scm.entries.is_empty() {
             return self.git_changes(cx);
         }

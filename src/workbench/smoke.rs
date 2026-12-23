@@ -214,6 +214,9 @@ pub(crate) fn run(cx: &mut App) {
         .join("hello-world");
     fs::create_dir_all(root.join("src")).unwrap();
     fs::create_dir_all("target/smoke").unwrap();
+    if std::env::var_os("CODE_GPUI_WINDOWS_PROBE").is_some() {
+        return windows::probe::run(project, cx);
+    }
     let file = root.join("notes.txt");
     fs::write(&file, "abc 😀  \n").unwrap();
     fs::write(root.join("src/main.rs"), include_str!("../main.rs")).unwrap();
@@ -7503,7 +7506,7 @@ async fn exercise(
                 assert!(matches!(app.picker, Some(Picker::Recent)));
                 let entries = &cx.global::<recent::List>().0;
                 assert!(!entries.contains(&recent::Entry::File(cargo.clone())));
-                assert!(entries.contains(&recent::Entry::project(&app.workspace.project)));
+                assert!(entries.contains(&recent::Entry::project(&app.workspace.project).unwrap()));
                 app.dismiss(w, cx);
                 app.command(&Cmd("group.keep"), w, cx);
                 assert_eq!(cx.global::<recent::List>().0[0], recent::Entry::File(cargo));

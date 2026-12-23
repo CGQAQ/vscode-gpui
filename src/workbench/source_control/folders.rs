@@ -29,7 +29,7 @@ impl Workbench {
             let next = self
                 .git_folders
                 .drafts
-                .remove(&project.folders[0].path)
+                .remove(&project.root())
                 .unwrap_or_else(|| CommitBox::new(w, cx));
             let old = std::mem::replace(&mut self.git_commit, next);
             self.git_folders.drafts.insert(current, old);
@@ -39,11 +39,19 @@ impl Workbench {
     }
 
     pub(in crate::workbench) fn git_root(&self) -> &Path {
-        &self.workspace.project.folders[self.git_folders.selected].path
+        self.workspace
+            .project
+            .folders
+            .get(self.git_folders.selected)
+            .map_or(&self.workspace.root, |folder| &folder.path)
     }
 
     pub(in crate::workbench) fn git_folder_name(&self) -> &str {
-        &self.workspace.project.folders[self.git_folders.selected].name
+        self.workspace
+            .project
+            .folders
+            .get(self.git_folders.selected)
+            .map_or("", |folder| &folder.name)
     }
 
     fn can_select_repository(&mut self, cx: &mut Context<Self>) -> bool {

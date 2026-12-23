@@ -295,36 +295,53 @@ pub fn find_all(
     let mut snapshot_budget = MAX_BYTES as usize;
     let options = query.editor.as_ref();
     result.lines = options.map(|_| Vec::new());
+    let mut scopes = Vec::new();
     for folder in &project.folders {
-        let root = super::canonicalize(&folder.path)?;
+        scopes.push((super::canonicalize(&folder.path)?, Some(folder)));
+    }
+    if scopes.is_empty() {
+        // Without a folder, only the open files are searched.
+        let drives: std::collections::BTreeSet<_> = buffers
+            .keys()
+            .filter_map(|p| p.ancestors().last())
+            .collect();
+        scopes.extend(drives.into_iter().map(|drive| (drive.to_owned(), None)));
+    }
+    for (root, folder) in scopes {
         let include = globs(&root, &query.include)?;
         let exclude = globs(&root, &query.exclude)?;
-        let paths: Box<dyn Iterator<Item = PathBuf> + '_> = if options.is_some_and(|o| o.only_open)
-        {
-            let mut open = buffers
-                .keys()
-                .filter(|p| project.folder(p) == Some(folder))
-                .filter(|path| {
-                    let rules = &exclusions.folder(&root).search;
-                    query.ignore_excludes
-                        || path.strip_prefix(&root).is_ok_and(|rel| {
-                            rules.excepted(rel) || !rules.excluded_with_parents(&root, path)
-                        })
-                })
-                .cloned()
-                .collect::<Vec<_>>();
-            open.sort();
-            Box::new(open.into_iter())
-        } else {
-            Box::new(search_files(
-                project,
-                exclusions,
-                &root,
-                Some(MAX_BYTES),
-                query.ignore_excludes,
-                &cancelled,
-            ))
-        };
+        let paths: Box<dyn Iterator<Item = PathBuf> + '_> =
+            if folder.is_none() || options.is_some_and(|o| o.only_open) {
+                let mut open = buffers
+                    .keys()
+                    .filter(|p| match folder {
+                        Some(_) => project.folder(p) == folder,
+                        None => p.starts_with(&root),
+                    })
+                    .filter(|path| {
+                        if folder.is_none() {
+                            return true;
+                        }
+                        let rules = &exclusions.folder(&root).search;
+                        query.ignore_excludes
+                            || path.strip_prefix(&root).is_ok_and(|rel| {
+                                rules.excepted(rel) || !rules.excluded_with_parents(&root, path)
+                            })
+                    })
+                    .cloned()
+                    .collect::<Vec<_>>();
+                open.sort();
+                Box::new(open.into_iter())
+            } else {
+                Box::new(search_files(
+                    project,
+                    exclusions,
+                    &root,
+                    Some(MAX_BYTES),
+                    query.ignore_excludes,
+                    &cancelled,
+                ))
+            };
         for path in paths {
             // Rerunning a saved search must never recursively include its own results.
             if options.and_then(|o| o.path.as_ref()) == Some(&path) {
@@ -568,6 +585,47 @@ mod tests {
 
     fn run(root: &Path, query: &Query) -> Results {
         find(root, query, &Buffers::new(), || false).unwrap()
+    }
+
+    #[test]
+    fn a_window_without_a_folder_searches_its_open_files_only() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = crate::workspace::canonicalize(dir.path())?;
+        let project = Project::empty("a1".into());
+        let (open, other, closed) = (
+            root.join("open.txt"),
+            root.join("other.md"),
+            root.join("closed.txt"),
+        );
+        fs::write(&closed, "hit")?;
+        let buffers = Buffers::from([
+            (open.clone(), (1, "a hit".into())),
+            (other.clone(), (1, "hit hit".into())),
+        ]);
+        let found = |query: &Query| -> Vec<PathBuf> {
+            let fallback = |_: &Path| Encoding::Utf8;
+            find_all(
+                &project,
+                &Default::default(),
+                query,
+                &buffers,
+                fallback,
+                || false,
+            )
+            .unwrap()
+            .hits
+            .into_iter()
+            .map(|hit| hit.path)
+            .collect()
+        };
+        let mut query = Query {
+            term: "hit".into(),
+            ..Default::default()
+        };
+        assert_eq!(found(&query), [open.clone(), other.clone(), other.clone()]);
+        query.exclude = "*.md".into();
+        assert_eq!(found(&query), [open]);
+        Ok(())
     }
 
     #[test]

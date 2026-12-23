@@ -72,6 +72,15 @@ impl Workbench {
         Ok(())
     }
 
+    /// Give a saved copy of this workspace the decision made for these folders.
+    pub(super) fn copy_trust(&self, project: &workspace::Project) -> Result<()> {
+        let marker = self.trust.marker.as_deref().context("Unknown workspace")?;
+        if decision(marker)? == Some(true) {
+            record(&project.profile()?.with_extension("trust"), true)?;
+        }
+        Ok(())
+    }
+
     pub(super) fn move_trust(&mut self, profile: &Path) {
         // A trusted window requires a new affirmative decision in the folder
         // dialog. It applies only to this session. Restricted windows stay so.
@@ -92,6 +101,11 @@ impl Workbench {
             });
         match result {
             Ok(Some(trusted)) => self.trust.trusted = trusted,
+            // There is no code to distrust.
+            Ok(None) if self.workspace.project.window.is_some() => {
+                self.trust.trusted =
+                    windows::preferences(cx)["security.workspace.trust.emptyWindow"] != false;
+            }
             #[cfg(feature = "smoke")]
             Ok(None)
                 if std::env::args_os()

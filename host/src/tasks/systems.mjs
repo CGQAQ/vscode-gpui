@@ -1,11 +1,12 @@
 import { access, constants } from 'node:fs/promises';
 import { basename, delimiter, dirname, resolve } from 'node:path';
+import { firstFolder } from '../workspace.mjs';
 
 // The base extension host registers CustomExecution first. Its Node subclass
 // supplies platform details and the remaining capabilities in later RPCs.
 export function createTaskSystems(api, workspace, menus) {
   const systems = new Map();
-  const first = workspace.folders[0].uri;
+  const first = firstFolder(workspace);
   const local = workspace.folders.every(folder => folder.uri.scheme === 'file');
   let custom = false, shell = false, processTasks = false;
 

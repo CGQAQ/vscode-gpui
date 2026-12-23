@@ -2,18 +2,19 @@
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub(crate) mod routing;
 pub(crate) mod wait;
-use crate::{document::Pos, workspace};
+use crate::{document::Pos, workbench::windows::window_id, workspace};
 use anyhow::{Context as _, Result, ensure};
 use std::{
-    env,
     ffi::OsString,
     path::{Path, PathBuf},
 };
 
 const HELP: &str = "code-gpui [folders... | project.code-workspace] [files...] [options]
 
+Without arguments, the windows of the last time open again.
+
   -g, --goto FILE[:LINE[:CHARACTER]]...   Open files at one-based lines and UTF-16 columns
-  -n, --new-window                         Open a separate window
+  -n, --new-window                         Open a separate window, empty if no path is given
   -r, --reuse-window                       Reuse a matching local text window
   -w, --wait                              Wait for requested editors (or a folder window) to close
   -d, --diff LEFT RIGHT                   Compare two local files in a read-only editor
@@ -277,15 +278,18 @@ impl Launch {
         } else {
             WindowMode::Default
         };
-        if roots.is_empty() {
-            roots.push(match files.first().and_then(|file| file.path().parent()) {
-                Some(parent) => parent.to_owned(),
-                None => env::current_dir()?,
-            });
+        if roots.is_empty()
+            && let Some(parent) = files.first().and_then(|file| file.path().parent())
+        {
+            roots.push(parent.to_owned());
         }
         Ok((
             Self {
-                project: workspace::Project::open_with(roots, resolve_path)?,
+                project: if roots.is_empty() {
+                    workspace::Project::empty(window_id())
+                } else {
+                    workspace::Project::open_with(roots, resolve_path)?
+                },
                 files,
                 extensions,
                 disable_extensions,

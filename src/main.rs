@@ -15,44 +15,10 @@ mod workspace;
 
 use anyhow::Result;
 use cli::Launch;
-use gpui::{
-    App, Bounds, KeyBinding, TaskExt as _, TitlebarOptions, WindowBounds, WindowOptions, point,
-    prelude::*, px, size,
-};
+use gpui::KeyBinding;
 use gpui_kit::component::input;
 use std::env;
-use workbench::{COMMANDS, Cmd, Workbench};
-
-fn open(launch: Launch, cx: &mut App) {
-    open_startup(launch, None, None, cx);
-}
-
-fn open_startup(
-    launch: Launch,
-    reply: Option<cli::wait::Reply>,
-    startup: Option<std::fs::File>,
-    cx: &mut App,
-) {
-    let bounds = Bounds::centered(None, size(px(1260.), px(820.)), cx);
-    let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(bounds)),
-        window_min_size: Some(size(px(400.), px(270.))),
-        titlebar: Some(TitlebarOptions {
-            title: Some("Code GPUI".into()),
-            appears_transparent: true,
-            traffic_light_position: Some(point(px(14.), px(11.))),
-        }),
-        ..Default::default()
-    };
-    gpui_kit::open_window(options, cx, move |window, cx| {
-        let view = cx.new(|cx| Workbench::new_with_wait(launch, reply, window, cx));
-        // Publish the first recipient before another --reuse-window launch
-        // may decide that it, too, should open a workbench.
-        drop(startup);
-        view
-    })
-    .detach_and_log_err(cx);
-}
+use workbench::{COMMANDS, Cmd, windows};
 
 // Menus show the first binding, so keep the one that names the physical key.
 fn bind(keys: &str, id: &'static str, context: Option<&str>, cx: &mut gpui::App) {
@@ -95,6 +61,8 @@ fn main() -> Result<()> {
         return workbench::smoke::wait_probe::client();
     }
 
+    // Nothing to open means the windows of the last time.
+    let bare = args.iter().all(|arg| arg == "--disable-extensions");
     let (launch, startup, reply) = if smoke {
         (
             None,
@@ -199,6 +167,14 @@ fn main() -> Result<()> {
                 };
                 bind(&key, id, Some("CodeTextEditor > Input"), cx);
             }
+            for (id, key) in windows::keys(os) {
+                let key = if os == gpui::OperatingSystem::Mac {
+                    key.to_owned()
+                } else {
+                    key.replace("cmd-", "ctrl-")
+                };
+                bind(&key, id, None, cx);
+            }
             bind(
                 "escape",
                 "editor.action.cancelSelectionAnchor",
@@ -291,6 +267,7 @@ fn main() -> Result<()> {
             cx.bind_keys([KeyBinding::new("ctrl-y", input::Redo, Some("CustomEditor"))]);
             cx.set_menus(workbench::main_menu::menus(cfg!(target_os = "macos")));
             cx.on_window_closed(|cx, _| {
+                windows::closed(cx);
                 if cx.windows().is_empty() {
                     cx.quit()
                 }
@@ -307,35 +284,11 @@ fn main() -> Result<()> {
             }
             cx.activate(true);
             let launch = launch.expect("launch arguments");
-            // Finder starts a bundle in /. Never index the whole drive by default.
-            if launch.project.folders[0].path.parent().is_none() && env::args_os().len() == 1 {
-                let selection = cx.prompt_for_paths(gpui::PathPromptOptions {
-                    directories: true,
-                    files: false,
-                    multiple: false,
-                    prompt: Some("Open Folder".into()),
-                });
-                cx.spawn(async move |cx| {
-                    let chosen = selection
-                        .await
-                        .ok()
-                        .and_then(Result::ok)
-                        .flatten()
-                        .and_then(|mut paths| paths.pop());
-                    cx.update(|cx| match chosen {
-                        Some(root) => open(
-                            Launch {
-                                project: workspace::Project::single(root),
-                                ..launch
-                            },
-                            cx,
-                        ),
-                        None => cx.quit(),
-                    });
-                })
-                .detach();
+            if reply.is_some() {
+                // A command waits for this window alone.
+                windows::open(launch, reply, startup, cx);
             } else {
-                open_startup(launch, reply, startup, cx);
+                windows::start(launch, bare, startup, cx);
             }
         });
     #[cfg(windows)]

@@ -11,7 +11,7 @@ import { overrideIdentifiersFromKey } from 'vs/platform/configuration/common/con
 import { ConfigurationModelParser } from 'vs/platform/configuration/common/configurationModels.js';
 import { NullLogService } from 'vs/platform/log/common/log.js';
 import { ConfigurationTarget } from 'vs/platform/configuration/common/configuration.js';
-import { containingFolder } from './workspace.mjs';
+import { containingFolder, hasWorkspace } from './workspace.mjs';
 
 function model(raw) {
   const parser = new ConfigurationModelParser('settings', new NullLogService());
@@ -67,7 +67,7 @@ export function createSettings(workspace, dataDir, defaults, resourceKeys, repor
     paths.clear();
     paths.set('userLocal', join(dataDir, 'settings.json'));
     if (file) paths.set('workspace', file);
-    else if (!folders.length) paths.set('workspace', folderSettings(workspace.folders[0]));
+    else if (workspace.folders.length === 1) paths.set('workspace', folderSettings(workspace.folders[0]));
     for (const folder of folders) paths.set(folder.index, folderSettings(folder));
   }
   bindPaths();
@@ -171,6 +171,9 @@ export function createSettings(workspace, dataDir, defaults, resourceKeys, repor
     if (target == null && resource && folders.length && resourceKeys.has(key)) {
       target = ConfigurationTarget.WORKSPACE_FOLDER;
     }
+    // Without a workspace, only the user file is left.
+    const shown = hasWorkspace(workspace);
+    if (target == null && !shown) target = ConfigurationTarget.USER;
     let scope = 'workspace';
     // This allowlist is a separate user opt-in. A provider must not be
     // able to enroll itself via workspace.getConfiguration().update().
@@ -183,7 +186,7 @@ export function createSettings(workspace, dataDir, defaults, resourceKeys, repor
       scope = folder.index;
     }
     const path = paths.get(scope);
-    if (!path) throw new Error('Save the workspace to a file first.');
+    if (!path) throw new Error(shown ? 'Save the workspace to a file first.' : 'Open a folder to give it settings of its own.');
     if (scope === 'workspace' && file && !existsSync(file)) throw new Error('Missing workspace file');
     const { text, raw } = read(path);
     const values = scope === 'workspace' && file ? raw.settings : raw;

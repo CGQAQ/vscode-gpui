@@ -72,6 +72,18 @@ fn directory(root: &Path, profile: &Path) -> Result<PathBuf> {
         .join(format!("{:x}", key.finalize())))
 }
 
+/// The one profile that every window without a folder uses.
+pub fn without_folder() -> Result<PathBuf> {
+    Ok(data()?.join("installed").join("empty-window"))
+}
+
+fn data() -> Result<PathBuf> {
+    std::env::var_os("CODE_GPUI_DATA_DIR")
+        .map(PathBuf::from)
+        .or_else(|| std::env::home_dir().map(|p| p.join(".code-gpui")))
+        .context("Missing profile directory")
+}
+
 pub fn for_workspace(root: &Path) -> Result<PathBuf> {
     #[cfg(feature = "smoke")]
     if std::env::args_os()
@@ -80,11 +92,7 @@ pub fn for_workspace(root: &Path) -> Result<PathBuf> {
     {
         return directory(root, &root.with_file_name("smoke-state"));
     }
-    let profile = std::env::var_os("CODE_GPUI_DATA_DIR")
-        .map(PathBuf::from)
-        .or_else(|| std::env::home_dir().map(|p| p.join(".code-gpui")))
-        .context("Missing profile directory")?;
-    directory(root, &profile)
+    directory(root, &data()?)
 }
 
 pub fn list(dir: &Path) -> Result<Vec<PathBuf>> {

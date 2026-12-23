@@ -328,8 +328,11 @@ impl Workbench {
         self.refresh_git_gutters(cx);
         self.sync_blame(true, cx);
         self.refresh_timeline(false, cx);
-        self.record_recent(recent::Entry::project(&self.workspace.project), cx);
+        if let Some(entry) = recent::Entry::project(&self.workspace.project) {
+            self.record_recent(entry, cx);
+        }
         self.title(w);
+        self.sync_window(w, cx);
         cx.notify();
         Ok(())
     }

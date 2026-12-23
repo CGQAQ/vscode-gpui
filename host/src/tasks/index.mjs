@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { createProblemMatchers } from './problems.mjs';
 import { inputDefinitions, taskInputs } from './inputs.mjs';
 import { folderOrigin, taskFolder, unchanged, workspaceTasks } from './configuration.mjs';
-import { containingFolder } from '../workspace.mjs';
+import { containingFolder, firstFolder } from '../workspace.mjs';
 import { createTaskSystems } from './systems.mjs';
 import { completeCustomExecution } from './terminals.mjs';
 import { TaskScope } from 'vs/workbench/api/common/extHostTypes.js';
@@ -145,7 +145,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
       const file = debug ? debug.file : activeFile();
       const source = task => [folderToken ? 'Folder open' : debug?.phase, sourceLabel(task, task.source.extensionId ?? task.source.label)]
         .filter(Boolean).join(' · ');
-      const folder = task => (taskFolder(task, workspace) ?? workspace.folders[0]).uri;
+      const folder = task => taskFolder(task, workspace)?.uri ?? firstFolder(workspace);
       const inputs = await taskInputs(group.ordered, task => ({
         run: group.run, name: task.name, source: source(task), cwd: folder(task).fsPath, folderToken,
       }), (task, variables) => systems.resolveVariables(folder(task), variables));

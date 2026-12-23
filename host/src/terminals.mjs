@@ -8,7 +8,7 @@ import { createTerminalCompletions } from './terminal-completions.mjs';
 import { createTerminalFixes } from './terminal-fixes.mjs';
 import { shellIntegration } from './terminal-shell.mjs';
 import { filePath } from './documents.mjs';
-import { containingFolder, namedFolder } from './workspace.mjs';
+import { containingFolder, firstFolder, namedFolder } from './workspace.mjs';
 
 function workingDirectory(workspace, config, activeFile) {
   const { cwd, location } = config;
@@ -18,7 +18,7 @@ function workingDirectory(workspace, config, activeFile) {
   const active = activeFile && containingFolder(workspace.folders, activeFile);
   const chosen = location?.gpuiFolder && workspace.folders.find(folder => folder.uri.fsPath === location.gpuiFolder);
   if (location?.gpuiFolder && !chosen) throw new Error('The selected workspace folder was removed');
-  const base = (chosen || active || workspace.folders[0]).uri.fsPath;
+  const base = ((chosen || active)?.uri ?? firstFolder(workspace)).fsPath;
   if (!cwd) return base;
   const expanded = cwd.replace(/\$\{(workspaceFolder|workspaceFolderBasename|workspaceRoot)(?::([^}]+))?}/g,
     (_, key, name) => {

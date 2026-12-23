@@ -5,6 +5,7 @@ pub(super) enum Picker {
     Commands,
     Editors(editor_switch::Editors),
     Recent,
+    Windows(Vec<windows::WindowItem>),
     LocalHistory(Vec<local_history::Entry>),
     Versions(Box<installs::VersionMenu>),
     Rollback(Box<installs::RollbackMenu>),
@@ -136,6 +137,7 @@ impl Picker {
             Self::ExtensionProfiles(_) => "Select an extension profile for this workspace",
             Self::NewExtensionProfile(_) => "Enter a new extension profile name",
             Self::Recent => "Search recently opened files, folders and workspaces",
+            Self::Windows(_) => "Select a window to switch to",
             Self::WorkspaceSymbols { .. } => "Go to Symbol in Workspace",
             Self::DocumentSymbols { .. } => "Go to Symbol in Editor",
             Self::Line => "Go to Line/Column (e.g. 15:3)",
@@ -399,6 +401,12 @@ impl Workbench {
             Picker::Recent => {
                 for (index, entry) in cx.global::<recent::List>().0.iter().enumerate() {
                     add(index, &entry.label(), &entry.detail());
+                }
+            }
+            Picker::Windows(items) => {
+                for (index, item) in items.iter().enumerate() {
+                    let detail = if item.current { "Current Window" } else { "" };
+                    add(index, &self.window_choice(item, cx), detail);
                 }
             }
             Picker::GitStashes(plan) => {
@@ -865,7 +873,15 @@ impl Workbench {
                     .and_then(|index| cx.global::<recent::List>().0.get(index))
                     .cloned()
                 {
-                    self.open_recent(entry, window, cx);
+                    self.open_recent(entry, windows::place(window.modifiers(), cx), window, cx);
+                }
+            }
+            Picker::Windows(items) => {
+                if let Some(item) = item.and_then(|index| items.get(index)) {
+                    let handle = item.handle;
+                    cx.defer(move |cx| {
+                        let _ = handle.update(cx, |_, w, _| w.activate_window());
+                    });
                 }
             }
             Picker::WorkspaceSymbols { session, .. } => {

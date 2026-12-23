@@ -78,6 +78,8 @@ import { testingProfileCommands } from './testing-profiles.mjs';
 import { createDebug } from './debug/index.mjs';
 import { outputCommands } from './output.mjs';
 import { createUI } from './ui.mjs';
+import { windowCommands } from './window-commands.mjs';
+import { sharedWorkspace } from './workspace.mjs';
 
 // The upstream console forwarder replaces both stream.write methods. Preserve
 // the actual pipes first, and reserve stdout exclusively for framed messages.
@@ -527,6 +529,7 @@ async function execute(id, args = [], current) {
   }
   // ExtHostQuickOpen sends a single [options] tuple as the command argument.
   if (id === '_workbench.pickWorkspaceFolder') return pickWorkspaceFolder(init.workspace, request, args[0]?.[0]);
+  if (windowCommands.has(id)) return void send({ type: 'window', ...windowCommands.get(id)(...args) });
   if (id === 'vscode.diff' || id === '_workbench.diff') return diff.show(args, current);
   if (id === '_resolveNotebookContentProvider') return notebooks.contentProviders();
   if (docs.api.has(id)) return docs.runApi(id, args);
@@ -582,7 +585,7 @@ const proxyAuth = createProxyAuth({
 const downloads = createDownloads({ ui, trusted: uri => trust.service.$isResourceTrusted(uri) });
 const watchers = createWatchers({ folders: init.workspace.folders, ext, log, virtual: docs.virtual });
 const folderChanges = createWorkspaceFolders({
-  workspace: init.workspace, ready: workspaceReady.promise, request, ext, trust,
+  workspace: init.workspace, ready: workspaceReady.promise, request, send, ext, trust,
   refresh() {
     identity.cancel();
     dispatch(tunnels.reset());
@@ -686,7 +689,7 @@ for (const [name, service] of Object.entries(services)) rpc.set(MainContext[name
 
 const host = new ExtensionHostMain({
   onMessage: toHost.event, send: packet => queueMicrotask(() => toMain.fire(packet)),
-}, init, {
+}, { ...init, workspace: sharedWorkspace(init.workspace) }, {
   pid: process.pid,
   exit(code) {
     // Give Code - OSS's pending workspace lock write time to finish before
@@ -726,7 +729,7 @@ const shell = process.platform === 'win32' ? process.env.ComSpec || 'cmd.exe' : 
 const profile = { profileName: 'Default', path: shell, isDefault: true };
 await ext.ExtHostTerminalService.$acceptDefaultProfile(profile, profile);
 await ext.ExtHostLanguages.$acceptLanguageIds([...languages]);
-await ext.ExtHostWorkspace.$initializeWorkspace(init.workspace, 1, true);
+await ext.ExtHostWorkspace.$initializeWorkspace(sharedWorkspace(init.workspace), 1, true);
 workspaceReady.resolve();
 power.start();
 send({ type: 'ready', extensions: info, inactive, builtinCommands, preferences, icons, languages: [...languages],

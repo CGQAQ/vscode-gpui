@@ -45,7 +45,7 @@ impl Workbench {
         }
         let mut paths = BTreeSet::new();
         if self.side_visible(Sidebar::Explorer) {
-            if !self.workspace.project.multi() {
+            if !self.workspace.project.multi() && !self.workspace.project.is_empty() {
                 paths.insert(self.workspace.root.clone());
             }
             if self.expanded {

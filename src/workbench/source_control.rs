@@ -83,6 +83,8 @@ impl Workbench {
         if self.git_update.is_some()
             || self.git_commit.running
             || !self.trust.trusted
+            // The folder that dialogs start from may be a repository.
+            || self.workspace.project.is_empty()
             || !self.require_trust(cx)
         {
             return;
@@ -111,6 +113,9 @@ impl Workbench {
     pub(super) fn git_command(&mut self, command: &str, w: &mut Window, cx: &mut Context<Self>) {
         if !self.require_trust(cx) {
             return;
+        }
+        if self.workspace.project.is_empty() {
+            return self.message("info", "Open a folder first.", cx);
         }
         if partial::handles(command) {
             return self.partial_command(command, None, w, cx);

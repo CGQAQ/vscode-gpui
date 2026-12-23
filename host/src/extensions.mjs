@@ -15,7 +15,7 @@ import { networkDefaults } from './network.mjs';
 import { createSettings } from './settings.mjs';
 import { collectSettings } from './setting-contributions.mjs';
 import { createStorage } from './extension-storage.mjs';
-import { workspaceLayout } from './workspace.mjs';
+import { hasWorkspace, workspaceLayout } from './workspace.mjs';
 
 const many = value => Array.isArray(value) ? value : value ? [value] : [];
 const hash = value => createHash('sha256').update(value).digest('hex');
@@ -300,8 +300,12 @@ export async function setup(workspace, roots, report) {
     'titleSeparator': mac ? ' \u2014 ' : ' - ', 'menuBarVisibility': 'classic',
     'enableMenuBarMnemonics': true, 'customMenuBarAltFocus': true, 'commandCenter': true,
     'customTitleBarVisibility': 'auto', 'zoomLevel': 0, 'zoomPerWindow': true,
+    'restoreWindows': 'all', 'restoreFullscreen': false, 'newWindowDimensions': 'default',
+    'openFoldersInNewWindow': 'default', 'confirmBeforeClose': 'never', 'closeWhenEmpty': false,
   };
   for (const [key, value] of Object.entries(frame)) defaults['window.' + key] = value;
+  defaults['files.hotExit'] = 'onExit';
+  defaults['security.workspace.trust.emptyWindow'] = true;
   defaults['workbench.layoutControl.enabled'] = true;
   defaults['workbench.navigationControl.enabled'] = true;
   defaults['terminal.integrated.allowMnemonics'] = false;
@@ -388,8 +392,8 @@ export async function setup(workspace, roots, report) {
 
   const dataDir = resolve(process.env.CODE_GPUI_DATA_DIR || join(homedir(), '.code-gpui'));
   const layout = workspaceLayout(workspace);
-  const id = hash(layout.configuration?.fsPath ?? (layout.folders.length === 1
-    ? workspace : JSON.stringify(layout.folders.map(folder => folder.uri.fsPath))));
+  const id = hasWorkspace(layout) ? hash(layout.configuration?.fsPath ?? (layout.folders.length === 1
+    ? workspace : JSON.stringify(layout.folders.map(folder => folder.uri.fsPath)))) : 'empty-window';
   const storage = join(dataDir, 'state', id);
   const global = join(dataDir, 'state', 'global');
   for (const path of [storage, global]) mkdirSync(path, { recursive: true, mode: 0o700 });

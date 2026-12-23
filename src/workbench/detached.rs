@@ -10,7 +10,7 @@ mod placement;
 #[cfg(feature = "smoke")]
 pub(super) mod probe;
 mod window;
-pub(super) use placement::Placement;
+use super::placement::Placement;
 
 pub(super) const MOVE: &str = "workbench.action.moveEditorToNewWindow";
 pub(super) const FOCUS: &str = "codeGPUI.action.focusDetachedEditor";
@@ -243,7 +243,7 @@ impl Workbench {
         self.detached.opening = Some(id);
         let mut options = restore
             .as_ref()
-            .map(|saved| saved.options(w, cx))
+            .map(|saved| saved.options(Some(w), cx))
             .unwrap_or_else(|| WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                     None,

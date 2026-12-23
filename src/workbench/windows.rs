@@ -1,0 +1,839 @@
+//! The windows of this process, and the ones that open again next time.
+//! Every process keeps a list of its own. A start without arguments takes over
+//! the lists that no running process holds.
+#[cfg(feature = "smoke")]
+pub(super) mod probe;
+mod store;
+
+use super::placement::{Mode, Placement};
+use super::*;
+use anyhow::{Context as _, Result};
+use gpui::{
+    AnyWindowHandle, App, Bounds, Global, TaskExt as _, TitlebarOptions, WeakEntity, WindowBounds,
+    WindowId, WindowOptions, div, point, px, rgb, size,
+};
+use store::{Earlier, Restore, Saved, Store};
+
+pub(crate) const NEW: &str = "workbench.action.newWindow";
+pub(super) const CLOSE: &str = "workbench.action.closeWindow";
+pub(super) const CLOSE_FOLDER: &str = "workbench.action.closeFolder";
+pub(super) const CLOSE_OTHERS: &str = "workbench.action.closeOtherWindows";
+pub(super) const RELOAD: &str = "workbench.action.reloadWindow";
+pub(super) const RELOAD_PLAIN: &str = "workbench.action.reloadWindowWithExtensionsDisabled";
+pub(super) const SWITCH: &str = "workbench.action.switchWindow";
+pub(super) const QUICK_SWITCH: &str = "workbench.action.quickSwitchWindow";
+pub(super) const QUIT: &str = "workbench.action.quit";
+
+pub(super) fn handles(id: &str) -> bool {
+    matches!(
+        id,
+        NEW | CLOSE
+            | CLOSE_FOLDER
+            | CLOSE_OTHERS
+            | RELOAD
+            | RELOAD_PLAIN
+            | SWITCH
+            | QUICK_SWITCH
+            | QUIT
+    )
+}
+
+/// Keys besides the ones in the command list.
+pub(crate) fn keys(
+    os: gpui::OperatingSystem,
+) -> impl Iterator<Item = (&'static str, &'static str)> {
+    let mac = os == gpui::OperatingSystem::Mac;
+    [
+        // Ctrl+Q means something else on Windows.
+        (QUIT, "cmd-q", os != gpui::OperatingSystem::Windows),
+        (CLOSE, "alt-f4", !mac),
+        (SWITCH, "ctrl-w", mac),
+    ]
+    .into_iter()
+    .filter_map(|(id, keys, wanted)| wanted.then_some((id, keys)))
+}
+
+/// Changes of size arrive in bursts. Write the list once they stop.
+const SETTLE: Duration = Duration::from_millis(300);
+
+struct Open {
+    handle: AnyWindowHandle,
+    view: WeakEntity<Workbench>,
+    saved: Saved,
+}
+
+/// The least recently used window comes first.
+#[derive(Default)]
+struct Windows {
+    store: Option<Store>,
+    earlier: Vec<Earlier>,
+    /// The size and position that the first window takes over.
+    last: Option<Placement>,
+    open: Vec<Open>,
+    /// Closed windows without a folder that still hold unsaved text.
+    kept: Vec<Saved>,
+    /// Windows left to close one after another.
+    closing: Vec<WindowId>,
+    quitting: bool,
+    saving: Option<Task<()>>,
+}
+
+impl Global for Windows {}
+
+/// What happens to a window once its editors may go.
+#[derive(Clone)]
+pub(super) enum Next {
+    Close,
+    Open {
+        project: Box<workspace::Project>,
+        files: Vec<PathBuf>,
+    },
+    Reload {
+        disable_extensions: bool,
+    },
+}
+
+impl Next {
+    pub(super) fn open(project: workspace::Project) -> Self {
+        Self::Open {
+            project: Box::new(project),
+            files: vec![],
+        }
+    }
+}
+
+/// Which window shows a folder that was picked.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Place {
+    /// As the settings say.
+    Usual,
+    New,
+    Same,
+}
+
+pub(crate) fn window_id() -> String {
+    let id = ring::rand::generate::<[u8; 8]>(&ring::rand::SystemRandom::new())
+        .map(|bytes| u64::from_be_bytes(bytes.expose()))
+        .unwrap_or_else(|_| u64::from(std::process::id()));
+    format!("{id:016x}")
+}
+
+/// The user's settings, read before any window can load them.
+pub(super) fn preferences(cx: &App) -> Value {
+    recent::profile(cx)
+        .and_then(|dir| crate::jsonc::read(&dir.join("settings.json"), json!({})))
+        .unwrap_or_else(|_| json!({}))
+}
+
+/// Opens the windows of a start. `bare` means that nothing was asked for.
+pub(crate) fn start(launch: Launch, bare: bool, startup: Option<std::fs::File>, cx: &mut App) {
+    let settings = preferences(cx);
+    let store = recent::profile(cx).and_then(|dir| Store::open(&dir.join("windows")));
+    let mut windows = Windows::default();
+    let mut restored = vec![];
+    match store {
+        Ok((store, earlier)) => {
+            windows.last = store::last(&earlier);
+            if !store.shared(&earlier) {
+                let how = Restore::read(&settings);
+                restored = how.windows(bare, &earlier);
+                let known: Vec<_> = restored.iter().filter_map(Saved::empty).collect();
+                match session::windows_with_drafts(&known) {
+                    Ok(found) => restored.extend(
+                        found
+                            .into_iter()
+                            .filter(|id| !known.contains(id))
+                            .map(Saved::lost),
+                    ),
+                    Err(error) => eprintln!("Could not look for unsaved text. {error:#}"),
+                }
+                windows.earlier = earlier;
+            }
+            windows.store = Some(store);
+        }
+        Err(error) => eprintln!("Open windows are not remembered. {error:#}"),
+    }
+    let full = settings["window.restoreFullscreen"] == true;
+    cx.set_global(windows);
+    let restored: Vec<_> = restored
+        .into_iter()
+        .filter_map(|saved| {
+            let project = saved.project()?;
+            let mut placement = saved.placement;
+            if let Some(place) = &mut placement
+                && place.mode == Mode::FullScreen
+                && !full
+            {
+                place.mode = Mode::Windowed;
+            }
+            let launch = Launch {
+                project,
+                files: vec![],
+                extensions: vec![],
+                disable_extensions: launch.disable_extensions,
+            };
+            Some((launch, placement))
+        })
+        .collect();
+    let asked = !bare || restored.is_empty();
+    for (launch, placement) in restored {
+        show(launch, placement, None, None, cx);
+    }
+    if asked {
+        open(launch, None, startup, cx);
+    }
+}
+
+/// Opens one more window, placed as the settings say.
+pub(crate) fn open(
+    launch: Launch,
+    reply: Option<crate::cli::wait::Reply>,
+    startup: Option<std::fs::File>,
+    cx: &mut App,
+) {
+    let settings = preferences(cx);
+    let placement = placement(&settings, cx);
+    show(launch, placement, reply, startup, cx);
+}
+
+fn placement(settings: &Value, cx: &mut App) -> Option<Placement> {
+    let windows = cx.try_global::<Windows>()?;
+    let Some(current) = windows.open.last() else {
+        let others = windows
+            .store
+            .as_ref()
+            .map(Store::others)
+            .unwrap_or_default();
+        // The first window goes where the last one was.
+        let mut place = windows
+            .last
+            .clone()
+            .unwrap_or_else(|| Placement::centered(None, usual(), cx));
+        if place.mode == Mode::FullScreen && settings["window.restoreFullscreen"] != true {
+            place.mode = Mode::Windowed;
+        }
+        return Some(place.beside(&others));
+    };
+    let current = current.saved.placement.clone();
+    let others: Vec<_> = windows
+        .open
+        .iter()
+        .filter_map(|open| open.saved.placement.clone())
+        .collect();
+    let place = match settings["window.newWindowDimensions"].as_str() {
+        Some("inherit") => current?,
+        Some("offset") => {
+            let mut place = current?;
+            place.shift();
+            place
+        }
+        Some("maximized") => current?.with_mode(Mode::Maximized),
+        Some("fullscreen") => current?.with_mode(Mode::FullScreen),
+        _ => Placement::centered(current.as_ref(), usual(), cx),
+    };
+    Some(place.beside(&others))
+}
+
+fn usual() -> gpui::Size<gpui::Pixels> {
+    size(px(1260.), px(820.))
+}
+
+fn show(
+    launch: Launch,
+    placement: Option<Placement>,
+    reply: Option<crate::cli::wait::Reply>,
+    startup: Option<std::fs::File>,
+    cx: &mut App,
+) {
+    let base = match placement {
+        Some(place) => place.options(None, cx),
+        None => WindowOptions {
+            focus: true,
+            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, usual(), cx))),
+            ..Default::default()
+        },
+    };
+    let options = WindowOptions {
+        focus: true,
+        window_min_size: Some(size(px(400.), px(270.))),
+        titlebar: Some(TitlebarOptions {
+            title: Some(frame::APP.into()),
+            appears_transparent: true,
+            traffic_light_position: Some(point(px(14.), px(11.))),
+        }),
+        ..base
+    };
+    // A terminal waits for its window. That one never opens by itself again.
+    let recorded = reply.is_none();
+    gpui_kit::open_window(options, cx, move |w, cx| {
+        let view = cx.new(|cx| Workbench::new_with_wait(launch, reply, w, cx));
+        if recorded {
+            register(&view, w, cx);
+        }
+        // Publish the first recipient before another --reuse-window launch
+        // may decide that it, too, should open a workbench.
+        drop(startup);
+        view
+    })
+    .detach_and_log_err(cx);
+}
+
+fn register(view: &Entity<Workbench>, w: &mut Window, cx: &mut App) {
+    if !cx.has_global::<Windows>() {
+        return;
+    }
+    let handle = w.window_handle();
+    let saved = Saved::read(view.read(cx), w, cx);
+    let windows = cx.global_mut::<Windows>();
+    windows.open.retain(|open| open.handle != handle);
+    windows.open.push(Open {
+        handle,
+        view: view.downgrade(),
+        saved,
+    });
+    save_soon(cx);
+}
+
+fn save_soon(cx: &mut App) {
+    let task = cx.spawn(async move |cx| {
+        cx.background_executor().timer(SETTLE).await;
+        cx.update(save);
+    });
+    cx.global_mut::<Windows>().saving = Some(task);
+}
+
+fn save(cx: &mut App) {
+    let Some(windows) = cx.try_global::<Windows>() else {
+        return;
+    };
+    let list: Vec<_> = windows
+        .kept
+        .iter()
+        .chain(windows.open.iter().map(|open| &open.saved))
+        .cloned()
+        .collect();
+    write(&list, cx);
+}
+
+fn write(list: &[Saved], cx: &mut App) {
+    let windows = cx.global_mut::<Windows>();
+    windows.saving = None;
+    let Some(store) = &windows.store else {
+        return;
+    };
+    match store.write(list) {
+        // The new list now holds what the earlier ones did.
+        Ok(()) => windows.earlier.drain(..).for_each(Earlier::forget),
+        Err(error) => eprintln!("Could not remember the open windows. {error:#}"),
+    }
+}
+
+/// Call this when windows have closed.
+pub(crate) fn closed(cx: &mut App) {
+    if !cx.has_global::<Windows>() {
+        return;
+    }
+    let alive: Vec<_> = cx.windows().iter().map(|open| open.window_id()).collect();
+    let windows = cx.global_mut::<Windows>();
+    let mut gone = vec![];
+    windows.open.retain(|open| {
+        let here = alive.contains(&open.handle.window_id());
+        if !here {
+            gone.push(open.saved.clone());
+        }
+        here
+    });
+    windows.closing.retain(|id| alive.contains(id));
+    if gone.is_empty() {
+        return;
+    }
+    let last = windows.open.is_empty();
+    let shared = windows
+        .store
+        .as_ref()
+        .is_some_and(|store| store.shared(&windows.earlier));
+    if windows.quitting {
+        // The list still has every window that was open.
+        if last {
+            windows.store = None;
+        }
+    } else {
+        for saved in gone {
+            if saved.has_drafts() || (last && !shared) {
+                windows.kept.push(saved);
+            }
+        }
+        save(cx);
+        if last {
+            // Another start may take the list over before this process ends.
+            cx.global_mut::<Windows>().store = None;
+        }
+    }
+    cx.defer(close_next);
+}
+
+fn close_next(cx: &mut App) {
+    let Some(windows) = cx.try_global::<Windows>() else {
+        return;
+    };
+    let Some(&id) = windows.closing.first() else {
+        return;
+    };
+    let Some((handle, view)) = windows
+        .open
+        .iter()
+        .find(|open| open.handle.window_id() == id)
+        .map(|open| (open.handle, open.view.clone()))
+    else {
+        cx.global_mut::<Windows>().closing.remove(0);
+        return cx.defer(close_next);
+    };
+    let asked = handle.update(cx, |_, w, cx| {
+        view.update(cx, |app, cx| app.leave(Next::Close, w, cx))
+    });
+    if !matches!(asked, Ok(Ok(()))) {
+        stay(cx);
+    }
+}
+
+/// A window stays open, and so do the ones after it.
+pub(super) fn stay(cx: &mut App) {
+    let Some(windows) = cx.try_global::<Windows>() else {
+        return;
+    };
+    if windows.closing.is_empty() && !windows.quitting {
+        return;
+    }
+    let windows = cx.global_mut::<Windows>();
+    windows.closing.clear();
+    windows.quitting = false;
+    save(cx);
+}
+
+/// Whether the process ends with this window.
+fn ends(w: &Window, cx: &App) -> bool {
+    cx.try_global::<Windows>().is_some_and(|windows| {
+        windows.quitting
+            || windows
+                .open
+                .iter()
+                .all(|open| open.handle == w.window_handle())
+    })
+}
+
+/// Pick a window for a choice made with these keys held.
+pub(super) fn place(keys: gpui::Modifiers, cx: &App) -> Place {
+    if keys.secondary(cx) {
+        Place::New
+    } else if keys.alt {
+        Place::Same
+    } else {
+        Place::Usual
+    }
+}
+
+impl Workbench {
+    /// Keep the list up to date with this window.
+    pub(super) fn sync_window(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let handle = w.window_handle();
+        let Some(windows) = cx.try_global::<Windows>() else {
+            return;
+        };
+        let Some(ix) = windows.open.iter().position(|open| open.handle == handle) else {
+            return;
+        };
+        let front = w.is_window_active() && ix + 1 != windows.open.len();
+        let saved = Saved::read(self, w, cx);
+        if !front && windows.open[ix].saved == saved {
+            return;
+        }
+        let windows = cx.global_mut::<Windows>();
+        windows.open[ix].saved = saved;
+        if front {
+            let open = windows.open.remove(ix);
+            windows.open.push(open);
+        }
+        if !windows.quitting {
+            save_soon(cx);
+        }
+    }
+
+    pub(super) fn watch_placement(&self, w: &mut Window, cx: &mut Context<Self>) {
+        cx.observe_window_bounds(w, |app, w, cx| app.sync_window(w, cx))
+            .detach();
+        cx.observe_window_activation(w, |app, w, cx| app.sync_window(w, cx))
+            .detach();
+    }
+
+    pub(super) fn windows_command(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
+        match id {
+            NEW => {
+                let launch = Launch::empty(self.disable_extensions);
+                cx.defer(move |cx| open(launch, None, None, cx));
+            }
+            CLOSE => self.leave(Next::Close, w, cx),
+            CLOSE_FOLDER => {
+                if self.workspace.project.is_empty() && self.workspace.project.file.is_none() {
+                    return self.message("info", "This window has no folder open.", cx);
+                }
+                let next = workspace::Project::empty(window_id());
+                self.leave(Next::open(next), w, cx);
+            }
+            RELOAD | RELOAD_PLAIN => self.leave(
+                Next::Reload {
+                    disable_extensions: id == RELOAD_PLAIN,
+                },
+                w,
+                cx,
+            ),
+            SWITCH | QUICK_SWITCH => self.choose_window(w, cx),
+            QUIT | CLOSE_OTHERS => {
+                let quit = id == QUIT;
+                let own = w.window_handle().window_id();
+                if !cx.has_global::<Windows>() {
+                    if quit {
+                        self.leave(Next::Close, w, cx);
+                    }
+                    return;
+                }
+                let sure = quit && self.asks_before_closing(w, cx);
+                let go = move |cx: &mut App| {
+                    if quit {
+                        save(cx);
+                    }
+                    let windows = cx.global_mut::<Windows>();
+                    windows.quitting = quit;
+                    windows.closing = windows
+                        .open
+                        .iter()
+                        .rev()
+                        .map(|open| open.handle.window_id())
+                        .filter(|&id| quit || id != own)
+                        .collect();
+                    close_next(cx);
+                };
+                if !sure {
+                    return cx.defer(go);
+                }
+                let answer = ask_to_close(true, w, cx);
+                cx.spawn(async move |_, cx| {
+                    if answer.await {
+                        cx.update(go);
+                    }
+                })
+                .detach();
+            }
+            _ => {}
+        }
+    }
+
+    fn asks_before_closing(&self, w: &Window, cx: &App) -> bool {
+        match preferences(cx)["window.confirmBeforeClose"].as_str() {
+            Some("always") => true,
+            Some("keyboardOnly") => w.modifiers().modified(),
+            _ => false,
+        }
+    }
+
+    /// Call this when an editor has closed.
+    pub(super) fn close_when_empty(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if !self.tabs.is_empty()
+            || !self.workspace.project.is_empty()
+            || self.cli_wait.is_some()
+            || !cx.has_global::<Windows>()
+            || preferences(cx)["window.closeWhenEmpty"] != true
+        {
+            return;
+        }
+        // The same command may open another editor in its place.
+        cx.defer_in(w, |app, w, cx| {
+            if app.tabs.is_empty() {
+                app.leave(Next::Close, w, cx);
+            }
+        });
+    }
+
+    /// Whether to ask before the window closes. Quitting has asked already.
+    pub(super) fn confirms(&self, next: &Next, w: &Window, cx: &App) -> bool {
+        let quitting = cx
+            .try_global::<Windows>()
+            .is_some_and(|windows| windows.quitting || !windows.closing.is_empty());
+        matches!(next, Next::Close) && !quitting && self.asks_before_closing(w, cx)
+    }
+
+    /// Close the window, or show something else in it, once no work is lost.
+    pub(super) fn leave(&mut self, next: Next, w: &mut Window, cx: &mut Context<Self>) {
+        if self.confirms(&next, w, cx) {
+            let answer = ask_to_close(ends(w, cx), w, cx);
+            cx.spawn_in(w, async move |this, cx| {
+                if answer.await {
+                    let _ = this.update_in(cx, |app, w, cx| {
+                        if app.ready_to_leave(&next, w, cx) {
+                            app.go(next, w, cx);
+                        }
+                    });
+                }
+            })
+            .detach();
+            return;
+        }
+        if self.ready_to_leave(&next, w, cx) {
+            self.go(next, w, cx);
+        }
+    }
+
+    /// Whether the next session can take unsaved text, and whether it does so
+    /// without a question.
+    pub(super) fn keeps_drafts(&self, next: &Next, w: &Window, cx: &App) -> (bool, bool) {
+        let mode = &preferences(cx)["files.hotExit"];
+        let folder = !self.workspace.project.is_empty() || self.workspace.project.file.is_some();
+        // Nothing leads back to a window without a folder, except the list.
+        let listed = cx.try_global::<Windows>().is_some_and(|windows| {
+            windows.store.is_some()
+                && windows
+                    .open
+                    .iter()
+                    .any(|open| open.handle == w.window_handle())
+        });
+        match next {
+            _ if *mode == "off" => (false, false),
+            Next::Reload { .. } => (true, true),
+            _ if folder && *mode == "onExitAndWindowClose" => (true, true),
+            Next::Close => (folder || listed, listed && ends(w, cx)),
+            Next::Open { .. } => (folder, false),
+        }
+    }
+
+    /// The unsaved text of this window is not wanted any more.
+    pub(super) fn forget_drafts(&mut self, w: &Window, cx: &mut App) {
+        if let Some(open) = cx
+            .has_global::<Windows>()
+            .then(|| cx.global_mut::<Windows>())
+            .and_then(|windows| {
+                windows
+                    .open
+                    .iter_mut()
+                    .find(|open| open.handle == w.window_handle())
+            })
+        {
+            open.saved.discard_drafts();
+        }
+    }
+
+    /// The editors are safe. Do not come back from here.
+    pub(super) fn go(&mut self, next: Next, w: &mut Window, cx: &mut Context<Self>) {
+        let (project, files, disable_extensions) = match next {
+            Next::Close => return w.remove_window(),
+            Next::Open { project, files } => (*project, files, self.disable_extensions),
+            Next::Reload { disable_extensions } => {
+                (self.workspace.project.clone(), vec![], disable_extensions)
+            }
+        };
+        let launch = Launch {
+            project,
+            files: files.into_iter().map(Into::into).collect(),
+            extensions: std::mem::take(&mut self.extension_paths),
+            disable_extensions,
+        };
+        // Release the session and the extension host before the next
+        // workbench asks for them.
+        self.session = None;
+        self.host = None;
+        self.host_task = None;
+        w.replace_root(cx, |w, cx| {
+            let blank = cx.new(|_| Blank);
+            gpui_kit::base::Root::new(blank, w, cx)
+        });
+        w.spawn(cx, async move |cx| {
+            let _ = cx.update(|w, cx| {
+                let view = cx.new(|cx| Workbench::new_with_wait(launch, None, w, cx));
+                register(&view, w, cx);
+                w.replace_root(cx, |w, cx| gpui_kit::base::Root::new(view, w, cx));
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn open_project(
+        &mut self,
+        project: Result<workspace::Project>,
+        place: Place,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_with(project, vec![], place, w, cx);
+    }
+
+    fn open_with(
+        &mut self,
+        project: Result<workspace::Project>,
+        files: Vec<PathBuf>,
+        place: Place,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let project = match project {
+            Ok(project) => project,
+            Err(error) => return self.message("error", format!("{error:#}"), cx),
+        };
+        if let Some(open) = cx.try_global::<Windows>().and_then(|windows| {
+            windows.open.iter().find(|open| {
+                open.view
+                    .upgrade()
+                    .is_some_and(|view| view.entity_id() != cx.entity_id())
+                    && open.saved.shows(&project)
+            })
+        }) {
+            let handle = open.handle;
+            cx.defer(move |cx| {
+                let _ = handle.update(cx, |_, w, _| w.activate_window());
+            });
+            return;
+        }
+        let new = match place {
+            Place::New => true,
+            Place::Same => false,
+            Place::Usual => preferences(cx)["window.openFoldersInNewWindow"] == "on",
+        };
+        // A terminal waits for this window to close.
+        if new || self.cli_wait.is_some() || !cx.has_global::<Windows>() {
+            let launch = Launch {
+                project,
+                files: files.into_iter().map(Into::into).collect(),
+                extensions: vec![],
+                disable_extensions: self.disable_extensions,
+            };
+            cx.defer(move |cx| open(launch, None, None, cx));
+        } else {
+            let project = Box::new(project);
+            self.leave(Next::Open { project, files }, w, cx);
+        }
+    }
+
+    pub(super) fn window_request(
+        &mut self,
+        request: host::WindowRequest,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let place = match request.place.as_deref() {
+            Some("new") => Place::New,
+            Some("same") => Place::Same,
+            _ => Place::Usual,
+        };
+        match (request.op.as_str(), request.paths) {
+            ("new", _) if place == Place::Same => {
+                self.leave(Next::open(workspace::Project::empty(window_id())), w, cx)
+            }
+            ("new", _) => self.windows_command(NEW, w, cx),
+            ("pick", _) => self.pick_folders(place, w, cx),
+            ("open", paths) => {
+                let project = workspace::Project::open(paths);
+                self.open_with(project, request.files, place, w, cx)
+            }
+            ("add", paths) if self.workspace.project.window.is_some() => {
+                match workspace::Project::open(paths) {
+                    Ok(project) => self.move_to(project, w, cx),
+                    Err(error) => self.message("error", format!("{error:#}"), cx),
+                }
+            }
+            _ => self.log("The extension asked for an unknown window action.".into()),
+        }
+    }
+
+    pub(super) fn pick_folders(&mut self, place: Place, w: &mut Window, cx: &mut Context<Self>) {
+        let pick = cx.prompt_for_paths(gpui::PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: true,
+            prompt: None,
+        });
+        cx.spawn_in(w, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = pick.await else {
+                return;
+            };
+            let _ = this.update_in(cx, |app, w, cx| {
+                app.open_project(workspace::Project::open(paths), place, w, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn choose_window(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let own = w.window_handle();
+        let mut items: Vec<_> = cx
+            .try_global::<Windows>()
+            .into_iter()
+            .flat_map(|windows| windows.open.iter().rev())
+            .map(|open| WindowItem {
+                handle: open.handle,
+                view: open.view.clone(),
+                current: open.handle == own,
+            })
+            .collect();
+        // The window before this one is the likely choice.
+        if items.len() > 1 && items[0].current {
+            items.rotate_left(1);
+        }
+        self.pick(Picker::Windows(items), w, cx);
+    }
+
+    pub(super) fn window_choice(&self, item: &WindowItem, cx: &App) -> String {
+        if item.current {
+            return self.window_name();
+        }
+        item.view
+            .upgrade()
+            .map(|view| view.read(cx).window_name())
+            .unwrap_or_default()
+    }
+
+    fn window_name(&self) -> String {
+        let name = self.workspace.project.name();
+        let tab = self
+            .tabs
+            .get(self.active)
+            .map(|_| self.tab_name(self.active));
+        match (tab, name.is_empty()) {
+            (Some(tab), false) => format!("{tab} - {name}"),
+            (Some(tab), true) => tab,
+            (None, false) => name,
+            (None, true) => "Empty Window".into(),
+        }
+    }
+}
+
+pub(super) struct WindowItem {
+    pub handle: AnyWindowHandle,
+    view: WeakEntity<Workbench>,
+    pub current: bool,
+}
+
+fn ask_to_close(exit: bool, w: &mut Window, cx: &mut App) -> impl Future<Output = bool> + use<> {
+    let (question, button) = if exit {
+        ("Are you sure you want to exit?", "Exit")
+    } else {
+        ("Are you sure you want to close the window?", "Close Window")
+    };
+    let answer = w.prompt(PromptLevel::Info, question, None, &[button, "Cancel"], cx);
+    async move { answer.await == Ok(0) }
+}
+
+/// Shown for one frame between two workbenches.
+struct Blank;
+impl Render for Blank {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div().size_full().bg(rgb(theme::palette(cx).editor))
+    }
+}
+
+impl Launch {
+    pub(crate) fn empty(disable_extensions: bool) -> Self {
+        Self {
+            project: workspace::Project::empty(window_id()),
+            files: vec![],
+            extensions: vec![],
+            disable_extensions,
+        }
+    }
+}

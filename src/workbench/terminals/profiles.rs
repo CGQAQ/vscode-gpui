@@ -253,7 +253,8 @@ impl Workbench {
     ) -> Result<(Selection, CommandBuilder)> {
         ensure!(
             !self.folder_changes.pending
-                && self.workspace.project.is_root(root)
+                && (self.workspace.project.is_root(root)
+                    || self.workspace.project.is_empty() && self.workspace.root == root)
                 && root.is_dir()
                 && workspace::canonicalize(root)? == root,
             "Terminal folder unavailable."
@@ -283,15 +284,14 @@ impl Workbench {
         let folder = self
             .workspace
             .project
-            .folders
-            .get(index)
-            .context("Folder unavailable.")?
-            .clone();
+            .shell_folder(index)
+            .context("Folder unavailable.")?;
         let (selected, command) = self.resolve_shell(&folder.path, choice, cx)?;
         let terminal = Terminal::open(&folder.path, command, window, cx)
             .context("The shell could not be started.")?;
         self.configure_terminal(&terminal, cx);
-        let name = match (&selected.name, self.workspace.project.multi()) {
+        let named = !folder.name.is_empty() && self.workspace.project.multi();
+        let name = match (&selected.name, named) {
             (Some(name), true) => format!("{name} · {}", folder.name),
             (Some(name), false) => name.clone(),
             (None, true) => folder.name,

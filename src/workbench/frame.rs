@@ -86,6 +86,8 @@ pub(super) struct Frame {
     setting: f64,
     own: Option<f64>,
     title: String,
+    /// Whether the list of windows knows about unsaved text here.
+    edited: bool,
     fit: Fit,
     pub(super) navigation: bool,
     pub(super) command_center: bool,
@@ -100,6 +102,7 @@ impl Default for Frame {
             setting: 0.,
             own: None,
             title: String::new(),
+            edited: false,
             fit: Fit::default(),
             navigation: true,
             command_center: true,
@@ -210,6 +213,11 @@ impl Workbench {
         if self.frame.title != title {
             w.set_window_title(&title);
             self.frame.title = title;
+        }
+        let edited = self.tabs.iter().any(Tab::dirty);
+        if self.frame.edited != edited {
+            self.frame.edited = edited;
+            cx.defer_in(w, |app, w, cx| app.sync_window(w, cx));
         }
     }
 

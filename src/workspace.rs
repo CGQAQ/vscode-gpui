@@ -66,7 +66,7 @@ impl Workspace {
 
     pub fn from_project(project: Project) -> Self {
         let mut workspace = Self {
-            root: project.folders[0].path.clone(),
+            root: project.root(),
             expanded: if project.multi() {
                 project.folders.iter().map(|f| f.path.clone()).collect()
             } else {
@@ -90,7 +90,7 @@ impl Workspace {
                 }
             }
         }
-        self.root = project.folders[0].path.clone();
+        self.root = project.root();
         self.project = project;
         self.refresh();
     }

@@ -430,6 +430,17 @@ pub struct Menus {
     pub bindings: Vec<Binding>,
 }
 
+/// An extension opens a folder or a window.
+#[derive(Debug, Deserialize)]
+pub struct WindowRequest {
+    pub op: String,
+    #[serde(default)]
+    pub paths: Vec<PathBuf>,
+    #[serde(default)]
+    pub files: Vec<PathBuf>,
+    pub place: Option<String>,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct ExtensionRuntime {
     pub id: String,
@@ -1377,6 +1388,7 @@ pub enum Event {
         request_id: u64,
         url: String,
     },
+    Window(WindowRequest),
     Dispose {
         id: String,
     },
@@ -1784,7 +1796,7 @@ impl Host {
         command
             .env_remove("CODE_GPUI_WORKSPACE_FOLDERS")
             .env_remove("CODE_GPUI_WORKSPACE_FILE");
-        if workspace.project.multi() {
+        if workspace.project.multi() || workspace.project.is_empty() {
             command.env(
                 "CODE_GPUI_WORKSPACE_FOLDERS",
                 serde_json::to_string(&workspace.project.folders)?,
