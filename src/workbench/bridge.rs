@@ -992,8 +992,10 @@ impl Workbench {
             Event::FileOperationReady {session,changes,error} => {
                 self.finish_file_operation(session, changes, error, window, cx)?;
             }
-            Event::ResourceEdit { request_id, snapshots, operations, changes } => {
-                let result = self.resource_edit(snapshots, operations, changes, window, cx);
+            Event::ResourceEdit { request_id, title, snapshots, operations, changes } => {
+                let result = self.titled(title, |app| {
+                    app.resource_edit(snapshots, operations, changes, window, cx)
+                });
                 self.reply(request_id, result.is_ok(), Value::Null);
                 if let Err(error) = result {
                     self.message("warn", format!("Workspace edit failed. {error:#}"), cx);
@@ -1010,9 +1012,10 @@ impl Workbench {
             }
             Event::WorkspaceEdit {
                 request_id,
-                changes, virtual_changes,
+                title, changes, virtual_changes,
             } => {
-                let ok = self.validate_virtual_edits(&virtual_changes,cx) && self.workspace_edit(changes, window, cx);
+                let ok = self.validate_virtual_edits(&virtual_changes,cx)
+                    && self.titled(title, |app| app.workspace_edit(changes, window, cx));
                 if ok {
                     for edit in virtual_changes {
                         self.virtual_edit(edit,window,cx);

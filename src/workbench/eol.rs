@@ -127,6 +127,9 @@ impl Workbench {
 
     pub(super) fn replay_eol(&mut self, undo: bool, w: &mut Window, cx: &mut Context<Self>) {
         cx.propagate();
+        if self.is_replaying_linked() {
+            return;
+        }
         let ix = self.active;
         let Some(tab) = self.tabs.get_mut(ix) else {
             return;
@@ -138,6 +141,10 @@ impl Workbench {
             || !editor.read(cx).is_editable()
             || editor.read(cx).is_composing()
         {
+            return;
+        }
+        if self.replays_linked(ix, undo, w, cx) {
+            cx.stop_propagation();
             return;
         }
         self.before_replay(&editor, undo, w, cx);

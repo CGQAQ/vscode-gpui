@@ -139,6 +139,8 @@ export const probes = [
     'Verified problems as a tree and as a table, places, long messages, copies, selections, excluded files, sorting, the view of each window, revealing, F8 and the status bar.'],
   ['editor', 'REFACTOR_PREVIEW', 'smoke/refactor_preview.rs',
     'Verified the preview of renames and code actions, with checks, types, comparisons, questions, saved files and the panel afterwards.'],
+  ['editor', 'UNDO_ALL', 'smoke/undo_all.rs',
+    'Verified one undo and redo for a change in several files, in open, hidden and closed files, with each answer and with files that changed since.'],
   // explorer
   ['explorer', 'FILE_DECORATIONS', 'smoke.rs',
     'Verified Explorer, parent folder and editor tab decoration requests, refresh and disposal.'],

@@ -14,6 +14,12 @@ struct Kept {
     eol_history: document::EolHistory,
 }
 
+impl Kept {
+    fn has_text(&self, text: &str, cx: &gpui::App) -> bool {
+        self.text == text && self.editor.read(cx).value() == text
+    }
+}
+
 /// The last one was closed last.
 #[derive(Default)]
 pub(super) struct Closed {
@@ -24,7 +30,7 @@ pub(super) struct Closed {
 
 impl Workbench {
     /// Keep the editor of a closed file for later.
-    pub(super) fn keep_undo(&mut self, doc: Document, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn keep_undo(&mut self, mut doc: Document, w: &mut Window, cx: &mut Context<Self>) {
         let Some(path) = doc.path else {
             return;
         };
@@ -36,6 +42,8 @@ impl Workbench {
         let text = doc.saved.text.clone();
         if doc.text != text {
             // The changes that were not saved can come back with an undo.
+            let turned = doc.crlf != doc.saved.crlf;
+            (doc.eol_history).text_changed(&doc.text, &text, turned);
             doc.editor
                 .update(cx, |state, cx| state.replace_all(text.clone(), w, cx));
         }
@@ -56,6 +64,33 @@ impl Workbench {
         }
     }
 
+    /// Closed files with a step of a change in several files, and whether it
+    /// is the next one.
+    pub(super) fn kept_links(&self, id: u64, undo: bool) -> Vec<(&Path, bool)> {
+        let files = self.kept_undo.files.iter();
+        let files = files.filter(|kept| kept.eol_history.has_link(id));
+        files
+            .map(|kept| (&*kept.path, kept.eol_history.link(undo) == Some(id)))
+            .collect()
+    }
+
+    /// Whether a closed file that is opened now gets its undo steps back.
+    pub(super) fn keeps_undo_of(
+        &self,
+        path: &Path,
+        saved: &document::FileContents,
+        cx: &gpui::App,
+    ) -> bool {
+        let kept = self.kept_undo.files.iter().find(|kept| kept.path == path);
+        // A text of one line opens with the line ending of the settings.
+        let crlf = match saved.text.contains('\n') {
+            true => saved.crlf,
+            false => (self.settings).default_crlf(Some(path), document::language(path)),
+        };
+        kept.is_some_and(|kept| kept.crlf == crlf && kept.has_text(&saved.text, cx))
+            && self.settings.at(Some(path), SETTING, "") != false
+    }
+
     /// The editor that this file had, with its undo steps.
     pub(super) fn take_undo(
         &mut self,
@@ -63,13 +98,11 @@ impl Workbench {
         saved: &document::FileContents,
         cx: &gpui::App,
     ) -> Option<(Entity<EditorState>, document::EolHistory)> {
+        let same = self.keeps_undo_of(path, saved, cx);
         let closed = &mut self.kept_undo.files;
         let at = closed.iter().position(|kept| kept.path == path)?;
         let kept = closed.remove(at)?;
-        let same = kept.crlf == saved.crlf
-            && kept.text == saved.text
-            && kept.editor.read(cx).value() == saved.text;
-        if !same || self.settings.at(Some(path), SETTING, "") == false {
+        if !same {
             return None;
         }
         self.kept_undo

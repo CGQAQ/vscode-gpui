@@ -82,6 +82,7 @@ test('Shift+Enter shows the changes of a rename, and only the accepted ones are 
   const edit = await h.next('workspaceEdit');
   h.result(edit, null);
   assert.deepEqual(edit.changes.map(({ path, text }) => [path, text]), [[p.path, 'word = term'], [other, 'use(term)']]);
+  assert.equal(edit.title, 'Renaming word to term');
   await h.stop();
 });
 

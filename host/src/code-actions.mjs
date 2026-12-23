@@ -152,7 +152,7 @@ export function createCodeActions({
     if (!current()) return;
     const edit = resolved.edit ?? action.edit;
     const command = resolved.command ?? action.command;
-    const applied = !edit?.edits.length || await applyEdits(edit.edits, versions, undefined, { preview, refactoring: true });
+    const applied = !edit?.edits.length || await applyEdits(edit.edits, versions, undefined, { preview, refactoring: true, title: action.title });
     if (applied === null) return;
     if (!applied) throw new Error('Could not apply this code action. Check for changes or unsupported edits.');
     if (command) await execute(command.id, command.arguments);

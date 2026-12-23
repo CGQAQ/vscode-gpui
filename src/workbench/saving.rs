@@ -794,7 +794,7 @@ impl Workbench {
             .map(|change| (change.path.clone(), self.index(&change.path).is_none()))
             .collect();
         self.saves.applying = true;
-        let ok = self.workspace_edit(changes, w, cx);
+        let ok = self.joining(|app| app.workspace_edit(changes, w, cx));
         self.saves.applying = false;
         if !ok {
             return None;

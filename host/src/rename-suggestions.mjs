@@ -110,7 +110,7 @@ export function createRenameSuggestions({
       // Looking at a preview moves away from the name, which ends nothing.
       if (previewed || wantsReview(result.edits)) live = undefined;
       const applied = await applyEdits(result.edits, versions, guard, {
-        preview: previewed, refactoring: true,
+        preview: previewed, refactoring: true, title: `Renaming ${location.text} to ${value}`,
       });
       if (applied === false) {
         throw new Error('Could not apply this rename. Check for changes or unsupported edits.');

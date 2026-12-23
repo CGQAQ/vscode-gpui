@@ -243,5 +243,5 @@ export async function applyResources(edits, context) {
     }
   }
   const { operations, snapshots, changes } = plan;
-  return (await request({ type: 'resourceEdit', operations, snapshots, changes })).ok;
+  return (await request({ type: 'resourceEdit', title: context.title, operations, snapshots, changes })).ok;
 }

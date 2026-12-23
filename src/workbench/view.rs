@@ -2883,6 +2883,7 @@ impl Render for Workbench {
                 },
             )
             .children(self.hover_overlay(cx))
+            .children(self.linked_editors(window, cx))
             .child(self.motion.finish())
     }
 }

@@ -55,12 +55,14 @@ test('rename preselects the symbol, stages a single atomic edit, never writes fi
       spans: [{ start: 0, end: 0, length: 3 }, { start: 1, end: 3, length: 3 }] },
     { path: target, original: '\uFEFF😀 abc\r\n', text: '😀 renamed\r\n' },
   ]);
+  assert.equal(edit.title, 'Renaming abc to renamed');
   h.result(edit, null);
   assert.equal(readFileSync(target, 'utf8'), '\uFEFF😀 abc\r\n');
   h.send({ ...document, path: target, text: '😀 abc\r\n', active: false, version: 9 });
   h.command('symbols.bulk');
   const bulk = await h.next('workspaceEdit');
   assert.equal(bulk.changes[1].version, 9);
+  assert.equal(bulk.title, undefined);
   h.result(bulk, null, false);
   assert.equal(await h.message(), false);
   h.command('symbols.invalid');

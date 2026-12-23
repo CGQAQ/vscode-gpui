@@ -9,6 +9,8 @@ struct Step {
     edit: Edit,
     // Only nonzero ids may span more than one native undo transaction.
     group: u64,
+    // The same nonzero id is in the history of every file of one change.
+    link: u64,
 }
 
 enum Edit {
@@ -24,6 +26,7 @@ pub struct EolHistory {
     next_group: u64,
     open: bool,
     prepared: Option<(bool, bool)>,
+    linked: u64,
 }
 
 fn fingerprint(text: &str) -> u64 {
@@ -46,6 +49,23 @@ impl EolHistory {
         self.prepared = Some((before, after));
     }
 
+    /// The next change is part of a change in several files.
+    pub fn link_step(&mut self, link: u64) {
+        self.workspace_step(true, true);
+        self.linked = link;
+    }
+
+    /// The change in several files that the next undo or redo belongs to.
+    pub fn link(&self, undo: bool) -> Option<u64> {
+        let stack = if undo { &self.undo } else { &self.redo };
+        stack.back().map(|step| step.link).filter(|link| *link != 0)
+    }
+
+    pub fn has_link(&self, link: u64) -> bool {
+        let mut steps = self.undo.iter().chain(&self.redo);
+        steps.any(|step| step.link == link)
+    }
+
     fn record(&mut self, edit: Edit) {
         self.redo.clear();
         let group = if let Some((before, after)) = self.prepared.take() {
@@ -58,7 +78,8 @@ impl EolHistory {
             self.open = false;
             0
         };
-        push(&mut self.undo, Step { edit, group });
+        let link = std::mem::take(&mut self.linked);
+        push(&mut self.undo, Step { edit, group, link });
     }
 
     pub fn push(&mut self) {
@@ -99,6 +120,7 @@ impl EolHistory {
         self.replaying = None;
         self.open = false;
         self.prepared = None;
+        self.linked = 0;
         let (from, to) = self.stacks(undo);
         if matches!(
             from.back(),
@@ -130,7 +152,7 @@ impl EolHistory {
             let (from, to) = self.stacks(undo);
             let target = fingerprint(after);
             let mut toggle = false;
-            let mut group = 0;
+            let (mut group, mut link) = (0, 0);
             while let Some(step) = from.pop_back() {
                 let Edit::Text {
                     destination,
@@ -143,7 +165,7 @@ impl EolHistory {
                 };
                 toggle ^= changed;
                 if destination == target {
-                    group = step.group;
+                    (group, link) = (step.group, step.link);
                     break;
                 }
                 if changed || step.group != 0 {
@@ -161,6 +183,7 @@ impl EolHistory {
                         toggle,
                     },
                     group,
+                    link,
                 },
             );
             toggle
@@ -223,6 +246,43 @@ mod tests {
         assert_eq!(history.continuation(false), None);
         assert!(history.replay(false));
         assert_eq!(history.continuation(false), None);
+    }
+
+    #[test]
+    fn a_link_stays_with_its_step_in_both_directions() {
+        let mut history = EolHistory::default();
+        history.link_step(7);
+        history.text_changed("old", "new", false);
+        assert_eq!(history.link(true), Some(7));
+        assert_eq!(history.link(false), None);
+        history.text_changed("new", "newer", false);
+        assert_eq!(history.link(true), None);
+        assert!(history.has_link(7));
+        history.replay(true);
+        history.text_changed("newer", "new", false);
+        assert_eq!(history.link(true), Some(7));
+        history.replay(true);
+        history.text_changed("new", "old", false);
+        assert_eq!(history.link(true), None);
+        assert_eq!(history.link(false), Some(7));
+        history.replay(false);
+        history.text_changed("old", "new", true);
+        assert_eq!(history.link(true), Some(7));
+        history.replay(true);
+        history.text_changed("new", "old", false);
+        // Another change ends what could be done again.
+        history.text_changed("old", "other", false);
+        assert!(!history.has_link(7));
+    }
+
+    #[test]
+    fn a_link_is_gone_when_the_editor_undid_something_else() {
+        let mut history = EolHistory::default();
+        history.link_step(7);
+        history.text_changed("old", "new", false);
+        history.replay(true);
+        history.text_changed("new", "unexpected", false);
+        assert!(!history.has_link(7));
     }
 
     #[test]

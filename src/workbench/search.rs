@@ -435,6 +435,7 @@ impl Workbench {
                     window.focus(&this.search.replacement.focus_handle(cx), cx);
                 }
                 this.found.writing = true;
+                this.join_changes();
                 true
             });
             if !matches!(current, Ok(true)) {
@@ -447,6 +448,7 @@ impl Workbench {
             let _ = this.update_in(cx, |this, window, cx| {
                 this.search.applying = false;
                 this.found.writing = false;
+                this.end_joined();
                 this.found.notice = (all && error.is_none()).then_some(summary);
                 if !paths.is_empty() {
                     this.refresh_search_editors(cx);

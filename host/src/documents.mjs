@@ -874,21 +874,21 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   }
 
   // Resolves with null if the user looked at the changes and discarded them.
-  async function applyEdits(edits, versions = versionsOfDocuments(), guard, { preview, refactoring } = {}) {
+  async function applyEdits(edits, versions = versionsOfDocuments(), guard, { preview, refactoring, title } = {}) {
     if ((preview || wantsReview(edits)) && !saves.participant() && !edits.some(e => e.cellEdit)) {
       edits = await refactorPreview.review(edits);
       if (!edits) return null;
       versions = versionsOfDocuments();
       guard = undefined;
-      if (!await makeEdits(edits, versions, guard, true)) return false;
-    } else if (!await makeEdits(edits, versions, guard)) return false;
+      if (!await makeEdits(edits, versions, guard, { title, reviewed: true })) return false;
+    } else if (!await makeEdits(edits, versions, guard, { title })) return false;
     if (refactoring) await saveRefactored(edits, versions);
     return true;
   }
 
   // Keep all changes in editors. The native transaction validates these
   // versions and disk snapshots again before changing the first buffer.
-  async function makeEdits(edits, versions, guard, reviewed) {
+  async function makeEdits(edits, versions, guard, { title, reviewed }) {
     if (!edits.length) return true;
     // A comparison is not an unopened disk file. Reject even unversioned
     // text edits instead of applying stale coordinates to the disk contents.
@@ -897,7 +897,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     if (edits.some(e => e.oldResource || e.newResource || e.metadata?.needsConfirmation)) {
       if (saves.participant()) return false;
       try {
-        const context = { ...resourceContext(versions), reviewed };
+        const context = { ...resourceContext(versions), title, reviewed };
         if (guard) context.request = event => guard.current() ? request(event, guard.token) : { ok: false };
         return await applyResources(edits, context);
       } catch { return false; }
@@ -957,14 +957,14 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     if (guard && !guard.current()) return false;
     if (draftChanges.length) {
       return virtual.applyDrafts(draftChanges, async () =>
-        (!changes.length && !virtualChanges.length) || (await request({ type: 'workspaceEdit', changes, virtualChanges })).ok);
+        (!changes.length && !virtualChanges.length) || (await request({ type: 'workspaceEdit', title, changes, virtualChanges })).ok);
     }
-    if (virtualChanges.length) return (await request({ type: 'workspaceEdit', changes, virtualChanges })).ok;
+    if (virtualChanges.length) return (await request({ type: 'workspaceEdit', title, changes, virtualChanges })).ok;
     if (!changes.length) return true;
     if (changes.length === 1 && changes[0].version != null) {
       return (await request({ type: 'edit', ...changes[0] })).ok;
     }
-    return (await request({ type: 'workspaceEdit', changes })).ok;
+    return (await request({ type: 'workspaceEdit', title, changes })).ok;
   }
 
   const {

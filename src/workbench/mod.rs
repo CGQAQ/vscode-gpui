@@ -166,6 +166,7 @@ mod trust;
 mod type_ahead;
 mod typing;
 mod typography;
+mod undo_all;
 mod unopened;
 mod view;
 mod view_locations;
@@ -4817,6 +4818,7 @@ pub struct Workbench {
     closed_editors: reopen::History,
     kept_undo: kept_undo::Closed,
     comparing: comparing::State,
+    linked_undo: undo_all::Linked,
     unopened: unopened::State,
     navigation: navigation::Navigation,
     tab_focus: tab_focus::TabFocus,
@@ -5066,6 +5068,7 @@ impl Workbench {
             closed_editors: Default::default(),
             kept_undo: Default::default(),
             comparing: Default::default(),
+            linked_undo: Default::default(),
             unopened: Default::default(),
             navigation: Default::default(),
             tab_focus: Default::default(),

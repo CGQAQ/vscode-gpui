@@ -418,6 +418,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let link = self.link_changes(&staged);
         for (
             host::Change {
                 tab_id,
@@ -446,6 +447,12 @@ impl Workbench {
                 if tabstops.is_empty() && selection.is_none() {
                     continue;
                 }
+            }
+            if link != 0
+                && let Some(doc) = self.tabs[ix].doc_mut()
+                && doc.text.as_ref() != text
+            {
+                doc.eol_history.link_step(link);
             }
             // Every version and disk snapshot has passed preflight. Only
             // the focused text editor should start navigating placeholders.

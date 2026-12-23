@@ -1489,6 +1489,8 @@ pub enum Event {
     },
     ResourceEdit {
         request_id: u64,
+        #[serde(default)]
+        title: Option<String>,
         snapshots: Vec<crate::workspace::resource::Snapshot>,
         operations: Vec<crate::workspace::resource::Operation>,
         changes: Vec<Change>,
@@ -1509,6 +1511,8 @@ pub enum Event {
     },
     WorkspaceEdit {
         request_id: u64,
+        #[serde(default)]
+        title: Option<String>,
         changes: Vec<Change>,
         #[serde(default)]
         virtual_changes: Vec<VirtualChange>,

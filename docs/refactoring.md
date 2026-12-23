@@ -31,6 +31,16 @@ If you change one of the files while its preview is open, nothing is applied. St
 
 A refactoring that changes several files saves them when it is done. Files that were not open are closed again. Set `files.refactoring.autoSave` to `false` to keep them open and unsaved.
 
+## Undo
+
+After a change in several files, **Ctrl+Z** in one of them asks whether to undo it in all of these files or only in this one. **Ctrl+Y** makes the change again in all of them without a question. A file that was closed in the meantime opens in a tab, so that you can save it.
+
+This also works for **Replace All** in the Search view and for changes that extensions make in several files.
+
+If you have edited one of the files since then, or a closed one has changed on disk, only the file in front of you goes back. A message names the others. To undo the change everywhere, first undo your later edits in the files that it names. Do this before you press **Ctrl+Z** here, because afterwards each file has a step of its own.
+
+Files that a refactoring created, renamed or deleted stay as they are. A file that is open in a window of its own keeps the change too, and then only the file in front of you goes back.
+
 ## Settings
 
 | Setting | Default | Effect |

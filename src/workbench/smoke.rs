@@ -572,6 +572,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = refactor_preview::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_UNDO_ALL_PROBE").is_some() {
+        let launch = undo_all::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_OUTPUT_VIEWS_PROBE").is_some() {
         let launch = output_views::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
@@ -1739,6 +1743,8 @@ mod typescript_probe;
 mod typing_probe;
 #[path = "smoke/typography.rs"]
 mod typography_probe;
+#[path = "smoke/undo_all.rs"]
+mod undo_all;
 #[path = "smoke/unopened.rs"]
 mod unopened_probe;
 #[path = "smoke/versions.rs"]
@@ -2514,6 +2520,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_REFACTOR_PREVIEW_PROBE").is_some() {
         refactor_preview::exercise(&view, cx, &root, draw, key, modified_click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_UNDO_ALL_PROBE").is_some() {
+        undo_all::exercise(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_OUTPUT_VIEWS_PROBE").is_some() {

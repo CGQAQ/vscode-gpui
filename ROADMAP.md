@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.426.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.427.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.427** · One Undo takes back a rename, a refactoring or Replace All [in all files](docs/refactoring.md).
 - [x] **0.426** · [Open as many editor windows as you like](docs/editor-windows.md), with tabs, copies and a compact mode.
 - [x] **0.425** · [Language features in new files](docs/languages.md) and in files that extensions fetch from elsewhere.
 - [x] **0.424** · [The Markdown preview of VS Code](docs/markdown.md), which scrolls together with the editor and can be searched.

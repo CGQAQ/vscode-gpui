@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.427.0
+
+**Undo** after a rename, a refactoring or **Replace All** in several files asks whether to undo it in all of these files or only in this one. **Redo** makes the change again in all of them.
+
+Files that were closed in the meantime open in a tab with the text from before, so that you can save them.
+
+If one of the files has changed since then, only the file in front of you goes back, and a message names the others.
+
 ## 0.426.0
 
 Open as many windows for your editors as you like. Move or copy one editor, or a whole group, from the menu of a tab or of the tab bar. A window has tabs, so several files fit into it, and unsaved and untitled documents can go there too.
