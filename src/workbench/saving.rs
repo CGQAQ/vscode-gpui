@@ -181,6 +181,7 @@ impl Workbench {
         }
         self.refresh_folder_tasks(cx);
         self.refresh_zen(cx);
+        self.names = tab_names::Names::read(&self.settings);
         self.groups.set_focus_recent(
             self.settings
                 .get("workbench.editor.focusRecentEditorAfterClose", "")
@@ -188,6 +189,11 @@ impl Workbench {
         );
         self.groups
             .set_close_empty(self.settings.get("workbench.editor.closeEmptyGroups", "") != false);
+        self.groups.set_pinned_row(
+            self.settings
+                .get("workbench.editor.pinnedTabsOnSeparateRow", "")
+                == true,
+        );
         self.groups.set_open_position(
             self.settings
                 .get("workbench.editor.openPositioning", "")
@@ -280,6 +286,33 @@ impl Workbench {
         }
     }
 
+    fn auto_save_delay(&self, doc: &Document) -> u64 {
+        self.settings
+            .at(doc.path.as_deref(), "files.autoSaveDelay", doc.language())
+            .as_u64()
+            .unwrap_or(1000)
+            .min(i32::MAX as u64)
+    }
+
+    /// Auto Save writes this file as soon as the user leaves it. A question
+    /// would already count as leaving, except on macOS.
+    pub(super) fn saves_when_left(&self, ix: usize) -> bool {
+        let Some(doc) = self.model_index(ix).and_then(|ix| self.tabs[ix].doc()) else {
+            return false;
+        };
+        doc.path.is_some()
+            && doc.readonly.is_none()
+            && !self.conflicted(doc)
+            && !self.auto_save_waits(doc)
+            && self.merge_for(doc).is_none()
+            && match self.auto_mode_of(doc) {
+                "onFocusChange" => true,
+                "onWindowChange" => cfg!(not(target_os = "macos")),
+                "afterDelay" => self.auto_save_delay(doc) <= 1000,
+                _ => false,
+            }
+    }
+
     /// Another program changed the file, and the settings do not allow
     /// replacing that version without asking.
     fn conflicted(&self, doc: &Document) -> bool {
@@ -357,12 +390,7 @@ impl Workbench {
                 }
             }
             (Reason::Delay, "afterDelay") => {
-                let delay = self
-                    .settings
-                    .at(doc.path.as_deref(), "files.autoSaveDelay", doc.language())
-                    .as_u64()
-                    .unwrap_or(1000)
-                    .min(i32::MAX as u64);
+                let delay = self.auto_save_delay(doc);
                 self.saves.delays.insert(
                     path.clone(),
                     cx.spawn_in(w, async move |this, cx| {

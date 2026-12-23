@@ -1,0 +1,664 @@
+//! The row of tabs above a group and the buttons beside it.
+use super::tab_style::{Actions, Sizing, Style};
+use super::*;
+use gpui::{ScrollDelta, ScrollEvent};
+use gpui_kit::component::native_menu::NativeMenu;
+use std::time::{Duration, Instant};
+
+/// Where a tab is drawn, apart from what it shows.
+struct Place {
+    group: usize,
+    slot: usize,
+    ix: usize,
+    single: bool,
+    pinned: bool,
+    folder: Option<String>,
+}
+
+const TABS: &str = "workbench.editor.showTabs";
+const ACTIONS: &str = "workbench.editor.editorActionsLocation";
+const PINNED_ROW: &str = "workbench.editor.pinnedTabsOnSeparateRow";
+const HIDE: &str = "workbench.action.hideEditorTabs";
+const SINGLE: &str = "workbench.action.showEditorTab";
+const MULTIPLE: &str = "workbench.action.showMultipleEditorTabs";
+const IN_TITLE: &str = "workbench.action.editorActionsTitleBar";
+const IN_TABS: &str = "workbench.action.editorActionsDefault";
+const HIDE_ACTIONS: &str = "workbench.action.hideEditorActions";
+const SHOW_ACTIONS: &str = "workbench.action.showEditorActions";
+const SEPARATE: &str = "workbench.action.toggleSeparatePinnedEditorTabs";
+
+/// The setting that a command changes, and its new value.
+pub(in crate::workbench) fn command(id: &str) -> Option<(&'static str, Option<&'static str>)> {
+    Some(match id {
+        HIDE => (TABS, Some("none")),
+        SINGLE => (TABS, Some("single")),
+        MULTIPLE => (TABS, Some("multiple")),
+        IN_TITLE => (ACTIONS, Some("titleBar")),
+        IN_TABS | SHOW_ACTIONS => (ACTIONS, Some("default")),
+        HIDE_ACTIONS => (ACTIONS, Some("hidden")),
+        SEPARATE => (PINNED_ROW, None),
+        _ => return None,
+    })
+}
+
+/// One notch of a wheel opens one tab. A touchpad sends many small events, so
+/// larger movements may follow each other sooner.
+fn wheel_step(delta: f32, since: Option<Duration>) -> Option<bool> {
+    let wait = Duration::from_millis((150. - 2. * delta.abs()).max(0.) as u64);
+    (delta.abs() > 2. && since.is_none_or(|since| since >= wait)).then_some(delta < 0.)
+}
+
+impl Workbench {
+    pub(super) fn tab_style(&self) -> Style {
+        Style::read(|key| self.settings.get(key, "").clone())
+    }
+
+    /// The text after the name of a tab.
+    fn tab_folder(&self, ix: usize, style: &Style, ambiguous: bool) -> Option<String> {
+        let tab = &self.tabs[ix];
+        match tab {
+            Tab::Virtual(doc) => doc
+                .description
+                .clone()
+                .filter(|text| ambiguous && !text.is_empty()),
+            _ => match tab.path().and_then(Path::parent) {
+                Some(folder) => {
+                    let relative = self.workspace.project.relative(folder);
+                    style.folder.label(folder, &relative, ambiguous)
+                }
+                None => Some(tab.title().to_owned()).filter(|title| *title != self.tab_name(ix)),
+            },
+        }
+    }
+
+    pub(super) fn tabs_view(
+        &self,
+        group: usize,
+        width: f32,
+        focus: u16,
+        single: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let colors = theme::palette(cx);
+        let style = self.tab_style();
+        let focused = self.groups.focused() == group;
+        let slots = self.groups.indices(group);
+        let pinned = self.groups.pinned_count(group);
+        let mut counts = std::collections::HashMap::new();
+        if !single {
+            for &ix in slots {
+                let tab = &self.tabs[ix];
+                if tab.path().is_some() || matches!(tab, Tab::Virtual(_)) {
+                    *counts.entry(self.tab_name(ix)).or_insert(0) += 1;
+                }
+            }
+        }
+        let place = |slot: usize| {
+            let ix = slots[slot];
+            let same = counts.get(&self.tab_name(ix)).is_some_and(|n| *n > 1);
+            Place {
+                group,
+                slot,
+                ix,
+                single,
+                pinned: slot < pinned,
+                folder: self.tab_folder(ix, &style, same),
+            }
+        };
+        let strip = |id: &'static str, slots: std::ops::Range<usize>, cx: &mut Context<Self>| {
+            let end = slots.end;
+            let mut tabs = row()
+                .id((id, group))
+                .on_drop(cx.listener(move |app, drag: &tab_drag::TabDrag, w, cx| {
+                    app.drop_tab(drag, group, end, w, cx);
+                }))
+                .on_scroll(cx.listener(move |app, event, w, cx| {
+                    app.wheel_tabs(group, event, w, cx);
+                }))
+                .flex_1()
+                .min_w_0();
+            for slot in slots {
+                if !single || self.groups.selected(group) == Some(self.groups.indices(group)[slot])
+                {
+                    tabs = tabs.child(self.tab_view(place(slot), &style, cx));
+                }
+            }
+            tabs
+        };
+        let first = if single {
+            0
+        } else {
+            self.groups.first_loose(group)
+        };
+        let separate = first > 0;
+        let tabs = strip("tabs", first..slots.len(), cx)
+            .map(|s| {
+                if single {
+                    s.h_full().overflow_hidden()
+                } else if style.wrap {
+                    // More than a few rows would leave no room for the text.
+                    s.flex_wrap()
+                        .max_h(px(style.height * 5.))
+                        .track_scroll(self.groups.scroll(group))
+                        .overflow_y_scroll()
+                } else {
+                    s.h_full()
+                        .track_scroll(self.groups.scroll(group))
+                        .overflow_x_scroll()
+                }
+            })
+            .when(!single, |s| {
+                s.child(
+                    div()
+                        .id(("tab-space", group))
+                        .h(px(style.height))
+                        .flex_1()
+                        .on_mouse_down(
+                            MouseButton::Right,
+                            cx.listener(|app, _, w, cx| app.tab_bar_menu(w, cx)),
+                        )
+                        .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
+                            if event.click_count() == 2 {
+                                app.new_in_group(group, w, cx);
+                            }
+                        })),
+                )
+            });
+        let mut bar = row()
+            .flex_shrink_0()
+            .items_end()
+            .min_h(px(style.height))
+            .when(!style.wrap || single, |s| s.h(px(style.height)))
+            .child(tabs);
+        let mut tools = row()
+            .h(px(style.height))
+            .px(px(7.))
+            .gap(px(3.))
+            .flex_shrink_0()
+            .when(self.groups.maximized(), |s| {
+                s.child(self.restore_group_button(cx))
+            })
+            .when(self.groups.locked(group), |s| {
+                s.child(self.unlock_button(group, cx))
+            });
+        if self.editor_actions() == Actions::Tabs {
+            tools = self.editor_tools(tools, focused, width, focus, cx);
+        }
+        bar = bar.child(tools);
+        col()
+            .flex_shrink_0()
+            .bg(rgb(if single { colors.tab } else { colors.chrome }))
+            .when(separate, |s| {
+                s.child(
+                    row()
+                        .h(px(style.height + 1.))
+                        .flex_shrink_0()
+                        .border_b_1()
+                        .border_color(rgb(colors.border))
+                        .child(
+                            strip("pinned-tabs", 0..pinned, cx)
+                                .h_full()
+                                .overflow_x_scroll(),
+                        ),
+                )
+            })
+            .child(bar)
+            .when(!focused && single, |s| s.bg(rgb(colors.chrome)))
+    }
+
+    fn tab_view(&self, place: Place, style: &Style, cx: &mut Context<Self>) -> Stateful<Div> {
+        let colors = theme::palette(cx);
+        let Place {
+            group,
+            slot,
+            ix,
+            single,
+            pinned,
+            folder,
+        } = place;
+        let tab = &self.tabs[ix];
+        let active = self.groups.selected(group) == Some(ix);
+        let focused = self.groups.focused() == group;
+        let dirty = tab.dirty();
+        let size = if single {
+            Sizing::Fit
+        } else {
+            style.size(pinned)
+        };
+        let compact = size == Sizing::Compact;
+        let locked = match tab {
+            Tab::Virtual(doc) => !doc.writable && doc.draft.is_none(),
+            _ => self
+                .model_index(ix)
+                .and_then(|ix| self.tabs[ix].doc())
+                .is_some_and(|doc| doc.readonly.is_some()),
+        };
+        let mut name = self.tab_name(ix);
+        // An icon alone says too little, so its tooltip carries the name.
+        let tooltip = match tab {
+            _ if compact => Some(name.clone()),
+            Tab::Virtual(doc) if doc.debug_session.is_none() && doc.draft.is_none() => {
+                Some(doc.path_label().to_owned())
+            }
+            _ => None,
+        };
+        if style.index && !single {
+            name = format!("{}: {name}", slot + 1);
+        }
+        let initial = name.chars().next().map(String::from).unwrap_or_default();
+        let glyph = style.icons.then(|| self.tab_icon(tab, cx));
+        let button = if compact {
+            dirty.then(|| {
+                icon(
+                    self.product_icons
+                        .get("circle-filled", icons::CIRCLE_FILLED),
+                    7.,
+                    colors.tab_text,
+                )
+                .absolute()
+                .top(px(5.))
+                .right(px(4.))
+                .into_any_element()
+            })
+        } else {
+            self.tab_button(ix, active, pinned, dirty, style, cx)
+        };
+        let shown = if focused {
+            colors.accent
+        } else {
+            colors.border
+        };
+        row()
+            .id(ix)
+            .group("editor-tab")
+            .relative()
+            .h(px(style.height))
+            .when(single, |s| s.flex_1().min_w_0().overflow_hidden())
+            .when(!single, |s| s.border_r_1().border_color(rgb(colors.border)))
+            .map(|s| match size {
+                Sizing::Fit => s.when(!single, |s| s.flex_shrink_0()),
+                Sizing::Shrink => s.min_w(px(80.)),
+                Sizing::Fixed(low, high) => s.flex_1().min_w(px(low)).max_w(px(high)),
+                Sizing::Short => s.flex_shrink_0().w(px(80.)),
+                Sizing::Compact => s.flex_shrink_0().w(px(38.)).justify_center(),
+            })
+            .when(!compact, |s| {
+                if style.button_first {
+                    s.pl(px(5.)).pr(px(10.))
+                } else {
+                    s.pl(px(10.)).pr(px(5.))
+                }
+            })
+            .gap(px(6.))
+            .cursor_pointer()
+            .text_size(px(13.))
+            .text_color(rgb(if active && (!single || focused) {
+                colors.tab_text
+            } else {
+                colors.dim
+            }))
+            .bg(rgb(if active {
+                colors.tab
+            } else {
+                colors.inactive_tab
+            }))
+            .when(!active, |s| s.hover(|s| s.bg(rgb(colors.hover))))
+            .when(!single && (active || (style.highlight && dirty)), |s| {
+                let changed = style.highlight && dirty;
+                s.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .right_0()
+                        .h(px(if changed { 2. } else { 1. }))
+                        .bg(rgb(if changed { MODIFIED } else { shown })),
+                )
+            })
+            .when_some(tooltip, |s, label| {
+                s.tooltip(move |w, cx| Tooltip::new(label.clone()).build(w, cx))
+            })
+            .map(|s| {
+                if compact {
+                    return s.children(glyph).when(!style.icons, |s| s.child(initial));
+                }
+                let (before, after) = if style.button_first {
+                    (button, None)
+                } else {
+                    (None, button)
+                };
+                s.children(before)
+                    .children(glyph)
+                    .child(
+                        div()
+                            .id(("tab-label", ix))
+                            .min_w_0()
+                            .when(size == Sizing::Fit && !single, |s| {
+                                s.flex_shrink_0().max_w(px(240.))
+                            })
+                            .when(single, |s| {
+                                s.on_click(cx.listener(
+                                    move |app, event: &gpui::ClickEvent, w, cx| {
+                                        if event.click_count() == 1 {
+                                            cx.stop_propagation();
+                                            app.activate(ix, true, w, cx);
+                                            app.quick_open("", w, cx);
+                                        }
+                                    },
+                                ))
+                            })
+                            .when(self.groups.preview(group) == Some(ix), |s| s.italic())
+                            .truncate()
+                            .child(name),
+                    )
+                    .when(locked, |s| {
+                        s.child(icon(
+                            self.product_icons.get("lock-small", icons::locked()),
+                            13.,
+                            colors.dim,
+                        ))
+                    })
+                    .when_some(tab.decoration_path(), |s, path| {
+                        self.decorate_file_row(s, path, true, cx)
+                    })
+                    .when_some(folder, |s, path| {
+                        let mut folder = div();
+                        // The name keeps its room for as long as possible.
+                        folder.style().flex_shrink = Some(1000.);
+                        s.child(
+                            folder
+                                .min_w_0()
+                                .max_w(px(180.))
+                                .truncate()
+                                .text_size(px(11.))
+                                .text_color(rgb(colors.dim))
+                                .child(path),
+                        )
+                    })
+                    .when(
+                        single || matches!(size, Sizing::Fixed(..) | Sizing::Short),
+                        |s| s.child(spacer()),
+                    )
+                    .children(after)
+            })
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |app, e: &gpui::MouseDownEvent, w, cx| {
+                    app.open_tab_menu(ix, e.position, w, cx);
+                }),
+            )
+            .on_mouse_up(
+                MouseButton::Middle,
+                cx.listener(move |app, _, w, cx| {
+                    cx.stop_propagation();
+                    if !app.keeps_pinned(ix, closing::By::Mouse) {
+                        app.close(ix, w, cx);
+                    }
+                }),
+            )
+            .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
+                let twice = event.click_count() == 2;
+                let kept = !app.groups.is_preview(ix);
+                if twice {
+                    app.keep_preview(ix, cx);
+                }
+                app.activate(ix, true, w, cx);
+                if twice && kept {
+                    app.resize_from_tab(w, cx);
+                }
+            }))
+            .map(|s| self.draggable_tab(s, ix, group, slot, cx))
+    }
+
+    /// Close or unpin a tab. Without the button, an unsaved file still shows
+    /// its mark.
+    fn tab_button(
+        &self,
+        ix: usize,
+        active: bool,
+        pinned: bool,
+        dirty: bool,
+        style: &Style,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        let colors = theme::palette(cx);
+        let button = if pinned { style.unpin } else { style.close };
+        if !button && !dirty {
+            return None;
+        }
+        let art = if pinned && button {
+            icons::pinned(dirty)
+        } else if dirty {
+            self.product_icons
+                .get("circle-filled", icons::CIRCLE_FILLED)
+        } else {
+            self.product_icons.get("close", icons::CLOSE)
+        };
+        let size = if dirty && !(pinned && button) {
+            11.
+        } else {
+            15.
+        };
+        let mark = row()
+            .id(("close", ix))
+            .size(px(20.))
+            .flex_shrink_0()
+            .justify_center()
+            .child(icon(art, size, colors.tab_text));
+        if !button {
+            return Some(mark.into_any_element());
+        }
+        Some(
+            mark.rounded(px(4.))
+                .when(!active && !dirty && !pinned, |s| {
+                    s.invisible().group_hover("editor-tab", |s| s.visible())
+                })
+                .when(pinned, |s| {
+                    s.tooltip(|w, cx| Tooltip::new("Unpin Editor").build(w, cx))
+                })
+                .hover(|s| s.bg(rgb(colors.hover)))
+                .on_click(cx.listener(move |app, _, w, cx| {
+                    cx.stop_propagation();
+                    if pinned {
+                        app.pin_tab(ix, false, cx);
+                    } else {
+                        app.close(ix, w, cx);
+                    }
+                }))
+                .into_any_element(),
+        )
+    }
+
+    pub(in crate::workbench) fn tab_command(
+        &mut self,
+        id: &str,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<()> {
+        let Some((key, value)) = command(id) else {
+            anyhow::bail!("Unknown tab command.");
+        };
+        let value = match value {
+            Some(value) => json!(value),
+            None => json!(self.settings.get(key, "") != true),
+        };
+        let workspace = self.settings.workspace.get(key).is_some();
+        self.write_preference(workspace, key, value, cx)
+    }
+
+    /// What the tab bar looks like, as commands to change it.
+    fn tab_bar_menu(&self, w: &mut Window, cx: &mut Context<Self>) {
+        let tabs = self.tab_mode();
+        let location = self.settings.get(ACTIONS, "");
+        let location = location.as_str().unwrap_or("default");
+        let check = |menu: NativeMenu, label: &str, on: bool, id: &'static str| {
+            menu.menu_with_check(label.to_owned(), on, Box::new(Cmd(id)))
+        };
+        let bar = check(
+            NativeMenu::new(),
+            "Multiple Tabs",
+            tabs == "multiple",
+            MULTIPLE,
+        );
+        let bar = check(bar, "Single Tab", tabs == "single", SINGLE);
+        let bar = check(bar, "Hidden", tabs == "none", HIDE);
+        let place = check(NativeMenu::new(), "Tab Bar", location == "default", IN_TABS);
+        let place = check(place, "Title Bar", location == "titleBar", IN_TITLE);
+        let place = check(place, "Hidden", location == "hidden", HIDE_ACTIONS);
+        let separate = self.settings.get(PINNED_ROW, "") == true;
+        check(
+            NativeMenu::new()
+                .submenu("Tab Bar", bar)
+                .submenu("Editor Actions Position", place)
+                .separator(),
+            "Separate Pinned Editor Tabs",
+            separate,
+            SEPARATE,
+        )
+        .show(w.mouse_position(), w, cx);
+    }
+
+    pub(super) fn editor_actions(&self) -> Actions {
+        Actions::read(self.settings.get(ACTIONS, ""), self.tab_mode())
+    }
+
+    fn unlock_button(&self, group: usize, cx: &mut Context<Self>) -> Stateful<Div> {
+        tool_button(("unlock", group), "Unlock Editor Group", cx)
+            .child(icon(
+                self.product_icons.get("lock", icons::locked()),
+                16.,
+                theme::palette(cx).text,
+            ))
+            .on_click(cx.listener(move |app, _, _, cx| {
+                cx.stop_propagation();
+                app.lock_group(group, false, cx);
+            }))
+    }
+
+    /// Add the buttons for the active editor to a toolbar.
+    pub(super) fn editor_tools(
+        &self,
+        mut tools: Div,
+        focused: bool,
+        width: f32,
+        focus: u16,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let colors = theme::palette(cx);
+        if focused {
+            for (index, action) in self
+                .editor_title_actions(width, focus, cx)
+                .into_iter()
+                .enumerate()
+            {
+                tools = tools.child(
+                    tool_button(("editor-title", index), action.tooltip, cx)
+                        .child(toolbar_icon(action.art, cx))
+                        .when(!action.enabled, |s| s.opacity(0.5).cursor_default())
+                        .on_click(cx.listener(move |app, _, w, cx| {
+                            cx.stop_propagation();
+                            if action.enabled {
+                                app.run_editor_title(&action.command, w, cx);
+                            }
+                        })),
+                );
+            }
+        }
+        if !focused || self.menu_uri().is_none() {
+            tools = tools.child(tool(
+                "new",
+                self.product_icons.get("add", icons::ADD),
+                "New Text File",
+                cx,
+            ));
+            tools = tools.child(tool(
+                "split",
+                self.product_icons.get("split-horizontal", icons::SPLIT),
+                "Split Editor Right",
+                cx,
+            ));
+        }
+        tools.child(
+            tool_button("more", "More Actions", cx)
+                .child(icon(
+                    self.product_icons.get("ellipsis", icons::ELLIPSIS),
+                    16.,
+                    colors.text,
+                ))
+                .on_click(cx.listener(move |app, _, w, cx| {
+                    let focus = app.binding_focus(w, cx);
+                    app.editor_menu_at(true, width, focus, cx)
+                        .show(w.mouse_position(), w, cx);
+                })),
+        )
+    }
+
+    /// Open the next tab with the mouse wheel. Shift turns this on or off,
+    /// whichever the setting does not.
+    fn wheel_tabs(
+        &mut self,
+        group: usize,
+        event: &ScrollEvent,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let always = self.settings.get("workbench.editor.scrollToSwitchTabs", "") == true;
+        if always == event.modifiers.shift {
+            return;
+        }
+        let delta = match event.delta {
+            ScrollDelta::Lines(delta) => (delta.x + delta.y) * 40.,
+            ScrollDelta::Pixels(delta) => f32::from(delta.x + delta.y),
+        };
+        let since = self.tab_wheel.map(|at| at.elapsed());
+        let Some(forward) = wheel_step(delta, since) else {
+            return;
+        };
+        let strip = self.groups.indices(group);
+        let at = strip
+            .iter()
+            .position(|&ix| Some(ix) == self.groups.selected(group));
+        let next = at.and_then(|at| {
+            if forward {
+                strip.get(at + 1)
+            } else {
+                strip[..at].last()
+            }
+        });
+        cx.stop_propagation();
+        if let Some(&ix) = next {
+            self.tab_wheel = Some(Instant::now());
+            self.activate(ix, true, w, cx);
+        }
+    }
+
+    fn resize_from_tab(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let key = "workbench.editor.doubleClickTabToToggleEditorGroupSizes";
+        let id = match self.settings.get(key, "").as_str() {
+            Some("off") => return,
+            Some("maximize") => group_sizing::MAXIMIZE,
+            _ => group_sizing::TOGGLE,
+        };
+        if self.groups.split() {
+            self.size_command(id, w, cx);
+        }
+    }
+}
+
+/// `tab.activeModifiedBorder` in VS Code's default themes.
+const MODIFIED: u32 = 0x3399cc;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_wheel_notch_opens_one_tab_and_a_touchpad_stays_slow() {
+        let ms = |n| Some(Duration::from_millis(n));
+        assert_eq!(wheel_step(-40., None), Some(true));
+        assert_eq!(wheel_step(40., ms(1000)), Some(false));
+        assert_eq!(wheel_step(-1., None), None);
+        assert_eq!(wheel_step(-10., ms(20)), None);
+        assert_eq!(wheel_step(-10., ms(140)), Some(true));
+        assert_eq!(wheel_step(-120., ms(1)), Some(true));
+    }
+}

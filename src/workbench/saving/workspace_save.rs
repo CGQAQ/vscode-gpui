@@ -80,8 +80,10 @@ impl Workbench {
             Tab::Virtual(doc) => (None, doc.title.clone()),
             _ => (
                 tab.path(),
-                tab.doc()
-                    .map_or_else(|| tab.title().to_owned(), |doc| doc.title.clone()),
+                tab.doc().map_or_else(
+                    || tab.title().to_owned(),
+                    |doc| self.new_file_name(ix).unwrap_or_else(|| doc.title.clone()),
+                ),
             ),
         };
         Source {
@@ -139,12 +141,13 @@ impl Workbench {
                         if matches!(target, SaveTarget::Notebook { .. })
                             && !matches!(reason, Reason::Extension(_))
                         {
-                            if let Err(error) =
-                                app.save_notebook_as(ix, path, reason == Reason::Close)
-                            {
-                                app.message("error", error.to_string(), cx);
-                            }
-                            return None;
+                            return match app.save_notebook_as(ix, path, reason == Reason::Close) {
+                                Ok(()) => Some((Value::Null, None)),
+                                Err(error) => {
+                                    app.message("error", error.to_string(), cx);
+                                    None
+                                }
+                            };
                         }
                         match app.save_workspace_target(ix, path, w, cx) {
                             Ok(result) => {

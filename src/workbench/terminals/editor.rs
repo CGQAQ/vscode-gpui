@@ -248,39 +248,6 @@ impl Workbench {
             .is_some_and(|term| !page.private() || term.read(cx).pid().is_some())
     }
 
-    pub(in crate::workbench) fn confirm_terminal_close(
-        &self,
-        page: &Page,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        if !self.terminal_running(page, cx) {
-            return false;
-        }
-        let serial = page.serial;
-        let prompt = w.prompt(
-            PromptLevel::Warning,
-            "Close this terminal?",
-            Some("Closing stops the terminal and discards its output. Move it into the panel to keep it running."),
-            &["Cancel", "Kill Terminal"],
-            cx,
-        );
-        cx.spawn_in(w, async move |this, cx| {
-            if matches!(prompt.await, Ok(1)) {
-                let _ =
-                    this.update_in(cx, |app, w, cx| {
-                        if let Some(ix) = app.tabs.iter().position(
-                            |tab| matches!(tab, Tab::Terminal(page) if page.serial == serial),
-                        ) {
-                            app.remove(ix, w, cx);
-                        }
-                    });
-            }
-        })
-        .detach();
-        true
-    }
-
     pub(super) fn editor_terminal_command(
         &mut self,
         cmd: &str,

@@ -7,6 +7,26 @@ pub(in crate::workbench) const RAW: &str = "workbench.action.files.saveWithoutFo
 pub(in crate::workbench) const FILES: &str = "workbench.action.files.saveFiles";
 pub(in crate::workbench) const GROUP: &str = "workbench.files.action.saveAllInGroup";
 
+impl Tab {
+    /// Names a document that has no file yet, so saving it asks for one.
+    pub(in crate::workbench) fn save_target(&self) -> Option<SaveTarget> {
+        match self {
+            Self::Doc(doc) if doc.path.is_none() => Some(SaveTarget::Untitled),
+            Self::Virtual(doc) if doc.draft.is_some() => Some(SaveTarget::Virtual {
+                uri: doc.uri.clone(),
+                model: doc.model,
+                version: doc.version,
+            }),
+            Self::Notebook(book) if book.path.is_none() => Some(SaveTarget::Notebook {
+                path: None,
+                id: book.id.clone(),
+                revision: book.revision,
+            }),
+            _ => None,
+        }
+    }
+}
+
 impl Workbench {
     /// Save every changed editor. `FILES` leaves out untitled documents, and
     /// `GROUP` looks only at the focused editor group.
@@ -27,29 +47,31 @@ impl Workbench {
             .map(|ix| self.model_index(ix).unwrap_or(ix))
             .filter(|&ix| self.tabs[ix].dirty())
             .collect();
-        let mut unnamed = Vec::new();
-        for ix in models {
-            let target = match &self.tabs[ix] {
-                Tab::Doc(doc) if doc.path.is_none() => Some(SaveTarget::Untitled),
-                Tab::Virtual(doc) if doc.draft.is_some() => Some(SaveTarget::Virtual {
-                    uri: doc.uri.clone(),
-                    model: doc.model,
-                    version: doc.version,
-                }),
-                _ => None,
-            };
-            match target {
-                Some(target) => unnamed.push((ix, target)),
-                None => self.request_save(ix, Reason::Manual, w, cx),
-            }
+        let (unnamed, named): (Vec<_>, Vec<_>) = models
+            .into_iter()
+            .partition(|&ix| self.tabs[ix].save_target().is_some());
+        for ix in named {
+            self.request_save(ix, Reason::Manual, w, cx);
         }
-        // Ask where to save one untitled document at a time.
-        if id != FILES && !unnamed.is_empty() {
-            let sources = unnamed
-                .into_iter()
-                .map(|(ix, target)| (target, self.save_source(ix)))
-                .collect();
-            self.prompt_destinations(sources, Reason::Manual, w, cx);
+        if id != FILES {
+            self.save_unnamed(unnamed, Reason::Manual, w, cx);
+        }
+    }
+
+    /// Ask where to save one untitled document at a time.
+    pub(in crate::workbench) fn save_unnamed(
+        &mut self,
+        tabs: Vec<usize>,
+        reason: Reason,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let sources = tabs
+            .into_iter()
+            .filter_map(|ix| Some((self.tabs[ix].save_target()?, self.save_source(ix))))
+            .collect::<Vec<_>>();
+        if !sources.is_empty() {
+            self.prompt_destinations(sources, reason, w, cx);
         }
     }
 

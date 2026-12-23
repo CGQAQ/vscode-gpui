@@ -77,7 +77,7 @@ pub(super) async fn run(
         assert!(!a.sidebar_visible && !a.secondary.visible && !a.bottom_visible);
         assert!(a.zen_option("hideLineNumbers"));
         assert_eq!(a.activity_width() + a.status_height(), 0.);
-        assert_eq!(a.zen_tabs(), "multiple");
+        assert_eq!(a.tab_mode(), "multiple");
         a.message("info", "Zen muted info", cx);
         assert!(a.toast.is_none());
         assert!(a.output.iter().any(|line| line.contains("Zen muted info")));

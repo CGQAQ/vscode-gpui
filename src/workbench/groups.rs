@@ -18,6 +18,8 @@ struct Pane {
     last_focus: u64,
     // Pinned tabs occupy the first N slots of each strip.
     pinned: usize,
+    // Other editors open elsewhere unless the user chooses this group.
+    locked: bool,
     // Global index. Explicit moves and pinning keep a preview open.
     preview: Option<usize>,
     scroll: gpui::ScrollHandle,
@@ -211,6 +213,8 @@ pub(super) struct Groups {
     maximized: bool,
     expanded: bool,
     close_empty_groups: bool,
+    // Pinned tabs in a row of their own do not scroll with the others.
+    pinned_row: bool,
     focus_recent: bool,
     focused: usize,
     recent: Vec<usize>,
@@ -229,6 +233,7 @@ impl Default for Groups {
             maximized: false,
             expanded: false,
             close_empty_groups: true,
+            pinned_row: false,
             focus_recent: true,
             open_position: OpenPosition::Right,
             focused: 0,
@@ -240,6 +245,26 @@ impl Default for Groups {
 impl Groups {
     pub(super) fn closes_empty(&self) -> bool {
         self.close_empty_groups
+    }
+
+    pub(super) fn set_pinned_row(&mut self, separate: bool) {
+        self.pinned_row = separate;
+    }
+
+    /// The first slot of the strip that scrolls.
+    pub(super) fn first_loose(&self, group: usize) -> usize {
+        let pane = &self.panes[group];
+        if self.pinned_row && pane.pinned < pane.indices.len() {
+            pane.pinned
+        } else {
+            0
+        }
+    }
+
+    pub(super) fn reveal(&self, group: usize, slot: usize) {
+        if let Some(slot) = slot.checked_sub(self.first_loose(group)) {
+            self.panes[group].scroll.scroll_to_item(slot);
+        }
     }
 
     pub(super) fn set_close_empty(&mut self, enabled: bool) {
@@ -335,6 +360,37 @@ impl Groups {
         }
         self.panes[group].preview = Some(ix);
         old
+    }
+
+    /// A single group is never locked, or nothing could open.
+    pub(super) fn locked(&self, group: usize) -> bool {
+        self.split() && self.panes.get(group).is_some_and(|pane| pane.locked)
+    }
+
+    pub(super) fn locked_focus(&self) -> bool {
+        self.locked(self.focused)
+    }
+
+    pub(super) fn set_locked(&mut self, group: usize, locked: bool) {
+        if let Some(pane) = self.panes.get_mut(group) {
+            pane.locked = locked;
+        }
+    }
+
+    pub(super) fn locked_groups(&self) -> Vec<usize> {
+        (0..self.len())
+            .filter(|&group| self.panes[group].locked)
+            .collect()
+    }
+
+    /// Add an empty group without focusing it. It disappears again if no
+    /// editor opens there.
+    pub(super) fn add_placeholder(&mut self, after: usize, down: bool) -> usize {
+        self.insert_pane(after, down, Pane::default());
+        if self.focused > after {
+            self.focused += 1;
+        }
+        after + 1
     }
 
     pub(super) fn split(&self) -> bool {
@@ -744,8 +800,9 @@ impl Groups {
         if from == target {
             let pane = &mut self.panes[from];
             pane.reorder(pos, slot);
-            if pane.indices[pane.selected] == ix {
-                pane.scroll.scroll_to_item(pane.selected);
+            let selected = pane.selected;
+            if pane.indices[selected] == ix {
+                self.reveal(from, selected);
             }
             return;
         }
@@ -764,7 +821,7 @@ impl Groups {
             pane.insert(ix, slot.min(pane.indices.len()), pinned)
         };
         self.panes[target].activate(inserted);
-        self.panes[target].scroll.scroll_to_item(inserted);
+        self.reveal(target, inserted);
         if !preserve_focus {
             self.select_group(target);
         }

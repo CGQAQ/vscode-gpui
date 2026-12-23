@@ -483,7 +483,16 @@ impl Workbench {
                         Box::new(Cmd("group.toggleLayout")),
                     )
                     .menu("Move Editor into Other Group", Box::new(Cmd("group.move")))
-                    .menu("Join All Editor Groups", Box::new(Cmd("group.join")));
+                    .menu(
+                        "Join Group with Next Group",
+                        Box::new(Cmd(group_merge::JOIN)),
+                    )
+                    .menu("Join All Editor Groups", Box::new(Cmd("group.join")))
+                    .menu_with_check(
+                        "Lock Group",
+                        self.groups.locked_focus(),
+                        Box::new(Cmd(group_merge::TOGGLE)),
+                    );
             }
             menu = menu
                 .menu("Split Editor", Box::new(Cmd("split")))
@@ -515,10 +524,12 @@ impl Workbench {
                     menu.menu("Pin Editor", Box::new(Cmd("group.pin")))
                 };
             }
-            menu.menu("Close Editor", Box::new(Cmd("close"))).menu(
-                "Close Saved Editors in Group",
-                Box::new(Cmd("group.closeSaved")),
-            )
+            menu.menu("Close Editor", Box::new(Cmd("close")))
+                .menu(
+                    "Close Saved Editors in Group",
+                    Box::new(Cmd(closing::SAVED)),
+                )
+                .menu("Close All Editors in Group", Box::new(Cmd(closing::GROUP)))
         } else if let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc) {
             let capabilities = doc
                 .editor

@@ -76,6 +76,14 @@ pub(in crate::workbench::menus::user) fn extra_keys(
         ("editor.action.clipboardCopyAction", "cmd-c"),
         ("editor.action.clipboardPasteAction", "cmd-v"),
         ("actions.find", "cmd-f"),
+        (
+            "workbench.action.closeActiveEditor",
+            if os == OperatingSystem::Windows {
+                "ctrl-f4"
+            } else {
+                "cmd-w"
+            },
+        ),
         ("editor.action.startFindReplaceAction", "cmd-alt-f"),
     ]
     .into_iter()

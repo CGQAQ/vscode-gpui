@@ -39,7 +39,7 @@ function tabKeys(tab, resource) {
     activeEditorIsLastInGroup: tab.editorIndex + 1 === tab.groupSize,
     activeEditorIsDirty: tab.dirty, activeEditorIsUntitled: resource?.scheme === 'untitled',
     editorReadonly: readonly, activeEditorIsReadonly: readonly, activeEditorCannotClose: false,
-    activeEditorGroupEmpty: false, activeEditorGroupLocked: false,
+    activeEditorGroupEmpty: false, activeEditorGroupLocked: tab.groupLocked === true,
     activeEditorGroupIndex: tab.groupId, activeEditorGroupLast: tab.groupId === tab.groupCount,
     multipleEditorGroups: tab.groupCount > 1, multipleEditorsSelectedInGroup: false,
     editorIsOpen: true, editorHasSelection: tab.hasSelection === true,

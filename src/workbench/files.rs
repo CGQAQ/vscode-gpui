@@ -69,6 +69,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.walk = None;
         self.dismiss_symbols(window, cx);
         self.reset_smart_select();
         self.cancel_inline(false, cx);
@@ -96,7 +97,7 @@ impl Workbench {
             .iter()
             .position(|ix| *ix == self.active)
         {
-            self.groups.scroll(group).scroll_to_item(local);
+            self.groups.reveal(group, local);
         }
         self.title(window);
         self.focus_editor(window, cx);
@@ -299,28 +300,12 @@ impl Workbench {
             self.add_doc(Some(path.clone()), contents, window, cx)
         };
         let mut view = ix;
+        let mut added = false;
         if existing.is_some()
             && !placement.background
             && matches!(&self.tabs[ix], Tab::Doc(doc) if !doc.preloaded)
         {
-            let column = placement.column.unwrap_or(-1);
-            let down = self
-                .settings
-                .get("workbench.editor.openSideBySideDirection", "")
-                == "down";
-            let target = self.groups.existing_column(column, down);
-            if let Some(found) = target.and_then(|group| {
-                self.groups
-                    .indices(group)
-                    .iter()
-                    .copied()
-                    .find(|&slot| self.model_index(slot) == Some(ix))
-            }) {
-                view = found;
-            } else if (column >= 0 || column == -2) && !self.detached_tab(ix) {
-                self.keep_preview(ix, cx);
-                view = self.add_linked_view(ix, window, cx);
-            }
+            (view, added) = self.view_to_open(ix, &mut placement, window, cx);
         }
         if let Some(doc) = self.tabs[ix].doc_mut() {
             let fresh = existing.is_none() || doc.preloaded;
@@ -332,7 +317,7 @@ impl Workbench {
             {
                 placement.preview = Some(false);
             } else if placement.preview == Some(true)
-                && (!fresh || placement.background || doc.dirty())
+                && (!(fresh || added) || placement.background || doc.dirty())
             {
                 // A single click must never demote a tab that was already kept.
                 placement.preview = None;
@@ -354,6 +339,51 @@ impl Workbench {
         Some(ix)
     }
 
+    /// Choose the view of an open file, or add one to the group that the file
+    /// opens in. The second value tells whether the view is new.
+    fn view_to_open(
+        &mut self,
+        ix: usize,
+        placement: &mut host::Placement,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (usize, bool) {
+        let shown = |app: &Self, group: usize| {
+            let mut tabs = app.groups.indices(group).iter().copied();
+            tabs.find(|&slot| app.model_index(slot) == Some(ix))
+        };
+        let chosen = placement.column.filter(|&col| col >= 0 || col == -2);
+        let target = if let Some(column) = chosen {
+            let down = self
+                .settings
+                .get("workbench.editor.openSideBySideDirection", "")
+                == "down";
+            self.groups.existing_column(column, down)
+        } else if let Some(found) = shown(self, self.groups.focused()) {
+            return (found, false);
+        } else if placement.reveal || self.settings.get("workbench.editor.revealIfOpen", "") == true
+        {
+            let recent = self.groups.editor_order(editor_switch::Order::Recent);
+            let mut recent = recent.into_iter();
+            let found = recent.find(|&slot| self.model_index(slot) == Some(ix));
+            return (found.unwrap_or(ix), false);
+        } else {
+            Some(self.open_group())
+        };
+        if let Some(found) = target.and_then(|group| shown(self, group)) {
+            return (found, false);
+        }
+        if self.detached_tab(ix) {
+            return (ix, false);
+        }
+        if chosen.is_some() {
+            self.keep_preview(ix, cx);
+        } else {
+            placement.column = target.map(|group| group as i32);
+        }
+        (self.add_linked_view(ix, window, cx), true)
+    }
+
     pub(super) fn new_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.untitled += 1;
         let format = self.settings.default_encoding(None);
@@ -367,7 +397,7 @@ impl Workbench {
             None,
         );
         let ix = self.add_doc(None, saved, window, cx);
-        self.activate(ix, true, window, cx);
+        self.place_tab(ix, Default::default(), true, window, cx);
     }
     pub(super) fn add_doc(
         &mut self,
@@ -959,76 +989,6 @@ impl Workbench {
         }).detach();
     }
 
-    pub(super) fn close(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if self.detached_tab(ix) && !self.finish_detached(false, window, cx) {
-            return;
-        }
-        let Some(tab) = self.tabs.get(ix) else { return };
-        if self.sibling_view(ix).is_some() {
-            self.remove(ix, window, cx);
-            return;
-        }
-        if let Tab::Terminal(page) = tab
-            && self.confirm_terminal_close(page, window, cx)
-        {
-            return;
-        }
-        if let Tab::Search(page) = tab
-            && page.dirty
-        {
-            self.close_search_file(page, window, cx);
-            return;
-        }
-        if let Tab::Notebook(_) = tab {
-            self.close_notebook(ix, window, cx);
-            return;
-        }
-        if matches!(tab, Tab::Virtual(doc) if doc.saving()) {
-            self.message("info", "Wait for the provider save to finish.", cx);
-        } else if tab.binary().is_some() && tab.dirty() {
-            self.close_binary(ix, window, cx);
-        } else if let Some(editor) = tab.editor().filter(|_| tab.dirty()).cloned() {
-            let ask = window.prompt(
-                PromptLevel::Warning,
-                &format!("Save changes to {}?", tab.title()),
-                Some("Your changes will be lost if you don't save them."),
-                &["Save", "Cancel", "Don't Save"],
-                cx,
-            );
-            cx.spawn_in(window, async move |this, cx| {
-                let answer = ask.await;
-                let _ = this.update_in(cx, |this, window, cx| {
-                    let Some(i) = this
-                        .tabs
-                        .iter()
-                        .position(|tab| tab.editor() == Some(&editor))
-                    else {
-                        return;
-                    };
-                    match answer {
-                        Ok(0)
-                            if this.tabs[i]
-                                .doc()
-                                .and_then(|doc| this.merge_for(doc))
-                                .is_some_and(|merge| merge.is_local()) =>
-                        {
-                            this.activate(i, true, window, cx);
-                            this.merge_command(source_control::merge::ACCEPT, window, cx);
-                        }
-                        Ok(0) if this.tabs[i].doc().is_some_and(|d| d.path.is_none()) => {
-                            this.prompt_save(i, saving::Reason::Close, window, cx)
-                        }
-                        Ok(0) => this.request_save(i, saving::Reason::Close, window, cx),
-                        Ok(2) => this.remove(i, window, cx),
-                        _ => {}
-                    }
-                });
-            })
-            .detach();
-        } else {
-            self.remove(ix, window, cx);
-        }
-    }
     pub(super) fn remove(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         if self.sibling_view(ix).is_none() {
             self.remember_closed(ix, cx);

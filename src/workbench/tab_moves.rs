@@ -47,6 +47,14 @@ fn action<'a>(id: &str, args: &'a Value) -> Option<Action<'a>> {
         "moveEditorToNextGroup" => Action::Group("next"),
         "moveEditorToFirstGroup" => Action::Group("first"),
         "moveEditorToLastGroup" => Action::Group("last"),
+        "splitEditorToLeftGroup" => Action::Copy("left"),
+        "splitEditorToRightGroup" => Action::Copy("right"),
+        "splitEditorToAboveGroup" => Action::Copy("up"),
+        "splitEditorToBelowGroup" => Action::Copy("down"),
+        "splitEditorToPreviousGroup" => Action::Copy("previous"),
+        "splitEditorToNextGroup" => Action::Copy("next"),
+        "splitEditorToFirstGroup" => Action::Copy("first"),
+        "splitEditorToLastGroup" => Action::Copy("last"),
         _ => return None,
     })
 }
@@ -245,6 +253,7 @@ impl Workbench {
                 if self.groups.group_of(ix) != Some(target) {
                     self.groups
                         .insert_at(ix, target, self.groups.open_slot(target));
+                    self.auto_lock(ix);
                     self.resizing = None;
                 }
             }

@@ -101,7 +101,7 @@ impl Workbench {
         let source = self
             .groups
             .selected(focused)
-            .filter(|&ix| !self.detached_tab(ix) && matches!(self.tabs[ix], Tab::Doc(_)));
+            .filter(|&ix| !self.detached_tab(ix) && self.model_index(ix).is_some());
         let down = self
             .settings
             .get("workbench.editor.openSideBySideDirection", "")

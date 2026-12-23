@@ -1,0 +1,101 @@
+# Tabs and editor groups
+
+Search the Command Palette for **View** to find every command on this page. Shortcuts are for macOS. On Windows and Linux, use Ctrl in place of ⌘ unless noted.
+
+## Close tabs
+
+Right-click a tab, open **…** beside the tabs, or use a command:
+
+| Command | Shortcut |
+| --- | --- |
+| Close Editor | ⌘W, also Ctrl+F4 on Windows |
+| Close Other Editors in Group | ⌥⌘T on macOS |
+| Close Saved Editors in Group | ⌘K U |
+| Close All Editors in Group | ⌘K W |
+| Close All Editors | ⌘K ⌘W |
+| Close All Editor Groups | ⌘K ⇧⌘W |
+
+You can also close the tabs to the left or right, those in the other groups, or one file in every group.
+
+One question covers every file with unsaved changes. **Save All** saves and closes them, and untitled documents ask where to go. **Cancel** closes nothing. A file that fails to save stays open.
+
+These commands leave pinned tabs open, apart from **Close All Editor Groups** and **Close Editor Group**. ⌘W on a pinned tab moves to the last tab you used that isn't pinned. Set `workbench.editor.preventPinnedEditorClose` to `never` to close it instead, or use **Close Pinned Editor**.
+
+Turn on `workbench.editor.closeOnFileDelete` to close a tab when another program deletes its file. Tabs with unsaved changes stay.
+
+## Switch tabs
+
+| To open | macOS | Windows and Linux |
+| --- | --- | --- |
+| Tab 1 to 9 in the group | ⌃1 to ⌃9 | Alt+1 to Alt+9 |
+| The last tab in the group | ⌃0 | Alt+0 |
+| The next or previous tab in the group | ⌘K ⌥⌘→ or ⌘K ⌥⌘← | Ctrl+K Ctrl+PageDown or Ctrl+K Ctrl+PageUp |
+
+**Open Next Editor** and **Open Previous Editor** continue in the next group. **Open Previous Recently Used Editor** goes further back each time you run it, without a list. Edit in a tab or open another one to start over.
+
+Hold Shift and turn the mouse wheel over the tab bar to switch tabs. With `workbench.editor.scrollToSwitchTabs` on, the wheel works without Shift.
+
+## Where files open
+
+A file opens in the active group. If another group already shows it, you get a second view with its own cursor. Set `workbench.editor.revealIfOpen` to `true` to go to the existing one.
+
+**Go to Definition** keeps the tab you come from open, even if it was a preview. Set `workbench.editor.enablePreviewFromCodeNavigation` to `true` to let the next file replace it.
+
+### Lock a group
+
+**Toggle Editor Group Lock** keeps other files out of a group, for example one that shows a terminal or a preview. Files then open in the unlocked group you used last, or in a new one. You can still drag a tab into a locked group. A padlock beside its tabs unlocks it.
+
+Groups that start with a terminal or a browser preview lock themselves. `workbench.editor.autoLockGroups` changes this per kind of editor:
+
+```json
+"workbench.editor.autoLockGroups": {
+  "terminalEditor": false,
+  "mainThreadWebview-markdown.preview": true
+}
+```
+
+### Limit open tabs
+
+Turn on `workbench.editor.limit.enabled` to close the tabs you used longest ago. `workbench.editor.limit.value` is how many stay, 10 by default. Pinned tabs, running terminals and files with unsaved changes never close this way. `workbench.editor.limit.excludeDirty` leaves changed files out of the count, and `workbench.editor.limit.perEditorGroup` counts each group separately.
+
+## Split and join groups
+
+Drag a tab or a file to an edge of an editor to split it. Drop it in the middle to use that group. Hold Alt, or Shift on macOS, to switch between splitting and not splitting while you drag. `workbench.editor.splitOnDragAndDrop` sets the default. Hold Shift while dropping a file to [insert it into the text](../README.md#drop-files-into-an-editor) instead.
+
+**Split Editor into Left Group** and similar commands open the file in an existing group and create one if there is none. **Join Editor Group with Next Group** moves the tabs into the neighbor. **Remove Editor Group and Keep Its Editors** moves them to the group you used before.
+
+## Name tabs
+
+An untitled document takes its name from its first line, and **Save As** suggests it. Set `workbench.editor.untitled.labelFormat` to `name` to keep names like Untitled-1.
+
+Files with the same name show their folders. `workbench.editor.labelFormat` can show the folder on every tab: `short` for its name, `medium` for the path in the workspace, or `long` for the full path.
+
+Give files your own names with `workbench.editor.customLabels.patterns`:
+
+```json
+"workbench.editor.customLabels.patterns": {
+  "**/static/**/*.html": "${filename} - ${dirname} (${extname})"
+}
+```
+
+This shows `app/static/shop/index.html` as **index - shop (html)**. Patterns start with the workspace folder's name, or with `/` for a full path. `${dirname(1)}` is the folder above, and `${dirname(-1)}` the first folder of the path. If several patterns match, the most specific one wins.
+
+## Change the tab bar
+
+Right-click the empty part of the tab bar to show several tabs, one or none, and to move the buttons beside them to the title bar. The rest is in Settings:
+
+| Setting | What it changes |
+| --- | --- |
+| `workbench.editor.tabSizing` | `fit` shows whole names, `shrink` lets tabs get narrower, and `fixed` gives them equal widths between `tabSizingFixedMinWidth` and `tabSizingFixedMaxWidth`. |
+| `workbench.editor.wrapTabs` | Continues on another row instead of scrolling. |
+| `workbench.editor.pinnedTabSizing` | Shows pinned tabs as icons with `compact`, or at one short width with `shrink`. |
+| `workbench.editor.pinnedTabsOnSeparateRow` | Puts pinned tabs in a row of their own. |
+| `window.density.editorTabHeight` | `compact` makes tabs lower. |
+| `workbench.editor.showTabIndex` | Numbers the tabs. |
+| `workbench.editor.showIcons` | Shows or hides file icons. |
+| `workbench.editor.highlightModifiedTabs` | Draws a line above tabs with unsaved changes. |
+| `workbench.editor.tabActionLocation` | Puts the close and unpin buttons on the left or right. |
+| `workbench.editor.tabActionCloseVisibility` and `tabActionUnpinVisibility` | Show or hide those buttons. |
+| `workbench.editor.doubleClickTabToToggleEditorGroupSizes` | Double-clicking a tab enlarges its group with `expand`, fills the editor area with `maximize`, or does nothing with `off`. |
+
+`workbench.editor.showTabs` and `workbench.editor.editorActionsLocation` are the settings behind the context menu.

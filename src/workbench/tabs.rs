@@ -11,7 +11,12 @@ pub(super) enum TabAction {
     Window(String, bool),
     Close(String),
     MoveTerminalToPanel(String),
-    CloseSaved(String),
+    /// A command that closes several editors, seen from this tab.
+    CloseMany(String, &'static str),
+    /// Split this group toward one side and open the editor there.
+    Split(String, &'static str),
+    /// Copy the path, or the one relative to the workspace.
+    CopyPath(String, bool),
     Extension(String, String),
 }
 
@@ -112,6 +117,7 @@ impl Workbench {
         context["groupSize"] = slots.len().into();
         context["pinned"] = self.groups.is_pinned(ix).into();
         context["preview"] = self.groups.is_preview(ix).into();
+        context["groupLocked"] = self.groups.locked(group).into();
         if let Some(editor) = tab.editor() {
             let state = editor.read(cx);
             context["hasSelection"] = (!state.selected_range().is_empty()).into();
@@ -137,14 +143,37 @@ impl Workbench {
         if !menu.is_empty() {
             menu = menu.separator();
         }
+        menu = menu.menu("Close", Box::new(TabAction::Close(id.clone())));
+        for (title, command) in [
+            ("Close Others", closing::OTHERS),
+            ("Close to the Left", closing::LEFT),
+            ("Close to the Right", closing::RIGHT),
+            ("Close Saved", closing::SAVED),
+            ("Close All", closing::GROUP),
+        ] {
+            menu = menu.menu(title, Box::new(TabAction::CloseMany(id.clone(), command)));
+        }
         menu = menu
-            .menu("Close", Box::new(TabAction::Close(id.clone())))
             .menu("Reopen Closed Editor", Box::new(Cmd("reopenClosed")))
-            .menu(
-                "Close Saved Editors in Group",
-                Box::new(TabAction::CloseSaved(id.clone())),
-            )
             .separator();
+        if self.tabs[ix].path().is_some() {
+            for (title, relative) in [("Copy Path", false), ("Copy Relative Path", true)] {
+                menu = menu.menu(title, Box::new(TabAction::CopyPath(id.clone(), relative)));
+            }
+            menu = menu.separator();
+        }
+        if self.model_index(ix).is_some() && !self.detached_tab(ix) {
+            let mut sides = NativeMenu::new();
+            for (title, command) in [
+                ("Split Up", "workbench.action.splitEditorUp"),
+                ("Split Down", "workbench.action.splitEditorDown"),
+                ("Split Left", "workbench.action.splitEditorLeft"),
+                ("Split Right", "workbench.action.splitEditorRight"),
+            ] {
+                sides = sides.menu(title, Box::new(TabAction::Split(id.clone(), command)));
+            }
+            menu = menu.submenu("Split", sides);
+        }
         if matches!(self.tabs[ix], Tab::Terminal(_)) {
             menu = menu.menu(
                 "Move Terminal into Panel",
@@ -185,7 +214,9 @@ impl Workbench {
             | TabAction::Close(id)
             | TabAction::MoveTerminalToPanel(id)
             | TabAction::Extension(id, _)
-            | TabAction::CloseSaved(id) => id,
+            | TabAction::Split(id, _)
+            | TabAction::CopyPath(id, _)
+            | TabAction::CloseMany(id, _) => id,
         };
         let Some(ix) = self.tabs.iter().position(|tab| tab.tab_id() == *id) else {
             return;
@@ -215,8 +246,23 @@ impl Workbench {
             TabAction::Close(_) => self.close(ix, w, cx),
             TabAction::MoveTerminalToPanel(_) => self.terminal_to_panel(ix, w, cx),
             TabAction::Keep(_) => self.keep_open(ix, cx),
+            TabAction::Split(_, command) => {
+                self.activate(ix, true, w, cx);
+                self.split_editor(command, w, cx);
+            }
+            TabAction::CopyPath(_, relative) => {
+                if let Some(path) = self.tabs[ix].path() {
+                    let path = if *relative {
+                        self.workspace.project.relative(path)
+                    } else {
+                        path.to_owned()
+                    };
+                    let path = path.to_string_lossy().into_owned();
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(path));
+                }
+            }
             TabAction::Pin(_, pinned) => self.pin_tab(ix, *pinned, cx),
-            TabAction::CloseSaved(_) => self.close_saved(ix, w, cx),
+            TabAction::CloseMany(_, command) => self.close_editors(command, Some(ix), w, cx),
         }
     }
 
@@ -245,37 +291,27 @@ impl Workbench {
         }
         self.groups.set_pinned(ix, pinned);
         if let Some(slot) = self.groups.indices(group).iter().position(|&i| i == ix) {
-            self.groups.scroll(group).scroll_to_item(slot);
+            self.groups.reveal(group, slot);
         }
         self.sync_tabs();
         cx.notify();
     }
 
-    fn close_saved(&mut self, ix: usize, w: &mut Window, cx: &mut Context<Self>) {
-        let Some(group) = self.groups.group_of(ix) else {
-            return;
-        };
-        let ids = self
-            .groups
-            .indices(group)
-            .iter()
-            .skip(self.groups.pinned_count(group))
-            .map(|&i| &self.tabs[i])
-            .filter(|tab| !matches!(tab, Tab::Terminal(_)))
-            .filter(|tab| !tab.dirty() && !matches!(tab, Tab::Notebook(book) if book.saving()))
-            .map(Tab::tab_id)
-            .collect::<Vec<_>>();
-        self.close_tabs(&ids, true, w, cx);
-    }
-
     pub(super) fn place_tab(
         &mut self,
         mut ix: usize,
-        placement: host::Placement,
+        mut placement: host::Placement,
         remember: bool,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> usize {
+        if self.groups.group_of(ix).is_none() && !placement.background {
+            // A locked group only takes editors that ask for it.
+            if matches!(placement.column, None | Some(-1)) && self.groups.locked_focus() {
+                placement.column = Some(self.open_group() as i32);
+            }
+            self.after_open(ix, w, cx);
+        }
         // Code - OSS sends zero-based columns. Beside targets the next
         // pane. The caller resolves an existing view in that pane first.
         let mut previous = self.active;
@@ -300,7 +336,10 @@ impl Workbench {
         if self.detached_tab(ix) || placement.preview == Some(false) {
             self.groups.keep(ix);
         } else if placement.preview == Some(true)
-            && matches!(self.tabs[ix], Tab::Doc(_) | Tab::Virtual(_))
+            && matches!(
+                self.tabs[ix],
+                Tab::Doc(_) | Tab::Linked(_) | Tab::Virtual(_)
+            )
             && let Some(old) = self.groups.preview_tab(ix)
             && match &self.tabs[old] {
                 Tab::Virtual(doc) => {
@@ -458,7 +497,6 @@ impl Workbench {
         match command {
             "group.keep" => self.keep_open(self.active, cx),
             "group.pin" | "group.unpin" => self.pin_tab(self.active, command == "group.pin", cx),
-            "group.closeSaved" => self.close_saved(self.active, w, cx),
             "group.toggleLayout" if self.groups.split() => {
                 self.groups.set_maximized(false);
                 self.groups.cancel_expansion();
@@ -617,6 +655,23 @@ impl Workbench {
                 return false;
             }
         }
+        self.remove_tabs(indices, close_groups, preserve_focus, w, cx);
+        true
+    }
+
+    /// Close these tabs without asking, then the groups that are now empty.
+    pub(super) fn remove_tabs(
+        &mut self,
+        indices: Vec<usize>,
+        close_groups: &[usize],
+        preserve_focus: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let requested = close_groups
+            .iter()
+            .copied()
+            .collect::<std::collections::BTreeSet<_>>();
         let focus = w
             .focused(cx)
             .filter(|_| preserve_focus && !indices.contains(&self.active));
@@ -660,7 +715,6 @@ impl Workbench {
         if let Some(focus) = focus {
             w.focus(&focus, cx);
         }
-        true
     }
 
     pub(super) fn reveal_range(

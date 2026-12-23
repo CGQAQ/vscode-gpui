@@ -3,6 +3,7 @@ mod auto_indent;
 mod bridge;
 mod browsers;
 mod centered;
+mod closing;
 mod completions;
 mod coverage;
 mod cursor_motion;
@@ -24,7 +25,9 @@ mod document_links;
 mod edit_sequence;
 pub(crate) mod editor_commands;
 mod editor_layout;
+mod editor_limit;
 mod editor_switch;
+mod editor_walk;
 mod encoding;
 mod eol;
 mod explorer;
@@ -33,6 +36,7 @@ mod file_icons;
 mod files;
 mod folding;
 mod gallery;
+mod group_merge;
 mod group_navigation;
 mod group_sizing;
 mod groups;
@@ -95,6 +99,7 @@ mod syntax;
 mod syntax_tokens;
 mod tab_copies;
 mod tab_moves;
+mod tab_names;
 mod tabs;
 mod tasks;
 mod terminals;
@@ -1121,6 +1126,46 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (centered::TOGGLE, "View: Toggle Centered Layout", ""),
     (zen::TOGGLE, "View: Toggle Zen Mode", "cmd-k z"),
     (zen::EXIT, "View: Exit Zen Mode", ""),
+    (
+        "workbench.action.hideEditorTabs",
+        "View: Hide Editor Tabs",
+        "",
+    ),
+    (
+        "workbench.action.showEditorTab",
+        "View: Show Single Editor Tab",
+        "",
+    ),
+    (
+        "workbench.action.showMultipleEditorTabs",
+        "View: Show Multiple Editor Tabs",
+        "",
+    ),
+    (
+        "workbench.action.toggleSeparatePinnedEditorTabs",
+        "View: Separate Pinned Editor Tabs",
+        "",
+    ),
+    (
+        "workbench.action.editorActionsTitleBar",
+        "View: Move Editor Actions to Title Bar",
+        "",
+    ),
+    (
+        "workbench.action.editorActionsDefault",
+        "View: Move Editor Actions to Tab Bar",
+        "",
+    ),
+    (
+        "workbench.action.hideEditorActions",
+        "View: Hide Editor Actions",
+        "",
+    ),
+    (
+        "workbench.action.showEditorActions",
+        "View: Show Editor Actions",
+        "",
+    ),
     (zen::HIDE, "View: Hide Editor Tabs in Zen Mode", ""),
     (zen::SINGLE, "View: Show Single Editor Tab in Zen Mode", ""),
     (
@@ -1390,9 +1435,105 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("group.pin", "View: Pin Editor", ""),
     ("group.keep", "View: Keep Open", "cmd-k enter"),
     ("group.unpin", "View: Unpin Editor", ""),
-    ("group.closeSaved", "View: Close Saved Editors in Group", ""),
+    (
+        "group.closeSaved",
+        "View: Close Saved Editors in Group",
+        "cmd-k u",
+    ),
+    (
+        closing::OTHERS,
+        "View: Close Other Editors in Group",
+        if cfg!(target_os = "macos") {
+            "cmd-alt-t"
+        } else {
+            ""
+        },
+    ),
+    (
+        closing::LEFT,
+        "View: Close Editors to the Left in Group",
+        "",
+    ),
+    (
+        closing::RIGHT,
+        "View: Close Editors to the Right in Group",
+        "",
+    ),
+    (
+        closing::GROUP,
+        "View: Close All Editors in Group",
+        "cmd-k w",
+    ),
+    (closing::WHOLE_GROUP, "View: Close Editor Group", ""),
+    (
+        closing::OTHER_GROUPS,
+        "View: Close Editors in Other Groups",
+        "",
+    ),
+    (closing::EVERYWHERE, "View: Close Editor in All Groups", ""),
+    (closing::ALL, "View: Close All Editors", "cmd-k cmd-w"),
+    (
+        closing::ALL_GROUPS,
+        "View: Close All Editor Groups",
+        "cmd-k cmd-shift-w",
+    ),
+    (closing::PINNED, "View: Close Pinned Editor", ""),
     ("group.move", "View: Move Editor into Other Group", ""),
     ("group.join", "View: Join All Editor Groups", ""),
+    (
+        "workbench.action.splitEditorToLeftGroup",
+        "View: Split Editor into Left Group",
+        "",
+    ),
+    (
+        "workbench.action.splitEditorToRightGroup",
+        "View: Split Editor into Right Group",
+        "",
+    ),
+    (
+        "workbench.action.splitEditorToAboveGroup",
+        "View: Split Editor into Group Above",
+        "",
+    ),
+    (
+        "workbench.action.splitEditorToBelowGroup",
+        "View: Split Editor into Group Below",
+        "",
+    ),
+    (
+        "workbench.action.splitEditorToPreviousGroup",
+        "View: Split Editor into Previous Group",
+        "",
+    ),
+    (
+        "workbench.action.splitEditorToNextGroup",
+        "View: Split Editor into Next Group",
+        "",
+    ),
+    (
+        "workbench.action.splitEditorToFirstGroup",
+        "View: Split Editor into First Group",
+        "",
+    ),
+    (
+        "workbench.action.splitEditorToLastGroup",
+        "View: Split Editor into Last Group",
+        "",
+    ),
+    (
+        group_merge::JOIN,
+        "View: Join Editor Group with Next Group",
+        "",
+    ),
+    (
+        group_merge::REMOVE,
+        "View: Remove Editor Group and Keep Its Editors",
+        "",
+    ),
+    (group_merge::FOCUS, "View: Focus Active Editor Group", ""),
+    (group_merge::TOGGLE, "View: Toggle Editor Group Lock", ""),
+    (group_merge::LOCK, "View: Lock Editor Group", ""),
+    (group_merge::UNLOCK, "View: Unlock Editor Group", ""),
     (
         "next",
         "View: Open Next Editor",
@@ -1409,6 +1550,135 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
             "cmd-alt-left"
         } else {
             "ctrl-pageup"
+        },
+    ),
+    (
+        editor_walk::NEXT,
+        "View: Open Next Editor in Group",
+        if cfg!(target_os = "macos") {
+            "cmd-k cmd-alt-right"
+        } else {
+            "ctrl-k ctrl-pagedown"
+        },
+    ),
+    (
+        editor_walk::PREVIOUS,
+        "View: Open Previous Editor in Group",
+        if cfg!(target_os = "macos") {
+            "cmd-k cmd-alt-left"
+        } else {
+            "ctrl-k ctrl-pageup"
+        },
+    ),
+    (editor_walk::FIRST, "View: Open First Editor in Group", ""),
+    (
+        editor_walk::LAST,
+        "View: Open Last Editor in Group",
+        if cfg!(target_os = "macos") {
+            "ctrl-0"
+        } else {
+            "alt-0"
+        },
+    ),
+    (
+        editor_walk::NEWER,
+        "View: Open Next Recently Used Editor",
+        "",
+    ),
+    (
+        editor_walk::OLDER,
+        "View: Open Previous Recently Used Editor",
+        "",
+    ),
+    (
+        editor_walk::NEWER_IN_GROUP,
+        "View: Open Next Recently Used Editor in Group",
+        "",
+    ),
+    (
+        editor_walk::OLDER_IN_GROUP,
+        "View: Open Previous Recently Used Editor in Group",
+        "",
+    ),
+    (
+        "workbench.action.openEditorAtIndex1",
+        "View: Open Editor at Position 1",
+        if cfg!(target_os = "macos") {
+            "ctrl-1"
+        } else {
+            "alt-1"
+        },
+    ),
+    (
+        "workbench.action.openEditorAtIndex2",
+        "View: Open Editor at Position 2",
+        if cfg!(target_os = "macos") {
+            "ctrl-2"
+        } else {
+            "alt-2"
+        },
+    ),
+    (
+        "workbench.action.openEditorAtIndex3",
+        "View: Open Editor at Position 3",
+        if cfg!(target_os = "macos") {
+            "ctrl-3"
+        } else {
+            "alt-3"
+        },
+    ),
+    (
+        "workbench.action.openEditorAtIndex4",
+        "View: Open Editor at Position 4",
+        if cfg!(target_os = "macos") {
+            "ctrl-4"
+        } else {
+            "alt-4"
+        },
+    ),
+    (
+        "workbench.action.openEditorAtIndex5",
+        "View: Open Editor at Position 5",
+        if cfg!(target_os = "macos") {
+            "ctrl-5"
+        } else {
+            "alt-5"
+        },
+    ),
+    (
+        "workbench.action.openEditorAtIndex6",
+        "View: Open Editor at Position 6",
+        if cfg!(target_os = "macos") {
+            "ctrl-6"
+        } else {
+            "alt-6"
+        },
+    ),
+    (
+        "workbench.action.openEditorAtIndex7",
+        "View: Open Editor at Position 7",
+        if cfg!(target_os = "macos") {
+            "ctrl-7"
+        } else {
+            "alt-7"
+        },
+    ),
+    (
+        "workbench.action.openEditorAtIndex8",
+        "View: Open Editor at Position 8",
+        if cfg!(target_os = "macos") {
+            "ctrl-8"
+        } else {
+            "alt-8"
+        },
+    ),
+    (
+        "workbench.action.openEditorAtIndex9",
+        "View: Open Editor at Position 9",
+        if cfg!(target_os = "macos") {
+            "ctrl-9"
+        } else {
+            "alt-9"
         },
     ),
     (
@@ -1869,6 +2139,11 @@ pub struct Workbench {
     groups: groups::Groups,
     active: usize,
     untitled: usize,
+    walk: Option<editor_walk::Walk>,
+    names: tab_names::Names,
+    // When the mouse wheel last opened another tab.
+    tab_wheel: Option<std::time::Instant>,
+    drop_target: Option<view::drop_area::Target>,
     wrap: bool,
     editor_zoom: i8,
     closed_editors: reopen::History,
@@ -2049,6 +2324,10 @@ impl Workbench {
             groups: Default::default(),
             active: 0,
             untitled: 0,
+            walk: None,
+            names: Default::default(),
+            tab_wheel: None,
+            drop_target: None,
             wrap: false,
             editor_zoom: 0,
             closed_editors: Default::default(),
@@ -2215,7 +2494,7 @@ impl Workbench {
         let file = self
             .tabs
             .get(self.active)
-            .map(|tab| format!("{} — ", tab.title()))
+            .map(|_| format!("{} — ", self.tab_name(self.active)))
             .unwrap_or_default();
         window.set_window_title(&format!(
             "{file}{} — Code GPUI",
@@ -2494,21 +2773,19 @@ impl Workbench {
                 } else if self.tabs.is_empty() {
                     self.request_close(window, cx)
                 } else {
-                    self.close(self.active, window, cx)
+                    self.close_active(window, cx)
                 }
+            }
+            id if closing::handles(id) => self.close_editors(id, None, window, cx),
+            id if group_merge::handles(id) => self.group_merge_command(id, window, cx),
+            id if editor_walk::handles(id) => {
+                self.walk_editors(id, &Value::Null, window, cx);
             }
             id if tab_moves::handles(id) => self.move_editor_command(id, &Value::Null, window, cx),
             id if linked::is_split(id) || id.starts_with("group.") => {
                 self.group_command(cmd.0, window, cx)
             }
-            "next" | "previous" if !self.tabs.is_empty() => {
-                let tabs = self.groups.indices(self.groups.focused());
-                if let Some(index) = tabs.iter().position(|ix| *ix == self.active) {
-                    let count = tabs.len();
-                    let next = (index + if cmd.0 == "next" { 1 } else { count - 1 }) % count;
-                    self.activate(tabs[next], true, window, cx);
-                }
-            }
+            "next" | "previous" => self.open_beside(cmd.0 == "next", window, cx),
             "back" | "forward" => self.navigate(cmd.0 == "back", window, cx),
             id if id.starts_with("explorer.") => self.explorer_command(id, window, cx),
             "explorer" => self.show_side(Sidebar::Explorer, window, cx),
@@ -2681,6 +2958,11 @@ impl Workbench {
                         format!("Could not change editor layout. {e:#}"),
                         cx,
                     );
+                }
+            }
+            id if view::tab_strip::command(id).is_some() => {
+                if let Err(e) = self.tab_command(id, cx) {
+                    self.message("error", format!("Could not change the tabs. {e:#}"), cx);
                 }
             }
             id if zen::command(id) => {

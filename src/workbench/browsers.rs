@@ -498,6 +498,7 @@ impl Workbench {
                         preserve_focus,
                         background: inactive,
                         preview: Some(false),
+                        reveal: false,
                     },
                     w,
                     cx,

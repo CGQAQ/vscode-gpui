@@ -276,6 +276,23 @@ export async function setup(workspace, roots, report) {
   defaults['workbench.editor.closeEmptyGroups'] = true;
   defaults['workbench.editor.focusRecentEditorAfterClose'] = true;
   defaults['workbench.editor.openSideBySideDirection'] = 'right';
+  const tabs = {
+    'enablePreviewFromCodeNavigation': false, 'revealIfOpen': false, 'closeOnFileDelete': false,
+    'showTabs': 'multiple', 'editorActionsLocation': 'default', 'tabSizing': 'fit', 'tabSizingFixedMinWidth': 50,
+    'tabSizingFixedMaxWidth': 160, 'pinnedTabSizing': 'normal', 'pinnedTabsOnSeparateRow': false,
+    'preventPinnedEditorClose': 'keyboardAndMouse', 'wrapTabs': false, 'scrollToSwitchTabs': false,
+    'highlightModifiedTabs': false, 'labelFormat': 'default', 'untitled.labelFormat': 'content',
+    'customLabels.enabled': true, 'showIcons': true, 'showTabIndex': false, 'tabActionLocation': 'right',
+    'tabActionCloseVisibility': true, 'tabActionUnpinVisibility': true,
+    'doubleClickTabToToggleEditorGroupSizes': 'expand', 'splitOnDragAndDrop': true, 'limit.enabled': false,
+    'limit.value': 10, 'limit.excludeDirty': false, 'limit.perEditorGroup': false,
+  };
+  for (const [key, value] of Object.entries(tabs)) defaults['workbench.editor.' + key] = value;
+  defaults['workbench.editor.customLabels.patterns'] = {};
+  defaults['workbench.editor.autoLockGroups'] = {
+    terminalEditor: true, 'mainThreadWebview-simpleBrowser.view': true, 'mainThreadWebview-browserPreview': true,
+  };
+  defaults['window.density.editorTabHeight'] = 'default';
   defaults['workbench.panel.defaultLocation'] = 'bottom';
   defaults['workbench.editor.openPositioning'] = 'right';
   defaults['zenMode.fullScreen'] = true;

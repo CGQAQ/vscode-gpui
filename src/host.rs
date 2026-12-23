@@ -221,6 +221,9 @@ pub struct Placement {
     pub preserve_focus: bool,
     #[serde(default)]
     pub background: bool,
+    /// Show a view that is already open in any group.
+    #[serde(skip)]
+    pub reveal: bool,
 }
 
 #[derive(Debug, Deserialize)]

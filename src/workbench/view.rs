@@ -2,6 +2,7 @@ pub(super) mod comment_gutter;
 mod comment_threads_view;
 pub(super) mod cursor_layer;
 mod debug;
+pub(super) mod drop_area;
 mod extension;
 mod file_drop;
 mod gallery;
@@ -24,6 +25,8 @@ pub(super) mod status;
 mod sticky_scroll;
 mod suggestions;
 mod tab_drag;
+pub(super) mod tab_strip;
+mod tab_style;
 mod testing;
 mod timeline_actions;
 mod timeline_view;
@@ -277,7 +280,7 @@ fn severity(level: &str) -> gpui::Svg {
 }
 
 impl Workbench {
-    fn titlebar(&self, cx: &mut Context<Self>) -> Div {
+    fn titlebar(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
         row()
             .h(px(35.))
@@ -341,6 +344,14 @@ impl Workbench {
                 |s| s.child(self.debug_toolbar(Toolbar::CommandCenter, 0., 0., cx)),
             )
             .child(spacer())
+            .when(
+                !self.tabs.is_empty() && self.editor_actions() == tab_style::Actions::Title,
+                |s| {
+                    let focus = self.binding_focus(window, cx);
+                    let tools = row().gap(px(3.)).mr(px(6.));
+                    s.child(self.editor_tools(tools, true, 400., focus, cx))
+                },
+            )
             .child(
                 row()
                     .gap(px(3.))
@@ -1346,271 +1357,6 @@ impl Workbench {
         }
     }
 
-    fn tabs_view(
-        &self,
-        group: usize,
-        width: f32,
-        focus: u16,
-        single: bool,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let colors = theme::palette(cx);
-        let mut tabs = row()
-            .id(("tabs", group))
-            .on_drop(cx.listener(move |app, drag: &tab_drag::TabDrag, w, cx| {
-                app.drop_tab(drag, group, app.groups.indices(group).len(), w, cx);
-            }))
-            .h_full()
-            .flex_1()
-            .min_w_0()
-            .when(single, |s| s.overflow_hidden())
-            .when(!single, |s| {
-                s.track_scroll(self.groups.scroll(group))
-                    .overflow_x_scroll()
-            });
-        let focused = self.groups.focused() == group;
-        let mut counts = std::collections::HashMap::new();
-        if !single {
-            for &ix in self.groups.indices(group) {
-                let tab = &self.tabs[ix];
-                if tab.path().is_some() || matches!(tab, Tab::Virtual(_)) {
-                    *counts.entry(tab.title()).or_insert(0) += 1;
-                }
-            }
-        }
-        for (slot, &ix) in self.groups.indices(group).iter().enumerate() {
-            let active = self.groups.selected(group) == Some(ix);
-            if single && !active {
-                continue;
-            }
-            let tab = &self.tabs[ix];
-            let pinned = slot < self.groups.pinned_count(group);
-            let subtitle = if counts.get(tab.title()).is_some_and(|n| *n > 1) {
-                match tab {
-                    Tab::Virtual(doc) => doc.description.clone().filter(|s| !s.is_empty()),
-                    _ => tab
-                        .path()
-                        .and_then(Path::parent)
-                        .map(|path| self.workspace.project.relative(path))
-                        .filter(|p| !p.as_os_str().is_empty())
-                        .map(|path| path.to_string_lossy().into_owned()),
-                }
-            } else {
-                None
-            };
-            let tooltip = match tab {
-                Tab::Virtual(doc) if doc.debug_session.is_none() && doc.draft.is_none() => {
-                    Some(doc.path_label().to_owned())
-                }
-                _ => None,
-            };
-            let locked = match tab {
-                Tab::Virtual(doc) => !doc.writable && doc.draft.is_none(),
-                _ => self
-                    .model_index(ix)
-                    .and_then(|ix| self.tabs[ix].doc())
-                    .is_some_and(|doc| doc.readonly.is_some()),
-            };
-            let glyph = self.tab_icon(tab, cx);
-            let dirty = tab.dirty();
-            tabs = tabs.child(
-                row()
-                    .id(ix)
-                    .group("editor-tab")
-                    .relative()
-                    .h_full()
-                    .when(single, |s| s.flex_1().min_w_0().overflow_hidden())
-                    .when(!single, |s| {
-                        s.flex_shrink_0()
-                            .border_r_1()
-                            .border_color(rgb(colors.border))
-                    })
-                    .pl(px(10.))
-                    .pr(px(5.))
-                    .gap(px(6.))
-                    .cursor_pointer()
-                    .text_size(px(13.))
-                    .text_color(rgb(if active && (!single || focused) {
-                        colors.tab_text
-                    } else {
-                        colors.dim
-                    }))
-                    .bg(rgb(if active {
-                        colors.tab
-                    } else {
-                        colors.inactive_tab
-                    }))
-                    .when(active && !single, |s| {
-                        s.child(
-                            div()
-                                .absolute()
-                                .top_0()
-                                .left_0()
-                                .right_0()
-                                .h(px(1.))
-                                .bg(rgb(if focused {
-                                    colors.accent
-                                } else {
-                                    colors.border
-                                })),
-                        )
-                    })
-                    .when(!active, |s| s.hover(|s| s.bg(rgb(colors.hover))))
-                    .when_some(tooltip, |s, label| {
-                        s.tooltip(move |w, cx| Tooltip::new(label.clone()).build(w, cx))
-                    })
-                    .child(glyph)
-                    .child(
-                        div()
-                            .id(("tab-label", ix))
-                            .when(!single, |s| s.max_w(px(240.)))
-                            .when(single, |s| {
-                                s.min_w_0().on_click(cx.listener(
-                                    move |app, event: &gpui::ClickEvent, w, cx| {
-                                        if event.click_count() == 1 {
-                                            cx.stop_propagation();
-                                            app.activate(ix, true, w, cx);
-                                            app.quick_open("", w, cx);
-                                        }
-                                    },
-                                ))
-                            })
-                            .when(self.groups.preview(group) == Some(ix), |s| s.italic())
-                            .truncate()
-                            .child(tab.title().to_owned()),
-                    )
-                    .when(locked, |s| {
-                        s.child(icon(
-                            self.product_icons.get("lock-small", icons::locked()),
-                            13.,
-                            colors.dim,
-                        ))
-                    })
-                    .when_some(tab.decoration_path(), |s, path| {
-                        self.decorate_file_row(s, path, true, cx)
-                    })
-                    .when_some(subtitle, |s, path| {
-                        s.child(
-                            div()
-                                .max_w(px(180.))
-                                .truncate()
-                                .text_size(px(11.))
-                                .text_color(rgb(colors.dim))
-                                .child(path),
-                        )
-                    })
-                    .when(single, |s| s.child(spacer()))
-                    .child(
-                        row()
-                            .id(("close", ix))
-                            .size(px(20.))
-                            .flex_shrink_0()
-                            .justify_center()
-                            .rounded(px(4.))
-                            .when(!active && !dirty && !pinned, |s| {
-                                s.invisible().group_hover("editor-tab", |s| s.visible())
-                            })
-                            .when(pinned, |s| {
-                                s.tooltip(|w, cx| Tooltip::new("Unpin Editor").build(w, cx))
-                            })
-                            .hover(|s| s.bg(rgb(colors.hover)))
-                            .child(icon(
-                                if pinned {
-                                    icons::pinned(dirty)
-                                } else if dirty {
-                                    self.product_icons
-                                        .get("circle-filled", icons::CIRCLE_FILLED)
-                                } else {
-                                    self.product_icons.get("close", icons::CLOSE)
-                                },
-                                if dirty && !pinned { 11. } else { 15. },
-                                colors.tab_text,
-                            ))
-                            .on_click(cx.listener(move |this, _, w, cx| {
-                                cx.stop_propagation();
-                                if pinned {
-                                    this.pin_tab(ix, false, cx);
-                                } else {
-                                    this.close(ix, w, cx);
-                                }
-                            })),
-                    )
-                    .on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(move |app, e: &gpui::MouseDownEvent, w, cx| {
-                            app.open_tab_menu(ix, e.position, w, cx);
-                        }),
-                    )
-                    .on_click(cx.listener(move |this, event: &gpui::ClickEvent, w, cx| {
-                        if event.click_count() > 1 {
-                            this.keep_preview(ix, cx);
-                        }
-                        this.activate(ix, true, w, cx)
-                    }))
-                    .map(|s| self.draggable_tab(s, ix, group, slot, cx)),
-            );
-        }
-        let mut tools = row().px(px(7.)).gap(px(3.)).flex_shrink_0();
-        if self.groups.maximized() {
-            tools = tools.child(self.restore_group_button(cx));
-        }
-        if focused {
-            for (index, action) in self
-                .editor_title_actions(width, focus, cx)
-                .into_iter()
-                .enumerate()
-            {
-                tools = tools.child(
-                    tool_button(("editor-title", index), action.tooltip, cx)
-                        .child(toolbar_icon(action.art, cx))
-                        .when(!action.enabled, |s| s.opacity(0.5).cursor_default())
-                        .on_click(cx.listener(move |app, _, w, cx| {
-                            cx.stop_propagation();
-                            if action.enabled {
-                                app.run_editor_title(&action.command, w, cx);
-                            }
-                        })),
-                );
-            }
-        }
-        if !focused || self.menu_uri().is_none() {
-            tools = tools.child(tool(
-                "new",
-                self.product_icons.get("add", icons::ADD),
-                "New Text File",
-                cx,
-            ));
-            tools = tools.child(tool(
-                "split",
-                self.product_icons.get("split-horizontal", icons::SPLIT),
-                "Split Editor Right",
-                cx,
-            ));
-        }
-        row()
-            .h(px(35.))
-            .flex_shrink_0()
-            .bg(rgb(if single { colors.tab } else { colors.chrome }))
-            .child(tabs)
-            .child(
-                tools.child(
-                    tool_button("more", "More Actions", cx)
-                        .child(icon(
-                            self.product_icons.get("ellipsis", icons::ELLIPSIS),
-                            16.,
-                            colors.text,
-                        ))
-                        .on_click(cx.listener(move |app, _, w, cx| {
-                            let focus = app.binding_focus(w, cx);
-                            app.editor_menu_at(true, width, focus, cx).show(
-                                w.mouse_position(),
-                                w,
-                                cx,
-                            );
-                        })),
-                ),
-            )
-    }
     fn restore_group_button(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         static RESTORE: std::sync::LazyLock<Vec<u8>> =
             std::sync::LazyLock::new(|| icons::codicon('\u{eb4d}').unwrap());
@@ -1870,7 +1616,7 @@ impl Workbench {
 
     fn group_view(&self, group: usize, width: f32, focus: u16, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
-        let tabs = self.zen_tabs();
+        let tabs = self.tab_mode();
         let mut area = col()
             .flex_1()
             .min_h_0()
@@ -1896,7 +1642,7 @@ impl Workbench {
                     .when(tabs != "none", |s| {
                         s.child(
                             row()
-                                .h(px(35.))
+                                .h(px(self.tab_style().height))
                                 .bg(rgb(colors.chrome))
                                 .px(px(5.))
                                 .child(spacer())
@@ -1932,6 +1678,13 @@ impl Workbench {
         if tabs != "none" {
             area = area.child(self.tabs_view(group, width, focus, tabs == "single", cx));
         }
+        let content = self.group_content(group, tab, width, cx);
+        area.child(content.relative().children(self.drop_area(group, cx)))
+    }
+
+    fn group_content(&self, group: usize, tab: &Tab, width: f32, cx: &mut Context<Self>) -> Div {
+        let colors = theme::palette(cx);
+        let mut area = col().flex_1().min_h_0().min_w_0().overflow_hidden();
         match tab {
             Tab::Diff(editor, id) => area.child(editor.render_with_insets(
                 self.zen_option("hideLineNumbers"),
@@ -3391,7 +3144,7 @@ impl Render for Workbench {
                     }
                 }),
             )
-            .child(self.titlebar(cx))
+            .child(self.titlebar(window, cx))
             .child(
                 row()
                     .items_stretch()

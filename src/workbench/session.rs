@@ -105,6 +105,8 @@ struct Snapshot {
     recent_groups: Vec<usize>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     empty_groups: Vec<usize>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    locked_groups: Vec<usize>,
     #[serde(default)]
     maximized: bool,
     #[serde(default)]
@@ -485,6 +487,7 @@ impl Workbench {
             recent_editors,
             recent_groups: self.groups.recent_groups(),
             empty_groups: self.groups.reserved_empty_groups(),
+            locked_groups: self.groups.locked_groups(),
             maximized: self.groups.maximized(),
             layout: Some(self.groups.layout.clone()),
             focused: self.groups.focused(),
@@ -723,6 +726,11 @@ impl Workbench {
         }
         for ix in panes.iter().filter_map(|(selected, _)| *selected) {
             self.groups.sync(self.tabs.len(), ix);
+        }
+        for &group in &state.locked_groups {
+            if let Some(group) = group_ids.get(group).copied().flatten() {
+                self.groups.set_locked(group, true);
+            }
         }
         let focused = group_ids.get(state.focused).copied().flatten();
         let recent_groups = remap_recent(&state.recent_groups, &mut group_ids);
@@ -1528,6 +1536,7 @@ mod tests {
             recent_editors: vec![],
             recent_groups: vec![],
             empty_groups: vec![],
+            locked_groups: vec![],
             maximized: false,
             layout: None,
             focused: 0,

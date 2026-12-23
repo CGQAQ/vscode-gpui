@@ -188,6 +188,16 @@ impl Workbench {
             Err(err) => {
                 self.coverage
                     .invalidate(&probe.path, self.host.as_ref(), cx);
+                let gone = !explicit && !doc.dirty() && !probe.path.exists();
+                if gone
+                    && self
+                        .settings
+                        .at(Some(&probe.path), "workbench.editor.closeOnFileDelete", "")
+                        == true
+                {
+                    self.close_deleted(&probe.path, window, cx);
+                    return;
+                }
                 if !doc.disk_warning || explicit {
                     doc.disk_warning = true;
                     let title = doc.title.clone();

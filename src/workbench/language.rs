@@ -268,7 +268,24 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.open_file(&target.path, Some(target.start), window, cx)
+        // The file that the user comes from stays open. The one that they
+        // only look at makes room for the next.
+        if self.active_path() != Some(target.path.as_path())
+            && self
+                .settings
+                .get("workbench.editor.enablePreviewFromCodeNavigation", "")
+                != true
+        {
+            self.keep_preview(self.active, cx);
+        }
+        let placement = host::Placement {
+            preview: Some(true),
+            ..Default::default()
+        };
+        let start = Some(target.start);
+        if self
+            .open_file_as(&target.path, start, false, placement, window, cx)
+            .is_some()
             && self.active_path() == Some(target.path.as_path())
         {
             self.set_selection(self.active, target.start, target.end, cx);

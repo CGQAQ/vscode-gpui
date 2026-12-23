@@ -831,6 +831,10 @@ pub(crate) fn run(cx: &mut App) {
         saving_probe::prepare(&root, &mut launch);
         modal::install(cx);
     }
+    if std::env::var_os("CODE_GPUI_TABS_PROBE").is_some() {
+        tabs_probe::prepare(&root);
+        modal::install(cx);
+    }
     if std::env::var_os("CODE_GPUI_FOLDING_PROBE").is_some() {
         launch
             .extensions
@@ -1261,6 +1265,8 @@ mod saving_probe;
 mod search_editor_probe;
 #[path = "smoke/sticky.rs"]
 mod sticky_probe;
+#[path = "smoke/tabs.rs"]
+mod tabs_probe;
 #[path = "smoke/textmate.rs"]
 mod textmate_probe;
 #[path = "smoke/typing.rs"]
@@ -1929,6 +1935,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_SAVING_PROBE").is_some() {
         saving_probe::run(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_TABS_PROBE").is_some() {
+        tabs_probe::run(&view, cx, &root, draw, key, drag_with).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_EDITOR_COMMANDS_PROBE").is_some() {
@@ -7516,7 +7526,14 @@ async fn exercise(
             |app: &Workbench, _: &App| app.tabs[app.active].doc().unwrap().selection
                 == (anchor, caret)
         );
+        // The shortcut leaves a pinned editor open.
         key(cx, "cmd-w");
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                let ix = app.index(&sample).unwrap();
+                app.close_editors(closing::PINNED, Some(ix), w, cx);
+            })
+            .unwrap();
         wait_for!(|app: &Workbench, _: &App| app.groups.len() == 1 && app.index(&sample).is_none());
         fs::write(&sample, "a😀bc\nnew contents").unwrap();
         key(cx, "cmd-shift-t");

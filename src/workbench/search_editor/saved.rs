@@ -180,36 +180,6 @@ impl Workbench {
         .detach();
     }
 
-    pub(in crate::workbench) fn close_search_file(
-        &self,
-        page: &Editor,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let (id, generation) = (page.id(), page.search.generation);
-        let prompt = w.prompt(
-            PromptLevel::Warning,
-            &format!("Save changes to {}?", page.title),
-            Some("Your changes to this search will be lost if you don't save them."),
-            &["Save", "Cancel", "Don't Save"],
-            cx,
-        );
-        cx.spawn_in(w, async move |this, cx| {
-            let answer = prompt.await;
-            let _ = this.update_in(cx, |app, w, cx| {
-                let Some(ix) = app.pending_search(id, generation) else {
-                    return;
-                };
-                match answer {
-                    Ok(0) => app.request_save(ix, saving::Reason::Close, w, cx),
-                    Ok(2) => app.remove(ix, w, cx),
-                    _ => {}
-                }
-            });
-        })
-        .detach();
-    }
-
     pub(in crate::workbench) fn revert_search_file(
         &self,
         page: &Editor,

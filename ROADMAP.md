@@ -1,14 +1,14 @@
 # Code GPUI roadmap
 
-**Current release** [0.343.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.344.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
-**Next up** · Add VS Code's remaining tab and group commands, then make Go Back return to positions within a file.
+**Next up** · Make Go Back return to positions within a file. Then add zoom, full screen, window titles and Reload Window.
 
 ## Where we stand
 
-**Protocol** · 469/469 registered and called, 0 review flags. **[Desktop](#native-workbench-checklist)** · 185/185 macOS workflow checks passed at 0.337.0. 187 of 189 passed on Windows at 0.343.0, and the other two need Unix. The [remaining Windows checks](#windows-verification) cover packaging and manual input.
+**Protocol** · 469/469 registered and called, 0 review flags. **[Desktop](#native-workbench-checklist)** · 185/185 macOS workflow checks passed at 0.337.0. 188 of 190 passed on Windows at 0.344.0, and the other two need Unix. The [remaining Windows checks](#windows-verification) cover packaging and manual input.
 
 <!-- protocol:start -->
 | Code OSS 1.150.0 | Registered | Missing | Flagged for review |
@@ -36,8 +36,8 @@ The protocol totals above say what an extension can call. They don't cover every
 <!-- parity:start -->
 | Code OSS 1.150.0 | Known by name | Missing |
 | --- | ---: | ---: |
-| Commands | 438/1587 (27.6%) | 1149 |
-| Settings | 117/916 (12.8%) | 799 |
+| Commands | 481/1587 (30.3%) | 1106 |
+| Settings | 144/916 (15.7%) | 772 |
 <!-- parity:end -->
 
 Known means this editor refers to the name. The behavior can still differ, and some workflows here use other names. The gap is large, so the [next milestones](#next-milestones) start with the parts used most while editing. Run `npm run parity --prefix host` to update the table and the [list of missing names](host/protocol/parity.md).
@@ -57,18 +57,18 @@ The [direct client](host/test/protocol-client.test.mjs) uses the bundled extensi
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Tabs and groups** — Close other or all editors, lock groups, and choose the size, labels and number of tabs.
-2. **Navigation and windows** — Return to positions with Go Back and Go Forward. Add zoom, full screen, window titles and Reload Window.
-3. **Explorer and search** — Sort order, file nesting, compact folders, reveal, smart case and result sorting.
-4. **Editor options** — Scrolling, font, bracket, hover and suggestion settings that currently have no effect.
-5. **Other views** — Notebook, extension, debug, source control and outline commands and settings from the [missing list](host/protocol/parity.md).
-6. **Local history** — Follow unambiguous external renames without restoring old contents over a replacement.
-7. **Windows package** — Stage the portable package on Windows, then run the desktop checks against it with no other Node.js on PATH.
-8. **Browser debugging** — Report changes to individual nodes and measure an element in an approved session.
-9. **A published Vim extension** — Edit with one from the gallery. Only a small test extension has [read typed keys](docs/line-commands.md#extensions-that-read-what-you-type) so far.
+1. **Navigation and windows** — Return to positions with Go Back and Go Forward. Add zoom, full screen, window titles and Reload Window.
+2. **Explorer and search** — Sort order, file nesting, compact folders, reveal, smart case and result sorting.
+3. **Editor options** — Scrolling, font, bracket, hover and suggestion settings that currently have no effect.
+4. **Other views** — Notebook, extension, debug, source control and outline commands and settings from the [missing list](host/protocol/parity.md).
+5. **Local history** — Follow unambiguous external renames without restoring old contents over a replacement.
+6. **Windows package** — Stage the portable package on Windows, then run the desktop checks against it with no other Node.js on PATH.
+7. **Browser debugging** — Report changes to individual nodes and measure an element in an approved session.
+8. **A published Vim extension** — Edit with one from the gallery. Only a small test extension has [read typed keys](docs/line-commands.md#extensions-that-read-what-you-type) so far.
 
 ## Recent milestones
 
+- [x] **0.344** · [Close, switch, lock and join tabs and groups](docs/tabs.md) with VS Code's commands. Name and size tabs, wrap or hide the tab bar, limit how many stay open, and split a group by dragging a tab to its edge.
 - [x] **0.343** · [Clean up text when saving](docs/saving.md), format only modified lines, and compare or overwrite when another program changed the file. Keep files read-only by pattern, permission or session, and let Auto Save wait until errors are fixed.
 - [x] **0.342** · [Let extensions read what you type](docs/line-commands.md#extensions-that-read-what-you-type) and change the cursor's shape, as Vim extensions do. [Type over existing text](README.md#type-over-existing-text) and choose the cursor's shape, width and blinking.
 - [x] **0.341** · [Indent while typing](README.md#indent-while-typing) by each language's own rules, surround a selection with a bracket or quote and reindent existing lines. Extensions can replace the rules while the editor is open.
@@ -200,12 +200,12 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 
 ## Native workbench checklist
 
-**185/185 macOS workflows passed across 10 areas at 0.337.0. 187/189 passed on Windows at 0.343.0 and two were skipped.** Counts show the [workflows tested](scripts/desktop-probes.mjs) on the packaged macOS smoke build and an unpackaged Windows smoke build. Each area can have other gaps even when every listed test passes.
+**185/185 macOS workflows passed across 10 areas at 0.337.0. 188/190 passed on Windows at 0.344.0 and two were skipped.** Counts show the [workflows tested](scripts/desktop-probes.mjs) on the packaged macOS smoke build and an unpackaged Windows smoke build. Each area can have other gaps even when every listed test passes.
 
-| Area | macOS 0.337.0 | Windows 0.343.0 | Open work or limitation | How to verify |
+| Area | macOS 0.337.0 | Windows 0.344.0 | Open work or limitation | How to verify |
 | --- | ---: | ---: | --- | --- |
-| [Layout and windows](src/workbench/view.rs) | 20/20 | 20/20 | One separate text view per workbench. Additional detached windows remain open work. | Move a dirty split and an extension view. Check focus, terminal state and restored positions. |
-| [Editor and navigation](src/workbench) | 27/27 | 31/31 | Check IME input by hand on Windows. The editing command, indentation, typing and saving workflows have not run on macOS. Extensions cannot read what is typed in a separate window. | Edit folded and wrapped code. Jump to a match and apply a fix for the selected diagnostic. |
+| [Layout and windows](src/workbench/view.rs) | 20/20 | 20/20 | One editor cannot be split within its own tab. One separate text view per workbench. Additional detached windows remain open work. | Move a dirty split and an extension view. Check focus, terminal state and restored positions. |
+| [Editor and navigation](src/workbench) | 27/27 | 32/32 | Check IME input by hand on Windows. The editing command, indentation, typing, saving and tab workflows have not run on macOS. Extensions cannot read what is typed in a separate window. | Edit folded and wrapped code. Jump to a match and apply a fix for the selected diagnostic. |
 | [Explorer and search](src/workbench/explorer.rs) | 13/13 | 13/13 | External renames do not carry local history. | Resolve name collisions across roots. Cancel a search and replace only the reviewed matches. |
 | [Git](src/workbench/source_control.rs) | 13/13 | 13/13 | Verify SSH and HTTPS transfers. Ambiguous renames and edited rename pairs still require manual review. | Use two local clones. Resolve or abort a merge without losing unrelated edits. |
 | [Debugging and testing](host/src/debug) | 22/22 | 22/22 | Windows checks terminal state but not whether the debugged process exited. | Check process exit and cancellation, pause in generated code and clear stale line coverage after a rerun. |
@@ -219,7 +219,7 @@ Run the [desktop verifier](README.md#run-desktop-checks) to repeat the checks in
 
 ### Windows verification
 
-**All 187 workflows compiled for Windows passed at 0.343.0 on Windows 11 x64.** The run used an unpackaged debug build with synthetic input. Use the [Windows smoke build and test commands](scripts/README.md#windows-desktop-checks) to repeat it.
+**All 188 workflows compiled for Windows passed at 0.344.0 on Windows 11 x64.** The run used an unpackaged debug build with synthetic input. Use the [Windows smoke build and test commands](scripts/README.md#windows-desktop-checks) to repeat it.
 
 - [ ] Build and launch the [portable Windows package](scripts/README.md#windows). Verify the bundled host and WebView2 with no external Node installation on PATH.
 - [x] Run the [desktop verifier](README.md#run-desktop-checks) in a Windows desktop session. The host suite, including its Windows WebView2 and task termination tests, also passed.
@@ -229,6 +229,14 @@ Run the [desktop verifier](README.md#run-desktop-checks) to repeat the checks in
 The verifier includes window routing on Windows. Two Bash checks for shell integration and terminal fixes require Unix. Terminal process, thermal state and some mouse checks have narrower assertions on Windows. Keep the skipped checks separate when recording a Windows result. The protocol check names five methods that Windows does not reach because their tests need a Unix shell.
 
 ### Latest verification
+
+**0.344.0 on Windows 11 x64**
+
+- An unpackaged debug smoke build passed 188/190 desktop checks with no failures or unrun checks. The two Bash workflows were skipped. The new workflow closes several tabs with one question, keeps pinned ones, locks and joins groups, drops tabs on the edges of an editor, limits open tabs and draws each style of the tab bar.
+- 768 Rust tests passed. Four tests that use the live registry or the Recycle Bin were not repeated. The host passed 1,367 of 1,377 tests with no failures, and the same ten were skipped as at 0.338.0. Clippy passed with warnings denied.
+- The first full run failed one check, which closed a pinned tab with Ctrl+W. That shortcut now leaves pinned tabs open, as in VS Code. The check uses Close Pinned Editor instead.
+- Screenshots of the tab bar showed long folder names hiding the file name and uneven rows of wrapped tabs. Both were fixed before the final run.
+- Nothing here was type-checked or run on macOS or Linux.
 
 **0.343.0 on Windows 11 x64**
 

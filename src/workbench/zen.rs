@@ -53,15 +53,22 @@ impl Workbench {
         self.zen_active() && self.settings.get(&format!("zenMode.{key}"), "") != false
     }
 
-    pub(super) fn zen_tabs(&self) -> &'static str {
-        if self.zen_active() {
-            match self.settings.get("zenMode.showTabs", "").as_str() {
-                Some("none") => return "none",
-                Some("single") => return "single",
-                _ => {}
-            }
+    pub(super) fn tab_mode(&self) -> &'static str {
+        let mode = self.settings.get(
+            if self.zen_active() {
+                "zenMode.showTabs"
+            } else {
+                "workbench.editor.showTabs"
+            },
+            "",
+        );
+        match mode.as_str() {
+            Some("none") => "none",
+            Some("single") => "single",
+            // An older version of this setting was on or off.
+            _ if mode == false => "single",
+            _ => "multiple",
         }
-        "multiple"
     }
 
     pub(super) fn activity_width(&self) -> f32 {

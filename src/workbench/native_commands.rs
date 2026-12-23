@@ -44,6 +44,10 @@ impl Workbench {
                 }
                 return true;
             }
+            id if editor_walk::handles(id) => {
+                self.walk_editors(id, arg, w, cx);
+                return true;
+            }
             _ => {}
         }
         let Some(id) = native(id) else {
@@ -112,6 +116,11 @@ mod tests {
         let ids = list.split('\'').skip(1).step_by(2).collect::<Vec<_>>();
         assert!(ids.len() > 60);
         for id in &ids {
+            if *id == editor_walk::AT {
+                // This one names its tab with an argument.
+                assert!(editor_walk::handles(id));
+                continue;
+            }
             let native = native(id).unwrap_or_else(|| panic!("{id}"));
             assert!(COMMANDS.iter().any(|entry| entry.0 == native), "{id}");
         }

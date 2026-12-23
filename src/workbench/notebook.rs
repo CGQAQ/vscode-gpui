@@ -561,53 +561,6 @@ impl Workbench {
         Ok(())
     }
 
-    pub(super) fn close_notebook(
-        &mut self,
-        ix: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Tab::Notebook(book) = &self.tabs[ix] else {
-            return;
-        };
-        if book.saving.is_some() {
-            self.message("info", "Wait for the notebook save to finish.", cx);
-            return;
-        }
-        if !book.dirty {
-            self.remove(ix, window, cx);
-            return;
-        }
-        let id = book.id.clone();
-        let ask = window.prompt(
-            PromptLevel::Warning,
-            &format!("Save changes to {}?", book.title),
-            Some("Unsaved cells and results will be lost."),
-            &["Save", "Cancel", "Don't Save"],
-            cx,
-        );
-        cx.spawn_in(window, async move |this, cx| {
-            let answer = ask.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                let Some(ix) = this.notebook_by_id(&id) else {
-                    return;
-                };
-                match answer {
-                    Ok(0) => {
-                        if matches!(&this.tabs[ix], Tab::Notebook(book) if book.path.is_none()) {
-                            this.prompt_notebook_as(ix, true, window, cx);
-                        } else if let Err(e) = this.save_notebook(ix, true) {
-                            this.message("error", e.to_string(), cx);
-                        }
-                    }
-                    Ok(2) => this.remove(ix, window, cx),
-                    _ => {}
-                }
-            });
-        })
-        .detach();
-    }
-
     // Preflight every notebook before touching the first. Ranges refer to
     // the original ordering. Retained cells keep their editor, undo history,
     // previews and focus handles when other cells move around them.

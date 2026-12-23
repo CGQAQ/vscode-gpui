@@ -20,6 +20,26 @@ fn copies_tab(modifiers: gpui::Modifiers, source: usize, target: usize, can_copy
     copy && can_copy && source != target
 }
 
+impl TabDrag {
+    /// The group that the tab is in now.
+    pub(super) fn source(&self, app: &Workbench, owner: gpui::EntityId) -> Option<usize> {
+        let mut tabs = app.tabs.iter();
+        let ix = tabs.position(|tab| owner == self.owner && tab.tab_id() == self.id)?;
+        app.groups.group_of(ix)
+    }
+
+    pub(super) fn copies(&self, app: &Workbench, modifiers: gpui::Modifiers) -> bool {
+        let mut tabs = app.tabs.iter();
+        let tab = tabs.find(|tab| tab.tab_id() == self.id);
+        copies_tab(
+            modifiers,
+            0,
+            1,
+            matches!(tab, Some(Tab::Doc(_) | Tab::Linked(_))),
+        )
+    }
+}
+
 impl Render for TabDrag {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = theme::palette(cx);
@@ -52,7 +72,7 @@ impl Workbench {
         let drag = TabDrag {
             owner: cx.entity_id(),
             id: self.tabs[ix].tab_id(),
-            title: self.tabs[ix].title().to_owned(),
+            title: self.tab_name(ix),
         };
         row.on_drag(drag, |item, _, _, cx| cx.new(|_| item.clone()))
             .when(cx.has_active_drag(), |tab| {
@@ -103,6 +123,7 @@ impl Workbench {
         if copies_tab(w.modifiers(), source, group, can_copy) {
             self.copy_editor_to(ix, group, Some(slot), w, cx);
         } else if self.groups.insert_at(ix, group, slot) {
+            self.auto_lock(ix);
             self.activate(ix, true, w, cx);
         }
     }

@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.344.0
+
+Add the tab and group commands that VS Code has and this editor lacked. Close the other tabs, those on one side, those in other groups or all of them. One question covers every unsaved file, and Cancel closes nothing. The [guide to tabs and groups](docs/tabs.md) lists the commands and settings.
+
+Pinned tabs now stay open when you press ⌘W or Ctrl+W, as in VS Code. The shortcut moves to the last tab you used that isn't pinned. **Close Pinned Editor** still closes one.
+
+Lock a group to keep other files out of it. Groups that start with a terminal or a browser preview lock themselves. Limit how many tabs stay open, and close a tab when another program deletes its file.
+
+Open tabs by number or recent use, join a group with its neighbor, and drag a tab or file to the edge of an editor to split it. A file that another group already shows now opens a second view in the active group. Set `workbench.editor.revealIfOpen` to go to the existing one.
+
+Choose how the tab bar looks. Wrap tabs, shrink them, give them one width, number them, move pinned tabs to a row of their own, or hide the bar. Untitled documents take their name from the first line. Files can show their folder or a name built from your own pattern.
+
 ## 0.343.0
 
 Add the rest of VS Code's saving options. Trim trailing whitespace, end files with one line break, and format only the lines that differ from source control. Save without formatting when a file must stay exactly as it is. The [saving guide](docs/saving.md) lists the settings and commands.

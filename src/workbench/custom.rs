@@ -317,32 +317,4 @@ impl Workbench {
             );
         }
     }
-
-    pub(super) fn close_binary(&self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(editor) = self.tabs[ix].binary() else {
-            return;
-        };
-        let id = editor.pane.id.clone();
-        let ask = window.prompt(
-            PromptLevel::Warning,
-            &format!("Save changes to {}?", name(&editor.path)),
-            Some("Your changes will be lost if you don't save them."),
-            &["Save", "Cancel", "Don't Save"],
-            cx,
-        );
-        cx.spawn_in(window, async move |this, cx| {
-            let answer = ask.await;
-            let _ = this.update_in(cx, |this, _, _| {
-                let Some(i) = this.panel_index(&id) else {
-                    return;
-                };
-                match answer {
-                    Ok(0) => this.binary_action(i, "save", true),
-                    Ok(2) => this.binary_action(i, "discard", true),
-                    _ => {}
-                }
-            });
-        })
-        .detach();
-    }
 }

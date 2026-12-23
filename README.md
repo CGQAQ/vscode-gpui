@@ -511,7 +511,7 @@ The profile stores up to 100 entries in `recent.json`. A temporary text preview 
 
 Extensions can show badges, colors and tooltips on files in Explorer and on editor tabs. A dot on a folder can indicate a decorated child. Set `explorer.decorations.badges`, `explorer.decorations.colors`, `workbench.editor.decorations.badges` or `workbench.editor.decorations.colors` to `false` to hide a particular indicator.
 
-Click a file once in Explorer or Search to preview it in an italic tab. Double-click the file or its tab, edit it, or press **⌘K Enter** to keep it open. Each editor group has one preview. Use **Workbench · Enable Preview** in Settings to turn previews off. **Workbench · Preview From Quick Open** opts Quick Open into the same behavior.
+Click a file once in Explorer or Search to preview it in an italic tab. Double-click the file or its tab, edit it, or press **⌘K Enter** to keep it open. Each editor group has one preview. Use **Workbench · Enable Preview** in Settings to turn previews off. **Workbench · Preview From Quick Open** opts Quick Open into the same behavior. A file that another editor group already shows [opens a second view](docs/tabs.md#where-files-open) in the active group.
 
 Press **Ctrl+Shift+E** on Windows or **⇧⌘E** on macOS to focus the tree. Use the arrow keys to navigate and **Enter** to open a file or expand a folder. The toolbar creates files and folders in the selected directory, or beside the selected file. Enter a single name and press **Enter** to finish or **Escape** to cancel. **Ctrl+N** or **⌘N** opens an untitled editor.
 
@@ -672,7 +672,7 @@ Use **Control+Space** for path and heading suggestions, **F12** to follow a link
 
 ## Drop files into an editor
 
-Drag files from Explorer or the system file manager into a text editor to open them. To insert content, hold **Shift** while dropping onto a saved document in a trusted workspace. Choose a matching extension action or insert the paths at the pointer. Workspace files also offer a relative path. Press **Escape** to cancel.
+Drag files from Explorer or the system file manager into a text editor to open them, or to its edge to open them in a split. To insert content, hold **Shift** while dropping onto a saved document in a trusted workspace. Choose a matching extension action or insert the paths at the pointer. Workspace files also offer a relative path. Press **Escape** to cancel.
 
 Shift-drop gives matching extensions access to the dropped files. Drop up to 64 files at a time. The workbench reads at most 16 MiB of file data per gesture for extensions. Path insertion remains available for larger files.
 
@@ -814,6 +814,14 @@ You can move one local text view per workbench. For a split file, right-click th
 
 ## Work in editor groups
 
+The [guide to tabs and groups](docs/tabs.md) lists every command and setting. It explains how to:
+
+- [Close other, saved or all editors](docs/tabs.md#close-tabs) after one question about unsaved changes.
+- [Switch tabs](docs/tabs.md#switch-tabs) by number, by recent use or with the mouse wheel.
+- [Lock a group](docs/tabs.md#lock-a-group) so other files open elsewhere, or [limit the number of open tabs](docs/tabs.md#limit-open-tabs).
+- [Name tabs](docs/tabs.md#name-tabs) after their folder or with your own pattern.
+- [Change the tab bar](docs/tabs.md#change-the-tab-bar), for example to wrap tabs onto several rows or hide them.
+
 Choose **View → Editor Layout** to arrange your groups as a single column, two or three columns or rows, a 2×2 grid, two rows on the right, or two columns at the bottom. The layout reuses existing groups in order. Extra slots stay empty until you open or drop a tab there. Reducing the group count moves all remaining tabs into the last group, keeping pinned tabs at the front. The workspace remembers the grid, including intentionally empty slots.
 
 Hold **Ctrl** and press **Tab** to move through recently used editors in the active group. **Ctrl+Shift+Tab** moves the other way. Release **Ctrl** to switch or press **Escape** to cancel. To move by tab position, use **⌘⌥←** and **⌘⌥→** on macOS or **Ctrl+Page Up** and **Ctrl+Page Down** on Windows.
@@ -830,9 +838,9 @@ Look beside the tabs in the active editor group for extension actions. Hover ove
 
 Right-click an editor tab to see extension actions for that tab. You can run a command on an inactive tab without switching editors.
 
-Right-click an editor tab and choose **Pin** to keep it at the start of the group. Click its pin to unpin it. **Close Saved Editors in Group** leaves pinned tabs and unsaved changes open. You can still close a pinned tab individually with **⌘W** or its context menu.
+Right-click an editor tab and choose **Pin** to keep it at the start of the group. Click its pin to unpin it. Commands that close several tabs leave pinned ones open. **⌘W** or **Ctrl+W** on a pinned tab moves to the last tab you used that isn’t pinned. To close a pinned tab, use its context menu or **Close Pinned Editor**.
 
-Choose **View → Editor Layout** and split up, down, left or right to build a grid. **Toggle Editor Group Layout** swaps rows and columns. Press **⌘1** through **⌘8** to focus a numbered group and **⌘9** to focus the last group, or cycle with **Focus Next Editor Group**. An extension can open an editor directly in a later column. Use the intervening empty groups to open files, drop tabs or create new documents. Close an empty group with its **×** button. Drag any divider to resize its two sections and double-click it to return to equal sizes. Drag a tab onto either half of a tab to place it before or after that tab, or drop it on blank strip space to append it. The palette also offers **Move Editor Left** and **Move Editor Right**. Use the editor’s **…** menu to move a tab or choose **Join All Editor Groups**. By default, closing the last tab in a group expands the remaining groups.
+Choose **View → Editor Layout** and split up, down, left or right to build a grid. **Toggle Editor Group Layout** swaps rows and columns. Press **⌘1** through **⌘8** to focus a numbered group and **⌘9** to focus the last group, or cycle with **Focus Next Editor Group**. An extension can open an editor directly in a later column. Use the intervening empty groups to open files, drop tabs or create new documents. Close an empty group with its **×** button. Drag any divider to resize its two sections and double-click it to return to equal sizes. Drag a tab onto either half of a tab to place it before or after that tab, or drop it on blank strip space to append it. Drag it to an edge of an editor to [split that group](docs/tabs.md#split-and-join-groups). The palette also offers **Move Editor Left** and **Move Editor Right**. Use the editor’s **…** menu to move a tab or choose **Join All Editor Groups**. By default, closing the last tab in a group expands the remaining groups.
 
 Hold **Option** on macOS or **Ctrl** on Windows while dropping a file tab into another editor group to copy its view. A drop in the same group reorders the tab. If the destination already shows the file, its existing view keeps its cursor.
 
@@ -1040,6 +1048,8 @@ On Windows, use **Ctrl** for **⌘**, **Shift** for **⇧**, **Alt** for **⌥**
 | Quick Open | ⌘P |
 | Split editor right | ⌘\\ |
 | Focus editor group | ⌘1 through ⌘4 |
+| Open a tab by its position in the group | ⌃1 through ⌃9 |
+| Close all editors | ⌘K then ⌘W |
 | Source Control | ⌃⇧G |
 | Next / previous symbol occurrence in a text editor | F7 / ⇧F7 |
 | Next / previous change in a comparison | F7 / ⇧F7 |

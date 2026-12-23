@@ -519,7 +519,13 @@ impl Workbench {
                         line: frame.line.saturating_sub(1),
                         character: frame.column.saturating_sub(1),
                     };
-                    self.open_file(path, Some(pos), window, cx);
+                    // Stepping stays in the group that shows the file.
+                    let placement = host::Placement {
+                        preview: Some(false),
+                        reveal: true,
+                        ..Default::default()
+                    };
+                    self.open_file_as(path, Some(pos), false, placement, window, cx);
                 }
                 if reveal && let Some(index) = frames.iter().position(|frame| frame.id == selected)
                 {
