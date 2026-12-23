@@ -283,11 +283,13 @@ impl Workbench {
 
     /// The zoom, the dimensions and the file size of the active picture.
     fn image_items(&self, items: &Items, cx: &mut Context<Self>) -> Vec<(f64, gpui::AnyElement)> {
-        let Some(viewer) = self.active_viewer(cx) else {
-            return vec![];
+        let (scale, size, bytes) = match self.active_viewer(cx) {
+            Some(viewer) => {
+                let viewer = viewer.read(cx);
+                (viewer.scale().label(), viewer.size(), viewer.bytes())
+            }
+            None => (String::new(), None, self.played_bytes(cx)),
         };
-        let viewer = viewer.read(cx);
-        let (scale, size, bytes) = (viewer.scale().label(), viewer.size(), viewer.bytes());
         let press = run(|app, w, cx| app.command(&Cmd(media::ZOOM_LEVEL), w, cx));
         let mut shown = vec![];
         if size.is_some() {

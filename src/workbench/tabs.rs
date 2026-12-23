@@ -78,7 +78,9 @@ impl Tab {
             Self::Search(_) => json!({"kind":"searchEditor"}),
             Self::Extension(_) => json!({"kind":"extension"}),
             Self::Unopened(_) => json!({"kind":"unopened"}),
-            Self::Image(page) => json!({"kind":"custom","path":page.path,"viewType":media::IMAGE}),
+            Self::Image(page) => {
+                json!({"kind":"custom","path":page.path,"viewType":page.kind.id()})
+            }
             Self::Images(pair) => {
                 json!({"kind":"images","original":pair.original,"modified":pair.modified})
             }
@@ -447,10 +449,10 @@ impl Workbench {
                         return page.focus.is_focused(w) || page.search.focused(w, cx);
                     }
                     if let Tab::Image(page) = tab {
-                        return page.viewer.focus_handle(cx).is_focused(w);
+                        return page.focus(cx).is_focused(w);
                     }
                     if let Tab::Carousel(page) = tab {
-                        return page.focus(cx).is_focused(w);
+                        return page.carousel.read(cx).has_focus(w, cx);
                     }
                     if let Tab::Images(pair) = tab {
                         let viewer = pair.sides.read(cx).viewer();

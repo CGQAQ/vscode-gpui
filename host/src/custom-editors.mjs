@@ -28,6 +28,8 @@ const imageEditor = 'imagePreview.previewEditor';
 const nativeEditors = [
   { viewType: imageEditor, displayName: 'Image Preview',
     selector: [{ filenamePattern: '*.{jpg,jpe,jpeg,png,bmp,gif,ico,webp,avif,svg}' }] },
+  { viewType: 'vscode.audioPreview', displayName: 'Audio Preview', selector: [{ filenamePattern: '*.{mp3,wav,ogg,oga}' }] },
+  { viewType: 'vscode.videoPreview', displayName: 'Video Preview', selector: [{ filenamePattern: '*.{mp4,webm}' }] },
 ];
 function matches(path, editor) {
   return editor.selector?.some(({ filenamePattern: pattern }) =>

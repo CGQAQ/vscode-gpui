@@ -85,7 +85,7 @@ pub(super) async fn exercise(
     // The name of the picture that can be seen.
     fn shown(app: &Workbench, cx: &App) -> Option<String> {
         let carousel = page(app)?.read(cx);
-        let viewer = carousel.viewer().read(cx);
+        let viewer = carousel.viewer()?.read(cx);
         let ready = viewer.shown().is_some() || viewer.trouble().is_some();
         (ready && !viewer.waits()).then(|| name(carousel.file()))
     }
@@ -157,8 +157,11 @@ pub(super) async fn exercise(
     };
     let small_at =
         |cx: &mut AsyncApp, index| view.read_with(cx, |app, cx| here(app, cx).small_at(index));
-    let room =
-        |cx: &mut AsyncApp| view.read_with(cx, |app, cx| here(app, cx).viewer().read(cx).room());
+    let room = |cx: &mut AsyncApp| {
+        view.read_with(cx, |app, cx| {
+            here(app, cx).viewer().unwrap().read(cx).room()
+        })
+    };
 
     // One picture brings the others of its folder, in the order of names.
     browse(cx, &["shots/b2.jpg"]);
@@ -168,7 +171,7 @@ pub(super) async fn exercise(
         .update_in(cx, |app, w, cx| {
             assert_eq!(app.tabs[app.active].title(), "Images Preview");
             assert_eq!(here(app, cx).place(), (2, 6));
-            let focus = here(app, cx).viewer().focus_handle(cx);
+            let focus = here(app, cx).viewer().unwrap().focus_handle(cx);
             assert!(focus.is_focused(w));
             // The status bar and the palette leave this tab out.
             assert!(app.active_viewer(cx).is_none());
@@ -191,7 +194,7 @@ pub(super) async fn exercise(
         wait_for!(|app: &Workbench, cx: &App| shown(app, cx).as_deref() == Some(wanted));
     }
     view.read_with(cx, |app, cx| {
-        let viewer = here(app, cx).viewer().read(cx);
+        let viewer = here(app, cx).viewer().unwrap().read(cx);
         assert_eq!(viewer.trouble(), Some(Trouble::Broken));
     });
     draw(cx, "carousel-broken");
@@ -204,8 +207,11 @@ pub(super) async fn exercise(
     view.downgrade()
         .update_in(cx, |app, w, cx| app.command(&Cmd(media::ZOOM_IN), w, cx))
         .unwrap();
-    let scale =
-        |cx: &mut AsyncApp| view.read_with(cx, |app, cx| here(app, cx).viewer().read(cx).scale());
+    let scale = |cx: &mut AsyncApp| {
+        view.read_with(cx, |app, cx| {
+            here(app, cx).viewer().unwrap().read(cx).scale()
+        })
+    };
     assert_eq!(scale(cx), Scale::Times(1.5));
     press(cx, middle);
     assert_eq!(scale(cx), Scale::Times(2.));
@@ -250,7 +256,7 @@ pub(super) async fn exercise(
     wait_for!(|_: &Workbench, _: &App| fs::read(&copy).is_ok_and(|copy| copy == bytes));
     key(cx, "left");
     wait_for!(|app: &Workbench, cx: &App| shown(app, cx).as_deref() == Some("broken.png"));
-    let viewer = view.read_with(cx, |app, cx| here(app, cx).viewer().clone());
+    let viewer = view.read_with(cx, |app, cx| here(app, cx).viewer().unwrap().clone());
     viewer.update(cx, |_, cx| cx.emit(media::viewer::Event::OpenAsText));
     wait_for!(|app: &Workbench, _: &App| {
         let doc = app.tabs.get(app.active).and_then(Tab::doc);

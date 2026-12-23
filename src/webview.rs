@@ -52,7 +52,7 @@ pub use windows::{cleanup_profiles, display_scale, handle, zoom};
 
 #[cfg(any(target_os = "macos", windows))]
 #[allow(unused_imports)]
-pub use panel::{Panel, Search};
+pub use panel::{Panel, Search, file_address};
 
 /// What a menu does with the selection of a page.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -69,6 +69,12 @@ pub enum Search {
     Text,
     Next,
     Previous,
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+#[allow(dead_code)]
+pub fn file_address(_: &std::path::Path) -> Option<(&'static str, String)> {
+    None
 }
 
 #[cfg(not(any(target_os = "macos", windows)))]

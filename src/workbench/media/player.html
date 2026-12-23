@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src ORIGIN; script-src 'nonce-NONCE'; style-src 'nonce-NONCE';">
+<style nonce="NONCE">
+html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+body {
+    box-sizing: border-box; padding: 5px 10px;
+    display: flex; flex-direction: column; justify-content: center; align-items: center;
+    text-align: center; user-select: none; -webkit-user-select: none;
+    color: var(--vscode-editor-foreground); background: var(--vscode-editor-background);
+    font: var(--vscode-font-size) var(--vscode-font-family);
+}
+body.whole { padding: 0; }
+a { color: var(--vscode-textLink-foreground); }
+video { max-width: 100%; max-height: 100%; min-height: 0; }
+.whole video { width: 100%; height: 100%; object-fit: contain; outline: none; }
+#warning { flex-shrink: 0; max-width: 600px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+#warning:empty, #actions:empty { display: none; }
+/* The warning is above media that still plays, like pictures without sound. */
+body:not(.error) #warning { margin-bottom: 12px; }
+#actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+button {
+    padding: 4px 8px; border: 1px solid var(--vscode-button-border, transparent); border-radius: 4px;
+    color: var(--vscode-button-foreground); background: var(--vscode-button-background);
+    font-family: inherit; font-size: 12px; line-height: 16px; cursor: pointer;
+}
+button:hover { background: var(--vscode-button-hoverBackground); }
+button + button {
+    border-color: var(--vscode-button-secondaryBorder, var(--vscode-button-border, transparent));
+    color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground);
+}
+button + button:hover { background: var(--vscode-button-secondaryHoverBackground); }
+button:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }
+#failure, .error audio, .error video { display: none; }
+.error #failure { display: block; }
+/* The warning already tells why nothing plays. */
+.error.unsupported #failure { display: none; }
+</style>
+</head>
+<body>
+<div id="warning"></div>
+MEDIA
+<div id="failure"><p>FAILURE</p><a href="#">Open in Text Editor</a></div>
+<script nonce="NONCE">
+(() => {
+    const { postMessage } = acquireVsCodeApi();
+    const media = document.querySelector("audio, video");
+    const video = media instanceof HTMLVideoElement;
+    // A browser does not say why a file fails, and leaves out sound that it
+    // can't play. So ask about the codecs that are in the file.
+    const missing = codecs => codecs && !codecs.types.some(type => media.canPlayType(type) ||
+        typeof MediaSource !== "undefined" && MediaSource.isTypeSupported(type));
+    function check({ pictures, sound }) {
+        const codecs = missing(pictures) ? pictures : missing(sound) ? sound : undefined;
+        if (!codecs) return;
+        const text = document.createElement("div");
+        text.role = "status";
+        text.textContent = codecs.warning;
+        const actions = document.createElement("div");
+        actions.id = "actions";
+        actions.append(...codecs.actions.map(([label, message]) => {
+            const button = document.createElement("button");
+            button.textContent = label;
+            button.addEventListener("click", () => postMessage(message));
+            return button;
+        }));
+        document.getElementById("warning").replaceChildren(text, actions);
+        document.body.classList.toggle("unsupported", codecs === (video ? pictures : sound));
+    }
+    addEventListener("message", event => check(event.data));
+    addEventListener("contextmenu", event => event.preventDefault());
+    media.addEventListener("error", () => document.body.classList.add("error"));
+    document.querySelector("#failure a").addEventListener("click", event => {
+        event.preventDefault();
+        postMessage("text");
+    });
+    if (media.error) document.body.classList.add("error");
+    postMessage("codecs");
+})();
+</script>
+</body>
+</html>

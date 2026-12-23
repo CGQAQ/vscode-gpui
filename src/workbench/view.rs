@@ -124,6 +124,8 @@ pub(super) fn webview_cutout(_cx: &Context<Workbench>) -> Option<gpui::AnyElemen
                                 book.exclude_overlay(bounds);
                             } else if let Tab::Browser(page) = tab {
                                 page.browser.exclude_overlay(bounds);
+                            } else if let Some(player) = tab.player(cx) {
+                                player.read(cx).exclude_overlay(bounds);
                             }
                         }
                         for pane in app
@@ -1428,7 +1430,7 @@ impl Workbench {
             Tab::Tool(page) => area.child(self.tool_view(page, cx)),
             Tab::Extension(page) => area.child(self.extension_view(page, cx)),
             Tab::Unopened(page) => area.child(self.unopened_view(page, cx)),
-            Tab::Image(page) => area.child(page.viewer.clone()),
+            Tab::Image(page) => area.child(page.element()),
             Tab::Images(pair) => area.child(pair.sides.clone()),
             Tab::Carousel(page) => area.child(page.carousel.clone()),
             Tab::Custom(editor) => {

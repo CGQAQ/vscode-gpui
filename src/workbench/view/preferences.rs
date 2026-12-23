@@ -219,6 +219,18 @@ const SETTINGS: &[Setting] = &[
         values: &["true", "false"],
     },
     Setting {
+        key: "mediaPreview.video.autoPlay",
+        title: "Media Preview · Video: Auto Play",
+        help: "Start videos without sound as soon as they are opened.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "mediaPreview.video.loop",
+        title: "Media Preview · Video: Loop",
+        help: "Start videos again when they end.",
+        values: &["true", "false"],
+    },
+    Setting {
         key: "workbench.editor.defaultBinaryEditor",
         title: "Workbench · Editor: Default Binary Editor",
         help: "The editor for files that are not text, by its ID. Use default for the text editor. Leave it empty to choose each time.",

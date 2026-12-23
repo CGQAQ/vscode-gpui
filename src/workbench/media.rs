@@ -1,26 +1,32 @@
-//! Pictures in editors: which files open as pictures, their tabs and their
-//! commands. A viewer does the rest.
+//! Pictures, sound and videos in editors: which files open that way, their tabs
+//! and their commands. A viewer or a player does the rest.
 use super::*;
 use globset::GlobBuilder;
 use pair::Pair;
+use player::Player;
+use serde::{Deserialize, Serialize};
 use viewer::{Source, Viewer};
 use zoom::{Scale, View};
 
 pub(super) mod browse;
 pub(super) mod carousel;
+mod codecs;
 pub(super) mod compare;
 pub(super) mod decode;
 pub(super) mod pair;
+pub(super) mod player;
 #[cfg(windows)]
 mod system;
 mod tiles;
 pub(super) mod viewer;
 pub(super) mod zoom;
 
-/// The name of the editor for extensions and settings.
+/// The names of the editors for extensions and settings.
 pub(super) const IMAGE: &str = "imagePreview.previewEditor";
 /// Why another editor is asked for when the picture is there already.
 pub(super) const SHOWN: &str = "The file is shown as a picture.";
+const VIDEO: &str = "vscode.videoPreview";
+const AUDIO: &str = "vscode.audioPreview";
 const ASSOCIATIONS: &str = "workbench.editorAssociations";
 const EXTENSIONS: [&str; 10] = [
     "jpg", "jpe", "jpeg", "png", "bmp", "gif", "ico", "webp", "avif", "svg",
@@ -44,6 +50,39 @@ fn has_extension(path: &Path, names: &[&str]) -> bool {
 
 fn is_image(path: &Path) -> bool {
     has_extension(path, &EXTENSIONS)
+}
+
+/// What a tab shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub(super) enum Kind {
+    #[default]
+    Picture,
+    Audio,
+    Video,
+}
+
+impl Kind {
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Picture => IMAGE,
+            Self::Audio => AUDIO,
+            Self::Video => VIDEO,
+        }
+    }
+
+    pub fn named(id: &str) -> Option<Self> {
+        let mut all = [Self::Picture, Self::Audio, Self::Video].into_iter();
+        all.find(|kind| kind.id() == id)
+    }
+
+    fn of(path: &Path) -> Option<Self> {
+        match path {
+            _ if is_image(path) => Some(Self::Picture),
+            _ if has_extension(path, &["mp4", "webm"]) => Some(Self::Video),
+            _ if has_extension(path, &["mp3", "wav", "ogg", "oga"]) => Some(Self::Audio),
+            _ => None,
+        }
+    }
 }
 
 fn is_drawing(path: &Path) -> bool {
@@ -70,27 +109,54 @@ fn associated(rules: &serde_json::Map<String, Value>, path: &Path) -> Option<Str
     found.first().map(|(_, id)| (*id).to_owned())
 }
 
+pub(super) enum Shown {
+    /// The viewer, and where it is scrolled to.
+    Picture(Entity<Viewer>, viewer::Hold),
+    Player(Entity<Player>),
+}
+
 pub(super) struct Page {
     pub id: u64,
     pub path: PathBuf,
     pub title: String,
-    pub viewer: Entity<Viewer>,
-    /// Where the viewer is scrolled to.
-    hold: viewer::Hold,
+    pub kind: Kind,
+    pub shown: Shown,
     _follow: [gpui::Subscription; 2],
 }
 
 impl Page {
     pub fn view(&self) -> View {
-        self.hold.view()
+        match &self.shown {
+            Shown::Picture(_, hold) => hold.view(),
+            Shown::Player(_) => View::default(),
+        }
+    }
+
+    pub fn focus(&self, cx: &gpui::App) -> gpui::FocusHandle {
+        match &self.shown {
+            Shown::Picture(viewer, _) => viewer.focus_handle(cx),
+            Shown::Player(player) => player.focus_handle(cx),
+        }
+    }
+
+    pub fn element(&self) -> gpui::AnyElement {
+        match &self.shown {
+            Shown::Picture(viewer, _) => viewer.clone().into_any_element(),
+            Shown::Player(player) => player.clone().into_any_element(),
+        }
     }
 
     /// The file has another name now.
     pub fn moved(&mut self, path: PathBuf, cx: &mut gpui::App) {
         self.title = name(&path);
-        self.viewer
-            .update(cx, |viewer, _| viewer.moved(path.clone()));
-        self.path = path;
+        self.path.clone_from(&path);
+        match &self.shown {
+            Shown::Picture(viewer, _) => viewer.update(cx, |viewer, _| viewer.moved(path)),
+            Shown::Player(player) => {
+                let video = self.kind == Kind::Video;
+                player.update(cx, |player, cx| player.go_to(path, video, cx));
+            }
+        }
     }
 }
 
@@ -120,6 +186,19 @@ impl Menu {
     }
 }
 
+impl Tab {
+    pub(super) fn player<'a>(&'a self, cx: &'a gpui::App) -> Option<&'a Entity<Player>> {
+        match self {
+            Self::Image(page) => match &page.shown {
+                Shown::Player(player) => Some(player),
+                Shown::Picture(..) => None,
+            },
+            Self::Carousel(page) => page.carousel.read(cx).player(),
+            _ => None,
+        }
+    }
+}
+
 impl Workbench {
     pub(super) fn image_index(&self, path: &Path) -> Option<usize> {
         let shows = |ix: usize| matches!(&self.tabs[ix], Tab::Image(page) if page.path == path);
@@ -133,26 +212,115 @@ impl Workbench {
     /// comparison this is the side that was used last.
     pub(super) fn active_viewer<'a>(&'a self, cx: &'a gpui::App) -> Option<&'a Entity<Viewer>> {
         match self.tabs.get(self.active)? {
-            Tab::Image(page) => Some(&page.viewer),
+            Tab::Image(page) => match &page.shown {
+                Shown::Picture(viewer, _) => Some(viewer),
+                Shown::Player(_) => None,
+            },
             Tab::Images(pair) => pair.sides.read(cx).viewer(),
             _ => None,
         }
+    }
+
+    /// The size of the file that the active tab plays.
+    pub(super) fn played_bytes(&self, cx: &gpui::App) -> Option<u64> {
+        let tab = self.tabs.get(self.active);
+        let tab = tab.filter(|tab| matches!(tab, Tab::Image(_)))?;
+        tab.player(cx)?.read(cx).bytes()
     }
 
     pub(super) fn associated_editor(&self, path: &Path) -> Option<String> {
         associated(&self.settings.merged(Some(path), ASSOCIATIONS), path)
     }
 
-    /// Whether a file opens as a picture.
-    pub(super) fn opens_as_image(&self, path: &Path) -> bool {
-        match self.associated_editor(path).as_deref() {
-            Some("default") => false,
-            Some(IMAGE) => path.is_file(),
-            _ => is_image(path) && path.is_file(),
+    /// Whether a file opens as a picture, or as sound or a video.
+    pub(super) fn opens_as_media(&self, path: &Path) -> Option<Kind> {
+        let kind = match self.associated_editor(path).as_deref() {
+            Some("default") => None,
+            id => id.and_then(Kind::named).or_else(|| Kind::of(path)),
+        };
+        kind.filter(|_| path.is_file())
+    }
+
+    /// Add a tab for a file.
+    pub(super) fn add_media(
+        &mut self,
+        path: PathBuf,
+        kind: Kind,
+        view: View,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> usize {
+        if kind == Kind::Picture {
+            return self.add_image(path, view, w, cx);
+        }
+        self.media.last += 1;
+        let id = self.media.last;
+        let on = |key: &str| self.settings.at(Some(&path), key, "") == true;
+        let options = player::Options {
+            video: kind == Kind::Video,
+            starts: on("mediaPreview.video.autoPlay"),
+            repeats: on("mediaPreview.video.loop"),
+            whole: false,
+        };
+        let player = cx.new(|cx| Player::new(path.clone(), options, cx));
+        let follow = [
+            cx.observe(&player, |_, _, cx| cx.notify()),
+            cx.subscribe_in(&player, w, move |app, _, event, w, cx| {
+                let shows = |tab: &Tab| matches!(tab, Tab::Image(page) if page.id == id);
+                if let Some(ix) = app.tabs.iter().position(shows) {
+                    app.player_event(ix, *event, w, cx);
+                }
+            }),
+        ];
+        self.tabs.push(Tab::Image(Box::new(Page {
+            id,
+            title: name(&path),
+            path,
+            kind,
+            shown: Shown::Player(player),
+            _follow: follow,
+        })));
+        self.tabs.len() - 1
+    }
+
+    fn player_event(
+        &mut self,
+        ix: usize,
+        event: player::Event,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            player::Event::Active => self.note_activity(cx),
+            player::Event::OpenAsText => self.image_as_text(ix, w, cx),
+            player::Event::OpenOutside => {
+                let player = self.tabs[ix].player(cx);
+                let path = player.map(|player| player.read(cx).path().to_owned());
+                if let Some(path) = path.filter(|path| player::opens_outside(path)) {
+                    // Desktop checks must not open other programs.
+                    #[cfg(feature = "smoke")]
+                    if services::smoke_test() {
+                        return self.explorer.shown.push(path);
+                    }
+                    cx.open_with_system(&path);
+                }
+            }
+            player::Event::Used => {
+                if self.picker.is_some() {
+                    let focus = w.focused(cx);
+                    self.dismiss(w, cx);
+                    if let Some(focus) = focus {
+                        w.focus(&focus, cx);
+                    }
+                }
+                if self.active != ix && self.groups.visible(ix) {
+                    self.activate(ix, w, cx);
+                }
+            }
         }
     }
 
-    pub(super) fn add_image(
+    fn add_image(
         &mut self,
         path: PathBuf,
         view: View,
@@ -176,10 +344,10 @@ impl Workbench {
         ];
         self.tabs.push(Tab::Image(Box::new(Page {
             id,
-            hold: viewer.read(cx).hold.clone(),
             title: name(&path),
             path,
-            viewer,
+            kind: Kind::Picture,
+            shown: Shown::Picture(viewer.clone(), viewer.read(cx).hold.clone()),
             _follow: follow,
         })));
         self.tabs.len() - 1
@@ -211,11 +379,12 @@ impl Workbench {
         within(self, group)
     }
 
-    /// Open a picture. An extension can have another editor for it, which
-    /// then takes its place.
-    pub(super) fn open_image(
+    /// Open a picture, sound or a video. An extension can have another editor
+    /// for it, which then takes its place.
+    pub(super) fn open_media(
         &mut self,
         path: PathBuf,
+        kind: Kind,
         mut placement: host::Placement,
         w: &mut Window,
         cx: &mut Context<Self>,
@@ -237,12 +406,13 @@ impl Workbench {
         let ix = match shown {
             Some(ix) => ix,
             None => {
-                let ix = self.add_image(path.clone(), View::default(), w, cx);
+                let ix = self.add_media(path.clone(), kind, View::default(), w, cx);
                 self.replace_unopened(&path, ix)
             }
         };
         let ix = self.place_tab(ix, placement, w, cx);
-        if shown.is_none() && self.associated_editor(&path).as_deref() != Some(IMAGE) {
+        let wanted = self.associated_editor(&path);
+        if shown.is_none() && wanted.as_deref().and_then(Kind::named).is_none() {
             self.start_script_host(w, cx);
             self.ask_for_editor(&path, true);
         }
@@ -274,13 +444,15 @@ impl Workbench {
         let Tab::Image(page) = &self.tabs[ix] else {
             return self.add_linked_view(ix, w, cx);
         };
-        let (path, view) = (page.path.clone(), page.view());
-        self.add_image(path, view, w, cx)
+        let (path, kind, view) = (page.path.clone(), page.kind, page.view());
+        self.add_media(path, kind, view, w, cx)
     }
 
     pub(super) fn shows_same(&self, ix: usize, other: usize) -> bool {
         match (&self.tabs[ix], &self.tabs[other]) {
-            (Tab::Image(page), Tab::Image(other)) => page.path == other.path,
+            (Tab::Image(page), Tab::Image(other)) => {
+                page.path == other.path && page.kind == other.kind
+            }
             _ => self.model_index(ix).is_some() && self.model_index(ix) == self.model_index(other),
         }
     }
@@ -336,20 +508,27 @@ impl Workbench {
     }
 
     /// Show a file as a picture in place of its text or of another editor.
-    pub(super) fn show_as_image(&mut self, path: &Path, w: &mut Window, cx: &mut Context<Self>) {
+    /// The same for sound and videos.
+    pub(super) fn show_as_media(
+        &mut self,
+        path: &Path,
+        kind: Kind,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let active = self.tabs.get(self.active);
         let Some(tab) = active.filter(|tab| tab.path() == Some(path)) else {
-            self.open_image(path.to_owned(), Default::default(), w, cx);
+            self.open_media(path.to_owned(), kind, Default::default(), w, cx);
             return;
         };
-        if matches!(tab, Tab::Image(_)) {
+        if matches!(tab, Tab::Image(page) if page.kind == kind) {
             return;
         }
         if tab.dirty() && self.sibling_view(self.active).is_none() {
             let text = "Save or discard changes before switching editors.";
             return self.message("warn", text, cx);
         }
-        self.add_image(path.to_owned(), View::default(), w, cx);
+        self.add_media(path.to_owned(), kind, View::default(), w, cx);
         self.replace_tab(self.active, w, cx);
     }
 
@@ -386,14 +565,14 @@ impl Workbench {
             AS_TEXT if switch == Some(AS_TEXT) => return self.image_as_text(self.active, w, cx),
             AS_PREVIEW if switch == Some(AS_PREVIEW) => {
                 let path = self.tabs[self.active].path().map(Path::to_owned);
-                return self.show_as_image(&path.unwrap_or_default(), w, cx);
+                return self.show_as_media(&path.unwrap_or_default(), Kind::Picture, w, cx);
             }
             _ => {}
         }
         let viewer = match self.tabs.get(self.active) {
             // The palette and the status bar leave this tab out, but the
             // commands work.
-            Some(Tab::Carousel(page)) => Some(page.carousel.read(cx).viewer()),
+            Some(Tab::Carousel(page)) => page.carousel.read(cx).viewer(),
             _ => self.active_viewer(cx),
         };
         let Some(viewer) = viewer.cloned() else {
@@ -485,6 +664,18 @@ mod tests {
         for name in ["png", "a.png.txt", "a.tiff", ".gif"] {
             assert!(!is_image(Path::new(name)), "{name}");
         }
+        for (name, kind) in [
+            ("a.png", Some(Kind::Picture)),
+            ("a.MP4", Some(Kind::Video)),
+            ("a.webm", Some(Kind::Video)),
+            ("a.oga", Some(Kind::Audio)),
+            ("a.mp3", Some(Kind::Audio)),
+            ("a.flac", None),
+        ] {
+            assert_eq!(Kind::of(Path::new(name)), kind, "{name}");
+        }
+        assert_eq!(Kind::named("vscode.audioPreview"), Some(Kind::Audio));
+        assert_eq!(Kind::named("default"), None);
         assert!(is_drawing(Path::new("a.Svg")) && !is_drawing(Path::new("a.png")));
     }
 

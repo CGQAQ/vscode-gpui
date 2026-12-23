@@ -10,12 +10,6 @@ pub(in crate::workbench) struct Page {
     _follow: gpui::Subscription,
 }
 
-impl Page {
-    pub fn focus(&self, cx: &gpui::App) -> gpui::FocusHandle {
-        self.carousel.read(cx).viewer().focus_handle(cx)
-    }
-}
-
 impl Workbench {
     /// Show the pictures of the chosen files and folders, one at a time.
     pub(in crate::workbench) fn browse_images(
@@ -54,6 +48,12 @@ impl Workbench {
                     ..Default::default()
                 };
                 app.open_file_as(path, None, false, placement, w, cx);
+            }
+            Event::Played(event) => {
+                let shows = |tab: &Tab| matches!(tab, Tab::Carousel(_));
+                if let Some(ix) = app.tabs.iter().position(shows) {
+                    app.player_event(ix, *event, w, cx);
+                }
             }
         });
         self.media.last += 1;

@@ -459,7 +459,10 @@ pub(super) async fn exercise(
     draw(cx, "images-split");
     let sizes = view.read_with(cx, |app, cx| {
         let pages = app.tabs.iter().filter_map(|tab| match tab {
-            Tab::Image(page) if page.path == shape => Some(page.viewer.read(cx).scale()),
+            Tab::Image(page) if page.path == shape => match &page.shown {
+                media::Shown::Picture(viewer, _) => Some(viewer.read(cx).scale()),
+                media::Shown::Player(_) => None,
+            },
             _ => None,
         });
         pages.collect::<Vec<_>>()
@@ -545,7 +548,7 @@ pub(super) async fn exercise(
                     x: 7.,
                     y: 9.,
                 };
-                let ix = app.add_image(other.join("again.png"), view, w, cx);
+                let ix = app.add_media(other.join("again.png"), Default::default(), view, w, cx);
                 app.activate(ix, w, cx);
                 app.finish_session(false).unwrap();
                 app.session.take();

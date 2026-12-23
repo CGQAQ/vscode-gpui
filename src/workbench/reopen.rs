@@ -70,6 +70,7 @@ enum Editor {
     },
     Image {
         path: PathBuf,
+        kind: media::Kind,
         view: media::zoom::View,
     },
     // Provider-backed views must be opened by a live host, never restored
@@ -248,6 +249,7 @@ impl Workbench {
             },
             Tab::Image(page) => Editor::Image {
                 path: page.path.clone(),
+                kind: page.kind,
                 view: page.view(),
             },
             Tab::Extension(page) => Editor::Extension {
@@ -345,8 +347,8 @@ impl Workbench {
                     cx,
                 );
             }
-            Editor::Image { path, view } => {
-                let ix = self.add_image(path, view, w, cx);
+            Editor::Image { path, kind, view } => {
+                let ix = self.add_media(path, kind, view, w, cx);
                 let placement = host::Placement {
                     preview: Some(false),
                     ..Default::default()

@@ -352,6 +352,8 @@ export const probes = [
     'Verified pictures side by side: changes in Git, commits, two files and versions of an extension, the side for commands, the line between them, and the setting for texts.'],
   ['editor', 'CAROUSEL', 'smoke/carousel.rs',
     'Verified the pictures of a folder one at a time: their order, keys, arrows and small pictures, broken files, a copy, text, the menu and its setting.'],
+  ['editor', 'PLAYERS', 'smoke/players.rs',
+    'Verified sound and videos: their controls, positions, settings, changes on disk, codecs that are missing, broken files, text and another window.'],
   ['editor', 'UNOPENED', 'smoke/unopened.rs',
     'Verified pages for missing, large and binary files, folders and other encodings, their buttons and settings, and undo steps of a file that was closed.'],
   ['editor', 'FILE_DIALOGS', 'smoke/file_dialogs.rs',

@@ -410,6 +410,7 @@ impl Keys {
                 Some(Tab::Virtual(_)) => "workbench_dot_editors_dot_textResourceEditor",
                 Some(Tab::Diff(..)) => "workbench_dot_editors_dot_textDiffEditor",
                 Some(Tab::Web(_) | Tab::Custom(_)) => "WebviewEditor",
+                Some(tab @ Tab::Image(_)) if tab.player(cx).is_some() => "WebviewEditor",
                 Some(Tab::Image(_)) => "workbench_dot_editor_dot_imagePreview",
                 Some(Tab::Images(_)) => "workbench_dot_editors_dot_binaryResourceDiffEditor",
                 Some(Tab::Carousel(_)) => "workbench_dot_editor_dot_imageCarousel",

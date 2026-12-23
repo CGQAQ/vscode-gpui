@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.455.0
+
+MP3, WAV, OGG and OGA files now open with a **player for sound**, MP4 and WebM files with one **for videos**. The browser of the system plays them, and the status bar shows the size of the file.
+
+The player gets nothing but its file: no network, no other files, no playlists. Code GPUI reads the file again when another program changes it.
+
+If the browser can't play what is in a file, a message **names the codec** and offers to open the file with another program. A file that can't be played at all can be opened as text.
+
+`mediaPreview.video.autoPlay` starts videos at once, without sound. `mediaPreview.video.loop` starts them again when they end.
+
+The tab with all images of a folder now **shows videos** too.
+
+Pages of extensions can now read parts of a local file. Sound and videos need that to go to another position.
+
 ## 0.454.0
 
 **Help: Report Issue…** opens a form for a bug, a performance issue or a feature request, about Code GPUI or about one of your extensions.

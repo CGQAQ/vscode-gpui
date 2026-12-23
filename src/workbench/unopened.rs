@@ -460,8 +460,8 @@ fn watch(path: PathBuf, w: &mut Window, cx: &mut Context<Workbench>) -> Task<()>
             let Some(ix) = app.unopened_index(&path) else {
                 return;
             };
-            let opened = if app.opens_as_image(&path) {
-                Ok(app.add_image(path.clone(), Default::default(), w, cx))
+            let opened = if let Some(kind) = app.opens_as_media(&path) {
+                Ok(app.add_media(path.clone(), kind, Default::default(), w, cx))
             } else {
                 (app.read_file(&path))
                     .map(|contents| app.add_doc(Some(path.clone()), contents, w, cx))

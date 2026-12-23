@@ -1,6 +1,6 @@
 # Open files
 
-Images open in an [image preview](images.md).
+Images open in an [image preview](images.md), sound and videos in a [player](sound-and-video.md).
 
 ## Create a file
 

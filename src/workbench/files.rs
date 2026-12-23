@@ -64,12 +64,15 @@ impl Workbench {
             return;
         }
         if let Some(Tab::Carousel(page)) = self.tabs.get(self.active) {
-            let focus = page.focus(cx);
+            let focus = page.carousel.focus_handle(cx);
             window.focus(&focus, cx);
             return;
         }
-        if let Some(viewer) = self.active_viewer(cx) {
-            let focus = viewer.focus_handle(cx);
+        let shown = match self.tabs.get(self.active) {
+            Some(Tab::Image(page)) => Some(page.focus(cx)),
+            _ => self.active_viewer(cx).map(|viewer| viewer.focus_handle(cx)),
+        };
+        if let Some(focus) = shown {
             window.focus(&focus, cx);
             return;
         }
@@ -296,8 +299,11 @@ impl Workbench {
             }
             return Some(self.open_as_notebook(path, placement, window, cx));
         }
-        if auto && existing.is_none() && self.opens_as_image(&path) {
-            return Some(self.open_image(path, placement, window, cx));
+        if auto
+            && existing.is_none()
+            && let Some(kind) = self.opens_as_media(&path)
+        {
+            return Some(self.open_media(path, kind, placement, window, cx));
         }
         let try_custom = auto && existing.is_none() && self.host.is_some();
         let ix = if let Some(ix) = existing {

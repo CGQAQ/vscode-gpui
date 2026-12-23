@@ -51,6 +51,20 @@ test('native code shows pictures, unless the user or an extension wants another 
   h.send({ type: 'command', id: 'test.openWith', args: [photo.path] });
   assert.deepEqual(await h.next('noEditor'), { type: 'noEditor', path: photo.path, view });
 
+  // The same for sound and videos.
+  for (const [name, title, id] of [
+    ['clip.WebM', 'Video Preview', 'vscode.videoPreview'], ['song.oga', 'Audio Preview', 'vscode.audioPreview'],
+  ]) {
+    const media = file(name);
+    h.send({ ...media, auto: true, wanted: id });
+    assert.deepEqual(await h.next('noEditor'), { type: 'noEditor', path: media.path });
+    h.send({ ...media, pick: true });
+    const choice = await h.next('pick');
+    assert.deepEqual(choice.items.map(item => item.label), [title, 'Text Editor']);
+    h.result(choice, 0);
+    assert.deepEqual(await h.next('noEditor'), { type: 'noEditor', path: media.path, view: id });
+  }
+
   // The settings come before the usual editor, if they name one that exists.
   h.send({ ...photo, auto: true, wanted: 'gone.view' });
   assert.deepEqual(await h.next('noEditor'), { type: 'noEditor', path: photo.path });
@@ -81,7 +95,8 @@ test('comparisons of pictures bring the contents that only a provider has', asyn
       }, { isReadonly: true }), commands.registerCommand('test.compare', (left, right) =>
         commands.executeCommand('vscode.diff', Uri.parse(left), Uri.parse(right), 'Versions', { viewColumn: 2, preserveFocus: true })
           .then(() => 'shown', error => error.message).then(window.showInformationMessage)));
-      const keys = ['workbench.diffEditorAssociations', 'imageCarousel.explorerContextMenu.enabled'];
+      const keys = ['workbench.diffEditorAssociations', 'imageCarousel.explorerContextMenu.enabled',
+        'mediaPreview.video.autoPlay', 'mediaPreview.video.loop'];
       window.showInformationMessage(JSON.stringify(keys.map(key => workspace.getConfiguration().inspect(key).defaultValue)));
     };
   `);
@@ -90,7 +105,7 @@ test('comparisons of pictures bring the contents that only a provider has', asyn
     'workbench.diffEditorAssociations': { '*.text.svg': 'default' }, 'workbench.editorAssociations': { '*.svg': 'default', '*.own.svg': 'imagePreview.previewEditor' },
   }));
   const h = await launch(t, p, p.dir);
-  assert.deepEqual(await h.message(), [{}, true]);
+  assert.deepEqual(await h.message(), [{}, true, false, false]);
   const compare = (...args) => h.send({ type: 'command', id: 'test.compare', args });
   const file = fileUri(join(p.root, 'photo.png'));
   compare('old:/photo.png', file);

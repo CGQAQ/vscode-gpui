@@ -7,10 +7,10 @@ use super::{
 };
 use crate::{document::Stamp, theme, workbench::clipboard};
 use gpui::{
-    App, Bounds, ClipboardItem, ContentMask, Context, Div, EventEmitter, FocusHandle, Focusable,
-    InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseUpEvent,
-    ParentElement, Pixels, Point, Render, ScrollEvent, Size, Styled, Task, Window, canvas, div,
-    point, prelude::*, px, rgb, rgba, size,
+    App, Bounds, ClickEvent, ClipboardItem, ContentMask, Context, Div, EventEmitter, FocusHandle,
+    Focusable, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
+    MouseUpEvent, ParentElement, Pixels, Point, Render, ScrollEvent, SharedString, Size, Styled,
+    Task, Window, canvas, div, point, prelude::*, px, rgb, rgba, size,
 };
 use gpui_kit::{
     base::{Scrollbar, ScrollbarHandle},
@@ -182,6 +182,17 @@ pub(super) struct Found {
 
 impl Viewer {
     pub fn open(source: Source, view: View, cx: &mut Context<Self>) -> Self {
+        let mut viewer = Self::new(source, view, cx);
+        viewer.load(cx);
+        viewer
+    }
+
+    /// Without a picture until it goes to one.
+    pub fn empty(cx: &mut Context<Self>) -> Self {
+        Self::new(Source::File(PathBuf::new()), View::default(), cx)
+    }
+
+    fn new(source: Source, view: View, cx: &mut Context<Self>) -> Self {
         cx.on_release(|viewer, cx| {
             for image in viewer.tiles.borrow_mut().take() {
                 cx.drop_image(image, None);
@@ -194,7 +205,7 @@ impl Viewer {
             Source::File(_) => watch(cx),
             Source::Kept(..) => Task::ready(()),
         };
-        let mut viewer = Self {
+        Self {
             focus: cx.focus_handle(),
             source,
             fresh: false,
@@ -215,9 +226,14 @@ impl Viewer {
             draw: None,
             drawing: 0.,
             _watch: watch,
-        };
-        viewer.load(cx);
-        viewer
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.source = Source::File(PathBuf::new());
+        (self.load, self.next, self.fresh) = (None, None, false);
+        self.fail(Trouble::Broken);
+        (self.trouble, self.stamp) = (None, None);
     }
 
     pub fn moved(&mut self, path: PathBuf) {
@@ -530,30 +546,11 @@ impl Viewer {
     }
 
     fn page(&self, trouble: Trouble, cx: &mut Context<Self>) -> Div {
-        let colors = theme::palette(cx);
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap(px(10.))
-            .p(px(16.))
-            .text_size(px(14.))
-            .text_color(rgb(colors.text))
-            .child(div().max_w(px(450.)).text_center().child(trouble.text()))
-            .child(
-                div()
-                    .id("open-as-text")
-                    .text_color(rgb(colors.link))
-                    .cursor_pointer()
-                    .hover(|s| s.underline())
-                    .child("Open in Text Editor")
-                    .on_click(cx.listener(|_, _, _, cx| {
-                        cx.stop_propagation();
-                        cx.emit(Event::OpenAsText);
-                    })),
-            )
+        let open = cx.listener(|_, _, _, cx| {
+            cx.stop_propagation();
+            cx.emit(Event::OpenAsText);
+        });
+        message_page(trouble.text().into(), open, cx)
     }
 
     fn surface(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -718,4 +715,33 @@ impl Render for Viewer {
             .child(self.surface(cx))
             .children(self.bars(cx))
     }
+}
+
+/// Why a file is not shown, with a way to its text.
+pub fn message_page(
+    text: SharedString,
+    open: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    cx: &App,
+) -> Div {
+    let colors = theme::palette(cx);
+    div()
+        .flex()
+        .flex_col()
+        .size_full()
+        .items_center()
+        .justify_center()
+        .gap(px(10.))
+        .p(px(16.))
+        .text_size(px(14.))
+        .text_color(rgb(colors.text))
+        .child(div().max_w(px(450.)).text_center().child(text))
+        .child(
+            div()
+                .id("open-as-text")
+                .text_color(rgb(colors.link))
+                .cursor_pointer()
+                .hover(|s| s.underline())
+                .child("Open in Text Editor")
+                .on_click(open),
+        )
 }

@@ -1487,7 +1487,10 @@ impl Workbench {
             Event::NoEditor { path, error: Some(error), .. } => {
                 self.notebook_failed(&path, error, cx)
             }
-            Event::NoEditor { path, view: Some(_), .. } => self.show_as_image(&path, window, cx),
+            Event::NoEditor { path, view: Some(id), .. } => {
+                let kind = media::Kind::named(&id).unwrap_or_default();
+                self.show_as_media(&path, kind, window, cx);
+            }
             Event::NoEditor { path, text, .. } => self.no_editor(&path, text, window, cx),
             Event::ReopenAs { path, notebook } => self.switch_notebook(&path, notebook, window, cx),
             Event::CustomBackup { request_id, id, revision, draft } => {

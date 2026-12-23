@@ -694,6 +694,7 @@ export async function setup(workspace, roots, report) {
       ['.git/objects', '.git/subtree-cache', '.hg/store'].map(folder => [`${start}${folder}/**`, true]))),
     'editor.formatOnSaveMode': 'file', 'editor.defaultFormatter': null, 'editor.codeActionsOnSave': {},
     'workbench.diffEditorAssociations': {}, 'imageCarousel.explorerContextMenu.enabled': true,
+    'mediaPreview.video.autoPlay': false, 'mediaPreview.video.loop': false,
   };
   Object.assign(defaults, saving);
   defaults['files.participants.timeout'] = 5000;

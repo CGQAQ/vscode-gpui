@@ -39,6 +39,8 @@ Press <kbd>←</kbd> and <kbd>→</kbd> for the image before and the next one. O
 
 Clicks, the wheel and copying work like in the tab of one image. The next image is shown whole again. The button **Download** saves a copy of the file. A file that is no image has a warning sign.
 
+MP4, WebM and MOV videos of the folder are shown too, with a play sign in the row. After a click on a video, the arrow keys go to other places in it.
+
 There is one such tab. It shows other images when you open more, and it is not opened again after a restart. To remove the menu entry, turn off `imageCarousel.explorerContextMenu.enabled`.
 
 The command is `workbench.action.openImagesInCarousel`. It is not in the Command Palette, but can have a key.
@@ -96,5 +98,5 @@ An image is not shown when its file is larger than 256 MB, when a side is longer
 - Color profiles in images are ignored.
 - A version from Git or from an extension can have 64 MB at most in a comparison.
 - Comparisons can't show one image above the other, and custom editors of extensions don't take part in them.
-- **Open in Images Preview** opens a tab, not a window above the editor. It leaves videos and AVIF images out.
+- **Open in Images Preview** opens a tab, not a window above the editor. It leaves AVIF images out. The arrows beside a video always show.
 - The mouse pointer does not change to a magnifying glass.

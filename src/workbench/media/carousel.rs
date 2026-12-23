@@ -1,6 +1,7 @@
 //! The pictures of a folder, one at a time, with small ones in a row below.
 use super::{
     decode,
+    player::{self, Options, Player},
     viewer::{self, Source, Viewer},
 };
 use crate::{
@@ -12,9 +13,10 @@ use crate::{
     workspace::tree::plain_key,
 };
 use gpui::{
-    Bounds, Context, Div, Entity, EventEmitter, InteractiveElement, IntoElement, KeyDownEvent,
-    ParentElement, Pixels, Render, RenderImage, ScrollEvent, Stateful, StatefulInteractiveElement,
-    Styled, Subscription, Window, canvas, div, img, prelude::*, px, relative, rgb, rgba,
+    Bounds, Context, Div, Entity, EventEmitter, FocusHandle, Focusable, InteractiveElement,
+    IntoElement, KeyDownEvent, ParentElement, Pixels, Render, RenderImage, ScrollEvent, Stateful,
+    StatefulInteractiveElement, Styled, Subscription, Window, canvas, div, img, prelude::*, px,
+    relative, rgb, rgba,
 };
 use image::Frame;
 use std::{
@@ -29,9 +31,10 @@ use std::{
 
 pub const OPEN: &str = "workbench.action.openImagesInCarousel";
 pub const TITLE: &str = "Images Preview";
-const EXTENSIONS: [&str; 9] = [
+const PICTURES: [&str; 9] = [
     "png", "jpg", "jpeg", "jpe", "gif", "webp", "svg", "bmp", "ico",
 ];
+const VIDEOS: [&str; 3] = ["mp4", "webm", "mov"];
 /// The side of a small picture, and from one to the next.
 const SMALL: f32 = 48.;
 const STEP: f32 = SMALL + 6.;
@@ -41,7 +44,11 @@ const SPARE: usize = 200;
 const AT_ONCE: usize = 2;
 
 pub fn takes(path: &Path) -> bool {
-    super::has_extension(path, &EXTENSIONS)
+    super::has_extension(path, &PICTURES) || is_video(path)
+}
+
+fn is_video(path: &Path) -> bool {
+    super::has_extension(path, &VIDEOS)
 }
 
 fn in_folder(folder: &Path) -> io::Result<Vec<PathBuf>> {
@@ -97,6 +104,8 @@ pub enum Event {
     Save(PathBuf),
     /// Open it in the text editor.
     AsText(PathBuf),
+    /// Something else that the page of a video tells.
+    Played(player::Event),
 }
 
 enum Small {
@@ -109,6 +118,9 @@ pub struct Carousel {
     files: Vec<PathBuf>,
     current: usize,
     viewer: Entity<Viewer>,
+    /// There while a video is shown. The keys stay with the pictures until
+    /// someone clicks the video.
+    player: Option<(Entity<Player>, Subscription)>,
     small: HashMap<usize, Small>,
     /// How many small pictures are being read.
     loading: usize,
@@ -122,6 +134,12 @@ pub struct Carousel {
 
 impl EventEmitter<Event> for Carousel {}
 
+impl Focusable for Carousel {
+    fn focus_handle(&self, cx: &gpui::App) -> FocusHandle {
+        self.viewer.focus_handle(cx)
+    }
+}
+
 impl Carousel {
     pub fn new(files: Vec<PathBuf>, current: usize, cx: &mut Context<Self>) -> Self {
         cx.on_release(|carousel, cx| {
@@ -132,28 +150,71 @@ impl Carousel {
             }
         })
         .detach();
-        let source = Source::File(files[current].clone());
-        let viewer = cx.new(|cx| Viewer::open(source, Default::default(), cx));
+        let viewer = cx.new(Viewer::empty);
         let follow = cx.subscribe(&viewer, |carousel, _, event, cx| {
             if matches!(event, viewer::Event::OpenAsText) {
                 cx.emit(Event::AsText(carousel.file().to_owned()));
             }
         });
-        Self {
+        let mut carousel = Self {
             files,
             current,
             viewer,
+            player: None,
             small: HashMap::new(),
             loading: 0,
             offset: 0.,
             row: Default::default(),
             follow: true,
             _follow: follow,
-        }
+        };
+        carousel.load(cx);
+        carousel
     }
 
-    pub fn viewer(&self) -> &Entity<Viewer> {
-        &self.viewer
+    /// Show the current file.
+    fn load(&mut self, cx: &mut Context<Self>) {
+        let path = self.file().to_owned();
+        if !is_video(&path) {
+            self.player = None;
+            let source = Source::File(path);
+            (self.viewer).update(cx, |viewer, cx| viewer.go_to(source, cx));
+            return;
+        }
+        if let Some((player, _)) = &self.player {
+            return player.update(cx, |player, cx| player.go_to(path, true, cx));
+        }
+        self.viewer.update(cx, |viewer, _| viewer.clear());
+        let near = self.current.saturating_sub(SPARE)..self.files.len();
+        let near = self.files[near].iter().take(2 * SPARE);
+        let videos = near.filter(|path| is_video(path)).cloned().collect();
+        let options = Options {
+            video: true,
+            whole: true,
+            ..Default::default()
+        };
+        let player = cx.new(|cx| Player::new(path, options, cx).with_files(videos));
+        let follow = cx.subscribe(&player, |carousel, _, event, cx| {
+            cx.emit(match event {
+                player::Event::OpenAsText => Event::AsText(carousel.file().to_owned()),
+                event => Event::Played(*event),
+            });
+        });
+        self.player = Some((player, follow));
+    }
+
+    /// The view of the picture, unless there is a video.
+    pub fn viewer(&self) -> Option<&Entity<Viewer>> {
+        self.player.is_none().then_some(&self.viewer)
+    }
+
+    pub fn player(&self) -> Option<&Entity<Player>> {
+        self.player.as_ref().map(|(player, _)| player)
+    }
+
+    pub fn has_focus(&self, w: &Window, cx: &gpui::App) -> bool {
+        let video = self.player().map(|player| player.focus_handle(cx));
+        self.focus_handle(cx).is_focused(w) || video.is_some_and(|focus| focus.is_focused(w))
     }
 
     pub fn file(&self) -> &Path {
@@ -189,15 +250,13 @@ impl Carousel {
     }
 
     fn show(&mut self, index: usize, w: &mut Window, cx: &mut Context<Self>) {
-        let focus = self.viewer.read(cx).focus.clone();
-        w.focus(&focus, cx);
+        w.focus(&self.focus_handle(cx), cx);
         if index >= self.files.len() || index == self.current {
             return;
         }
         self.current = index;
         self.follow = true;
-        let source = Source::File(self.files[index].clone());
-        (self.viewer).update(cx, |viewer, cx| viewer.go_to(source, cx));
+        self.load(cx);
         cx.notify();
     }
 
@@ -268,7 +327,7 @@ impl Carousel {
             if self.loading >= AT_ONCE {
                 break;
             }
-            if self.small.contains_key(&index) {
+            if self.small.contains_key(&index) || is_video(&self.files[index]) {
                 continue;
             }
             self.small.insert(index, Small::Loading);
@@ -338,11 +397,16 @@ impl Carousel {
         } else {
             button.left(px(8.))
         };
+        // Nothing tells that the mouse is above a video.
+        let always = self.player.is_some();
         if ends {
-            return button.group_hover("carousel", |s| s.opacity(0.3));
+            return button
+                .when(always, |s| s.opacity(0.3))
+                .group_hover("carousel", |s| s.opacity(0.3));
         }
         button
             .cursor_pointer()
+            .when(always, |s| s.opacity(0.8))
             .group_hover("carousel", |s| s.opacity(0.8))
             .hover(|s| s.opacity(1.).bg(press))
             .on_click(cx.listener(move |carousel, _, w, cx| carousel.step(forward, w, cx)))
@@ -374,6 +438,9 @@ impl Carousel {
                 frame.child(img(image.clone()).size_full().rounded(px(2.)))
             }
             Some(Small::Broken) => frame.child(icon(icons::WARNING, 20., colors.dim)),
+            None if is_video(&self.files[index]) => {
+                frame.child(icon(icons::drawn('\u{eb2c}'), 20., colors.dim))
+            }
             _ => frame,
         }
     }
@@ -434,7 +501,15 @@ impl Render for Carousel {
                     .relative()
                     .flex_1()
                     .min_h_0()
-                    .child(self.viewer.clone())
+                    .child(match self.player() {
+                        // The arrows are beside a video, as they can't be
+                        // above it.
+                        Some(player) => (div().size_full().px(px(48.)))
+                            .track_focus(&self.focus_handle(cx))
+                            .child(player.clone())
+                            .into_any_element(),
+                        None => self.viewer.clone().into_any_element(),
+                    })
                     .child(self.arrow(false, cx))
                     .child(self.arrow(true, cx)),
             )
@@ -463,6 +538,17 @@ impl Render for Carousel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn videos_are_among_the_pictures() {
+        for name in ["a.mp4", "a.WebM", "a.mov"] {
+            assert!(
+                takes(Path::new(name)) && is_video(Path::new(name)),
+                "{name}"
+            );
+        }
+        assert!(!is_video(Path::new("a.png")) && !takes(Path::new("a.mp3")));
+    }
 
     #[test]
     fn a_picture_brings_its_folder_along() {

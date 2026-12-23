@@ -106,7 +106,7 @@ const GROUPS: &[Group] = &[
             group(
                 "workbench/editor",
                 "Editor Management",
-                &["workbench.editor.*"],
+                &["workbench.editor.*", "mediapreview.*"],
                 &[],
             ),
             group(

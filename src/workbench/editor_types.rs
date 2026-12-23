@@ -49,9 +49,9 @@ impl Workbench {
         event["path"] = json!(tab.path());
         if let Tab::Unopened(page) = tab {
             event["readError"] = page.why.text().into();
-        } else if matches!(tab, Tab::Image(_)) {
+        } else if let Tab::Image(page) = tab {
             event["readError"] = media::SHOWN.into();
-            event["shown"] = media::IMAGE.into();
+            event["shown"] = page.kind.id().into();
         }
         self.send(event);
     }

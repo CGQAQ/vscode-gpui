@@ -30,6 +30,9 @@ const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
 const MAX_BUFFER_BYTES: usize = 32 * 1024 * 1024;
 const MAX_BUFFERS: usize = 1024;
 const MAX_EVENT_BYTES: usize = 256 * 1024;
+/// So much of a file is sent when a page asks for a part of it. Players of
+/// sound and video ask again for the rest.
+const MAX_PART: u64 = 4 * 1024 * 1024;
 // WebView2 navigates and reports IPC from the HTTPS URL. Wry translates
 // intercepted requests back to the custom scheme before calling our handler.
 const RESOURCE_ORIGIN: &str = "vscode-resource://local";
@@ -261,8 +264,10 @@ impl Panel {
                         let roots = page.borrow().roots.clone();
                         executor
                             .spawn(async move {
+                                let range = request.headers().get("Range");
+                                let range = range.and_then(|range| range.to_str().ok());
                                 responder.respond(
-                                    resource(request.uri(), &roots).unwrap_or_else(missing),
+                                    resource(request.uri(), range, &roots).unwrap_or_else(missing),
                                 );
                             })
                             .detach();
@@ -439,6 +444,36 @@ impl Panel {
         visible.as_bool()
     }
 
+    /// Save what the page looks like, which pictures of the window leave out.
+    #[cfg(all(windows, feature = "smoke"))]
+    #[allow(dead_code)]
+    pub fn picture(&self, path: &Path, done: impl FnOnce() + 'static) -> Result<()> {
+        use webview2_com::{
+            CapturePreviewCompletedHandler,
+            Microsoft::Web::WebView2::Win32::COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
+        };
+        use wry::WebViewExtWindows;
+        fs::write(path, [])?;
+        let path = ::windows::core::HSTRING::from(path);
+        // SAFETY: Called on the UI thread with a live browser. The handler
+        // keeps the file open until the picture is in it.
+        unsafe {
+            let file =
+                ::windows::Win32::UI::Shell::SHCreateStreamOnFileEx(&path, 1, 0, false, None)?;
+            let kept = file.clone();
+            self.browser.webview().CapturePreview(
+                COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
+                &file,
+                &CapturePreviewCompletedHandler::create(Box::new(move |result| {
+                    drop(kept);
+                    done();
+                    result
+                })),
+            )?;
+        }
+        Ok(())
+    }
+
     /// Read a JSON-serializable result in a smoke test. Wry drops callbacks
     /// queued before initial navigation, so report null until the page is ready.
     #[cfg(feature = "smoke")]
@@ -562,7 +597,18 @@ fn module_root(root: &Path, src: &str) -> Option<PathBuf> {
     (path.starts_with(&root) && path.is_file()).then_some(root)
 }
 
-fn resource(uri: &Uri, roots: &[PathBuf]) -> Option<Response<Vec<u8>>> {
+/// The address of a local file for pages that may read it, and the origin that
+/// their security policy has to name. Files of other computers have none.
+#[allow(dead_code)] // The standalone example has its own pages.
+pub fn file_address(path: &Path) -> Option<(&'static str, String)> {
+    let url = url::Url::from_file_path(path).ok()?;
+    if url.host().is_some() {
+        return None;
+    }
+    Some((PAGE_ORIGIN, format!("{PAGE_ORIGIN}{}", url.path())))
+}
+
+fn resource(uri: &Uri, range: Option<&str>, roots: &[PathBuf]) -> Option<Response<Vec<u8>>> {
     if uri.scheme_str()? != "vscode-resource" || uri.authority()?.as_str() != "local" {
         return None;
     }
@@ -574,7 +620,52 @@ fn resource(uri: &Uri, roots: &[PathBuf]) -> Option<Response<Vec<u8>>> {
         return None;
     }
     let mime = mime_guess::from_path(&path).first_or_octet_stream();
-    Some(content(mime.as_ref(), fs::read(path).ok()?))
+    match range.and_then(parse_range) {
+        Some(range) => partial(mime.as_ref(), &path, range).ok(),
+        None => Some(content(mime.as_ref(), fs::read(path).ok()?)),
+    }
+}
+
+/// The first and the last byte. Without a first byte, the number at the end.
+type Range = (Option<u64>, Option<u64>);
+
+fn parse_range(text: &str) -> Option<Range> {
+    let (start, end) = text.strip_prefix("bytes=")?.split_once('-')?;
+    let number = |text: &str| match text.trim() {
+        "" => Some(None),
+        text => text.parse().ok().map(Some),
+    };
+    let range = (number(start)?, number(end)?);
+    (range != (None, None)).then_some(range)
+}
+
+fn partial(mime: &str, path: &Path, range: Range) -> std::io::Result<Response<Vec<u8>>> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = fs::File::open(path)?;
+    let size = file.metadata()?.len();
+    let (start, end) = match range {
+        (Some(start), end) => (
+            start,
+            end.map_or(size, |end| end.saturating_add(1)).min(size),
+        ),
+        (None, last) => (size.saturating_sub(last.unwrap_or(0)), size),
+    };
+    if start >= end {
+        let response = Response::builder().status(416);
+        let response = response.header("Content-Range", format!("bytes */{size}"));
+        return Ok(response.body(Vec::new()).unwrap());
+    }
+    file.seek(SeekFrom::Start(start))?;
+    let mut bytes = Vec::new();
+    file.take((end - start).min(MAX_PART))
+        .read_to_end(&mut bytes)?;
+    // The file can be shorter by now.
+    let last = (start + bytes.len() as u64).max(start + 1) - 1;
+    let mut response = content(mime, bytes);
+    *response.status_mut() = wry::http::StatusCode::PARTIAL_CONTENT;
+    let range = format!("bytes {start}-{last}/{size}").parse().unwrap();
+    response.headers_mut().insert("Content-Range", range);
+    Ok(response)
 }
 
 fn local_path(path: &str) -> Option<&Path> {
@@ -600,6 +691,7 @@ fn content(mime: &str, bytes: Vec<u8>) -> Response<Vec<u8>> {
         .header("Content-Type", mime)
         .header("Cache-Control", "no-store")
         .header("X-Content-Type-Options", "nosniff")
+        .header("Accept-Ranges", "bytes")
         .body(bytes)
         .unwrap()
 }
@@ -722,22 +814,50 @@ mod tests {
                 .parse()
                 .unwrap()
         };
-        let response = resource(&uri(&file), &roots).unwrap();
+        let response = resource(&uri(&file), None, &roots).unwrap();
         assert_eq!(response.headers()["content-type"], "image/svg+xml");
         assert_eq!(response.body(), b"<svg/>");
-        assert!(resource(&uri(&file), &[]).is_none());
-        assert!(resource(&uri(&root), &roots).is_none());
-        assert!(resource(&uri(&other.join("secret")), &roots).is_none());
+        for (range, bytes, part) in [
+            ("bytes=0-", &b"<svg/>"[..], "bytes 0-5/6"),
+            ("bytes=1-3", b"svg", "bytes 1-3/6"),
+            ("bytes=4-90", b"/>", "bytes 4-5/6"),
+            ("bytes=-2", b"/>", "bytes 4-5/6"),
+            ("bytes=6-", b"", "bytes */6"),
+            ("bytes=3-1", b"", "bytes */6"),
+        ] {
+            let response = resource(&uri(&file), Some(range), &roots).unwrap();
+            let status = if bytes.is_empty() { 416 } else { 206 };
+            assert_eq!(response.status(), status, "{range}");
+            assert_eq!(response.headers()["content-range"], part, "{range}");
+            assert_eq!(response.body(), bytes, "{range}");
+        }
+        assert!(file_address(Path::new("a.mp3")).is_none());
+        #[cfg(windows)]
+        assert!(file_address(Path::new(r"\\other\share\a.mp3")).is_none());
+        let (origin, address) = file_address(&file).unwrap();
+        let address = address.replace(origin, RESOURCE_ORIGIN).parse().unwrap();
+        assert!(resource(&address, None, &[file.canonicalize().unwrap()]).is_some());
+        for odd in ["bytes=-", "bytes=0-1,3-4", "lines=1-2", "bytes=a-"] {
+            let response = resource(&uri(&file), Some(odd), &roots).unwrap();
+            assert_eq!(
+                (response.status().as_u16(), response.body().len()),
+                (200, 6)
+            );
+        }
+        assert!(resource(&uri(&other.join("secret")), Some("bytes=0-"), &roots).is_none());
+        assert!(resource(&uri(&file), None, &[]).is_none());
+        assert!(resource(&uri(&root), None, &roots).is_none());
+        assert!(resource(&uri(&other.join("secret")), None, &roots).is_none());
         #[cfg(unix)]
-        assert!(resource(&uri(&root.join("linked/secret")), &roots).is_none());
+        assert!(resource(&uri(&root.join("linked/secret")), None, &roots).is_none());
 
         let traversal = format!(
             "vscode-resource://local{}/%2e%2e/assets-other/secret",
             url::Url::from_file_path(&root).unwrap().path()
         );
-        assert!(resource(&traversal.parse().unwrap(), &roots).is_none());
+        assert!(resource(&traversal.parse().unwrap(), None, &roots).is_none());
         let remote = uri(&file).to_string().replace("://local/", "://remote/");
-        assert!(resource(&remote.parse().unwrap(), &roots).is_none());
+        assert!(resource(&remote.parse().unwrap(), None, &roots).is_none());
     }
 
     #[cfg(windows)]

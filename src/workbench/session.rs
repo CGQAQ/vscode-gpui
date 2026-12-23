@@ -39,6 +39,9 @@ struct Entry {
     /// An extension reads the file again.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     notebook: bool,
+    /// Or as sound or a video.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    media: Option<media::Kind>,
     path: Option<PathBuf>,
     // The first saved view of a model carries the draft. Later views point
     // to its (pane, slot), including for untitled editors without a path.
@@ -601,6 +604,7 @@ impl Workbench {
                             return Some(Entry {
                                 path: Some(page.path.clone()),
                                 image: Some(page.view()),
+                                media: Some(page.kind).filter(|kind| *kind != Default::default()),
                                 selected: self.groups.selected(group) == Some(ix),
                                 pinned: slot < self.groups.pinned_count(group),
                                 preview: self.groups.preview(group) == Some(ix),
@@ -627,6 +631,7 @@ impl Workbench {
                             search: false,
                             image: None,
                             notebook: false,
+                            media: None,
                             path: doc.path.clone(),
                             linked,
                             detached,
@@ -923,7 +928,8 @@ impl Workbench {
                     }) else {
                         continue;
                     };
-                    let ix = self.add_image(path, view, w, cx);
+                    let kind = entry.media.unwrap_or_default();
+                    let ix = self.add_media(path, kind, view, w, cx);
                     (ix, ix)
                 } else if let Some(path) = entry.path.as_deref()
                     && entry.notebook
@@ -1775,6 +1781,7 @@ mod tests {
             pinned: true,
             preview: false,
             image: None,
+            media: None,
         }
     }
 
