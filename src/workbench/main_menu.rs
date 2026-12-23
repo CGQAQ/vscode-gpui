@@ -537,6 +537,7 @@ fn help(mac: bool) -> Menu {
             "workbench.action.showRuntimeExtensions",
         ),
         item("Startup Performance", "perfview.show"),
+        item("Open Process Explorer", developer::processes::OPEN),
         item("Troubleshoot Issue…", developer::hunt::TROUBLE),
     ];
     if !mac {

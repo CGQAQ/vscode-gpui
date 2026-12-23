@@ -1812,6 +1812,8 @@ mod ports_probe;
 mod problem_views;
 #[path = "smoke/problems.rs"]
 mod problems_probe;
+#[path = "smoke/processes.rs"]
+mod processes_probe;
 #[path = "smoke/quick_access.rs"]
 mod quick_access_probe;
 #[path = "smoke/quick_diff.rs"]
@@ -2541,6 +2543,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_EDITOR_WINDOWS_PROBE").is_some() {
         editor_windows_probe::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_PROCESSES_PROBE").is_some() {
+        processes_probe::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_HOST_TOOLS_PROBE").is_some() {

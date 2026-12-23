@@ -3973,6 +3973,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Developer: Measure Extension Host Latency",
         "",
     ),
+    (
+        developer::processes::OPEN,
+        "Developer: Open Process Explorer",
+        "",
+    ),
     (developer::hunt::START, "Help: Start Extension Bisect", ""),
     (developer::hunt::NEXT, "Help: Continue Extension Bisect", ""),
     (developer::hunt::STOP, "Help: Stop Extension Bisect", ""),

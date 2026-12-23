@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.450.0
+
+**Developer: Open Process Explorer**, also in the Help menu, shows what Code GPUI has started as a tree: the extension host, terminals, tools of extensions and all below them, with CPU, memory and process number.
+
+The names say what a process is: a terminal has its title, and the parts of a web view have the names that Code - OSS gives them. Point at a row for the whole command.
+
+**Kill Process…** in the menu, or Alt+E, asks before it stops a process. It stops only what Code GPUI started, and never a different process that got the same number.
+
+Copy one row or the whole tree, or attach a debugger to a Node.js process from its menu.
+
+`docs/developer-tools.md` has a chapter about it.
+
 ## 0.449.0
 
 Press **Alt+F2** (**Shift+Alt+F2** on Linux) to read what you are at as a plain text, line by line: a hover, an inline suggestion, a notification, a comment, the output of a terminal, the debug console, the changes of a comparison or the output of notebook cells. **Alt+]** and **Alt+[** go to the next and the previous one, and **Ctrl+Shift+O** lists the places in the text.

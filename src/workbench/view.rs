@@ -44,6 +44,7 @@ pub(super) mod pointer;
 pub(super) mod preferences;
 mod problem_list;
 mod problem_status;
+mod processes;
 mod profile_page;
 mod quick_diff;
 mod quick_rows;
@@ -1003,12 +1004,16 @@ impl Workbench {
                 colors.link,
             )
             .into_any_element(),
-            Tab::Extension(_) | Tab::Tool(_) => icon(
+            Tab::Extension(_) => icon(
                 self.product_icons.get("extensions", icons::EXTENSIONS),
                 16.,
                 colors.link,
             )
             .into_any_element(),
+            Tab::Tool(page) => {
+                let (name, glyph) = page.kind.icon();
+                icon(self.product_icons.get(name, glyph), 16., colors.link).into_any_element()
+            }
             Tab::Virtual(doc) if doc.debug_session.is_some() => icon(
                 self.product_icons.get("debug-alt", debug::ICON),
                 16.,
@@ -2642,6 +2647,7 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::search_category))
             .on_action(cx.listener(Self::extension_row_action))
             .on_action(cx.listener(Self::running_row_action))
+            .on_action(cx.listener(Self::process_action))
             .on_action(cx.listener(Self::restart_debug_frame))
             .on_action(cx.listener(Self::session_command))
             .on_action(cx.listener(Self::run_debug_cursor))

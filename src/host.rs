@@ -2358,7 +2358,6 @@ pub fn script() -> Option<PathBuf> {
 }
 
 impl Host {
-    #[cfg(target_os = "macos")]
     pub fn process_id(&self) -> Option<u32> {
         self.child.lock().ok().map(|child| child.id())
     }

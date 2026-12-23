@@ -76,6 +76,14 @@ impl Terminals {
         }
     }
 
+    /// The processes that terminals started, with the names of the terminals.
+    pub(super) fn processes(&self, cx: &gpui::App) -> BTreeMap<u32, String> {
+        let panes = self.panes.values();
+        panes
+            .filter_map(|pane| Some((pane.terminal.read(cx).pid()?, pane.face.label.title.clone())))
+            .collect()
+    }
+
     pub(super) fn resize(&mut self, left: Id, right: Id, start: f32, delta: f32) {
         let width = self.width.max(1.);
         self.layout

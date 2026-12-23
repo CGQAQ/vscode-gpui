@@ -1,22 +1,36 @@
 //! The tools that fill an editor tab. Each kind has one tab at most.
 use super::*;
 use gpui::{Keystroke, ScrollStrategy, UniformListScrollHandle};
+use std::sync::LazyLock;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(in crate::workbench) enum Kind {
     Running,
+    Processes,
 }
 
 impl Kind {
     pub fn title(self) -> &'static str {
         match self {
             Self::Running => "Running Extensions",
+            Self::Processes => "Process Explorer",
+        }
+    }
+
+    /// Its name in icon themes, and the picture without one.
+    pub fn icon(self) -> (&'static str, &'static [u8]) {
+        static PROCESSES: LazyLock<Vec<u8>> =
+            LazyLock::new(|| icons::codicon('\u{eba2}').unwrap_or_default());
+        match self {
+            Self::Running => ("extensions", icons::EXTENSIONS),
+            Self::Processes => ("server-process", &PROCESSES),
         }
     }
 
     pub fn command(self) -> &'static str {
         match self {
             Self::Running => running::OPEN,
+            Self::Processes => processes::OPEN,
         }
     }
 }
@@ -81,8 +95,12 @@ impl Workbench {
         })
     }
 
-    fn tool_rows(&self, kind: Kind) -> Vec<String> {
+    fn tool_rows(&self, kind: Kind, cx: &App) -> Vec<String> {
         match kind {
+            Kind::Processes => {
+                let rows = self.process_rows(cx).into_iter();
+                rows.map(|row| row.id.to_string()).collect()
+            }
             Kind::Running => {
                 let list = &self.developer.running.list;
                 list.iter().map(|ext| ext.id.clone()).collect()
@@ -97,7 +115,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let at = self.tool_rows(kind).iter().position(|row| row == key);
+        let at = self.tool_rows(kind, cx).iter().position(|row| row == key);
         for tab in &mut self.tabs {
             if let Tab::Tool(page) = tab
                 && page.kind == kind
@@ -124,6 +142,7 @@ impl Workbench {
         self.select_tool_row(kind, row, w, cx);
         match kind {
             Kind::Running => self.running_menu(row, position, w, cx),
+            Kind::Processes => self.process_menu(row, position, w, cx),
         }
     }
 
@@ -144,7 +163,7 @@ impl Workbench {
             return false;
         }
         let (kind, selected) = (page.kind, page.selected.clone());
-        let rows = self.tool_rows(kind);
+        let rows = self.tool_rows(kind, cx);
         let at = rows.iter().position(|row| *row == selected);
         let name = key.key.as_str();
         if !key.modifiers.modified()
@@ -183,6 +202,7 @@ impl Workbench {
                 self.preview_local(row, w, cx);
                 true
             }
+            Kind::Processes => self.process_key(row, key, w, cx),
         }
     }
 }

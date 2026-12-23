@@ -78,6 +78,23 @@ All extensions share one process. When it stands still for three seconds, Code G
 
 **Developer: Debug Extension Host** makes the host wait for a debugger at an address on this computer. The page shows the address. Attach a Node.js debugger to it, for example the one of a browser. A debugger inside the same window can't do it, because it runs in the process that would stop.
 
+## See which processes run
+
+**Developer: Open Process Explorer**, also in the **Help** menu, shows what Code GPUI has started: the extension host, terminals, tools of extensions, and all that these started. Each row has the share of the CPU, the memory in use and the number of the process. It looks again every second while you can see it. Point at a row for the whole command.
+
+On Windows the share is of the whole computer. On macOS and Linux it is of one core, as `ps` prints it.
+
+Click an arrow, or press Left and Right, to close or open the part below a process. The context menu, Shift+F10 on the keyboard, has these commands:
+
+| Command | Effect |
+|---|---|
+| **Kill Process…** | Stops the process after a question. Alt+E does the same. |
+| **Force Kill Process…** | macOS and Linux only: gives the process no time to finish. On Windows, **Kill Process…** never does. |
+| **Copy**, **Copy All** | Copies one row or the tree as text. |
+| **Debug** | Attaches a debugger to a Node.js process. It needs an extension that can debug Node.js. |
+
+Code GPUI stops only what it started itself, directly or not. If the process has ended meanwhile and another one has its number, nothing happens. To stop Code GPUI, close its window.
+
 ## Find the cause of a problem
 
 **Help: Start Extension Bisect** finds the extension that causes a problem. It turns off all extensions first, then always a half of those that are left. A card in the corner asks if you can still reproduce the problem. In the end you can keep the extension disabled.

@@ -8,6 +8,7 @@ mod context_keys;
 pub(super) mod hunt;
 mod key_log;
 mod overlay;
+pub(super) mod processes;
 mod records;
 pub(super) mod running;
 pub(super) mod screencast;
@@ -27,7 +28,8 @@ pub(super) fn handles(id: &str) -> bool {
     matches!(
         id,
         TOKENS | KEYS | KEY_LOG | SCREENCAST | STORAGE | COPIES | STARTUP
-    ) || running::handles(id)
+    ) || id == processes::OPEN
+        || running::handles(id)
         || hunt::handles(id)
 }
 
@@ -46,6 +48,7 @@ pub(super) struct Developer {
     context: BTreeMap<String, String>,
     place: String,
     pub running: running::State,
+    pub processes: processes::State,
     hunt: Option<hunt::Hunt>,
 }
 
@@ -66,6 +69,7 @@ impl Workbench {
             SCREENCAST => self.toggle_screencast(w, cx),
             STORAGE => self.log_storage(w, cx),
             COPIES => self.log_working_copies(w, cx),
+            processes::OPEN => self.show_processes(w, cx),
             _ if running::handles(id) => self.running_command(id, w, cx),
             _ if hunt::handles(id) => self.hunt_command(id, w, cx),
             _ => self.show_startup(w, cx),

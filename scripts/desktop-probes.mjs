@@ -492,6 +492,8 @@ export const probes = [
     'Verified the inspectors for tokens and context keys, the log of shortcuts, screencast mode with its settings, stored data, working copies and the startup report.'],
   ['extensions', 'HOST_TOOLS', 'smoke/host_tools.rs',
     'Verified the running extensions, a profile of the extension host, a frozen host with the extension to blame, a debugger address, Extension Bisect and Troubleshoot Issue.'],
+  ['extensions', 'PROCESSES', 'smoke/processes.rs',
+    'Verified the tree of processes with names, CPU and memory, its keys and copies, and the question before a process stops.'],
   ['extensions', 'EXTENSION_RUNTIME', 'smoke.rs',
     'Verified extension activation, the running extensions page and host startup timings.'],
   ['extensions', 'EXTENSION_VERSIONS', 'smoke/versions.rs',

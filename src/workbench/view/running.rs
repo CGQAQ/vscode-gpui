@@ -28,6 +28,14 @@ pub(super) fn link(id: &'static str, text: &'static str, cx: &gpui::App) -> Stat
         .child(text)
 }
 
+pub(super) fn error(cx: &gpui::App) -> u32 {
+    theme::tint(cx, "errorForeground", 0xf48771, 0xa1260d)
+}
+
+fn warning(cx: &gpui::App) -> u32 {
+    theme::tint(cx, "editorWarning.foreground", 0xcca700, 0x895503)
+}
+
 fn milliseconds(micros: u64) -> String {
     format!("{:.2}ms", micros as f64 / 1000.)
 }
@@ -36,6 +44,7 @@ impl Workbench {
     pub(super) fn tool_view(&self, page: &Tool, cx: &mut Context<Self>) -> Div {
         match page.kind {
             Kind::Running => self.running_view(page, cx),
+            Kind::Processes => self.processes_view(page, cx),
         }
     }
 
@@ -103,7 +112,7 @@ impl Workbench {
                 None => "An extension keeps it busy.",
             };
             let text = format!("The extension host has not responded for {seconds} s. {reason}");
-            view = view.child(note(text).text_color(rgb(0xcca700)));
+            view = view.child(note(text).text_color(rgb(warning(cx))));
         }
         if let Some(address) = state.debugger.clone() {
             let copied = address.clone();
@@ -165,8 +174,8 @@ impl Workbench {
         };
         let last = match ext.trouble() {
             Some(text) => line(text).text_color(rgb(match ext.stuck {
-                Some(_) => 0xcca700,
-                None => 0xf48771,
+                Some(_) => warning(cx),
+                None => error(cx),
             })),
             None => line(origin.clone()).text_color(rgb(colors.dim)),
         };
