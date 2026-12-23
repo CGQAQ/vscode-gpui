@@ -57,6 +57,10 @@ impl Workbench {
                 self.create_new_file(arg, w, cx);
                 return true;
             }
+            editor_types::WITH if arg.is_string() => {
+                self.reopen_as(arg.as_str().unwrap());
+                return true;
+            }
             id if file_commands::handles(id) => {
                 let path = file_commands::named(arg);
                 if path.is_none() && arg["scheme"].is_string() {

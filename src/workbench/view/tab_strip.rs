@@ -15,6 +15,9 @@ struct Place {
     folder: Option<String>,
 }
 
+/// Whether a click in a list keeps the editor that it opens.
+pub(in crate::workbench) const KEEP: &str = "workbench.action.toggleKeepEditors";
+const PREVIEW: &str = "workbench.editor.enablePreview";
 const TABS: &str = "workbench.editor.showTabs";
 const ACTIONS: &str = "workbench.editor.editorActionsLocation";
 const PINNED_ROW: &str = "workbench.editor.pinnedTabsOnSeparateRow";
@@ -37,6 +40,7 @@ pub(in crate::workbench) fn command(id: &str) -> Option<(&'static str, Option<&'
         IN_TABS | SHOW_ACTIONS => (ACTIONS, Some("default")),
         HIDE_ACTIONS => (ACTIONS, Some("hidden")),
         SEPARATE => (PINNED_ROW, None),
+        KEEP => (PREVIEW, None),
         _ => return None,
     })
 }
@@ -158,7 +162,10 @@ impl Workbench {
                         .flex_1()
                         .on_mouse_down(
                             MouseButton::Right,
-                            cx.listener(|app, _, w, cx| app.tab_bar_menu(w, cx)),
+                            cx.listener(move |app, _, w, cx| {
+                                app.focus_group_at(group, w, cx);
+                                app.tab_bar_menu(w, cx)
+                            }),
                         )
                         .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
                             if event.click_count() == 2 {
@@ -460,10 +467,12 @@ impl Workbench {
                     s.tooltip(|w, cx| Tooltip::new("Unpin Editor").build(w, cx))
                 })
                 .hover(|s| s.bg(rgb(colors.hover)))
-                .on_click(cx.listener(move |app, _, w, cx| {
+                .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
                     cx.stop_propagation();
                     if pinned {
                         app.pin_tab(ix, false, cx);
+                    } else if event.modifiers().alt {
+                        app.close_editors(closing::OTHERS, Some(ix), w, cx);
                     } else {
                         app.close(ix, w, cx);
                     }
@@ -482,6 +491,8 @@ impl Workbench {
         };
         let value = match value {
             Some(value) => json!(value),
+            // Previews are on unless a setting turns them off.
+            None if key == PREVIEW => json!(self.settings.get(key, "") == false),
             None => json!(self.settings.get(key, "") != true),
         };
         let workspace = self.settings.workspace.get(key).is_some();
@@ -510,6 +521,9 @@ impl Workbench {
         let separate = self.settings.get(PINNED_ROW, "") == true;
         check(
             NativeMenu::new()
+                .menu("Move into New Window", Box::new(Cmd(detached::MOVE_GROUP)))
+                .menu("Copy into New Window", Box::new(Cmd(detached::COPY_GROUP)))
+                .separator()
                 .submenu("Tab Bar", bar)
                 .submenu("Editor Actions Position", place)
                 .separator(),

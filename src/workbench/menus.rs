@@ -632,6 +632,12 @@ impl Workbench {
                     menu.menu("Pin Editor", Box::new(Cmd("group.pin")))
                 };
             }
+            let previews = self.settings.get("workbench.editor.enablePreview", "") != false;
+            menu = menu.menu_with_check(
+                "Enable Preview Editors",
+                previews,
+                Box::new(Cmd(view::tab_strip::KEEP)),
+            );
             menu.menu("Close Editor", Box::new(Cmd("close")))
                 .menu(
                     "Close Saved Editors in Group",

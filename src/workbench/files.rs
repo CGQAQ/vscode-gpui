@@ -1156,7 +1156,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> usize {
         if self.detached_tab(ix)
-            && (self.detached_unsynced(ix, cx) || !self.finish_detached(false, window, cx))
+            && (self.detached_unsynced(ix, cx) || !self.return_tabs(&[ix], window, cx))
         {
             return self.active;
         }

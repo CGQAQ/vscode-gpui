@@ -392,6 +392,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = file_dialogs_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_EDITOR_WINDOWS_PROBE").is_some() {
+        let launch = editor_windows_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_TAB_FOCUS_PROBE").is_some() {
         let launch = tab_focus_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1571,6 +1575,8 @@ mod edit_sequence_probe;
 mod editor_commands_probe;
 #[path = "smoke/editor_navigation.rs"]
 mod editor_navigation;
+#[path = "smoke/editor_windows.rs"]
+mod editor_windows_probe;
 #[path = "smoke/excludes.rs"]
 mod excludes_probe;
 #[path = "smoke/explorer_files.rs"]
@@ -2340,6 +2346,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_THEMES_PROBE").is_some() {
         themes_probe::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_EDITOR_WINDOWS_PROBE").is_some() {
+        editor_windows_probe::exercise(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_TAB_FOCUS_PROBE").is_some() {

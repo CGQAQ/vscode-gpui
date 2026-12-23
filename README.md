@@ -855,11 +855,7 @@ The workspace remembers the selected panel, visibility, position and separate wi
 
 ## Move a file into another window
 
-Right-click a local text file’s tab and choose **Move Editor into New Window**, or use the command with the same name. You can move a file with unsaved edits. The tab in the main window lets you focus the separate editor or bring it back. Save in the separate window with **⌘S** or **Ctrl+S**. Close that window or choose **Return Editor to Main Window** to continue editing in the original tab.
-
-The main window owns the document, saves and recovery. If both views change before edits can synchronize, the separate editor’s changes are preserved in an untitled draft. Finish composing text with the input method before saving or closing. Reopen the workspace to restore the separate window and its selected text. If the display is missing, the window moves to a visible screen. Files that conflict with recovery stay in the main window. Close the separate window or use **Return Editor to Main Window** before quitting to keep that view in the main window next time.
-
-You can move one local text view per workbench. For a split file, right-click the tab in the group you want to move. Its siblings stay editable in the main window. Each view keeps its own selection. Both windows update the same file and share one recovery draft. The separate window has its own undo history, which starts when you move the file and resets if the main document changes externally. Extension panels stay in the main window. Return the editor before changing workspace folders.
+Right-click a text file’s tab and choose **Move into New Window** or **Copy into New Window**. The commands **Move Editor Group into New Window** and **New Empty Editor Window** open several files in one window. All windows show the same text, and you can save in each of them. Close a window to continue in the main one. See [Editors in other windows](docs/editor-windows.md) for tabs, compact mode and what returns after a restart.
 
 ## Navigate, zoom and arrange the window
 

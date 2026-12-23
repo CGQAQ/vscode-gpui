@@ -21,6 +21,8 @@ One question covers every file with unsaved changes. **Save All** saves and clos
 
 These commands leave pinned tabs open, apart from **Close All Editor Groups** and **Close Editor Group**. ⌘W on a pinned tab moves to the last tab you used that isn't pinned. Set `workbench.editor.preventPinnedEditorClose` to `never` to close it instead, or use **Close Pinned Editor**.
 
+Hold Alt and click the close button of a tab to close the others in its group.
+
 Turn on `workbench.editor.closeOnFileDelete` to close a tab when another program deletes its file. Tabs with unsaved changes stay.
 
 ## Switch tabs
@@ -38,6 +40,8 @@ Hold Shift and turn the mouse wheel over the tab bar to switch tabs. With `workb
 ## Where files open
 
 A file opens in the active group. If another group already shows it, you get a second view with its own cursor. Set `workbench.editor.revealIfOpen` to `true` to go to the existing one.
+
+**Enable Preview Editors** in the **…** menu beside the tabs decides whether a click in Explorer or Search opens a preview. The next preview replaces it.
 
 **Go to Definition** keeps the tab you come from open, even if it was a preview. Set `workbench.editor.enablePreviewFromCodeNavigation` to `true` to let the next file replace it.
 
@@ -63,6 +67,8 @@ Turn on `workbench.editor.limit.enabled` to close the tabs you used longest ago.
 Drag a tab or a file to an edge of an editor to split it. Drop it in the middle to use that group. Hold Alt, or Shift on macOS, to switch between splitting and not splitting while you drag. `workbench.editor.splitOnDragAndDrop` sets the default. Hold Shift while dropping a file to [insert it into the text](../README.md#drop-files-into-an-editor) instead.
 
 **Split Editor into Left Group** and similar commands open the file in an existing group and create one if there is none. **Join Editor Group with Next Group** moves the tabs into the neighbor. **Remove Editor Group and Keep Its Editors** moves them to the group you used before.
+
+An editor or a whole group can also open [in another window](editor-windows.md).
 
 ## Name tabs
 

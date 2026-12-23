@@ -17,6 +17,11 @@ function fileStamp(path) {
 }
 
 const textEditor = { viewType: 'default', displayName: 'Text Editor' };
+// The text editor comes after the editors that open by default.
+const rank = ({ priority }) => {
+  const kind = typeof priority === 'string' ? priority : priority?.textEditor;
+  return kind === 'option' ? 1 : kind === 'explicit' ? 0 : 3;
+};
 function matches(path, editor) {
   return editor.selector?.some(({ filenamePattern: pattern }) =>
     typeof pattern === 'string' && match(pattern, pattern.includes('/') ? path : basename(path), { ignoreCase: true }));
@@ -182,7 +187,7 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
     const editor = editors.get(filePath(resource));
     if (editor?.viewType === viewType) editor.model?.change(edit);
   }
-  async function open({ path, viewType, pick, auto, readError, options, reopen }) {
+  async function open({ path, viewType, pick, auto, toggle, readError, options, reopen }) {
     path = URI.file(realpathSync(path)).fsPath;
     if (!statSync(path).isFile()) throw new Error('Expected a file');
     let restored = recovery?.get(path);
@@ -191,6 +196,12 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
     const defaults = matchesPath.filter(({ priority }) =>
       !['option', 'explicit'].includes(typeof priority === 'string' ? priority : priority?.textEditor));
     if (!viewType && !pick && defaults.length === 1) viewType = defaults[0].viewType;
+    if (toggle) {
+      const shown = editors.get(path)?.viewType ?? (readError ? undefined : 'default');
+      const all = [...matchesPath.map(item => [rank(item), item.viewType]), [2, 'default']];
+      viewType = all.sort(([a], [b]) => b - a).find(([, id]) => id !== shown)?.[1];
+      if (!viewType) return;
+    }
     if (pick || (!viewType && defaults.length > 1)) {
       const choices = [...matchesPath, textEditor];
       if (pick && readError && choices.length === 1) return send({ type: 'noEditor', path, text: true });

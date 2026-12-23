@@ -1,5 +1,23 @@
 # Milestones
 
+## 0.426.0
+
+Open as many windows for your editors as you like. Move or copy one editor, or a whole group, from the menu of a tab or of the tab bar. A window has tabs, so several files fit into it, and unsaved and untitled documents can go there too.
+
+Copies show the same text everywhere. Type and save in any window, and the others follow.
+
+**New Empty Editor Window** starts with a list of your open files. The **+** button in every editor window shows the same list, with **Open File…** and **New File**.
+
+**Compact mode** hides the tabs of a window and leaves the room to the text.
+
+After a restart, all windows with moved editors come back. **Restore Editors into Main Window** brings everything back at once.
+
+**Toggle Editor Type** and **Reopen Editor with Text Editor** switch a file between the text and an editor of an extension without a list.
+
+Hold Alt and click the close button of a tab to close the others in its group. The **…** menu beside the tabs now turns preview editors on and off.
+
+The [guide to editor windows](docs/editor-windows.md) has the details.
+
 ## 0.425.0
 
 New files that you have not saved get the features of their language as soon as you choose one: suggestions, parameters, hovers, links, definitions, references, renaming, quick fixes, formatting, problems, semantic colors, inlay hints, code lenses, linked names, folding and **Outline**. JavaScript, TypeScript, JSON, CSS and HTML work there without an extension.

@@ -246,7 +246,11 @@ pub(super) async fn exercise(
     let target = active(cx);
     place(cx, &target, deep);
     run(cx, detached::MOVE);
-    wait_for!(|app: &Workbench, _: &App| app.detached.window().is_some());
+    // The new window draws itself.
+    wait_for!(|app: &Workbench, cx: &App| {
+        let input = app.detached.live_input();
+        input.is_some_and(|input| input.read(cx).range_to_bounds(&(7..7)).is_some())
+    });
     let (window, input) = view.read_with(cx, |app, _| app.detached.window().unwrap());
     let dispatch = |cx: &mut AsyncApp, event: PlatformInput| {
         window

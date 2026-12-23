@@ -1,67 +1,58 @@
 //! A detached editor is another input surface, never a second Workbench.
 //! The original Document, editor history, extension host and recovery store
 //! stay in the first window. GPUI focus and IME handlers are window-local.
+//!
+//! A window shows one or more editors. An editor that was moved keeps its tab
+//! in the main window, which says where it is. A copy has no tab.
 use super::*;
-use gpui::{AnyWindowHandle, App, Bounds, Subscription, WindowBounds, WindowOptions, px, size};
+use gpui::{AnyWindowHandle, App, Subscription, WeakEntity, px, size};
 use linked::Position;
 
+mod commands;
+mod opening;
 mod placement;
 #[cfg(feature = "smoke")]
 pub(super) mod probe;
+pub(super) mod shell;
 mod window;
 use super::placement::Placement;
-
-pub(super) const MOVE: &str = "workbench.action.moveEditorToNewWindow";
-pub(super) const FOCUS: &str = "codeGPUI.action.focusDetachedEditor";
-pub(super) const RETURN: &str = "codeGPUI.action.returnEditorToMainWindow";
-
-pub(super) fn handles(id: &str) -> bool {
-    matches!(id, MOVE | FOCUS | RETURN)
-}
+pub(super) use commands::*;
+pub(super) use placement::{Part, Saved};
+use shell::Shell;
 
 #[derive(Default)]
 pub(super) struct State {
     next: u64,
-    opening: Option<u64>,
-    live: Option<Link>,
-    pub(super) restoring: Option<(String, Placement)>,
+    opening: Vec<opening::Order>,
+    /// The window that was used last is at the end.
+    windows: Vec<Peer>,
+    links: Vec<Link>,
+    pub(super) restoring: Vec<Saved>,
 }
 
-impl State {
-    /// The editor in the main window that shows the same text.
-    #[cfg(feature = "smoke")]
-    pub(super) fn window(&self) -> Option<(AnyWindowHandle, Entity<EditorState>)> {
-        let link = self.live.as_ref()?;
-        Some((link.window, link.input.clone()))
-    }
-
-    /// The editor in the separate window.
-    #[cfg(feature = "smoke")]
-    pub(super) fn live_window(&self) -> Option<AnyWindowHandle> {
-        self.live.as_ref().map(|link| link.window)
-    }
-
-    pub(super) fn live_input(&self) -> Option<&Entity<EditorState>> {
-        self.live.as_ref().map(|link| &link.input)
-    }
-
-    pub(super) fn source_of(&self, input: &Entity<EditorState>) -> Option<&Entity<EditorState>> {
-        let link = self.live.as_ref()?;
-        (link.input == *input).then_some(&link.source)
-    }
+/// A window with editors.
+struct Peer {
+    id: u64,
+    window: AnyWindowHandle,
+    active: bool,
+    placement: Placement,
+    compact: bool,
+    /// Whether it stays without editors.
+    empty: bool,
+    shown: Option<u64>,
 }
 
 struct Link {
     id: u64,
+    peer: u64,
     revision: u64,
     // promote_linked swaps editor entities between panes. The writable
     // model remains the same, but only the moved view owns the placeholder.
-    view_id: u64,
+    // A copy has none.
+    view_id: Option<u64>,
     source: Entity<EditorState>,
     input: Entity<EditorState>,
-    window: AnyWindowHandle,
-    active: bool,
-    placement: Placement,
+    view: Entity<window::EditorWindow>,
     // Last text known to be identical on both sides. Only one side may
     // advance independently. Never overwrite a pending IME or editor edit.
     shared: SharedString,
@@ -70,42 +61,178 @@ struct Link {
     _source_composition: Subscription,
 }
 
+fn view_id(tab: &Tab) -> Option<u64> {
+    match tab {
+        Tab::Doc(doc) => Some(doc.view_id),
+        Tab::Linked(view) => Some(view.view_id),
+        _ => None,
+    }
+}
+
 impl Link {
     fn matches(&self, tab: &Tab) -> bool {
-        match tab {
-            Tab::Doc(doc) => doc.view_id == self.view_id && doc.editor == self.source,
-            Tab::Linked(view) => view.view_id == self.view_id && view.owner == self.source,
-            _ => false,
-        }
+        self.view_id.is_some()
+            && self.view_id == view_id(tab)
+            && match tab {
+                Tab::Doc(doc) => doc.editor == self.source,
+                Tab::Linked(view) => view.owner == self.source,
+                _ => false,
+            }
     }
 
     fn slot(&self, app: &Workbench) -> Option<usize> {
         app.tabs.iter().position(|tab| self.matches(tab))
     }
+
+    fn unsynced(&self, app: &Workbench, doc: &Document, cx: &App) -> bool {
+        let source = self.source.read(cx);
+        let input = self.input.read(cx);
+        self.revision != app.folder_changes.revision
+            || source.is_composing()
+            || input.is_composing()
+            || doc.text != self.shared
+            || source.text() != self.shared.as_ref()
+            || input.text() != self.shared.as_ref()
+    }
 }
 
 impl State {
     pub(super) fn busy(&self) -> bool {
-        self.opening.is_some() || self.live.is_some() || self.restoring.is_some()
+        !self.opening.is_empty() || !self.windows.is_empty() || !self.restoring.is_empty()
     }
 
     pub(super) fn active(&self) -> bool {
-        self.live.as_ref().is_some_and(|link| link.active)
+        self.focused().is_some()
+    }
+
+    /// The window that has the keyboard.
+    pub(super) fn focused(&self) -> Option<u64> {
+        let peer = self.windows.iter().find(|peer| peer.active)?;
+        Some(peer.id)
     }
 
     fn get(&self, id: u64) -> Option<&Link> {
-        self.live.as_ref().filter(|link| link.id == id)
+        self.links.iter().find(|link| link.id == id)
+    }
+
+    fn get_mut(&mut self, id: u64) -> Option<&mut Link> {
+        self.links.iter_mut().find(|link| link.id == id)
+    }
+
+    fn peer(&self, id: u64) -> Option<&Peer> {
+        self.windows.iter().find(|peer| peer.id == id)
+    }
+
+    fn peer_mut(&mut self, id: u64) -> Option<&mut Peer> {
+        self.windows.iter_mut().find(|peer| peer.id == id)
+    }
+
+    /// The editors in a window, in the order of its tabs.
+    fn editors(&self, peer: u64) -> impl Iterator<Item = &Link> {
+        self.links.iter().filter(move |link| link.peer == peer)
+    }
+
+    /// The editors in other windows that show the text of this one.
+    pub(super) fn inputs_of<'a>(
+        &'a self,
+        source: &'a Entity<EditorState>,
+    ) -> impl Iterator<Item = &'a Entity<EditorState>> {
+        let links = self.links.iter().filter(move |link| link.source == *source);
+        links.map(|link| &link.input)
+    }
+
+    pub(super) fn source_of(&self, input: &Entity<EditorState>) -> Option<&Entity<EditorState>> {
+        let link = self.links.iter().find(|link| link.input == *input)?;
+        Some(&link.source)
+    }
+
+    /// Take an editor out of its window. The last one takes the window along,
+    /// unless the system is closing that already.
+    fn drop_link(&mut self, id: u64, close: bool, cx: &mut App) {
+        let Some(index) = self.links.iter().position(|link| link.id == id) else {
+            return;
+        };
+        let peer = self.links[index].peer;
+        let place = self.editors(peer).position(|link| link.id == id);
+        self.links.remove(index);
+        let left: Vec<_> = self.editors(peer).map(|link| link.id).collect();
+        let Some(window) = self.peer_mut(peer) else {
+            return;
+        };
+        if window.shown == Some(id) {
+            let next = place.unwrap_or(0).min(left.len().saturating_sub(1));
+            window.shown = left.get(next).copied();
+        }
+        if left.is_empty() && !window.empty {
+            self.drop_window(peer, close, cx);
+        }
+    }
+
+    fn drop_window(&mut self, id: u64, close: bool, cx: &mut App) {
+        let Some(index) = self.windows.iter().position(|peer| peer.id == id) else {
+            return;
+        };
+        let peer = self.windows.remove(index);
+        self.links.retain(|link| link.peer != id);
+        if close {
+            // The peer may currently be handling the Close/Return action.
+            cx.defer(move |cx| {
+                let _ = peer.window.update(cx, |_, w, _| w.remove_window());
+            });
+        }
     }
 
     pub(super) fn release(&mut self, cx: &mut App) {
-        self.opening = None;
-        self.restoring = None;
-        if let Some(link) = self.live.take() {
-            // The peer may currently be handling the Close/Return action.
-            cx.defer(move |cx| {
-                let _ = link.window.update(cx, |_, w, _| w.remove_window());
-            });
+        self.opening.clear();
+        self.restoring.clear();
+        for id in self.windows.iter().map(|peer| peer.id).collect::<Vec<_>>() {
+            self.drop_window(id, true, cx);
         }
+    }
+}
+
+/// What workflows look at.
+#[cfg(feature = "smoke")]
+pub(super) struct Snapshot {
+    pub window: AnyWindowHandle,
+    pub names: Vec<String>,
+    pub shown: Option<String>,
+    pub compact: bool,
+}
+
+#[cfg(feature = "smoke")]
+impl State {
+    /// The windows, the oldest one first.
+    pub(super) fn list(&self, app: &Workbench) -> Vec<Snapshot> {
+        let name = |link: &Link| {
+            let ix = app.editor_index(&link.source).unwrap();
+            app.tabs[ix].doc().unwrap().title.clone()
+        };
+        let mut windows: Vec<_> = self.windows.iter().collect();
+        windows.sort_by_key(|peer| peer.id);
+        windows
+            .into_iter()
+            .map(|peer| Snapshot {
+                window: peer.window,
+                names: self.editors(peer.id).map(name).collect(),
+                shown: peer.shown.and_then(|id| self.get(id)).map(name),
+                compact: peer.compact,
+            })
+            .collect()
+    }
+
+    /// The editor in the separate window.
+    pub(super) fn window(&self) -> Option<(AnyWindowHandle, Entity<EditorState>)> {
+        let link = self.links.last()?;
+        Some((self.peer(link.peer)?.window, link.input.clone()))
+    }
+
+    pub(super) fn live_window(&self) -> Option<AnyWindowHandle> {
+        self.windows.last().map(|peer| peer.window)
+    }
+
+    pub(super) fn live_input(&self) -> Option<&Entity<EditorState>> {
+        self.links.last().map(|link| &link.input)
     }
 }
 
@@ -135,259 +262,41 @@ fn reconcile(shared: &str, owner: &str, input: &str, composing: bool) -> Sync {
 impl Workbench {
     pub(super) fn detachable_file(&self, ix: usize) -> bool {
         self.model_index(ix).is_some_and(|model| {
-            matches!(&self.tabs[model], Tab::Doc(d) if d.path.is_some() && !d.preloaded
-                && self.merge_for(d).is_none())
+            matches!(&self.tabs[model], Tab::Doc(d) if !d.preloaded && self.merge_for(d).is_none())
         })
     }
 
+    /// Whether a tab is in another window, or on its way there.
     pub(super) fn detaching_tab(&self, ix: usize) -> bool {
-        self.detached.restoring.as_ref().map_or_else(
-            || (self.detached.opening.is_some() && ix == self.active) || self.detached_tab(ix),
-            |(id, _)| self.tabs.get(ix).is_some_and(|t| t.tab_id() == *id),
-        )
+        let Some(tab) = self.tabs.get(ix) else {
+            return false;
+        };
+        let state = &self.detached;
+        self.detached_tab(ix)
+            || state.opening.iter().any(|order| order.takes(tab))
+            || (state.restoring.iter()).any(|saved| saved.tab == tab.tab_id())
     }
 
     pub(super) fn detached_tab(&self, ix: usize) -> bool {
-        self.detached
-            .live
-            .as_ref()
-            .is_some_and(|link| self.tabs.get(ix).is_some_and(|tab| link.matches(tab)))
+        self.link_of(ix).is_some()
+    }
+
+    /// The editor that a tab went to.
+    fn link_of(&self, ix: usize) -> Option<&Link> {
+        let tab = self.tabs.get(ix)?;
+        self.detached.links.iter().find(|link| link.matches(tab))
     }
 
     // Gate even low-level and already-prepared saves. GPUI may have mutated
     // a text rope before its Change subscriber gets the chance to run.
     pub(super) fn detached_unsynced(&self, ix: usize, cx: &App) -> bool {
-        let Some(link) = self.detached.live.as_ref() else {
-            return false;
-        };
         // Any sibling can initiate a save, even after focus moved the
         // writable entity out of the detached pane.
-        let Some(doc) = self
-            .model_index(ix)
-            .and_then(|i| self.tabs[i].doc())
-            .filter(|doc| doc.editor == link.source)
-        else {
+        let Some(doc) = self.model_index(ix).and_then(|i| self.tabs[i].doc()) else {
             return false;
         };
-        let source = link.source.read(cx);
-        let input = link.input.read(cx);
-        link.revision != self.folder_changes.revision
-            || source.is_composing()
-            || input.is_composing()
-            || doc.text != link.shared
-            || source.text() != link.shared.as_ref()
-            || input.text() != link.shared.as_ref()
-    }
-
-    pub(super) fn window_editor(
-        &mut self,
-        id: &str,
-        ix: usize,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if id == RETURN {
-            self.finish_detached(true, w, cx);
-            return;
-        }
-        if id == MOVE && self.detached.live.is_some() && !self.detached_tab(ix) {
-            self.message(
-                "info",
-                "Return the current detached editor before moving another view.",
-                cx,
-            );
-            return;
-        }
-        if let Some(link) = &self.detached.live {
-            let input = link.input.clone();
-            let _ = link.window.update(cx, |_, w, cx| {
-                w.activate_window();
-                w.focus(&input.focus_handle(cx), cx);
-            });
-            return;
-        }
-        if id != MOVE || self.detached.busy() {
-            return;
-        }
-        self.open_detached_window(ix, None, w, cx);
-    }
-
-    fn open_detached_window(
-        &mut self,
-        ix: usize,
-        restore: Option<Placement>,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if !self.detachable_file(ix) {
-            self.message(
-                "info",
-                "Select a local text file to move into a new window.",
-                cx,
-            );
-            return;
-        }
-        let ix = if self.active != ix && restore.is_none() {
-            self.activate(ix, w, cx);
-            self.active
-        } else {
-            ix
-        };
-        let revision = self.folder_changes.revision;
-        let Some(model) = self.model_index(ix) else {
-            return;
-        };
-        if !self.can_detach(model, cx) {
-            self.message(
-                "info",
-                "Finish editing or saving before moving this file.",
-                cx,
-            );
-            return;
-        }
-
-        let source = self.tabs[model].doc().unwrap().editor.clone();
-        let view_id = match &self.tabs[ix] {
-            Tab::Doc(doc) => doc.view_id,
-            Tab::Linked(view) => view.view_id,
-            _ => return,
-        };
-        let restored = restore.is_some();
-        self.detached.next += 1;
-        let id = self.detached.next;
-        self.detached.opening = Some(id);
-        let mut options = restore
-            .as_ref()
-            .map(|saved| saved.options(Some(w), cx))
-            .unwrap_or_else(|| WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                    None,
-                    size(px(880.), px(620.)),
-                    cx,
-                ))),
-                ..Default::default()
-            });
-        options.window_min_size = Some(size(px(380.), px(240.)));
-        let take_focus = options.focus;
-        let owner = cx.weak_entity();
-        let open = gpui_kit::open_window(options, cx, move |w, cx| {
-            cx.new(|cx| window::EditorWindow::new(owner, id, w, cx))
-        });
-        cx.spawn(async move |owner, cx| {
-            let outcome = open.await;
-            let attached = owner.update_in(cx, |app, w, cx| {
-                if app.detached.opening != Some(id) {
-                    return false;
-                }
-                app.detached.opening = None;
-                app.detached.restoring = None;
-                let Ok((handle, view)) = &outcome else {
-                    app.message("error", "Could not open the editor window.", cx);
-                    return false;
-                };
-                // Resolve the original editor by lifetime, never by path or
-                // tab slot, and capture the latest text after window creation.
-                let Some(model) = app.editor_index(&source).filter(|&model| {
-                    revision == app.folder_changes.revision && app.can_detach(model, cx)
-                }) else {
-                    return false;
-                };
-                let Some(ix) = app.tabs.iter().position(|tab| match tab {
-                    Tab::Doc(doc) => doc.view_id == view_id && doc.editor == source,
-                    Tab::Linked(view) => view.view_id == view_id && view.owner == source,
-                    _ => false,
-                }) else {
-                    return false;
-                };
-                if !restored && app.active != ix {
-                    return false;
-                }
-                let doc = app.tabs[model].doc().unwrap();
-                let shared = doc.text.clone();
-                let pos = Position::capture(app.tabs[ix].editor().unwrap().read(cx));
-                let Ok((input, placement, active)) = handle.update(cx, |_, child, cx| {
-                    let input = view.update(cx, |view, cx| view.attach(doc, app, pos, child, cx));
-                    if take_focus {
-                        child.activate_window();
-                    }
-                    (
-                        input,
-                        Placement::capture(child, cx),
-                        child.is_window_active(),
-                    )
-                }) else {
-                    return false;
-                };
-                let (typing, edits) = auto_indent::Follower::attach(&input, cx);
-                let typed = typing.clone();
-                let changes =
-                    cx.subscribe_in(&input, w, move |app, input, event: &InputEvent, w, cx| {
-                        match event {
-                            InputEvent::Change => {
-                                typing.changed(app, input, w, cx);
-                                app.pull_input(id, w, cx);
-                            }
-                            InputEvent::Blur => {
-                                app.window_auto_save(id, saving::Reason::Blur, w, cx)
-                            }
-                            _ => {}
-                        }
-                    });
-                // Unmarking or cancelling an IME can finish without an
-                // additional text change. No string allocation on cursor blink.
-                let mut composing = false;
-                let composition = cx.observe_in(&input, w, move |app, input, w, cx| {
-                    let current = input.read(cx).is_composing();
-                    if std::mem::replace(&mut composing, current) && !current {
-                        app.pull_input(id, w, cx);
-                    }
-                    if typed.observed(&input, cx) {
-                        app.sync_detached_selection(id, cx);
-                    }
-                });
-                // The owner can now be composing in a regular split while
-                // the detached input changes. Resume on either IME ending.
-                let mut source_composing = false;
-                let source_composition = cx.observe_in(&source, w, move |app, editor, w, cx| {
-                    let current = editor.read(cx).is_composing();
-                    if std::mem::replace(&mut source_composing, current) && !current {
-                        app.pull_input(id, w, cx);
-                    }
-                });
-                app.detached.live = Some(Link {
-                    id,
-                    revision,
-                    view_id,
-                    window: *handle,
-                    placement,
-                    source,
-                    input,
-                    shared,
-                    active,
-                    _changes: [edits, changes],
-                    _composition: composition,
-                    _source_composition: source_composition,
-                });
-                app.sync_diagnostics(cx);
-                app.send(json!({"type":"windowState","focused":w.is_window_active() || active}));
-                app.keep_preview(ix, cx);
-                if app.active == ix {
-                    app.cancel_inline(false, cx);
-                    app.cancel_completion(cx);
-                    app.dismiss_signature(cx);
-                    app.focus_editor(w, cx);
-                }
-                app.sync_tabs();
-                cx.notify();
-                true
-            });
-            if !matches!(attached, Ok(true))
-                && let Ok((handle, _)) = outcome
-            {
-                let _ = handle.update(cx, |_, w, _| w.remove_window());
-            }
-        })
-        .detach();
+        let mut links = self.detached.links.iter();
+        links.any(|link| link.source == doc.editor && link.unsynced(self, doc, cx))
     }
 
     fn can_detach(&self, ix: usize, cx: &App) -> bool {
@@ -416,10 +325,11 @@ impl Workbench {
     }
 
     fn sync_detached_selection(&self, id: u64, cx: &mut Context<Self>) {
-        let Some(link) = self.detached.get(id) else {
+        let Some((link, slot)) =
+            (self.detached.get(id)).and_then(|link| Some((link, link.slot(self)?)))
+        else {
             return;
         };
-        let Some(slot) = link.slot(self) else { return };
         let editor = self.tabs[slot].editor().unwrap();
         let selections = link.input.read(cx).selections();
         if editor.read(cx).selections() != selections && !self.detached_unsynced(slot, cx) {
@@ -436,15 +346,13 @@ impl Workbench {
         let input = link.input.clone();
         let shared = link.shared.clone();
         let text = input.read(cx).value();
-        let Some((ix, slot)) =
-            self.editor_index(&source)
-                .zip(link.slot(self))
-                .filter(|&(ix, _)| {
-                    link.revision == self.folder_changes.revision
-                        && matches!(self.tabs[ix], Tab::Doc(_))
-                })
-        else {
-            self.recover_input(text, shared, w, cx);
+        let slot = link.slot(self);
+        let Some(ix) = self.editor_index(&source).filter(|&ix| {
+            (slot.is_some() || link.view_id.is_none())
+                && link.revision == self.folder_changes.revision
+                && matches!(self.tabs[ix], Tab::Doc(_))
+        }) else {
+            self.recover_input(id, text, shared, w, cx);
             return None;
         };
 
@@ -461,7 +369,7 @@ impl Workbench {
                 return Some(ix);
             }
             Sync::Conflict => {
-                self.recover_input(text, shared, w, cx);
+                self.recover_input(id, text, shared, w, cx);
                 return None;
             }
             Sync::ToOwner => {
@@ -469,7 +377,7 @@ impl Workbench {
                 // Always edit the sole writable model and undo history. When
                 // another pane owns it, move that pane's cursors through the
                 // splice instead of replacing them with the child's cursors.
-                let position = if ix == slot {
+                let position = if Some(ix) == slot {
                     Position::capture(input.read(cx))
                 } else {
                     let mut pos = Position::capture(source.read(cx));
@@ -482,7 +390,7 @@ impl Workbench {
                 source.update(cx, |editor, cx| position.restore(editor, cx));
                 if source.read(cx).text() != text.as_ref() {
                     self.changed(ix, w, cx);
-                    self.recover_input(text, shared, w, cx);
+                    self.recover_input(id, text, shared, w, cx);
                     return None;
                 }
             }
@@ -491,8 +399,9 @@ impl Workbench {
         if current != text {
             self.changed(ix, w, cx);
         }
-        self.detached.live.as_mut()?.shared = self.tabs[ix].doc()?.text.clone();
-        if ix != slot {
+        let text = self.tabs[ix].doc()?.text.clone();
+        self.detached.get_mut(id)?.shared = text;
+        if Some(ix) != slot {
             self.sync_detached_selection(id, cx);
         }
         self.note_activity(cx);
@@ -501,12 +410,13 @@ impl Workbench {
 
     fn recover_input(
         &mut self,
+        id: u64,
         text: SharedString,
         shared: SharedString,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.detached.release(cx);
+        self.detached.drop_link(id, true, cx);
         if text != shared {
             self.new_file(w, cx);
             let editor = self.tabs[self.active].editor().unwrap().clone();
@@ -517,67 +427,135 @@ impl Workbench {
         cx.notify();
     }
 
+    /// Take the text of an editor in another window into its document. False
+    /// means that an input method is still busy there.
+    fn take_text(&mut self, id: u64, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.pull_input(id, w, cx).is_some() {
+            self.sync_detached_selection(id, cx);
+            return true;
+        }
+        // Without a link, the text went into a new document.
+        if self.detached.get(id).is_some() {
+            self.message(
+                "info",
+                "Finish composing text before closing the editor window.",
+                cx,
+            );
+        }
+        false
+    }
+
+    /// The editors in other windows that would disappear with these tabs.
+    pub(super) fn return_tabs(
+        &mut self,
+        tabs: &[usize],
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let ids: Vec<_> = tabs
+            .iter()
+            .filter_map(|&ix| Some(self.link_of(ix)?.id))
+            .collect();
+        let models: Vec<_> = tabs.iter().filter_map(|&ix| self.model_index(ix)).collect();
+        let copies = self.detached.links.iter().filter(|link| {
+            let model = self.editor_index(&link.source);
+            link.view_id.is_none() && model.is_some_and(|model| models.contains(&model))
+        });
+        let copies: Vec<_> = copies.map(|link| link.id).collect();
+        // Copies go away by themselves when no tab has their document.
+        copies.into_iter().all(|id| self.take_text(id, w, cx))
+            && ids.into_iter().all(|id| self.reattach(id, false, w, cx))
+    }
+
     // Both native close buttons, Cmd+W, Return, and owner shutdown converge
     // here before the regular dirty prompt or recovery snapshot is taken.
+    fn reattach(&mut self, id: u64, focus: bool, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.take_back(id, focus, true, w, cx)
+    }
+
+    /// Without `close`, the window of the editor goes away by itself.
+    fn take_back(
+        &mut self,
+        id: u64,
+        focus: bool,
+        close: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.detached.get(id).is_none() {
+            return true;
+        }
+        if !self.take_text(id, w, cx) {
+            return self.detached.get(id).is_none();
+        }
+        let link = self.detached.get(id).unwrap();
+        let slot = link.slot(self);
+        if let Some(slot) = slot
+            && let Some(ix) = self.model_index(slot)
+        {
+            let doc = self.tabs[ix].doc().unwrap();
+            let mut pos = Position::capture(link.input.read(cx));
+            if doc.text != link.shared {
+                pos.follow(&doc.latest_edits(&link.shared));
+            }
+            self.tabs[slot]
+                .editor()
+                .unwrap()
+                .update(cx, |editor, cx| pos.restore(editor, cx));
+        }
+        self.detached.drop_link(id, close, cx);
+        if focus && let Some(ix) = slot {
+            w.activate_window();
+            self.activate(ix, w, cx);
+        } else if slot == Some(self.active) {
+            self.focus_editor(w, cx);
+        }
+        self.report_focus(w);
+        cx.notify();
+        true
+    }
+
+    /// Bring every editor of a window back, and close the window.
+    fn close_editor_window(
+        &mut self,
+        peer: u64,
+        focus: bool,
+        close: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let shown = self.detached.peer(peer).and_then(|peer| peer.shown);
+        let mut ids: Vec<_> = self.detached.editors(peer).map(|link| link.id).collect();
+        // The one that was shown gets the keyboard.
+        ids.sort_by_key(|id| Some(*id) == shown);
+        // Nothing moves when one of them cannot.
+        if !ids.iter().all(|&id| self.take_text(id, w, cx)) {
+            return false;
+        }
+        for id in ids {
+            self.take_back(id, focus && Some(id) == shown, close, w, cx);
+        }
+        self.detached.drop_window(peer, close, cx);
+        self.report_focus(w);
+        cx.notify();
+        true
+    }
+
+    /// Bring back the editor that was moved last.
+    #[cfg(feature = "smoke")]
     pub(super) fn finish_detached(
         &mut self,
         focus: bool,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        self.reattach(focus, true, w, cx)
+        let last = self.detached.links.last().map(|link| link.id);
+        last.is_none_or(|id| self.reattach(id, focus, w, cx))
     }
 
-    fn reattach(
-        &mut self,
-        focus: bool,
-        close_peer: bool,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        self.detached.opening = None;
-        self.detached.restoring = None;
-        let Some(link) = &self.detached.live else {
-            return true;
-        };
-        let id = link.id;
-        let Some(ix) = self.pull_input(id, w, cx) else {
-            if self.detached.live.is_some() {
-                self.message(
-                    "info",
-                    "Finish composing text before closing the editor window.",
-                    cx,
-                );
-            }
-            return false;
-        };
-        let link = self.detached.get(id).unwrap();
-        let slot = link.slot(self).unwrap();
-        let current = &self.tabs[ix].doc().unwrap().text;
-        let mut pos = Position::capture(link.input.read(cx));
-        if *current != link.shared {
-            pos.follow(&self.tabs[ix].doc().unwrap().latest_edits(&link.shared));
-        }
-        self.tabs[slot]
-            .editor()
-            .unwrap()
-            .update(cx, |editor, cx| pos.restore(editor, cx));
-        if close_peer {
-            self.detached.release(cx);
-        } else {
-            // A child-initiated close already has a native window removal
-            // in flight. Never reenter its window from that callback.
-            self.detached.live = None;
-        }
-        if focus {
-            w.activate_window();
-            self.activate(slot, w, cx);
-        } else if self.active == slot {
-            self.focus_editor(w, cx);
-        }
-        self.send(json!({"type":"windowState","focused":w.is_window_active()}));
-        cx.notify();
-        true
+    fn report_focus(&self, w: &Window) {
+        let focused = w.is_window_active() || self.detached.active();
+        self.send(json!({"type":"windowState","focused":focused}));
     }
 }
 

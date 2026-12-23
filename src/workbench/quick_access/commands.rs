@@ -166,6 +166,10 @@ impl Workbench {
             ) && self.gallery.profile.name().is_some())
             || !self.recommend_available(id)
             || id == new_file::CREATE
+            || self.window_command_hidden(id)
+            || id == view::tab_strip::KEEP
+            || (editor_types::handles(id) && !self.editor_type_available())
+            || matches!(id, detached::COMPACT_ON | detached::COMPACT_OFF)
             || tree_find::handles(id)
             || finder::is_local(id)
             || webviews::handles(id)

@@ -125,6 +125,8 @@ glyphs! {
     MAXIMIZE = '\u{eab9}';
     MINIMIZE = '\u{eaba}';
     RESTORE = '\u{eabb}';
+    SCREEN_FULL = '\u{eb4c}';
+    SCREEN_NORMAL = '\u{eb4d}';
 }
 pub const CHEVRON_RIGHT: &[u8] = include_bytes!("../../assets/codicons/chevron-right.svg");
 pub const CIRCLE_FILLED: &[u8] = include_bytes!("../../assets/codicons/circle-filled.svg");

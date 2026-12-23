@@ -38,6 +38,12 @@ Editors of extensions that open a file by default come first. For other binary f
 
 A binary file that you open as text shows its first megabyte. It can't be changed or saved, because that would damage the file.
 
+## Change the kind of editor
+
+Some extensions bring their own editors, for example for images or tables. **Reopen Editor With…** lists all that can show the file.
+
+**Toggle Editor Type** changes to the next one without the list. **Reopen Editor with Text Editor** always goes to the text. Both appear in the Command Palette while a file is open. They don't change notebooks into text.
+
 ## Undo after closing
 
 A file that you close and open again keeps its undo steps, as long as it did not change on disk. This works until you close the window. Set `files.restoreUndoStack` to `false` to forget them.

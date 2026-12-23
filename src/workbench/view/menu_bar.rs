@@ -553,7 +553,11 @@ impl Workbench {
             | "references"
             | "expandSelection"
             | "shrinkSelection"
-            | detached::MOVE => tab.is_some(),
+            | detached::MOVE
+            | detached::COPY
+            | detached::MOVE_GROUP
+            | detached::COPY_GROUP => tab.is_some(),
+            detached::RESTORE => !self.window_command_hidden(id),
             "reopenClosed" => self.can_reopen(),
             "debug.stop"
             | "debug.pause"

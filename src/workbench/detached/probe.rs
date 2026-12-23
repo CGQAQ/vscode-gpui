@@ -1,6 +1,6 @@
 //! The two windows share a single disposable workspace and recovery store.
 use super::*;
-use gpui::{AsyncApp, EntityInputHandler};
+use gpui::{AsyncApp, EntityInputHandler, WindowOptions};
 
 async fn open(
     view: &Entity<Workbench>,
@@ -18,10 +18,9 @@ async fn attached(
 ) -> (u64, AnyWindowHandle, Entity<EditorState>) {
     for _ in 0..200 {
         if let Some((id, handle, input)) = view.read_with(cx, |app, _| {
-            app.detached
-                .live
-                .as_ref()
-                .map(|link| (link.id, link.window, link.input.clone()))
+            let link = app.detached.links.last()?;
+            let window = app.detached.peer(link.peer)?.window;
+            Some((link.id, window, link.input.clone()))
         }) {
             handle
                 .update(cx, |_, w, cx| {
@@ -56,7 +55,7 @@ pub(in crate::workbench) async fn exercise(
             app.changed(app.active, w, cx);
             assert!(app.tabs[app.active].dirty());
             app.command(&Cmd(MOVE), w, cx);
-            assert!(app.detached.opening.is_some());
+            assert!(!app.detached.opening.is_empty());
             app.command(&Cmd(RETURN), w, cx);
             assert!(!app.detached.busy());
             editor
@@ -361,8 +360,8 @@ pub(in crate::workbench) async fn restore(
             assert_eq!(app.tabs.len(), 2);
             assert!(app.prepare_detached_quit(w, cx));
             // A dirty prompt in the owner can take focus from the child.
-            let prior = app.detached.active();
-            app.detached.live.as_mut().unwrap().active = false;
+            let prior = app.detached.focused();
+            app.detached.windows[0].active = false;
             app.finish_session_with_focus(false, prior).unwrap();
             app.session.take();
             app.detached.release(cx);
@@ -436,7 +435,7 @@ async fn exercise_splits(
             assert!(matches!(app.tabs[ix], Tab::Linked(_)));
             assert!(app.detachable_file(ix));
             // A context menu can move an inactive, read-only projection.
-            app.tab_action(&tabs::TabAction::Window(right.clone(), false), w, cx);
+            app.tab_action(&tabs::TabAction::Window(right.clone(), MOVE), w, cx);
             (left, right)
         })
         .unwrap();
@@ -552,7 +551,7 @@ async fn exercise_splits(
             app.editor_layout_command("workbench.action.editorLayoutSingle", &Value::Null, w, cx)
                 .unwrap();
             assert_eq!(app.groups.len(), 1);
-            let slot = app.detached.live.as_ref().unwrap().slot(app).unwrap();
+            let slot = app.detached.links[0].slot(app).unwrap();
             assert_eq!(app.tabs[slot].tab_id(), right);
             assert_eq!(app.tabs[app.active].tab_id(), left);
         })

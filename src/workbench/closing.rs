@@ -226,7 +226,7 @@ impl Workbench {
                 .collect::<Vec<_>>()
         };
         let closing = ids(self, tabs);
-        if tabs.iter().any(|&ix| self.detached_tab(ix)) && !self.finish_detached(false, w, cx) {
+        if !self.return_tabs(tabs, w, cx) {
             return;
         }
         let tabs = self.find_tabs(&closing);

@@ -77,12 +77,15 @@ impl Workbench {
         // Someone who switches in the terminal goes on typing there.
         let panel = self.bottom_visible && self.parts.panel.contains_focused(w, cx);
         let focus = w.focused(cx).filter(|_| panel);
-        // An editor in a window of its own comes back first. While someone
-        // composes text in it, everything stays open.
-        if !self.finish_detached(false, w, cx) {
+        let closing = (0..self.tabs.len()).filter(|ix| self.comes_back(*ix));
+        let closing: Vec<_> = closing.collect();
+        // Editors in other windows come back first. While someone composes
+        // text in one of them, everything stays open.
+        if !self.return_tabs(&closing, w, cx) {
             return;
         }
-        let closing = (0..self.tabs.len()).filter(|ix| self.comes_back(*ix));
+        // One of them can bring text that is not saved yet.
+        let closing = closing.into_iter().filter(|ix| self.comes_back(*ix));
         self.remove_tabs(closing.collect(), &[], true, w, cx);
         match next {
             Some(next) => {

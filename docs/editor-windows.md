@@ -1,0 +1,45 @@
+# Editors in other windows
+
+Show files beside the main window, for example to compare two of them or to keep notes in view. Search the Command Palette for **New Window** to find most commands on this page.
+
+## Move or copy an editor
+
+Right-click the tab of a text file and choose one of these:
+
+- **Move into New Window** takes the editor out of the main window. Its tab stays there with two buttons. **Focus Window** goes to the other window, and **Return Editor Here** brings the editor back.
+- **Copy into New Window** leaves the editor in place and shows the file a second time. The shortcut is Ctrl+K O, or ⌘K O on macOS.
+
+Right-click the empty part of the tab bar, or use **Move Editor Group into New Window** and **Copy Editor Group into New Window**, to do the same with all text files of a group. Other editors stay, and a message tells how many.
+
+Untitled documents and files with unsaved changes can move too. Every window shows the same text, so typing in one changes the others. Each one keeps its own cursor and undo steps.
+
+## Use the other window
+
+| To | Do this |
+| --- | --- |
+| Switch between its files | Click a tab, or use the shortcuts for the next and previous editor. |
+| Save | Click **Save**, or press Ctrl+S or ⌘S. |
+| Show another file there | Click **+** and choose a file from the main window, **Open File…** or **New File**. |
+| Take one editor back | Click **Return to Main Window**, or close its tab. A copy just closes. |
+| Take everything back | Run **Restore Editors into Main Window**, or close the window. |
+
+**New Empty Editor Window** opens a window with only that list of files.
+
+### Compact mode
+
+Click the button at the right end of the tabs to hide them and leave more room for the text. A pale button in the corner of the editor brings them back. So does a second file in that window. **Toggle Window Compact Mode** does the same for the window you used last.
+
+## After a restart
+
+Windows with moved editors come back with their files, size and position. If their display is missing, they move to a visible one. Copies and empty windows don't come back. A file that conflicts with recovered text stays in the main window.
+
+If the text changes in two windows at the same moment, the changes of the other window go into an untitled document, so nothing is lost.
+
+## Differences from VS Code
+
+- Only text files can open in another window. Terminals, notebooks, comparisons and editors of extensions stay.
+- A moved editor keeps a tab in the main window. Closing it in the other window returns it instead of closing the file.
+- Closing a file in the main window also closes its copies.
+- The other windows have no groups, Quick Open or Command Palette, and you can't drag tabs into them.
+- Compact mode hides the tabs, but not the title bar of the system.
+- Close the other windows before you add or remove workspace folders.

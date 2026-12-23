@@ -8,7 +8,7 @@ use gpui_kit::component::native_menu::NativeMenu;
 pub(super) enum TabAction {
     Pin(String, bool),
     Keep(String),
-    Window(String, bool),
+    Window(String, &'static str),
     Close(String),
     MoveTerminalToPanel(String),
     /// A command that closes several editors, seen from this tab.
@@ -206,15 +206,17 @@ impl Workbench {
             );
         }
         if self.detachable_file(ix) {
-            let returning = self.detached_tab(ix);
-            menu = menu.menu(
-                if returning {
-                    "Return Editor to Main Window"
-                } else {
-                    "Move Editor into New Window"
-                },
-                Box::new(TabAction::Window(id.clone(), returning)),
-            );
+            let (title, command) = if self.detached_tab(ix) {
+                ("Return Editor to Main Window", detached::RETURN)
+            } else {
+                ("Move into New Window", detached::MOVE)
+            };
+            menu = menu
+                .menu(title, Box::new(TabAction::Window(id.clone(), command)))
+                .menu(
+                    "Copy into New Window",
+                    Box::new(TabAction::Window(id.clone(), detached::COPY)),
+                );
         }
         if self.groups.is_preview(ix) {
             menu = menu.menu("Keep Open", Box::new(TabAction::Keep(id.clone())));
@@ -261,18 +263,10 @@ impl Workbench {
                 self.activate(ix, w, cx);
                 self.command(&Cmd(command), w, cx);
             }
-            TabAction::Window(_, returning) => {
-                if self.detached_tab(ix) == *returning {
-                    self.window_editor(
-                        if *returning {
-                            detached::RETURN
-                        } else {
-                            detached::MOVE
-                        },
-                        ix,
-                        w,
-                        cx,
-                    )
+            TabAction::Window(_, command) => {
+                let returning = *command == detached::RETURN;
+                if *command == detached::COPY || self.detached_tab(ix) == returning {
+                    self.window_editor(command, ix, w, cx);
                 }
             }
             TabAction::Close(_) => self.close(ix, w, cx),

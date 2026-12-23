@@ -44,6 +44,12 @@ struct Entry {
         deserialize_with = "placement::Placement::read"
     )]
     detached: Option<placement::Placement>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "detached::Part::read"
+    )]
+    part: Option<detached::Part>,
     draft: Option<Draft>,
     // Only needed when the backing bytes contain no line break.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -573,11 +579,13 @@ impl Workbench {
                         };
                         slots[ix] = Some(next);
                         next += 1;
+                        let (detached, part) = self.detached_placement(ix).unzip();
                         Some(Entry {
                             search: false,
                             path: doc.path.clone(),
                             linked,
-                            detached: self.detached_placement(ix),
+                            detached,
+                            part,
                             fallback: linked
                                 .is_none()
                                 .then(|| doc.saved.format().fallback())
@@ -870,8 +878,6 @@ impl Workbench {
                     // A joined group can contain a local view and the
                     // placeholder for the same file in a separate window.
                     let detached = entry.detached.is_some()
-                        && self.detached.restoring.is_none()
-                        && entry.path.is_some()
                         && self.tabs[owner].doc().is_some_and(|doc| !doc.disk_warning);
                     if entry.draft.is_some()
                         || self.tabs[owner].path() != entry.path.as_deref()
@@ -895,13 +901,15 @@ impl Workbench {
                     models.insert((group, slot), ix);
                     (ix, ix)
                 };
-                if self.detached.restoring.is_none()
-                    && !entry.search
-                    && entry.path.is_some()
+                if !entry.search
                     && self.tabs[model].doc().is_some_and(|doc| !doc.disk_warning)
                     && let Some(placement) = entry.detached
                 {
-                    self.detached.restoring = Some((self.tabs[ix].tab_id(), placement));
+                    self.detached.restoring.push(detached::Saved {
+                        tab: self.tabs[ix].tab_id(),
+                        placement,
+                        part: entry.part.unwrap_or_default(),
+                    });
                 } else {
                     linked.insert(model);
                 }
@@ -980,7 +988,7 @@ impl Workbench {
         }
         self.groups
             .set_maximized(state.maximized && self.groups.len() == count);
-        if self.detached.restoring.is_some() {
+        if !self.detached.restoring.is_empty() {
             self.restore_detached(w, cx);
         }
         if conflicts > 0 {
@@ -1104,10 +1112,15 @@ impl Workbench {
     }
 
     pub(super) fn finish_session(&self, discard: bool) -> Result<()> {
-        self.finish_session_with_focus(discard, self.detached.active())
+        self.finish_session_with_focus(discard, self.detached.focused())
     }
 
-    pub(super) fn finish_session_with_focus(&self, discard: bool, focused: bool) -> Result<()> {
+    /// `focused` is the editor window that had the keyboard.
+    pub(super) fn finish_session_with_focus(
+        &self,
+        discard: bool,
+        focused: Option<u64>,
+    ) -> Result<()> {
         if let Some(store) = &self.session {
             let paths: Vec<_> = self
                 .tabs
@@ -1117,13 +1130,10 @@ impl Workbench {
                 .map(|editor| editor.path.as_path())
                 .collect();
             let mut snapshot = self.snapshot_session(discard);
-            if let Some(window) = snapshot
-                .panes
-                .iter_mut()
-                .flatten()
-                .find_map(|e| e.detached.as_mut())
-            {
-                window.focused = focused;
+            for entry in snapshot.panes.iter_mut().flatten() {
+                if let (Some(place), Some(part)) = (&mut entry.detached, &entry.part) {
+                    place.focused = focused == Some(part.window);
+                }
             }
             store.write_final(&snapshot, true, &paths)?;
             if !paths.is_empty() {
@@ -1213,7 +1223,7 @@ impl Workbench {
         }
         let detached = self.detached_quit_token();
         // Opening the owner's modal can deactivate the detached window.
-        let focused = self.detached.active();
+        let focused = self.detached.focused();
         let folder = !self.workspace.project.is_empty();
         let ask = if can_keep {
             w.prompt(
@@ -1677,6 +1687,7 @@ mod tests {
             path,
             linked: None,
             detached: None,
+            part: None,
             fallback: None,
             saved_crlf: None,
             draft: Some(Draft {
@@ -1708,6 +1719,28 @@ mod tests {
             let read: Entry = serde_json::from_value(value.clone()).unwrap();
             assert!(read == entry);
         }
+    }
+
+    #[test]
+    fn a_session_knows_the_window_of_an_editor() {
+        let mut entry = draft(None);
+        entry.part = Some(detached::Part {
+            window: 7,
+            shown: true,
+            compact: true,
+        });
+        let mut value = serde_json::to_value(&entry).unwrap();
+        let read = |value: &Value| serde_json::from_value::<Entry>(value.clone()).unwrap();
+        assert!(read(&value) == entry);
+        value["part"] = json!({"window":7});
+        assert_eq!(read(&value).part.unwrap().window, 7);
+        // Earlier sessions have no such entry. A broken one is not a reason to
+        // lose the text.
+        entry.part = None;
+        value["part"] = json!(["x"]);
+        assert!(read(&value) == entry);
+        value.as_object_mut().unwrap().remove("part");
+        assert!(read(&value) == entry);
     }
 
     #[test]

@@ -36,6 +36,7 @@ pub(crate) mod editor_commands;
 mod editor_layout;
 mod editor_limit;
 mod editor_switch;
+mod editor_types;
 mod editor_walk;
 mod empty_hint;
 pub(crate) mod empty_view;
@@ -1090,6 +1091,12 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("openWorkspace", "File: Open Workspace from File…", ""),
     ("folder", "File: Open Folder…", "cmd-k cmd-o"),
     ("openWith", "View: Reopen Editor With…", ""),
+    (
+        editor_types::AS_TEXT,
+        "View: Reopen Editor with Text Editor",
+        "",
+    ),
+    (editor_types::TOGGLE, "View: Toggle Editor Type", ""),
     ("save", "File: Save", "cmd-s"),
     ("saveAs", "File: Save As…", "cmd-shift-s"),
     ("revert", "File: Revert File", ""),
@@ -1786,6 +1793,30 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     ("secondary", "View: Toggle Secondary Side Bar", "cmd-alt-b"),
     (detached::MOVE, "View: Move Editor into New Window", ""),
+    (
+        detached::COPY,
+        "View: Copy Editor into New Window",
+        "cmd-k o",
+    ),
+    (
+        detached::MOVE_GROUP,
+        "View: Move Editor Group into New Window",
+        "",
+    ),
+    (
+        detached::COPY_GROUP,
+        "View: Copy Editor Group into New Window",
+        "",
+    ),
+    (
+        detached::RESTORE,
+        "View: Restore Editors into Main Window",
+        "",
+    ),
+    (detached::EMPTY, "View: New Empty Editor Window", ""),
+    (detached::COMPACT, "View: Toggle Window Compact Mode", ""),
+    (detached::COMPACT_ON, "View: Turn On Compact Mode", ""),
+    (detached::COMPACT_OFF, "View: Turn Off Compact Mode", ""),
     (detached::FOCUS, "View: Focus Detached Editor", ""),
     (detached::RETURN, "View: Return Editor to Main Window", ""),
     (panel_position::TOP, "View: Move Panel To Top", ""),
@@ -1968,7 +1999,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (
         file_commands::NEW_WINDOW,
         "File: Open Active Editor in New Empty Workspace",
-        "cmd-k o",
+        "",
     ),
     (file_commands::OPEN_WITH, "File: Open With…", ""),
     (file_commands::TO_SIDE, "File: Open to the Side", ""),
@@ -2074,6 +2105,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Problems: Show message in multiple lines",
         "",
     ),
+    (view::tab_strip::KEEP, "View: Enable Preview Editors", ""),
     (
         problems::ONE_LINE,
         "Problems: Show message in single line",
@@ -5576,6 +5608,7 @@ impl Workbench {
             id if editor_walk::handles(id) => {
                 self.walk_editors(id, &Value::Null, window, cx);
             }
+            id if editor_types::handles(id) => self.editor_type_command(id),
             id if tab_moves::handles(id) => self.move_editor_command(id, &Value::Null, window, cx),
             id if linked::is_split(id) || id.starts_with("group.") => {
                 self.group_command(cmd.0, window, cx)

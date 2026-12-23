@@ -308,6 +308,13 @@ fn layout() -> Vec<MenuItem> {
         submenu("Group Sizes", group_sizes()),
         line(),
         item("Move Editor into New Window", detached::MOVE),
+        item("Copy Editor into New Window", detached::COPY),
+        line(),
+        item("Move Editor Group into New Window", detached::MOVE_GROUP),
+        item("Copy Editor Group into New Window", detached::COPY_GROUP),
+        line(),
+        item("Restore Editors into Main Window", detached::RESTORE),
+        item("New Empty Editor Window", detached::EMPTY),
     ]
 }
 

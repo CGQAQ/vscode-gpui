@@ -70,6 +70,7 @@ mod tree_drag;
 mod unopened_view;
 pub(super) mod viewport;
 mod webview_find;
+mod window_tabs;
 #[cfg(feature = "smoke")]
 pub(super) use search::Link as SearchLink;
 

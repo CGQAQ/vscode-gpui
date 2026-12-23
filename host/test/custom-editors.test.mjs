@@ -79,6 +79,27 @@ test('priority option contributes to Reopen Editor With and vscode.openWith', as
   await h.stop();
 });
 
+test('toggling the type of an editor takes the next one for the file', async t => {
+  const { h, path, doc } = await setup(t, 'sample.md');
+  const toggle = { type: 'openEditor', path, toggle: true };
+  h.send(toggle);
+  const panel = await panelFor(h, path, false);
+  h.send(toggle);
+  const open = await h.next('open');
+  assert.equal(open.path, path);
+  h.send({ type: 'dispose', id: panel.id });
+  h.send(doc);
+  h.result(open);
+  // A file with one kind of editor stays as it is.
+  const plain = join(path, '..', 'plain.txt');
+  writeFileSync(plain, 'text');
+  h.send({ ...doc, path: plain });
+  h.send({ ...toggle, path: plain });
+  h.send({ type: 'openEditor', path, viewType: 'sample.tasks' });
+  await panelFor(h, path, false);
+  await h.stop();
+});
+
 test('binary CustomDocument provider owns undo, redo, saved state and disposal', async t => {
   const p = project(t);
   const path = join(p.root, 'sample.bytegrid');

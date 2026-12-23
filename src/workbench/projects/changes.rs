@@ -125,7 +125,7 @@ impl Workbench {
         self.check_folder_change()?;
         ensure!(
             !self.detached.busy(),
-            "Return the detached editor before changing workspace folders."
+            "Close the other editor windows before changing workspace folders."
         );
         ensure!(
             !self.explorer.busy() && !self.search.applying && !self.changing_files(),

@@ -49,7 +49,6 @@ impl Workbench {
         for problem in self.problems.iter().chain(&self.quiet_problems) {
             by_path.entry(&problem.path).or_default().push(problem);
         }
-        let window = self.detached.live_input();
         for ix in 0..self.tabs.len() {
             let (Some(editor), Some(doc)) = (self.tabs[ix].editor(), self.text_of(ix)) else {
                 continue;
@@ -65,10 +64,8 @@ impl Workbench {
                 unused: on("editor.showUnused"),
                 deprecated: on("editor.showDeprecated"),
             };
-            let window = window.filter(|input| {
-                self.detached.source_of(input) == Some(&doc.editor) && *editor == doc.editor
-            });
-            for editor in std::iter::once(editor).chain(window) {
+            let windows = (*editor == doc.editor).then(|| self.detached.inputs_of(&doc.editor));
+            for editor in std::iter::once(editor).chain(windows.into_iter().flatten()) {
                 editor.update(cx, |editor, cx| {
                     let mut diagnostics: Vec<_> = markers
                         .iter()

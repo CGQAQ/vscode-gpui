@@ -1,16 +1,15 @@
 use super::*;
-use gpui::{App, WeakEntity, div, rgb};
+use gpui::{WeakEntity, div, rgb};
 use gpui_kit::component::{
     Sizable,
     input::{Editor, RopeExt, Search},
 };
 
-pub(super) struct EditorWindow {
+/// One editor in a separate window.
+pub(in crate::workbench) struct EditorWindow {
     owner: WeakEntity<Workbench>,
     id: u64,
     input: Option<Entity<EditorState>>,
-    title: String,
-    dirty: bool,
     readonly: bool,
     language: String,
     indent: Option<document::indentation::Indent>,
@@ -39,10 +38,6 @@ pub(super) struct EditorWindow {
     turns: scrolling::Wheel,
     motion: scrolling::Motion,
     path: Option<PathBuf>,
-    /// The zoom of the main window. Drawing must not read the owner, since
-    /// GPUI would then take this window for the owner's.
-    zoom: f64,
-    fit: frame::Fit,
 }
 
 impl EditorWindow {
@@ -52,32 +47,6 @@ impl EditorWindow {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let weak = cx.weak_entity();
-        w.on_window_should_close(cx, move |_, cx| {
-            weak.update(cx, |view, cx| view.close(cx)).unwrap_or(true)
-        });
-        cx.observe_window_bounds(w, |view, w, cx| {
-            let placement = Placement::capture(w, cx);
-            let _ = view.owner.update(cx, |app, _| {
-                if let Some(link) = app.detached.live.as_mut().filter(|link| link.id == view.id) {
-                    link.placement = placement;
-                }
-            });
-        })
-        .detach();
-        cx.observe_window_activation(w, |view, w, cx| {
-            let _ = view.owner.update_in(cx, |app, main, cx| {
-                if let Some(link) = app.detached.live.as_mut().filter(|link| link.id == view.id) {
-                    link.active = w.is_window_active();
-                    let focused = w.is_window_active() || main.is_window_active();
-                    app.send(json!({"type":"windowState","focused":focused}));
-                    if !w.is_window_active() {
-                        app.window_auto_save(view.id, saving::Reason::Window, main, cx);
-                    }
-                }
-            });
-        })
-        .detach();
         if let Some(entity) = owner.upgrade() {
             cx.observe_in(&entity, w, |view, entity, w, cx| {
                 if view.input.is_some() {
@@ -88,33 +57,10 @@ impl EditorWindow {
         }
         cx.observe_global::<theme::Active>(|_, cx| cx.notify())
             .detach();
-        // Platform teardown can also occur outside on_window_should_close.
-        cx.on_release(|view, cx| {
-            let owner = view.owner.clone();
-            let id = view.id;
-            cx.defer(move |cx| {
-                let _ = owner.update_in(cx, |app, w, cx| {
-                    // A delayed release must never reattach a newer window.
-                    if app.detached.get(id).is_none() {
-                        return;
-                    }
-                    if !app.reattach(false, false, w, cx) && app.detached.get(id).is_some() {
-                        // The OS already destroyed the IME surface.
-                        // Keep the last committed edit and drop preedit.
-                        app.detached.live = None;
-                        app.focus_editor(w, cx);
-                        cx.notify();
-                    }
-                });
-            });
-        })
-        .detach();
         Self {
             owner,
             id,
             input: None,
-            title: String::new(),
-            dirty: false,
             readonly: false,
             language: String::new(),
             indent: None,
@@ -143,8 +89,6 @@ impl EditorWindow {
             turns: Default::default(),
             motion: Default::default(),
             path: None,
-            zoom: 0.,
-            fit: Default::default(),
         }
     }
 
@@ -168,12 +112,11 @@ impl EditorWindow {
             state
         });
         self.input = Some(input.clone());
-        self.zoom = app.frame.zoom();
         self.metrics = app.metrics(doc.path.as_deref(), doc.language());
         self.font = (app.settings).editor_font(doc.path.as_deref(), doc.language(), cx);
         self.language = doc.language().to_owned();
         self.indent = Some(doc.indent);
-        self.title(doc, app, w, cx);
+        self.title(doc);
         let lines = (app.settings).lines(doc.path.as_deref(), doc.language(), self.readonly);
         input.update(cx, |state, cx| state.set_folding(lines.folding, w, cx));
         self.lines = Some(lines);
@@ -182,16 +125,9 @@ impl EditorWindow {
         input
     }
 
-    fn title(&mut self, doc: &Document, app: &Workbench, w: &mut Window, cx: &App) {
-        self.title.clone_from(&doc.title);
+    fn title(&mut self, doc: &Document) {
         self.path.clone_from(&doc.path);
-        self.dirty = doc.dirty();
         self.readonly = doc.readonly.is_some();
-        if let Some(ix) = app.editor_index(&doc.editor) {
-            w.set_window_title(&app.window_title(ix, w, cx));
-        }
-        w.set_document_path(doc.path.as_deref());
-        w.set_window_edited(self.dirty);
     }
 
     fn refresh(&mut self, app: &mut Workbench, w: &mut Window, cx: &mut Context<Workbench>) {
@@ -205,12 +141,8 @@ impl EditorWindow {
             return;
         };
         let doc = app.tabs[ix].doc().unwrap();
-        if self.title != doc.title
-            || self.dirty != doc.dirty()
-            || self.path != doc.path
-            || self.readonly != doc.readonly.is_some()
-        {
-            self.title(doc, app, w, cx);
+        if self.path != doc.path || self.readonly != doc.readonly.is_some() {
+            self.title(doc);
             w.refresh();
         }
         let (path, language) = (doc.path.as_deref(), doc.language());
@@ -289,10 +221,6 @@ impl EditorWindow {
                 .update(cx, |state, cx| state.set_folding(lines.folding, w, cx));
             w.refresh();
         }
-        if self.zoom != app.frame.zoom() {
-            self.zoom = app.frame.zoom();
-            w.refresh();
-        }
         if self.language != doc.language() || self.indent != Some(doc.indent) {
             link.input.update(cx, |state, cx| {
                 state.set_highlighter(document::highlighter(doc.language()).to_owned(), cx);
@@ -324,18 +252,14 @@ impl EditorWindow {
             }
             _ => return,
         }
-        app.detached.live.as_mut().unwrap().shared = doc.text.clone();
+        let text = doc.text.clone();
+        app.detached.get_mut(self.id).unwrap().shared = text;
     }
 
-    fn close(&self, cx: &mut Context<Self>) -> bool {
-        self.owner
-            .update_in(cx, |app, w, cx| {
-                if app.detached.get(self.id).is_none() {
-                    return true;
-                }
-                app.reattach(true, false, w, cx)
-            })
-            .unwrap_or_else(|_| self.owner.upgrade().is_none())
+    pub(super) fn focus(&self, w: &mut Window, cx: &mut gpui::App) {
+        if let Some(input) = &self.input {
+            w.focus(&input.focus_handle(cx), cx);
+        }
     }
 
     /// Find in this window, which has a widget of its own.
@@ -384,7 +308,12 @@ impl EditorWindow {
         true
     }
 
-    fn command(&mut self, cmd: &Cmd, w: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::workbench) fn command(
+        &mut self,
+        cmd: &Cmd,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         match cmd.0 {
             id if finder::handles(id) => {
                 if !self.find(id, w, cx) {
@@ -400,7 +329,6 @@ impl EditorWindow {
                     }
                 });
             }
-            frame::FULL_SCREEN => w.toggle_fullscreen(),
             tab_focus::TOGGLE => {
                 let _ = (self.owner).update(cx, |app, cx| app.toggle_tab_focus(cx));
             }
@@ -412,22 +340,6 @@ impl EditorWindow {
                     }
                 });
             }
-            id if frame::handles(id) => {
-                let _ = self
-                    .owner
-                    .update_in(cx, |app, main, cx| app.frame_command(id, main, cx));
-                cx.notify();
-            }
-            id if windows::handles(id) && id != windows::CLOSE => {
-                let _ = self
-                    .owner
-                    .update_in(cx, |app, main, cx| app.windows_command(id, main, cx));
-            }
-            "close" | windows::CLOSE | RETURN => {
-                if self.close(cx) {
-                    w.remove_window();
-                }
-            }
             _ => cx.propagate(),
         }
     }
@@ -435,7 +347,6 @@ impl EditorWindow {
 
 impl Render for EditorWindow {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.fit.sync(self.zoom, w, cx, |view| &mut view.fit);
         let colors = theme::palette(cx);
         if let Some((input, brackets)) = self.input.as_ref().zip(self.brackets.as_ref()) {
             let has_focus = input.focus_handle(cx).is_focused(w);
@@ -449,7 +360,6 @@ impl Render for EditorWindow {
             .flex_col()
             .size_full()
             .overflow_hidden()
-            .key_context("Workbench")
             .on_action(cx.listener(Self::command))
             .on_action(cx.listener(|this, _: &Search, w, cx| {
                 this.command(&Cmd(finder::FIND), w, cx);
@@ -467,40 +377,7 @@ impl Render for EditorWindow {
             font: self.font.clone(),
             size: px(self.metrics.font),
         };
-        let mut bar = div()
-            .flex()
-            .items_center()
-            .flex_shrink_0()
-            .h(px(35.))
-            .px(px(10.))
-            .gap(px(8.))
-            .bg(rgb(colors.tab))
-            .border_b_1()
-            .border_color(rgb(colors.border))
-            .text_size(px(13.))
-            .child(div().flex_1().min_w_0().truncate().child(format!(
-                "{}{}",
-                self.title,
-                if self.dirty { "  ●" } else { "" }
-            )));
-        for (id, label) in [("save", "Save"), (RETURN, "Return to Main Window")] {
-            bar = bar.child(
-                div()
-                    .id(id)
-                    .flex_shrink_0()
-                    .cursor_pointer()
-                    .text_size(px(12.))
-                    .rounded(px(4.))
-                    .px(px(7.))
-                    .py(px(3.))
-                    .text_color(rgb(colors.link))
-                    .hover(|s| s.bg(rgb(colors.hover)))
-                    .child(label)
-                    .on_click(cx.listener(move |view, _, w, cx| view.command(&Cmd(id), w, cx))),
-            );
-        }
-        // This window has one editor, so its wheel applies everywhere.
-        let root = root.child(self.motion.start(self.turns)).child(bar);
+        let root = root.child(self.motion.start(self.turns));
         let glyphs = [icons::WARNING, icons::CLOSE];
         let banner = self.lookalikes.as_ref();
         let root = root.children(
